@@ -148,7 +148,7 @@ function OpenTrees({ selected, onSelect }: { selected: TreeGroupKey | null; onSe
   );
 }
 
-/** Closed or all trees in one panel, most recent activity first. */
+/** Closed or all trees in one panel, newest created first (the API's order). */
 function ClosedTrees({ view }: { view: "closed" | "all" }) {
   const scope = useScope();
   const trees = useTrees({ status: "all", ...scope.query });

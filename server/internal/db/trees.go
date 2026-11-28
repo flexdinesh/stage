@@ -316,8 +316,8 @@ func idsOf(tasks []Task) []int64 {
 	return out
 }
 
-// ListTrees returns trees matching f with their roll-up, most recent member
-// activity first.
+// ListTrees returns trees matching f with their roll-up, newest created first
+// (stable: activity never reorders the list).
 func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, error) {
 	return read(ctx, s, func(tx store.Tx) ([]TreeSummary, error) {
 		tr := tx.Trees()

@@ -629,8 +629,9 @@ func caseTreeTimesAndEvents(t *testing.T, open Factory) {
 	}
 	setState(t, s, ctx, x.ID, db.StateRunning) // member update, older than the session's
 	got = list()
-	if got[0].ID != first || got[0].StartedAt == nil || !got[0].LastActivityAt.Equal(later) {
-		t.Fatalf("thread activity leads: %+v", got)
+	// Activity updates the times but never the order: newest created first.
+	if len(got) != 2 || got[0].ID != second || got[1].ID != first || got[1].StartedAt == nil || !got[1].LastActivityAt.Equal(later) {
+		t.Fatalf("thread activity counts, order stays by creation: %+v", got)
 	}
 
 	tree, err := s.GetTree(ctx, first)

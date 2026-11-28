@@ -456,7 +456,7 @@ its `search.go`, inside the same query as the other filters, the ordering
 and paging. (Thread search was removed with API v3.)
 
 - **Fixed on both engines:** the filters, the ordering (tasks
-  `updated_at DESC, id DESC`, journal `id DESC` with its cursor), paging,
+  `created_at DESC, id DESC`, journal `id DESC` with its cursor), paging,
   substring matching, every character matched literally (`%`, `_`, `\`,
   `"`), and case-insensitive matching, non-ASCII included. Nothing ranks.
 - **May differ:** relevance, if a search ever ranks (ties always break by

@@ -11,7 +11,7 @@ import { TreeItem } from "../components/trees/TreeItem.tsx";
 import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
 import { useStatus } from "../components/StatusRow.tsx";
 import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteAll, useCompletionLinger } from "../components/QuickComplete.tsx";
-import { awaitingReview, dashboardGroups, dashboardProblems, harnessNotice, inGroup, needsYouCount, type GroupKey } from "../lib/dashboard.ts";
+import { awaitingReview, dashboardGroups, dashboardProblems, groupTasks, harnessNotice, needsYouCount, type GroupKey } from "../lib/dashboard.ts";
 import { scopedPageName } from "../lib/history.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
@@ -120,7 +120,7 @@ function Dashboard() {
   const all = tasks.data?.tasks ?? [];
   // Tree members show only through their tree's row.
   const loose = all.filter((t) => t.treeId === null);
-  const of = (key: GroupKey) => loose.filter((t) => inGroup(key, t, since, lingering));
+  const of = (key: GroupKey) => groupTasks(key, loose, since, lingering);
   const completeAll = useCompleteAll(loose.filter((t) => !lingering.has(t.id) && awaitingReview(t, lingering)));
 
   const loaded = tasks.data !== undefined && trees.data !== undefined;

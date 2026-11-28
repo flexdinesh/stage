@@ -163,7 +163,7 @@ func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, erro
 	default:
 		w.add("NOT " + closedSQL)
 	}
-	rows, err := r.Query(ctx, taskSelect+w.sql()+` ORDER BY t.updated_at DESC, t.id DESC`, w.args...)
+	rows, err := r.Query(ctx, taskSelect+w.sql()+` ORDER BY t.created_at DESC, t.id DESC`, w.args...)
 	return collectTasks(rows, err)
 }
 

@@ -59,7 +59,7 @@ func (r trees) List(ctx context.Context, f store.TreeFilter) ([]store.Tree, erro
 		w.add("tr.status = 'open' AND " + active)
 	}
 	rows, err := r.Query(ctx, `SELECT `+treeColumns+` FROM task_trees tr`+w.sql()+`
-ORDER BY `+treeActivitySQL+` DESC, tr.id DESC`, w.args...)
+ORDER BY tr.created_at DESC, tr.id DESC`, w.args...)
 	if err != nil {
 		return nil, err
 	}

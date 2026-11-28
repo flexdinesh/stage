@@ -273,10 +273,10 @@ export function treeGroup(tree: Pick<TreeSummary, "counts" | "completedAt">): Tr
   return NEXT_GROUP[treeRollup(tree.counts).next.kind];
 }
 
-/** Trees in group order, most pressing first; ties keep input order (the API's most recent activity first). */
-export function byTreeGroup<T extends Pick<TreeSummary, "counts" | "completedAt">>(trees: readonly T[]): T[] {
+/** Trees in group order, most pressing first; within a group oldest created first, then id, so activity never moves a row. */
+export function byTreeGroup<T extends Pick<TreeSummary, "id" | "createdAt" | "counts" | "completedAt">>(trees: readonly T[]): T[] {
   const rank = (t: T) => TREE_GROUP_KEYS.indexOf(treeGroup(t));
-  return trees.toSorted((a, b) => rank(a) - rank(b));
+  return trees.toSorted((a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id);
 }
 
 /** "7 tasks: 2 completed, 1 running, 4 blocked" (state bar label). */

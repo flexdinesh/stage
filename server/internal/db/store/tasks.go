@@ -375,6 +375,7 @@ type Tasks interface {
 	// machine, connection, tree, task, schedule.
 	Lock(ctx context.Context, ids ...int64) error
 	Get(ctx context.Context, id int64) (Task, error)
+	// List orders by creation, newest first (created_at DESC, id DESC).
 	List(ctx context.Context, f TaskFilter) ([]Task, error)
 	// Pollable: see db.Store.PollableTasks.
 	Pollable(ctx context.Context, includeStale bool) ([]Task, error)
