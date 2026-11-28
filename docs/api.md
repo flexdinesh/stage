@@ -878,7 +878,7 @@ attempt is consumed.
 
 ### `GET /api/tasks`
 Query (all optional): `originConnectionId` with `originSessionId` (the creator session; `originThreadId` is 400 since v6), `project` (project id), `schedule` (schedule id: tasks it spawned), `state` (repeatable TaskState), `q` (case-insensitive substring of title or prompt), `from`, `to` (createdAt), `completedFrom` (`completedAt >= completedFrom`), `closed` (`false` default: open tasks only, not archived and not in a done or archived tree; `true`: only those; `all`: both; else 400).
-200 `{ "tasks": Task[] }` ordered by `updatedAt` desc.
+200 `{ "tasks": Task[] }` ordered by `createdAt` desc, then `id` desc (stable: updates never reorder the list).
 
 ### `POST /api/tasks`
 Body `CreateTaskRequest`:
@@ -1243,7 +1243,7 @@ A tree is a DAG of tasks: each member's `needs` are members that must be complet
 `TreeSummary` = `Tree` + `TreeTimes` + `{ "counts": TreeCounts, "levels": number, "projects": string[] (member project titles, sorted), "completedAt": string | null }`. `counts`: `{ total, backlog, blocked, ready, launching, running, needsInput, done, completed, failed, interrupted, cancelled }` (`blocked` and `ready` split `backlog`). `completed` counts accepted members. `completedAt` is the latest member acceptance once every member is accepted, or null.
 
 ### `GET /api/trees`
-Query (all optional): `status` (`active` default: open trees with an unaccepted member; `done`: marked done, or open with every member accepted; `archived`; `all`; else 400), `all=1` (= `status=all`), `completedFrom` (with `active`: also completed open trees whose latest acceptance is at or after it), `project` (a member is in that project). 200 `{ "trees": TreeSummary[] }`, `lastActivityAt` desc.
+Query (all optional): `status` (`active` default: open trees with an unaccepted member; `done`: marked done, or open with every member accepted; `archived`; `all`; else 400), `all=1` (= `status=all`), `completedFrom` (with `active`: also completed open trees whose latest acceptance is at or after it), `project` (a member is in that project). 200 `{ "trees": TreeSummary[] }`, `createdAt` desc, then `id` desc (stable: activity never reorders the list).
 
 ### `POST /api/trees`
 Body `{ "title": string, "startMode"?: StartMode, "tasks": [{ "taskId": number, "needs"?: number[] }] }`: creates the tree, moves each listed task into it (a member of another tree is spliced out there), then sets each listed `needs` (omitted keeps the task's needs). One transaction. 201 `TreeDetail`. 400 blank title, no tasks, a task listed twice, bad `startMode`. 404 task / need. 409 tree rule broken.

@@ -9,12 +9,12 @@ import { Button, Checkbox, ChoiceRow, Drawer, EmptyState, ErrorText, Field, Fiel
 
 const RESULT_LIMIT = 30;
 
-/** Title or `#id` match, newest activity first; members of this tree are left out. */
+/** Title or `#id` match, newest created first (stable while tasks update); members of this tree are left out. */
 function matches(tasks: readonly Task[], treeId: number, query: string): Task[] {
   const q = query.trim().toLowerCase().replace(/^#/, "");
   return tasks
     .filter((t) => t.treeId !== treeId && (q === "" || t.title.toLowerCase().includes(q) || String(t.id) === q))
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
     .slice(0, RESULT_LIMIT);
 }
 

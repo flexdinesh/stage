@@ -86,7 +86,7 @@ func caseSearchTasks(t *testing.T, open Factory) {
 		if err != nil {
 			t.Fatalf("%q: %v", c.q, err)
 		}
-		// Ordering stays updated_at DESC, id DESC: the newest task first.
+		// Ordering stays created_at DESC, id DESC: the newest task first.
 		wantIDs := []int64{}
 		for i := len(want) - 1; i >= 0; i-- {
 			wantIDs = append(wantIDs, ids[want[i]])

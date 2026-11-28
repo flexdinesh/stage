@@ -14,7 +14,7 @@ import {
   GROUP_KEYS,
   awaitingReview,
   filterByTree,
-  inGroup,
+  groupTasks,
   parseGroupKey,
   parseTreeFilter,
   type GroupKey,
@@ -114,7 +114,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
 
   const merged = [...new Map([...(live.data?.tasks ?? []), ...(completed.data?.tasks ?? [])].map((t) => [t.id, t])).values()];
   const all = filterByTree(merged, tree);
-  const of = (key: GroupKey, tasks: readonly Task[]) => tasks.filter((t) => inGroup(key, t, since, lingering));
+  const of = (key: GroupKey, tasks: readonly Task[]) => groupTasks(key, tasks, since, lingering);
   const completeAll = useCompleteAll(of("done", all).filter((t) => !lingering.has(t.id) && awaitingReview(t, lingering)));
 
   const counts: Record<GroupKey, number> = { needs: 0, done: 0, ready: 0, failed: 0, running: 0, backlog: 0, scheduled: 0, completed: 0 };

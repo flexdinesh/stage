@@ -371,15 +371,19 @@ test("treeGroup: a tree lists by its most pressing next step; completed trees ar
   assert.equal(treeGroup(summary(8, [])), "waiting");
 });
 
-test("byTreeGroup: most pressing first, input order within a group", () => {
+const at = (s, t) => ({ ...s, createdAt: t, lastActivityAt: "2026-11-29T12:00:00Z" });
+
+test("byTreeGroup: most pressing first, oldest created first within a group, then id; input order and activity ignored", () => {
   const trees = [
-    summary(1, [m("running")]),
-    summary(2, [m("backlog", { readiness: "blocked" })]),
-    summary(3, [m("needs_input")]),
-    summary(4, [m("running")]),
-    summary(5, [m("failed")]),
+    at(summary(4, [m("running")]), "2026-11-02T00:00:00Z"),
+    at(summary(2, [m("backlog", { readiness: "blocked" })]), "2026-11-01T00:00:00Z"),
+    at(summary(3, [m("needs_input")]), "2026-11-01T00:00:00Z"),
+    at(summary(1, [m("running")]), "2026-11-03T00:00:00Z"),
+    at(summary(6, [m("running")]), "2026-11-02T00:00:00Z"),
+    at(summary(5, [m("failed")]), "2026-11-01T00:00:00Z"),
   ];
-  assert.deepEqual(byTreeGroup(trees).map((t) => t.id), [3, 5, 1, 4, 2]);
+  assert.deepEqual(byTreeGroup(trees).map((t) => t.id), [3, 5, 4, 6, 1, 2]);
+  assert.deepEqual(byTreeGroup(trees.toReversed()).map((t) => t.id), [3, 5, 4, 6, 1, 2], "input order does not matter");
   assert.equal(parseTreeGroup("waiting"), "waiting");
   assert.equal(parseTreeGroup("backlog"), null);
   assert.equal(parseTreeGroup(null), null);

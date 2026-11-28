@@ -1,7 +1,7 @@
 import type { HarnessConnection, Task, TreeSummary } from "../api/types.ts";
 import type { ProjectLoad } from "./scope.ts";
 import type { StatusItem } from "./status.ts";
-import { treeGroup } from "./trees.ts";
+import { byTreeGroup, treeGroup } from "./trees.ts";
 
 /** Task groups, in Tasks view order; the Dashboard lists five of them (`DASHBOARD_GROUPS`). */
 export type GroupKey = "needs" | "done" | "ready" | "failed" | "running" | "backlog" | "scheduled" | "completed";
@@ -44,8 +44,39 @@ export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: Rea
   }
 }
 
-type DashboardTask = Grouped & Pick<Task, "treeId">;
-type DashboardTree = Pick<TreeSummary, "status" | "counts" | "completedAt">;
+type Ordered = Grouped & Pick<Task, "createdAt" | "stateSince" | "readyAt">;
+
+/** When a task entered a group: the key its row sorts on, so updates while it stays there never move it. */
+function enteredGroup(key: GroupKey, t: Ordered): string {
+  switch (key) {
+    case "ready":
+      return t.readyAt ?? t.createdAt;
+    case "backlog":
+      return t.createdAt;
+    case "scheduled":
+      return t.startAt ?? t.createdAt;
+    case "completed":
+      return t.completedAt ?? t.createdAt;
+    default:
+      return t.stateSince ?? t.createdAt;
+  }
+}
+
+/**
+ * A group's tasks in stable order: oldest arrival first (a queue: new rows append), Completed newest first, Scheduled
+ * by start time; ties by id. A row moves only when it changes group.
+ */
+export function groupOrder<T extends Ordered>(key: GroupKey, tasks: readonly T[]): T[] {
+  const sign = key === "completed" ? -1 : 1;
+  return tasks.toSorted((a, b) => sign * (Date.parse(enteredGroup(key, a)) - Date.parse(enteredGroup(key, b)) || a.id - b.id));
+}
+
+/** The tasks listing in a group (`inGroup`), in `groupOrder`. */
+export const groupTasks = <T extends Ordered>(key: GroupKey, tasks: readonly T[], since: string, lingering: ReadonlySet<number>): T[] =>
+  groupOrder(key, tasks.filter((t) => inGroup(key, t, since, lingering)));
+
+type DashboardTask = Ordered & Pick<Task, "treeId">;
+type DashboardTree = Pick<TreeSummary, "id" | "createdAt" | "status" | "counts" | "completedAt">;
 
 /** One Dashboard group: its open trees, then its tasks outside any tree. */
 export interface DashboardGroup<T extends DashboardTask, R extends DashboardTree> {
@@ -57,7 +88,7 @@ export interface DashboardGroup<T extends DashboardTask, R extends DashboardTree
 /**
  * The Dashboard's non-empty groups in `DASHBOARD_GROUPS` order. A tree member never lists on its own: its open tree
  * lists once, under its most pressing step as on the Trees view (`treeGroup`); waiting and completed trees, and closed
- * trees with their members, stay off. Input order is kept within each list.
+ * trees with their members, stay off. Trees list oldest created first (`byTreeGroup`), tasks in `groupOrder`.
  */
 export function dashboardGroups<T extends DashboardTask, R extends DashboardTree>(
   tasks: readonly T[],
@@ -66,11 +97,11 @@ export function dashboardGroups<T extends DashboardTask, R extends DashboardTree
   lingering: ReadonlySet<number>,
 ): DashboardGroup<T, R>[] {
   const loose = tasks.filter((t) => t.treeId === null);
-  const open = trees.filter((t) => t.status === "open");
+  const open = byTreeGroup(trees.filter((t) => t.status === "open"));
   return DASHBOARD_GROUPS.map((key) => ({
     key,
     trees: open.filter((t) => treeGroup(t) === key),
-    tasks: loose.filter((t) => inGroup(key, t, since, lingering)),
+    tasks: groupTasks(key, loose, since, lingering),
   })).filter((g) => g.trees.length + g.tasks.length > 0);
 }
 

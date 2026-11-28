@@ -19,6 +19,36 @@ func init() {
 	register("UpdateTaskRestrictions", caseUpdateTaskRestrictions)
 	register("TransitionLaunchGuards", caseTransitionLaunchGuards)
 	register("ProjectLastActivity", caseProjectLastActivity)
+	register("TaskListOrder", caseTaskListOrder)
+}
+
+// caseTaskListOrder: ListTasks is newest created first; updates to an older
+// task (a transition, a touch from a journal note) never move it.
+func caseTaskListOrder(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-order")
+	a := mustTask(t, s, ctx, p.ID, "a", nil)
+	b := mustTask(t, s, ctx, p.ID, "b", nil)
+	c := mustTask(t, s, ctx, p.ID, "c", nil)
+	want := []int64{c.ID, b.ID, a.ID}
+	list := func(label string) {
+		t.Helper()
+		got, err := s.ListTasks(ctx, db.TaskFilter{ProjectID: &p.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids := taskIDs(got); !slices.Equal(ids, want) {
+			t.Fatalf("%s: got %v, want %v", label, ids, want)
+		}
+	}
+	list("created")
+	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: a.ID, To: db.StateLaunching, BeginAttempt: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TouchTask(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	list("after updates")
 }
 
 // session is a session on the seeded T3 connection (dbtest.T3Connection).

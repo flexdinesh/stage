@@ -82,7 +82,7 @@ type Trees interface {
 	Lock(ctx context.Context, ids ...int64) error
 	Insert(ctx context.Context, title string, mode StartMode, createdBy int64, sourceMachine *int64) (int64, error)
 	Get(ctx context.Context, id int64) (Tree, error)
-	// List orders by last activity, newest first.
+	// List orders by creation, newest first (created_at DESC, id DESC).
 	List(ctx context.Context, f TreeFilter) ([]Tree, error)
 	Exists(ctx context.Context, id int64) (bool, error)
 	// Status is the tree's status (ErrNotFound).
