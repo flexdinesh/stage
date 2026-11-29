@@ -18,6 +18,7 @@ func init() {
 	register("RedeemPairingRejectsWrongCodes", caseRedeemPairingRejectsWrongCodes)
 	register("AuthenticateMachineRejectsWrongTokens", caseAuthenticateMachineRejectsWrongTokens)
 	register("RenameMachine", caseRenameMachine)
+	register("SetMachineUpdatePolicy", caseSetMachineUpdatePolicy)
 	register("RevokePairing", caseRevokePairing)
 	register("SetDefaultLocalLabelKeepsAGivenName", caseSetDefaultLocalLabelKeepsAGivenName)
 }
@@ -167,6 +168,55 @@ func caseRenameMachine(t *testing.T, open Factory) {
 	}
 	if err := s.RenameMachine(ctx, 99, "x"); !errors.Is(err, db.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
+	}
+}
+
+func caseSetMachineUpdatePolicy(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	worker := pairMachine(t, s, ctx, "worker").MachineID
+	policies := func() map[int64]string {
+		t.Helper()
+		ms, err := s.ListMachines(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[int64]string{}
+		for _, m := range ms {
+			got[m.ID] = m.UpdatePolicy
+		}
+		return got
+	}
+	if got := policies(); got[db.LocalMachine] != db.UpdatePolicyNotify || got[worker] != db.UpdatePolicyNotify {
+		t.Fatalf("default policies %v", got)
+	}
+	if err := s.SetMachineUpdatePolicy(ctx, worker, db.UpdatePolicyAuto); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.GetMachineInfo(ctx, worker); err != nil || m.UpdatePolicy != db.UpdatePolicyAuto {
+		t.Fatalf("worker policy %q, %v", m.UpdatePolicy, err)
+	}
+	if got := policies(); got[db.LocalMachine] != db.UpdatePolicyNotify {
+		t.Fatalf("local policy changed: %v", got)
+	}
+	if err := s.SetMachineUpdatePolicy(ctx, db.LocalMachine, db.UpdatePolicyOff); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "Auto", "always"} {
+		if err := s.SetMachineUpdatePolicy(ctx, worker, bad); !isInvalid(err) {
+			t.Fatalf("policy %q: %v", bad, err)
+		}
+	}
+	if m, _ := s.GetMachineInfo(ctx, worker); m.UpdatePolicy != db.UpdatePolicyAuto {
+		t.Fatalf("policy after rejected values %q", m.UpdatePolicy)
+	}
+	if err := s.SetMachineUpdatePolicy(ctx, 99, db.UpdatePolicyAuto); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := s.RemoveMachine(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachineUpdatePolicy(ctx, worker, db.UpdatePolicyOff); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("removed: %v", err)
 	}
 }
 

@@ -77,16 +77,23 @@ type mainServer struct {
 	url    string
 	cancel context.CancelFunc
 	done   chan error
+	// tweak adjusts the server options (nil: none).
+	tweak func(*serve.Options)
 }
 
 func newMain(t *testing.T, short string) *mainServer {
+	t.Helper()
+	return newMainWith(t, short, nil)
+}
+
+func newMainWith(t *testing.T, short string, tweak func(*serve.Options)) *mainServer {
 	t.Helper()
 	addr := freePort(t)
 	ls, err := listen.ParseList("unix:" + filepath.Join(short, "main.sock") + "," + addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &mainServer{t: t, url: "http://" + addr, cfg: config.Config{
+	m := &mainServer{t: t, url: "http://" + addr, tweak: tweak, cfg: config.Config{
 		Listen: ls, DataDir: filepath.Join(t.TempDir(), "main"), PublicURL: "http://" + addr,
 	}}
 	m.start()
@@ -99,10 +106,12 @@ func (m *mainServer) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan struct{})
 	m.cancel, m.done = cancel, make(chan error, 1)
-	go func() {
-		m.done <- serve.Run(ctx, serve.Options{Config: m.cfg, HarnessOverrides: map[string]any{t3.Kind: t3.NewFake()}, Logger: quiet(), ShutdownTimeout: 10 * time.Second,
-			Ready: func(serve.Ready) { close(ready) }})
-	}()
+	o := serve.Options{Config: m.cfg, HarnessOverrides: map[string]any{t3.Kind: t3.NewFake()}, Logger: quiet(), ShutdownTimeout: 10 * time.Second,
+		Ready: func(serve.Ready) { close(ready) }}
+	if m.tweak != nil {
+		m.tweak(&o)
+	}
+	go func() { m.done <- serve.Run(ctx, o) }()
 	select {
 	case <-ready:
 	case err := <-m.done:

@@ -182,7 +182,7 @@ each Stage server is bound to the T3 environment it first paired with.
 
 ## Troubleshooting
 
-- **`git fetch origin failed`** (exit 10): network, or git credentials for origin (the repository is private; piped runs use gh's credentials, so `gh auth login`). Nothing was built; fix and rerun.
+- **`git fetch origin failed`** (exit 10): network, or git credentials for a private origin (`STAGE_DEV_REPO`; piped runs use gh's credentials, so `gh auth login`). Nothing was built; fix and rerun.
 - **`origin has no commit`** (exit 10): the SHA is mistyped, abbreviated, or not pushed. Push it, or pass the full hash.
 - **`predates the dev-install build interface`** (exit 7): the commit is older than `45792be`; pick a newer one.
 - **`build failed`** (exit 1): the commit's `mise install`, `check` or `dist` failed (its output is above). Stage Dev was not changed. Try `--working-tree` on a checkout of that commit to debug.

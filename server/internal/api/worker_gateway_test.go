@@ -119,6 +119,7 @@ func TestWorkerGatewayScope(t *testing.T) {
 		{"PATCH", fmt.Sprintf("/api/machines/%d", other.MachineID)},
 		{"DELETE", fmt.Sprintf("/api/machines/%d", other.MachineID)},
 		{"POST", fmt.Sprintf("/api/machines/%d/ping", other.MachineID)},
+		{"POST", fmt.Sprintf("/api/machines/%d/update", other.MachineID)},
 		{"GET", "/api/connections/1/workspaces"},
 		{"GET", "/api/workspaces/review"},
 		{"POST", "/api/connections/1/resolve"},

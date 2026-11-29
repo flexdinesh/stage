@@ -197,6 +197,18 @@ func (g *GitHub) auth(req *http.Request) {
 }
 
 func (g *GitHub) apiJSON(ctx context.Context, path string, v any) error {
+	return g.apiGet(ctx, path, v, func() error { return notFound(g.Repo) })
+}
+
+// apiGet is apiJSON with its own 404 error.
+func (g *GitHub) apiGet(ctx context.Context, path string, v any, missing func() error) error {
+	return g.apiRead(ctx, path, missing, func(r io.Reader) error {
+		return json.NewDecoder(io.LimitReader(r, metaMax)).Decode(v)
+	})
+}
+
+// apiRead GETs path and hands a 200 body to read (404: missing()).
+func (g *GitHub) apiRead(ctx context.Context, path string, missing func() error, read func(io.Reader) error) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.API+path, nil)
 	if err != nil {
 		return err
@@ -209,12 +221,12 @@ func (g *GitHub) apiJSON(ctx context.Context, path string, v any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return notFound(g.Repo)
+		return missing()
 	}
 	if resp.StatusCode != http.StatusOK {
 		return httpErr(resp, g.Repo)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, metaMax)).Decode(v); err != nil {
+	if err := read(resp.Body); err != nil {
 		return wrapErr(CodeNetwork, err, "retry later", "unexpected GitHub API response")
 	}
 	return nil

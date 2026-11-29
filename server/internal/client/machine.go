@@ -23,6 +23,35 @@ type Machine struct {
 		Harness string `json:"harness"`
 		Label   string `json:"label"`
 	} `json:"connections"`
+	Build  *MachineBuild  `json:"build"`
+	Update *MachineUpdate `json:"update"`
+}
+
+// MachineBuild is the build a machine runs.
+type MachineBuild struct {
+	Identity  string `json:"identity"`
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	Channel   string `json:"channel"` // stable | dev
+	Mode      string `json:"mode"`
+	Updatable bool   `json:"updatable"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// MachineUpdate is a remote machine's update state.
+type MachineUpdate struct {
+	Policy string  `json:"policy"` // off | notify | auto
+	Status string  `json:"status"` // up_to_date | behind | ahead | diverged | unsupported | unknown
+	Target *string `json:"target"`
+	Reason string  `json:"reason,omitempty"`
+	Last   *struct {
+		Target     string     `json:"target"`
+		State      string     `json:"state"` // running | succeeded | failed | rolled_back
+		StartedAt  time.Time  `json:"startedAt"`
+		FinishedAt *time.Time `json:"finishedAt,omitempty"`
+		Exit       int        `json:"exit"`
+		Message    string     `json:"message,omitempty"`
+	} `json:"last"`
 }
 
 // Pairing is POST /api/machines/pairings.
@@ -57,6 +86,24 @@ func (c *Client) RenameMachine(ctx context.Context, id int64, label string) (Mac
 	var out Machine
 	err := c.do(ctx, "PATCH", machinePath(id), map[string]string{"label": label}, &out)
 	return out, err
+}
+
+// SetMachineUpdatePolicy sets a remote machine's update policy (off,
+// notify or auto).
+func (c *Client) SetMachineUpdatePolicy(ctx context.Context, id int64, policy string) (Machine, error) {
+	var out Machine
+	err := c.do(ctx, "PATCH", machinePath(id), map[string]string{"updatePolicy": policy}, &out)
+	return out, err
+}
+
+// UpdateMachine asks a remote machine's worker to update to to (empty:
+// the main server's build). It returns the target sent.
+func (c *Client) UpdateMachine(ctx context.Context, id int64, to string, check bool) (string, error) {
+	var out struct {
+		Target string `json:"target"`
+	}
+	err := c.do(ctx, "POST", machinePath(id)+"/update", map[string]any{"to": to, "check": check}, &out)
+	return out.Target, err
 }
 
 // RemoveMachine removes a remote machine and revokes its token.

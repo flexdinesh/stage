@@ -152,6 +152,13 @@ Usage:
   stage machine rm ID                 remove a remote machine: revokes its token, keeps its
                                       connections as history (the local machine stays)
   stage machine ping ID               a round trip through the machine's worker channel
+  stage machine update ID [--to VERSION|SHA] [--check]
+                                      ask a remote machine's worker to update itself: to the main
+                                      server's build by default, or a release (stable worker) or a
+                                      commit of main (Stage Dev worker); --check runs mise run check
+  stage machine policy ID off|notify|auto
+                                      a remote machine's update policy: auto updates a worker that is
+                                      behind the main server when it connects (default notify)
   stage worker join LINK [--label L]  join this machine to the server in LINK (from stage machine pair)
                                       as a remote worker; writes the worker config and token (0600)
   stage worker run [--listen ADDR] [--local-harnesses]

@@ -4,7 +4,13 @@ name: stage
 
 services:
   app:
-    build: .
+    build:
+      context: .
+      # Build stamp: `mise run up` passes the checkout's commit so the
+      # server can tell workers which build to run (docs/adr/0015-worker-updates.md).
+      args:
+        STAGE_VERSION: ${STAGE_VERSION:-}
+        STAGE_COMMIT: ${STAGE_COMMIT:-}
     # Above the app's 100s shutdown wait for in-flight launches.
     stop_grace_period: 2m
     restart: unless-stopped

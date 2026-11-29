@@ -17,10 +17,11 @@ type Machine struct {
 // reported, and its active connections.
 type MachineInfo struct {
 	Machine
-	CreatedAt   time.Time
-	LastSeenAt  *time.Time
-	Version     string
-	Connections []MachineConnection
+	CreatedAt    time.Time
+	LastSeenAt   *time.Time
+	Version      string
+	UpdatePolicy string // worker update policy: off, notify or auto (migration 0058)
+	Connections  []MachineConnection
 }
 
 // MachineConnection is an active harness connection of a machine.
@@ -77,6 +78,9 @@ type Machines interface {
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)
 	// Rename sets a label of a machine not removed; false when none.
 	Rename(ctx context.Context, id int64, label string) (bool, error)
+	// SetUpdatePolicy sets the update policy of a machine not removed;
+	// false when none.
+	SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error)
 	InsertToken(ctx context.Context, machine int64, hash []byte) (int64, error)
 	// Token reads a token of a machine not removed (ErrNotFound otherwise).
 	Token(ctx context.Context, id int64) (machine int64, hash []byte, err error)

@@ -71,6 +71,21 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	55: {{name: "existing binding has no finish or completion", seed: seedV0055Steerer, check: checkV0055SteeringFinish}},
 	56: {{name: "notification subjects keep history and extend saved filters", seed: seedV0056NotificationSubjects, check: checkV0056NotificationSubjects}},
 	57: {{name: "current task sessions backfilled", seed: seedV0057TaskSessions, check: checkV0057TaskSessions}},
+	58: {{name: "existing machines notify; policy checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0058UpdatePolicy}},
+}
+
+func checkV0058UpdatePolicy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || update_policy FROM machines ORDER BY id`, "1|notify", "2|notify")
+	if _, err := pool.Exec(`UPDATE machines SET update_policy='always' WHERE id=2`); err == nil {
+		t.Fatal("accepted an unknown update policy")
+	}
+	seedV0032(
+		`UPDATE machines SET update_policy='auto' WHERE id=2`,
+		`UPDATE machines SET update_policy='off' WHERE id=1`,
+	)(t, pool)
+	wantPGRows(t, pool, `SELECT id || '|' || update_policy FROM machines ORDER BY id`, "1|off", "2|auto")
+	wantPGRows(t, pool, `SELECT label || '|' || version FROM machines WHERE id=2`, "worker|1.2.3")
 }
 
 func checkV0054NotificationHolds(t *testing.T, pool *sql.DB) {

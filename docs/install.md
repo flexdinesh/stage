@@ -16,8 +16,8 @@ curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/insta
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless
 ```
 
-While the repository is private, fetch the script with an authenticated
-[`gh`](https://cli.github.com) (the script then downloads through `gh` too):
+With an authenticated [`gh`](https://cli.github.com) the script downloads
+through `gh` (the repository is public, so it is optional):
 
 ```sh
 gh api repos/flexdinesh/stage/contents/scripts/install.sh -H 'Accept: application/vnd.github.raw' | sh
@@ -88,7 +88,9 @@ stage update --version 1.4.0      # a specific version, also a pre-release or an
 stage update --from DIR           # a downloaded asset directory (offline)
 ```
 
-Updates are explicit: nothing checks or updates in the background. `stage
+Updates are explicit: nothing checks or updates in the background, except
+that a main server can ask its workers to update ([ADR 0015](adr/0015-worker-updates.md):
+`stage machine update`, or a machine's `auto` policy). `stage
 update` refuses binaries the installer did not install (system packages:
 use the package manager; development builds), and refuses Stage Dev, which
 updates from source ([development.md](development.md)); a Stage Dev install
