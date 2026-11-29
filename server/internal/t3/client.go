@@ -86,6 +86,10 @@ type Client interface {
 	ListQueued(ctx context.Context, threadID string) ([]QueuedRun, error)
 	CancelQueued(ctx context.Context, threadID, queuedRunID string) error
 	PromoteQueued(ctx context.Context, threadID, queuedRunID, targetRunID string) error
+	// EditQueued replaces a queued run's text in place. ReorderQueued moves
+	// a queued run before beforeRunID, or to the end when it is empty.
+	EditQueued(ctx context.Context, threadID, queuedRunID, text string) error
+	ReorderQueued(ctx context.Context, threadID, queuedRunID, beforeRunID string) error
 	// ListPendingQuestions calls t3_pending_request list: the thread's
 	// pending user-input request ids (approvals are not listed).
 	ListPendingQuestions(ctx context.Context, threadID string) ([]string, error)
@@ -504,6 +508,9 @@ type LaunchResult struct {
 type Catalog struct {
 	Providers []Provider
 	Tools     []string
+	// QueueActions is the t3_queue action enum from tools/list (nil when
+	// the tool or its enum is missing).
+	QueueActions []string
 }
 
 type Provider struct {

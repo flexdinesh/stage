@@ -28,6 +28,8 @@ test("capability lines: declared operations in Stage's order and words, with the
     activity: { available: false, reason: "Recent activity is in the harness." },
     queue: { available: true },
     queueManage: { available: true },
+    queueEdit: { available: true },
+    queueReorder: { available: false, reason: "OpenCode delivers queued messages in the order they were sent." },
     steer: { available: false, reason: "Steer in the harness." },
   });
   assert.deepEqual(lines, [
@@ -38,6 +40,8 @@ test("capability lines: declared operations in Stage's order and words, with the
     { op: "steer", label: "Steer running sessions", available: false, reason: "Steer in the harness." },
     { op: "queue", label: "Queue messages", available: true, reason: null },
     { op: "queueManage", label: "Manage queued messages", available: true, reason: null },
+    { op: "queueEdit", label: "Edit queued messages", available: true, reason: null },
+    { op: "queueReorder", label: "Reorder queued messages", available: false, reason: "OpenCode delivers queued messages in the order they were sent." },
     { op: "activity", label: "Recent activity", available: false, reason: "Recent activity is in the harness." },
     { op: "sessionRename", label: "Rename sessions with the task title", available: false, reason: "Claude Code has no rename interface." },
   ]);

@@ -55,6 +55,8 @@ var (
 	_ execution.Interactive       = (*Adapter)(nil)
 	_ execution.ActivityReader    = (*Adapter)(nil)
 	_ execution.QueueManager      = (*Adapter)(nil)
+	_ execution.QueueEditor       = (*Adapter)(nil)
+	_ execution.QueueReorderer    = (*Adapter)(nil)
 	_ execution.Actor             = (*Adapter)(nil)
 	_ execution.SessionSearcher   = (*Adapter)(nil)
 	_ execution.SessionNamer      = (*Adapter)(nil)
@@ -136,6 +138,8 @@ var operationKinds = map[execution.Op][]string{
 	execution.OpRespond: {KindRequests, KindRespond}, execution.OpSend: {KindSend},
 	execution.OpSteer: {KindDeliver}, execution.OpQueue: {KindDeliver}, execution.OpActivity: {KindActivity},
 	execution.OpQueueManage:     {KindQueue},
+	execution.OpQueueEdit:       {KindQueueChange},
+	execution.OpQueueReorder:    {KindQueueChange},
 	execution.OpSessionRename:   {KindSessionRename},
 	execution.OpWorkspaceAdd:    {KindWorkspaceAdd, KindWorkspaces},
 	execution.OpDirectoryBrowse: {KindDirectoryBrowse},
@@ -158,7 +162,7 @@ func (a *Adapter) limitOperations(c *execution.Capabilities) {
 		}
 	}
 	// Older workers omit the session surface operations entirely.
-	for _, op := range []execution.Op{execution.OpSteer, execution.OpQueue, execution.OpActivity, execution.OpQueueManage} {
+	for _, op := range []execution.Op{execution.OpSteer, execution.OpQueue, execution.OpActivity, execution.OpQueueManage, execution.OpQueueEdit, execution.OpQueueReorder} {
 		if _, declared := c.Operations[op]; !declared && !slices.Contains(snapshot.ChannelKinds, operationKinds[op][0]) {
 			if c.Operations == nil {
 				c.Operations = make(map[execution.Op]execution.Availability)
@@ -360,4 +364,12 @@ func (a *Adapter) CancelQueued(ctx context.Context, ref execution.SessionRef, id
 
 func (a *Adapter) PromoteQueued(ctx context.Context, ref execution.SessionRef, id string) error {
 	return callTrait[execution.QueueManager](ctx, a, KindQueue, QueueRequest{Session: ref, Action: "steer", ID: id}, nil)
+}
+
+func (a *Adapter) EditQueued(ctx context.Context, ref execution.SessionRef, id, text string) error {
+	return callTrait[execution.QueueEditor](ctx, a, KindQueueChange, QueueChangeRequest{Session: ref, Action: "edit", ID: id, Text: text}, nil)
+}
+
+func (a *Adapter) MoveQueued(ctx context.Context, ref execution.SessionRef, id, before string) error {
+	return callTrait[execution.QueueReorderer](ctx, a, KindQueueChange, QueueChangeRequest{Session: ref, Action: "move", ID: id, Before: before}, nil)
 }

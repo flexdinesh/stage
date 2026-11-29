@@ -5,7 +5,7 @@ import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useHarnessScope, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
-import { taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
+import { moveQueued, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
@@ -339,29 +339,44 @@ export function useTaskQueue(taskId: number, session: QueueSession, live: boolea
   });
 }
 
+/** A change to one queued message; `before: null` moves it to the end. */
+export type QueueChange =
+  | { id: string; action: "cancel" | "steer" }
+  | { id: string; action: "edit"; text: string }
+  | { id: string; action: "move"; before: string | null };
+
 export function useChangeTaskQueue(taskId: number, session: QueueSession) {
   const api = useApi();
   const qc = useQueryClient();
   const queryKey = taskQueueKey(taskId, session);
   return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: "cancel" | "steer" }) => {
+    mutationFn: async (change: QueueChange): Promise<{ gone: boolean }> => {
       try {
-        if (action === "cancel") await api.cancelQueuedMessage(taskId, id);
-        else await api.steerQueuedMessage(taskId, id);
-        return { remove: action === "cancel" };
+        switch (change.action) {
+          case "cancel": await api.cancelQueuedMessage(taskId, change.id); break;
+          case "steer": await api.steerQueuedMessage(taskId, change.id); break;
+          case "edit": await api.editQueuedMessage(taskId, change.id, change.text); break;
+          case "move": await api.moveQueuedMessage(taskId, change.id, change.before); break;
+        }
+        return { gone: change.action === "cancel" };
       } catch (error) {
-        if (isNotFound(error)) return { remove: true };
+        // A cancel or move of a message that already left the queue has nothing left to do; an edit was lost.
+        if (isNotFound(error) && change.action !== "edit") return { gone: true };
         throw error;
       }
     },
-    onSuccess: async ({ remove }, { id }) => {
+    onSuccess: async ({ gone }, change) => {
       // A read started before the write may still contain the old row.
       await qc.cancelQueries({ queryKey, exact: true });
-      if (remove) {
-        qc.setQueryData<QueuedMessage[]>(
-          queryKey, (messages) => messages?.filter((message) => message.id !== id),
-        );
-      }
+      qc.setQueryData<QueuedMessage[]>(queryKey, (messages) => {
+        if (messages === undefined) return messages;
+        if (gone) return messages.filter((message) => message.id !== change.id);
+        if (change.action === "edit") {
+          return messages.map((message) => message.id === change.id ? { ...message, text: change.text, truncated: false } : message);
+        }
+        if (change.action === "move") return moveQueued(messages, change.id, change.before);
+        return messages;
+      });
     },
     onSettled: () => qc.invalidateQueries({ queryKey, exact: true }),
   });

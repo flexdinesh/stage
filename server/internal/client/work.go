@@ -110,6 +110,18 @@ func (c *Client) PromoteQueued(ctx context.Context, id int64, queueID string, ca
 	return c.doCaller(ctx, http.MethodPost, taskPath(id, "queue/"+url.PathEscape(queueID)+"/steer"), nil, caller, nil)
 }
 
+func (c *Client) EditQueued(ctx context.Context, id int64, queueID, text string, caller *db.SessionRef) error {
+	body := map[string]string{"text": text}
+	return c.doCaller(ctx, http.MethodPatch, taskPath(id, "queue/"+url.PathEscape(queueID)), body, caller, nil)
+}
+
+// MoveQueued moves a queued message before another, or to the end when
+// before is empty.
+func (c *Client) MoveQueued(ctx context.Context, id int64, queueID, before string, caller *db.SessionRef) error {
+	body := map[string]string{"before": before}
+	return c.doCaller(ctx, http.MethodPost, taskPath(id, "queue/"+url.PathEscape(queueID)+"/move"), body, caller, nil)
+}
+
 // Respond answers a pending request of a task's session. expected
 // (expectedStateRevision, nil: unguarded) makes it a guarded answer: 409
 // already_answered when the task moved on or was answered first.

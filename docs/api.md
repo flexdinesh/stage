@@ -988,7 +988,7 @@ attaches to the unresolved attempt; 409 if it changed. No launch or acceptance.
 Stage-owned operation availability/reasons, models/options, permissions,
 interaction modes and launch options. `operations` maps every operation
 (`launch`, `stop`, `adopt`, `reply`, `opening`, `attention`, `sessionSearch`, `images`,
-`respond`, `send`, `steer`, `queue`, `queueManage`, `activity`, `sessionRename`, `workspaceAdd`,
+`respond`, `send`, `steer`, `queue`, `queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd`,
 `directoryBrowse`) to `{available, reason?}`. An unavailable operation says why.
 `workspaceSources`, when present, lists the sources for
 [adding a workspace](#add-a-workspace).
@@ -1121,7 +1121,7 @@ an idle session, `steer` and `queue` during a running turn, and `activity`
 where its OpenAPI advertises the required operations. Answer other forms
 in OpenCode. [OpenCode interaction](execution.md#opencode-interaction)
 
-OpenCode and T3 also offer `queueManage` when their native queue APIs are available.
+OpenCode and T3 also offer `queueManage` when their native queue APIs are available. T3 also offers `queueEdit` and `queueReorder` when its `t3_queue` tool advertises `edit` and `reorder`. OpenCode declares both unavailable: its inbox update changes only delivery and keeps enqueue order.
 
 Codex offers `respond` for command, file-change and permission approvals
 on tracked active threads with a supported daemon. Its descriptor's
@@ -1176,8 +1176,11 @@ prevented; Stage sees it only as the task's next state.
   `runtimeMode`, `interactionMode`, `branch` and `worktree`.
   Claude Code details can contain `permissionMode`, `effort` and `worktree` (path) when reported.
 
-- `GET /api/tasks/:id/queue` (operation `queueManage`, the caller's own task included). Returns 200 `{"messages": [{id, text, delivery, createdAt, source}]}` for the current session in native queue order. `text` is a preview capped at 2000 runes, `delivery` is `queue|steer`, and `source` is `stage|harness` or empty when unknown. An unknown `createdAt` is the zero timestamp. An empty queue returns `{"messages":[]}`.
+- `GET /api/tasks/:id/queue` (operation `queueManage`, the caller's own task included). Returns 200 `{"messages": [{id, text, delivery, createdAt, source, truncated?}]}` for the current session in native queue order. `text` is a preview capped at 2000 runes, and `truncated: true` marks a preview the harness or Stage shortened, `delivery` is `queue|steer`, and `source` is `stage|harness` or empty when unknown. An unknown `createdAt` is the zero timestamp. An empty queue returns `{"messages":[]}`.
 - `DELETE /api/tasks/:id/queue/:qid` cancels a queued message. `POST /api/tasks/:id/queue/:qid/steer` promotes it to a steer. Both require `queueManage` and return 204 on success, 404 if the item is gone or 403 `self_action_forbidden` on the caller's own task. An unavailable queue operation returns 409 `operation_unavailable` with its reason. A steer that cannot run now may return 409 `session_busy`. Success records the action on the task timeline without the message text.
+- `PATCH /api/tasks/:id/queue/:qid` with `{"text": string}` (operation `queueEdit`) replaces the whole text of a queued message. The message keeps its ID and position. Text must be nonblank and at most 32 KiB (400). The harness keeps no revision, so the last edit wins; an edit that lands before the harness dispatches the message is what it delivers. Edit only from full text: a `truncated` preview is not the message.
+- `POST /api/tasks/:id/queue/:qid/move` with `{"before": qid}` (operation `queueReorder`) places the message before another queued message; an empty or missing `before` moves it to the end. Moving a message to its current position succeeds, and `before` equal to `:qid` returns 400. A `before` message that left the queue returns 409 `session_busy`; refresh and retry.
+- Edit and move return 204, 404 when `:qid` has left the queue (dispatched, cancelled or consumed), 403 `self_action_forbidden` on the caller's own task and 409 `operation_unavailable` with the declared reason. Success records "Queued message edited from Stage" or "Queued message moved from Stage" without the text.
 
 ### `POST /api/tasks/:id/duplicate`
 New `backlog` task with the same project, title, prompt, images (copied), execution config (launch options included); no copied notes, no tree, no needs, no start time, no schedule.
@@ -1490,6 +1493,7 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 - Task session history (additive, no version bump). Migration 0057 preserves session links by attempt. Task detail and MCP `get_task` expose `sessions`, and `GET /api/tasks/:id/sessions/:attempt` reads the cached snapshot. Activity accepts an attempt over HTTP, MCP and CLI. Historical session references return the owning task and attempt.
 - T3 declares question responses, idle Send, active Steer and Queue, and recent activity from its advertised MCP tools. A T3 Send during a turn returns `session_busy`. Activity file entries can carry `countsUnknown`.
 - Native queue management (additive, no version bump). OpenCode and T3 declare `queueManage` for current-session list, cancel and steer. HTTP adds `GET /api/tasks/:id/queue`, `DELETE /api/tasks/:id/queue/:qid` and `POST /api/tasks/:id/queue/:qid/steer`. MCP adds `queued_messages` and the CLI adds `task queue`. Workers relay them through `adapter.queue`.
+- Queued message edit and reorder (additive, no version bump). Connections declare `queueEdit` and `queueReorder`; T3 offers both, and OpenCode, Codex and Claude Code declare reasons. HTTP adds `PATCH /api/tasks/:id/queue/:qid` and `POST /api/tasks/:id/queue/:qid/move`. Queue previews gain `truncated`. MCP `queued_messages` adds `edit` (`text`) and `move` (`before`), and the CLI adds `task queue --edit QID --text T` and `--move QID [--before QID]`. Workers relay them through `adapter.queueChange`; an older worker reports an update reason.
 - Needs-input task notifications store and push `/tasks/<id>/session`. Task group keys and push tags keep the same IDs. Historical notification records keep their stored URLs.
 - Agent operation parity (additive, no version bump; [ADR 0011](adr/0011-agent-operation-parity.md)): agent callers may complete, reopen, list and answer requests, send messages, read opening prompts, create, rename and archive projects, read project events, edit group membership, manage snippets and delete attachments. 403 `agent_forbidden` on respond and send is now `self_action_forbidden`, only for the caller's own task. `PATCH /api/projects/:id` keeps omitted fields.
 

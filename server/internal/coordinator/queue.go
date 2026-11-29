@@ -64,6 +64,12 @@ func (s *Service) changeQueue(ctx context.Context, id int64, queueID string, ste
 	} else {
 		err = manager.CancelQueued(ctx, *t.Session, queueID)
 	}
+	return s.recordQueueChange(ctx, id, detail, err)
+}
+
+// recordQueueChange maps a queue write's harness error and records a
+// text-free timeline event after a successful write.
+func (s *Service) recordQueueChange(ctx context.Context, id int64, detail string, err error) error {
 	var invalid *execution.Invalid
 	switch {
 	case errors.Is(err, execution.ErrNotFound):
@@ -79,4 +85,58 @@ func (s *Service) changeQueue(ctx context.Context, id int64, queueID string, ste
 		s.log.Warn("record queue action", "task", id, "err", err)
 	}
 	return nil
+}
+
+// EditQueued replaces a pending message's text in the current session's
+// queue. The harness keeps no revision, so the last edit wins.
+func (s *Service) EditQueued(ctx context.Context, id int64, queueID, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return db.Invalid("message text is required")
+	}
+	if len(text) > MaxMessage {
+		return db.Invalid("message text is longer than %d KiB", MaxMessage>>10)
+	}
+	return s.reviseQueue(ctx, id, queueID, execution.OpQueueEdit, "Queued message edited from Stage",
+		func(a execution.Catalog, ref execution.SessionRef) (bool, error) {
+			editor, ok := execution.As[execution.QueueEditor](a)
+			if !ok {
+				return false, nil
+			}
+			return true, editor.EditQueued(ctx, ref, queueID, text)
+		})
+}
+
+// MoveQueued moves a pending message before another pending message, or to
+// the end of the current session's queue when before is empty.
+func (s *Service) MoveQueued(ctx context.Context, id int64, queueID, before string) error {
+	if before != "" && before == queueID {
+		return db.Invalid("a queued message cannot move before itself")
+	}
+	return s.reviseQueue(ctx, id, queueID, execution.OpQueueReorder, "Queued message moved from Stage",
+		func(a execution.Catalog, ref execution.SessionRef) (bool, error) {
+			reorderer, ok := execution.As[execution.QueueReorderer](a)
+			if !ok {
+				return false, nil
+			}
+			return true, reorderer.MoveQueued(ctx, ref, queueID, before)
+		})
+}
+
+// reviseQueue runs an edit or a move. apply reports false when the adapter
+// lacks the optional interface for op.
+func (s *Service) reviseQueue(ctx context.Context, id int64, queueID string, op execution.Op, detail string,
+	apply func(execution.Catalog, execution.SessionRef) (bool, error)) error {
+	if strings.TrimSpace(queueID) == "" {
+		return db.Invalid("queued message id is required")
+	}
+	defer s.lock(id)()
+	t, a, err := s.sessionOperation(ctx, id, op)
+	if err != nil {
+		return err
+	}
+	implemented, err := apply(a, *t.Session)
+	if !implemented {
+		return unavailable(op, "this connection does not provide "+string(op))
+	}
+	return s.recordQueueChange(ctx, id, detail, err)
 }

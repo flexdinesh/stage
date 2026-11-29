@@ -266,6 +266,7 @@ func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
 			return out.Bounded(q)
 		}),
 		KindQueue:           h.with(manageQueue),
+		KindQueueChange:     h.with(changeQueue),
 		KindAct:             h.with(act),
 		KindWorkspaceAdd:    h.with(addWorkspace),
 		KindDirectoryBrowse: h.with(browseDirectory),
@@ -415,6 +416,29 @@ func manageQueue(ctx context.Context, a execution.Adapter, env workerchan.Envelo
 		return Empty{}, manager.PromoteQueued(ctx, r.Session, r.ID)
 	default:
 		return nil, &execution.Invalid{Reason: "unknown queue action"}
+	}
+}
+
+func changeQueue(ctx context.Context, a execution.Adapter, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
+	var r QueueChangeRequest
+	if err := decode(env, &r); err != nil {
+		return nil, err
+	}
+	switch r.Action {
+	case "edit":
+		editor, ok := execution.As[execution.QueueEditor](a)
+		if !ok {
+			return nil, unsupported("queued message editing")
+		}
+		return Empty{}, editor.EditQueued(ctx, r.Session, r.ID, r.Text)
+	case "move":
+		reorderer, ok := execution.As[execution.QueueReorderer](a)
+		if !ok {
+			return nil, unsupported("queued message reordering")
+		}
+		return Empty{}, reorderer.MoveQueued(ctx, r.Session, r.ID, r.Before)
+	default:
+		return nil, &execution.Invalid{Reason: "unknown queue change"}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,5 +211,79 @@ func TestTaskQueueCommand(t *testing.T) {
 	}
 	if code, stdout, stderr := h.run("", "task", "queue", id); code != 0 || !strings.Contains(stdout, "No queued messages") {
 		t.Fatalf("empty: %d %s %s", code, stdout, stderr)
+	}
+}
+
+func TestTaskQueueEditAndMoveCommands(t *testing.T) {
+	h := newHarness(t)
+	c := client.New(h.url)
+	p := h.project("/w/cli-queue-change")
+	task, err := c.CreateTask(t.Context(), client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: h.workspaceID(p), Title: "Queue change", Prompt: "x", Start: true})
+	if err != nil || task.Session == nil {
+		t.Fatal(task, err)
+	}
+	id := fmt.Sprint(task.ID)
+	for _, message := range []string{"first", "second", "third"} {
+		if code, stdout, stderr := h.run("", "task", "send", id, "--queue", "--text", message); code != 0 {
+			t.Fatalf("queue send: %d %s %s", code, stdout, stderr)
+		}
+	}
+	list := func() []execution.QueuedMessage {
+		t.Helper()
+		code, stdout, stderr := h.run("", "task", "queue", id, "--json")
+		if code != 0 {
+			t.Fatalf("list JSON: %d %s %s", code, stdout, stderr)
+		}
+		return decode[client.SessionQueue](t, stdout).Messages
+	}
+	texts := func() []string {
+		t.Helper()
+		var out []string
+		for _, message := range list() {
+			out = append(out, message.Text)
+		}
+		return out
+	}
+	messages := list()
+	first, second, third := messages[0].ID, messages[1].ID, messages[2].ID
+	for _, args := range [][]string{
+		{"--edit", second},
+		{"--text", "x"},
+		{"--before", first},
+		{"--edit", second, "--text", "x", "--move", third},
+		{"--move", third, "--cancel", first},
+	} {
+		if code, _, stderr := h.run("", append([]string{"task", "queue", id}, args...)...); code != 2 {
+			t.Fatalf("usage %q: %d %s", args, code, stderr)
+		}
+	}
+	h.caller = agentctx.Caller{Session: task.Session}
+	if code, _, stderr := h.run("", "task", "queue", id, "--edit", second, "--text", "mine"); code != 1 || !strings.Contains(stderr, "change its own session's queue") {
+		t.Fatalf("edit own: %d %s", code, stderr)
+	}
+	if code, _, stderr := h.run("", "task", "queue", id, "--move", third); code != 1 || !strings.Contains(stderr, "change its own session's queue") {
+		t.Fatalf("move own: %d %s", code, stderr)
+	}
+	h.caller = agentctx.Caller{}
+	if code, stdout, stderr := h.run("", "task", "queue", id, "--edit", second, "--text", "second, revised"); code != 0 || !strings.Contains(stdout, "Edited queued message") {
+		t.Fatalf("edit: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := h.run("", "task", "queue", id, "--move", third, "--before", first); code != 0 || !strings.Contains(stdout, "before "+first) {
+		t.Fatalf("move before: %d %s %s", code, stdout, stderr)
+	}
+	if got := texts(); !slices.Equal(got, []string{"third", "first", "second, revised"}) {
+		t.Fatalf("after move before %q", got)
+	}
+	if code, stdout, stderr := h.run("", "task", "queue", id, "--move", third); code != 0 || !strings.Contains(stdout, "to the end") {
+		t.Fatalf("move to end: %d %s %s", code, stdout, stderr)
+	}
+	if got := texts(); !slices.Equal(got, []string{"first", "second, revised", "third"}) {
+		t.Fatalf("after move to end %q", got)
+	}
+	if code, stdout, stderr := h.run("", "task", "queue", id, "--move", first, "--before", "gone"); code != 1 || !strings.Contains(stderr, "no longer queued") {
+		t.Fatalf("move before gone: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := h.run("", "task", "queue", id, "--edit", "gone", "--text", "x"); code != 1 || !strings.Contains(stderr, "no longer pending") {
+		t.Fatalf("edit gone: %d %s %s", code, stdout, stderr)
 	}
 }

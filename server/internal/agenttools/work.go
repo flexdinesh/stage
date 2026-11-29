@@ -28,7 +28,7 @@ func addWorkTools(s *mcp.Server, o *Ops, ro *mcp.ToolAnnotations) {
 	add(s, o, "respond_request", "Answer a pending request of a task's session with option, text or answers (by question id)."+selfRule, nil, o.RespondRequest)
 	add(s, o, "send_message", "Deliver a message to a task's session. Use send (default) to start a new turn after the previous one ends, steer to inject into the running turn, or queue to let the harness deliver it as the next turn. Availability is declared per connection operation."+selfRule, nil, o.SendMessage)
 	add(s, o, "get_session_activity", "Read bounded recent activity, plan and changed files for a task's current session or recorded attempt, including your own task. Requires the session connection's activity operation.", ro, o.GetSessionActivity)
-	add(s, o, "queued_messages", "List, cancel or steer messages in the current session's native queue. Requires queueManage. Listing your own queue is allowed. Changes to your own queue are refused.", nil, o.QueuedMessages)
+	add(s, o, "queued_messages", "List, cancel, steer, edit or move messages in the current session's native queue. List, cancel and steer require queueManage; edit requires queueEdit and move requires queueReorder. Edit replaces the whole text and the last edit wins. Move places the message before another queued message, or at the end without before. Listing your own queue is allowed. Changes to your own queue are refused.", nil, o.QueuedMessages)
 }
 
 func (o *Ops) GetCompletionPreview(ctx context.Context, a TaskIDArgs) (db.CompletionPreview, error) {
@@ -154,8 +154,10 @@ func (o *Ops) GetSessionActivity(ctx context.Context, a SessionActivityArgs) (cl
 type QueuedMessagesArgs struct {
 	CallerArgs
 	TaskID int64       `json:"taskId" jsonschema:"task whose native session queue to read or change"`
-	Action QueueAction `json:"action" jsonschema:"list, cancel or steer"`
-	ID     string      `json:"id,omitempty" jsonschema:"queued message id from list, required for cancel or steer"`
+	Action QueueAction `json:"action" jsonschema:"list, cancel, steer, edit or move"`
+	ID     string      `json:"id,omitempty" jsonschema:"queued message id from list, required for every action except list"`
+	Text   string      `json:"text,omitempty" jsonschema:"replacement text, required for edit"`
+	Before string      `json:"before,omitempty" jsonschema:"for move: queued message id to place this message before; omit to move it to the end"`
 }
 
 type QueueAction string
@@ -167,27 +169,42 @@ type QueuedMessagesOut struct {
 
 func (o *Ops) QueuedMessages(ctx context.Context, a QueuedMessagesArgs) (QueuedMessagesOut, error) {
 	switch a.Action {
-	case "list":
+	case "list", "cancel", "steer", "edit", "move":
+	default:
+		return QueuedMessagesOut{}, fmt.Errorf("action must be list, cancel, steer, edit or move")
+	}
+	if a.Text != "" && a.Action != "edit" {
+		return QueuedMessagesOut{}, fmt.Errorf("text can only be used with edit")
+	}
+	if a.Before != "" && a.Action != "move" {
+		return QueuedMessagesOut{}, fmt.Errorf("before can only be used with move")
+	}
+	if a.Action == "list" {
 		if a.ID != "" {
-			return QueuedMessagesOut{}, fmt.Errorf("id can only be used with cancel or steer")
+			return QueuedMessagesOut{}, fmt.Errorf("id cannot be used with list")
 		}
 		out, err := o.Client.QueuedMessages(ctx, a.TaskID)
 		return QueuedMessagesOut{Messages: out.Messages}, err
-	case "cancel", "steer":
-		if strings.TrimSpace(a.ID) == "" {
-			return QueuedMessagesOut{}, fmt.Errorf("id is required for %s", a.Action)
-		}
-		c, err := o.caller(ctx, a.CallerArgs)
-		if err != nil {
-			return QueuedMessagesOut{}, err
-		}
-		change := o.Client.CancelQueued
-		if a.Action == "steer" {
-			change = o.Client.PromoteQueued
-		}
-		err = change(ctx, a.TaskID, a.ID, c.Session)
-		return QueuedMessagesOut{OK: err == nil}, err
-	default:
-		return QueuedMessagesOut{}, fmt.Errorf("action must be list, cancel or steer")
 	}
+	if strings.TrimSpace(a.ID) == "" {
+		return QueuedMessagesOut{}, fmt.Errorf("id is required for %s", a.Action)
+	}
+	if a.Action == "edit" && strings.TrimSpace(a.Text) == "" {
+		return QueuedMessagesOut{}, fmt.Errorf("text is required for edit")
+	}
+	c, err := o.caller(ctx, a.CallerArgs)
+	if err != nil {
+		return QueuedMessagesOut{}, err
+	}
+	switch a.Action {
+	case "cancel":
+		err = o.Client.CancelQueued(ctx, a.TaskID, a.ID, c.Session)
+	case "steer":
+		err = o.Client.PromoteQueued(ctx, a.TaskID, a.ID, c.Session)
+	case "edit":
+		err = o.Client.EditQueued(ctx, a.TaskID, a.ID, a.Text, c.Session)
+	case "move":
+		err = o.Client.MoveQueued(ctx, a.TaskID, a.ID, a.Before, c.Session)
+	}
+	return QueuedMessagesOut{OK: err == nil}, err
 }

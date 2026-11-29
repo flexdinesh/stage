@@ -70,7 +70,7 @@ func TestMCPQueuePages(t *testing.T) {
 	})
 	c := newTestClient(t, f, f.adminToken, NewMemoryTokenStore())
 	got, err := c.ListQueued(ctxT(t), "thread-1")
-	want := []QueuedRun{{ID: "run-5", Text: "first"}, {ID: "run-3", Text: "second"}}
+	want := []QueuedRun{{ID: "run-5", Text: "first", Truncated: true}, {ID: "run-3", Text: "second"}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("queue = %+v, %v, want %+v", got, err, want)
 	}

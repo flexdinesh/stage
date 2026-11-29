@@ -229,6 +229,8 @@ func operations() map[execution.Op]execution.Availability {
 		execution.OpSteer:           {Reason: steerUnavailable},
 		execution.OpQueue:           {Reason: queueUnavailable},
 		execution.OpQueueManage:     {Reason: queueManageUnavailable},
+		execution.OpQueueEdit:       {Reason: queueEditUnavailable},
+		execution.OpQueueReorder:    {Reason: queueReorderUnavailable},
 		execution.OpActivity:        {Reason: activityUnavailable},
 		execution.OpSessionSearch:   {Reason: sessionSearchUnavailable},
 		execution.OpImages:          {Reason: "Image attachment delivery has not been verified for this adapter."},
