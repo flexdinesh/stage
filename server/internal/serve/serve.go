@@ -41,6 +41,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/schedule"
 	"github.com/flexdinesh/stage/server/internal/steering"
+	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/webui"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 	"github.com/flexdinesh/stage/server/internal/workevent"
@@ -75,6 +76,12 @@ type Options struct {
 	// anything else; a non-nil logger it returns replaces Logger (the macOS
 	// managed log file, which a losing process must never rotate).
 	OnLocked func() (*slog.Logger, error)
+	// UpdateSource is where worker updates read releases and commits
+	// (nil: GitHub, docs/adr/0015-worker-updates.md).
+	UpdateSource updates.GitHub
+	// UpdateMain is the build workers are compared with (zero: this
+	// binary's; tests).
+	UpdateMain updates.Build
 }
 
 // Service names the manager supervising a managed server.
@@ -481,7 +488,7 @@ func Run(ctx context.Context, o Options) error {
 			}
 			return c
 		},
-		Harnesses: registry, Channels: channels, Machines: hosts,
+		Harnesses: registry, Channels: channels, Machines: hosts, Updates: api.NewUpdates(store, channels, o.UpdateMain, updateSource(o.UpdateSource), logger),
 		MCP: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mcpHandler.ServeHTTP(w, r) }),
 	})
 	mcpHandler = access.MCP(agenttools.HTTPHandler(&agenttools.Ops{
@@ -634,4 +641,17 @@ func pruneNotifications(ctx context.Context, store *db.Store, log *slog.Logger, 
 		case <-t.C:
 		}
 	}
+}
+
+// updateSource is src, or GitHub, with GH_TOKEN or GITHUB_TOKEN when set
+// (the repository is public: no token is needed).
+func updateSource(src updates.GitHub) updates.GitHub {
+	if src != nil {
+		return src
+	}
+	token := os.Getenv("GH_TOKEN")
+	if token == "" {
+		token = os.Getenv("GITHUB_TOKEN")
+	}
+	return install.NewGitHub(token)
 }

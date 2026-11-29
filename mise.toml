@@ -241,7 +241,7 @@ go test -tags e2e -count=1 -v ./e2e
 
 [tasks.up]
 description = "Build and run the production stack in compose"
-run = "docker compose up -d --build"
+run = "STAGE_COMMIT=$(git rev-parse HEAD)$(git diff --quiet HEAD || echo -dirty) docker compose up -d --build"
 
 [tasks.down]
 description = "Stop the production stack (data volume kept)"

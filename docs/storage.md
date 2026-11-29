@@ -682,6 +682,11 @@ and paging. (Thread search was removed with API v3.)
   and adoption update history in the same transaction as the current
   pointer. Deleting a task cascades to its history. Database copies
   preserve the rows and timestamps.
+  Paired migration 0058 `machine_update_policy` adds
+  `machines.update_policy` (text, default `notify`, checked `off`,
+  `notify` or `auto`): the worker update policy of each machine, set by
+  `SetMachineUpdatePolicy` (a machine not removed). Existing machines take
+  the default; no backfill; copies carry it.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

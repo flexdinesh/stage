@@ -38,6 +38,12 @@ type machineInfoJSON struct {
 	CreatedBy   int64                  `json:"createdBy"`
 	CreatedAt   time.Time              `json:"createdAt"`
 	Connections []db.MachineConnection `json:"connections"`
+	// Build is the build the machine runs: the server's own for the local
+	// machine, what a connected worker reports (null when unknown).
+	Build *buildJSON `json:"build"`
+	// Update is a remote machine's update state (null for the local
+	// machine, which updates only when someone runs it).
+	Update *updateJSON `json:"update"`
 }
 
 // Machine statuses.
@@ -48,7 +54,7 @@ const (
 	machineNeedsUpdate = "needs_update"
 )
 
-func (s *server) toMachineJSON(m db.MachineInfo) machineInfoJSON {
+func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInfoJSON {
 	out := machineInfoJSON{
 		ID: m.ID, Label: m.Label, Kind: "remote", Status: machineOffline, LastSeenAt: m.LastSeenAt,
 		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections,
@@ -87,6 +93,7 @@ func (s *server) toMachineJSON(m db.MachineInfo) machineInfoJSON {
 	if version != "" {
 		out.Version = &version
 	}
+	s.machineUpdate(ctx, m, &out)
 	return out
 }
 
@@ -97,7 +104,7 @@ func (s *server) listMachines(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := make([]machineInfoJSON, len(ms))
 	for i, m := range ms {
-		out[i] = s.toMachineJSON(m)
+		out[i] = s.toMachineJSON(r.Context(), m)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": out})
 	return nil
@@ -108,7 +115,7 @@ func (s *server) writeMachine(w http.ResponseWriter, r *http.Request, id int64) 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.toMachineJSON(m))
+	writeJSON(w, http.StatusOK, s.toMachineJSON(r.Context(), m))
 	return nil
 }
 
@@ -126,13 +133,28 @@ func (s *server) renameMachine(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var body struct {
-		Label string `json:"label"`
+		Label        *string `json:"label"`
+		UpdatePolicy *string `json:"updatePolicy"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
 	}
-	if err := s.Store.RenameMachine(r.Context(), id, body.Label); err != nil {
-		return err
+	if body.Label == nil && body.UpdatePolicy == nil {
+		return db.Invalid("Send label, updatePolicy or both.")
+	}
+	if body.UpdatePolicy != nil && id == s.Engine.Connections.Machines().DefaultID() {
+		return &db.ConflictError{Code: "local_machine", Msg: "This computer runs the Stage server: it updates only when you update Stage here."}
+	}
+	if body.Label != nil {
+		if err := s.Store.RenameMachine(r.Context(), id, *body.Label); err != nil {
+			return err
+		}
+	}
+	if body.UpdatePolicy != nil {
+		if err := s.Store.SetMachineUpdatePolicy(r.Context(), id, *body.UpdatePolicy); err != nil {
+			return err
+		}
+		go s.Updates.Reconcile(context.WithoutCancel(r.Context()), id)
 	}
 	return s.writeMachine(w, r, id)
 }

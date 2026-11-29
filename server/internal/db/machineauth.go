@@ -334,6 +334,28 @@ func (s *Store) RenameMachine(ctx context.Context, id int64, label string) error
 	return err
 }
 
+// Worker update policies (machines.update_policy, migration 0058).
+const (
+	UpdatePolicyOff    = "off"    // never update
+	UpdatePolicyNotify = "notify" // report an available update (default)
+	UpdatePolicyAuto   = "auto"   // the worker updates itself
+)
+
+// SetMachineUpdatePolicy sets a machine's worker update policy (an
+// UpdatePolicy* value; ErrNotFound when the machine is unknown or removed).
+func (s *Store) SetMachineUpdatePolicy(ctx context.Context, id int64, policy string) error {
+	switch policy {
+	case UpdatePolicyOff, UpdatePolicyNotify, UpdatePolicyAuto:
+	default:
+		return Invalid("An update policy must be %s, %s or %s.", UpdatePolicyOff, UpdatePolicyNotify, UpdatePolicyAuto)
+	}
+	set, err := write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetUpdatePolicy(ctx, id, policy) })
+	if err == nil && !set {
+		err = ErrNotFound
+	}
+	return err
+}
+
 // RemoveMachine removes a remote machine: its token is revoked and its
 // active connections retire as history, under the rules of a replaced
 // instance (a connection nothing references is deleted). Unlaunched tasks

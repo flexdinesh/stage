@@ -581,6 +581,14 @@ every `ready` (`build`: `identity`, `version`, `commit`, `channel`,
   process within 2 minutes, reads as failed. A live channel checks it
   every 5s and sends a new `ready` when it changes, so the main server
   sees the result after the restart.
+- **Main server.** `server/internal/updates` compares each worker's
+  build with the main server's own (fixed for the process: nothing polls)
+  when it becomes ready, when its policy changes and when machines are
+  read, and sends `worker.update` under the `auto` policy
+  ([api.md](api.md#machines)). Release and commit lookups use GitHub's API
+  anonymously (`GH_TOKEN` or `GITHUB_TOKEN` when set); a failure reads as
+  `unknown`. Containers know their commit only when built with the
+  `STAGE_COMMIT` build arg (`mise run up` passes it).
 
 ### Worker observation files
 

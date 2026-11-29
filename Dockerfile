@@ -24,7 +24,16 @@ COPY --from=web /src/apps/web/dist/ ./internal/webui/dist/
 # The only build with the postgres tag (docs/storage.md): the image runs on
 # SQLite by default or on Postgres when STAGE_DATABASE_URL is set.
 # Release, desktop and CLI builds never contain the Postgres driver.
-RUN CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags="-s -w" -o /out/stage ./cmd/stage
+# Build stamp (docs/adr/0015-worker-updates.md): the commit lets the main
+# server tell workers which build to run. Empty args leave the binary
+# unstamped (version dev, no commit).
+ARG STAGE_VERSION=
+ARG STAGE_COMMIT=
+RUN BI=github.com/flexdinesh/stage/server/internal/buildinfo; \
+    X=""; \
+    if [ -n "$STAGE_VERSION" ]; then X="$X -X $BI.Version=$STAGE_VERSION"; fi; \
+    if [ -n "$STAGE_COMMIT" ]; then X="$X -X $BI.Commit=$STAGE_COMMIT"; fi; \
+    CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags="-s -w$X" -o /out/stage ./cmd/stage
 # Data dir (SQLite database, or on Postgres only the lock and sockets), owned by distroless nonroot (65532), so a
 # named volume mounted at /data starts out writable.
 RUN mkdir -p /out/root/data && chown 65532:65532 /out/root/data && chmod 0700 /out/root/data

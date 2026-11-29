@@ -105,6 +105,24 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	55: {{"existing binding has no finish or completion", seedV0055Steerer, checkV0055SteeringFinish}},
 	56: {{"notification subjects keep history and extend saved filters", seedV0056NotificationSubjects, checkV0056NotificationSubjects}},
 	57: {{"current task sessions backfilled", seedV0057TaskSessions, checkV0057TaskSessions}},
+	58: {{"existing machines notify; policy checked", seedV0058Machines, checkV0058UpdatePolicy}},
+}
+
+func seedV0058Machines(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	mustExec(t, pool, `INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`)
+}
+
+func checkV0058UpdatePolicy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,update_policy FROM machines ORDER BY id`, "1|notify", "2|notify")
+	if _, err := pool.Exec(`UPDATE machines SET update_policy='always' WHERE id=2`); err == nil {
+		t.Fatal("accepted an unknown update policy")
+	}
+	mustExec(t, pool, `UPDATE machines SET update_policy='auto' WHERE id=2`)
+	mustExec(t, pool, `UPDATE machines SET update_policy='off' WHERE id=1`)
+	wantRows(t, pool, `SELECT id,update_policy FROM machines ORDER BY id`, "1|off", "2|auto")
+	wantRows(t, pool, `SELECT label,version FROM machines WHERE id=2`, "worker|1.2.3")
 }
 
 func checkV0053SteeringLaunchContext(t *testing.T, pool *sqlite.DB) {

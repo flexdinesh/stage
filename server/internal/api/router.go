@@ -23,6 +23,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -67,6 +68,9 @@ type Deps struct {
 	// Machines hosts remote machines as they join and are removed (nil:
 	// none are hosted).
 	Machines MachineHosts
+	// Updates assesses and updates workers (nil: one without GitHub, on
+	// Channels, for this binary's build).
+	Updates *updates.Service
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -114,6 +118,9 @@ func NewRouter(deps Deps) http.Handler {
 		s.Channels = newChannelHub(context.Background(), s.Store)
 	}
 	s.Channels.SetHarnessKinds(s.registry().Kinds())
+	if s.Updates == nil {
+		s.Updates = NewUpdates(s.Store, s.Channels, updates.Build{}, nil, s.log)
+	}
 	mux := http.NewServeMux()
 	s.mux = mux
 	handle := func(scope routeScope, pattern string, fn func(http.ResponseWriter, *http.Request) error) {
@@ -186,6 +193,7 @@ func NewRouter(deps Deps) http.Handler {
 	h("PATCH /api/machines/{id}", s.renameMachine)
 	h("DELETE /api/machines/{id}", s.removeMachine)
 	h("POST /api/machines/{id}/ping", s.pingMachine)
+	h("POST /api/machines/{id}/update", s.updateMachine)
 	mux.Handle("POST /api/worker/join", s.worker(false, true, false, s.joinWorker))
 	mux.Handle("GET /api/worker/machine", s.worker(true, true, true, s.workerMachine))
 	mux.Handle("GET /api/worker/channel", s.worker(true, false, true, s.workerChannelStream))

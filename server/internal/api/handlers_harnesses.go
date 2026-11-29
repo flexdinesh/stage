@@ -86,7 +86,7 @@ func (s *server) listHarnesses(w http.ResponseWriter, r *http.Request) error {
 		d.Setup.Actions = visibleActions(d.Setup.Actions, execution.TargetConnection, actionCaller(r))
 		out = append(out, harnessJSON{Descriptor: d, Availability: allows(d), Connectable: connectable})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"machine": machineJSON{machineInfoJSON: s.toMachineJSON(m), Profile: profile}, "harnesses": out})
+	writeJSON(w, http.StatusOK, map[string]any{"machine": machineJSON{machineInfoJSON: s.toMachineJSON(r.Context(), m), Profile: profile}, "harnesses": out})
 	return nil
 }
 

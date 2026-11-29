@@ -135,7 +135,7 @@ Release builds also exclude local state by construction: they build from `git ar
 
 Releases are not signed. `checksums.txt` and the manifest's hashes catch a corrupted download, not a tampered release: trust rests on the GitHub account and HTTPS (as Zero does). Updates are explicit: `stage update` (or the install script again) verifies the release and runs its own `stage install` ([install.md](install.md)). MyGo's signed self-update (`updates` in `mygo.config.ts`, an Ed25519 key) is deliberately not configured; turning it on later needs a key the maintainer owns, and apps installed before then reinstall once.
 
-The repository is private for now: downloading release assets needs an authenticated `gh`.
+The repository is public: release assets download anonymously.
 
 ## macOS
 
@@ -153,5 +153,5 @@ Never rebuild a published version: publish a new patch instead.
 ## For successors
 
 - The installer ([install.md](install.md)) reads `stage-release.json` and `checksums.txt` (exactly the manifest's artifacts), picks the headless archive or this platform's desktop tar.gz, and checks the unpacked CLI against `cli.path`/`cli.sha256`. `scripts/install.sh` derives the asset names above and the CLI member (`<id>-<v>-<os>-<arch>/stage`, `bin/stage`, `Stage.app/Contents/Resources/bin/stage`). `scripts/install-dev.sh` uses `STAGE_DIST_OUT`.
-- In-app updates, if wanted later, call the same authority (`stage update`); MyGo's own updater stays off (it would swap the bundle without restarting the service). Signing needs a key and a signature check in `stage install`.
+- In-app updates, if wanted later, call the same authority (`stage update`); MyGo's own updater stays off (it would swap the bundle without restarting the service). Signing needs a key and a signature check in `stage install`. Workers already update through it when their main server asks ([ADR 0015](adr/0015-worker-updates.md)).
 - The macOS release path is implemented but unverified until a Mac with a Developer ID runs it.

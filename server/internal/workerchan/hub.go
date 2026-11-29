@@ -56,7 +56,7 @@ type Hub struct {
 	initializing  map[string]bool
 	kinds         []string
 	callbackKinds []string
-	onReady       func(machineID int64)
+	onReady       []func(machineID int64)
 }
 
 // Callback answers one worker-initiated call that names a pending request
@@ -197,10 +197,11 @@ func (h *Hub) advertised() ([]string, []string) {
 	return kinds, slices.Compact(channels)
 }
 
-// OnReady runs after a new ready snapshot is published for a machine.
+// OnReady adds fn, run after a new ready snapshot is published for a
+// machine (listeners run in the order added and must not block).
 func (h *Hub) OnReady(fn func(machineID int64)) {
 	h.mu.Lock()
-	h.onReady = fn
+	h.onReady = append(h.onReady, fn)
 	h.mu.Unlock()
 }
 
@@ -514,10 +515,10 @@ func (h *Hub) publish(s *Session, body json.RawMessage) error {
 		return nil
 	}
 	s.ready = &next
-	ready := h.onReady
+	ready := slices.Clone(h.onReady)
 	h.mu.Unlock()
-	if ready != nil {
-		ready(s.MachineID)
+	for _, fn := range ready {
+		fn(s.MachineID)
 	}
 	return nil
 }

@@ -226,9 +226,23 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   "version": "v1.5.0",           // the build it runs: the server's for local; null when unknown
   "createdBy": 1,                // the user who created its pairing code
   "createdAt": "2026-11-22T10:00:00Z",
-  "connections": [{ "id": 7, "harness": "t3", "label": "env a" }]   // its active harness connections
+  "connections": [{ "id": 7, "harness": "t3", "label": "env a" }],  // its active harness connections
+  // the build it runs: the server's own for local (mode "", updatable false);
+  // what a connected worker reports in ready; null while offline or for a worker that does not report it
+  "build": { "identity": "stage-dev", "version": "0.0.0-dev.g1a2b3c4d5e6f", "commit": "<40 hex>", "channel": "dev",  // stable | dev
+             "mode": "headless", "updatable": true },   // reason, when not updatable, names the fix
+  // worker updates (ADR 0015); null for the local machine
+  "update": {
+    "policy": "notify",          // off | notify (default) | auto
+    "status": "behind",          // up_to_date | behind | ahead | diverged | unsupported | unknown (offline, GitHub unreachable, unstamped main)
+    "target": "<40 hex>",        // what it should run: main's commit (dev); main's version, or under a dev main the newest release main's commit contains (stable); null unknown
+    "reason": "",                // why, for unsupported, unknown, ahead and diverged
+    "last": null                 // the worker's latest run: {target, channel, state: running|succeeded|failed|rolled_back, check, startedAt, finishedAt, exit, message, logTail}
+  }
 }
 ```
+
+Statuses are computed when read and when a worker becomes ready; nothing polls. Dev commits compare through GitHub's compare API (anonymous, cached per commit pair; `GH_TOKEN`/`GITHUB_TOKEN` when set). Under `auto`, a `behind`, updatable worker is sent its target when it becomes ready or its policy changes: once per target per server process, never a target whose last run failed or rolled back, never backward ([ADR 0015](adr/0015-worker-updates.md)).
 
 ### `GET /api/machines`
 200 `{ "machines": [Machine] }`, machines not removed, by id (local first).
@@ -237,13 +251,16 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
 200 `Machine`. 404 unknown or removed.
 
 ### `PATCH /api/machines/{id}`
-Body (strict) `{ "label": string }`: trimmed, nonblank, at most 100 characters. 200 `Machine`. 400 invalid. 404 unknown or removed.
+Body (strict) `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }`, at least one. `label`: trimmed, nonblank, at most 100 characters. `updatePolicy` on machine 1 is 409 `local_machine` (the server updates only when someone runs it); a changed policy is applied at once (auto may send an update). 200 `Machine`. 400 invalid. 404 unknown or removed.
 
 ### `DELETE /api/machines/{id}`
 Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label. 409 `local_machine` for machine 1. 404 unknown or already removed.
 
 ### `POST /api/machines/{id}/ping`
 A round trip through the machine's worker channel. 200 `{ "machineId": 2, "latencyMs": 3, "version": "v1.5.0" }` (`version`: the build the worker reports). Machine 1 answers at once (`latencyMs` 0, the server's version). 409 `machine_offline` without a live channel, `machine_setup_starting` before ready, or `operation_unavailable` when the worker omits ping; 504 `lost_reply` when no reply came within 10s (the channel dropped or the worker did not answer); 502 with the worker's error `code` when it answered with an error. 404 unknown or removed.
+
+### `POST /api/machines/{id}/update`
+Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; its outcome arrives in `update.last`. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker cannot update itself, or does not report its build; message names the fix), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
 
 ### `POST /api/machines/pairings`
 Create a one-time pairing code that adds a machine. Body (strict, may be empty) `{ "label"?: string }` (the new machine's name; default: the name the worker suggests, else `Machine <id>`). 201, `Cache-Control: no-store`:

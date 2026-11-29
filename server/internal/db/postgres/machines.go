@@ -20,13 +20,13 @@ func (r machines) Get(ctx context.Context, id int64) (store.Machine, error) {
 }
 
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -111,6 +111,11 @@ func (r machines) SetLabelIfEmpty(ctx context.Context, id int64, label string) (
 
 func (r machines) Rename(ctx context.Context, id int64, label string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET label=$2 WHERE id=$1 AND removed_at IS NULL`, id, label)
+	return res.RowsAffected() > 0, err
+}
+
+func (r machines) SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET update_policy=$2 WHERE id=$1 AND removed_at IS NULL`, id, policy)
 	return res.RowsAffected() > 0, err
 }
 

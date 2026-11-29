@@ -132,7 +132,41 @@ func TestMachinesListRenameRemove(t *testing.T) {
 	}
 	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"label": " "}, 400, nil)
 	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"name": "x"}, 400, nil)
+	// Update policy (docs/adr/0015-worker-updates.md).
 	var conflict errOut
+	var full struct {
+		Update *struct {
+			Policy, Status, Reason string
+		} `json:"update"`
+		Build *struct{ Commit, Channel string } `json:"build"`
+	}
+	e.must("GET", fmt.Sprintf("/api/machines/%d", j.MachineID), nil, 200, &full)
+	if full.Update == nil || full.Update.Policy != "notify" || full.Update.Status != "unknown" || full.Update.Reason == "" || full.Build != nil {
+		t.Fatalf("offline update %+v build %+v", full.Update, full.Build)
+	}
+	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"updatePolicy": "auto"}, 200, &full)
+	if full.Update.Policy != "auto" {
+		t.Fatalf("policy %+v", full.Update)
+	}
+	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{"updatePolicy": "always"}, 400, nil)
+	e.must("PATCH", fmt.Sprintf("/api/machines/%d", j.MachineID), map[string]any{}, 400, nil)
+	e.must("PATCH", "/api/machines/1", map[string]any{"updatePolicy": "auto"}, 409, &conflict)
+	if conflict.Code != "local_machine" {
+		t.Fatalf("local policy %+v", conflict)
+	}
+	e.must("POST", fmt.Sprintf("/api/machines/%d/update", j.MachineID), map[string]any{}, 409, &conflict)
+	if conflict.Code != "machine_offline" {
+		t.Fatalf("offline update %+v", conflict)
+	}
+	e.must("POST", "/api/machines/1/update", map[string]any{}, 409, &conflict)
+	if conflict.Code != "local_machine" {
+		t.Fatalf("local update %+v", conflict)
+	}
+	e.must("GET", "/api/machines/1", nil, 200, &full)
+	if full.Update != nil || full.Build == nil {
+		t.Fatalf("local update %+v build %+v", full.Update, full.Build)
+	}
+	conflict = errOut{}
 	e.must("DELETE", "/api/machines/1", nil, 409, &conflict)
 	if conflict.Code != "local_machine" {
 		t.Fatalf("remove local %+v", conflict)
