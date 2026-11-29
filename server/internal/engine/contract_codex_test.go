@@ -194,7 +194,7 @@ func TestContractCodexDeliveryAndActivity(t *testing.T) {
 		}
 		var conflict *db.ConflictError
 		if _, err := send(execution.DeliveryQueue, "later"); !errors.As(err, &conflict) ||
-			conflict.Code != "operation_unavailable" || !strings.Contains(conflict.Msg, "Codex queues messages only in its own client.") {
+			conflict.Code != "operation_unavailable" || !strings.Contains(conflict.Msg, "Codex's queue API is experimental, so Stage cannot queue messages yet.") {
 			t.Fatal(err)
 		}
 		if _, err := send(execution.DeliverySend, "busy"); !errors.As(err, &conflict) || conflict.Code != "session_busy" {

@@ -139,7 +139,7 @@ shared session view and can add its own sections.
 | --- | --- | --- | --- | --- | --- | --- |
 | OpenCode (shipped in 04) | Permissions (once/always/reject) and forms | Idle prompt | Prompt with `steer` | Prompt with `queue` | `/message`, `/diff`, `Session.Info` | Native `/inbox` list, delete and delivery update (shipped in 09) |
 | T3 (shipped in 05) | Questions via `t3_pending_request`. Permission approvals use **Open in T3**. | `t3_thread_send` with `queue` after the turn ends | `t3_thread_send` with `steer` | `t3_thread_send` with `queue` while a turn runs | `t3_thread_read` activity | `t3_queue` list, cancel and promote (shipped in 09) |
-| Codex (shipped in 06 and 07) | Command, file-change and permissions approvals on tracked active threads through `thread/resume` and a held subscription (0.172+) | `turn/start` after a finished turn | `turn/steer` with `expectedTurnId` | Unavailable (experimental) | `thread/items/list` with thread metadata | Codex queues messages only in its own client. |
+| Codex (shipped in 06 and 07) | Command, file-change and permissions approvals on tracked active threads through `thread/resume` and a held subscription (0.172+) | `turn/start` after a finished turn | `turn/steer` with `expectedTurnId` | Unavailable: `thread/queue/add` requires `experimentalApi` | `thread/items/list` with thread metadata | Unavailable: `thread/queue/{list,delete,start}` require `experimentalApi` |
 | Claude Code | `PermissionRequest` hooks | Send between turns | `PostToolUse` / `PostToolBatch` context, with `Stop` fallback | `Stop` block | Owning-machine transcript | Claude Code has no message queue Stage can read. |
 
 Claude Code steer and queue apply only to sessions launched with the new
@@ -164,7 +164,7 @@ delivery, queue and history checks.
 | Requests and respond | Requests and needs-input rows · `/requests` · CLI `task requests`, `task respond` · MCP `list_requests`, `respond_request` | Task 20 native form answered in the browser. `TestLiveOpenCodeInteractive` checks permissions and forms | Task 3 question listed and answered via CLI. Task 15 displayed the native approval fallback | Task 13 command approval listed and answered via stdio MCP. `TestContractCodexAnswersTrackedApprovals` covers file and permission decisions and competing answers | Task 5 question answered in the browser. `TestLiveClaude` verifies permission hooks |
 | Idle Send | Composer · `POST /messages` · `task send` · `send_message` | Task 7 stdio MCP Send. `TestLiveOpenCodeInteractive/idle_send_and_recent_activity` | Task 2 CLI and stdio MCP Send | Task 1 CLI and stdio MCP Send. `TestLiveAdapterRoundTrip` checks idle delivery and retry | Task 4 CLI and stdio MCP Send. `TestLiveClaude` checks the same session wakes |
 | Active Steer | Composer · `delivery: steer` · `task send --steer` · `send_message` | Task 7 on the worker and `TestLiveOpenCodeInteractive/steer_the_current_turn` | Task 8 CLI steer | Task 6 CLI steer. `TestLiveAdapterRoundTrip` verifies the same active turn | Task 9 CLI accepted delivery. `TestLiveClaude` verifies both tool-hook boundaries |
-| Active Queue | Composer · `delivery: queue` · `task send --queue` · `send_message` | Task 7 on the worker and `TestLiveOpenCodeInteractive/queue_while_busy` | Task 8 native admission, confirmed by list | Task 6 returned 409. Codex queues messages only in its own client | Task 9 CLI accepted delivery. `TestLiveClaude` verifies delivery at Stop |
+| Active Queue | Composer · `delivery: queue` · `task send --queue` · `send_message` | Task 7 on the worker and `TestLiveOpenCodeInteractive/queue_while_busy` | Task 8 native admission, confirmed by list | Task 6 returned 409 with the Codex queue reason. Task #562 confirmed `thread/queue/*` is experimental in 0.172.0 | Task 9 CLI accepted delivery. `TestLiveClaude` verifies delivery at Stop |
 | Native queue list, cancel and promote | Queue under composer · `/queue` · `task queue` · `queued_messages` | Task 7 listed two, cancelled one and promoted one through the worker. `TestLiveOpenCodeQueueManagement` | Task 8 listed two, cancelled one and promoted one through native MCP. T3 omitted time and source | Task 1 stdio MCP and task 6 CLI returned the Codex queue reason | Task 4 stdio MCP and task 9 CLI returned “Claude Code has no message queue Stage can read.” |
 | Bounded activity | Recent activity and optional session slot · `/activity` · `task activity` · `get_session_activity` | Task 7 and native diff check in `TestLiveOpenCodeInteractive` | Task 2 and `TestActivityReadsTailOnForwardOnlyT3` | Task 1 and `TestLiveAdapterRoundTrip` | Task 4 and `TestLiveClaude` |
 | Past attempts | Attempt switcher · `/session/:attempt` · `/sessions/:attempt` and activity by attempt | Task 10 distinct refs, snapshot and CLI/MCP activity | Task 12 distinct refs, snapshot and CLI/MCP activity | Task 11 distinct refs, snapshot and CLI/MCP activity | Task 14 distinct refs and snapshot. CLI/MCP activity returned an empty feed for the interrupted first turn |
@@ -237,11 +237,49 @@ delivery, queue and history checks.
   OpenCode can acknowledge a cancellation after another client consumed
   the item. T3's queue response omits creation time and source.
 - **Codex experimental queue (#562).** Revisit queue and queue management
-  once Codex exposes stable operations outside its own client. Task #539
+  once Codex marks `thread/queue/*` stable (no `experimentalApi`
+  requirement in the stable schema). Task #539
   also recorded that `turn/start` has no atomic idle precondition and
   native repeated client IDs can start another turn. Stage rechecks idle
   status and reconciles same-ID retries against the latest finished
   turn. Revisit those safeguards if the native guarantees change.
+  - **Recheck on Codex 0.172.0 (task #562, 2026-11-29): still
+    experimental.** The stable schema
+    (`codex app-server generate-json-schema`) has no `thread/queue/*`
+    requests. `--experimental` adds `add`, `list`, `update`, `delete`,
+    `reorder` and `start`. The stable `thread/queue/changed` notification
+    carries only `threadId`. The upstream app-server README documents no
+    queue methods. On scratch threads through the shared daemon, a client
+    without `experimentalApi` got `thread/queue/<method> requires
+    experimentalApi capability` for every queue method. It also received
+    no `thread/queue/changed` while a subscribed experimental client
+    received them. Queue and queue management stay unavailable. Their
+    reasons now say "Codex's queue API is experimental" instead of
+    "Codex queues messages only in its own client", because the queue
+    lives in the daemon behind `experimentalApi`.
+  - **Native queue behavior, for a future adapter.** The daemon holds the
+    queue and drains it without a client. An add on an idle thread starts
+    a turn at once. After a completed turn, the next item starts about 5
+    ms after `turn/completed`. After `turn/interrupt` the queue holds
+    until `thread/queue/start`. `thread/queue/start` while a turn runs
+    returns "thread already has an active or pending turn". Repeated
+    `clientUserMessageId`s are not deduplicated: both items ran. Reorder
+    must name every queued item exactly once.
+  - **Competing clients.** Concurrent deletes of one item return
+    `deleted: true` once and `false` for the other. An update that
+    raced a delete returned the edited item, and the delete then removed
+    it. A delete sent on `turn/completed` returned `false` because the
+    drain had taken the item. A stable `turn/start` sent on
+    `turn/completed` joined the drained turn as a steer. Stable polling
+    every 20 ms never saw an idle window between the turns. Stage's idle
+    Send can therefore become a steer when another client uses the
+    experimental queue.
+  - **Status lag after a competing `turn/start`.** For 15 to 30 ms after
+    another client's `turn/start` returned, `thread/read` reported
+    `idle`. The newest listed turn was either the earlier completed turn
+    or the new turn as `interrupted` with no `completedAt`. Stage treats
+    the second case as busy. The first case passes Stage's idle checks,
+    which confirms the race task #539 recorded.
 
 ## Out of scope
 

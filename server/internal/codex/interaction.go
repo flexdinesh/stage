@@ -73,7 +73,14 @@ const (
 	busyWorking      = "Codex is working. Steer instead."
 	busyEnded        = "The turn ended; send instead."
 	busyNonSteerable = "Codex can't steer a review or compaction turn. Wait for it to finish."
-	queueUnavailable = "Codex queues messages only in its own client."
+)
+
+// Codex keeps its message queue in the daemon, but `thread/queue/*`
+// requires the experimentalApi capability (0.172). ADR 0014 excludes
+// experimental APIs.
+const (
+	queueUnavailable       = "Codex's queue API is experimental, so Stage cannot queue messages yet."
+	queueManageUnavailable = "Codex's queue API is experimental, so Stage cannot list or manage queued messages yet."
 )
 
 func busyFor(t thread) error {

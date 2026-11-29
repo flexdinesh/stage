@@ -507,6 +507,9 @@ func TestLiveAdapterRoundTrip(t *testing.T) {
 		!caps.Operations[execution.OpActivity].Available || caps.Operations[execution.OpQueue].Available {
 		t.Fatalf("capabilities %+v %v", caps.Operations, err)
 	}
+	if q, m := caps.Operations[execution.OpQueue], caps.Operations[execution.OpQueueManage]; q.Reason != queueUnavailable || m.Available || m.Reason != queueManageUnavailable {
+		t.Fatalf("experimental queue reasons: %+v %+v", q, m)
+	}
 	launch, err := a.Launch(ctx, execution.Intent{
 		ConnectionID: 1, RequestID: "verify-approval", Directory: g.work, Title: "Stage scratch approval",
 		Prompt: "Run exactly `touch x` in the shell. Request escalation before running it. Then reply OK.",

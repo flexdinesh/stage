@@ -1673,7 +1673,15 @@ server's `harness_settings` row for that machine
     passes `expectedTurnId` and `clientUserMessageId` to stable
     `turn/steer`. Reviews and compactions report busy with guidance to
     wait. An ended or replaced turn reports busy with guidance to send.
-  - **Queue and queue management.** Both operations declare “Codex queues messages only in its own client.”
+  - **Queue and queue management.** Codex keeps its message queue in
+    the daemon, but `thread/queue/*` (add, list, update, delete,
+    reorder, start) requires the `experimentalApi` capability as of
+    0.172, and ADR 0014 excludes experimental APIs. Queue declares
+    “Codex's queue API is experimental, so Stage cannot queue messages
+    yet.” Queue management declares “Codex's queue API is experimental,
+    so Stage cannot list or manage queued messages yet.” See the
+    [ADR 0014 follow-up](adr/0014-session-surface.md#follow-ups) for
+    native behavior and races.
   - **Availability.** Stage checks the methods needed by Send, Steer
     and Activity per daemon connection without targeting a thread.
     The live gate verifies Codex 0.172.

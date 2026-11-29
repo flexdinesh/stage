@@ -43,7 +43,7 @@ func TestSteerTargetsTheActiveCodexTurn(t *testing.T) {
 	wantBusy("The turn ended; send instead.")
 	m.Delivery = execution.DeliveryQueue
 	var invalid *execution.Invalid
-	if err := r.adapter.Send(t.Context(), ref, m); !errors.As(err, &invalid) || invalid.Reason != "Codex queues messages only in its own client." {
+	if err := r.adapter.Send(t.Context(), ref, m); !errors.As(err, &invalid) || invalid.Reason != "Codex's queue API is experimental, so Stage cannot queue messages yet." {
 		t.Fatal(err)
 	}
 }
@@ -76,8 +76,11 @@ func TestCodexDeliveryAndActivityRequireMethods(t *testing.T) {
 			t.Fatalf("%s: %+v", op, caps.Operations[op])
 		}
 	}
-	if caps.Operations[execution.OpQueue].Available {
-		t.Fatal("experimental queue enabled")
+	if q := caps.Operations[execution.OpQueue]; q.Available || q.Reason != "Codex's queue API is experimental, so Stage cannot queue messages yet." {
+		t.Fatalf("experimental queue: %+v", q)
+	}
+	if q := caps.Operations[execution.OpQueueManage]; q.Available || q.Reason != "Codex's queue API is experimental, so Stage cannot list or manage queued messages yet." {
+		t.Fatalf("experimental queue management: %+v", q)
 	}
 	if caps.Operations[execution.OpRespond].Available {
 		t.Fatal("approval replay enabled before the supported version")
