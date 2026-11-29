@@ -62,6 +62,55 @@ func (s *server) changeTaskQueue(steer bool) func(http.ResponseWriter, *http.Req
 	}
 }
 
+// EditQueuedRequest is PATCH /api/tasks/{id}/queue/{qid}.
+type EditQueuedRequest struct {
+	Text string `json:"text"`
+}
+
+// MoveQueuedRequest is POST /api/tasks/{id}/queue/{qid}/move. An empty or
+// missing before moves the message to the end of the queue.
+type MoveQueuedRequest struct {
+	Before string `json:"before"`
+}
+
+func (s *server) editTaskQueue(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, refused, err := s.selfAction(w, r, id, "An agent cannot change its own session's queue."); err != nil || refused {
+		return err
+	}
+	var in EditQueuedRequest
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Engine.Coordinator.EditQueued(r.Context(), id, r.PathValue("qid"), in.Text); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *server) moveTaskQueue(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, refused, err := s.selfAction(w, r, id, "An agent cannot change its own session's queue."); err != nil || refused {
+		return err
+	}
+	var in MoveQueuedRequest
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Engine.Coordinator.MoveQueued(r.Context(), id, r.PathValue("qid"), in.Before); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (s *server) taskActivity(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {

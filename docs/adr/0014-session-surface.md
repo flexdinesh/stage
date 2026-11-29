@@ -66,7 +66,9 @@ shared session view and can add its own sections.
 - New typed operations are `steer` (inject into the in-progress turn),
   `queue` (hold the next turn in the harness until the current one ends),
   `activity` (bounded read) and `queueManage` (list, cancel or promote
-  native queued messages, task 09).
+  native queued messages, task 09). Follow-up #561 adds `queueEdit`
+  (replace a queued message's text) and `queueReorder` (move it before
+  another queued message or to the end), each declared separately.
 - `Message.Delivery` is `send|steer|queue`. The coordinator gates the
   matching operation. Adapters return `Busy` with guidance when the
   state does not fit. Timeline events omit message text.
@@ -113,6 +115,9 @@ shared session view and can add its own sections.
 - When `queueManage` is available, a non-empty native queue appears under
   the current composer. Pending messages can be cancelled or steered.
   The view refreshes on the activity cadence and after a queue action.
+  `queueEdit` adds an inline **Edit** that saves the whole text and is
+  disabled for a shortened preview. `queueReorder` adds move up and move
+  down controls.
 
 ### D8. Boundary tests
 
@@ -122,7 +127,8 @@ shared session view and can add its own sections.
 ### D9. Worker parity
 
 - Worker channel kinds are `adapter.deliver` (steer and queue),
-  `adapter.activity` and `adapter.queue` (task 09). Each has an
+  `adapter.activity`, `adapter.queue` (task 09) and `adapter.queueChange`
+  (edit and move, #561). Each has an
   `operationKinds` gate. An older worker shows **Update Stage on the
   worker machine**.
 
@@ -135,12 +141,12 @@ shared session view and can add its own sections.
 
 ## Harness target matrix
 
-| Harness | `respond` | `send` | `steer` | `queue` | `activity` | `queueManage` |
-| --- | --- | --- | --- | --- | --- | --- |
-| OpenCode (shipped in 04) | Permissions (once/always/reject) and forms | Idle prompt | Prompt with `steer` | Prompt with `queue` | `/message`, `/diff`, `Session.Info` | Native `/inbox` list, delete and delivery update (shipped in 09) |
-| T3 (shipped in 05) | Questions via `t3_pending_request`. Permission approvals use **Open in T3**. | `t3_thread_send` with `queue` after the turn ends | `t3_thread_send` with `steer` | `t3_thread_send` with `queue` while a turn runs | `t3_thread_read` activity | `t3_queue` list, cancel and promote (shipped in 09) |
-| Codex (shipped in 06 and 07) | Command, file-change and permissions approvals on tracked active threads through `thread/resume` and a held subscription (0.172+) | `turn/start` after a finished turn | `turn/steer` with `expectedTurnId` | Unavailable: `thread/queue/add` requires `experimentalApi` | `thread/items/list` with thread metadata | Unavailable: `thread/queue/{list,delete,start}` require `experimentalApi` |
-| Claude Code | `PermissionRequest` hooks | Send between turns | `PostToolUse` / `PostToolBatch` context, with `Stop` fallback | `Stop` block | Owning-machine transcript | Claude Code has no message queue Stage can read. |
+| Harness | `respond` | `send` | `steer` | `queue` | `activity` | `queueManage` | `queueEdit`, `queueReorder` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OpenCode (shipped in 04) | Permissions (once/always/reject) and forms | Idle prompt | Prompt with `steer` | Prompt with `queue` | `/message`, `/diff`, `Session.Info` | Native `/inbox` list, delete and delivery update (shipped in 09) | Unavailable. The inbox update changes only delivery and keeps enqueue order (#561) |
+| T3 (shipped in 05) | Questions via `t3_pending_request`. Permission approvals use **Open in T3**. | `t3_thread_send` with `queue` after the turn ends | `t3_thread_send` with `steer` | `t3_thread_send` with `queue` while a turn runs | `t3_thread_read` activity | `t3_queue` list, cancel and promote (shipped in 09) | `t3_queue` `edit` and `reorder` when advertised (#561) |
+| Codex (shipped in 06 and 07) | Command, file-change and permissions approvals on tracked active threads through `thread/resume` and a held subscription (0.172+) | `turn/start` after a finished turn | `turn/steer` with `expectedTurnId` | Unavailable: `thread/queue/add` requires `experimentalApi` | `thread/items/list` with thread metadata | Unavailable: `thread/queue/{list,delete,start}` require `experimentalApi` | Unavailable: `thread/queue/{update,reorder}` require `experimentalApi` |
+| Claude Code | `PermissionRequest` hooks | Send between turns | `PostToolUse` / `PostToolBatch` context, with `Stop` fallback | `Stop` block | Owning-machine transcript | Claude Code has no message queue Stage can read. | Same reason |
 
 Claude Code steer and queue apply only to sessions launched with the new
 hooks. Pending delivery is memory-only in the hook receiver and is lost
@@ -166,6 +172,7 @@ delivery, queue and history checks.
 | Active Steer | Composer · `delivery: steer` · `task send --steer` · `send_message` | Task 7 on the worker and `TestLiveOpenCodeInteractive/steer_the_current_turn` | Task 8 CLI steer | Task 6 CLI steer. `TestLiveAdapterRoundTrip` verifies the same active turn | Task 9 CLI accepted delivery. `TestLiveClaude` verifies both tool-hook boundaries |
 | Active Queue | Composer · `delivery: queue` · `task send --queue` · `send_message` | Task 7 on the worker and `TestLiveOpenCodeInteractive/queue_while_busy` | Task 8 native admission, confirmed by list | Task 6 returned 409 with the Codex queue reason. Task #562 confirmed `thread/queue/*` is experimental in 0.172.0 | Task 9 CLI accepted delivery. `TestLiveClaude` verifies delivery at Stop |
 | Native queue list, cancel and promote | Queue under composer · `/queue` · `task queue` · `queued_messages` | Task 7 listed two, cancelled one and promoted one through the worker. `TestLiveOpenCodeQueueManagement` | Task 8 listed two, cancelled one and promoted one through native MCP. T3 omitted time and source | Task 1 stdio MCP and task 6 CLI returned the Codex queue reason | Task 4 stdio MCP and task 9 CLI returned “Claude Code has no message queue Stage can read.” |
+| Queue edit and reorder (#561) | **Edit** and move controls in the queue · `PATCH /queue/:qid`, `POST /queue/:qid/move` · `task queue --edit`, `--move` · `queued_messages` `edit`, `move` | Declared unavailable. `TestLiveOpenCodeQueueManagement` shows the native update ignores text and position | Branch task 1: CLI, stdio MCP and browser edits and moves against a live Codex turn, with each conflict case | Declared “Codex's queue API is experimental, so Stage cannot list or manage queued messages yet.” | Declared “Claude Code has no message queue Stage can read.” |
 | Bounded activity | Recent activity and optional session slot · `/activity` · `task activity` · `get_session_activity` | Task 7 and native diff check in `TestLiveOpenCodeInteractive` | Task 2 and `TestActivityReadsTailOnForwardOnlyT3` | Task 1 and `TestLiveAdapterRoundTrip` | Task 4 and `TestLiveClaude` |
 | Past attempts | Attempt switcher · `/session/:attempt` · `/sessions/:attempt` and activity by attempt | Task 10 distinct refs, snapshot and CLI/MCP activity | Task 12 distinct refs, snapshot and CLI/MCP activity | Task 11 distinct refs, snapshot and CLI/MCP activity | Task 14 distinct refs and snapshot. CLI/MCP activity returned an empty feed for the interrupted first turn |
 | Declared reasons | Connection Capabilities, per-action composer reasons, HTTP 409 propagated by CLI and MCP | `TestQueueManagementDegradesWithoutBreakingLegacyInboxRecovery` checks a service missing inbox management | Task 15 browser fallback. `TestFeaturesGateSessionSurface` checks missing tools | Queue and queue management reasons above. Questions and MCP elicitations use Copy resume | Queue management reason above. `TestOlderClaudeSessionCannotTakeDelivery` checks pre-hook launch guidance |
@@ -208,6 +215,33 @@ delivery, queue and history checks.
   `TestSessionSurfaceTools` and `TestQueuedMessagesTool` cover the shared
   route and client contracts.
 
+## Queue edit and reorder
+
+Task #561 evaluated the native operations on scratch sessions: t3 0.1.13
+(`t3 serve` with its own base dir, real Codex turn) and OpenCode 2.3.2
+(isolated `opencode serve`, scripted model).
+
+- **T3** offers both through `t3_queue`. Edit keeps the run's ID, position
+  and attachments. Reorder takes `beforeRunId`, `null` for the end.
+- **OpenCode** offers neither. `PATCH /api/session/{id}/inbox/{inboxID}`
+  changes only `delivery` and silently ignores `text`, `payload` and
+  `position`. The inbox lists in enqueue order.
+- **Conflict semantics.** Neither harness takes a revision, so the last
+  edit or move wins and Stage adds no lock beyond its per-task write
+  lock. A write races only with dispatch: the moved or edited message
+  leaving the queue is 404, and a move target leaving is 409
+  `session_busy`. T3's no-op move error ("Command produced no domain
+  events.") is success. T3 lists at most 1,000 characters per message, so
+  Stage marks shortened previews `truncated` and the UI never edits from
+  one; CLI and MCP edits take full replacement text.
+- **Evidence.** The branch server (`bin/stage serve` on a scratch data dir)
+  paired with the isolated T3. CLI, stdio MCP and agent-browser at 390 and
+  1280 px edited, moved up, moved down and moved to the end, and hit each
+  conflict. `TestContractQueueManagement` and
+  `TestContractSessionSurfaceWithOlderWorker` cover local and worker
+  placements and older workers. `TestMCPQueueEditAndReorder` replays the
+  captured native errors.
+
 ## Rollout
 
 | Task | Scope | Needs |
@@ -232,10 +266,11 @@ delivery, queue and history checks.
   in T3. Verify the stable endpoint, paired-client authentication and
   scopes, pending request correlation and competing responses before
   adding a Stage control.
-- **Queue edit and reorder (#561).** Task #538 shipped list, cancel and
-  promotion. Verify native edit and reorder APIs before adding either.
-  OpenCode can acknowledge a cancellation after another client consumed
-  the item. T3's queue response omits creation time and source.
+- **Queue edit and reorder (#561).** Shipped for T3, see
+  [Queue edit and reorder](#queue-edit-and-reorder). Revisit OpenCode if
+  its inbox update gains text or position. OpenCode can still
+  acknowledge a cancellation after another client consumed the item.
+  T3's queue response omits creation time and source.
 - **Codex experimental queue (#562).** Revisit queue and queue management
   once Codex marks `thread/queue/*` stable (no `experimentalApi`
   requirement in the stable schema). Task #539
@@ -286,4 +321,3 @@ delivery, queue and history checks.
 - Full transcript and a Stage-held queue.
 - Interaction with past sessions or several live sessions per task.
 - T3 approvals and Codex experimental APIs.
-- Editing or reordering queued messages (follow-up).

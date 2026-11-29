@@ -142,6 +142,8 @@ var optionalTraits = []optionalTrait{
 	registerTrait[Interactive]("interactive"),
 	registerTrait[ActivityReader]("activityReader"),
 	registerTrait[QueueManager]("queueManager"),
+	registerTrait[QueueEditor]("queueEditor"),
+	registerTrait[QueueReorderer]("queueReorderer"),
 	registerTrait[Actor]("actor"),
 	registerTrait[WorkspaceAdder]("workspaceAdder"),
 	registerTrait[DirectoryBrowser]("directoryBrowser"),

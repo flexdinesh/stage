@@ -30,7 +30,7 @@ const guide = `Stage owns projects, tasks, trees, accepted results and journals.
 - Append findings and outcomes with append_note. Provide taskId for a task note, or treeId and the current sourceTaskId for a tree conclusion. Reuse requestId only for identical retries. Report your outcome; never complete your own task (Stage refuses it). Leave acceptance to the user unless asked: to complete another task, call get_completion_preview, then complete_task with its revision and evidenceVersion.
 - Use list_requests to read pending requests and get_session_activity to read bounded recent activity, including on your own task. Pass attempt to read activity from a past session listed by get_task. Past attempts are read-only.
 - Use respond_request and send_message on other tasks' current sessions. Send starts a new turn after the previous one ends. Steer adds input to a running turn. Queue asks the harness to deliver a message as the next turn. Read the declared operation and its reason if the harness cannot take the action. Pass expectedStateRevision when answering a task that needs input so the first Stage answer wins.
-- Use queued_messages to list the current session's native queue where queueManage is available. Cancel and steer actions apply to other tasks' sessions. CLI equivalents are {cli} task requests, respond, send, activity and queue.
+- Use queued_messages to list the current session's native queue where queueManage is available. Cancel and steer actions apply to other tasks' sessions, as do edit (queueEdit) and move (queueReorder). CLI equivalents are {cli} task requests, respond, send, activity and queue.
 - For a shared server, use the agent address in the launch instructions or the configured Stage MCP integration. Keep passwords and credentials out of prompts, notes and callerSession.
 - Use list_tasks with originSession to find work you created. Use read_ref with a Stage task, tree, schedule, project or journal entry link, a harness session link or a scoped session; get_project and get_project_group read a project or group by id. get_task returns stored results and available links. Use the native harness for the conversation.
 - create_schedule queues recurring work. Use get_task, get_tree, list_tasks or wait_task for progress. The CLI exposes the same workflows through {cli} task, tree, schedule, sessions adopt and show. Run {cli} help for flags.`
@@ -194,7 +194,7 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 		reflect.TypeFor[execution.Delivery](): {Type: "string", Enum: []any{
 			string(execution.DeliverySend), string(execution.DeliverySteer), string(execution.DeliveryQueue),
 		}},
-		reflect.TypeFor[QueueAction](): {Type: "string", Enum: []any{"list", "cancel", "steer"}},
+		reflect.TypeFor[QueueAction](): {Type: "string", Enum: []any{"list", "cancel", "steer", "edit", "move"}},
 	}})
 	if err != nil {
 		panic(fmt.Sprintf("MCP tool %s input schema: %v", name, err))

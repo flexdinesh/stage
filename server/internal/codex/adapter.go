@@ -182,6 +182,8 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 			execution.OpQueue:           {Reason: queueUnavailable},
 			execution.OpActivity:        a.client.interactionAvailability(ctx, link, "Update Codex to read recent activity in Stage.", "thread/items/list"),
 			execution.OpQueueManage:     {Reason: queueManageUnavailable},
+			execution.OpQueueEdit:       {Reason: queueManageUnavailable},
+			execution.OpQueueReorder:    {Reason: queueManageUnavailable},
 			execution.OpSessionRename:   available,
 			execution.OpWorkspaceAdd:    available,
 			execution.OpDirectoryBrowse: available,

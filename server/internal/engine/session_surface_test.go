@@ -189,7 +189,7 @@ func TestContractSessionSurfaceWithOlderWorker(t *testing.T) {
 	}
 	rig := newContractWorker(t, store, map[int64]execution.Adapter{3: f})
 	rig.StopWorker()
-	rig.SetMissingRequestKinds(remote.KindDeliver, remote.KindActivity, remote.KindQueue)
+	rig.SetMissingRequestKinds(remote.KindDeliver, remote.KindActivity, remote.KindQueue, remote.KindQueueChange)
 	rig.StartWorker()
 	older := engine.NewForMachines(store, v2Harnesses, rig.Set(), nil)
 	if _, ok := execution.As[execution.ActivityReader](rig.Adapter(3)); ok {
@@ -197,6 +197,12 @@ func TestContractSessionSurfaceWithOlderWorker(t *testing.T) {
 	}
 	if _, ok := execution.As[execution.QueueManager](rig.Adapter(3)); ok {
 		t.Fatal("queue manager trait offered without its worker handler")
+	}
+	if _, ok := execution.As[execution.QueueEditor](rig.Adapter(3)); ok {
+		t.Fatal("queue editor trait offered without its worker handler")
+	}
+	if _, ok := execution.As[execution.QueueReorderer](rig.Adapter(3)); ok {
+		t.Fatal("queue reorderer trait offered without its worker handler")
 	}
 	// Test both an older worker's omitted declarations and a worker that
 	// reports availability but lacks the matching channel kinds.
@@ -223,7 +229,11 @@ func TestContractSessionSurfaceWithOlderWorker(t *testing.T) {
 	delete(features.Operations, execution.OpActivity)
 	_, err = older.Coordinator.Queued(ctx, task.ID)
 	checkUnavailable(execution.OpQueueManage, err)
+	checkUnavailable(execution.OpQueueEdit, older.Coordinator.EditQueued(ctx, task.ID, "queued", "revised"))
+	checkUnavailable(execution.OpQueueReorder, older.Coordinator.MoveQueued(ctx, task.ID, "queued", ""))
 	delete(features.Operations, execution.OpQueueManage)
+	delete(features.Operations, execution.OpQueueEdit)
+	delete(features.Operations, execution.OpQueueReorder)
 	body, err := json.Marshal(features)
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +243,8 @@ func TestContractSessionSurfaceWithOlderWorker(t *testing.T) {
 	checkUnavailable(execution.OpActivity, err)
 	_, err = older.Coordinator.Queued(ctx, task.ID)
 	checkUnavailable(execution.OpQueueManage, err)
+	checkUnavailable(execution.OpQueueEdit, older.Coordinator.EditQueued(ctx, task.ID, "queued", "revised"))
+	checkUnavailable(execution.OpQueueReorder, older.Coordinator.MoveQueued(ctx, task.ID, "queued", ""))
 	if _, err := older.Coordinator.Send(ctx, task.ID, execution.Message{Text: "legacy send"}, nil); err != nil {
 		t.Fatalf("legacy send unavailable: %v", err)
 	}

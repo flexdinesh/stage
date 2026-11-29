@@ -304,6 +304,12 @@ export function createApi(transport: Transport) {
       apiSend(`/tasks/${id}/queue/${encodeURIComponent(messageId)}`, del),
     steerQueuedMessage: (id: number, messageId: string) =>
       apiSend(`/tasks/${id}/queue/${encodeURIComponent(messageId)}/steer`, post()),
+    /** Replaces the whole text (`queueEdit`). The harness keeps no revision: the last edit wins. */
+    editQueuedMessage: (id: number, messageId: string, text: string) =>
+      apiSend(`/tasks/${id}/queue/${encodeURIComponent(messageId)}`, patch({ text })),
+    /** Moves before another queued message, or to the end with `null` (`queueReorder`). 409 when `before` left the queue. */
+    moveQueuedMessage: (id: number, messageId: string, before: string | null) =>
+      apiSend(`/tasks/${id}/queue/${encodeURIComponent(messageId)}/move`, post(before === null ? {} : { before })),
     /**
      * Answers one request (400 the answer doesn't fit, 404 no longer pending, 403 `self_action_forbidden` from the task's own session). With
      * `expectedStateRevision` (the task's `stateRevision`) the first answer wins: 409 `already_answered` when it moved on or was answered first.

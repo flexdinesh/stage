@@ -187,6 +187,20 @@ func TestLiveOpenCodeQueueManagement(t *testing.T) {
 		inbox[0].Source != "stage" || inbox[1].Delivery != execution.DeliveryQueue {
 		t.Fatalf("native inbox %+v: %v", inbox, err)
 	}
+	// OpenCode 2.3 ignores fields other than delivery: no text edit and no position.
+	body := map[string]any{"delivery": "steer", "text": "edited", "payload": map[string]any{"text": "edited"}, "position": 1}
+	if err := f.a.request(ctx, http.MethodPatch, inboxPath(ref.ExternalSessionID)+"/"+inbox[0].ID, body, nil); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := f.a.Queued(ctx, ref)
+	if err != nil || len(updated) != 2 || updated[0].ID != inbox[0].ID || updated[0].Text != "to cancel" ||
+		updated[0].Delivery != execution.DeliverySteer || updated[1] != inbox[1] {
+		t.Fatalf("native update changed more than delivery: %+v, %v", updated, err)
+	}
+	features, err := f.a.Features(ctx)
+	if err != nil || features.Operations[execution.OpQueueEdit].Available || features.Operations[execution.OpQueueReorder].Available {
+		t.Fatalf("edit and reorder must stay unavailable: %+v, %v", features.Operations, err)
+	}
 	if err := f.a.CancelQueued(ctx, ref, inbox[0].ID); err != nil {
 		t.Fatal(err)
 	}

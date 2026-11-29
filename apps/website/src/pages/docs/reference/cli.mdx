@@ -31,7 +31,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | `stage task respond ID RID [--option O] [--text T] [--answers JSON] [--expect-revision N]` | answer one request |
 | `stage task send ID --text TEXT [--steer or --queue] [--expect-revision N]` | Send after a turn or explicitly Steer or Queue during it |
 | `stage task activity ID [--attempt N] [--limit N]` | read recent activity from the current session or an earlier attempt |
-| `stage task queue ID [--cancel QID or --steer QID]` | list, cancel or promote native queued messages |
+| `stage task queue ID [--cancel QID or --steer QID or --edit QID --text T or --move QID [--before QID]]` | list, cancel, promote, edit or reorder native queued messages (`--move` without `--before` moves to the end) |
 | `stage task escalate ID --reason TEXT` | as the tree's steerer, notify the user about a member's wait now |
 | `stage task opening-prompt ID [--full]` | an adopted task's opening prompt |
 

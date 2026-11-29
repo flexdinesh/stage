@@ -131,7 +131,7 @@ func NewFake() *Fake {
 		sends:    map[string]bool{},
 		queued:   map[string][]QueuedRun{},
 		requests: map[string][]*fakeRequest{},
-		Catalog: Catalog{Tools: []string{"t3_pending_request", "t3_thread_read", "t3_thread_send", queueTool}, Providers: []Provider{{
+		Catalog: Catalog{Tools: []string{"t3_pending_request", "t3_thread_read", "t3_thread_send", queueTool}, QueueActions: FakeQueueActions, Providers: []Provider{{
 			ProviderInstanceID: "claude",
 			DriverKind:         "claude",
 			DisplayName:        "Claude",

@@ -42,6 +42,7 @@ const (
 	KindDeliver              = "adapter.deliver"
 	KindActivity             = "adapter.activity"
 	KindQueue                = "adapter.queue"
+	KindQueueChange          = "adapter.queueChange"
 	KindAct                  = "adapter.act"
 	KindWorkspaceAdd         = "adapter.workspaceAdd"
 	KindDirectoryBrowse      = "adapter.directoryBrowse"
@@ -162,6 +163,16 @@ type QueueRequest struct {
 	Session execution.SessionRef `json:"session"`
 	Action  string               `json:"action"`
 	ID      string               `json:"id,omitempty"`
+}
+
+// QueueChangeRequest is adapter.queueChange: edit takes Text, and move
+// takes Before (empty moves the message to the end).
+type QueueChangeRequest struct {
+	Session execution.SessionRef `json:"session"`
+	Action  string               `json:"action"`
+	ID      string               `json:"id"`
+	Text    string               `json:"text,omitempty"`
+	Before  string               `json:"before,omitempty"`
 }
 
 // SessionRenameRequest is adapter.sessionRename.

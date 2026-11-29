@@ -94,6 +94,15 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	declare(execution.OpSteer, "steer", "t3_thread_send", "t3_thread_read")
 	declare(execution.OpQueue, "queue", "t3_thread_send", "t3_thread_read")
 	declare(execution.OpQueueManage, "manage queued messages", queueTool, "t3_thread_read")
+	declareQueueAction := func(op execution.Op, verb, action string) {
+		if !slices.Contains(c.Tools, queueTool) || !slices.Contains(c.QueueActions, action) {
+			out.Operations[op] = execution.Availability{Reason: "Update T3 to " + verb + " in Stage."}
+			return
+		}
+		out.Operations[op] = yes
+	}
+	declareQueueAction(execution.OpQueueEdit, "edit queued messages", "edit")
+	declareQueueAction(execution.OpQueueReorder, "reorder queued messages", "reorder")
 	declare(execution.OpActivity, "see recent activity", "t3_thread_read")
 	out.Operations[execution.OpDirectoryBrowse] = execution.Availability{Reason: "T3 does not expose folder browsing to Stage; type the path."}
 	out.WorkspaceSources = workspaceSources()

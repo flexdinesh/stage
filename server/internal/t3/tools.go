@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -530,14 +531,36 @@ func (c *MCPClient) Capabilities(ctx context.Context) (Catalog, error) {
 	}
 	catalog := out.toCatalog()
 	err := c.request(ctx, "tools/list", true, func(ctx context.Context, cs *mcp.ClientSession) error {
-		catalog.Tools = nil
+		catalog.Tools, catalog.QueueActions = nil, nil
 		for tool, err := range cs.Tools(ctx, nil) {
 			if err != nil {
 				return err
 			}
 			catalog.Tools = append(catalog.Tools, tool.Name)
+			if tool.Name == queueTool {
+				catalog.QueueActions = schemaActions(tool.InputSchema)
+			}
 		}
 		return nil
 	})
 	return catalog, err
+}
+
+// schemaActions reads a tool input schema's action enum.
+func schemaActions(schema any) []string {
+	b, err := json.Marshal(schema)
+	if err != nil {
+		return nil
+	}
+	var parsed struct {
+		Properties struct {
+			Action struct {
+				Enum []string `json:"enum"`
+			} `json:"action"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(b, &parsed) != nil {
+		return nil
+	}
+	return parsed.Properties.Action.Enum
 }

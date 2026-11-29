@@ -543,6 +543,8 @@ export type OperationId =
   | "steer"
   | "queue"
   | "queueManage"
+  | "queueEdit"
+  | "queueReorder"
   | "activity"
   | "sessionRename"
   | "workspaceAdd"
@@ -1118,6 +1120,8 @@ export interface QueuedMessage {
   delivery: "queue" | "steer";
   createdAt: string;
   source: "stage" | "harness" | "";
+  /** The text is a prefix of the queued message (cut by the harness or Stage). */
+  truncated?: boolean;
 }
 
 /** A message into a task's session (POST /tasks/:id/messages); nonblank, at most 32 KiB. */

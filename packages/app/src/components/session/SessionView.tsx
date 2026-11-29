@@ -195,7 +195,14 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                   )}
                 />
                 {connectionActive && operations?.queueManage?.available === true ? (
-                  <SessionQueue key={JSON.stringify(taskQueueKey(task.id, queueSession))} taskId={task.id} session={queueSession} live={active} />
+                  <SessionQueue
+                    key={JSON.stringify(taskQueueKey(task.id, queueSession))}
+                    taskId={task.id}
+                    session={queueSession}
+                    live={active}
+                    canEdit={operations.queueEdit?.available === true}
+                    canReorder={operations.queueReorder?.available === true}
+                  />
                 ) : null}
               </div>
             ) : null}

@@ -13,6 +13,9 @@ type QueuedMessage struct {
 	Delivery  Delivery  `json:"delivery"` // queue or steer
 	CreatedAt time.Time `json:"createdAt"`
 	Source    string    `json:"source"` // stage, harness, or empty when unknown
+	// Truncated reports that Text is a prefix of the queued message, cut by
+	// the harness or by BoundQueuedMessages.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // QueueManager reads and changes a session's native queue (OpQueueManage).
@@ -24,6 +27,22 @@ type QueueManager interface {
 	PromoteQueued(context.Context, SessionRef, string) error
 }
 
+// QueueEditor replaces a queued message's text in place (OpQueueEdit). The
+// message keeps its ID and position. It returns ErrNotFound once the message
+// has left the queue, and Invalid for text the harness refuses.
+type QueueEditor interface {
+	EditQueued(ctx context.Context, ref SessionRef, id, text string) error
+}
+
+// QueueReorderer moves a queued message before another queued message, or
+// to the end of the queue when before is empty (OpQueueReorder). It returns
+// ErrNotFound once the moved message has left the queue and Busy when
+// before is no longer queued. Moving a message to its current position
+// succeeds.
+type QueueReorderer interface {
+	MoveQueued(ctx context.Context, ref SessionRef, id, before string) error
+}
+
 // BoundQueuedMessages caps previews before returning them to clients or
 // sending them across the worker channel, without modifying adapter data.
 func BoundQueuedMessages(messages []QueuedMessage) []QueuedMessage {
@@ -32,7 +51,9 @@ func BoundQueuedMessages(messages []QueuedMessage) []QueuedMessage {
 	}
 	out := slices.Clone(messages)
 	for i := range out {
-		out[i].Text = runePrefix(out[i].Text, 2000)
+		text := runePrefix(out[i].Text, 2000)
+		out[i].Truncated = out[i].Truncated || len(text) < len(out[i].Text)
+		out[i].Text = text
 	}
 	return out
 }

@@ -200,9 +200,13 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 		}
 		return c.out(res, func(w io.Writer) { printActivity(w, res.Activity) })
 	case "queue":
-		var cancelID, steerID string
+		var cancelID, steerID, editID, moveID, text, before string
 		c.fs.StringVar(&cancelID, "cancel", "", "cancel the queued message with this id")
 		c.fs.StringVar(&steerID, "steer", "", "promote the queued message with this id to a steer")
+		c.fs.StringVar(&editID, "edit", "", "replace the text of the queued message with this id (with --text)")
+		c.fs.StringVar(&text, "text", "", "replacement text for --edit")
+		c.fs.StringVar(&moveID, "move", "", "move the queued message with this id (before --before, else to the end)")
+		c.fs.StringVar(&before, "before", "", "queued message id to move --move before")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -211,13 +215,30 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 			return err
 		}
 		in := agenttools.QueuedMessagesArgs{TaskID: id, Action: "list"}
+		actions := 0
+		for _, flag := range []string{"cancel", "steer", "edit", "move"} {
+			if c.set(flag) {
+				actions++
+			}
+		}
 		switch {
-		case c.set("cancel") && c.set("steer"):
-			return usagef("task queue: --cancel and --steer are mutually exclusive")
+		case actions > 1:
+			return usagef("task queue: --cancel, --steer, --edit and --move are mutually exclusive")
+		case c.set("text") && !c.set("edit"):
+			return usagef("task queue: --text requires --edit")
+		case c.set("before") && !c.set("move"):
+			return usagef("task queue: --before requires --move")
 		case c.set("cancel"):
 			in.Action, in.ID = "cancel", cancelID
 		case c.set("steer"):
 			in.Action, in.ID = "steer", steerID
+		case c.set("edit"):
+			if strings.TrimSpace(text) == "" {
+				return usagef("task queue: --edit requires --text")
+			}
+			in.Action, in.ID, in.Text = "edit", editID, text
+		case c.set("move"):
+			in.Action, in.ID, in.Before = "move", moveID, before
 		}
 		if in.Action != "list" {
 			if strings.TrimSpace(in.ID) == "" {
@@ -237,6 +258,14 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 				success(w, "Cancelled queued message %s", in.ID)
 			case "steer":
 				success(w, "Steered queued message %s", in.ID)
+			case "edit":
+				success(w, "Edited queued message %s", in.ID)
+			case "move":
+				if in.Before == "" {
+					success(w, "Moved queued message %s to the end", in.ID)
+				} else {
+					success(w, "Moved queued message %s before %s", in.ID, in.Before)
+				}
 			default:
 				printQueue(w, res.Messages)
 			}
@@ -296,6 +325,9 @@ func printQueue(w io.Writer, messages []execution.QueuedMessage) {
 		}
 		if message.Source != "" {
 			fmt.Fprintf(w, "  %s", message.Source)
+		}
+		if message.Truncated {
+			fmt.Fprint(w, "  truncated")
 		}
 		fmt.Fprintf(w, "\n  %s\n", message.Text)
 	}

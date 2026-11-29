@@ -160,7 +160,7 @@ test("session delivery and activity use the task routes and preserve guarded fol
   ]);
 });
 
-test("the native queue routes escape the message ID and send no mutation body", async () => {
+test("the native queue routes escape the message ID; only edit and move send a body", async () => {
   const seen = [];
   const messages = [{ id: "A/B +?", text: "Continue", delivery: "queue", createdAt: "2026-11-29T02:00:00Z", source: "stage" }];
   const { api } = fakeApi(async (path, init) => {
@@ -170,10 +170,16 @@ test("the native queue routes escape the message ID and send no mutation body", 
   assert.deepEqual(await api.taskQueue(17, new AbortController().signal), { messages });
   assert.equal(await api.cancelQueuedMessage(17, messages[0].id), undefined);
   assert.equal(await api.steerQueuedMessage(17, messages[0].id), undefined);
+  assert.equal(await api.editQueuedMessage(17, messages[0].id, "Revised"), undefined);
+  assert.equal(await api.moveQueuedMessage(17, messages[0].id, "C/D"), undefined);
+  assert.equal(await api.moveQueuedMessage(17, messages[0].id, null), undefined);
   assert.deepEqual(seen, [
     { path: "/tasks/17/queue", method: "GET", body: undefined },
     { path: "/tasks/17/queue/A%2FB%20%2B%3F", method: "DELETE", body: undefined },
     { path: "/tasks/17/queue/A%2FB%20%2B%3F/steer", method: "POST", body: undefined },
+    { path: "/tasks/17/queue/A%2FB%20%2B%3F", method: "PATCH", body: JSON.stringify({ text: "Revised" }) },
+    { path: "/tasks/17/queue/A%2FB%20%2B%3F/move", method: "POST", body: JSON.stringify({ before: "C/D" }) },
+    { path: "/tasks/17/queue/A%2FB%20%2B%3F/move", method: "POST", body: JSON.stringify({}) },
   ]);
 });
 

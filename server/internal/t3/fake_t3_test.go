@@ -44,6 +44,7 @@ type fakeT3 struct {
 	envID   string                // /.well-known/t3/environment environmentId
 
 	tools   map[string]mcp.ToolHandler
+	schemas map[string]json.RawMessage // tool input schemas; default {"type":"object"}
 	handler atomic.Pointer[mcp.StreamableHTTPHandler]
 }
 
@@ -67,6 +68,7 @@ func newFakeT3(t *testing.T) *fakeT3 {
 		pendingCodes: map[string]pendingCode{},
 		tokens:       map[string]bool{},
 		tools:        map[string]mcp.ToolHandler{},
+		schemas:      map[string]json.RawMessage{},
 		uploads:      map[string]fakeUpload{},
 		expiresIn:    30 * 24 * 3600,
 		envID:        "env-fake",
@@ -103,7 +105,11 @@ func (f *fakeT3) resetMCP() {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fake-t3", Version: "0"}, nil)
 	f.mu.Lock()
 	for name, h := range f.tools {
-		server.AddTool(&mcp.Tool{Name: name, InputSchema: json.RawMessage(`{"type":"object"}`)}, h)
+		schema := json.RawMessage(`{"type":"object"}`)
+		if custom, ok := f.schemas[name]; ok {
+			schema = custom
+		}
+		server.AddTool(&mcp.Tool{Name: name, InputSchema: schema}, h)
 	}
 	f.mu.Unlock()
 	f.handler.Store(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))

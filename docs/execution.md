@@ -441,7 +441,7 @@ declared capabilities.
 Use a typed operation when Stage branches on availability.
 `execution.Op` covers `launch`, `stop`, `adopt`, `reply`, `opening`,
 `attention`, `sessionSearch`, `images`, `respond`, `send`, `steer`, `queue`,
-`queueManage`, `activity`, `sessionRename`, `workspaceAdd` and `directoryBrowse`.
+`queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd` and `directoryBrowse`.
 Every adapter declares each operation and a reason when unavailable.
 For example, `images` gates image fields and image delivery in the API
 and MCP. The remote proxy passes the declarations through.
@@ -610,6 +610,20 @@ that has left the queue returns `ErrNotFound` (404). Writes refuse the
 caller's own task and record successful actions without message text.
 Workers relay these calls through `adapter.queue` and cap previews before
 encoding the response. Older workers report update guidance for the operation.
+A preview the harness or Stage shortened carries `Truncated`.
+
+`QueueEditor` (`queueEdit`) replaces a queued message's whole text in place,
+keeping its ID and position. `QueueReorderer` (`queueReorder`) moves a
+message before another queued message, or to the end with no target.
+Conflict semantics follow the harness: there is no revision or
+precondition, so the last write wins, and a write races only with
+dispatch. A message that has left the queue returns `ErrNotFound` (404).
+A move target that has left returns `Busy` (409 `session_busy`), and a
+move to the current position succeeds. Blank text is rejected before the
+adapter (400), as is a move before itself. Edit from full text only: the
+UI disables Edit for a truncated preview. Writes refuse the caller's own
+task and record text-free timeline events. Workers relay both through
+`adapter.queueChange`; workers without it report update guidance.
 
 `ActivityReader` reads bounded recent activity for the current session or
 a recorded attempt behind that session connection's `activity` operation.
@@ -866,11 +880,23 @@ T3 implements `Interactive`, `ActivityReader` and `QueueManager` over its MCP. S
 declares the operations from `tools/list`: `t3_pending_request` for
 `respond`, `t3_thread_send` and `t3_thread_read` for delivery, and
 `t3_thread_read` for `activity`, and `t3_queue` plus `t3_thread_read` for
-`queueManage`. A missing tool gives an Update T3 reason.
+`queueManage`. `queueEdit` and `queueReorder` also need `edit` and
+`reorder` in the `t3_queue` action enum. A missing tool or action gives an
+Update T3 reason.
 
 - **Native queue.** `t3_queue` lists pending runs in send order and
   handles `cancel` and `promote_to_steer`. Promotion targets the active
-  run reported by `t3_thread_read`. Its list omits timestamps and source.
+  run reported by `t3_thread_read`. Its list omits timestamps and source
+  and cuts text at 1,000 characters with `truncated`.
+- **Edit and reorder** (verified on t3 0.1.13 with a live Codex turn).
+  `edit` replaces `text` and keeps attachments, ID and position; blank text
+  fails with "cannot be edited to an empty message" (`Invalid`).
+  `reorder` takes `beforeRunId`, `null` for the end. "Run X is not
+  queued." means the moved run left (`ErrNotFound`); "Queue target X is not
+  queued." means the target left, or is the run itself or the active run
+  (`Busy`). A move to the current position fails natively with "Command
+  produced no domain events.", which Stage reports as success. T3 accepts
+  edits and moves while the queue is held after an interrupt.
 
 - **Requests.** `t3_pending_request` lists a thread's pending user-input
   requests; each is read and becomes one `question` request. Questions keep
@@ -1118,6 +1144,9 @@ on an idle session. `activity` requires `session.diff` alongside the
 session and message reads. `queueManage` requires inbox listing,
 deletion and an update schema that accepts `delivery: steer`. Missing optional operations show an update
 reason. The connection and its other operations stay available.
+`queueEdit` and `queueReorder` are unavailable: OpenCode 2.3.2's inbox
+update changes only `delivery`, silently ignores other fields such as text
+or position, and the inbox keeps enqueue order (verified live).
 
 - **Requests.** `GET /api/session/{id}/permission` then
   `GET /api/session/{id}/form`, in OpenCode's order. A request whose

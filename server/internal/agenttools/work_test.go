@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,6 +154,7 @@ func TestSessionSurfaceTools(t *testing.T) {
 
 func TestQueuedMessagesTool(t *testing.T) {
 	caller := &db.SessionRef{ConnectionID: 9, ExternalSessionID: "caller"}
+	var writes []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.EscapedPath() {
 		case "GET /api/tasks/7/queue":
@@ -166,6 +168,14 @@ func TestQueuedMessagesTool(t *testing.T) {
 				t.Error("write did not carry caller session")
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case "PATCH /api/tasks/7/queue/queue%2F1", "POST /api/tasks/7/queue/queue%2F1/move":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if r.Header.Get(agentctx.CallerHeader) != "9:caller" {
+				t.Error("write did not carry caller session")
+			}
+			writes = append(writes, r.Method+" "+fmt.Sprint(body))
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -177,9 +187,14 @@ func TestQueuedMessagesTool(t *testing.T) {
 		in   map[string]any
 		want string
 	}{
-		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1"}, "enum"},
-		{map[string]any{"taskId": 7, "action": "list", "id": "queue/1"}, "id can only be used"},
+		{map[string]any{"taskId": 7, "action": "rename", "id": "queue/1"}, "enum"},
+		{map[string]any{"taskId": 7, "action": "list", "id": "queue/1"}, "id cannot be used"},
 		{map[string]any{"taskId": 7, "action": "steer"}, "id is required"},
+		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1"}, "text is required"},
+		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1", "text": "  "}, "text is required"},
+		{map[string]any{"taskId": 7, "action": "steer", "id": "queue/1", "text": "x"}, "text can only be used with edit"},
+		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1", "text": "x", "before": "queue/2"}, "before can only be used with move"},
+		{map[string]any{"taskId": 7, "action": "move"}, "id is required"},
 	} {
 		if msg := call(t, cs, "queued_messages", args.in, nil); !strings.Contains(msg, args.want) {
 			t.Fatalf("unexpected MCP validation error %q, want %q", msg, args.want)
@@ -195,11 +210,20 @@ func TestQueuedMessagesTool(t *testing.T) {
 	if empty.Messages == nil || len(empty.Messages) != 0 {
 		t.Fatalf("empty queue %+v", empty)
 	}
-	for _, action := range []string{"cancel", "steer"} {
+	for _, args := range []map[string]any{
+		{"taskId": 7, "action": "cancel", "id": "queue/1"},
+		{"taskId": 7, "action": "steer", "id": "queue/1"},
+		{"taskId": 7, "action": "edit", "id": "queue/1", "text": "revised"},
+		{"taskId": 7, "action": "move", "id": "queue/1", "before": "queue/0"},
+		{"taskId": 7, "action": "move", "id": "queue/1"},
+	} {
 		var result agenttools.QueuedMessagesOut
-		mustCall(t, cs, "queued_messages", map[string]any{"taskId": 7, "action": action, "id": "queue/1"}, &result)
+		mustCall(t, cs, "queued_messages", args, &result)
 		if !result.OK {
-			t.Fatalf("%s result %+v", action, result)
+			t.Fatalf("%v result %+v", args, result)
 		}
+	}
+	if want := []string{"PATCH map[text:revised]", "POST map[before:queue/0]", "POST map[before:]"}; !slices.Equal(writes, want) {
+		t.Fatalf("queue writes %q, want %q", writes, want)
 	}
 }

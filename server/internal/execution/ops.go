@@ -26,6 +26,8 @@ const (
 	OpSteer         Op = "steer"         // inject a message into the current turn (Interactive)
 	OpQueue         Op = "queue"         // queue a message for the next turn (Interactive)
 	OpQueueManage   Op = "queueManage"   // manage the harness's native queue (QueueManager)
+	OpQueueEdit     Op = "queueEdit"     // replace a queued message's text (QueueEditor)
+	OpQueueReorder  Op = "queueReorder"  // move a queued message within the native queue (QueueReorderer)
 	OpActivity      Op = "activity"      // read recent session activity (ActivityReader)
 	OpSessionRename Op = "sessionRename" // rename a Stage-launched session after its task's title (SessionNamer)
 	OpWorkspaceAdd  Op = "workspaceAdd"  // add a workspace through a declared source (WorkspaceAdder)
@@ -35,7 +37,7 @@ const (
 )
 
 // Ops are every operation, in a fixed order.
-var Ops = []Op{OpLaunch, OpStop, OpAdopt, OpReply, OpOpening, OpAttention, OpSessionSearch, OpImages, OpRespond, OpSend, OpSteer, OpQueue, OpQueueManage, OpActivity, OpSessionRename, OpWorkspaceAdd, OpDirectoryBrowse}
+var Ops = []Op{OpLaunch, OpStop, OpAdopt, OpReply, OpOpening, OpAttention, OpSessionSearch, OpImages, OpRespond, OpSend, OpSteer, OpQueue, OpQueueManage, OpQueueEdit, OpQueueReorder, OpActivity, OpSessionRename, OpWorkspaceAdd, OpDirectoryBrowse}
 
 // DeclaresOperations reports an operation c leaves out, or one unavailable
 // without a reason. Every adapter declares them all (its contract tests).

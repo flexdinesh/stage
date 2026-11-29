@@ -16,6 +16,13 @@ import (
 const inboxContractPath = "/api/session/{sessionID}/inbox"
 const queueManageUnavailable = "Update OpenCode to manage queued messages in Stage."
 
+// OpenCode 2.3's inbox update changes only delivery, and the inbox keeps
+// enqueue order.
+const (
+	queueEditUnavailable    = "OpenCode cannot edit a queued message. Cancel it and queue a new one."
+	queueReorderUnavailable = "OpenCode delivers queued messages in the order they were sent."
+)
+
 func inspectQueueManage(ops map[string]operation, schemas map[string]json.RawMessage) bool {
 	update := ops["patch"]
 	return ops["delete"].OperationID == "session.inbox.cancel" &&
