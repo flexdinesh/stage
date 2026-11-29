@@ -6,6 +6,8 @@ export const POLL = {
   live: 5000,
   /** Slower-moving lists: machines, projects, schedules. */
   slow: 15_000,
+  /** Fallback while the harness pushes changes: covers missed events and reconnects. */
+  pushed: 30_000,
 } as const;
 
 /**

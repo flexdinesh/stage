@@ -77,6 +77,12 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	}
 	if previous.UpdatedAt.After(o.UpdatedAt) ||
 		(previous.UpdatedAt.Equal(o.UpdatedAt) && previous.CapturedAt.After(capturedAt)) {
+		// A pushed data change outlives the stale snapshot it came with.
+		if o.DataChangedAt != nil && (previous.DataChangedAt == nil || o.DataChangedAt.After(*previous.DataChangedAt)) {
+			kept := previous.Observation
+			kept.DataChangedAt = o.DataChangedAt
+			return nil, false, tx.PutObservationAt(ctx, kept, previous.CapturedAt)
+		}
 		return nil, false, nil
 	}
 	d, _ := s.conns.Descriptor(task.Harness)

@@ -121,6 +121,9 @@ func (s *Service) applyRecord(ctx context.Context, tx *db.Store, machine int64, 
 	if o.UpdatedAt.After(time.Now().Add(maxClockSkew)) {
 		return reject("invalid_record", db.Invalid("malformed observation: updatedAt is more than 5 minutes ahead of the server's clock")), nil
 	}
+	if o.DataChangedAt != nil && o.DataChangedAt.After(time.Now().Add(maxClockSkew)) {
+		return reject("invalid_record", db.Invalid("malformed observation: dataChangedAt is more than 5 minutes ahead of the server's clock")), nil
+	}
 	ctx = db.ObservedWork(ctx, o.Session, c.MachineID)
 	task, err := tx.TaskBySession(ctx, ref)
 	var result recordResult

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useOutletContext, useParams } from "react-router";
 import { ApiError } from "../../api/client.ts";
 import {
-  useConnectionCapabilities, useHarnesses, useSessionRequests, useTaskActions, useTaskActivity, useTaskSession,
+  useConnectionCapabilities, useHarnesses, useSessionPushRefresh, useSessionRequests, useTaskActions, useTaskActivity, useTaskSession,
 } from "../../api/queries.ts";
 import type { TaskDetail } from "../../api/types.ts";
 import { harnessSessionSlots } from "../../harnesses/index.ts";
@@ -82,6 +82,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const active = liveActivity(current, state ?? "");
   const activityOffered = recorded && connectionActive && operations?.activity?.available === true;
   const activity = useTaskActivity(task.id, current ? undefined : attempt, active, activityOffered, current ? summary?.attempt : undefined);
+  useSessionPushRefresh(task.id, queueSession, current ? task.sessionPush?.changedAt : undefined);
   const slots = harnessSessionSlots(kind);
   const slotProps = summary === undefined ? undefined : { task, session: summary, activity: activityOffered ? activity.data : undefined, current };
   const { HeaderExtra, Sections } = slots ?? {};
@@ -202,6 +203,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                     live={active}
                     canEdit={operations.queueEdit?.available === true}
                     canReorder={operations.queueReorder?.available === true}
+                    push={task.sessionPush}
                   />
                 ) : null}
               </div>

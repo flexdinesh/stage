@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moveQueued, queueView, taskQueueKey } from "../src/lib/sessionQueue.ts";
+import { POLL } from "../src/lib/polling.ts";
+import { moveQueued, queuePoll, queueView, taskQueueKey } from "../src/lib/sessionQueue.ts";
 
 test("queued previews preserve native order and show known metadata", () => {
   const later = "2026-11-29T02:00:00Z";
@@ -43,4 +44,16 @@ test("moves follow the native before-target rule", () => {
   }
   assert.deepEqual(ids(moveQueued(queue, "gone", null)), ["a", "b", "c"]);
   assert.deepEqual(ids(moveQueued(queue, "a", "gone")), ["a", "b", "c"]);
+});
+
+test("a running queue polls slowly only while its harness pushes over a live stream", () => {
+  const live = { changedAt: "2026-11-29T02:00:00Z", live: true };
+  assert.equal(queuePoll(true, undefined), POLL.live);
+  assert.equal(queuePoll(true, live), POLL.pushed);
+  // A failed or reconnecting stream may miss changes: back to the live cadence.
+  assert.equal(queuePoll(true, { ...live, live: false }), POLL.live);
+  // An ended turn re-reads only on a pushed change or a write.
+  assert.equal(queuePoll(false, live), false);
+  assert.equal(queuePoll(false, undefined), false);
+  assert.ok(POLL.pushed > POLL.live);
 });

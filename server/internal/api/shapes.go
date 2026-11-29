@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -13,10 +14,13 @@ type taskJSON struct {
 }
 
 type taskDetailJSON struct {
-	FinalReply *execution.Reply  `json:"finalReply,omitempty"`
-	Usage      *execution.Usage  `json:"usage,omitempty"` // the current session's, when its harness reports one
-	Facts      []execution.Fact  `json:"facts,omitempty"`
-	Sessions   []taskSessionJSON `json:"sessions"`
+	FinalReply *execution.Reply `json:"finalReply,omitempty"`
+	Usage      *execution.Usage `json:"usage,omitempty"` // the current session's, when its harness reports one
+	// SessionPush: the current session's pushed data changes (native queue,
+	// usage); omitted when its harness has pushed none.
+	SessionPush *sessionPushJSON  `json:"sessionPush,omitempty"`
+	Facts       []execution.Fact  `json:"facts,omitempty"`
+	Sessions    []taskSessionJSON `json:"sessions"`
 	// Reported: the branch and directory the current session's harness reports
 	// (its observation); omitted when it reports neither.
 	Reported    *reportedJSON   `json:"reported,omitempty"`
@@ -31,6 +35,14 @@ type taskDetailJSON struct {
 	// CurrentSteering: the steering brief the current launch attempt
 	// appended (null: none; ADR 0013).
 	CurrentSteering *db.SteeringBrief `json:"currentSteering"`
+}
+
+// sessionPushJSON tells a reader of on-demand session data when to re-read.
+// ChangedAt: the latest pushed change. Live: the connection's event stream
+// has no current error, so a reader may rely on ChangedAt and poll slowly.
+type sessionPushJSON struct {
+	ChangedAt time.Time `json:"changedAt"`
+	Live      bool      `json:"live"`
 }
 
 // reportedJSON is where a session's harness says it works; "" when it does not say.

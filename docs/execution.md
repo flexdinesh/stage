@@ -331,13 +331,23 @@ working time (0 when unknown) and the harness's reported cost (null if
 absent). Stage keeps the last reported usage when an update omits it and
 does not estimate cost. The Session tab shows the usage of the selected attempt.
 
+`DataChangedAt` is optional: when the harness last pushed a change to
+session data Stage reads on demand (the native queue and usage). Only an
+event source or bridge sets it. A poll leaves it unset and Stage keeps the
+last one; an older value never moves it back, and a push whose snapshot is
+stale still advances it. Task detail exposes it as `sessionPush`.
+
 Task detail opens on the Task tab. The Session tab shows the current session
 and links to recorded attempts. Only the current session can receive requests
 or messages. Its composer selects the declared `steer` and `queue` operations
 while a turn runs and `send` after it ends. The Recent activity panel reads
 bounded harness activity and polls while the current turn runs or waits for
 input with the tab visible. The native queue under the composer follows
-the same cadence when `queueManage` is available. Past attempts use the
+the same cadence when `queueManage` is available. When the harness pushes
+data changes (`sessionPush`), each change re-reads the queue and activity,
+and while the stream is live the queue's timer falls back to 30 seconds to
+cover missed events and reconnects. Activity keeps its five-second timer:
+message parts are not pushed. Past attempts use the
 recorded observation and read activity by that attempt's reference.
 
 ### Polling, streams and attention
@@ -1205,9 +1215,9 @@ cancelling because OpenCode acknowledges a DELETE for an absent item.
 A message consumed between that check and DELETE can still produce a
 success response. Workers use `adapter.requests`,
 `adapter.respond`, `adapter.send`, `adapter.deliver`, `adapter.activity`
-and `adapter.queue`. Polling refreshes activity, usage and the queue.
-The Session header shows the reported agent, model and variant. Inbox and
-usage event refresh are tracked in the [Session follow-ups](adr/0014-session-surface.md#follow-ups).
+and `adapter.queue`. Inbox and usage events stamp the session's data
+change ([OpenCode push](#opencode-push)), and bounded polling reconciles.
+The Session header shows the reported agent, model and variant.
 
 ### OpenCode push
 
@@ -1217,9 +1227,12 @@ OpenCode is an `execution.EventSource` over its V2 event stream
 subscribes with one repeated `types` query per event: session status and
 idle, execution started, succeeded, failed and interrupted, permission
 asked and replied, form created, replied and cancelled, session archived
-and unarchived, and `session.renamed` when advertised. The stream is
+and unarchived, and `session.renamed` when advertised. It adds the data
+events `session.inbox.enqueued`, `session.inbox.cancelled`,
+`session.inbox.delivered`, `session.inbox.delivery.changed` and
+`session.usage.updated` only when all five are advertised. The stream is
 available when OpenAPI advertises `event.subscribe` and its `types`
-parameter lists every one of those events except `session.renamed`.
+parameter lists every one of the status events except `session.renamed`.
 Otherwise `Events` returns at once and the connection is polled only, with
 no stream error.
 
@@ -1228,6 +1241,11 @@ no stream error.
   through `Observe`, the same snapshot polling takes, and passes it to the
   local runner. Events of other types, events with no valid session ID,
   heartbeat comments and repeated `server.connected` frames are ignored.
+- **Data changes.** A data event also sets the pushed snapshot's
+  `DataChangedAt` to when Stage received the latest such event for that
+  session. The snapshot comes from `Observe`, so its usage is the
+  `Session.Info` totals, never the event's own numbers. A failed read
+  drops the stamp; the 30-second queue fallback covers it.
 - **Coalescing.** The stream reader never waits on a read: it marks the
   session, and one worker observes each marked session in turn, once however many
   events named it meanwhile (at most 256 sessions waiting; more are left to
@@ -1241,6 +1259,24 @@ no stream error.
   after five seconds, and polling reconciles what the stream missed.
 
 Workers serve it through `adapter.events` and the `eventSource` trait.
+The stamp travels in the observation through the worker outbox.
+
+Minimum data event contract, verified on OpenCode 2.3.2 (Linux amd64,
+`TestLiveOpenCodeQueueManagement` and `TestLiveOpenCodeUsageEvents`):
+
+- `event.subscribe` lists all five data event types in its `types` enum.
+- Each frame is unnamed `data:` JSON with `type` and
+  `data.sessionID` (`ses_…`). Stage reads nothing else from it. The inbox
+  events also carry `data.inboxID` and a per-session `durable.seq`, and
+  `session.usage.updated` carries cumulative `cost` and `tokens`.
+- OpenCode emits `session.inbox.enqueued` for every prompt, including the
+  launch prompt and an idle Send (delivery `steer`), then
+  `session.inbox.delivered` when a turn takes it. Cancel emits
+  `session.inbox.cancelled`, and promotion emits
+  `session.inbox.delivery.changed`. `session.usage.updated` follows each
+  finished step, and `Session.Info` already reports those totals.
+- `Session.Info.time.updated` advances on enqueue and usage but not on
+  cancel, so it cannot stand in for these events.
 
 ### Reproduce the live gate
 

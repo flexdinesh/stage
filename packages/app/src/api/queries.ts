@@ -1,12 +1,12 @@
 import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useApi } from "../platform/context.tsx";
 import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useHarnessScope, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
-import { moveQueued, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
-import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
+import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -320,7 +320,7 @@ export function useTaskActivity(taskId: number, attempt: number | undefined, liv
 }
 
 /** Read the native queue only while its current session view is mounted. */
-export function useTaskQueue(taskId: number, session: QueueSession, live: boolean) {
+export function useTaskQueue(taskId: number, session: QueueSession, live: boolean, push?: SessionPush) {
   const api = useApi();
   return useQuery({
     queryKey: taskQueueKey(taskId, session),
@@ -333,10 +333,26 @@ export function useTaskQueue(taskId: number, session: QueueSession, live: boolea
       }
     },
     retry: false,
-    refetchInterval: live ? POLL.live : false,
+    refetchInterval: queuePoll(live, push),
     refetchOnWindowFocus: live,
     refetchOnReconnect: live,
   });
+}
+
+/**
+ * Re-reads the current session's native queue and recent activity when its harness pushes a change
+ * (`TaskDetail.sessionPush`), between their timed reads.
+ */
+export function useSessionPushRefresh(taskId: number, session: QueueSession, changedAt: string | undefined) {
+  const qc = useQueryClient();
+  const seen = useRef(changedAt);
+  const { launchAttempt, externalSessionId } = session;
+  useEffect(() => {
+    if (changedAt === undefined || changedAt === seen.current) return;
+    seen.current = changedAt;
+    void qc.invalidateQueries({ queryKey: taskQueueKey(taskId, { launchAttempt, externalSessionId }), exact: true });
+    void qc.invalidateQueries({ queryKey: ["task-activity", taskId, undefined] });
+  }, [qc, taskId, launchAttempt, externalSessionId, changedAt]);
 }
 
 /** A change to one queued message; `before: null` moves it to the end. */

@@ -341,8 +341,12 @@ type Observation struct {
 	ExecutionID string      `json:"executionId"`
 	Reply       *Reply      `json:"reply,omitempty"`
 	Usage       *Usage      `json:"usage,omitempty"` // nil: the harness reports none (or has not yet)
-	Facts       []Fact      `json:"facts,omitempty"`
-	Closed      *Closure    `json:"closed,omitempty"`
+	// DataChangedAt: when the harness last pushed a change to session data
+	// Stage reads on demand (native queue, usage); nil when it pushes none.
+	// Only a push sets it: a poll leaves it nil and Stage keeps the last.
+	DataChangedAt *time.Time `json:"dataChangedAt,omitempty"`
+	Facts         []Fact     `json:"facts,omitempty"`
+	Closed        *Closure   `json:"closed,omitempty"`
 	// Actions: the session's own availability of declared session actions
 	// (Capabilities.Actions), in the harness's vocabulary. Stage applies
 	// them to that session's actions (ApplyActionStates); an action left

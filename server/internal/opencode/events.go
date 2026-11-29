@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,14 +21,16 @@ import (
 // Pushed observation over OpenCode's V2 event stream (execution.EventSource).
 // GET /api/event (event.subscribe) streams events of every location; an
 // event about a session's status, requests, archive or title is a wake-up:
-// Stage re-reads the session (Observe) and sinks that snapshot. The stream is
-// volatile (a slow consumer overflows and fails it; events during a
-// disconnection are missed), so polling stays as reconciliation.
+// Stage re-reads the session (Observe) and sinks that snapshot. An inbox or
+// usage event also stamps the snapshot's DataChangedAt, so readers of the
+// native queue and usage refresh. The stream is volatile (a slow consumer
+// overflows and fails it; events during a disconnection are missed), so
+// polling stays as reconciliation.
 
 var _ execution.EventSource = (*Adapter)(nil)
 
 // essentialEvents must all be advertised for Stage to subscribe; optional
-// ones are added when advertised.
+// ones are added when advertised; dataEvents are added only when all are.
 var (
 	essentialEvents = []string{
 		"session.status", "session.idle",
@@ -38,6 +41,13 @@ var (
 		"session.archived", "session.unarchived",
 	}
 	optionalEvents = []string{"session.renamed"}
+	// dataEvents change session data Stage reads on demand: the native
+	// inbox (queue) and cumulative usage (verified on OpenCode 2.3.2).
+	dataEvents = []string{
+		"session.inbox.enqueued", "session.inbox.cancelled",
+		"session.inbox.delivered", "session.inbox.delivery.changed",
+		"session.usage.updated",
+	}
 )
 
 const (
@@ -75,7 +85,7 @@ func inspectEvents(op operation) []string {
 			collectEnum(p.Schema, listed)
 		}
 	}
-	types := make([]string, 0, len(essentialEvents)+len(optionalEvents))
+	types := make([]string, 0, len(essentialEvents)+len(optionalEvents)+len(dataEvents))
 	for _, t := range essentialEvents {
 		if !listed[t] {
 			return nil
@@ -86,6 +96,9 @@ func inspectEvents(op operation) []string {
 		if listed[t] {
 			types = append(types, t)
 		}
+	}
+	if !slices.ContainsFunc(dataEvents, func(t string) bool { return !listed[t] }) {
+		types = append(types, dataEvents...)
 	}
 	return types
 }
@@ -115,7 +128,9 @@ func collectEnum(raw json.RawMessage, into map[string]bool) {
 	}
 }
 
-// Events pushes an observation of each session an event names. A service
+// Events pushes an observation of each session an event names; one an
+// inbox or usage event named carries DataChangedAt, the time Stage received
+// the latest such event. A service
 // without the event stream returns nil at once (polling only). It returns
 // an error when the stream fails, ends or goes silent, so the runner calls
 // again.
@@ -144,10 +159,13 @@ func (a *Adapter) Events(ctx context.Context, sink execution.Sink) error {
 		case err := <-read:
 			return streamErr(ctx, err)
 		case <-dirty.ready:
-			for _, id := range dirty.take() {
-				o, err := a.Observe(ctx, execution.SessionRef{ConnectionID: a.connection, ExternalSessionID: id})
+			for _, d := range dirty.take() {
+				o, err := a.Observe(ctx, execution.SessionRef{ConnectionID: a.connection, ExternalSessionID: d.id})
 				if err != nil {
 					continue // polling reconciles
+				}
+				if !d.dataAt.IsZero() {
+					o.DataChangedAt = &d.dataAt
 				}
 				if err := sink(ctx, o); err != nil && ctx.Err() != nil {
 					return streamErr(ctx, ctx.Err())
@@ -202,9 +220,10 @@ func (a *Adapter) subscribe(ctx context.Context, cancel context.CancelCauseFunc,
 }
 
 // readEvents parses the server-sent events in r and marks each session a
-// watched event names. It returns when the stream fails, ends or breaks the
-// protocol; silence for eventsIdle cancels the stream.
-func (a *Adapter) readEvents(r io.Reader, cancel context.CancelCauseFunc, types []string, mark func(string)) error {
+// watched event names, flagging inbox and usage events as data changes. It
+// returns when the stream fails, ends or breaks the protocol; silence for
+// eventsIdle cancels the stream.
+func (a *Adapter) readEvents(r io.Reader, cancel context.CancelCauseFunc, types []string, mark func(id string, data bool)) error {
 	idle := a.eventsIdle
 	if idle <= 0 {
 		idle = defaultEventsIdle
@@ -277,7 +296,7 @@ func (a *Adapter) readEvents(r io.Reader, cancel context.CancelCauseFunc, types 
 			id = e.Data.Form.SessionID
 		}
 		if sessionID.MatchString(id) {
-			mark(id)
+			mark(id, slices.Contains(dataEvents, e.Type))
 		}
 	}
 	if err := lines.Err(); err != nil {
@@ -291,33 +310,47 @@ func (a *Adapter) readEvents(r io.Reader, cancel context.CancelCauseFunc, types 
 // session is dropped (polling reconciles it).
 type dirtySet struct {
 	mu    sync.Mutex
-	order []string
-	has   map[string]bool
+	order []dirty
+	index map[string]int
 	ready chan struct{}
 }
 
-func newDirtySet() *dirtySet {
-	return &dirtySet{has: map[string]bool{}, ready: make(chan struct{}, 1)}
+// dirty is a session to observe; dataAt is when Stage received the latest
+// data event naming it (zero: none).
+type dirty struct {
+	id     string
+	dataAt time.Time
 }
 
-func (d *dirtySet) mark(id string) {
+func newDirtySet() *dirtySet {
+	return &dirtySet{index: map[string]int{}, ready: make(chan struct{}, 1)}
+}
+
+func (d *dirtySet) mark(id string, data bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.has[id] || len(d.order) >= maxDirtySessions {
-		return
+	i, ok := d.index[id]
+	if !ok {
+		if len(d.order) >= maxDirtySessions {
+			return
+		}
+		i = len(d.order)
+		d.index[id] = i
+		d.order = append(d.order, dirty{id: id})
+		select {
+		case d.ready <- struct{}{}:
+		default:
+		}
 	}
-	d.has[id] = true
-	d.order = append(d.order, id)
-	select {
-	case d.ready <- struct{}{}:
-	default:
+	if data {
+		d.order[i].dataAt = time.Now().UTC()
 	}
 }
 
-func (d *dirtySet) take() []string {
+func (d *dirtySet) take() []dirty {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := d.order
-	d.order, d.has = nil, map[string]bool{}
+	d.order, d.index = nil, map[string]int{}
 	return out
 }

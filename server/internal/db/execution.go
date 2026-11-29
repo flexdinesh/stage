@@ -47,6 +47,11 @@ func putObservation(ctx context.Context, tx store.Tx, id int64, o execution.Obse
 	if o.Usage == nil {
 		o.Usage = previous.Usage
 	}
+	// Only pushes report data changes: a poll keeps the last one, and an
+	// older push never moves it back.
+	if p := previous.DataChangedAt; p != nil && (o.DataChangedAt == nil || p.After(*o.DataChangedAt)) {
+		o.DataChangedAt = p
+	}
 	return tx.Observations().Put(ctx, id, store.ObservationSnapshot{Observation: o, CapturedAt: capturedAt})
 }
 func (s *Store) Observation(ctx context.Context, ref execution.SessionRef) (execution.Observation, error) {

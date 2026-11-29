@@ -804,11 +804,22 @@ export interface TaskSessionSnapshot extends TaskSessionState {
   reported?: { branch?: string; directory?: string };
 }
 
+/**
+ * When a harness last pushed a change to session data Stage reads on demand. `live`: its event stream has no
+ * current error, so readers may rely on `changedAt` and poll slowly.
+ */
+export interface SessionPush {
+  changedAt: string;
+  live: boolean;
+}
+
 export interface TaskDetail extends Task {
   finalReply?: TaskReply;
   sessions: TaskSessionSummary[];
   /** The current session's usage, when its harness reports one. */
   usage?: Usage;
+  /** The current session's pushed data changes (native queue, usage); absent when its harness pushes none. */
+  sessionPush?: SessionPush;
   facts?: HarnessFact[];
   /** Where the current session's harness says it works; absent when it reports neither. */
   reported?: { branch?: string; directory?: string };

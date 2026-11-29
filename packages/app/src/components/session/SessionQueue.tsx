@@ -1,19 +1,21 @@
 import { useId, useRef, useState } from "react";
 import { useChangeTaskQueue, useTaskQueue } from "../../api/queries.ts";
 import { queueView, type QueueSession } from "../../lib/sessionQueue.ts";
+import type { SessionPush } from "../../api/types.ts";
 import { tooLong } from "../../lib/sessionComposer.ts";
 import { IconChevronDown, IconChevronUp } from "../icons.tsx";
 import { Button, ConfirmInline, ErrorText, IconButton, InlineError, MetaLine, Panel, RelTime, Row, Textarea } from "../ui.tsx";
 
 /** `canEdit` and `canReorder` are the session's declared queueEdit and queueReorder. */
-export function SessionQueue({ taskId, session, live, canEdit, canReorder }: {
+export function SessionQueue({ taskId, session, live, canEdit, canReorder, push }: {
   taskId: number;
   session: QueueSession;
   live: boolean;
   canEdit: boolean;
   canReorder: boolean;
+  push?: SessionPush | undefined;
 }) {
-  const queue = useTaskQueue(taskId, session, live);
+  const queue = useTaskQueue(taskId, session, live, push);
   const change = useChangeTaskQueue(taskId, session);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
