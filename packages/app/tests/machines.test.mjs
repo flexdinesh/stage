@@ -15,6 +15,9 @@ import {
   resumeLabel,
   resumeMachine,
   setupCopy,
+  shortRef,
+  targetHint,
+  updateView,
   withMachine,
 } from "../src/lib/machines.ts";
 
@@ -133,4 +136,51 @@ test("harness query keys: the local machine keeps its keys, a remote machine's a
   assert.deepEqual(machineKey(null, ["t3Status"]), ["t3Status"]);
   assert.deepEqual(machineKey(2, ["harness-status", "x"]), ["machine", 2, "harness-status", "x"]);
   assert.equal(LOCAL_MACHINE_ID, 1);
+});
+
+const SHA = "1111111111111111111111111111111111111111";
+const devBuild = { identity: "stage-dev", version: "0.0.0-dev.g222222222222", commit: "2".repeat(40), channel: "dev", mode: "headless", updatable: true };
+const upd = (over) => ({ policy: "notify", status: "behind", target: SHA, last: null, ...over });
+
+test("update view: none for the local machine", () => {
+  assert.equal(updateView({ update: null, build: devBuild }), null);
+});
+
+test("update view: behind offers Update now only when the worker can update itself", () => {
+  const v = updateView({ update: upd(), build: devBuild });
+  assert.deepEqual(v, { line: "Behind the main machine (111111111111)", tone: "need", running: false, canUpdate: true, canPick: true });
+  const stuck = updateView({ update: upd(), build: { ...devBuild, updatable: false, reason: "The worker runs in the foreground." } });
+  assert.equal(stuck.line, "Behind the main machine (111111111111). The worker runs in the foreground.");
+  assert.equal(stuck.canUpdate, false);
+  assert.equal(stuck.canPick, false);
+  // An older worker reports no build: nothing to offer.
+  assert.equal(updateView({ update: upd({ status: "unsupported", target: null, reason: "update by hand once" }), build: null }).canPick, false);
+});
+
+test("update view: a running update hides the actions; a failed run of the target is named", () => {
+  const running = updateView({ update: upd({ last: { target: SHA, state: "running", startedAt: "", exit: 0, channel: "dev" } }), build: devBuild });
+  assert.equal(running.line, "Updating to 111111111111…");
+  assert.equal(running.tone, "run");
+  assert.equal(running.canUpdate || running.canPick, false);
+  const failed = updateView({ update: upd({ last: { target: SHA, state: "rolled_back", message: "did not start", startedAt: "", exit: 12, channel: "dev" } }), build: devBuild });
+  assert.equal(failed.line, "Behind the main machine (111111111111). Last update rolled back: did not start");
+  assert.equal(failed.canUpdate, true);
+  // A failed run of another target is old news.
+  const other = updateView({ update: upd({ last: { target: "3".repeat(40), state: "failed", startedAt: "", exit: 1, channel: "dev" } }), build: devBuild });
+  assert.equal(other.line, "Behind the main machine (111111111111)");
+});
+
+test("update view: other statuses read the server's reason", () => {
+  assert.equal(updateView({ update: upd({ status: "up_to_date" }), build: devBuild }).tone, "ok");
+  const unknown = updateView({ update: upd({ status: "unknown", target: null, reason: "The machine is offline." }), build: null });
+  assert.equal(unknown.line, "The machine is offline.");
+  assert.equal(unknown.canUpdate, false);
+  assert.equal(updateView({ update: upd({ status: "ahead", reason: "" }), build: devBuild }).line, "Newer than the main machine");
+});
+
+test("refs and target hints", () => {
+  assert.equal(shortRef(SHA), "111111111111");
+  assert.equal(shortRef("0.4.1"), "0.4.1");
+  assert.match(targetHint("dev"), /40-hex commit/);
+  assert.match(targetHint("stable"), /X\.Y\.Z/);
 });

@@ -1,19 +1,20 @@
 // Settings > Connections: every machine as a group, its header (presence, role, build; inline rename, remove for a
-// worker, Add connection) over its harness connection rows (components/ConnectionRows.tsx). Add machine opens a
+// worker, Add connection), a worker's update line (status against the main machine, policy, Update now) over its
+// harness connection rows (components/ConnectionRows.tsx). Add machine opens a
 // drawer that creates a one-time pairing link and waits for the worker to join. Logic: lib/machines.ts,
 // lib/connectionRows.ts. API: docs/api.md "Machines".
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client.ts";
-import { keys, useHarnesses, useMachines, useRemoveMachine, useRenameMachine } from "../api/queries.ts";
-import type { Machine, MachinePairing, PairingStatus } from "../api/types.ts";
+import { keys, useHarnesses, useMachines, useRemoveMachine, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
+import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { countdown, machineSetupAlert, machineStatusLine, machineTone, pairingPhase, removePrompt } from "../lib/machines.ts";
+import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, pairingPhase, removePrompt, targetHint, updateView } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddConnection, ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
 /** The Machines panel: one group per machine, the main machine first. */
 export function MachinesPanel({ meta }: { meta?: string }) {
@@ -101,10 +102,75 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
           </ConfirmInline>
         ) : null}
         {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]">{alert}</Hint>}
+        {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
       {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
     </Row>
+  );
+}
+
+/** A worker's update line: its status against the main machine, the policy, Update now and another version. */
+function MachineUpdateRow({ machine: m }: { machine: Machine }) {
+  const view = updateView(m);
+  const setPolicy = useSetMachineUpdatePolicy();
+  const update = useUpdateMachine();
+  const [picking, setPicking] = useState(false);
+  const [to, setTo] = useState("");
+  if (view === null || m.update === null) return null;
+  const policy = m.update.policy;
+  const send = (target: string) => update.mutate({ id: m.id, to: target }, { onSuccess: () => setPicking(false) });
+  return (
+    <div className="flex flex-col gap-1.5 pl-[18px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Marker tone={view.tone} />
+        <span className="min-w-0 flex-1 text-detail wrap-anywhere text-muted">{view.line}</span>
+        <Segmented<MachineUpdatePolicy>
+          small
+          label={`Update policy for ${m.label}`}
+          value={policy}
+          options={UPDATE_POLICIES.map((p) => ({ ...p, disabled: setPolicy.isPending }))}
+          onChange={(next) => setPolicy.mutate({ id: m.id, policy: next })}
+        />
+        {view.canUpdate ? (
+          <Button small variant="primary" busy={update.isPending && !picking} onClick={() => send("")} aria-label={`Update ${m.label}`}>
+            Update now
+          </Button>
+        ) : null}
+        {view.canPick && !picking ? (
+          <Button small variant="ghost" onClick={() => setPicking(true)} aria-label={`Update ${m.label} to another version`}>
+            Other version
+          </Button>
+        ) : null}
+      </div>
+      {picking ? (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(to.trim());
+          }}
+        >
+          <Input
+            aria-label={`Version for ${m.label}`}
+            className="min-w-0 flex-1 basis-56 font-mono"
+            placeholder={targetHint(m.build?.channel)}
+            value={to}
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setTo(e.target.value)}
+          />
+          <Button small type="submit" variant="primary" busy={update.isPending} disabled={to.trim() === ""}>
+            Update
+          </Button>
+          <Button small variant="ghost" disabled={update.isPending} onClick={() => setPicking(false)}>
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+      <ErrorText error={update.error ?? setPolicy.error} />
+    </div>
   );
 }
 

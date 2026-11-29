@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, PairingStatus } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -151,3 +151,60 @@ export function setupCopy(remote: string | null) {
     machine: remote ?? "this machine",
   };
 }
+
+/** A commit as 12 hex; a version as is. */
+export const shortRef = (ref: string): string => (/^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 12) : ref);
+
+export const UPDATE_POLICIES: readonly { value: MachineUpdatePolicy; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "notify", label: "Notify" },
+  { value: "auto", label: "Auto" },
+];
+
+/** A remote machine's update state as Settings shows it (docs/adr/0015-worker-updates.md). */
+export interface UpdateView {
+  line: string;
+  /** Marker tone (ChipTone): ok up to date, need behind, run updating, idle otherwise. */
+  tone: "ok" | "need" | "run" | "idle";
+  /** An update runs on the worker now. */
+  running: boolean;
+  /** Update now (to the main machine's build) is offered: behind, able to update itself, not running. */
+  canUpdate: boolean;
+  /** Another version can be requested: able to update itself, not running. */
+  canPick: boolean;
+}
+
+/** The update line, tone and actions of machine m (null for the local machine). */
+export function updateView(m: Pick<Machine, "update" | "build">): UpdateView | null {
+  const u = m.update;
+  if (u === null) return null;
+  const last = u.last;
+  const running = last?.state === "running";
+  const updatable = m.build?.updatable === true;
+  const view: UpdateView = { line: "", tone: "idle", running, canUpdate: false, canPick: updatable && !running };
+  if (running) return { ...view, line: `Updating to ${shortRef(last.target)}…`, tone: "run" };
+  const failed = last !== null && (last.state === "failed" || last.state === "rolled_back") && last.target === u.target;
+  switch (u.status) {
+    case "up_to_date":
+      return { ...view, line: "Up to date with the main machine", tone: "ok" };
+    case "behind": {
+      const target = u.target === null ? "" : ` (${shortRef(u.target)})`;
+      let line = `Behind the main machine${target}`;
+      if (failed) line += `. Last update ${last.state === "rolled_back" ? "rolled back" : "failed"}${last.message ? `: ${last.message}` : ""}`;
+      else if (!updatable && m.build?.reason) line += `. ${m.build.reason}`;
+      return { ...view, line, tone: "need", canUpdate: updatable };
+    }
+    case "ahead":
+      return { ...view, line: u.reason || "Newer than the main machine" };
+    case "diverged":
+      return { ...view, line: u.reason || "Not on the main machine's history" };
+    case "unsupported":
+      return { ...view, line: u.reason || "Cannot update from Stage: update it by hand once" };
+    case "unknown":
+      return { ...view, line: u.reason || "Update status unknown" };
+  }
+}
+
+/** What a manual target must look like for a worker on channel. */
+export const targetHint = (channel: string | undefined): string =>
+  channel === "dev" ? "A full 40-hex commit of main" : "A release version (X.Y.Z)";

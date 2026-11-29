@@ -6,7 +6,7 @@ import { useHarnessApi, useHarnessScope, useScopedKey } from "./harnessScope.tsx
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
-import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -57,7 +57,9 @@ export function useMachines() {
   const q = useQuery({
     queryKey: keys.machines,
     queryFn: api.machines,
-    refetchInterval: (query) => (query.state.data?.machines.some((m) => m.status === "negotiating") ? POLL.live : POLL.slow),
+    // Live while a worker negotiates or updates (its result arrives when it reconnects).
+    refetchInterval: (query) =>
+      query.state.data?.machines.some((m) => m.status === "negotiating" || m.update?.last?.state === "running") ? POLL.live : POLL.slow,
   });
   return { ...q, machines: q.data?.machines ?? NO_MACHINES };
 }
@@ -67,6 +69,25 @@ export function useRenameMachine() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, label }: { id: number; label: string }) => api.renameMachine(id, label),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
+  });
+}
+
+export function useSetMachineUpdatePolicy() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, policy }: { id: number; policy: MachineUpdatePolicy }) => api.setMachineUpdatePolicy(id, policy),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
+  });
+}
+
+/** Ask a worker to update (its target, or `to`); the run shows in the machine's update once the worker reports it. */
+export function useUpdateMachine() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to = "", check = false }: { id: number; to?: string; check?: boolean }) => api.updateMachine(id, to, check),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
   });
 }
