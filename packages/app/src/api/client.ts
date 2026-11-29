@@ -1,7 +1,7 @@
 import type {
   AccessStatus, Account, AccountRole, AgentCredential, GrantInfo, GrantKind, Invitation, IssuedLink,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
-  Machine, MachinePairing, PairingStatus,
+  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
   AcceptanceRequest,
@@ -223,6 +223,11 @@ export function createApi(transport: Transport) {
     machines: () => apiFetch<{machines: Machine[]}>("/machines"),
     /** 400 blank or over 100 characters; 404 unknown or removed. */
     renameMachine: (id: number, label: string) => apiFetch<Machine>(`/machines/${id}`, patch({label})),
+    /** A remote machine's worker update policy (409 `local_machine` for machine 1). */
+    setMachineUpdatePolicy: (id: number, updatePolicy: MachineUpdatePolicy) => apiFetch<Machine>(`/machines/${id}`, patch({updatePolicy})),
+    /** Ask a remote machine's worker to update: to its target, or `to` (a release or a commit of main). 202 once started. */
+    updateMachine: (id: number, to = "", check = false) =>
+      apiFetch<{target: string}>(`/machines/${id}/update`, post({...(to === "" ? {} : {to}), ...(check ? {check} : {})})),
     /** Revokes its token and retires its connections as history (409 `local_machine` for machine 1). */
     removeMachine: (id: number) => apiSend(`/machines/${id}`, del),
     /** A one-time 10 minute code (409 `public_url_required` without STAGE_PUBLIC_URL). The code appears only here. */

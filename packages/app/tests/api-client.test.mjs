@@ -205,6 +205,9 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   });
   await api.machines();
   await api.renameMachine(2, "desk");
+  await api.setMachineUpdatePolicy(2, "auto");
+  await api.updateMachine(2);
+  await api.updateMachine(2, "0.2.0", true);
   await api.removeMachine(2);
   await api.createPairing("");
   await api.createPairing("laptop");
@@ -213,6 +216,9 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   assert.deepEqual(seen, [
     { path: "/machines", method: "GET", body: undefined },
     { path: "/machines/2", method: "PATCH", body: { label: "desk" } },
+    { path: "/machines/2", method: "PATCH", body: { updatePolicy: "auto" } },
+    { path: "/machines/2/update", method: "POST", body: {} },
+    { path: "/machines/2/update", method: "POST", body: { to: "0.2.0", check: true } },
     { path: "/machines/2", method: "DELETE", body: undefined },
     { path: "/machines/pairings", method: "POST", body: {} },
     { path: "/machines/pairings", method: "POST", body: { label: "laptop" } },

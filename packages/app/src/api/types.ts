@@ -459,6 +459,45 @@ export interface Machine {
   createdAt: string;
   /** Its active harness connections. */
   connections: { id: number; harness: Harness; label: string }[];
+  /** The build it runs: the server's own for local; what a connected worker reports; null while offline or unreported. */
+  build: MachineBuild | null;
+  /** A remote machine's worker update state (docs/adr/0015-worker-updates.md); null for the local machine. */
+  update: MachineUpdate | null;
+}
+/** A machine's build. */
+export interface MachineBuild {
+  identity: string;
+  version: string;
+  commit: string;
+  channel: "stable" | "dev";
+  /** headless or desktop; "" when unknown. */
+  mode: string;
+  /** The worker can update itself when asked; `reason` names the fix otherwise. */
+  updatable: boolean;
+  reason?: string;
+}
+export type MachineUpdatePolicy = "off" | "notify" | "auto";
+/** A remote machine against the main server's build. */
+export interface MachineUpdate {
+  policy: MachineUpdatePolicy;
+  status: "up_to_date" | "behind" | "ahead" | "diverged" | "unsupported" | "unknown";
+  /** What it should run: main's commit (dev) or a release version (stable); null when unknown. */
+  target: string | null;
+  reason?: string;
+  /** The worker's latest update run. */
+  last: MachineUpdateRun | null;
+}
+/** One worker update run. */
+export interface MachineUpdateRun {
+  target: string;
+  channel: string;
+  state: "running" | "succeeded" | "failed" | "rolled_back";
+  check?: boolean;
+  startedAt: string;
+  finishedAt?: string;
+  exit: number;
+  message?: string;
+  logTail?: string;
 }
 /** POST /api/machines/pairings: a one-time code (10 minutes) that adds a machine. Shown once. */
 export interface MachinePairing {
