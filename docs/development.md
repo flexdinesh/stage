@@ -106,6 +106,12 @@ keeps running. A failure while installing is handled by the installer
 Nothing updates in the background; `stage-dev update` refuses (Stage Dev
 never installs releases, and a stable release never replaces it).
 
+**Workers.** A Stage Dev worker updates with `stage-dev worker update
+[--to SHA]`, which runs this script at that commit of `main` (default the
+newest), and the main server can start it ([ADR 0015](adr/0015-worker-updates.md)):
+its target is the commit main runs. The worker service needs `git` and
+`mise` on its `PATH`; auto updates skip `--check`.
+
 **Version.** `stage-dev version` shows the version (`0.0.0-dev.g<sha12>`),
 the full commit and the install; `stage-dev service status` shows what the
 service runs. A `--working-tree` build is `0.0.0-dev.<branch>` with

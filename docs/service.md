@@ -381,6 +381,11 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
 - **Exits** 75 and 78 are not restarted (`RestartPreventExitStatus`); a
   revoked token is 78, so a removed machine's worker stops instead of
   looping, and a gateway socket held by another process is 75. On macOS they exit 0.
+- **Self-update.** The main server can ask the worker service to update
+  (`worker.update`, [runtime.md](runtime.md#worker-updates)); it runs
+  `stage worker update` outside the unit (a transient user scope on
+  Linux), so the restart below does not stop it. A foreground worker
+  reports `updatable: false`.
 - `stage update` restarts a running worker service it owns and rolls back
   when the new worker does not become ready; `stage uninstall` removes it
   ([install.md](install.md#update)). `uninstall` keeps the worker config and

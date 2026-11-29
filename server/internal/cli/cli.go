@@ -49,6 +49,9 @@ type Env struct {
 	Install func() install.Deps
 	// Releases is where `stage update` finds releases; nil is GitHub.
 	Releases install.Source
+	// Commits is where a Stage Dev worker update finds main's commits
+	// and install-dev.sh; nil is GitHub.
+	Commits install.Commits
 	// ReadPassword reads a terminal password without echo. Nil uses Stdin.
 	ReadPassword func() ([]byte, error)
 }
@@ -164,6 +167,11 @@ Usage:
                                       reports (exit 0 online, 1 not online, 4 not joined, 7 revoked)
   stage worker leave [--local]        remove this machine on the server, then delete the worker config
                                       (--local: only delete it here)
+  stage worker update [--to VERSION|SHA] [--check]
+                                      update this worker's installation: a stable release (default the
+                                      latest) or a Stage Dev commit of main built from source (default
+                                      main's newest; --check runs mise run check first); recorded in
+                                      the worker dir's update.json for the server (install exit codes)
                                       worker commands take --config PATH (env STAGE_WORKER_CONFIG;
                                       default worker/worker.json in the data dir) and --json
   stage worker service start|restart|stop|status|logs|enable|disable|uninstall
