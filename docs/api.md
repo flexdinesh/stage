@@ -1128,8 +1128,10 @@ on tracked active threads with a supported daemon. Its descriptor's
 `unlistedRequests` points questions and MCP elicitations to Codex.
 Codex `send` starts a new turn on an idle thread. When the daemon
 supports the methods, `steer` targets the active turn by ID and `activity` reads recent thread
-items. Queue is unavailable with the reason "Codex queues messages only
-in its own client." Review, compaction and stale steer targets return
+items. Queue and queue management are unavailable because Codex's
+`thread/queue/*` API is experimental (reasons "Codex's queue API is
+experimental, so Stage cannot queue messages yet." and "... cannot list
+or manage queued messages yet."). Review, compaction and stale steer targets return
 `session_busy` with guidance. See [Codex interaction and activity](execution.md#codex-adapter).
 The app answers and sends on the current Session tab and can also answer from needs-input rows. Agents use `list_requests`,
 `respond_request` and `send_message` (CLI `task requests|respond|send`).
