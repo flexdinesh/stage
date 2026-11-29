@@ -180,6 +180,8 @@ type Ready struct {
 	UpKinds      []string        `json:"upKinds,omitempty"` // independent worker-initiated capabilities
 	Connections  []Connection    `json:"connections"`
 	Details      json.RawMessage `json:"details,omitempty"`
+	// Build is the worker's build and update ability (nil: an older worker).
+	Build *Build `json:"build,omitempty"`
 }
 
 type Connection struct {

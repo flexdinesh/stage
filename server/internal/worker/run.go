@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,6 +64,9 @@ type RunOptions struct {
 	ScopedHost func(machineID int64, identity string, call workerchan.Upcall) (Host, func(context.Context) (bool, error))
 	// ProtocolRange defaults to workerchan.CurrentRange.
 	ProtocolRange workerchan.VersionRange
+	// Updater reports the build in ready and serves
+	// workerchan.KindWorkerUpdate (nil: neither).
+	Updater *Updater
 }
 
 // Host is what a worker serves over its channel.
@@ -144,6 +148,9 @@ func Run(ctx context.Context, o RunOptions) error {
 			return workerchan.Pong{Version: buildinfo.Version, Time: time.Now().UTC()}, nil
 		},
 	}
+	if o.Updater != nil {
+		w.handlers[workerchan.KindWorkerUpdate] = updateHandler(dir, *o.Updater)
+	}
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var restore func(context.Context) (bool, error)
@@ -155,7 +162,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if w.host != nil {
 		for kind, h := range w.host.Handlers() {
-			if kind != workerchan.KindPing && kind != observe.KindWatch {
+			if kind != workerchan.KindPing && kind != observe.KindWatch && kind != workerchan.KindWorkerUpdate {
 				w.handlers[kind] = h
 			}
 		}
@@ -278,6 +285,24 @@ func (w *runner) updateState(update func(State) State) {
 	if w.o.OnState != nil {
 		w.o.OnState(s)
 	}
+}
+
+// updateWatchEvery is how often a live channel checks the update record.
+const updateWatchEvery = 5 * time.Second
+
+// updateStamp identifies the update record's content (its modification
+// time and size; zero when none). A running record whose process ended
+// changes what ReadUpdate reports, so it counts too.
+func (w *runner) updateStamp() string {
+	st, err := os.Stat(filepath.Join(w.dir, UpdateFile))
+	if err != nil {
+		return ""
+	}
+	stamp := st.ModTime().String() + "/" + strconv.FormatInt(st.Size(), 10)
+	if r, err := ReadUpdate(w.dir); err == nil && r != nil {
+		stamp += "/" + r.State
+	}
+	return stamp
 }
 
 // stableAfter is how long a channel must have been live for the next
@@ -556,10 +581,27 @@ func (c *channel) advertise(life context.Context, kinds []string, serverVersion 
 	}
 	c.w.set(State{State: StateOnline, Session: c.id, ServerVersion: serverVersion})
 	c.w.log.Info("worker channel online", "session", c.id)
+	// A changed update record (an update started, finished or was
+	// interrupted) is published in a new ready.
+	var updates <-chan time.Time
+	lastUpdate := c.w.updateStamp()
+	if c.w.o.Updater != nil {
+		t := time.NewTicker(updateWatchEvery)
+		defer t.Stop()
+		updates = t.C
+	}
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
+		case <-updates:
+			if stamp := c.w.updateStamp(); stamp != lastUpdate {
+				lastUpdate = stamp
+				if err := c.ready(); err != nil {
+					c.cancel(fmt.Errorf("update worker capabilities: %w", err))
+					return
+				}
+			}
 		case <-changes:
 			if err := c.ready(); err != nil {
 				c.cancel(fmt.Errorf("update worker capabilities: %w", err))
@@ -583,6 +625,15 @@ func (c *channel) ready() error {
 	snapshot.ChannelKinds = append(snapshot.ChannelKinds, workerchan.KindCancel)
 	if c.w.observer != nil {
 		c.w.observer.capabilities(c, &snapshot)
+	}
+	if u := c.w.o.Updater; u != nil {
+		b := u.Build()
+		if last, err := ReadUpdate(c.w.dir); err != nil {
+			c.w.log.Warn("worker update record", "err", err)
+		} else {
+			b.LastUpdate = last
+		}
+		snapshot.Build = &b
 	}
 	slices.Sort(snapshot.ChannelKinds)
 	body, err := json.Marshal(snapshot)

@@ -523,6 +523,7 @@ adapters and delivers batches to the main server.
 | `stage worker run [--listen ADDR] [--local-harnesses]` | The foreground worker: holds the worker dir, serves the [agent gateway](#agent-gateway), connects the channel and reconnects until stopped. Over the channel it serves this machine's adapters, fs/process work and connection setup (`remote.Host`, `workersetup`; harness credentials by kind and key in schema-2 `credentials.json` beside the config, `0600`; known schema-1 entries upgrade atomically on first use). Its [machine profile](#machine-profile-and-hosted-harnesses) decides whether hosted harnesses (Claude Code, Codex) may run here: the worker service always, a foreground worker with `--local-harnesses` or `STAGE_LOCAL_HARNESSES=1`, a container never; it logs `machine profile` with `localHarnesses=on|off` at start. Harness options (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`) come from its environment: the managed worker reads them only from `worker.env`. Connections are set up in Settings > Connections; the T3 admin token, like the T3 token, stays in `credentials.json`. |
 | `stage worker status` | Config, the server's view of this machine and the running process. Exit 0 the server says online, 1 not online (or unreachable, or an invalid config), 4 not joined, 7 revoked. |
 | `stage worker leave [--local]` | Removes this machine on the main server (`POST /api/worker/leave`), then deletes the local config and state. A revoked token counts as already removed. `--local` only deletes locally. |
+| `stage worker update [--to VERSION\|SHA] [--check]` | Updates this worker's installation ([worker updates](#worker-updates)). Stable: `stage update --version` (default the latest release). Stage Dev: fetches `scripts/install-dev.sh` at the commit and runs it in this install's mode (default `main`'s newest commit; `--check` runs `mise run check` first). Records the run in `update.json`. Exits with the installer's codes ([install.md](install.md#exit-codes)); 3 while another update runs. |
 | `stage worker service ...` | The worker service ([service.md](service.md#worker-service)). |
 
 All take `--config PATH` and `--json`. Worker commands never use
@@ -556,6 +557,30 @@ All take `--config PATH` and `--json`. Worker commands never use
   does not wait for the channel.
 - One identity runs the main server or a worker service, not both (the
   desktop switches roles on join and leave, [desktop.md](desktop.md#worker)).
+
+### Worker updates
+
+[ADR 0015](adr/0015-worker-updates.md). The worker reports its build in
+every `ready` (`build`: `identity`, `version`, `commit`, `channel`,
+`mode`, `updatable`, `reason`, `lastUpdate`) and advertises
+`worker.update`. Only an installer install run by the worker service is
+`updatable`; a Stage Dev one also needs `git` and `mise` on the service's
+`PATH`. `reason` names the fix otherwise.
+
+- **`worker.update`** (`{to, check?}`, `to` X.Y.Z on stable, a 40-hex
+  commit on dev) answers `{target}` once `stage worker update --to X
+  --detached` started outside the worker: in a transient `systemd-run
+  --user --scope` on Linux when it works, else in its own session, with
+  output in `update.log`. The installer restarts the worker service, so a
+  child of it would die. Errors: `update_unavailable` (with `reason`),
+  `invalid_update_target`, `update_running`.
+- **`update.json`** (`0600`, worker dir): `{target, channel, state, check,
+  startedAt, finishedAt, exit, message, logTail, pid}`; `state` is
+  `running`, `succeeded`, `failed` (any other exit) or `rolled_back` (exit
+  12). A running record whose process is gone, or that recorded no
+  process within 2 minutes, reads as failed. A live channel checks it
+  every 5s and sends a new `ready` when it changes, so the main server
+  sees the result after the restart.
 
 ### Worker observation files
 

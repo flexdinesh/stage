@@ -31,22 +31,23 @@ import (
 // Worker commands act on the local worker config, never on --url/STAGE_URL.
 func runWorker(ctx context.Context, env Env, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		return usagef("worker: want join|run|status|leave|service")
+		return usagef("worker: want join|run|status|leave|update|service")
 	}
 	verb, rest := args[0], args[1:]
 	switch verb {
 	case "service":
 		return runRoleService(ctx, env, rest, service.RoleWorker)
-	case "join", "run", "status", "leave":
+	case "join", "run", "status", "leave", "update":
 	default:
-		return usagef("worker %s: unknown (want join, run, status, leave or service)", verb)
+		return usagef("worker %s: unknown (want join, run, status, leave, update or service)", verb)
 	}
 	fs := flag.NewFlagSet("worker "+verb, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	cfgFlag := fs.String("config", "", "worker config file (env "+config.WorkerConfigEnv+"; default worker/worker.json in the data dir)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	var label string
-	var managed, local, localHarnesses bool
+	var managed, local, localHarnesses, check, detached bool
+	var to string
 	var listenFlags listFlag
 	switch verb {
 	case "join":
@@ -55,6 +56,10 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		fs.BoolVar(&managed, "managed", false, "run as the worker service (`stage worker service`): config path and gateway listeners from worker.env only")
 		fs.Var(&listenFlags, "listen", "agent gateway listen address (repeatable or a comma list; env "+config.WorkerListenEnv+"; default and required: unix)")
 		fs.BoolVar(&localHarnesses, "local-harnesses", false, "let harnesses that run as local processes run on this machine (the worker service always may; a container never); also "+harness.LocalHarnessesEnv+"=1")
+	case "update":
+		fs.StringVar(&to, "to", "", "install this release version (stable) or 40-hex commit of main (Stage Dev); default the latest")
+		fs.BoolVar(&check, "check", false, "Stage Dev: run mise run check before building")
+		fs.BoolVar(&detached, "detached", false, "started by the worker for the main server (records update.log's tail)")
 	case "leave":
 		fs.BoolVar(&local, "local", false, "only delete the local worker config (the server is unreachable or already removed the machine)")
 	}
@@ -94,6 +99,8 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		return nil
 	}
 	switch verb {
+	case "update":
+		return runWorkerUpdate(ctx, env, path, to, check, detached)
 	case "join":
 		c, err := worker.Join(ctx, worker.JoinOptions{Link: pos[0], ConfigPath: path, Label: label})
 		if err != nil {
@@ -243,6 +250,7 @@ func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHa
 		}
 		opts.Logger.Info("machine profile", "profile", profile.Kind, "localHarnesses", onOff)
 		opts.ScopedHost = workerHost(profile, harnessEnv, opts.ConfigPath, env.cliName(), opts.Logger)
+		opts.Updater = workerUpdater(env, opts.ConfigPath, managed)
 		err = worker.Run(ctx, opts)
 	}
 	if err == nil {
