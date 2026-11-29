@@ -98,6 +98,7 @@ shared session view and can add its own sections.
   flag. Harness JSON in `details` is capped at 16 KiB and rendered only
   by that harness's UI slot.
 - The visible view polls every 5 s while running or in `needs_input`.
+  A pushed data change (`sessionPush`, #559) also refreshes it.
   **Full transcript in {harness}** uses the existing destination.
 - Surfaces are `GET /api/tasks/:id/activity?attempt=&limit=`, MCP
   `get_session_activity` and CLI `stage task activity`.
@@ -259,9 +260,13 @@ Task #561 evaluated the native operations on scratch sessions: t3 0.1.13
 
 ## Follow-ups
 
-- **OpenCode SSE inbox and usage (#559).** Task #534 retained polling for
-  activity, usage and queue reconciliation. Verify native inbox and usage
-  events before using them to refresh those reads.
+- **OpenCode SSE inbox and usage (#559). Shipped.** OpenCode 2.3.2's
+  inbox and usage events wake `Observe` and stamp
+  `Observation.dataChangedAt`, in process and through workers. Task detail
+  exposes it as `sessionPush`. The queue and activity re-read on each
+  change. The queue polls every 30 s while the stream is live and every
+  5 s otherwise. Activity keeps 5 s because message parts are not pushed.
+  [Minimum contract](../execution.md#opencode-push).
 - **T3 WebSocket approvals (#560).** Task #536 left permission approvals
   in T3. Verify the stable endpoint, paired-client authentication and
   scopes, pending request correlation and competing responses before

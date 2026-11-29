@@ -1,9 +1,19 @@
-import type { QueuedMessage, Task } from "../api/types.ts";
+import type { QueuedMessage, SessionPush, Task } from "../api/types.ts";
+import { POLL } from "./polling.ts";
 
 export type QueueSession = Pick<Task, "launchAttempt" | "externalSessionId">;
 
 export const taskQueueKey = (taskId: number, session: QueueSession) =>
   ["task-queue", taskId, session.launchAttempt, session.externalSessionId];
+
+/**
+ * How often a running turn's native queue is re-read: slowly while its harness pushes queue changes over a live
+ * stream (each pushed change re-reads it), otherwise at the live cadence. An ended turn re-reads only on change.
+ */
+export function queuePoll(live: boolean, push: SessionPush | undefined): number | false {
+  if (!live) return false;
+  return push?.live === true ? POLL.pushed : POLL.live;
+}
 
 const sourceLabel: Record<QueuedMessage["source"], string | null> = {
   stage: "Stage",

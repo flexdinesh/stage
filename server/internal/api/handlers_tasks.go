@@ -282,6 +282,9 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 		obs, e := s.Store.Observation(ctx, *task.Session)
 		if e == nil {
 			out.Links, out.FinalReply, out.Usage = obs.Links, boundedTaskReply(obs.Reply), obs.Usage
+			if obs.DataChangedAt != nil {
+				out.SessionPush = &sessionPushJSON{ChangedAt: *obs.DataChangedAt, Live: s.Engine.Observe.StreamError(obs.Session.ConnectionID) == ""}
+			}
 			d, _ := s.registry().Lookup(task.Harness)
 			out.Facts = d.DisplayFacts(obs.Facts)
 			if obs.Branch != "" || obs.Directory != "" {

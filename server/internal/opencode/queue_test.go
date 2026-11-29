@@ -3,9 +3,11 @@ package opencode
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,9 +164,51 @@ func TestPromoteQueuedDistinguishesConflictsFromConsumedMessages(t *testing.T) {
 	}
 }
 
+// liveEvents runs a's event stream for the test and returns what it pushes.
+func liveEvents(t *testing.T, a *Adapter) <-chan execution.Observation {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	got := make(chan execution.Observation, 256)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = a.Events(ctx, func(_ context.Context, o execution.Observation) error {
+			select {
+			case got <- o:
+			default:
+			}
+			return nil
+		})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return got
+}
+
+// stampedAfter waits for a pushed observation of ref whose data change is
+// after after and that ok accepts.
+func stampedAfter(t *testing.T, got <-chan execution.Observation, ref execution.SessionRef, after time.Time, what string, ok func(execution.Observation) bool) time.Time {
+	t.Helper()
+	timeout := time.After(15 * time.Second)
+	for {
+		select {
+		case o := <-got:
+			if o.Session == ref && o.DataChangedAt != nil && o.DataChangedAt.After(after) && ok(o) {
+				return *o.DataChangedAt
+			}
+		case <-timeout:
+			t.Fatalf("no pushed data change after %s", what)
+		}
+	}
+}
+
+func anyObservation(execution.Observation) bool { return true }
+
 func TestLiveOpenCodeQueueManagement(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
+	pushed := liveEvents(t, f.a)
+	// The stream must be open before the inbox changes it reports.
+	time.Sleep(time.Second)
 	in := f.intent("fixture-interrupt", "root")
 	var cp execution.Checkpoint
 	save := func(_ context.Context, v execution.Checkpoint) error { cp = v; return nil }
@@ -176,12 +220,15 @@ func TestLiveOpenCodeQueueManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := obs.Session
+	// OpenCode delivers the launch prompt through its inbox too.
+	changed := stampedAfter(t, pushed, ref, time.Time{}, "the launch prompt", anyObservation)
 	observeUntil(t, f.a, ref, "running")
 	for _, text := range []string{"to cancel", "to steer"} {
 		if err := f.a.Send(ctx, ref, execution.Message{Text: text, RequestID: text, Delivery: execution.DeliveryQueue}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	changed = stampedAfter(t, pushed, ref, changed, "queueing", anyObservation)
 	inbox, err := f.a.Queued(ctx, ref)
 	if err != nil || len(inbox) != 2 || inbox[0].Text != "to cancel" || inbox[1].Text != "to steer" ||
 		inbox[0].Source != "stage" || inbox[1].Delivery != execution.DeliveryQueue {
@@ -204,15 +251,49 @@ func TestLiveOpenCodeQueueManagement(t *testing.T) {
 	if err := f.a.CancelQueued(ctx, ref, inbox[0].ID); err != nil {
 		t.Fatal(err)
 	}
+	changed = stampedAfter(t, pushed, ref, changed, "cancelling", anyObservation)
 	if err := f.a.CancelQueued(ctx, ref, inbox[0].ID); !errors.Is(err, execution.ErrNotFound) {
 		t.Fatalf("cancelled item: %v", err)
 	}
 	if err := f.a.PromoteQueued(ctx, ref, inbox[1].ID); err != nil {
 		t.Fatal(err)
 	}
+	stampedAfter(t, pushed, ref, changed, "promoting", anyObservation)
 	promoted, err := f.a.Queued(ctx, ref)
 	inbox[1].Delivery = execution.DeliverySteer
 	if err != nil || !slices.Equal(promoted, inbox[1:]) {
 		t.Fatalf("native promoted inbox %+v: %v", promoted, err)
 	}
+}
+
+// OpenCode pushes cumulative usage after each step; the snapshot Stage
+// reads for that push already carries it.
+func TestLiveOpenCodeUsageEvents(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	script := func(w http.ResponseWriter, _ *http.Request, b []byte) bool {
+		if !strings.Contains(string(b), "fixture-usage") {
+			return false
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: "+`{"id":"u","object":"chat.completion.chunk","created":1,"model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"usage reply"},"finish_reason":null}]}`+"\n\n")
+		fmt.Fprint(w, "data: "+`{"id":"u","object":"chat.completion.chunk","created":1,"model":"test","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":7,"total_tokens":127}}`+"\n\ndata: [DONE]\n\n")
+		return true
+	}
+	f.script.Store(&script)
+	pushed := liveEvents(t, f.a)
+	time.Sleep(time.Second)
+	in := f.intent("fixture-usage", "root")
+	var cp execution.Checkpoint
+	save := func(_ context.Context, v execution.Checkpoint) error { cp = v; return nil }
+	obs, err := f.a.Launch(ctx, in, cp, save)
+	if err != nil {
+		obs, err = f.a.Launch(ctx, in, cp, save)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	stampedAfter(t, pushed, obs.Session, time.Time{}, "a finished step", func(o execution.Observation) bool {
+		return o.Usage != nil && o.Usage.InputTokens >= 120 && o.Usage.OutputTokens >= 7
+	})
 }

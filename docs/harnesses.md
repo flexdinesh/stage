@@ -113,6 +113,10 @@ A partial adapter such as a worker proxy must also advertise the trait in
 its ready snapshot. The trait says whether the interface is callable.
 Check the corresponding operation, policy or action availability for the
 requested scope. Polling reconciles missed `EventSource` events.
+An `EventSource` that learns of changes to data Stage reads on demand
+(native queue, usage) can set `Observation.DataChangedAt` on the snapshot it
+pushes. Clients then re-read those views on change and poll them slowly
+while the stream is live. Polls never set it.
 
 An adapter can also implement `TrackedEventSource` when a native event
 subscription needs the set of sessions Stage owns. The runner passes

@@ -227,6 +227,30 @@ func TestWorkerObservationChannelSharesOrderingWithBridge(t *testing.T) {
 	r.assertObservation(done)
 }
 
+// A worker stream's pushed data change (native queue, usage) survives the
+// durable outbox and reaches the stored observation on the main server.
+func TestWorkerObservationChannelCarriesDataChanges(t *testing.T) {
+	r := newObserverChannel(t)
+	r.disconnect()
+	changed := time.Now().UTC().Truncate(time.Microsecond)
+	sample := r.adapter.sample(db.StateRunning, time.Second)
+	sample.DataChangedAt = &changed
+	if err := r.stream.sink(r.stream.ctx, sample); err != nil {
+		t.Fatal(err)
+	}
+	r.online.Store(true)
+	batch := r.delivered(sample.UpdatedAt)
+	sent := sampleIn(batch.batch, sample.UpdatedAt)
+	if sent.Observation.DataChangedAt == nil || !sent.Observation.DataChangedAt.Equal(changed) {
+		t.Fatalf("worker sent %+v", sent.Observation)
+	}
+	r.waitDrained(batch.ack.Cursor)
+	got, err := r.store.Observation(t.Context(), sample.Session)
+	if err != nil || got.DataChangedAt == nil || !got.DataChangedAt.Equal(changed) {
+		t.Fatalf("stored %v: %v", got.DataChangedAt, err)
+	}
+}
+
 type observerSubscription struct {
 	ctx  context.Context
 	sink execution.Sink

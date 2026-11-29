@@ -55,7 +55,12 @@ func eventOp(types ...string) json.RawMessage {
 }
 
 func allEvents() []string {
-	return append(append([]string{"session.created", "session.text.delta"}, essentialEvents...), optionalEvents...)
+	return append([]string{"session.created", "session.text.delta"}, subscribedEvents()...)
+}
+
+// subscribedEvents is what Stage subscribes to when every type is advertised.
+func subscribedEvents() []string {
+	return append(append(slices.Clone(essentialEvents), optionalEvents...), dataEvents...)
 }
 
 type fakeSession struct {
@@ -289,6 +294,9 @@ func TestEventsReobserveTheSessionEachEventNames(t *testing.T) {
 		if o.Session != (execution.SessionRef{ConnectionID: 17, ExternalSessionID: id}) || o.Title != title {
 			t.Fatalf("%s: pushed %+v", ev, o)
 		}
+		if o.DataChangedAt != nil {
+			t.Fatalf("%s: a status event stamped a data change", ev)
+		}
 	}
 	f.update("ses_wait", func(s *fakeSession) { s.permission = true })
 	feed <- frame("permission.asked", map[string]any{"id": "per_1", "sessionID": "ses_wait", "action": "bash", "resources": []string{}})
@@ -302,8 +310,7 @@ func TestEventsReobserveTheSessionEachEventNames(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	want := append(slices.Clone(essentialEvents), optionalEvents...)
-	if got := f.queries[0]["types"]; !slices.Equal(got, want) || f.accepts[0] != "text/event-stream" {
+	if got := f.queries[0]["types"]; !slices.Equal(got, subscribedEvents()) || f.accepts[0] != "text/event-stream" {
 		t.Fatalf("subscribed %v (Accept %q)", got, f.accepts[0])
 	}
 }
@@ -422,8 +429,14 @@ func TestInspectEventsAddsOptionalTypesWhenAdvertised(t *testing.T) {
 	if got := inspectEvents(op(essentialEvents...)); !slices.Equal(got, essentialEvents) {
 		t.Fatalf("without session.renamed: %v", got)
 	}
-	if got := inspectEvents(op(allEvents()...)); !slices.Equal(got, append(slices.Clone(essentialEvents), optionalEvents...)) {
+	if got := inspectEvents(op(allEvents()...)); !slices.Equal(got, subscribedEvents()) {
 		t.Fatalf("all: %v", got)
+	}
+	// Data events are all or nothing: a service missing one keeps polling
+	// for the queue and usage.
+	partial := slices.DeleteFunc(allEvents(), func(t string) bool { return t == "session.usage.updated" })
+	if got := inspectEvents(op(partial...)); !slices.Equal(got, append(slices.Clone(essentialEvents), optionalEvents...)) {
+		t.Fatalf("without session.usage.updated: %v", got)
 	}
 	other := op(allEvents()...)
 	other.OperationID = "event.list"
@@ -444,9 +457,13 @@ func TestEventsReportRejection(t *testing.T) {
 func TestDirtySetCoalescesAndCaps(t *testing.T) {
 	d := newDirtySet()
 	for _, id := range []string{"ses_a", "ses_b", "ses_a", "ses_b", "ses_a"} {
-		d.mark(id)
+		d.mark(id, false)
 	}
-	if got := d.take(); !slices.Equal(got, []string{"ses_a", "ses_b"}) {
+	before := time.Now().UTC()
+	d.mark("ses_b", true)
+	d.mark("ses_a", false)
+	got := d.take()
+	if len(got) != 2 || got[0] != (dirty{id: "ses_a"}) || got[1].id != "ses_b" || got[1].dataAt.Before(before) {
 		t.Fatal(got)
 	}
 	select {
@@ -455,7 +472,7 @@ func TestDirtySetCoalescesAndCaps(t *testing.T) {
 		t.Fatal("not signalled")
 	}
 	for i := range maxDirtySessions + 10 {
-		d.mark(fmt.Sprintf("ses_%d", i))
+		d.mark(fmt.Sprintf("ses_%d", i), i%2 == 0)
 	}
 	if got := d.take(); len(got) != maxDirtySessions || len(d.take()) != 0 {
 		t.Fatal(len(got))
@@ -475,6 +492,85 @@ func TestEventsThroughWorker(t *testing.T) {
 	feed <- connectedFrame
 	feed <- frame("session.idle", sessionData("ses_remote"))
 	if o := run.next(t); o.Session.ExternalSessionID != "ses_remote" || o.Title != "pushed through the worker" {
+		t.Fatalf("worker pushed %+v", o)
+	}
+}
+
+// Inbox and usage frames as OpenCode 2.3.2 sent them on a scratch service
+// (location trimmed): every one names data.sessionID.
+var dataFrames = map[string]string{
+	"session.inbox.enqueued":         `{"id":"evt_22531bb7a001J37vi6lRCkIt1P","created":1795920345978,"type":"session.inbox.enqueued","location":{"directory":"/tmp/proj"},"data":{"inboxID":"msg_22531bb79001ES7VFlUPABf39q","sessionID":"%s","item":{"type":"user","payload":{"text":"queued A"},"delivery":"queue"}},"durable":{"aggregateID":"%[1]s","seq":8,"version":1}}`,
+	"session.inbox.cancelled":        `{"id":"evt_22531bb82001n95ybmgclq9Yu6","created":1795920345986,"type":"session.inbox.cancelled","data":{"sessionID":"%s","inboxID":"msg_22531bb79001ES7VFlUPABf39q"},"durable":{"aggregateID":"%[1]s","seq":10,"version":1}}`,
+	"session.inbox.delivery.changed": `{"id":"evt_22531bb84001zhpgTmKnl6AliK","created":1795920345988,"type":"session.inbox.delivery.changed","data":{"sessionID":"%s","inboxID":"msg_22531bb7e001J7Y4XLgQge2H0r","delivery":"steer"},"durable":{"aggregateID":"%[1]s","seq":11,"version":1}}`,
+	"session.inbox.delivered":        `{"id":"evt_22531cd3b001e5AZAu2XT12q7p","created":1795920350523,"type":"session.inbox.delivered","location":{"directory":"/tmp/proj"},"data":{"sessionID":"%s","inboxID":"msg_22531bb7e001J7Y4XLgQge2H0r"},"durable":{"aggregateID":"%[1]s","seq":15,"version":1}}`,
+	"session.usage.updated":          `{"id":"evt_22531cd360015B1UQKl1r00G9f","created":1795920350518,"type":"session.usage.updated","data":{"sessionID":"%s","cost":0.000134,"tokens":{"input":120,"output":7,"reasoning":0,"cache":{"read":0,"write":0}}}}`,
+}
+
+func dataFrame(t *testing.T, typ, id string) string {
+	t.Helper()
+	f, ok := dataFrames[typ]
+	if !ok {
+		t.Fatalf("no recorded frame for %s", typ)
+	}
+	return "data: " + fmt.Sprintf(f, id) + "\n\n"
+}
+
+func TestEventsStampInboxAndUsageChanges(t *testing.T) {
+	a, f := eventsFixture(t, allEvents()...)
+	run := runEvents(t, a)
+	feed := f.feed(t, 0)
+	feed <- connectedFrame
+	var last time.Time
+	for i, ev := range dataEvents {
+		id := fmt.Sprintf("ses_d%d", i)
+		f.session(id)
+		before := time.Now().UTC()
+		feed <- dataFrame(t, ev, id)
+		o := run.next(t)
+		if o.Session.ExternalSessionID != id || o.DataChangedAt == nil || o.DataChangedAt.Before(before) || o.DataChangedAt.Before(last) {
+			t.Fatalf("%s: pushed %+v", ev, o)
+		}
+		last = *o.DataChangedAt
+	}
+	f.session("ses_status")
+	feed <- frame("session.idle", sessionData("ses_status"))
+	if o := run.next(t); o.DataChangedAt != nil {
+		t.Fatalf("status event stamped %v", o.DataChangedAt)
+	}
+}
+
+func TestEventsWithoutDataEventsNeverStamp(t *testing.T) {
+	a, f := eventsFixture(t, append(slices.Clone(essentialEvents), optionalEvents...)...)
+	run := runEvents(t, a)
+	f.session("ses_old")
+	feed := f.feed(t, 0)
+	feed <- connectedFrame
+	feed <- dataFrame(t, "session.usage.updated", "ses_old")
+	feed <- frame("session.idle", sessionData("ses_old"))
+	if o := run.next(t); o.DataChangedAt != nil {
+		t.Fatalf("stamped %v from an unsubscribed event", o.DataChangedAt)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if got := f.queries[0]["types"]; slices.ContainsFunc(got, func(t string) bool { return slices.Contains(dataEvents, t) }) {
+		t.Fatalf("subscribed %v", got)
+	}
+}
+
+func TestDataEventsThroughWorker(t *testing.T) {
+	remote, f := eventsFixture(t, allEvents()...)
+	rig := remotetest.New(t, 2, map[int64]execution.Adapter{17: remote})
+	src, ok := execution.As[execution.EventSource](rig.Adapter(17))
+	if !ok {
+		t.Fatal("worker hides the OpenCode event source")
+	}
+	run := runEvents(t, src)
+	f.session("ses_remote")
+	feed := f.feed(t, 0)
+	feed <- connectedFrame
+	before := time.Now().UTC()
+	feed <- dataFrame(t, "session.inbox.enqueued", "ses_remote")
+	if o := run.next(t); o.Session.ExternalSessionID != "ses_remote" || o.DataChangedAt == nil || o.DataChangedAt.Before(before) {
 		t.Fatalf("worker pushed %+v", o)
 	}
 }

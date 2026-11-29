@@ -2,14 +2,18 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	gosync "sync"
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -339,6 +343,130 @@ func TestContractPushIngest(t *testing.T) {
 		f.pushes = []execution.Observation{other}
 		if err := svc.Observe.Stream(ctx, 3); err == nil || !strings.Contains(err.Error(), "another connection") {
 			t.Fatal("pushed observation crossed connections", err)
+		}
+	})
+}
+
+// A pushed data change (native queue, usage) reaches the stored
+// observation and task detail through the adapter event path, survives
+// polls and stale snapshots, and reports whether the stream is live.
+func TestContractPushDataChanges(t *testing.T) {
+	forPlacements(t, func(t *testing.T, p placement) {
+		f := &hostedHarness{fakeBase: fakeBase{workspace: "volume://v2"}}
+		store, svc, task := v2Setup(t, p, "hosted", f)
+		ctx := t.Context()
+		got, err := svc.Coordinator.StartTask(ctx, task.ID)
+		if err != nil || got.Session == nil {
+			t.Fatal(got, err)
+		}
+		ref := *got.Session
+		router := api.NewRouter(api.Deps{Store: store, Engine: svc, Harnesses: v2Harnesses})
+		push := func(t *testing.T) *struct {
+			ChangedAt time.Time `json:"changedAt"`
+			Live      bool      `json:"live"`
+		} {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/tasks/%d", task.ID), nil))
+			var out struct {
+				SessionPush *struct {
+					ChangedAt time.Time `json:"changedAt"`
+					Live      bool      `json:"live"`
+				} `json:"sessionPush"`
+			}
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+				t.Fatalf("HTTP %d %s", rec.Code, rec.Body)
+			}
+			return out.SessionPush
+		}
+		stored := func(t *testing.T) *time.Time {
+			t.Helper()
+			o, err := store.Observation(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return o.DataChangedAt
+		}
+		if push(t) != nil {
+			t.Fatal("sessionPush before any push")
+		}
+
+		first := time.Now().UTC().Truncate(time.Millisecond)
+		o := f.snapshot(ref)
+		o.DataChangedAt = &first
+		f.pushes = []execution.Observation{o}
+		if err := svc.Observe.Stream(ctx, 3); err != nil {
+			t.Fatal(err)
+		}
+		if at := push(t); at == nil || !at.ChangedAt.Equal(first) || !at.Live {
+			t.Fatalf("after push: %+v", at)
+		}
+
+		// A poll reports no data change and keeps the pushed one.
+		polled, _ := store.GetTask(ctx, task.ID)
+		f.mu.Lock()
+		f.state = "needs_input"
+		f.mu.Unlock()
+		if err := svc.Coordinator.PollTask(ctx, polled); err != nil {
+			t.Fatal(err)
+		}
+		if polled, _ = store.GetTask(ctx, task.ID); polled.State != db.StateNeedsInput {
+			t.Fatal("poll not applied", polled.State)
+		}
+		if at := stored(t); at == nil || !at.Equal(first) {
+			t.Fatalf("poll dropped the data change: %v", at)
+		}
+
+		// A stale snapshot still advances the data change, not the state.
+		second := first.Add(time.Second)
+		stale := f.snapshot(ref)
+		stale.State, stale.Active = "running", true
+		stale.UpdatedAt = time.Now().UTC().Add(-time.Hour)
+		stale.DataChangedAt = &second
+		// An older data change never moves it back.
+		older := f.snapshot(ref)
+		older.State = "needs_input"
+		older.UpdatedAt = time.Now().UTC().Add(time.Minute)
+		older.DataChangedAt = &first
+		f.pushes = []execution.Observation{stale, older}
+		if err := svc.Observe.Stream(ctx, 3); err != nil {
+			t.Fatal(err)
+		}
+		if polled, _ = store.GetTask(ctx, task.ID); polled.State != db.StateNeedsInput {
+			t.Fatal("stale snapshot applied its state", polled.State)
+		}
+		if at := stored(t); at == nil || !at.Equal(second) {
+			t.Fatalf("data change after stale and older pushes: %v", at)
+		}
+
+		// A failed stream is not live until a push succeeds again.
+		other := f.snapshot(ref)
+		other.Session.ConnectionID = 2
+		f.pushes = []execution.Observation{other}
+		if err := svc.Observe.Stream(ctx, 3); err == nil {
+			t.Fatal("cross-connection push accepted")
+		}
+		if at := push(t); at == nil || at.Live || !at.ChangedAt.Equal(second) {
+			t.Fatalf("after stream failure: %+v", at)
+		}
+		recovered := f.snapshot(ref)
+		recovered.State = "needs_input"
+		recovered.UpdatedAt = time.Now().UTC().Add(2 * time.Minute)
+		f.pushes = []execution.Observation{recovered}
+		if err := svc.Observe.Stream(ctx, 3); err != nil {
+			t.Fatal(err)
+		}
+		if at := push(t); at == nil || !at.Live || !at.ChangedAt.Equal(second) {
+			t.Fatalf("after recovery: %+v", at)
+		}
+
+		// A data change from the future is invalid, like updatedAt.
+		future := time.Now().UTC().Add(time.Hour)
+		ahead := f.snapshot(ref)
+		ahead.UpdatedAt = time.Now().UTC().Add(3 * time.Minute)
+		ahead.DataChangedAt = &future
+		if _, err := svc.Observe.Ingest(ctx, ahead); err == nil || !strings.Contains(err.Error(), "dataChangedAt") {
+			t.Fatal("future data change accepted", err)
 		}
 	})
 }
