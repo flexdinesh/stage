@@ -792,7 +792,7 @@
     "keyCharacteristics": [
       "Zero radius on every element, including chips, markers, spinners and focus outlines.",
       "1px hairlines (11% ink) separate rows and regions; 20% ink outlines controls.",
-      "Ink accent that inverts per theme; no brand hue in chrome (the mark's yellow top step is a needs-input marker, not brand color).",
+      "Ink accent that inverts per theme; no Stage brand hue in chrome (the mark's yellow top step is a needs-input marker, not brand color). Harness marks keep their own brand colors.",
       "Six state tones (need, run, done, ok, bad, idle) drawn as tinted borders, square markers and colored text.",
       "Uppercase JetBrains Mono panel headers on a light-gray bar.",
       "Drawers and full-screen sheets instead of modals."
@@ -800,7 +800,7 @@
     "rules": [
       {
         "name": "The State Earns Color Rule",
-        "body": "Hue appears only on a state: a chip, a square marker, a stat count, an alert, the needs-input row edge, or the mark's top step while anything needs input. Chrome, navigation, links and primary buttons stay ink.",
+        "body": "Hue appears on a state (a chip, a square marker, a stat count, an alert, the needs-input row edge, or the mark's top step while anything needs input) and on a harness's own mark, drawn in that harness's brand colors. Chrome, navigation, links and primary buttons stay ink.",
         "section": "colors"
       },
       {
@@ -852,7 +852,7 @@
     "dos": [
       "Do keep every corner at 0px, including chips, markers, spinners and focus outlines.",
       "Do separate rows and regions with 1px Hairline and outline controls with Strong Hairline.",
-      "Do color only what a state earns: chips, square markers, stat counts, alerts, the needs-input edge.",
+      "Do color only what a state earns (chips, square markers, stat counts, alerts, the needs-input edge) and harness marks, in their brand colors.",
       "Do draw tones with the two-token pattern: border at 45-55% tone, fill at 8-14%, text in the tone's text color.",
       "Do place the `//` meta line directly below the H1 in 12px mono Slate with a bold Ink Text `//`.",
       "Do head every panel with the 32px Bench Gray bar and an uppercase 11px mono label at 0.12em.",

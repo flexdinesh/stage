@@ -69,6 +69,8 @@ export interface TabNavItem {
   end?: boolean;
   /** A square after the label (a tab whose content needs attention). */
   marker?: ReactNode;
+  /** Art before the label (the Session tab's harness mark). */
+  icon?: ReactNode;
 }
 
 /**
@@ -90,6 +92,7 @@ export function TabNav({ label, items, className }: { label: string; items: read
             )
           }
         >
+          {t.icon}
           <span className="min-w-0 truncate">{t.label}</span>
           {t.marker}
         </NavLink>

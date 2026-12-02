@@ -90,10 +90,18 @@ func TestTreesLifecycle(t *testing.T) {
 			} `json:"counts"`
 			Levels         int      `json:"levels"`
 			Projects       []string `json:"projects"`
+			Harnesses      []string `json:"harnesses"`
 			LastActivityAt string   `json:"lastActivityAt"`
 		} `json:"trees"`
 	}
 	e.must("GET", "/api/trees", nil, 200, &list)
+	var member struct {
+		Harness string `json:"harness"`
+	}
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", a.ID), nil, 200, &member)
+	if member.Harness == "" || len(list.Trees) != 1 || !slices.Equal(list.Trees[0].Harnesses, []string{member.Harness}) {
+		t.Fatalf("tree harnesses %+v, want the members' one harness %q", list, member.Harness)
+	}
 	if len(list.Trees) != 1 || list.Trees[0].ID != tr.ID || list.Trees[0].Counts.Total != 3 || list.Trees[0].Counts.Backlog != 3 ||
 		list.Trees[0].Counts.Ready != 1 || list.Trees[0].Counts.Blocked != 2 || list.Trees[0].Levels != 3 ||
 		!slices.Equal(list.Trees[0].Projects, []string{p.Title}) || list.Trees[0].LastActivityAt != tr.LastActivityAt {

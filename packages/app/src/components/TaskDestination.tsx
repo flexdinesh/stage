@@ -9,6 +9,7 @@ import { useApi } from "../platform/context.tsx";
 import { AddWorkspacePanel } from "./AddWorkspace.tsx";
 import { IconClose, IconPlus, IconRefresh } from "./icons.tsx";
 import { Combobox, ErrorText, Field, IconButton, TextLink, type ComboboxOption } from "./ui.tsx";
+import { HarnessMark } from "./HarnessMark.tsx";
 
 interface WorkspaceChoice {
   id: string;
@@ -86,6 +87,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     const refused = connectionBlocks?.reasons.get(c.id);
     return {
       value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), detail: c.label || undefined,
+      icon: <HarnessMark kind={c.harness} size={14} label={false} />,
       chip: refused !== undefined ? connectionBlocks?.chip : c.id === initialConnection && allowPrefill ? "default" : !c.configured ? "disconnected" : undefined,
       ...(refused === undefined ? {} : { disabled: true, note: refused }),
     };

@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import type { PreferenceStorage } from "../platform/index.ts";
-import { useInvalidateProjects, useProjectGroups, useTasks } from "../api/queries.ts";
+import { useHarnesses, useInvalidateProjects, useProjectGroups, useTasks } from "../api/queries.ts";
+import { groupHarnesses } from "../lib/harnessSets.ts";
+import { HarnessMarks, useHarnessOrder } from "../components/HarnessMark.tsx";
 import type { AddedWorkspace, ProjectGroup, Task } from "../api/types.ts";
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
@@ -184,6 +186,8 @@ function ProjectRow({ project: p, counts: c, duplicate, connections }: {
   const [renaming, setRenaming] = useState(false);
   const pencil = useRef<HTMLButtonElement>(null);
   useFocusOnClose(renaming, () => pencil.current);
+  const harnesses = useHarnesses();
+  const kinds = groupHarnesses(p.members, (id) => (harnesses.active(id) ? harnesses.harness(id) : null), useHarnessOrder());
   return (
     <Row className={cx(PROJECT_ROW, "group/project")}>
       {/* Phone: the field takes the pencil's column too. */}
@@ -193,6 +197,7 @@ function ProjectRow({ project: p, counts: c, duplicate, connections }: {
             <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
               aria-label={duplicate ? `${p.title}, project #${p.id}` : undefined}>{p.title}</TextLink>
             {duplicate ? <Meta>#{p.id}</Meta> : null}
+            <HarnessMarks kinds={kinds} />
           </div>
         )}
         <GroupSummary group={p} connections={connections} disambiguate={duplicate} />

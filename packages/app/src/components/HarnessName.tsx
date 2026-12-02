@@ -1,6 +1,7 @@
 import { useHarnesses } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
 import { isRetired } from "../lib/harnesses.ts";
+import { HarnessMark } from "./HarnessMark.tsx";
 import { Chip, cx } from "./ui.tsx";
 
 /** `replaced`: the task's connection was replaced by another instance of its harness (read-only history). */
@@ -15,12 +16,15 @@ export function ReplacedChip({ task, className }: { task: Pick<Task, "harness" |
   );
 }
 
-/** The task's harness name, with the `replaced` chip when its connection was replaced. */
+/** The task's harness mark and name, with the `replaced` chip when its connection was replaced. */
 export function HarnessName({ task, className }: { task: Pick<Task, "harness" | "connectionActive" | "connectionLabel">; className?: string }) {
   const { kindName } = useHarnesses();
   return (
     <span className={cx("inline-flex items-center gap-1.5", className)}>
-      {kindName(task.harness)}
+      <span className="inline-flex items-center gap-[5px]">
+        <HarnessMark kind={task.harness} label={false} />
+        {kindName(task.harness)}
+      </span>
       <ReplacedChip task={task} />
     </span>
   );

@@ -14,8 +14,10 @@ import { NewTaskDefaults } from "../components/NewTaskDefaults.tsx";
 import { Button, ErrorText, Panel, QueryState } from "../components/ui.tsx";
 import { GENERIC_STATUS, statusSlots } from "./status.ts";
 import type { ConnectionRowProps, HarnessSlots } from "./types.ts";
+import { GenericMark } from "./mark.tsx";
 
 export const GENERIC_SLOTS: HarnessSlots = {
+  Mark: GenericMark,
   Setup: GenericSetup,
   Row: GenericRow,
   ...statusSlots(GENERIC_STATUS),
@@ -29,6 +31,7 @@ function GenericRow({ descriptor, machine, onManage, isDefault, overflow }: Conn
   const status = query.data;
   return (
     <ConnectionRow
+      kind={descriptor.kind}
       name={descriptor.name}
       machine={machine}
       detail={status?.reason ?? status?.lastError ?? query.error?.message ?? status?.facts?.[0]?.value ?? ""}

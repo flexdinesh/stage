@@ -5,12 +5,14 @@ import { statusRead } from "../../lib/connections.ts";
 import { Meta } from "../../components/ui.tsx";
 import { statusSlots } from "../status.ts";
 import type { ConnectionRowProps, HarnessSlots, SessionSlotProps } from "../types.ts";
+import { CodexMark } from "./Mark.tsx";
 import { codexThreadMetadata } from "./codex.ts";
 import { CODEX_STATUS, CODEX_STATUS_KEY, useCodexStatus } from "./queries.ts";
 import { CODEX_DISCONNECT_PROMPT, CodexSetup, useDisconnectCodex } from "./Setup.tsx";
 import { codexRowDetail, codexSummary } from "./status.ts";
 
 export const CODEX_SLOTS: HarnessSlots = {
+  Mark: CodexMark,
   Setup: CodexSetup,
   Row: CodexRow,
   ...statusSlots(CODEX_STATUS),
@@ -41,6 +43,7 @@ function CodexRow({ descriptor, machine, onManage, isDefault, overflow }: Connec
   const s = read.data;
   return (
     <ConnectionRow
+      kind={descriptor.kind}
       name={descriptor.name}
       machine={machine}
       detail={s === undefined ? (read.error ?? "") : (s.reason || codexRowDetail(s))}

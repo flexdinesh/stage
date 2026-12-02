@@ -37,6 +37,7 @@ import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/ta
 import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
+import { HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState } from "../components/ConnectionState.tsx";
 import { machineTag, withMachine } from "../lib/machines.ts";
 import { NotFoundPage } from "./NotFoundPage.tsx";
@@ -135,6 +136,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
             {
               to: taskSessionPath(task.id),
               label: `${harness} session`,
+              icon: <HarnessMark kind={task.harness} size={14} label={false} />,
               marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
             },
           ]}

@@ -115,6 +115,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
 
   const header = (
     <SessionHeader
+      kind={kind}
       task={task}
       harness={harness}
       attempt={summary?.attempt ?? attempt}
