@@ -741,7 +741,7 @@
       {
         "name": "overlay-fade",
         "value": "150ms opacity fade, no movement; none with reduced motion",
-        "purpose": "Toasts and the T3 status details card."
+        "purpose": "Toasts and the status button details card."
       },
       {
         "name": "pull-settle",

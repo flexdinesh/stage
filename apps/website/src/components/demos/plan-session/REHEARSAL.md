@@ -1,5 +1,37 @@
 # Rehearsal: plan-session
 
+## Harness-neutral pass (2026-12-02)
+
+Story: a planning session fans one ask out across harnesses. The session runs on OpenCode, chosen so the planner is not T3 by default (any harness can call stage's MCP); its mark leads the window title. The four tasks it creates each land on a different harness and model, in the site's alphabetical harness set: #41 Add sessions table on Claude Code · claude-opus-5-5, #42 Swap auth guard on Codex · gpt-5.6-luna (the model in server/internal/codex/testdata transcripts), #43 Backfill sessions on OpenCode · claude-sonnet-5-5, #44 Update auth docs on T3 Code · claude-haiku-5-5. Tree #41 -> #43 -> #42 and Start ready unchanged.
+
+Beats (unchanged shape, loop about 13s real time): 1 the reply streams ("Four pieces, three in order. Queuing each in stage on the harness that suits it."); 2 four create_task calls tick, each landing a backlog row with its harness mark and model; 3 create_tree reorders the three linked rows into level order, step cells join; 4 Start ready pressed, #41 rolls to running; payoff holds, then the panel, calls and reply leave around the ask.
+
+Changes:
+- Title bar: the kit `Window` takes `title` as a string only, so the title moved to the bar's `lead` slot as `[OpenCode mark 14px] Migrate auth to sessions`, 14px after the lights (the unified-toolbar title position); `api-gateway` stays on the right.
+- Panel rows' second line is TaskRow's meta (HarnessName): 12px mark, harness name, `·`, model; 5px gaps. The effort (`· high`) was dropped from #41 so the longest line fits the 290px panel whole.
+- Calls stay one line with no marks: the panel already names each harness (say it once).
+- Rows and panel now move by `transform` (was the `translate` property) with a lasting `will-change: transform` layer: the old `lands on a transform` / `steps in its box` candidates on the #42 row, its chip and the panel head are gone.
+- Compact: the ask's max width is 76% (was 82%) so its left edge clears the title's by more than the gutter (was the `near aligned` 3.3px candidate).
+- Marks come from `site/HarnessMark` (img per theme, swapped by `data-vocs-theme`), so they follow the site theme with the demo.
+
+Gate (patched film, `inert` stripped, see below):
+- Wide loop 1440: `rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)`
+- Loop 390: `rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)`
+- `--states --gate` 1440 and 390, light and `--dark`: all four `rehearsal passed`.
+- Stills: `--reduced --still` posters at 1440 and 390, light and dark (the payoff: tree with #41 running, every row's harness mark and model).
+
+Film: remaining candidates, none a gate line:
+- `jump:` on `ss-bar` / Count digits / stream words (y 4 to 22px "in one frame"): each lines up with a sampling gap (largest gaps 0.7 to 1.5s; the shared machine ran the loop at 2 to 3x real time). A 40ms zoom on the panel head at `call-1` shows the Count rolling through its digits.
+- `settle snap` 1 to 19px on `.ps-call*` and `ss-states` while the bottom-anchored thread grows under `Collapse` opens: pre-existing (listed in the previous pass), kit Collapse in a flex-end column.
+- `clipped` / `uneven` placeholder bars and, at 390, the ask passing under the thread's top mask: intentional chat scroll.
+- `near-empty frames` at the seam (panel gone, ask and placeholders only): pre-existing, stretched by the slow clock.
+
+Captured: `.../scratchpad/dm/plan-session/` `poster-1440(.png|--dark)`, `poster-390(.png|--dark)`, `loop-1440`, `loop-390`, `states-1440`, `states-390`, `states-1440-dark`, `states-390-dark`, `count-call1` (zoom).
+
+Not checked: a fresh-eye review subagent (this pass ran as a fork that cannot spawn one); live rAF pacing on a device; mid-play theme toggle; resize between widths.
+
+## Previous passes
+
 Gold: `panel-annotation` / `overlap` layout (product inset top and left, off the bottom; a satellite straddling its right edge over its margin, never over its words). Motion from `ai-chat` / `ai-cards` (bottom-anchored thread, placeholder past turns rising under a 20px mask, `Stream` reply, `Collapse` drop for the calls block). Golds read from source, not filmed (no preview server; brief forbids starting one).
 
 ## Finish-review round (this pass)

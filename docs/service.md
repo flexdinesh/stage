@@ -104,7 +104,7 @@ reachable are reported apart (`stage`, `harnesses` from health, one
 `harness_offline` problem per harness that is set up but not connected;
 `harnesses` is null while Stage is not reachable). A missing or offline
 harness never fails `start`; it adds a note. Stage does not start or manage
-connected harnesses (T3, OpenCode). Codex (hosted) needs the desktop profile
+connected harnesses (OpenCode, T3). Codex (hosted) needs the desktop profile
 this service runs with: Stage starts the Codex app-server daemon on demand
 and never stops it, so the daemon outlives the service
 ([runtime.md](runtime.md#codex-connection)).

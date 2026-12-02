@@ -15,7 +15,7 @@ Browser / PWA (phone, laptop)
 HTTPS proxy
         |
         v
-Stage server (127.0.0.1:7380) ---> T3 / OpenCode
+Stage server (127.0.0.1:7380) ---> Claude Code, Codex, OpenCode, T3
 
 For personal access on the Stage machine,
 open http://127.0.0.1:7380 directly.
@@ -60,12 +60,13 @@ All settings: [Configuration reference](/docs/reference/configuration).
 
 ### Connect a harness
 
-Open Settings > Connections and pair T3, or connect OpenCode or Codex, or from a terminal:
+Open Settings > Connections and connect Claude Code, Codex or OpenCode, or pair T3, or from a terminal:
 
 ```sh
-stage harness t3 run auto-pair            # T3 on this machine
-stage harness opencode run connect-local  # OpenCode on this machine
+stage harness claude run connect          # Claude Code on this machine
 stage harness codex run connect           # Codex on this machine
+stage harness opencode run connect-local  # OpenCode on this machine
+stage harness t3 run auto-pair            # T3 on this machine
 ```
 
 Other machines, codes and tokens: [Connections reference](/docs/reference/connections).

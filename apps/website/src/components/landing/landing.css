@@ -69,6 +69,45 @@
   font-weight: 700;
 }
 
+/* ---- harnesses: every harness Stage runs on, equal weight, alphabetical ---- */
+
+.lp-harnesses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--st-line);
+}
+.lp-harnesses__label {
+  margin: 0;
+  font-family: var(--st-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--st-muted);
+}
+.lp-harnesses--closing {
+  margin-top: 20px;
+  padding-top: 0;
+  border-top: 0;
+}
+/* Phone: two by two, so no harness wraps onto a line of its own. */
+@media (max-width: 480px) {
+  .lp-harnesses {
+    display: block;
+  }
+  .lp-harnesses__label {
+    margin-bottom: 12px;
+  }
+  .lp-harnesses .harness-list {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 12px 24px;
+  }
+}
+
 /* ---- actions ---- */
 
 .lp-actions {

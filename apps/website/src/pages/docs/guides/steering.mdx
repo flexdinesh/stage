@@ -13,7 +13,7 @@ The steerer uses the same operations as any agent calling Stage ([Agents that qu
 ## What you need
 
 - A tree with members (a steerer is never a member: it never blocks or releases a task).
-- A connection whose harness can send messages to a session. All four harnesses can: Claude Code, T3 Code, OpenCode and Codex. A connection that can't is listed but disabled, with the harness's reason.
+- A connection whose harness can send messages to a session. All four harnesses can: Claude Code, Codex, OpenCode and T3 Code. A connection that can't is listed but disabled, with the harness's reason.
 
 :::steps
 
@@ -100,9 +100,9 @@ When every member is completed, or you mark the tree done or archive it, Stage s
 | Harness | Hosts a steerer | The steerer can answer its members | Answered only in the harness |
 | --- | --- | --- | --- |
 | Claude Code | yes: a message wakes the finished session | permission prompts and questions of sessions Stage started, and follow-ups | prompts that were open when Stage restarted, sessions you track |
-| T3 Code | yes: a message waits for the current turn to end | questions and follow-ups | permission requests |
-| OpenCode | yes: a message waits for the current turn to end | permissions, the forms Stage can show, and follow-ups | forms with conditional or external fields |
 | Codex | yes, when the thread is idle | command, file-change and permission approvals, Send and Steer | questions and MCP prompts |
+| OpenCode | yes: a message waits for the current turn to end | permissions, the forms Stage can show, and follow-ups | forms with conditional or external fields |
+| T3 Code | yes: a message waits for the current turn to end | questions and follow-ups | permission requests |
 
 A member that waits on something only its harness can answer stays held until the hold ends, unless the steerer escalates it. Tell the steerer in its intent or playbook to escalate those at once.
 

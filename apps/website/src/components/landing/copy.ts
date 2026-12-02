@@ -14,23 +14,25 @@ export type Feature = {
 }
 
 export const hero = {
-  title: 'Manage tasks across T3 Code and OpenCode.',
-  body: 'Queue work in either harness, review final replies, and choose when to release the next task. Keep projects, journals and schedules together on your own server.',
+  title: 'One backlog for every coding agent.',
+  body: 'Queue work for any connected harness, link tasks that depend on each other, review final replies, and choose when the next one starts. Projects, journals and schedules stay on your own server.',
+  /** Introduces the harness row under the hero copy. */
+  harnessLabel: 'Runs tasks on',
   meta: 'desktop or headless · self-hosted',
   primary: { text: 'Get started', href: '/docs' },
   secondary: { text: 'GitHub', href: 'https://github.com/flexdinesh/stage' },
   demoLabel:
-    "Animated demo: stage's dashboard, where a running task flips to needs input with a yellow edge, Open in T3 continues the conversation, and the task goes back to running.",
+    "Animated demo: stage's dashboard lists tasks on Claude Code, Codex, OpenCode and T3 Code. A Claude Code task flips to needs input with a yellow edge; Answer opens its Session tab, the question is answered in Stage, and the task goes back to running.",
 }
 
 export const features: Feature[] = [
   {
     id: 'backlog',
     title: 'Write the prompt now. Start it later.',
-    body: 'Save a task with its prompt, provider, model, effort, runtime and workspace. It waits in the backlog until you start it, or until something you queued starts it for you.',
-    facts: ['provider, model, effort, worktree', 'prompt images for T3, Claude Code, Codex', 'save to backlog or start right away'],
+    body: 'Save a task with its prompt, harness, model, effort and workspace. It waits in the backlog until you start it, or until something you queued starts it for you.',
+    facts: ['harness, model, effort, worktree', 'prompt images on Claude Code, Codex and T3 Code', 'save to backlog or start right away'],
     link: { text: 'How tasks work', href: '/docs/concepts/tasks' },
-    demoLabel: "Animated demo: in stage's New task drawer a prompt is typed, a model and effort are picked, and Save to backlog adds the task to the top of the project's backlog.",
+    demoLabel: "Animated demo: in stage's New task drawer, T3 Code is picked from a Connection list of Claude Code, Codex, OpenCode and T3 Code, its model and effort fill in, a title and prompt are typed, and Save to backlog adds the task to the top of the project's backlog.",
   },
   {
     id: 'run-order',
@@ -50,25 +52,25 @@ export const features: Feature[] = [
   },
   {
     id: 'plan-session',
-    title: 'Plan in one session. Fan out across models.',
-    body: 'Let a session plan a complex job and split it into independent pieces. Through stage’s MCP it creates the tasks, puts the ones that depend on each other in a tree, and gives each the model that suits it.',
+    title: 'Plan in one session. Fan out across harnesses.',
+    body: 'Let a session plan a complex job and split it into independent pieces. Through stage’s MCP it creates the tasks, puts the ones that depend on each other in a tree, and gives each the harness and model that suit it.',
     facts: ['create_task and create_tree over MCP or CLI', 'run after me waits for completion in Stage', 'task detail shows the batch it created'],
     link: { text: 'Agents, CLI and MCP', href: '/docs/guides/agents' },
-    demoLabel: "Animated demo: a T3 Code session plans a migration and calls stage's MCP to create four tasks on different models, groups three into a tree, and starts it.",
+    demoLabel: "Animated demo: an OpenCode session plans a migration and calls stage's MCP to create four tasks, each on its own harness and model (Claude Code, Codex, OpenCode, T3 Code), groups three into a tree, and starts it.",
   },
   {
     id: 'pwa-push',
     title: 'Know when work needs you.',
-    body: 'Install stage as an app and get a push when a session needs input, fails or finishes. Tap it to view the task, then open the session to continue.',
+    body: 'Install stage as an app and get a push when a session needs input, fails or finishes. Tap it to open the task’s Session tab and answer the question or approval right there.',
     facts: ['installable PWA with Web Push', 'needs input, failed, ready, done', 'the app badge counts what is waiting'],
     link: { text: 'Install and notifications', href: '/docs/guides/phone' },
-    demoLabel: "Animated demo: a stage push notification asks for input on a phone's lock screen; tapping it opens the installed app, Open in T3 continues the conversation.",
+    demoLabel: "Animated demo: a stage push asks for input on a phone's lock screen; tapping it opens the task's Codex session in the installed app, where Run command answers the approval and the task goes back to running.",
   },
 ]
 
 export const closing = {
   title: 'Connect your harness.',
-  body: 'Install the desktop app, or the headless server on a remote machine, then connect your harness and bind a project workspace.',
+  body: 'Install the desktop app, or the headless server on a remote machine, then connect the harnesses you use and bind a project workspace.',
   primary: { text: 'Install stage', href: '/docs/reference/install' },
   secondary: { text: 'Read the docs', href: '/docs' },
   // Condensed from /docs/reference/install (desktop, then headless).

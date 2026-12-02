@@ -1,27 +1,42 @@
 'use client'
 import { StageMark } from '../../site/StageMark'
-import { Button, Collapse, Count, Field, Kbd, Popover, Roll, Stage, Text, type Act } from '../../../vendor/stageshow'
+import { Button, Collapse, Count, Field, Kbd, Popover, Roll, Stage, States, Text, type Act } from '../../../vendor/stageshow'
 import { Window } from '../../../vendor/stageshow'
+import { HarnessMark } from '../../site/HarnessMark'
+import type { HarnessSlug } from '../../site/harnesses'
 import { useSiteTheme } from '../shared/useSiteTheme'
-import { IconChevron, IconClose, IconPlus } from './icons'
+import { IconCheck, IconChevron, IconClose, IconPlus } from './icons'
 import './backlog.css'
 
-// stage's New task drawer saving to the backlog. Beats: the prompt is typed,
-// then the title; a model is picked (its effort follows); Start goes to
-// Backlog and the drawer's one primary button rolls
-// from "Save & start" to "Save to backlog"; it is pressed, the drawer closes
-// and the task lands at the top of the project's backlog, carrying the rows
-// below it down. The reset has a cause: the new row's Start sends it on (it
-// leaves the backlog), then New task opens a fresh drawer.
+// stage's New task drawer saving to the backlog. Beats: the Connection
+// combobox opens on every connected harness (marks, as TaskDestination draws
+// them) and T3 Code is picked, so Model and Effort roll to its defaults; the
+// title, then the prompt is typed; Start goes to Backlog and the drawer's one
+// primary button rolls from "Save & start" to "Save to backlog"; it is
+// pressed, the drawer closes and the task lands at the top of the project's
+// backlog, carrying the rows below it down. The reset has a cause: the new
+// row's Start sends it on (it leaves the backlog), then New task opens a
+// fresh drawer.
 //
-// Real strings: the drawer's title, labels and typed text, the picked model,
-// the button, the new row and two rows that were already waiting.
+// Real strings: the drawer's title, labels and typed text, the connections,
+// the picked model, the button, the new row and two rows already waiting, each
+// on another harness (the row meta is TaskList's HarnessName · model · effort).
 
 const TITLE = 'Add rate limit headers'
 const PROMPT = 'Return X-RateLimit-Limit, -Remaining and -Reset on every /v1 response. Reuse the token bucket in middleware/limit.ts.'
 
-const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-const EFFORT_DEFAULT = ['high', 'medium', 'low']
+type Connection = { slug: HarnessSlug; name: string; model: string; effort: string }
+
+/** Connected harnesses in the site's order; the model and effort are each connection's defaults (illustrative). */
+const CONNECTIONS: Connection[] = [
+  { slug: 'claude-code', name: 'Claude Code', model: 'claude-opus-5-5', effort: 'medium' },
+  { slug: 'codex', name: 'Codex', model: 'gpt-5.6-luna', effort: 'medium' },
+  { slug: 'opencode', name: 'OpenCode', model: 'claude-sonnet-5-5', effort: 'high' },
+  { slug: 't3-code', name: 'T3 Code', model: 'gpt-6.1-sol', effort: 'high' },
+]
+/** The connection the demo picks: T3 Code (each landing demo gives one harness its turn). */
+const PICK = 3
+const MACHINE = 'laptop'
 const STARTS = ['Now', 'Backlog', 'At', 'After', 'Repeat']
 
 type Focus = 'none' | 'title' | 'prompt'
@@ -31,38 +46,41 @@ type S = {
   title: string
   prompt: string
   menu: boolean
-  model: number
+  conn: number
   start: number
   landed: boolean
   fresh: boolean
   started: boolean
 }
 
-const initial: S = { open: true, focus: 'none', title: '', prompt: '', menu: false, model: 1, start: 0, landed: false, fresh: false, started: false }
+const initial: S = { open: true, focus: 'none', title: '', prompt: '', menu: false, conn: 0, start: 0, landed: false, fresh: false, started: false }
 // The payoff: the drawer has closed and the new row sits on top, still lit as just arrived
-const poster: S = { ...initial, open: false, title: TITLE, prompt: PROMPT, model: 0, start: 1, landed: true, fresh: true }
+const poster: S = { ...initial, open: false, title: TITLE, prompt: PROMPT, conn: PICK, start: 1, landed: true, fresh: true }
 
 const REST = { wide: { x: 150, y: 440 }, compact: { x: 290, y: 400 } }
 
 async function script(a: Act<S>) {
   const rest = a.layout === 'compact' ? REST.compact : REST.wide
   await a.wait(500)
+  a.mark('connection')
+  await a.click({ at: 'connection', x: 0.88, y: 0.55 })
+  a.put({ menu: true })
+  await a.wait(500)
+  a.mark('pick')
+  await a.click({ at: `opt-${PICK}`, x: 0.62, y: 0.55 })
+  a.put({ menu: false, conn: PICK })
+  await a.wait(650)
+  a.mark('title')
+  await a.click({ at: 'title', x: 0.86, y: 0.55 })
+  a.put({ focus: 'title' })
+  await a.type('title', TITLE, { interval: 30 })
+  await a.wait(200)
   a.mark('prompt')
   await a.click({ at: 'prompt', x: 0.78, y: 0.72 })
   a.put({ focus: 'prompt' })
   await a.type('prompt', PROMPT, { interval: 14 })
-  await a.wait(200)
-  await a.click({ at: 'title', x: 0.86, y: 0.55 })
-  a.put({ focus: 'title' })
-  await a.type('title', TITLE, { interval: 30 })
   await a.wait(250)
-  a.mark('model')
-  await a.click({ at: 'model', x: 0.86, y: 0.55 })
-  a.put({ focus: 'none', menu: true })
-  await a.wait(300)
-  await a.click({ at: 'opt-0', x: 0.82, y: 0.55 })
-  a.put({ menu: false, model: 0 })
-  await a.wait(450)
+  a.put({ focus: 'none' })
   a.mark('backlog')
   await a.click({ at: 'start-1', x: 0.6, y: 0.62 })
   a.put({ start: 1 })
@@ -85,7 +103,7 @@ async function script(a: Act<S>) {
   a.mark('new')
   await a.click({ at: 'new', x: 0.62, y: 0.6 })
   // Out of sight behind the closed drawer: the form starts over
-  await a.snap({ focus: 'none', title: '', prompt: '', model: 1, start: 0, started: false })
+  await a.snap({ focus: 'none', title: '', prompt: '', conn: 0, start: 0, started: false })
   a.put({ open: true })
   await a.wait(250)
   await a.move(rest)
@@ -103,6 +121,7 @@ function Chip({ started }: { started: boolean }) {
 type RowProps = {
   id: number
   title?: string
+  harness?: HarnessSlug
   meta?: string
   time?: string
   bars?: [number, number]
@@ -111,7 +130,7 @@ type RowProps = {
   target?: string
 }
 
-function TaskRow({ id, title, meta, time, bars, started = false, fresh = false, target }: RowProps) {
+function TaskRow({ id, title, harness, meta, time, bars, started = false, fresh = false, target }: RowProps) {
   return (
     <div className="bl-row" data-fresh={fresh || undefined}>
       <div className="bl-row__state">
@@ -123,9 +142,15 @@ function TaskRow({ id, title, meta, time, bars, started = false, fresh = false, 
           {title !== undefined ? <span className="bl-row__name">{title}</span> : <span className="bl-bar bl-bar--title" style={{ width: bars?.[0] }} />}
         </div>
         <div className="bl-row__meta">
-          {meta !== undefined ? (
+          {meta !== undefined && harness !== undefined ? (
             <>
-              <span>{meta}</span>
+              <span className="bl-row__harness">
+                <span className="bl-hn">
+                  <HarnessMark slug={harness} size={12} />
+                  {CONNECTIONS.find((c) => c.slug === harness)?.name}
+                </span>
+                · {meta}
+              </span>
               <span>{time}</span>
             </>
           ) : (
@@ -155,6 +180,55 @@ function Select({ value, target, roll = false }: { value: string; target?: strin
   )
 }
 
+/** The Connection combobox (TaskDestination): the harness's mark and name; the list adds the machine and the default chip. */
+function ConnectionPicker({ s }: { s: S }) {
+  return (
+    <div className="bl-group bl-group--menu bl-group--conn">
+      <span className="bl-label">Connection</span>
+      <span className="bl-select bl-select--conn" data-target="connection" data-cursor="pointer" data-open={s.menu || undefined}>
+        <States
+          className="bl-select__value"
+          value={CONNECTIONS[s.conn]?.slug ?? 'claude-code'}
+          align="start"
+          states={{
+            'claude-code': <ConnectionName c={0} />,
+            codex: <ConnectionName c={1} />,
+            opencode: <ConnectionName c={2} />,
+            't3-code': <ConnectionName c={3} />,
+          }}
+        />
+        <IconChevron size={14} />
+      </span>
+      <Popover show={s.menu} className="bl-menu">
+        {CONNECTIONS.map((c, i) => (
+          <span key={c.slug} className="bl-opt" data-target={`opt-${i}`} data-cursor="pointer">
+            <span className="bl-opt__check" data-on={i === s.conn || undefined}>
+              <IconCheck size={14} />
+            </span>
+            <HarnessMark slug={c.slug} size={14} />
+            <span className="bl-opt__name">{c.name}</span>
+            <span className="bl-opt__end">
+              {i === 0 ? <span className="bl-chip bl-chip--plain">default</span> : null}
+              <span className="bl-opt__tag">{MACHINE}</span>
+            </span>
+          </span>
+        ))}
+      </Popover>
+    </div>
+  )
+}
+
+function ConnectionName({ c }: { c: number }) {
+  const conn = CONNECTIONS[c]
+  if (conn === undefined) return null
+  return (
+    <span className="bl-conn">
+      <HarnessMark slug={conn.slug} size={14} />
+      <span className="bl-conn__name">{conn.name}</span>
+    </span>
+  )
+}
+
 function Segmented({ options, value, name, fill = false }: { options: string[]; value: number; name: string; fill?: boolean }) {
   return (
     <span className="bl-seg" data-fill={fill || undefined}>
@@ -178,6 +252,17 @@ function Drawer({ s, compact }: { s: S; compact: boolean }) {
         </div>
       </div>
       <form className="bl-drawer__body" onSubmit={(e) => e.preventDefault()}>
+        <div className="bl-models">
+          <ConnectionPicker s={s} />
+          <div className="bl-group">
+            <span className="bl-label">Model</span>
+            <Select value={CONNECTIONS[s.conn]?.model ?? ''} roll />
+          </div>
+          <div className="bl-group">
+            <span className="bl-label">Effort</span>
+            <Select value={CONNECTIONS[s.conn]?.effort ?? ''} roll />
+          </div>
+        </div>
         <Field label="Title" value={s.title} focused={s.focus === 'title'} className="bl-field" box={{ 'data-target': 'title' }} />
         <div className="bl-group">
           <span className="bl-label">Prompt</span>
@@ -186,29 +271,6 @@ function Drawer({ s, compact }: { s: S; compact: boolean }) {
               {s.prompt}
               {s.focus === 'prompt' ? <span key={s.prompt.length} className="bl-caret" /> : null}
             </span>
-          </div>
-        </div>
-        <div className="bl-models">
-          {compact ? null : (
-            <div className="bl-group">
-              <span className="bl-label">Provider</span>
-              <Select value="Claude" />
-            </div>
-          )}
-          <div className="bl-group bl-group--menu">
-            <span className="bl-label">Model</span>
-            <Select value={MODELS[s.model] ?? ''} target="model" roll />
-            <Popover show={s.menu} className="bl-menu">
-              {MODELS.map((m, i) => (
-                <span key={m} className="bl-menu__opt" data-target={`opt-${i}`} data-cursor="pointer" data-current={i === s.model || undefined}>
-                  {m}
-                </span>
-              ))}
-            </Popover>
-          </div>
-          <div className="bl-group">
-            <span className="bl-label">Effort</span>
-            <Select value={EFFORT_DEFAULT[s.model] ?? ''} roll />
           </div>
         </div>
         <div className="bl-launch">
@@ -268,10 +330,10 @@ function Page({ s, compact }: { s: S; compact: boolean }) {
           </div>
           <div className="bl-rows">
             <Collapse open={s.landed} reveal="clip">
-              <TaskRow id={58} title={TITLE} meta="claude-opus-5-5 · high" time="just now" started={s.started} fresh={s.fresh} target="row-start" />
+              <TaskRow id={58} title={TITLE} harness={CONNECTIONS[PICK]?.slug} meta={`${CONNECTIONS[PICK]?.model ?? ''} · ${CONNECTIONS[PICK]?.effort ?? ''}`} time="just now" started={s.started} fresh={s.fresh} target="row-start" />
             </Collapse>
-            <TaskRow id={57} title="Migrate session store to Redis" meta="claude-sonnet-5-5 · medium" time="2h ago" />
-            <TaskRow id={55} title="Fix flaky retry test in webhooks" meta="gpt-6.1-sol · high" time="yesterday" />
+            <TaskRow id={57} title="Migrate session store to Redis" harness="claude-code" meta="claude-sonnet-5-5" time="2h ago" />
+            <TaskRow id={55} title="Fix flaky retry test in webhooks" harness="codex" meta="gpt-5.6-luna · high" time="yesterday" />
             <TaskRow id={54} bars={[compact ? 150 : 210, compact ? 120 : 170]} />
             <TaskRow id={52} bars={[compact ? 120 : 176, compact ? 136 : 190]} />
             <TaskRow id={49} bars={[compact ? 140 : 194, compact ? 110 : 150]} />

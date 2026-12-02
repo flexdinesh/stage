@@ -542,7 +542,7 @@ and paging. (Thread search was removed with API v3.)
   0033 `launch_options` (#420, expand): a worktree becomes a harness launch
   option. Each task's and schedule's `workspace` of type `worktree` adds
   `{"id":"worktree","value":true}` to its `execution_config` options on a
-  T3, Claude Code or OpenCode connection (Codex has none); on T3 it also
+  Claude Code, OpenCode or T3 connection (Codex has none); on T3 it also
   adds its non-empty `baseRef` and `branch` as text options, a
   predecessor-based workspace's stored fallback included. Unfinished launch attempts (`prepared`, `unconfirmed`)
   get the same options in their intent's config, so recovery keeps the

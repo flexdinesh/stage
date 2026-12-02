@@ -1,4 +1,4 @@
-/* plan-session: a T3 Code planning session (window) and stage's task list
+/* plan-session: an OpenCode planning session (window) and stage's task list
    panel (satellite) filling in from its MCP calls. Ink Workbench tokens only. */
 
 .ps .ss-stage {
@@ -26,10 +26,19 @@
   color: var(--st-muted);
 }
 
-.ps .ps-win .ss-window__title {
+/* The session's title, led by its harness's mark (the bar's lead slot, so
+   the mark sits 14px after the lights like a unified toolbar's title) */
+.ps .ps-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 14px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 17px;
   color: var(--st-fg);
+  white-space: nowrap;
 }
 
 .ps .ps-body {
@@ -94,7 +103,7 @@
   line-height: 1.5;
 }
 
-/* T3's composer: filler at the window's foot, where the page fades it */
+/* The session's composer: filler at the window's foot, where the page fades it */
 .ps .ps-composer {
   display: flex;
   align-items: center;
@@ -205,16 +214,16 @@
   background: var(--st-surface);
   box-shadow: var(--ss-shadow-satellite);
   opacity: 0;
-  translate: 0 10px;
-  will-change: translate;
+  transform: translateY(10px);
+  will-change: transform;
   transition:
     opacity 0.45s ease,
-    translate 0.8s cubic-bezier(0.25, 0.8, 0.25, 1);
+    transform 0.8s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .ps .ps-panel[data-show] {
   opacity: 1;
-  translate: 0 0;
+  transform: none;
 }
 
 .ps .ps-panel__head {
@@ -303,7 +312,7 @@
   box-shadow: inset 0 0 0 1px var(--st-line-strong);
 }
 
-/* Rows: placed by translate so a reorder slides them into run order */
+/* Rows: placed by a transform so a reorder slides them into run order */
 .ps .ps-row {
   position: absolute;
   top: 0;
@@ -318,9 +327,9 @@
   padding: 7px 12px;
   background: var(--st-surface);
   opacity: 0;
-  will-change: translate;
+  will-change: transform;
   transition:
-    translate 0.6s cubic-bezier(0.45, 0, 0.1, 1),
+    transform 0.6s cubic-bezier(0.45, 0, 0.1, 1),
     opacity 0.3s ease;
 }
 
@@ -329,7 +338,7 @@
 .ps .ps-row[data-show] {
   opacity: 1;
   transition:
-    translate 0.6s cubic-bezier(0.45, 0, 0.1, 1),
+    transform 0.6s cubic-bezier(0.45, 0, 0.1, 1),
     opacity 0.25s ease 0.36s;
 }
 
@@ -434,7 +443,13 @@
 }
 
 .ps .ps-model {
+  display: flex;
   grid-column: 2;
+  align-items: center;
+  /* TaskRow's meta: the harness mark, its name, a dot, the model */
+  gap: 5px;
+  min-width: 0;
+  height: 15px;
   font-family: var(--st-mono);
   font-size: 11.5px;
   line-height: 15px;
@@ -514,6 +529,11 @@
 
 .ps .ss-stage[data-layout="compact"] .ps-call {
   height: 28px;
+}
+
+/* The ask starts clear of the title's left edge (not a few px off it) */
+.ps .ss-stage[data-layout="compact"] .ps-ask {
+  max-width: 76%;
 }
 
 /* Inset 16px inside the window's left edge and the stage's right; about

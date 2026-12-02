@@ -1,5 +1,5 @@
 // Checks the static build: every route rendered to HTML, no Ask AI anywhere,
-// and collapsible docs sidebar sections.
+// collapsible docs sidebar sections, and the redirects for moved pages.
 import { readFile } from 'node:fs/promises'
 
 const out = new URL('../dist/public/', import.meta.url)
@@ -11,13 +11,23 @@ const routes = [
     (p) => `docs/concepts/${p}/index.html`,
   ),
   ...['desktop', 'server', 'workers'].map((p) => `docs/usage/${p}/index.html`),
-  ...['first-tree', 'agents', 'phone', 'claude-code'].map((p) => `docs/guides/${p}/index.html`),
+  'docs/harnesses/index.html',
+  ...['claude-code', 'codex', 'opencode', 't3-code'].map((p) => `docs/harnesses/${p}/index.html`),
+  ...['first-tree', 'agents', 'phone'].map((p) => `docs/guides/${p}/index.html`),
   ...['install', 'connections', 'configuration', 'security', 'app', 'cli', 'mcp'].map(
     (p) => `docs/reference/${p}/index.html`,
   ),
 ]
 
 const failures = []
+// Moved pages keep their old URLs through Workers static assets `_redirects`.
+try {
+  const redirects = await readFile(new URL('_redirects', out), 'utf8')
+  if (!redirects.includes('/docs/guides/claude-code /docs/harnesses/claude-code 301'))
+    failures.push('_redirects: /docs/guides/claude-code redirect missing')
+} catch {
+  failures.push('_redirects: not copied to the build')
+}
 for (const route of routes) {
   let html
   try {
@@ -35,4 +45,4 @@ if (failures.length > 0) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log(`build ok: ${routes.length} routes static, no Ask AI, collapsible sidebar`)
+console.log(`build ok: ${routes.length} routes static, no Ask AI, collapsible sidebar, redirects`)

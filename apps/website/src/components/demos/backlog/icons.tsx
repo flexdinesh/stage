@@ -39,3 +39,10 @@ export const IconChevron = ({ size }: { size?: number }) => (
     <path d="M4 6l4 4 4-4" />
   </Svg>
 )
+
+/** The combobox's current-option check (icons.tsx IconCheck). */
+export const IconCheck = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M3 8.5l3.5 3.5L13 4.5" />
+  </Svg>
+)

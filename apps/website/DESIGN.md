@@ -322,7 +322,7 @@ An ink-and-paper neutral system with a strictly semantic state palette; nothing 
 In this repo every color is a `--st-*` custom property on `:root` in `src/pages/_root.css`; the dark values live under `:root[data-vocs-theme="dark"]`, the attribute vocs and the site theme toggle both write. The `-dark` frontmatter keys are those dark values. vocs is told the same thing (`accentColor: light-dark(#0b0d14, #eef0f5)`), and its palette maps onto the tones: blue to `run`, green to `ok`, red to `bad`, yellow to `need`, iris to `done`, so callouts stay inside the six. There is no `--st-scrim`: the one demo scrim (backlog drawer) mixes `fg` at 22% in light and `on-accent` at 55% in dark, close to the `scrim` tokens. Code blocks use the `github-light` / `github-dark-dimmed` highlighter themes on the Bench Gray panel.
 
 ### Primary
-- **Ink** (`accent` / `accent-dark`): the primary action color. Black (#0b0d14) on white in light mode, near-white (#eef0f5) on deep slate in dark. Fills primary buttons (New task, Start, Open in T3 on a needs-input row), the active nav underline, the selected segmented option, the idle brand glyph, text selection, focus outlines and the history bar chart. Paired with `on-accent` for text on it.
+- **Ink** (`accent` / `accent-dark`): the primary action color. Black (#0b0d14) on white in light mode, near-white (#eef0f5) on deep slate in dark. Fills primary buttons (New task, Start, Answer on a needs-input row), the active nav underline, the selected segmented option, the idle brand glyph, text selection, focus outlines and the history bar chart. Paired with `on-accent` for text on it.
 
 ### Neutral
 - **Paper** (`bg`, `surface`): the ground and panel bodies. Both pure white in light; in dark the ground is #1a1d23 and panel bodies lift one step to #1f2229.
@@ -337,8 +337,10 @@ In this repo every color is a `--st-*` custom property on `:root` in `src/pages/
 - **Waiting Yellow** (`need`, text `need-fg`): needs input, waiting sessions. The marker and border are the bright yellow; text uses the darker `need-fg` because the bright yellow fails as text on white.
 - **Running Sky** (`run`): launching, running, queued and starting sessions.
 - **Settle Teal** (`done`): done (run finished) and awaiting review.
-- **Settled Green** (`ok`): completed tasks and trees, T3 connected.
-- **Fault Red** (`bad`): failed, interrupted, T3 offline, errors, danger buttons.
+- **Settled Green** (`ok`): completed tasks and trees, a connected harness.
+- **Fault Red** (`bad`): failed, interrupted, a harness offline, errors, danger buttons.
+
+Harness marks (Claude Code, Codex, OpenCode, T3 Code; `public/harnesses/`, copied from the app's marks) keep their own brand colors, in the light or dark drawing the theme calls for. They are identity, not state, and never tint anything around them. Wherever the site lists harnesses it lists all of them, alphabetically, at equal weight.
 - **Idle Gray** (`idle`): backlog, cancelled, idle, rolled back.
 
 ### Named Rules
@@ -346,7 +348,7 @@ In this repo every color is a `--st-*` custom property on `:root` in `src/pages/
 
 **The Two-Token Tone Rule.** Every tone sets a marker/border color and a text color. Borders mix the tone at 45-55% into transparent, fills at 8-14%; the need chip fills at 14% so yellow reads at a glance. Never invent a tone outside the six.
 
-**The One Yellow Edge Rule.** User-approved: a task row in needs input carries a 2px Waiting Yellow left edge and makes its primary action "Open in T3". It is the only colored row edge in the system; every other row keeps a transparent 2px edge so titles align. The same edge marks a needs-input toast, an inbox row whose task or session is still waiting, and the Needs input panel while something still waits on the user.
+**The One Yellow Edge Rule.** User-approved: a task row in needs input carries a 2px Waiting Yellow left edge and makes its primary action "Answer" (opening the task's Session tab). It is the only colored row edge in the system; every other row keeps a transparent 2px edge so titles align. The same edge marks a needs-input toast, an inbox row whose task or session is still waiting, and the Needs input panel while something still waits on the user.
 
 ## Typography
 
@@ -354,7 +356,7 @@ In this repo every color is a `--st-*` custom property on `:root` in `src/pages/
 **Body Font:** Geist Variable
 **Label/Mono Font:** JetBrains Mono Variable (with ui-monospace)
 
-**Character:** A tight, slightly negative-tracked grotesk for anything a person reads as a sentence or presses, set against a mono that marks everything machine-shaped. The split is functional, not decorative: if it came from T3 or a clock, it is mono.
+**Character:** A tight, slightly negative-tracked grotesk for anything a person reads as a sentence or presses, set against a mono that marks everything machine-shaped. The split is functional, not decorative: if it came from a harness or a clock, it is mono.
 
 ### Hierarchy
 The site has no Tailwind and no size custom properties: component CSS writes literal px against `var(--st-font)` and `var(--st-mono)` (Geist Variable and JetBrains Mono Variable, loaded through `@fontsource-variable`). Every literal must be a step named here. The product roles below are the app's laptop sizes; below 768px each steps up about 1px (body 15.5px, meta 13px, label 11.5px, title 17px, stat 17px, headline 24px). Demos draw the laptop roles in their full layout and the phone step in their compact layout.
@@ -398,7 +400,7 @@ The landing escapes vocs' content padding so its hairlines run edge to edge, the
 Docs keep vocs' full layout (sidebar, content at its own measure, outline right), restyled only through variables. The footer (vocs Footer slot) is one row inside 1240px: a hairline above, 20px top padding, 12px row / 24px column gap, 32px below; mark, links (16px apart), mono meta pushed right, theme toggle. On phone the meta drops to its own last line.
 
 ### Product (as the demos draw it)
-A single centered column, max 1240px, with 24px side gutters on laptop and 12px on phone (24px top padding on laptop, 16px on phone). The 48px sticky top bar holds the mark, text tabs (active tab gets a 2px ink underline; Dashboard carries the needs-input count chip), the Ctrl K search trigger, the T3 status control, the theme toggle and the primary New task button. Below 768px the top bar compacts to 52px with 40px controls and a 56px five-cell bottom tab bar (Stage, Projects, Sessions, Snippets, More; More holds History and Settings) takes over navigation, with a square yellow marker on Stage when anything needs input; page content reserves 96px of bottom padding plus the safe-area inset for it.
+A single centered column, max 1240px, with 24px side gutters on laptop and 12px on phone (24px top padding on laptop, 16px on phone). The 48px sticky top bar holds the mark, text tabs (active tab gets a 2px ink underline; Dashboard carries the needs-input count chip), the Ctrl K search trigger, the status button, the theme toggle and the primary New task button. Below 768px the top bar compacts to 52px with 40px controls and a 56px five-cell bottom tab bar (Stage, Projects, Sessions, Snippets, More; More holds History and Settings) takes over navigation, with a square yellow marker on Stage when anything needs input; page content reserves 96px of bottom padding plus the safe-area inset for it.
 
 Pages stack: PageHeader (H1, `//` meta line, actions right-aligned, 16px below), then panels separated by 14px. The Dashboard puts a one-row stat strip (16px below the header) above the state groups in fixed order: Needs input, Running, Completed, Failed, Backlog. Consecutive empty groups collapse into one ruled list with the label left and the empty sentence right. Detail pages split at 1024px into a fluid main column and a 340px side column (300px on History).
 
@@ -491,7 +493,7 @@ vocs' own components, re-inked only through `src/pages/_root.css`: ground, surfa
 ### Buttons
 Compact, flat, and ink-led.
 - **Shape:** square (0px), 1px border, 32px tall with 12px side padding; small is 24px with 8px padding and 12px labels. On phone (below 768px) default is 40px with 14px padding and small is 32px, for thumb-sized targets.
-- **Primary:** Ink fill and border, `on-accent` text, 500 weight. One per region: New task, Start/Restart, Open in T3 when the task needs input, drawer submit.
+- **Primary:** Ink fill and border, `on-accent` text, 500 weight. One per region: New task, Start/Restart, Answer when the task needs input, drawer submit.
 - **Hover / Focus:** primary drops to 85% opacity; secondary and ghost fill Bench Gray; 150ms transition; 2px ink focus outline offset 2px. Disabled at 45% opacity. Busy shows a square spinning border.
 - **Secondary:** Paper fill, Strong Hairline border, Ink Text. The default.
 - **Ghost:** transparent border, Slate text; for close buttons and panel-header actions.
@@ -533,20 +535,20 @@ A downward pull moves page content with increasing resistance, bounded below 112
 One bordered row of state counts that doubles as the Dashboard filter (`?state=`). Each cell shows a square tone marker (only when the count is non-zero), a bold tabular count and a mono label; zero counts go Slate. The selected cell fills its tone at 10% with a 2px inset bottom bar and colors the count. Laptop cells sit left with a "click a count to filter" hint right; phone cells split the width evenly with short labels. The last group, Completed (last 7 days), renders collapsed behind a chevron header (`aria-expanded`). Completed tasks appear newest completion first.
 
 ### Task row (signature)
-State chip (backlog tree members read `ready` or `blocked`, idle tone), row title with a mono meta line (project, model, relative time), one optional plain row chip, and right-aligned small actions. The row chip is, in order: `archived`, `tree done` or `tree archived` (plain; the tree icon for the tree ones, linking the tree) on a closed row (Project detail Closed and All views); the start time while timed; on the Dashboard, the tree (authored tree icon and the tree title, truncated at 22ch, linking `/trees/:id`) for needs-input and ready breakouts; "needs #3 #5" while blocked; the schedule; "by agent". Blocked rows get no Start (Start early lives on task detail and the tree view). The task number leads the title as an unlinked mono 12px Slate tabular `#51` (6px gap, never wrapped apart), so needs chips ("needs #55") read against the rows they name; it sits outside the title link so the hover underline stays on the title. A completed row's meta line shows the acceptance time and elapsed run time, for example `completed 3h ago · ran 35m` (exact times on hover; `ran` is omitted until the run span is known). Needs-input rows take the One Yellow Edge; Open in T3 is the primary action. Last errors print as a truncated red mono line under the title.
+State chip (backlog tree members read `ready` or `blocked`, idle tone), row title with a mono meta line (the task's 12px harness mark, project, model, relative time), one optional plain row chip, and right-aligned small actions. The row chip is, in order: `archived`, `tree done` or `tree archived` (plain; the tree icon for the tree ones, linking the tree) on a closed row (Project detail Closed and All views); the start time while timed; on the Dashboard, the tree (authored tree icon and the tree title, truncated at 22ch, linking `/trees/:id`) for needs-input and ready breakouts; "needs #3 #5" while blocked; the schedule; "by agent". Blocked rows get no Start (Start early lives on task detail and the tree view). The task number leads the title as an unlinked mono 12px Slate tabular `#51` (6px gap, never wrapped apart), so needs chips ("needs #55") read against the rows they name; it sits outside the title link so the hover underline stays on the title. A completed row's meta line shows the acceptance time and elapsed run time, for example `completed 3h ago · ran 35m` (exact times on hover; `ran` is omitted until the run span is known). Needs-input rows take the One Yellow Edge; Answer is the primary action. Last errors print as a truncated red mono line under the title.
 
 On the Dashboard (every state group, external needs-input sessions included) the project gets its own column: laptop rows put a fixed 150px project cell right after the 118px state chip (mono 12px, Ink Text, medium weight, linked, truncated with the full name in `title`) so project names align down the whole page, and the project leaves the meta line. Phone rows print the project as a mono 12px Ink Text line above the title. The column stays when the Dashboard is filtered to one project; Project detail rows keep the project in the meta line.
 
 Closing work: the Dashboard never lists closed work (archived tasks, done or archived trees and their members). Project detail's Tasks panel header carries a small `Open | Closed | All` segmented control (Closed: done or archived) beside the state select. Task detail's action row ends with Archive (secondary; standalone tasks only, disabled with "Stop the task first" while active) or Unarchive when archived, then Delete (danger, far right) only while the task has never started; an archived task adds a plain `archived` header chip. The palette lists closed tasks and trees too, each with a plain chip (`archived`, `tree done`, `done`).
 
 ### Last word
-A session's latest assistant reply, a read-only glance (T3 stays the place to talk).
+A session's latest assistant reply, a read-only glance (the harness keeps the full conversation).
 - **Row preview:** needs-input and done rows only (task rows and external session rows). One line of Geist 13px Slate prose with an ellipsis, full preview in `title`, no marker or label. Laptop: under the meta line in the title column. Phone: its own full-width line between the title block and the actions, so it is not squeezed beside the state chip.
-- **Panel:** "Last word" Panel right under Prompt in the main column on task detail. Header meta is the reply's relative time (mono, exact time on hover); Copy in the header. The body renders sanitized markdown (`.prose-reply`): Geist 14.5px at 1.55 leading, 75ch measure, headings at body or title size (never competing with the page H1), square Slate list markers, inline code and code blocks in mono on the Bench Gray panel with hairline borders (code blocks scroll sideways, prose wraps anywhere), hairline tables and rules, and a 1px Strong Hairline quote rule. Raw HTML shows as literal text. A truncated excerpt ends with a hairline-ruled mono footer, "Excerpt. Full reply in T3", linking to the session. Hidden until a reply has been read.
+- **Panel:** "Last word" Panel right under Prompt in the main column on task detail. Header meta is the reply's relative time (mono, exact time on hover); Copy in the header. The body renders sanitized markdown (`.prose-reply`): Geist 14.5px at 1.55 leading, 75ch measure, headings at body or title size (never competing with the page H1), square Slate list markers, inline code and code blocks in mono on the Bench Gray panel with hairline borders (code blocks scroll sideways, prose wraps anywhere), hairline tables and rules, and a 1px Strong Hairline quote rule. Raw HTML shows as literal text. A truncated excerpt ends with a hairline-ruled mono footer, "Excerpt. Full reply in {harness}", linking to the session. Hidden until a reply has been read.
 
-### Transcript
+### Session tab
 
-Conversations open in T3. Task detail contains prompt, final reply and journal, without a conversation tab or composer.
+Task detail has **Task** and **{Harness} session** tabs, the Session tab led by the task's 14px harness mark. Session holds Requests (questions and approvals Stage can answer for that harness) first while input is pending, then Message, Last word and Recent activity. The full conversation stays in the harness. See the root DESIGN.md.
 
 ### Alert
 Tinted callout: tone border at 50%, tone fill at 9% over surface, a 7px square marker, 13px text, actions right. `need` for waiting-on-you, `bad` for errors.
@@ -558,29 +560,29 @@ Schedule rows share the task row grid: a plain "repeat" chip (idle "paused" when
 
 ### Task trees
 
-Tree members express dependencies. Render current task/tree state and native T3 navigation; keep the approved dependency and start policies.
+Tree members express dependencies. Render current task/tree state, each member's harness mark and its session link; keep the approved dependency and start policies.
 
 ### Handoff
 A task's handoff lives in its Prompt panel, because it is part of the message sent; one section per need. Backlog with handoff on: one mono Slate line under the prompt, "+ on launch: handoff from #4, #5 (final reply, branch, session link)". Launched: one hairline-ruled section per need under the prompt (and images), each with a Label `HANDOFF FROM #4`, mono Slate `sent HH:MM` (exact time on hover), a small "Copy handoff" button right, a mono char-count line, and a collapsed native `<details>` ("Handoff text") opening the block in the same mono pre as the prompt (max 384px, scrolls). A skipped need prints one mono Slate line, "Handoff skipped: <reason>". No color: it is context, not state. The panel's Copy still copies the prompt only. The Hand off context checkbox row sits in the Tree panel (and the tree view side panel) while backlog, and in the task drawer when editing a task with needs.
 
 ### Runs panel
 
-Task run span remains in metadata. Detailed harness runs are opened in T3.
+Task run span remains in metadata. Detailed harness runs are opened in the harness.
 
 ### Session adoption
 
-Track session accepts a pasted T3 URL or ID, previews metadata and requires confirmation. No global session browser. See the root DESIGN.md for current product controls.
+Track session accepts a pasted session link or ID for the chosen harness, previews metadata and requires confirmation. No global session browser. See the root DESIGN.md for current product controls.
 
 ### Image dropzone
 
 Backlog task prompts accept image drops and Add image. Preserve thumbnails, upload/error states, the 8-image limit and read-only image links on launched tasks. No conversation composer.
 
 ### Notifications bell
-A secondary 32px button (40px on phone) in the top bar (between search and the T3 status control on laptop; before search on phone) with an authored bell icon. Unread count sits inside as a mono chip: plain, or need-toned when an unread needs-input item is still waiting. Zero unread shows the bell alone, square.
+A secondary 32px button (40px on phone) in the top bar (beside the status button on laptop; before search on phone) with an authored bell icon. Unread count sits inside as a mono chip: plain, or need-toned when an unread needs-input item is still waiting. Zero unread shows the bell alone, square.
 
 ### Needs input panel
 
-Keep a compact yellow-edged needs-input alert with Open in T3 and Stop. Native T3 handles questions and permission approvals. Notifications retain live waiting state and offer Open in T3, without a question form.
+Keep a compact yellow-edged needs-input alert with Answer and Stop. Answer opens the task's Session tab, where Requests lead; what Stage cannot answer for a harness stays in that harness (Open in {harness} or Copy resume command). Notifications retain live waiting state and open the Session tab.
 
 ### Checkbox
 16px square native checkbox: Strong Hairline border on Paper; checked fills Ink with the authored check in On-Accent; focus-visible adds a 1px Paper gap and 1px Ink ring; disabled at 55%. Used in a ruled list (Settings Notifications events) and as the standalone "Hand off context" row (Run order panel, task drawer): whole row is the label, 44px tall on phone (32px laptop), Bench Gray hover, checkbox, 6px square state marker, Geist label, mono Slate hint right.
@@ -588,11 +590,11 @@ Keep a compact yellow-edged needs-input alert with Open in T3 and Stop. Native T
 ### Settings notifications
 One panel, two sections split by a hairline. `EVENTS · all devices`: the global event filter (Needs input, Failed, Done), each toggle saving at once (optimistic; a failed save reverts and shows a red Alert); a muted line explains that unchecked events are dropped, or reads "All events off. Nothing is recorded or pushed." `THIS DEVICE`: per-browser push enable, test and disable; the header chip shows this device's push state.
 
-### T3 status
-A square secondary control (32px, 40px on phone) in both top bars, linking to Settings. Only the icon carries hue: an authored green check when connected, a red X when offline or the status call fails, a 6px Idle Gray square while checking. Its `aria-label` names the state. On pointer devices, hover or keyboard focus reveals a 280px details card right-aligned 4px under it: flat Paper, Strong Hairline, no shadow, a Bench Gray "T3 CONNECTION" header with the state chip, mono rows for URL, last full sync and token expiry, the last error in red (2 lines max) when present, and a muted "Click to open settings" footer. 150ms opacity fade, none with reduced motion. Touch devices never show the card; a tap goes to Settings.
+### Status button
+A square secondary control (32px, 40px on phone) summing up every connection on every machine, linking to Settings > Connections. Only the icon carries hue: an authored green check when all are connected, a red X when one is offline or the status call fails, a 6px Idle Gray square while checking. Its `aria-label` names the state. On pointer devices, hover or keyboard focus reveals a 280px details card right-aligned 4px under it: flat Paper, Strong Hairline, no shadow, a Bench Gray "CONNECTIONS" header with the state chip, one mono row per connection led by its harness mark, the last error in red (2 lines max) when present, and a muted "Click to open settings" footer. 150ms opacity fade, none with reduced motion. Touch devices never show the card; a tap goes to Settings.
 
 ### Notifications drawer
-Right drawer (full-screen sheet on phone), one row per task or external session across the last 30 days. Current needs-input groups lead in their own ruled panel; other groups sit under Recent · Today / Recent · Yesterday / Earlier (Label on Bench Gray), newest notification first. Titles lead with the current-state chip right, a mono project/latest-notification time line below, then an updates disclosure and Open in app. Current needs input alone earns the yellow edge and primary Open in T3 action. Chips reuse the shared task-state colours: yellow needs input, sky running/launching, teal done, red failed/interrupted, gray inactive. Unknown current state reads unavailable; a changed or unavailable state labels its historical event separately as Last notification. A `ready` notification (a manual tree task whose needs are completed; idle tone) whose task is still in backlog reads as a `ready` chip (not "backlog", and no "Last notification" line) and gets a primary small Start (starts the task; errors show as a red mono line).
+Right drawer (full-screen sheet on phone), one row per task or external session across the last 30 days. Current needs-input groups lead in their own ruled panel; other groups sit under Recent · Today / Recent · Yesterday / Earlier (Label on Bench Gray), newest notification first. Titles lead with the current-state chip right, a mono project/latest-notification time line below, then an updates disclosure and Open in app. Current needs input alone earns the yellow edge and primary Answer action. Chips reuse the shared task-state colours: yellow needs input, sky running/launching, teal done, red failed/interrupted, gray inactive. Unknown current state reads unavailable; a changed or unavailable state labels its historical event separately as Last notification. A `ready` notification (a manual tree task whose needs are completed; idle tone) whose task is still in backlog reads as a `ready` chip (not "backlog", and no "Last notification" line) and gets a primary small Start (starts the task; errors show as a red mono line).
 
 Expanding updates reveals a newest-first vertical notification history: hairline connector, square semantic markers, coloured mono event labels, and relative times with exact timestamps on hover. Older updates page within the row; loading uses skeletons and errors offer Retry history. History includes the recorded events (needs input, ready, done, failed). Expansion survives live state changes. Unread rows show a 6px Ink square before a 600-weight title; opening the drawer reads everything through the global newest event ID, but the markers stay until it closes. Arrivals while open become read on close. Load more pages task and session groups after server aggregation. The footer notes when push is off on this device (desktop: "Notifications are off on this device").
 
@@ -607,14 +609,14 @@ Typing `/` at a word start (or `template:`) in the task prompt, follow-up or not
 
 ### Command palette
 
-Ctrl K lists Stage pages, tasks and projects. Enter opens a task in Stage, Ctrl Enter opens T3, Alt C copies the task reference. Retain dense keyboard-first rows and existing focus treatment.
+Ctrl K lists Stage pages, tasks and projects. Enter opens a task in Stage, Ctrl Enter opens its session in the harness, Alt C copies the task reference. Retain dense keyboard-first rows and existing focus treatment.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep every corner at 0px, including chips, markers, spinners and focus outlines.
 - **Do** separate rows and regions with 1px Hairline and outline controls with Strong Hairline.
-- **Do** color only what a state earns: chips, square markers, stat counts, alerts, the needs-input edge.
+- **Do** color only what a state earns (chips, square markers, stat counts, alerts, the needs-input edge) and harness marks, in their brand colors.
 - **Do** draw tones with the two-token pattern: border at 45-55% tone, fill at 8-14%, text in the tone's text color.
 - **Do** place the `//` meta line directly below the H1 in 12px mono Slate with a bold Ink Text `//`.
 - **Do** head every panel with the 32px Bench Gray bar and an uppercase 11px mono label at 0.12em.
@@ -622,7 +624,7 @@ Ctrl K lists Stage pages, tasks and projects. Enter opens a task in Stage, Ctrl 
 - **Do** draw icons as authored 16px SVGs: 1.5 stroke, square caps, miter joins, currentColor.
 - **Do** open secondary flows in a 580px (or 680px) right drawer that becomes a full-screen sheet below 768px.
 - **Do** keep motion to 150ms color, opacity and border transitions on state change; on the site the one movement is the 2px arrow nudge in landing buttons.
-- **Do** give needs-input rows (and still-waiting needs-input toasts, inbox rows and the Needs input panel) the 2px Waiting Yellow left edge and a primary Open in T3; it is the only colored row edge.
+- **Do** give needs-input rows (and still-waiting needs-input toasts, inbox rows and the Needs input panel) the 2px Waiting Yellow left edge and a primary Answer; it is the only colored row edge.
 - **Do** read every site color from a `--st-*` token in `src/pages/_root.css`; map vocs and stageshow variables onto those tokens rather than giving them values.
 - **Do** keep landing type on the named display scale (Display, Display Section, Lede, Body Large) and everything inside a demo on the product ramp.
 - **Do** lay out landing features as copy 5fr / demo 7fr inside the 1240px grid (24px gutters, 16px on phone), each row ending on a full-width hairline.

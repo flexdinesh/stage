@@ -5,8 +5,18 @@
 <h1 align="center">stage</h1>
 
 <p align="center">
-  <b>Manage tasks across T3 Code and OpenCode.</b><br>
-  Queue work in either harness, review final replies, and choose when to release the next task.
+  <b>One backlog for every coding agent.</b><br>
+  Queue work for any connected harness, link tasks that depend on each other, review final replies, and choose when the next one starts.
+</p>
+
+<p align="center">
+  <a href="https://stage.hoplabs.dev/docs/harnesses/claude-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/claude-code-dark.svg"><img src="apps/website/public/harnesses/claude-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Claude&nbsp;Code</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://stage.hoplabs.dev/docs/harnesses/codex"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/codex-dark.svg"><img src="apps/website/public/harnesses/codex-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Codex</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://stage.hoplabs.dev/docs/harnesses/opencode"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/opencode-dark.svg"><img src="apps/website/public/harnesses/opencode-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;OpenCode</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://stage.hoplabs.dev/docs/harnesses/t3-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/t3-code-dark.svg"><img src="apps/website/public/harnesses/t3-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;T3&nbsp;Code</a>
 </p>
 
 <p align="center">
@@ -18,21 +28,21 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-cover-dark.webp">
-    <img src="docs/assets/readme-cover-light.webp" width="880" alt="Claude in T3 Code is asked to create a backlog task and calls stage · create_task over stage's MCP server; the task lands in stage's backlog. Start is pressed in stage, the row goes running, and the task's own session opens back in T3 Code with Claude working on it.">
+    <img src="docs/assets/readme-cover-light.webp" width="880" alt="Animated: an agent in a terminal runs the stage CLI to add four tasks, one per connection, and group them into a tree. Each task lands in stage's task list with its harness (Claude Code, Codex, OpenCode, T3 Code), then Start ready is pressed and all four go running.">
   </picture>
 </p>
 
-Coding agents are fast. Keeping track of what they should do next is the slow part. stage is a self-hosted task manager for [T3 Code](https://github.com/pingdotgg/t3code) and OpenCode: write prompts ahead of time, link tasks that depend on each other, and let agents plan work into it themselves. You review each final reply in stage and decide when the next task starts.
+Coding agents are fast. Keeping track of what they should do next is the slow part. stage is a self-hosted task manager for [Claude Code](https://code.claude.com), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) and [T3 Code](https://github.com/pingdotgg/t3code): write prompts ahead of time, pick the harness and model per task, link tasks that depend on each other, and let agents plan work into it themselves. You review each final reply in stage and decide when the next task starts.
 
-It runs on your own machine as a desktop app or a headless server. Projects, journals and accepted results stay on your server, even when a harness is offline.
+It runs on your own machine as a desktop app or a headless server. Connect as many harnesses as you use; projects, journals and accepted results stay on your server, even when a harness is offline.
 
 ## Features
 
 - **Write the prompt now. Start it later.** Save a task with its prompt, harness, model, effort and workspace (root or worktree). It waits in the backlog until you start it, or until something you queued starts it.
 - **Tasks wait for what they need.** Put tasks in a tree, across projects if needed. A task becomes ready when you complete its needs in stage, and each one's final reply, links and branch are handed off into its prompt. Stacked work can start from a need's branch.
-- **Plan in one session. Fan out across models.** Agents use stage's MCP server or CLI to create tasks, build trees and pick the model each piece needs. `--after-me` queues work to follow the current session.
+- **Plan in one session. Fan out across harnesses.** Agents use stage's MCP server or CLI to create tasks, build trees and pick the harness and model each piece needs. `--after-me` queues work to follow the current session.
 - **Run it once at nine, or every weekday.** Start a backlog task at a set time, or make a schedule (presets or 5-field cron, per-schedule time zone) that spawns a fresh task on every fire.
-- **Know when work needs you.** Install stage as a PWA and get a push when a task needs input, fails, is ready or is done. The app badge counts what is waiting.
+- **Know when work needs you.** Install stage as a PWA and get a push when a task needs input, fails, is ready or is done. Answer questions and approvals in the task's Session tab. The app badge counts what is waiting.
 - **One place for the whole picture.** The Dashboard puts needs input first, then trees, running, finished, ready and backlog work across projects. Append-only journals keep each task's and tree's findings and decisions.
 - **Small things that add up.** Ctrl K palette, `/` snippets, pinned model defaults, prompt screenshots, and copyable task references that agents resolve with `read_ref`.
 
@@ -47,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/insta
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless  # CLI/server only
 ```
 
-Then open Settings and connect an existing T3 service, an OpenCode 2.3.0 service, or both. `stage update` installs the latest release, `stage update --check` compares versions, and `stage uninstall` removes stage and keeps your data. Headless: `stage service start` runs the server as a per-user service. Guide: [Install and update](https://stage.hoplabs.dev/docs/reference/install).
+Then open Settings > Connections and connect the harnesses you use: Claude Code and Codex where Stage or a worker runs, an OpenCode V2 service, a paired T3 Code. Setup per harness: [Harnesses](https://stage.hoplabs.dev/docs/harnesses). `stage update` installs the latest release, `stage update --check` compares versions, and `stage uninstall` removes stage and keeps your data. Headless: `stage service start` runs the server as a per-user service. Guide: [Install and update](https://stage.hoplabs.dev/docs/reference/install).
 
 ## Share a Stage server
 
@@ -70,7 +80,7 @@ stage tree new --title "Auth" 41 43:41 42:43                               # 43 
 stage task add --title "Deploy" --prompt-file deploy.md --after-me         # after you complete this session's task
 ```
 
-OpenCode setup and the full tool list: [Agents that queue work](https://stage.hoplabs.dev/docs/guides/agents), [MCP tools](https://stage.hoplabs.dev/docs/reference/mcp).
+Per-harness setup and the full tool list: [Agents that queue work](https://stage.hoplabs.dev/docs/guides/agents), [MCP tools](https://stage.hoplabs.dev/docs/reference/mcp).
 
 ## HTTPS and push notifications
 
@@ -99,3 +109,5 @@ Engineering contracts:
 ## License
 
 [MIT](LICENSE)
+
+Claude Code, Codex, OpenCode and T3 Code names and logos belong to their owners and are shown only to indicate compatibility.
