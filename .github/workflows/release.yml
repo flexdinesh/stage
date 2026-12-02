@@ -6,6 +6,9 @@
 # on the commit. There are no push, tag or pull request triggers and no
 # secrets.
 name: release
+# Dispatch events carry no commit message, so the title shows the SHA; the
+# run summary shows the version and commit subject.
+run-name: release ${{ github.sha }}
 
 on:
   workflow_dispatch:
@@ -38,6 +41,14 @@ jobs:
         run: |
           v=$(mise run -q release:next)
           echo "VERSION=$v" >>"$GITHUB_ENV"
+
+      - name: Run summary
+        run: |
+          {
+            echo "### v$VERSION"
+            echo
+            echo "\`$(git rev-parse --short HEAD)\` $(git log -1 --format=%s)"
+          } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Refuse an existing release
         run: |
