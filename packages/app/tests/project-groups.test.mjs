@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
-import { canRunProjectActions, duplicateGroupTitles, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup, requestGroupEdit } from "../src/lib/projectGroups.ts";
+import { canRunProjectActions, duplicateGroupTitles, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup, renamedTitle, requestGroupEdit } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 
 test("same-title current groups remain distinct from each other and from project history", () => {
@@ -14,6 +14,22 @@ test("same-title current groups remain distinct from each other and from project
   const current = [first, second, emptied, retired, archived].filter(isCurrentGroup);
   assert.deepEqual(current.map(({ id }) => id), [1, 2]);
   assert.deepEqual([...duplicateGroupTitles(current)], ["build"]);
+});
+
+test("sidebar projects named alike across pinned, active and quiet lists are marked as duplicates", () => {
+  const pinned = [{ id: 14, title: "main" }];
+  const active = [{ id: 3, title: "scribbler" }];
+  const quiet = [{ id: 22, title: "Main" }, { id: 9, title: "dotfiles" }];
+  assert.deepEqual([...duplicateGroupTitles([...pinned, ...active, ...quiet])], ["main"]);
+  assert.deepEqual([...duplicateGroupTitles([...active, ...quiet])], []);
+});
+
+test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {
+  assert.equal(renamedTitle("  scribbler  ", "main"), "scribbler");
+  assert.equal(renamedTitle("main", "main"), null);
+  assert.equal(renamedTitle(" main ", "main"), null);
+  assert.equal(renamedTitle("   ", "main"), null);
+  assert.equal(renamedTitle("Main", "main"), "Main");
 });
 
 test("project actions require a current, listed workspace in that exact group", () => {

@@ -8,9 +8,10 @@ import type { AddedWorkspace, ProjectGroup, Task } from "../api/types.ts";
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
 import { HarnessFacts } from "../components/HarnessPresentation.tsx";
-import { IconPlus } from "../components/icons.tsx";
+import { IconPencil, IconPlus } from "../components/icons.tsx";
+import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
-import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
+import { useWorkspaceConnections, type WorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
 import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import {
   Button,
@@ -18,6 +19,7 @@ import {
   ErrorText,
   Field,
   Hint,
+  IconButton,
   Input,
   Meta,
   Muted,
@@ -143,7 +145,9 @@ const FILTER_OPTIONS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
-const PROJECT_ROW = "grid min-w-0 items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_128px]";
+// Phone: title and rename on the first line, counts under the title. Laptop: title, counts, rename.
+const PROJECT_ROW = "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_128px_auto]";
+const ROW_COUNTS = "col-start-1 row-start-2 md:col-start-2 md:row-start-1";
 
 const NAME_WIDTHS = ["w-24", "w-16", "w-28", "w-20", "w-32"];
 
@@ -158,7 +162,7 @@ function ProjectRowsSkeleton({ title }: { title: string }) {
                 <SkeletonBar className={cx("h-4", w)} />
                 <SkeletonBar className="h-3 w-56 max-w-full" />
               </div>
-              <div className="flex flex-col gap-1.5 py-0.5">
+              <div className={cx(ROW_COUNTS, "flex flex-col gap-1.5 py-0.5")}>
                 <SkeletonBar className="h-3 w-14" />
                 <SkeletonBar className="h-3 w-20" />
               </div>
@@ -167,6 +171,52 @@ function ProjectRowsSkeleton({ title }: { title: string }) {
         </RowList>
       </Skeleton>
     </Panel>
+  );
+}
+
+/** A project row: its title links to the project; the pencil (on hover or focus, always on touch) renames it in place. */
+function ProjectRow({ project: p, counts: c, duplicate, connections }: {
+  project: ProjectGroup;
+  counts: Counts | null;
+  duplicate: boolean;
+  connections: WorkspaceConnections;
+}) {
+  const [renaming, setRenaming] = useState(false);
+  const pencil = useRef<HTMLButtonElement>(null);
+  useFocusOnClose(renaming, () => pencil.current);
+  return (
+    <Row className={cx(PROJECT_ROW, "group/project")}>
+      {/* Phone: the field takes the pencil's column too. */}
+      <div className={cx("col-start-1 row-start-1 flex min-w-0 flex-col gap-1", renaming && "max-md:col-span-2")}>
+        {renaming ? <ProjectTitleField project={p} size="row" onDone={() => setRenaming(false)} /> : (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
+              aria-label={duplicate ? `${p.title}, project #${p.id}` : undefined}>{p.title}</TextLink>
+            {duplicate ? <Meta>#{p.id}</Meta> : null}
+          </div>
+        )}
+        <GroupSummary group={p} connections={connections} disambiguate={duplicate} />
+      </div>
+      <Meta className={cx(ROW_COUNTS, "flex flex-col tabular")}>
+        <span>
+          {c === null ? null : (
+            <>
+              {c.total} {c.total === 1 ? "task" : "tasks"}
+              {c.active === 0 ? null : <span className="text-fg"> · {c.active} active</span>}
+            </>
+          )}
+        </span>
+        {p.lastActivityAt === null ? null : (
+          <span title={`Last activity ${dateTime(p.lastActivityAt)}`}>active {relativeTime(p.lastActivityAt)}</span>
+        )}
+      </Meta>
+      <div className={cx("col-start-2 row-start-1 flex size-control-sm md:col-start-3", renaming && "max-md:hidden")}>
+        {renaming ? null : (
+          <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${p.title}`} title="Rename" onClick={() => setRenaming(true)}
+            className="opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" />
+        )}
+      </div>
+    </Row>
   );
 }
 
@@ -241,35 +291,10 @@ export function ProjectsPage() {
       >
         <Panel flush title={title} meta={list.length}>
           {list.length === 0 ? <div className="p-3"><Muted>{empty}</Muted></div> : <RowList>
-            {list.map((p) => {
-              const c = counts?.get(p.id) ?? { total: 0, active: 0 };
-              const duplicate = duplicates.has(p.title.toLowerCase());
-              return (
-                <Row key={p.id} className={PROJECT_ROW}>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
-                        aria-label={duplicate ? `${p.title}, project #${p.id}` : undefined}>{p.title}</TextLink>
-                      {duplicate ? <Meta>#{p.id}</Meta> : null}
-                    </div>
-                    <GroupSummary group={p} connections={connections} disambiguate={duplicate} />
-                  </div>
-                  <Meta className="flex flex-col tabular">
-                    <span>
-                      {counts === null ? null : (
-                        <>
-                          {c.total} {c.total === 1 ? "task" : "tasks"}
-                          {c.active === 0 ? null : <span className="text-fg"> · {c.active} active</span>}
-                        </>
-                      )}
-                    </span>
-                    {p.lastActivityAt === null ? null : (
-                      <span title={`Last activity ${dateTime(p.lastActivityAt)}`}>active {relativeTime(p.lastActivityAt)}</span>
-                    )}
-                  </Meta>
-                </Row>
-              );
-            })}
+            {list.map((p) => (
+              <ProjectRow key={p.id} project={p} counts={counts === null ? null : counts.get(p.id) ?? { total: 0, active: 0 }}
+                duplicate={duplicates.has(p.title.toLowerCase())} connections={connections} />
+            ))}
           </RowList>}
         </Panel>
       </QueryState>

@@ -180,8 +180,11 @@ export function PageHeader({
   subtitle,
   actions,
   trail,
+  titleAction,
 }: {
   title: ReactNode;
+  /** A control beside the heading, outside it (a rename pencil), so the heading's name stays the title. */
+  titleAction?: ReactNode;
   name?: string;
   meta?: ReactNode;
   subtitle?: ReactNode;
@@ -194,12 +197,20 @@ export function PageHeader({
   useEffect(() => {
     if (name !== undefined) nameEntry?.(name);
   }, [name, nameEntry]);
+  const heading = (
+    <h1 className="min-w-0 text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance">
+      {title}
+    </h1>
+  );
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance">
-          {title}
-        </h1>
+        {titleAction === undefined ? heading : (
+          <div className="flex min-w-0 items-center gap-1.5">
+            {heading}
+            {titleAction}
+          </div>
+        )}
         {line === undefined && trail === undefined ? null : (
           <div className="mt-1 font-mono text-detail text-muted">
             <span className="font-bold text-fg">{"//"}</span>{" "}

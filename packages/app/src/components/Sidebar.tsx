@@ -3,10 +3,14 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useProjects, useTasks, useTrees } from "../api/queries.ts";
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
+import { duplicateGroupTitles } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
-import { IconMore, IconPin } from "./icons.tsx";
+import { IconArrowRight, IconMore } from "./icons.tsx";
+import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useScope } from "./Scope.tsx";
-import { DisclosureButton, EmptyState, IconButton, Meta, Skeleton, SkeletonBar, SubHeading, activeRowClass, cx, iconButtonClass } from "./ui.tsx";
+import {
+  DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, activeRowClass, cx, iconButtonClass, useMenu,
+} from "./ui.tsx";
 
 /** Views that follow the scope; picking a project anywhere else opens the Dashboard. */
 const SCOPED_PATHS = ["/", "/tasks", "/trees", "/schedules"];
@@ -69,51 +73,101 @@ export function LoadCount({ load }: { load: ProjectLoad }) {
   );
 }
 
+/**
+ * A scope row: the row button picks the scope; `actions` (a project's menu) sits at its right edge, else a spacer
+ * keeps the counts aligned. `editing` replaces the row button (a rename in place).
+ */
 function ProjectItem({
   label,
+  suffix,
   mono = true,
   selected,
   load,
   onSelect,
-  pin,
+  actions,
+  editing,
   touch,
 }: {
   label: string;
+  /** Muted text after the label: the id that tells same-named projects apart. */
+  suffix?: string | undefined;
   mono?: boolean;
   selected: boolean;
   load: ProjectLoad;
   onSelect: () => void;
-  pin?: { pinned: boolean; toggle: () => void } | undefined;
+  actions?: ReactNode;
+  editing?: ReactNode;
   touch: boolean;
 }) {
   return (
     <li className={cx("group/project flex items-stretch", selected ? activeRowClass : "hover:bg-panel")}>
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        className={cx(navRowClass(selected, touch, false), "flex-1")}
-      >
-        <span className={cx("min-w-0 flex-1 truncate", mono && "font-mono text-detail")}>{label}</span>
-        <LoadCount load={load} />
-      </button>
-      {pin === undefined ? (
-        <span aria-hidden className="w-control-sm shrink-0" />
-      ) : (
-        <IconButton
-          small
-          icon={IconPin}
-          aria-pressed={pin.pinned}
-          label={`${pin.pinned ? "Unpin" : "Pin"} ${label}`}
-          title={pin.pinned ? "Unpin" : "Pin to top"}
-          onClick={pin.toggle}
-          className={cx(
-            "self-center focus-visible:opacity-100",
-            !touch && !pin.pinned && "opacity-0 group-hover/project:opacity-100",
-          )}
-        />
+      {editing ?? (
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={onSelect}
+          className={cx(navRowClass(selected, touch, false), "flex-1")}
+        >
+          <span className={cx("min-w-0 flex-1 truncate", mono && "font-mono text-detail")}>
+            {label}
+            {suffix === undefined ? null : <span className="font-normal text-muted"> {suffix}</span>}
+          </span>
+          <LoadCount load={load} />
+        </button>
       )}
+      {actions ?? <span aria-hidden className="w-control-sm shrink-0" />}
     </li>
+  );
+}
+
+/**
+ * A project in the scope picker. Its menu (on hover or focus, always on touch) opens the project page, renames it in
+ * the row, or pins it to the top.
+ */
+function ProjectNavItem({ project, duplicate, selected, load, pinned, onSelect, onTogglePin, onOpen, touch }: {
+  project: { id: number; title: string };
+  duplicate: boolean;
+  selected: boolean;
+  load: ProjectLoad;
+  pinned: boolean;
+  onSelect: () => void;
+  onTogglePin: () => void;
+  onOpen: () => void;
+  touch: boolean;
+}) {
+  const menu = useMenu();
+  const [renaming, setRenaming] = useState(false);
+  useFocusOnClose(renaming, () => document.getElementById(menu.triggerId));
+  return (
+    <ProjectItem
+      label={project.title}
+      suffix={duplicate ? `#${project.id}` : undefined}
+      selected={selected}
+      load={load}
+      onSelect={onSelect}
+      touch={touch}
+      editing={renaming ? <ProjectTitleField project={project} size="nav" onDone={() => setRenaming(false)} /> : undefined}
+      actions={renaming ? null : (
+        <>
+          <IconButton
+            small
+            icon={IconMore}
+            label={`Actions for ${project.title}${duplicate ? ` #${project.id}` : ""}`}
+            title="Project actions"
+            {...menu.triggerProps}
+            className={cx(
+              "self-center focus-visible:opacity-100",
+              !touch && "opacity-0 group-hover/project:opacity-100 group-has-[:popover-open]/project:opacity-100",
+            )}
+          />
+          <Menu menu={menu} label={`${project.title} actions`} align="right" className="w-44">
+            <MenuItem onSelect={onOpen}>Open project</MenuItem>
+            <MenuItem onSelect={() => setRenaming(true)}>Rename</MenuItem>
+            <MenuItem onSelect={onTogglePin}>{pinned ? "Unpin" : "Pin to top"}</MenuItem>
+          </Menu>
+        </>
+      )}
+    />
   );
 }
 
@@ -121,7 +175,7 @@ function ProjectItem({
  * The scope picker: All projects, pinned projects, projects with open work (most recent activity first), and the
  * quiet rest folded. Rows carry their open work. Picking a row never moves it: a selected quiet project stays in the
  * fold, which opens for it once (reload, a `?project=` link, the phone sheet), and a selected project that goes quiet
- * keeps its row until another pick. `touch` sizes rows for the phone sheet and always shows pins.
+ * keeps its row until another pick. `touch` sizes rows for the phone sheet and always shows project menus.
  */
 export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; touch?: boolean }) {
   const scope = useScope();
@@ -159,14 +213,21 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
     if (!SCOPED_PATHS.includes(location.pathname)) void navigate("/");
     onPick?.();
   };
+  const duplicates = duplicateGroupTitles([...lists.pinned, ...lists.active, ...lists.quiet]);
   const item = (p: { id: number; title: string }) => (
-    <ProjectItem
+    <ProjectNavItem
       key={p.id}
-      label={p.title}
+      project={p}
+      duplicate={duplicates.has(p.title.toLowerCase())}
       selected={scope.projectId === p.id}
       load={loads.get(p.id) ?? EMPTY_LOAD}
+      pinned={scope.pinned.includes(p.id)}
       onSelect={() => pick(p.id)}
-      pin={{ pinned: scope.pinned.includes(p.id), toggle: () => scope.togglePinned(p.id) }}
+      onTogglePin={() => scope.togglePinned(p.id)}
+      onOpen={() => {
+        void navigate(`/projects/${p.id}`);
+        onPick?.();
+      }}
       touch={touch}
     />
   );
@@ -200,7 +261,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
             aria-label="Manage projects"
             className={iconButtonClass("ghost", true)}
           >
-            <IconMore size={14} />
+            <IconArrowRight size={14} />
           </Link>
         }
       />

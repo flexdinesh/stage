@@ -20,7 +20,7 @@ import {
   MonitorIcon,
   MoonIcon,
   NetworkIcon,
-  PinIcon,
+  PencilIcon,
   PlugIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -75,6 +75,8 @@ export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
 export const IconAdmin = sharp(UsersIcon);
 export const IconMore = sharp(EllipsisIcon);
+/** Rename: edit a title in place. */
+export const IconPencil = sharp(PencilIcon);
 export const IconSearch = sharp(SearchIcon);
 export const IconPlus = sharp(PlusIcon);
 export const IconCheck = sharp(CheckIcon);
@@ -108,5 +110,3 @@ export const IconRepeat = sharp(RepeatIcon, 12);
 export const IconTree = sharp(NetworkIcon);
 /** Tree steering: the steerer task that watches a tree and acts on its members. */
 export const IconSteer = sharp(ShipWheelIcon, 12);
-/** Pin a project: always filled, so a 14px pin reads as one solid shape, not a knot of tiny curves. */
-export const IconPin = sharp(PinIcon, 12, true);

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { keys, useDestinations, useInvalidateProjects, useProject } from "../api/queries.ts";
 import type { GroupWorkspace, ProjectGroup } from "../api/types.ts";
@@ -10,74 +10,26 @@ import { GroupMembershipDrawer, type MembershipAction } from "./GroupMembershipD
 import { GroupWorkspaceState, groupWorkspaceLabel, groupWorkspaceLocation } from "./GroupWorkspaceDisplay.tsx";
 import { RecordedWorkspaceDisplay, type WorkspaceConnections } from "./WorkspaceDisplay.tsx";
 import {
-  Button, ConfirmInline, CopyButton, EmptyState, ErrorText, Field, Input, Menu, MenuItem,
-  Meta, Panel, QueryState, Row, RowList, TextLink, useMenu,
+  Button, CopyButton, EmptyState, Meta, Panel, QueryState, Row, RowList, TextLink,
 } from "./ui.tsx";
 
 export function ProjectGroupWorkspaces({ group, connections }: {
   group: ProjectGroup;
   connections: WorkspaceConnections;
 }) {
-  const api = useApi();
-  const refresh = useInvalidateProjects();
   const destinations = useDestinations();
-  const [editing, setEditing] = useState<"title" | "archive" | null>(null);
-  const [title, setTitle] = useState(group.title);
   const [action, setAction] = useState<MembershipAction | null>(null);
   const closeMembership = useCallback(() => setAction(null), []);
   const [adding, setAdding] = useState(false);
   const [feedback, setFeedback] = useState<{ moved: Pick<ProjectGroup, "id" | "title"> } | "added" | null>(null);
   const feedbackLine = useRef<HTMLParagraphElement>(null);
-  const menu = useMenu();
-  const menuTrigger = useRef<HTMLButtonElement>(null);
-  const archived = group.archivedAt !== null;
-  const archiveLabel = archived ? "Restore project" : "Archive project";
-  const closeEdit = () => {
-    setEditing(null);
-    menuTrigger.current?.focus();
-  };
-  const update = useMutation({
-    mutationFn: (input: { title: string; archived: boolean }) => api.updateProject(group.id, input),
-    onSuccess: refresh,
-  });
-  const save = (input: { title: string; archived: boolean }) => update.mutate(input, { onSuccess: closeEdit });
-  const showEdit = (edit: "title" | "archive") => {
-    update.reset();
-    setTitle(group.title);
-    setEditing(edit);
-  };
   useEffect(() => { if (feedback !== null) feedbackLine.current?.focus(); }, [feedback]);
 
   return (
     <>
-      <Panel flush title="Workspaces" meta={group.members.length} actions={<>
+      <Panel flush title="Workspaces" meta={group.members.length} actions={
         <Button small onClick={() => { setFeedback(null); setAdding(true); }}>Add workspace</Button>
-        <Button ref={menuTrigger} small {...menu.triggerProps}>Project actions</Button>
-        <Menu menu={menu} label="Project actions" align="right" className="w-48">
-          <MenuItem onSelect={() => showEdit("title")}>Edit title</MenuItem>
-          <MenuItem danger={!archived} onSelect={() => showEdit("archive")}>{archiveLabel}</MenuItem>
-        </Menu>
-      </>}>
-        {editing === null ? null : <div className="border-b border-line p-3">
-          {editing === "title" ? (
-            <form className="flex flex-col gap-2" onSubmit={(event) => {
-              event.preventDefault();
-              if (!update.isPending && title.trim() && title.trim() !== group.title) save({ title: title.trim(), archived });
-            }}>
-              <Field label="Project title">{(id) => <Input id={id} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" disabled={title.trim() === "" || title.trim() === group.title} busy={update.isPending}>Save title</Button>
-                <Button disabled={update.isPending} onClick={closeEdit}>Cancel</Button>
-              </div>
-              <ErrorText error={update.error} />
-            </form>
-          ) : (
-            <ConfirmInline confirmLabel={archiveLabel} danger={!archived} busy={update.isPending} error={update.error}
-              onConfirm={() => save({ title: group.title, archived: !archived })} onCancel={closeEdit}>
-              {archived ? <>Restore <strong>{group.title}</strong>?</> : <>Archive <strong>{group.title}</strong>? It will remain available in Project history.</>}
-            </ConfirmInline>
-          )}
-        </div>}
+      }>
         {feedback === null ? null : <p ref={feedbackLine} tabIndex={-1} role="status" className="border-b border-line px-3 py-2 text-small wrap-anywhere">
           {feedback === "added" ? "Workspace added." : <>Workspace moved to <TextLink to={`/projects/${feedback.moved.id}`}>{feedback.moved.title}</TextLink>.</>}
         </p>}

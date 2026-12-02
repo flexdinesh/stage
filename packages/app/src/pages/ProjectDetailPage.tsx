@@ -1,17 +1,21 @@
+import { useMutation } from "@tanstack/react-query";
+import { useRef, useState, type ReactNode } from "react";
 import { ProjectGroupWorkspaces } from "../components/ProjectGroupWorkspaces.tsx";
+import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { Navigate, useLocation } from "react-router";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
 import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
-import { isNotFound, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
-import { TASK_STATES, type TaskListQuery } from "../api/types.ts";
-import { IconPlus } from "../components/icons.tsx";
+import { isNotFound, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
+import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
+import { IconPencil, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { ScheduleRows } from "../components/ScheduleList.tsx";
 import { CopyLinkPair } from "../components/StageLinks.tsx";
 import { taskStateLabel } from "../components/StateBadge.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
-import { Button, PageHeader, Panel, QueryState, Segmented, Combobox } from "../components/ui.tsx";
+import { Button, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu } from "../components/ui.tsx";
+import { useApi } from "../platform/context.tsx";
 import { pick } from "../lib/format.ts";
 import { useIdParam, useSearchParam } from "../lib/params.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
@@ -26,6 +30,65 @@ const SCOPES: { value: Scope; label: string }[] = [
   { value: "closed", label: "Closed" },
   { value: "all", label: "All" },
 ];
+
+/**
+ * The project's title with its rename pencil (the field takes the heading's place while editing), and the More menu:
+ * Archive or Restore, confirmed inline under the header.
+ */
+function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: ReactNode; actions: ReactNode }) {
+  const api = useApi();
+  const refresh = useInvalidateProjects();
+  const menu = useMenu();
+  const pencil = useRef<HTMLButtonElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const archived = group.archivedAt !== null;
+  const archive = useMutation({
+    mutationFn: () => api.updateProject(group.id, { archived: !archived }),
+    onSuccess: refresh,
+  });
+  useFocusOnClose(renaming, () => pencil.current);
+  const closeArchive = () => {
+    setArchiving(false);
+    archive.reset();
+    document.getElementById(menu.triggerId)?.focus();
+  };
+  return (
+    <>
+      {renaming ? (
+        <div className="mb-2">
+          <ProjectTitleField project={group} size="page" onDone={() => setRenaming(false)} />
+        </div>
+      ) : null}
+      <PageHeader
+        title={renaming ? <span className="sr-only">{group.title}</span> : group.title}
+        titleAction={renaming ? undefined
+          : <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${group.title}`} title="Rename" onClick={() => setRenaming(true)} />}
+        name={group.title}
+        trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
+        meta={meta}
+        actions={
+          <>
+            <CopyLinkPair subject={{ kind: "project", id: group.id, title: group.title }} />
+            <PickerButton {...menu.triggerProps}>More</PickerButton>
+            <Menu menu={menu} label="Project actions" align="right" className="w-48">
+              <MenuItem danger={!archived} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</MenuItem>
+            </Menu>
+            {actions}
+          </>
+        }
+      />
+      {archiving ? (
+        <div className="mb-4">
+          <ConfirmInline confirmLabel={archived ? "Restore project" : "Archive project"} danger={!archived} busy={archive.isPending}
+            error={archive.error} onConfirm={() => archive.mutate(undefined, { onSuccess: closeArchive })} onCancel={closeArchive}>
+            {archived ? <>Restore <strong>{group.title}</strong>?</> : <>Archive <strong>{group.title}</strong>? It will remain available in Project history.</>}
+          </ConfirmInline>
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 export function ProjectDetailPage() {
   const id = useIdParam();
@@ -62,15 +125,13 @@ function ProjectDetail({ id }: { id: number }) {
     <QueryState isPending={project.isPending} error={project.error} hasData={project.data !== undefined}>
       {project.data === undefined ? null : (
         <>
-          <PageHeader
-            title={project.data.title}
-            trail={[{ label: "Projects", to: "/projects" }, { label: `project ${project.data.id}` }]}
+          <ProjectHeader
+            group={project.data}
             meta={
               <GroupSummary group={project.data} connections={connections} />
             }
             actions={
               <>
-                <CopyLinkPair subject={{ kind: "project", id: project.data.id, title: project.data.title }} />
                 <TrackSessionButton />
                 {project.data.archivedAt === null && scheduleList.length === 0 ? (
                   <Button onClick={() => newTask(projectId, "repeat")}>New schedule</Button>

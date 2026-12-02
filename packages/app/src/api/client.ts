@@ -257,7 +257,8 @@ export function createApi(transport: Transport) {
     editProjectGroup: (input: GroupEditInput, signal: AbortSignal, previewToken = "") =>
       apiFetch<GroupEdit>("/project-groups/membership", { ...post({ ...input, previewToken }), signal }),
     createProject: (body: CreateProjectRequest) => apiFetch<Project>("/projects", post(body)),
-    updateProject: (id: number, body: {title: string; archived: boolean}) => apiFetch<Project>(`/projects/${id}`, patch(body)),
+    /** An omitted field keeps its value: a rename sends only the title. */
+    updateProject: (id: number, body: { title?: string; archived?: boolean }) => apiFetch<Project>(`/projects/${id}`, patch(body)),
     workspaces: (connectionId: number, refresh = true, signal?: AbortSignal) =>
       apiFetch<WorkspaceInventory>(`/connections/${connectionId}/workspaces${refresh ? "" : "?refresh=false"}`, { signal }),
     /** Asks the connection's harness to add a workspace (ADR 0012): 201, or 409/400/502 `workspace_not_listed`/504 `outcome_uncertain`. */
