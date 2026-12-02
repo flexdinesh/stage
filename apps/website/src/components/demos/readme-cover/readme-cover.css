@@ -1,5 +1,6 @@
-/* readme-cover: Claude in T3 Code (left) and stage (right), joined by stage's
-   MCP server. Ink Workbench tokens only (--st-* from src/pages/_root.css). */
+/* readme-cover: an agent's terminal (left) and stage (right). Ink Workbench
+   tokens only (--st-* from src/pages/_root.css); harness marks keep their
+   brand colors. */
 
 .rc .ss-stage {
   overflow: hidden;
@@ -9,411 +10,159 @@
   color: var(--st-fg);
 }
 
-/* ---- T3 Code: whole, on the stage's 20px gutter ---- */
+.rc .rc-mark {
+  display: block;
+  flex: none;
+}
 
-.rc .rc-t3 {
+/* ---- the agent's terminal: behind stage's left edge, off the foot ---- */
+
+/* The kit's terminal chrome, inked in stage's tokens: a light terminal on
+   the light page, a step below stage's ground on the dark one, so stage's
+   window stays the brightest thing in the frame */
+.rc .rc-term {
+  --ss-term-bg: var(--st-panel);
   position: absolute;
   top: 20px;
   left: 20px;
-  width: 480px;
-  /* Well past the stage's foot: the window runs off it under the composer */
+  width: 448px;
   height: 460px;
+}
+
+.rc .ss-window[data-chrome="terminal"].rc-term {
   box-shadow: var(--ss-shadow-hero);
 }
 
-.rc .rc-t3 .ss-window__side {
-  background: var(--st-panel);
+:root[data-vocs-theme="dark"] .rc .rc-term {
+  --ss-term-bg: color-mix(in srgb, var(--st-bg) 72%, #000);
 }
 
-.rc .rc-heading {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-  color: var(--st-fg);
-  white-space: nowrap;
-}
-
-.rc .rc-model {
-  white-space: nowrap;
+.rc .rc-term .ss-term__title {
   font-family: var(--st-mono);
   font-size: 11px;
+  font-weight: 400;
   color: var(--st-muted);
 }
 
-.rc .rc-t3__body {
+.rc .rc-term__body {
   position: relative;
+  padding: 0;
   flex: 1;
   overflow: hidden;
-  background: var(--st-surface);
+  background: var(--ss-term-bg);
 }
 
-/* Sidebar: brand, project, threads */
-/* The sidebar's Collapse keeps its row to the sidebar's width */
-.rc .rc-side .ss-collapse {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.rc .rc-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  padding: 2px 8px 0;
-}
-
-.rc .rc-side__brand {
-  padding: 0 6px 12px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 18px;
-  color: var(--st-fg);
-}
-
-.rc .rc-side__label {
-  padding: 0 6px 6px;
-  font-family: var(--st-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  line-height: 14px;
-  text-transform: uppercase;
-  color: var(--st-muted);
-}
-
-.rc .rc-thread-row {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 6px;
-  box-sizing: border-box;
-  font-size: 12.5px;
-  line-height: 16px;
-  color: var(--st-muted);
-  box-shadow: inset 2px 0 transparent;
-  will-change: transform;
-  transition:
-    background-color 0.25s ease,
-    color 0.25s ease,
-    box-shadow 0.25s ease;
-}
-
-.rc .rc-thread-row[data-on] {
-  background: var(--st-surface);
-  color: var(--st-fg);
-  box-shadow:
-    inset 2px 0 var(--st-accent),
-    0 0 0 1px var(--st-line);
-}
-
-.rc .rc-thread-row__name {
-  overflow: hidden;
-  min-width: 0;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* The two thread views crossfade in place over the shared composer */
-.rc .rc-view {
+/* Bottom-anchored: the prompt sits 16px above the stage's foot; history
+   rises under a fade at the top. Words stop 16px short of stage's window,
+   which covers the terminal's last 52px */
+.rc .rc-feed {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  /* Composer (96) and its insets (16 above, 76 below) */
-  bottom: 188px;
-  opacity: 0;
-  transition: opacity 0.16s ease;
-}
-
-/* The outgoing thread is gone before the incoming one appears: no onion skin */
-.rc .rc-view[data-on] {
-  opacity: 1;
-  transition: opacity 0.3s ease 0.18s;
-}
-
-/* Planning thread: anchored at its foot, earlier turns fading out the top */
-.rc .rc-thread {
+  bottom: 76px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 12px;
-  height: 100%;
-  box-sizing: border-box;
-  /* Words stop 52px short of stage's window, which covers T3's last 28px:
-     the MCP and start lines cross that 65px channel between the two apps */
-  padding: 0 80px 0 16px;
+  padding: 0 68px 0 16px;
   overflow: hidden;
-  mask-image: linear-gradient(to bottom, transparent, var(--st-fg) 28px);
+  font-family: var(--st-mono);
+  font-size: 11px;
+  font-variant-ligatures: none;
+  color: var(--st-fg);
+  /* Clear for the first 10px, so a line leaving under the bar is never seen sliced */
+  mask-image: linear-gradient(to bottom, transparent 10px, var(--st-fg) 44px);
 }
 
-.rc .rc-thread > * {
+.rc .rc-feed > * {
   flex: none;
   will-change: transform;
 }
 
-.rc .rc-past {
-  display: grid;
-  gap: 12px;
+.rc .rc-block {
+  padding-top: 8px;
 }
 
-.rc .rc-ask {
-  display: block;
-  width: fit-content;
-  max-width: 86%;
-  margin-left: auto;
-  padding: 8px 11px;
-  box-sizing: border-box;
-  background: var(--st-panel);
-  border: 1px solid var(--st-line);
-  color: var(--st-fg);
-  font-size: 13px;
-  line-height: 1.45;
-  text-wrap: pretty;
+/* At the exit the terminal redraws: its lines dip out (the batch comes off
+   unseen) and the earlier history fades back */
+.rc .rc-feed {
+  transition: opacity 0.3s ease;
 }
 
-.rc .rc-reply {
-  display: block;
-  color: var(--st-fg);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-/* The MCP call: server and tool, then what it made */
-.rc .rc-call {
-  border: 1px solid var(--st-line-strong);
-  background: var(--st-surface);
-  transition: border-color 0.6s ease;
-}
-
-/* Lit in ink while its MCP line runs to stage */
-.rc .rc-call[data-live] {
-  border-color: var(--st-fg);
-  transition: border-color 0.25s ease;
-}
-
-.rc .rc-call__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--st-line);
-  background: var(--st-panel);
-}
-
-.rc .rc-call__mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 14px;
-  height: 16px;
-  color: var(--st-ok);
-}
-
-.rc .rc-call__fn {
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--st-muted);
-}
-
-.rc .rc-call__fn b {
-  font-weight: 500;
-  color: var(--st-fg);
-}
-
-.rc .rc-call__tag {
-  margin-left: auto;
-  padding: 0 5px;
-  border: 1px solid var(--st-line-strong);
-  font-family: var(--st-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  line-height: 15px;
-  color: var(--st-muted);
-}
-
-.rc .rc-call__body {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 10px 0 32px;
-}
-
-.rc .rc-call__title {
-  overflow: hidden;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 17px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rc .rc-call__out {
-  flex: none;
-  margin-left: auto;
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  line-height: 17px;
-  color: var(--st-muted);
+.rc .rc-feed[data-clearing] {
   opacity: 0;
   transition: opacity 0.2s ease;
 }
 
-.rc .rc-call[data-done] .rc-call__out {
+/* A character grid: spaces are real, so lines are blocks, never flex */
+.rc .rc-ln {
+  display: block;
+  height: 17px;
+  line-height: 17px;
+  white-space: pre;
+}
+
+.rc .rc-ln b {
+  font-weight: 600;
+}
+
+.rc .rc-sig,
+.rc .rc-flag,
+.rc .rc-out {
+  color: var(--st-muted);
+}
+
+/* Output prints a beat after its command */
+.rc .rc-print {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.rc .rc-print[data-on] {
   opacity: 1;
 }
 
-/* The task's own session, from the top */
-.rc .rc-view--run {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 80px 0 16px;
+.rc .rc-prompt {
+  margin-top: 8px;
 }
 
-.rc .rc-view--run > * {
-  flex: none;
-}
-
-.rc .rc-origin {
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--st-muted);
-}
-
-.rc .rc-origin b {
-  font-weight: 500;
-  color: var(--st-fg);
-}
-
-.rc .rc-ask--run {
-  margin-left: auto;
-}
-
-.rc .rc-working {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 16px;
-  color: var(--st-muted);
-}
-
-/* stage's busy mark: a square border turning */
-.rc .rc-spin {
-  display: block;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--st-line-strong);
-  border-top-color: var(--st-run);
-  animation: rc-spin 0.8s linear infinite;
-}
-
-@keyframes rc-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
-/* Composer: the ask is typed here; its MCP chip says stage is connected */
-.rc .rc-composer {
-  position: absolute;
-  left: 16px;
-  right: 80px;
-  bottom: 76px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* One inset on every side; the text sits 15px in from the thread's edge */
-  padding: 14px;
-  box-sizing: border-box;
-  border: 1px solid var(--st-line-strong);
-  background: var(--st-surface);
-  transition: box-shadow 0.2s ease;
-}
-
-.rc .rc-composer[data-focused] {
-  box-shadow: 0 0 0 1px var(--st-fg);
-}
-
-.rc .rc-composer__text {
-  min-height: 36px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--st-fg);
-}
-
-.rc .rc-composer__text {
-  position: relative;
-}
-
-.rc .rc-placeholder {
-  position: absolute;
-  top: 0;
-  left: 0;
-  color: var(--ss-text-faint);
-  transition: opacity 0.25s ease 0.1s;
-}
-
-.rc .rc-placeholder[data-hide] {
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
+/* A steady block caret: the agent is between commands */
 .rc .rc-caret {
   display: inline-block;
-  width: 1.5px;
-  height: 15px;
-  margin-left: 1px;
-  vertical-align: -2px;
+  width: 7px;
+  height: 14px;
+  vertical-align: -3px;
   background: var(--st-fg);
+  opacity: 0.75;
 }
 
-.rc .rc-composer__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.rc .rc-mcp {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  padding: 0 7px;
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--st-ok) 45%, transparent);
-  background: color-mix(in srgb, var(--st-ok) 8%, transparent);
-  font-family: var(--st-mono);
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--st-ok);
-}
-
-.rc .rc-mcp__dot {
-  width: 6px;
-  height: 6px;
-  background: var(--st-ok);
-}
-
-/* ---- stage: in the browser, off the stage's foot ---- */
+/* ---- stage: in the browser, in front of the terminal's right edge ---- */
 
 .rc .rc-stage {
   position: absolute;
-  /* The last real row ends 4px above the stage's foot (row pitch 56) */
-  top: 56px;
-  left: 472px;
-  width: 428px;
-  height: 400px;
-  box-shadow: var(--ss-shadow-hero);
+  top: 20px;
+  left: 416px;
+  width: 484px;
+  height: 440px;
+  /* Set over the terminal: the one window that casts a shadow. Its ring is
+     opaque, so where it crosses the terminal's edge the line never doubles */
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--st-fg) 20%, var(--st-bg)),
+    0 16px 36px -14px rgba(11, 13, 20, 0.3);
+}
+
+:root[data-vocs-theme="dark"] .rc .rc-stage {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--st-fg) 22%, var(--st-bg)),
+    0 16px 36px -14px rgba(0, 0, 0, 0.75);
+}
+
+/* Start ready to Open swaps its fill at once; only the label crossfades, so
+   ink never passes through gray under the cursor */
+.rc .rc-start {
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rc .rc-stage__body {
@@ -423,7 +172,7 @@
 .rc .rc-top {
   display: flex;
   align-items: center;
-  height: 44px;
+  height: 41px;
   /* The wordmark sits 15px past the panel's text edge */
   padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--st-line);
@@ -483,22 +232,15 @@
   text-transform: uppercase;
 }
 
-.rc .rc-panel__count {
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--st-muted);
-}
-
-/* A task row (TaskList.tsx): state, then title over model, then the action.
-   ROW in ReadmeCover.tsx is its height */
+/* A task row (TaskList.tsx): state, then title over harness and model */
+/* The chip sits on the title's line, so a row the foot cuts shows it whole */
 .rc .rc-row {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: start;
   column-gap: 8px;
-  height: 56px;
-  padding: 0 12px;
+  height: 50px;
+  padding: 7px 12px 0;
   box-sizing: border-box;
   border-bottom: 1px solid var(--st-line);
   background: transparent;
@@ -509,6 +251,38 @@
 .rc .rc-row[data-fresh] {
   background: color-mix(in srgb, var(--st-fg) 5%, transparent);
   transition: background-color 0.3s ease;
+}
+
+/* The tree's row (TreeRow.tsx): title over its harnesses and size, Start ready */
+.rc .rc-tree {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 50px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--st-line);
+  will-change: transform;
+}
+
+.rc .rc-tree .rc-row__main {
+  flex: 1;
+}
+
+.rc .rc-tree .rc-row__name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.rc .rc-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rc .rc-start {
+  flex: none;
 }
 
 .rc .rc-row__main {
@@ -544,29 +318,36 @@
 }
 
 .rc .rc-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   overflow: hidden;
   min-width: 0;
+  height: 16px;
   font-family: var(--st-mono);
   font-size: 11px;
   line-height: 16px;
   color: var(--st-muted);
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .rc .rc-row__bar-meta {
   margin-block: 5px;
 }
 
-.rc .rc-chip {
-  justify-self: start;
+/* A filler row's state, on the title's line like a chip */
+.rc .rc-row__bar-chip {
+  margin-top: 5px;
 }
 
 /* State chip: tinted border, faint fill, 6px square marker */
 .rc .rc-chip {
   --c: var(--st-idle);
+  /* Centered on the 18px title line */
+  margin-top: -1px;
   display: inline-flex;
   flex: none;
+  justify-self: start;
   align-items: center;
   gap: 6px;
   height: 20px;
@@ -576,8 +357,10 @@
   background: color-mix(in srgb, var(--c) 8%, transparent);
   color: var(--c);
   font-family: var(--st-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 18px;
+  /* The status rolls inside its own border */
+  overflow: hidden;
   transition:
     color 0.2s ease,
     border-color 0.2s ease,
@@ -597,6 +380,10 @@
   --c: var(--st-run);
 }
 
+.rc .rc-chip[data-tone="ok"] {
+  --c: var(--st-ok);
+}
+
 /* Kit buttons in stage's ink: square, on-accent text that inverts per theme */
 .rc .rc-btn[data-variant="primary"] {
   color: var(--st-on-accent);
@@ -611,31 +398,4 @@
   color: var(--st-fg);
   background: var(--st-surface);
   box-shadow: inset 0 0 0 1px var(--st-line-strong);
-}
-
-.rc .rc-send {
-  width: 24px;
-  padding: 0;
-  justify-content: center;
-}
-
-/* ---- the links between them: ink lines, square mono labels ---- */
-
-.rc .rc-link .ss-connector__line,
-.rc .rc-link .ss-connector__arrow {
-  stroke: var(--st-fg);
-  stroke-width: 2;
-}
-
-.rc .ss-connector__label {
-  padding: 2px 7px;
-  border-radius: 0;
-  background: var(--st-fg);
-  box-shadow: none;
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  line-height: 16px;
-  color: var(--st-bg);
 }

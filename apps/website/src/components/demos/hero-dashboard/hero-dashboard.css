@@ -255,17 +255,6 @@
   color: var(--st-ok);
 }
 
-.hdb-send {
-  transition:
-    opacity 150ms ease,
-    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.hdb-send[data-disabled] {
-  opacity: 0.45;
-}
-
 /* stage's busy mark: a square border turning */
 .hdb-spin {
   display: block;
@@ -703,84 +692,278 @@
   }
 }
 
-/* ---- Needs input form, inline under the row (NeedsInputPanel) ---- */
+/* ---- Page swap: Answer opens the task's Session tab in the same window ---- */
 
-/* The row's yellow edge runs on down the form while it waits */
-.hdb-ans {
+.hdb-views {
   position: relative;
-  padding: 0 12px 12px 310px;
 }
 
-.hdb-ans::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: var(--hdb-edge);
-  background: var(--st-need);
-  transition: opacity 200ms ease;
+.hdb-dash {
+  transition: opacity 220ms ease 80ms;
 }
 
-/* Answered: the yellow leaves with the row's */
-.hdb-ans[data-sent]::before {
+.hdb-views[data-view="task"] .hdb-dash {
+  transition: opacity 120ms ease;
+}
+
+.hdb-views[data-view="task"] .hdb-dash {
   opacity: 0;
 }
 
-.hdb-form {
-  border: 1px solid var(--st-line);
+.hdb-views[data-view="task"] .hdb-dash,
+.hdb-views:not([data-view="task"]) .hdb-task {
+  pointer-events: none;
+}
+
+.hdb-task {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--st-bg);
+  opacity: 0;
+  transform: translateY(8px);
+  /* A lasting layer, so the page's text never hops as the rise lands */
+  will-change: transform, opacity;
+  transition:
+    opacity 120ms ease,
+    transform 0ms linear 120ms;
+}
+
+.hdb-views[data-view="task"] .hdb-task {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 200ms ease 100ms,
+    transform 320ms cubic-bezier(0.25, 0.8, 0.25, 1) 100ms;
+}
+
+/* ---- Task detail: header, needs-input alert, tabs ---- */
+
+.hdb-thead {
+  margin-bottom: 14px;
+}
+
+.hdb-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+}
+
+/* HarnessName · model: the mark 5px from its name, the model 4px on */
+.hdb-hm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.hdb-hm__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hdb-alert-pad {
+  padding-bottom: 14px;
+}
+
+.hdb-alert {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--c) 50%, transparent);
+  background: color-mix(in srgb, var(--c) 9%, var(--st-surface));
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--st-fg);
+}
+
+/* TabNav: joined mono tabs, the active one on the page ground with an ink foot */
+.hdb-tabs {
+  display: inline-flex;
+  margin-bottom: 14px;
+  border: 1px solid var(--st-line-strong);
   background: var(--st-surface);
 }
 
-.hdb-q {
+.hdb-tabn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-right: 1px solid var(--st-line-strong);
+  font-family: var(--st-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--st-muted);
+  white-space: nowrap;
+}
+
+.hdb-tabn:last-child {
+  border-right: 0;
+}
+
+.hdb-tabn[data-active] {
+  background: var(--st-bg);
+  color: var(--st-fg);
+  box-shadow: inset 0 -2px var(--st-fg);
+}
+
+/* The tab's needs-input marker opens and closes its own room */
+.hdb-tabmk {
+  flex: none;
+  width: 0;
+  height: 6px;
+  margin-left: -8px;
+  background: var(--st-need);
+  opacity: 0;
+  transition:
+    width 380ms cubic-bezier(0.45, 0, 0.1, 1) 120ms,
+    margin 380ms cubic-bezier(0.45, 0, 0.1, 1) 120ms,
+    opacity 160ms ease;
+}
+
+.hdb-tabmk[data-on] {
+  width: 6px;
+  margin-left: 0;
+  opacity: 1;
+  transition:
+    width 380ms cubic-bezier(0.45, 0, 0.1, 1),
+    margin 380ms cubic-bezier(0.45, 0, 0.1, 1),
+    opacity 200ms ease 200ms;
+}
+
+/* ---- Session tab: requests beside the session's header and last word ---- */
+
+.hdb-sgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 14px;
+}
+
+.hdb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hdb-label--mark {
+  color: var(--st-fg);
+}
+
+.hdb-sh {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
 }
 
-.hdb-q__text {
+.hdb-sh__line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hdb-sh__id {
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+}
+
+.hdb-sh__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.hdb-lw {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px;
+}
+
+/* RequestCard: what it asks, its question, then Send */
+.hdb-req {
+  padding: 12px;
+}
+
+.hdb-req__title {
   font-size: 14.5px;
   font-weight: 500;
   line-height: 1.45;
   color: var(--st-fg);
 }
 
-.hdb-opts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--st-line);
+.hdb-legend {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--st-fg);
 }
 
-.hdb-opt {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--st-line);
+.hdb-legend__head {
+  margin-right: 8px;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+}
+
+.hdb-choices {
+  margin-top: 4px;
+}
+
+/* ChoiceRow: a square radio, its label over a muted note; a hover fill inset 6px */
+.hdb-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  margin: 0 -6px;
+  padding: 5px 6px;
+  box-sizing: border-box;
   transition: background-color 150ms ease;
 }
 
-.hdb-opt:last-child {
-  border-bottom: 0;
-}
-
-.hdb-opt[data-hover] {
+.hdb-choice[data-hover] {
   background: var(--st-panel);
 }
 
-.hdb-opt[data-on] {
-  background: color-mix(in srgb, var(--st-accent) 5%, transparent);
+.hdb-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hdb-choice__label {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--st-fg);
+}
+
+.hdb-choice__note {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--st-muted);
 }
 
 /* Square radio: a Strong Hairline square that fills an 8px ink square */
 .hdb-radio {
   position: relative;
+  flex: none;
   width: 16px;
   height: 16px;
-  margin-top: 3px;
   box-sizing: border-box;
   border: 1px solid var(--st-line-strong);
   background: var(--st-surface);
@@ -793,44 +976,43 @@
   inset: 3px;
   background: var(--st-accent);
   opacity: 0;
-  transition: opacity 150ms ease;
+  transform: scale(0.6);
+  transition:
+    opacity 150ms ease,
+    transform 180ms cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
-.hdb-opt[data-on] .hdb-radio {
+.hdb-choice[data-on] .hdb-radio {
   border-color: var(--st-accent);
 }
 
-.hdb-opt[data-on] .hdb-radio::after {
+.hdb-choice[data-on] .hdb-radio::after {
   opacity: 1;
+  transform: none;
 }
 
-.hdb-opt__label {
-  font-size: 14.5px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--st-fg);
-}
-
-.hdb-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--st-line);
-  background: var(--st-panel);
-}
-
-.hdb-answered {
-  display: flex;
-  align-items: center;
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--st-muted);
+.hdb-req__foot {
+  padding-top: 10px;
 }
 
 .hdb-send {
-  margin-left: auto;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 160ms ease,
+    color 160ms ease,
+    opacity 150ms ease;
+}
+
+.hdb-send[data-disabled] {
+  opacity: 0.45;
+}
+
+.hdb-answered {
+  padding-top: 8px;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--st-muted);
 }
 
 /* ---- Compact: stage's phone layout, at the phone's type step ---- */
@@ -1007,32 +1189,162 @@
   font-size: 13px;
 }
 
-.hdb .ss-stage[data-layout="compact"] .hdb-ans {
-  padding: 0 12px 12px;
+/* Compact Session tab: one column, the phone's type step */
+.hdb .ss-stage[data-layout="compact"] .hdb-sgrid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.hdb .ss-stage[data-layout="compact"] .hdb-q__text,
-.hdb .ss-stage[data-layout="compact"] .hdb-opt__label {
+.hdb .ss-stage[data-layout="compact"] .hdb-facts {
+  font-size: 13.5px;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-alert {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-tabs {
+  display: flex;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-tabn {
+  flex: 1 1 auto;
+  justify-content: center;
+  height: 40px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-req__title,
+.hdb .ss-stage[data-layout="compact"] .hdb-legend,
+.hdb .ss-stage[data-layout="compact"] .hdb-choice__label {
   font-size: 15.5px;
 }
 
-.hdb .ss-stage[data-layout="compact"] .hdb-opt {
-  align-items: center;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 10px 12px;
-}
-
-.hdb .ss-stage[data-layout="compact"] .hdb-radio {
-  margin-top: 0;
-}
-
+.hdb .ss-stage[data-layout="compact"] .hdb-legend__head,
+.hdb .ss-stage[data-layout="compact"] .hdb-choice__note,
 .hdb .ss-stage[data-layout="compact"] .hdb-answered {
   font-size: 13.5px;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-choice {
+  min-height: 44px;
 }
 
 .hdb .ss-stage[data-layout="compact"] .hdb-send {
   --ss-button-height: 40px;
   --ss-button-pad: 14px;
   font-size: 14px;
+}
+
+/* A filler row's meta: its harness mark, then its words as a bar */
+.hdb-row--filler .hdb-row__meta {
+  gap: 8px;
+}
+
+/* Panel heads center on the letters (PanelHeader trims to cap height) */
+.hdb-ph .hdb-label,
+.hdb-ph .hdb-pmeta {
+  text-box: trim-both cap alphabetic;
+}
+
+/* The session header's attempt sits at the head's right end, as the switcher does */
+.hdb-pmeta--end {
+  margin-left: auto;
+}
+
+/* Lasting layers: these slide up as the alert folds, so their text glides */
+.hdb-tabs,
+.hdb-sgrid {
+  will-change: transform;
+}
+
+.hdb-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Composer: the message box over its delivery row */
+.hdb-comp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.hdb-comp__box {
+  height: 72px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--st-line-strong);
+  background: var(--st-surface);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--st-muted);
+}
+
+.hdb-comp__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hdb-comp__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--st-line-strong);
+}
+
+.hdb-act {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hdb-act__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--st-line);
+}
+
+.hdb-act__row:last-child {
+  border-bottom: 0;
+}
+
+.hdb-act__mk {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--st-line-strong);
+}
+
+/* A filler's title bar rides 4px into its line, so the row pads its ink evenly */
+.hdb .ss-stage[data-layout="wide"] .hdb-row--filler .hdb-row__line {
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding-top: 4px;
+}
+
+.hdb-act__row--kv {
+  justify-content: space-between;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-comp__box {
+  height: 64px;
+  font-size: 15.5px;
+}
+
+.hdb .ss-stage[data-layout="compact"] .hdb-comp {
+  gap: 12px;
 }

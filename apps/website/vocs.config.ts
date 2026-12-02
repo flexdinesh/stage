@@ -6,7 +6,7 @@ export default defineConfig({
   title: 'stage',
   titleTemplate: '%s | stage',
   description:
-    'Task manager for T3 Code. Queue tasks, run them as trees, schedule them, and answer sessions that need input from your phone.',
+    'Self-hosted task manager for coding agents. Queue tasks for Claude Code, Codex, OpenCode or T3 Code, run them as trees, schedule them, and answer sessions that need input from your phone.',
   baseUrl,
   renderStrategy: 'full-static',
   colorScheme: 'light dark',
@@ -58,6 +58,17 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Harnesses',
+        collapsed: false,
+        items: [
+          { text: 'Overview', link: '/docs/harnesses' },
+          { text: 'Claude Code', link: '/docs/harnesses/claude-code' },
+          { text: 'Codex', link: '/docs/harnesses/codex' },
+          { text: 'OpenCode', link: '/docs/harnesses/opencode' },
+          { text: 'T3 Code', link: '/docs/harnesses/t3-code' },
+        ],
+      },
+      {
         text: 'Guides',
         collapsed: false,
         items: [
@@ -65,7 +76,6 @@ export default defineConfig({
           { text: 'Steer a tree', link: '/docs/guides/steering' },
           { text: 'Agents that queue work', link: '/docs/guides/agents' },
           { text: 'Answer from your phone', link: '/docs/guides/phone' },
-          { text: 'Claude Code', link: '/docs/guides/claude-code' },
         ],
       },
       {

@@ -4,17 +4,20 @@ description: Run Stage tasks as Claude Code background sessions, answer their ap
 showAskAi: false
 ---
 
-# Claude Code
+import { HarnessMark } from '../../../components/site/HarnessMark'
+
+# <HarnessMark slug="claude-code" size={28} /> Claude Code
 
 Stage can run tasks as Claude Code background sessions (`claude --bg`) on the computer Stage runs on. Claude keeps what it owns: the sessions, their worktrees, the models and your login. Stage keeps the task, its journal, its final reply and what comes next.
 
-You need Stage on the computer where you use Claude Code: the [desktop app](/docs/usage/desktop), `stage serve --local-harnesses`, or a [worker](/docs/usage/workers) running the worker service or `stage worker run --local-harnesses`. Claude Code is not available when Stage runs in Docker. Install Claude Code and log in with `claude auth login`; Stage uses that login and stores no Claude credentials.
+## Requirements
 
-:::steps
+- Stage on the computer where you use Claude Code: the [desktop app](/docs/usage/desktop), `stage serve --local-harnesses`, or a [worker](/docs/usage/workers) running the worker service or `stage worker run --local-harnesses`. Claude Code is not available when Stage runs in Docker.
+- Claude Code installed and logged in with `claude auth login`. Stage uses that login and stores no Claude credentials.
 
-### Connect
+## Connect
 
-Open Settings > Connections, choose **Add connection** > **Claude Code**, and click **Connect**. Stage checks the `claude` command and that Claude is logged in, then names the connection by Claude's config folder (`Claude Code (~/.claude)`).
+Open Settings > Connections, choose **Add connection** > **Claude Code**, and click **Connect**. Stage checks the `claude` command (`claude --version`) and that Claude is logged in (`claude auth status`), then names the connection by Claude's config folder (`Claude Code (~/.claude)`).
 
 From a terminal:
 
@@ -22,15 +25,15 @@ From a terminal:
 stage harness claude run connect
 ```
 
-If Stage cannot find `claude`, set **Claude command** in the card (or `stage harness claude set binary=/path/to/claude`). If Claude is logged out, run `claude auth login`, then connect again.
+If Stage cannot find `claude`, set **Claude command** in the card (or `stage harness claude set binary=/path/to/claude`). If Claude is logged out, run `claude auth login`, then connect again. Statuses and settings: [Connections reference](/docs/reference/connections#claude-code).
 
-### Let Claude trust the folder
+## Workspaces
 
-Claude runs only in folders it trusts. Run `claude` once in each project folder and accept the prompt, or use **Trust in Claude Code**: on the folder's row in project detail, or as a workspace source (`stage workspaces add`). Stage sets only that folder's trust flag in Claude's state file, after you confirm that the folder's `.claude` settings, hooks and MCP servers will run in Claude sessions. A task in a folder Claude does not trust returns to backlog saying so.
+Stage discovers workspaces from folders Claude knows and groups them using repository and directory evidence; Git checkouts import as Stage projects. [Projects](/docs/concepts/projects)
 
-Stage discovers workspaces from folders Claude knows and groups them using repository and directory evidence. [Projects](/docs/concepts/projects)
+Claude runs only in folders it trusts. Run `claude` once in each project folder and accept the prompt, or use **Trust in Claude Code**: on the folder's row in project detail, or as a workspace source (`stage workspaces add`). Stage sets only that folder's trust flag in Claude's state file, after you confirm that the folder's `.claude` settings, hooks and MCP servers will run in Claude sessions. A task in a folder Claude does not trust returns to backlog saying so. Folder browsing is unavailable: type the path.
 
-### Start a task
+## Start a task
 
 Select the Claude Code connection and the exact workspace for your task. Choose its launch options:
 
@@ -40,6 +43,16 @@ Select the Claude Code connection and the exact workspace for your task. Choose 
 - **Permission**: Ask before acting, Accept edits, Auto, Plan only, Don't ask or Bypass permissions.
 
 Stage starts one background session per task and follows its state: running, needs input, done, failed or interrupted. **Stop** ends a background session.
+
+Images on the prompt reach Claude Code as files it opens: Stage writes them under its data dir (`claude/images`; a worker's own), never into your repository, and lists them in the prompt. The launch's settings let Claude read that folder without asking, and a launch with images removes those older than 30 days. Stage removes the `.claude/stage-images` folders earlier versions wrote in projects.
+
+When the session finishes, task detail shows its final reply, read from the end of Claude's transcript (best effort, up to 4000 characters). Complete the task in Stage to start what depends on it.
+
+### See what a session used
+
+Task detail has a **Usage** panel, read from the transcript: turns, input tokens (with cache read and cache write), output tokens and working time, counting the session's subagents too. It reads "so far" while the session is still working. There is no cost: Claude records none for a background session, and Stage does not estimate one. `stage task show` prints the same on one line.
+
+## Answer and message
 
 ### Answer in Stage
 
@@ -62,21 +75,15 @@ Ctrl or Cmd + Enter uses the first available action. The task timeline records d
 
 ### Answer in Claude
 
-Claude Code has no link to open, so Stage also offers **Copy resume command** on task detail, task rows and notifications. Run it in a terminal:
+Claude Code has no link to open, so Stage offers **Copy resume command** on task detail, task rows and notifications. Run it in a terminal:
 
 ```sh
 claude attach 1a2b3c4d
 ```
 
-Once Claude no longer lists the background session, the command resumes it in its folder instead: `cd <folder> && claude --resume <session id>`.
+Once Claude no longer lists the background session, the command resumes it in its folder instead: `cd <folder> && claude --resume <session id>`. For a session on a worker the button reads **Copy resume command for** the machine: run it there.
 
-:::
-
-When the session finishes, task detail shows its final reply, read from the end of Claude's transcript (best effort, up to 4000 characters). Complete the task in Stage to start what depends on it, or remove the session with `claude rm`: with **Complete tasks when removed in Claude Code** on (the default), Stage completes a successful task when its finished session is removed.
-
-### See what a session used
-
-Task detail has a **Usage** panel, read from the transcript: turns, input tokens (with cache read and cache write), output tokens and working time, counting the session's subagents too. It reads "so far" while the session is still working. There is no cost: Claude records none for a background session, and Stage does not estimate one. `stage task show` prints the same on one line.
+Local Claude Code sessions waiting for input that Stage does not track appear in the inbox as silent rows and never notify; a row offers Copy resume command or "Answer in Claude Code", and Track fills in Track session for you to confirm.
 
 ## Track a session you started
 
@@ -90,6 +97,14 @@ Preview it, then confirm. Stage never starts the session; it follows it and copi
 
 A Claude session that T3 started belongs to T3. Stage refuses it: "This Claude Code session was started by T3. Track it through T3."
 
+## Auto-complete
+
+Remove a finished session with `claude rm`: with **Complete tasks when removed in Claude Code** on (the default), Stage completes a successful task when its finished session is removed. Claude ending an idle session after about an hour does not, and neither does removing one mid-turn or one waiting for you. [Auto-complete](/docs/concepts/connections#auto-complete)
+
+## Disconnect
+
+`stage harness claude disconnect`, or Disconnect in Settings. Stage stops using Claude Code; sessions keep running in Claude, tasks and history stay, and connecting again resumes the same connection.
+
 ## Check the connection
 
 The status button at the bottom of the sidebar includes Claude Code. In Settings > Connections its row shows the config folder and version (`~/.claude · 2.1.332`), or why it is not connected. **Manage** opens the card: the command Stage runs, the version, the config folder, the login, whether sessions keep running when Stage restarts, how updates arrive, and where approvals are answered. **Check connection** runs the checks again.
@@ -100,9 +115,7 @@ Sessions Stage starts tell it right away when a turn ends, a permission prompt o
 stage harness claude
 ```
 
-prints the same, with the next step when something is wrong. Details: [Connections reference](/docs/reference/connections#claude-code).
-
-Images on the prompt reach Claude Code as files it opens: Stage writes them under its data dir (`claude/images`, kept 30 days), never into your repository, and lets Claude read that folder without asking.
+prints the same, with the next step when something is wrong. Statuses and CLI output: [Connections reference](/docs/reference/connections#claude-code).
 
 ## Limits
 
@@ -113,6 +126,7 @@ Images on the prompt reach Claude Code as files it opens: Stage writes them unde
 
 ## Next steps
 
+- [Harnesses](/docs/harnesses): how Claude Code compares with the other harnesses.
 - [Sessions and references](/docs/concepts/sessions): what Stage keeps from a session.
 - [Connections](/docs/concepts/connections): connections, machines and the status button.
 - [Agents that queue work](/docs/guides/agents): let Claude add tasks and notes to Stage from inside its sessions.

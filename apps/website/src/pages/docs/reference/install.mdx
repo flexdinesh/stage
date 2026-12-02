@@ -52,7 +52,7 @@ Releases are not signed. The checks catch corrupt, truncated or substituted down
 | Linux desktop | glibc, GTK 3 and WebKitGTK 4.1. When missing, the install stops (exit 7) and prints the install command for your distribution (`apt-get`, `dnf`, `pacman`, `zypper`); it never installs packages itself. |
 | macOS | 12 or later. The Mac desktop app is not notarized: the installer signs it on your Mac, so install and update it only with the script or `stage update`. A tarball downloaded in a browser is blocked by Gatekeeper. |
 | Headless | nothing else (a static binary) |
-| Execution | an existing T3 Code or OpenCode V2 service that Stage can reach. Planning works without one. |
+| Execution | Claude Code or Codex on the computer Stage runs on (or a worker), or an existing OpenCode V2 or T3 Code service that Stage can reach ([Harnesses](/docs/harnesses)). Planning works without one. |
 
 ## What it installs
 

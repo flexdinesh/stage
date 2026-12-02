@@ -10,7 +10,7 @@ The desktop app runs the Stage UI in a native window and starts your local serve
 
 ```txt
 +-------------+  private   +--------------+     +---------------+
-| Desktop app | ---------> | Stage server | --> | T3 / OpenCode |
+| Desktop app | ---------> | Stage server | --> |   Harnesses   |
 |  (window)   |  socket    | (per-user    |     | (this machine |
 +-------------+            |  service)    |     |  or another)  |
                            +--------------+     +---------------+
@@ -20,7 +20,7 @@ The desktop app runs the Stage UI in a native window and starts your local serve
 
 - **Linux**: glibc, GTK 3 and WebKitGTK 4.1, amd64 or arm64. When they are missing, the installer stops and prints the install command for your distribution.
 - **macOS**: 12 or later. Install with the install script ([Install](/docs/reference/install)); the app is not notarized, so a browser download is blocked by Gatekeeper.
-- For running tasks, an existing T3 Code or OpenCode V2 service, or the Codex CLI. Planning works without one.
+- For running tasks, Claude Code or the Codex CLI on this computer, or an existing OpenCode V2 or T3 Code service. Planning works without one.
 
 ## Set up
 
@@ -40,7 +40,7 @@ Open Stage from your app launcher. The app starts this machine's per-user servic
 
 ### Connect a harness
 
-A new install has no connections, so the Dashboard shows **Connect a harness**. Open Settings > Connections and pair T3, or connect OpenCode or Codex. Details: [Connections reference](/docs/reference/connections).
+A new install has no connections, so the Dashboard shows **Connect a harness**. Open Settings > Connections and connect Claude Code, Codex or OpenCode, or pair T3. Details: [Harnesses](/docs/harnesses).
 
 ### Turn on notifications
 

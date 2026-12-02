@@ -1,12 +1,16 @@
 'use client'
 import { Bar, Button, Collapse, Count, Roll, Stage, States, Stream, Window, type Act } from '../../../vendor/stageshow'
+import { HarnessMark } from '../../site/HarnessMark'
+import { harness, type HarnessSlug } from '../../site/harnesses'
 import { useSiteTheme } from '../shared/useSiteTheme'
 import { IconCheck } from './icons'
 import './plan-session.css'
 
-// A planning session fans a job out across models. Beats: the agent says how
-// it will split the ask; four create_task calls stream in, each landing as a
-// backlog row in stage's task list; create_tree 41 43:41 42:43 makes
+// A planning session fans a job out across harnesses. The session runs on
+// OpenCode (its mark leads the title bar): any harness can plan, and none
+// leads. Beats: the agent says how it will split the ask; four create_task
+// calls stream in, each landing as a backlog row in stage's task list on its
+// own harness and model (Claude Code, Codex, OpenCode, T3 Code); create_tree 41 43:41 42:43 makes
 // the first three a tree where each needs the one before (the header rolls
 // Backlog to the tree's title, the rows slide into level order, the step
 // cells join); Start ready is pressed and the root goes running. The task list holds, then leaves around the ask.
@@ -17,23 +21,24 @@ import './plan-session.css'
 // stage's right gutter.
 //
 // Real strings: the thread title, the ask, the reply, the five tool calls
-// (task titles) and the panel rows that mirror them (titles and models). The
-// earlier turns are placeholder.
+// (task titles) and the panel rows that mirror them (titles, harness marks
+// and names, models, as TaskRow's meta line draws them). The earlier turns
+// are placeholder.
 
-type Task = { id: number; title: string; model: string }
+type Task = { id: number; title: string; harness: HarnessSlug; model: string }
 
 const TASKS: Task[] = [
-  { id: 41, title: 'Add sessions table', model: 'claude-opus-5-5 · high' },
-  { id: 42, title: 'Swap auth guard', model: 'gpt-6.1-sol' },
-  { id: 43, title: 'Backfill sessions', model: 'claude-sonnet-5-5' },
-  { id: 44, title: 'Update auth docs', model: 'claude-haiku-5-5' },
+  { id: 41, title: 'Add sessions table', harness: 'claude-code', model: 'claude-opus-5-5' },
+  { id: 42, title: 'Swap auth guard', harness: 'codex', model: 'gpt-5.6-luna' },
+  { id: 43, title: 'Backfill sessions', harness: 'opencode', model: 'claude-sonnet-5-5' },
+  { id: 44, title: 'Update auth docs', harness: 't3-code', model: 'claude-haiku-5-5' },
 ]
 /** Level order after create_tree 41 43:41 42:43: indexes into TASKS. */
 const CHAIN = [0, 2, 1]
 const CALLS = TASKS.length + 1
 
 const ASK = 'Plan the move from JWT to server sessions and queue it in stage.'
-const REPLY = 'Four pieces: three run in order, the docs can go on their own. Queuing them in stage.'
+const REPLY = 'Four pieces, three in order. Queuing each in stage on the harness that suits it.'
 const WORDS = REPLY.split(' ').length
 
 type S = {
@@ -154,7 +159,16 @@ export function PlanSession() {
         const bodyH = s.ordered ? 2 * SH + TASKS.length * RH : SH + (compact ? TASKS.length : Math.max(landed, 1)) * RH
         return (
           <>
-            <Window className="ps-win" title="Migrate auth to sessions" toolbar={<span className="ps-tool">api-gateway</span>}>
+            <Window
+              className="ps-win"
+              lead={
+                <span className="ps-head">
+                  <HarnessMark slug="opencode" size={14} />
+                  Migrate auth to sessions
+                </span>
+              }
+              toolbar={<span className="ps-tool">api-gateway</span>}
+            >
               <div className="ps-body">
                 <div className="ps-thread">
                   {PAST.map(([q, a1, a2], i) => (
@@ -253,7 +267,7 @@ export function PlanSession() {
                       className="ps-row"
                       data-show={shown > i || undefined}
                       data-sep={(s.ordered ? step >= 0 : i < (compact ? TASKS.length : landed) - 1) || undefined}
-                      style={{ translate: `0 ${rowY(i, s.ordered)}px`, zIndex: i === 2 ? 2 : 1 }}
+                      style={{ transform: `translateY(${rowY(i, s.ordered)}px)`, zIndex: i === 2 ? 2 : 1 }}
                     >
                       <span className="ps-lead">
                         <States
@@ -275,7 +289,12 @@ export function PlanSession() {
                           <Roll>{running ? 'running' : 'backlog'}</Roll>
                         </span>
                       </span>
-                      <span className="ps-model">{t.model}</span>
+                      <span className="ps-model">
+                        <HarnessMark slug={t.harness} size={12} />
+                        <span>{harness(t.harness).name}</span>
+                        <span>·</span>
+                        <span>{t.model}</span>
+                      </span>
                     </div>
                   )
                 })}

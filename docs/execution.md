@@ -63,7 +63,7 @@ signals and attention policy. It also supplies connection fields and actions,
 disconnect availability, session and discovery hints, and link policy.
 
 `localProcesses` requires a profile that permits those processes (Claude
-Code and Codex). T3 and OpenCode connect to services. All four declare
+Code and Codex). OpenCode and T3 connect to services. All four declare
 machine-local sessions. Cloud session locality is independent of process
 requirements. [Machine profiles](runtime.md#machine-profile-and-hosted-harnesses)
 
@@ -89,9 +89,9 @@ inside the setup package. Each call is bounded, and the result is cached
 for `harness.FactsTTL` (one minute): status reads reuse it, refreshes
 included, and the `check` action probes again. A failed or slow probe becomes a `bad` fact, never a status
 error. The `Stage MCP` fact reports the server `stage setup` registers
-(`harness.StageMCPName`): Codex `mcpServerStatus/list` for that server,
-OpenCode `GET /api/mcp` without a location, and Claude Code
-`claude mcp get stage` from the home folder, beside its version and login
+(`harness.StageMCPName`): Claude Code `claude mcp get stage` from the
+home folder, Codex `mcpServerStatus/list` for that server, and OpenCode
+`GET /api/mcp` without a location, beside its version and login
 checks. `mcp list` is not used because it health-checks every server.
 `Connected` is `ok`. `Not configured` is `warn`, and when the status has no
 other fix, the fix names the matching setup command for the machine's CLI
@@ -232,8 +232,8 @@ condition must hold for a dependent selection. `Capabilities.Valid` checks
 the declarations and `ValidateConfig` checks selections.
 
 The adapter owns worktree creation. T3 declares `worktree`, `baseRef` and
-`branch`, with the last two applying to a worktree launch. OpenCode and
-Claude Code offer a worktree option and choose the base themselves. Codex
+`branch`, with the last two applying to a worktree launch. Claude Code and
+OpenCode offer a worktree option and choose the base themselves. Codex
 runs in the selected checkout. Handoff carries a predecessor's reported
 branch as context.
 
@@ -374,7 +374,7 @@ status until recovery. The attention loop reads sessions from the adapter
 and refreshes previously watched ones. It also follows discovered active
 sessions after they leave the feed, including active attention samples in
 the outbox when the worker restarts. For unowned sessions, the default
-`notify` policy (T3 and OpenCode) surfaces waiting rows, and after startup
+`notify` policy (OpenCode and T3) surfaces waiting rows, and after startup
 can send an inbox event and push for transitions into `needs_input`, `done`
 or `failed`. Claude Code's `silent` policy surfaces waiting rows and the
 needs-input count. Adoption creates the tracked task.
@@ -401,8 +401,8 @@ follow commit. A reported gap asks for a fresh sample of the watch set.
 
 ### Closures and inferred completion
 
-A closure carries a signal from the harness, such as T3 `settled` or
-OpenCode, Codex or Claude Code `archived`. A descriptor maps a declared
+A closure carries a signal from the harness, such as Claude Code, Codex or
+OpenCode `archived`, or T3 `settled`. A descriptor maps a declared
 signal to acceptance provenance, a journal event and the toggle and result
 copy. With no declared closure, the connection has no auto-complete option.
 
@@ -468,12 +468,12 @@ session through their own path.
 
 | Harness | Metadata and scope |
 | --- | --- |
-| T3 | `t3_thread_list` over all projects in the selected environment, with T3's newest-first offset cursor and settled threads included. Search matches the thread title or ID and the project name, ID or root. The workspace label is the T3 project name when available. Listed subagents are ineligible and forks retain their existing eligibility. |
+| Claude Code | Roster entries for the selected configuration, including listed completed sessions. Search matches title, directory, UUID or short ID, newest start first. Only a bounded transcript header of a listed match supplies wrapper origin. Transcript-only historical sessions stay outside the roster. |
 | Codex | App-server `thread/list` in the connected Codex home, newest creation first. Includes saved unarchived CLI, IDE, exec, app-server and unknown-source threads exposed by the daemon. Search matches name, working directory or thread ID. The roster supplies the originator for wrapper eligibility. Prompt previews, turns and attachments stay out of search results. |
 | OpenCode | The V2 service's connection-wide `GET /api/session` listing in native newest-first order. Search matches title, directory or session ID. The service must advertise a bounded, cursor-paginated `session.list` in OpenAPI. Services without that contract retain explicit session lookup. |
-| Claude Code | Roster entries for the selected configuration, including listed completed sessions. Search matches title, directory, UUID or short ID, newest start first. Only a bounded transcript header of a listed match supplies wrapper origin. Transcript-only historical sessions stay outside the roster. |
+| T3 | `t3_thread_list` over all projects in the selected environment, with T3's newest-first offset cursor and settled threads included. Search matches the thread title or ID and the project name, ID or root. The workspace label is the T3 project name when available. Listed subagents are ineligible and forks retain their existing eligibility. |
 
-T3, Codex and OpenCode filter one native page at a time. A filtered page
+Codex, OpenCode and T3 filter one native page at a time. A filtered page
 can be short or empty while a continuation remains. Each page reflects
 the live roster, so changes during browsing can affect later pages.
 
@@ -567,10 +567,10 @@ unavailable ("Update Stage on the worker machine…").
 
 | Harness | `directoryBrowse` |
 | --- | --- |
-| OpenCode | `fs.list`, anchored to a listed project ([OpenCode folder browsing](#opencode-folder-browsing)) |
-| Codex | `fs/readDirectory`; the default start is the host user's home ([Codex adapter](#codex-adapter)) |
-| T3 | Unavailable: "T3 does not expose folder browsing to Stage; type the path." |
 | Claude Code | Unavailable: "Type the path." |
+| Codex | `fs/readDirectory`; the default start is the host user's home ([Codex adapter](#codex-adapter)) |
+| OpenCode | `fs.list`, anchored to a listed project ([OpenCode folder browsing](#opencode-folder-browsing)) |
+| T3 | Unavailable: "T3 does not expose folder browsing to Stage; type the path." |
 
 The route is `GET /api/connections/{id}/directories` and only people may
 use it ([API](api.md#browse-folders)). In the UI, a `path` input offers
@@ -662,8 +662,8 @@ Steering delivery ([ADR 0013](adr/0013-tree-steering.md#delivery)) sends
 as Stage itself (no caller session) through `SendRecorded`. It uses the
 declared `queue` operation during an active turn where available and `send` otherwise.
 It dispatches unguarded with `Message.RequestID` `steering-<binding>-<through>` so a
-redelivery is one message on harnesses that deduplicate (T3, OpenCode,
-Codex), and its own record (the binding's delivery and the steerer event
+redelivery is one message on harnesses that deduplicate (Codex, OpenCode,
+T3), and its own record (the binding's delivery and the steerer event
 "Steering update sent (through #N)") in place of "Follow-up sent from
 Stage". `Busy` leaves the update pending for the next pass; other errors
 back off. A crash between the harness call and the record sends the same
@@ -708,24 +708,24 @@ unchanged: the action itself never completes a task.
 
 | Harness | Session actions | Harness call | Unavailable when |
 | --- | --- | --- | --- |
-| T3 | `settle` "Settle in T3", `archive` "Archive in T3" | `t3_thread_organize {threadId, action}` | settle: settled, archived, running or waiting for an answer; archive: archived |
+| Claude Code | none | | |
 | Codex | `archive` "Archive in Codex" | `thread/archive {threadId}` | archived |
 | OpenCode | `archive` "Archive in OpenCode" | `PATCH /api/session/{id} {archived: true}` (`session.update`) | archived; the service's spec lacks `session.update` with `archived` |
-| Claude Code | none | | |
+| T3 | `settle` "Settle in T3", `archive` "Archive in T3" | `t3_thread_organize {threadId, action}` | settle: settled, archived, running or waiting for an answer; archive: archived |
 
 | Harness | Project actions | Harness call | Unavailable when |
 | --- | --- | --- | --- |
-| T3 | `rename` "Rename in T3" (`title`), `archive` "Archive in T3", `restore` "Restore in T3", `remove` "Remove from T3" | `t3_project_update {projectId, title}` or `{projectId, archived}`; `t3_project_delete {projectId}` | archive: archived; restore: not archived; all: T3 no longer lists the project or its list fails |
-| OpenCode | `rename` "Rename in OpenCode" (`name`) | `PATCH /api/project/{id} {name}` (`project.update`) | the `global` project; the service's spec lacks `project.update` with `name` |
 | Claude Code | `trust` "Trust in Claude Code" | described with its [adapter](#claude-code-adapter) | |
 | Codex | none | | |
+| OpenCode | `rename` "Rename in OpenCode" (`name`) | `PATCH /api/project/{id} {name}` (`project.update`) | the `global` project; the service's spec lacks `project.update` with `name` |
+| T3 | `rename` "Rename in T3" (`title`), `archive` "Archive in T3", `restore` "Restore in T3", `remove` "Remove from T3" | `t3_project_update {projectId, title}` or `{projectId, archived}`; `t3_project_delete {projectId}` | archive: archived; restore: not archived; all: T3 no longer lists the project or its list fails |
 
 Renames, archives and restores are open to people and agents. T3's remove
 is destructive and user-only, so it needs confirmation.
 
 Each confirms first. T3's archive does not settle a thread, so only Settle
 in T3 can infer completion; its confirmation says so. The harness's own
-refusals (T3 orchestration errors, Codex RPC errors) return 409
+refusals (Codex RPC errors, T3 orchestration errors) return 409
 `action_busy` with its message.
 
 A successful session action records a redacted journal event. Dispatch runs
@@ -823,10 +823,10 @@ harness with assigned IDs and a hosted harness that pushes, loses its
 owner and answers interaction. API tests cover immutable handoff and
 journal context, destination repair and link ownership and revisions.
 
-`workersetup` tests run over a real channel and store. They cover T3 pairing,
-OpenCode credentials on the worker, caller machine scoping, and Claude Code
+`workersetup` tests run over a real channel and store. They cover Claude Code
 and Codex setup and launch against their fakes, including stored resume
-commands and disconnect. Profile tests cover workers without local
+commands and disconnect, OpenCode credentials on the worker, T3 pairing and
+caller machine scoping. Profile tests cover workers without local
 processes and harnesses an older server omits.
 
 ## T3 adapter
@@ -943,7 +943,7 @@ Update T3 reason.
   local timeline items, the latest visible todo list and changed-file
   paths with counts where reported. Thread details include provider instance,
   model, runtime and interaction modes, branch and worktree. T3-backed
-  Codex and Claude Code threads use this same contract.
+  Claude Code and Codex threads use this same contract.
 - **Permission approval follow-up.** Before using the WebSocket
   `thread.approval.respond` API, verify its availability and stable
   contract, how Stage's paired credential can authenticate, how pending
@@ -1787,8 +1787,8 @@ scratch threads afterwards.
 ## Steering live check
 
 Tree steering ([ADR 0013](adr/0013-tree-steering.md)) was verified live on
-2026-11-29 (task #551) with Claude Code 2.1.332, OpenCode 2.3.2, codex-cli
-0.172.0 and T3 from source, against an isolated dev server
+2026-11-29 (task #551) with Claude Code 2.1.332, codex-cli 0.172.0,
+OpenCode 2.3.2 and T3 from source, against an isolated dev server
 (`.scratch/dev/<branch>`) and a throwaway Git repository. Four trees, one
 per steerer harness, each held four workers (one per harness) in a Latin
 square over four roles, with a 60 s hold: R1 the steerer answers, R2 the

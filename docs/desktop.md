@@ -176,7 +176,7 @@ and each saved server can continue its own native notification stream.
 Joining is not offered in the UI today (see the introduction); an existing
 join still shows in Settings, General, Info with Restart and Leave. With a
 remote server active, the shell can make this machine a **worker** of it ([ADR 0002](adr/0002-machines-and-workers.md),
-[runtime.md](runtime.md#worker-process)): this machine's T3 and OpenCode run
+[runtime.md](runtime.md#worker-process)): this machine's OpenCode and T3 run
 that server's tasks, its agents reach that server through the worker's
 agent gateway, and harness credentials stay here. "This machine" stays the
 default; nothing changes until you join.

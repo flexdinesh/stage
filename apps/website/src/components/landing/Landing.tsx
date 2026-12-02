@@ -5,6 +5,7 @@ import { Demo as RunOrderDemo } from '../demos/run-order'
 import { Demo as SchedulesDemo } from '../demos/schedules'
 import { Demo as PlanSessionDemo } from '../demos/plan-session'
 import { Demo as PwaPushDemo } from '../demos/pwa-push'
+import { HarnessList } from '../site/HarnessMark'
 import { closing, features, hero, type Feature, type FeatureId } from './copy'
 import '../stage-look.css'
 import './landing.css'
@@ -90,6 +91,10 @@ export function Landing() {
             <b>//</b> {hero.meta}
           </p>
           <Actions primary={hero.primary} secondary={hero.secondary} />
+          <div className="lp-harnesses">
+            <p className="lp-harnesses__label">{hero.harnessLabel}</p>
+            <HarnessList />
+          </div>
         </div>
         <div className="lp-hero__visual lp-demo" role="img" aria-label={hero.demoLabel}>
           <div inert>
@@ -108,6 +113,9 @@ export function Landing() {
             {closing.title}
           </h2>
           <p className="lp-body">{closing.body}</p>
+          <div className="lp-harnesses lp-harnesses--closing">
+            <HarnessList size={18} />
+          </div>
           <Actions primary={closing.primary} secondary={closing.secondary} />
         </div>
         <figure className="lp-panel">

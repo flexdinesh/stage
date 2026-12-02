@@ -12,6 +12,11 @@ try {
   run('set', 'viewport', '1200', '630', '1')
   run('set', 'media', 'light')
   run('open', url)
+  // The hero demo plays only in view, and at 630px it starts below the hero copy: scroll to it once the page has
+  // settled (an earlier scroll is undone by the client's own scroll restore).
+  run('wait', '--load', 'networkidle')
+  run('wait', '2000')
+  run('scrollintoview', '.hdb')
   run('wait', '--fn', "document.querySelector('.hdb .ss-stage')?.dataset.mark === 'answer'")
   const compose = async () => {
     await document.fonts.ready

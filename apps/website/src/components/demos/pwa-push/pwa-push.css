@@ -22,8 +22,8 @@
   /* Pinned a gutter from the top, centered, running off the bottom */
   .pp-phone {
     position: absolute;
-    top: 20px;
-    left: 150px;
+    top: 16px;
+    left: 164px;
   }
 
   & .ss-stage[data-layout='compact'] .pp-phone {
@@ -165,10 +165,12 @@
     --ss-button-icon: 16px;
   }
 
-  .pp-btn--small {
-    --ss-button-height: 32px;
-    --ss-button-pad: 10px;
-    font-size: 13px;
+  /* An approval's choices stack full width on phone (Requests.tsx max-md) */
+  .pp-btn--block {
+    display: flex;
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: center;
   }
 
   .pp-btn[data-variant='primary'] {
@@ -184,13 +186,7 @@
   .pp-page {
     display: flex;
     flex-direction: column;
-    padding: 16px 12px 0;
-  }
-
-  .pp-head {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    padding: 14px 12px 0;
   }
 
   .pp-title {
@@ -200,23 +196,30 @@
     letter-spacing: -0.025em;
   }
 
-  .pp-meta {
+  /* State chip, then the task's harness and model (HarnessName · model) */
+  .pp-facts {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0 12px;
+  }
+
+  .pp-harness {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-family: var(--st-mono);
     font-size: 13px;
     line-height: 1.5;
     letter-spacing: 0;
     color: var(--st-muted);
+    white-space: nowrap;
   }
 
-  .pp-meta b {
-    color: var(--st-fg);
-    font-weight: 700;
-  }
-
-  .pp-chips {
-    display: flex;
-    gap: 6px;
-    margin: 12px 0 14px;
+  .pp-harness__name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
 
   /* Tinted-border chip; tones carry border, fill, text and marker */
@@ -270,36 +273,80 @@
     background: var(--st-run);
   }
 
-  /* ---- Needs input panel ---- */
+  /* ---- TabNav on phone: two equal cells, the active one inked underneath ---- */
+
+  .pp-tabs {
+    display: flex;
+    margin-bottom: 12px;
+    border: 1px solid var(--st-line-strong);
+    background: var(--st-surface);
+  }
+
+  .pp-tab {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    height: 40px;
+    padding: 0 4px;
+    font-family: var(--st-mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--st-muted);
+  }
+
+  .pp-tab + .pp-tab {
+    border-left: 1px solid var(--st-line-strong);
+  }
+
+  .pp-tab[data-active] {
+    background: var(--st-bg);
+    color: var(--st-fg);
+    box-shadow: inset 0 -2px var(--st-fg);
+  }
+
+  /* The needs-input square after the label: it closes its own room as it goes */
+  .pp-marker {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: 0;
+    background: var(--st-need);
+    transition:
+      width 380ms cubic-bezier(0.45, 0, 0.1, 1) 120ms,
+      margin 380ms cubic-bezier(0.45, 0, 0.1, 1) 120ms,
+      opacity 160ms ease;
+  }
+
+  .pp-marker:not([data-on]) {
+    width: 0;
+    margin-left: -8px;
+    opacity: 0;
+  }
+
+  /* ---- Panels ---- */
 
   .pp-panel {
     border: 1px solid var(--st-line);
-    border-left: 2px solid transparent;
     background: var(--st-surface);
-    transition: border-left-color 0.2s ease;
-  }
-
-  .pp-panel[data-waiting] {
-    border-left-color: var(--st-need);
   }
 
   .pp-panel--quiet {
-    margin-top: 14px;
-    border-left: 1px solid var(--st-line);
+    margin-top: 12px;
   }
 
   .pp-panel__head {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
-    padding: 4px 12px;
+    min-height: 36px;
+    padding: 0 12px;
     border-bottom: 1px solid var(--st-line);
     background: var(--st-panel);
-  }
-
-  .pp-panel--quiet .pp-panel__head {
-    min-height: 32px;
   }
 
   .pp-label {
@@ -312,123 +359,10 @@
   }
 
   .pp-panel__meta {
-    margin-left: auto;
-    font-family: var(--st-mono);
-    font-size: 12px;
-    letter-spacing: 0;
-    color: var(--st-muted);
-  }
-
-  .pp-push-end {
-    margin-left: auto;
-  }
-
-  .pp-fade {
-    transition:
-      opacity 0.2s ease,
-      border-color 0.2s ease,
-      background-color 0.2s ease;
-  }
-
-  .pp-fade[data-off] {
-    visibility: hidden;
-    opacity: 0;
-    transition:
-      opacity 0.2s ease,
-      visibility 0s linear 0.2s;
-  }
-
-  .pp-q {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .pp-q__legend {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-
-  .pp-q__text {
-    font-weight: 500;
-  }
-
-  .pp-options {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--st-line);
-  }
-
-  .pp-option {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    box-sizing: border-box;
-    padding: 10px 12px;
-    transition: background-color 0.15s ease;
-  }
-
-  .pp-option + .pp-option {
-    border-top: 1px solid var(--st-line);
-  }
-
-  .pp-option[data-on] {
-    background: color-mix(in srgb, var(--st-accent) 5%, transparent);
-  }
-
-  .pp-option__label {
-    font-weight: 500;
-  }
-
-  /* Square radio: a Strong Hairline square that fills an 8pt ink square */
-  .pp-radio {
-    position: relative;
-    box-sizing: border-box;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--st-line-strong);
-    background: var(--st-surface);
-    transition: border-color 0.15s ease;
-  }
-
-  .pp-radio::after {
-    content: '';
-    position: absolute;
-    inset: 3px;
-    background: var(--st-accent);
-    opacity: 0;
-    transform: scale(0.4);
-    transition:
-      opacity 0.15s ease,
-      transform 0.15s ease;
-  }
-
-  .pp-radio[data-on] {
-    border-color: var(--st-accent);
-  }
-
-  .pp-radio[data-on]::after {
-    opacity: 1;
-    transform: none;
-  }
-
-  .pp-foot {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border-top: 1px solid var(--st-line);
-    background: var(--st-panel);
-  }
-
-  .pp-foot__count {
     display: inline-flex;
+    align-items: baseline;
+    gap: 0.5ch;
+    margin-left: auto;
     font-family: var(--st-mono);
     font-size: 12px;
     letter-spacing: 0;
@@ -436,115 +370,114 @@
     color: var(--st-muted);
   }
 
-  .pp-send {
-    margin-left: auto;
-    opacity: 0.45;
-    transition:
-      opacity 0.15s ease,
-      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* ---- One request (RequestCard): what it asks, its command, its choices ---- */
+
+  .pp-req {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 12px;
   }
 
-  .pp-send[data-ready] {
-    opacity: 1;
+  .pp-req__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
-  /* Busy: the square spinner opens its own slot before the label */
-  .pp-send__label {
-    display: inline-flex;
-    align-items: center;
+  .pp-req__title {
+    font-weight: 500;
   }
 
-  .pp-busy {
-    position: relative;
-    flex: none;
-    width: 0;
-    height: 12px;
-    opacity: 0;
-    transition:
-      width 0.3s cubic-bezier(0.45, 0, 0.25, 1),
-      opacity 0.1s ease;
+  .pp-req__detail {
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--st-muted);
   }
 
-  /* The slot opens first; the spinner shows once there is room for it */
-  .pp-busy[data-on] {
-    width: 18px;
-    opacity: 1;
-    transition:
-      width 0.3s cubic-bezier(0.45, 0, 0.25, 1),
-      opacity 0.14s ease 0.16s;
+  .pp-preview {
+    margin: 10px 0 0;
+    padding: 7px 12px;
+    border: 1px solid var(--st-line);
+    background: var(--st-panel);
+    font-family: var(--st-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--st-fg);
+    white-space: pre-wrap;
   }
 
-  /* stage's busy spinner: a square spinning border */
+  .pp-choices {
+    display: flex;
+    flex-direction: column;
+    /* 8 to 12px apart as drawn at the phone's scale */
+    gap: 13px;
+    padding-top: 15px;
+  }
+
+  .pp-status {
+    padding-top: 10px;
+    font-family: var(--st-mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    letter-spacing: 0;
+    color: var(--st-muted);
+  }
+
+  /* stage's busy spinner: a square spinning border, turning before it shows */
   .pp-spin {
+    display: block;
     box-sizing: border-box;
     width: 12px;
     height: 12px;
     border: 1.5px solid currentColor;
-    position: absolute;
-    top: 0;
-    left: 0;
     border-top-color: transparent;
     animation: pp-spin 0.7s linear infinite;
   }
 
-  .pp-notice {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
-  }
+  /* ---- The composer under the requests (filler) ---- */
 
-  .pp-notice__mark {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin-top: 7px;
-    background: var(--st-ok);
-  }
-
-  .pp-notice__text {
+  .pp-composer {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+    gap: 9px;
+    min-height: 72px;
+    box-sizing: border-box;
+    padding: 14px 12px;
   }
 
-  .pp-notice__title {
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.4;
+  .pp-composer__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px 12px;
   }
 
-  .pp-notice__detail {
-    font-family: var(--st-mono);
-    font-size: 13px;
-    line-height: 1.4;
-    letter-spacing: 0;
-    color: var(--st-muted);
+  .pp-composer__send {
+    width: 64px;
+    height: 32px;
+    background: var(--st-panel);
   }
 
   /* Compact: the phone is drawn smaller, so its mono metadata steps up to
      stay readable at the column's width */
   & .ss-stage[data-layout='compact'] {
-    .pp-label {
+    .pp-label,
+    .pp-panel__meta,
+    .pp-tab {
       font-size: 13.5px;
     }
 
-    .pp-meta,
-    .pp-chip {
-      font-size: 13.5px;
+    .pp-tab {
+      letter-spacing: 0.02em;
     }
 
-    .pp-foot__count {
+    .pp-harness,
+    .pp-chip,
+    .pp-preview,
+    .pp-status {
       font-size: 13.5px;
     }
-  }
-
-  .pp-filler {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 14px 12px 40px;
   }
 }
 
