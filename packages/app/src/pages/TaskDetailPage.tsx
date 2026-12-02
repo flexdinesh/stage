@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
+import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLinkPair } from "../components/StageLinks.tsx";
 import { HandoffRecord, SteeringBriefRecord } from "../components/Handoff.tsx";
@@ -36,6 +36,7 @@ import { canStart, isActive } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
+import { configParts, launchParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
 import { HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState } from "../components/ConnectionState.tsx";
@@ -399,6 +400,9 @@ function ConfigPanel({ task }: { task: TaskDetail }) {
   const { machines } = useMachines();
   const workspace = task.workspace;
   const creation = task.events.find((event) => event.fromState === null);
+  const caps = useConnectionCapabilities(task.connectionId, true, task.workspaceId ? { workspaceId: task.workspaceId } : undefined);
+  // An adopted session's config is whatever the harness ran, so it has no "Harness default" to claim.
+  const launch = (task.adopted ? launchParts : configParts)(task.executionConfig, caps.data);
   const location = workspace == null
     ? (task.bindingId == null ? null : `Binding #${task.bindingId}`)
     : taskWorkspaceLocation(workspace);
@@ -418,6 +422,11 @@ function ConfigPanel({ task }: { task: TaskDetail }) {
             {workspace == null ? null : <span className="text-muted"> · {WORKSPACE_SOURCE[workspace.source]}</span>}
           </Detail>
         )}
+        {launch.map((part) => (
+          <Detail key={part.label} label={part.label}>
+            <span className="wrap-anywhere">{part.value}</span>
+          </Detail>
+        ))}
         {task.startAt === null ? null : (
           <Detail label="Starts">
             <span title={dateTime(task.startAt)}>{wallTime(task.startAt, task.startTz ?? browserTimeZone(), { zone: true })}</span>

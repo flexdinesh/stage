@@ -1,6 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OPERATION_LABELS, capabilityLines, launchParts, optionsFor, prefillConfig } from "../src/lib/capabilities.ts";
+import { OPERATION_LABELS, capabilityLines, configParts, launchParts, optionsFor, prefillConfig } from "../src/lib/capabilities.ts";
+
+test("config parts: the launch parts, led by the harness default when no model was chosen", () => {
+  const caps = {
+    models: [{ id: "m1", label: "Model One", group: "", available: true, options: [{ id: "effort", label: "Reasoning effort", values: ["low", "high"], default: "low" }], permissions: null }],
+    permissions: [{ id: "full", label: "Full access", available: true }],
+    modes: null,
+  };
+  assert.deepEqual(configParts({ model: "m1", options: [{ id: "effort", value: "high" }], permission: "full", mode: "" }, caps), [
+    { label: "Model", value: "Model One" },
+    { label: "Reasoning effort", value: "high" },
+    { label: "Permission", value: "Full access" },
+  ]);
+  assert.deepEqual(configParts({ model: "", options: [], permission: "full", mode: "" }, caps), [
+    { label: "Model", value: "Harness default" },
+    { label: "Permission", value: "Full access" },
+  ]);
+  assert.deepEqual(configParts(null, caps), [{ label: "Model", value: "Harness default" }]);
+  assert.deepEqual(configParts(undefined, undefined), [{ label: "Model", value: "Harness default" }]);
+});
 
 test("options are the harness-wide ones, then the model's own", () => {
   const sandbox = { id: "sandbox", values: ["read-only", "workspace"] };

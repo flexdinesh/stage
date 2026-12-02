@@ -84,3 +84,9 @@ export function launchParts(config: ExecutionConfig | null | undefined, caps: Pi
   if (config.mode !== "") parts.push({ label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode });
   return parts;
 }
+
+/** A task's launch config for its Config pane: launchParts, led by "Harness default" when no model was chosen. */
+export function configParts(config: ExecutionConfig | null | undefined, caps: Parameters<typeof launchParts>[1]): LaunchPart[] {
+  const parts = launchParts(config, caps);
+  return config == null || config.model === "" ? [{ label: "Model", value: "Harness default" }, ...parts] : parts;
+}
