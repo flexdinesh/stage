@@ -85,8 +85,28 @@ test("sidebarProjects: pinned first, active by recent activity, quiet folded", (
   assert.deepEqual(
     sidebarProjects(projects, loads, [], 2).active.map((p) => p.title),
     ["beta", "gamma", "alpha", "eps"],
-    "the selected scope stays visible while quiet",
+    "a held project keeps its active row after going quiet",
   );
+});
+
+test("sidebarProjects: selection never moves a quiet project", () => {
+  const projects = [
+    project(1, "alpha", "2026-11-01T00:00:00Z"),
+    project(2, "beta", "2026-11-03T00:00:00Z"),
+    project(3, "gamma", "2026-11-02T00:00:00Z"),
+    project(4, "delta", null),
+  ];
+  const loads = new Map([[1, { need: 0, waiting: 0, run: 0, open: 2 }]]);
+  const out = sidebarProjects(projects, loads, [], null);
+  assert.deepEqual(out.active.map((p) => p.title), ["alpha"]);
+  assert.deepEqual(out.quiet.map((p) => p.title), ["beta", "gamma", "delta"]);
+  // The sidebar passes no hold for a selected project that was never seen with open work, so picking beta, then gamma,
+  // leaves the fold whole and in the same order.
+  for (const held of [null, 1]) {
+    const lists = sidebarProjects(projects, loads, [], held);
+    assert.deepEqual(lists.quiet.map((p) => p.title), ["beta", "gamma", "delta"], `quiet order with held ${held}`);
+    assert.deepEqual(lists.active.map((p) => p.title), ["alpha"]);
+  }
 });
 
 test("scope and pins survive malformed storage", () => {

@@ -11,10 +11,10 @@ import { DisclosureButton, EmptyState, IconButton, Meta, Skeleton, SkeletonBar, 
 /** Views that follow the scope; picking a project anywhere else opens the Dashboard. */
 const SCOPED_PATHS = ["/", "/tasks", "/trees", "/schedules"];
 
-/** Open work per project, from the same query the unscoped Dashboard reads. */
-export function useProjectLoads(): Map<number, ProjectLoad> {
+/** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
+export function useProjectLoads(): { loads: Map<number, ProjectLoad>; ready: boolean } {
   const tasks = useTasks({ state: [...LIVE_STATES] });
-  return projectLoads(tasks.data?.tasks ?? []);
+  return { loads: projectLoads(tasks.data?.tasks ?? []), ready: tasks.data !== undefined };
 }
 
 const NO_LINGER: ReadonlySet<number> = new Set();
@@ -119,16 +119,40 @@ function ProjectItem({
 
 /**
  * The scope picker: All projects, pinned projects, projects with open work (most recent activity first), and the
- * quiet rest folded. Rows carry their open work. `touch` sizes rows for the phone sheet and always shows pins.
+ * quiet rest folded. Rows carry their open work. Picking a row never moves it: a selected quiet project stays in the
+ * fold, which opens for it once (reload, a `?project=` link, the phone sheet), and a selected project that goes quiet
+ * keeps its row until another pick. `touch` sizes rows for the phone sheet and always shows pins.
  */
 export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; touch?: boolean }) {
   const scope = useScope();
   const projects = useProjects();
-  const loads = useProjectLoads();
+  const { loads, ready: loadsReady } = useProjectLoads();
   const navigate = useNavigate();
   const location = useLocation();
   const [showQuiet, setShowQuiet] = useState(false);
-  const lists = sidebarProjects(projects.data?.projects ?? [], loads, scope.pinned, scope.projectId);
+  const selected = scope.projectId;
+
+  // Holds the selected project's row once it has open work; any other pick drops the hold.
+  const [held, setHeld] = useState<number | null>(null);
+  const [heldScope, setHeldScope] = useState(selected);
+  if (selected !== heldScope) {
+    setHeldScope(selected);
+    setHeld(null);
+  } else if (selected !== null && selected !== held && (loads.get(selected)?.open ?? 0) > 0) setHeld(selected);
+  const lists = sidebarProjects(projects.data?.projects ?? [], loads, scope.pinned, held === selected ? held : null);
+
+  // Opens the fold once per selected quiet project, after both queries settle; closing it then sticks.
+  const [openedFor, setOpenedFor] = useState<number | null>(null);
+  if (
+    loadsReady &&
+    projects.data !== undefined &&
+    selected !== null &&
+    selected !== openedFor &&
+    lists.quiet.some((p) => p.id === selected)
+  ) {
+    setOpenedFor(selected);
+    setShowQuiet(true);
+  }
 
   const pick = (id: number | null) => {
     scope.setProjectId(id);
