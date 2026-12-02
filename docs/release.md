@@ -19,7 +19,7 @@ tags; installing and updating (`scripts/install.sh`, `stage update`,
 | `mise run release:verify DIR=<dir>` | verify an asset directory | as built | | |
 
 - `dist` builds this machine's targets (`TARGETS=host`, the default: `linux-<arch>`, or both darwin CLIs and `darwin-universal` on a Mac) or every target (`TARGETS=all`, which replaced `desktop:package`). It skips the DMG. An earlier `dist` in the same directory is replaced; any other non-empty directory is refused. It prints `version <v>` and `out <dir>` last. Pass the variables before the command (`TARGETS=all mise run dist`): `mise run dist TARGETS=all` builds only the host.
-- `release` builds every CLI target and the Linux desktop targets. The macOS desktop needs a Mac with `MACOS_SIGNING_IDENTITY` (a Developer ID Application identity) and `MACOS_NOTARY_PROFILE` (an `xcrun notarytool store-credentials` profile); otherwise it is left out and the manifest records why (`omitted`).
+- `release` builds every CLI target and every desktop target. The macOS desktop is cross-built unsigned off a Mac (ad hoc on a Mac) and has no DMG; the installer signs it on the user's Mac ([macOS](#macos)).
 - Releases are `X.Y.Z` only: no pre-releases, no build metadata. Developer versions (`0.0.0-dev.<branch>`) use lowercase letters, digits and dots, so package formats need no escaping.
 - Both run `scripts/release.sh`, which builds, then `tools/release assemble` and `tools/release verify -smoke`. `scripts/release.sh` and `tools/release` (Go standard library only) are the whole implementation.
 
@@ -40,7 +40,7 @@ Both builds embed the web UI: `apps/web/dist` (`pnpm --filter @stage/web build`)
 | linux-amd64 | tar.gz (+ `install.sh`), deb, rpm, PKGBUILD | tar.gz | any machine |
 | linux-arm64 | same | tar.gz | any machine (cross-compiled) |
 | darwin-arm64, darwin-amd64 | (universal) | tar.gz | any machine (cross-compiled) |
-| darwin-universal | tar.gz of the `.app`, DMG | | release: a Mac with Developer ID; dev: anywhere (unsigned off a Mac) |
+| darwin-universal | tar.gz of the `.app` | | anywhere (unsigned off a Mac, ad hoc on a Mac) |
 
 Linux desktop: glibc, GTK 3 and WebKitGTK 4.1 (the packages depend on them). macOS 12.0 or later. The headless CLI/server needs nothing (static, no GTK or WebKit). Windows is out of scope ([ADR 0001](adr/0001-desktop-shell.md)).
 
@@ -127,7 +127,7 @@ Release builds also exclude local state by construction: they build from `git ar
 | Layout, names, checksums, stamps, bundled CLI, denylist, licenses | verified | verified |
 | Identity | `stage-dev` (own app id, CLI identity, service, socket, data dir) | `stage` |
 | Exact clean revision | no (working tree, `-dirty` marked) | yes (`git archive HEAD`) |
-| macOS signing, notarization, DMG | ad hoc on a Mac; unsigned when cross-built | Developer ID + notarized DMG, on a Mac only |
+| macOS signing, notarization, DMG | ad hoc on a Mac; unsigned when cross-built; no DMG | same; the installer signs ad hoc ([macOS](#macos)) |
 | Run natively | host targets only | host targets only (the workflow: linux-amd64) |
 | Signatures | none | none |
 
@@ -139,7 +139,11 @@ The repository is public: release assets download anonymously.
 
 ## macOS
 
-There is no Developer ID yet, so releases ship only the headless darwin CLIs; on a Mac, use a developer build (`mise run dist` on the Mac builds and ad-hoc signs the `.app`). Gatekeeper is never bypassed as a way to distribute. With a Developer ID: on the Mac, `security find-identity -v -p codesigning`, `xcrun notarytool store-credentials <profile>`, then `MACOS_SIGNING_IDENTITY="Developer ID Application: ..." MACOS_NOTARY_PROFILE=<profile> mise run release`; MyGo signs the bundle and its `bin/stage` inside-out with the hardened runtime, notarizes and staples the DMG. Credentials stay in the keychain, never in the repository.
+There is no Developer ID yet. Releases ship the macOS desktop unsigned (`<slug>-<v>-darwin-universal.tar.gz`, no DMG), and `stage install` signs it ad hoc on the user's Mac: after verifying the staged app and before its selfcheck, it runs `/usr/bin/codesign --force --sign -` on the outer bundle (not `--deep`, so the bundled CLI keeps its Go linker signature and the manifest's sha256), then `codesign --verify --strict`. A signing failure stops the install with nothing changed. It skips signing when `codesign -dv` reports a Team ID, so a Developer ID-signed release later needs no installer change.
+
+The only supported Mac channels are `scripts/install.sh` and `stage update` (also `--from` a directory): curl and the installer's own unpacking set no quarantine attribute, so Gatekeeper never assesses the app. A browser download of the tarball, or the app copied to another Mac, is quarantined and blocked; reinstall with the script instead. The ad hoc signature changes every build, so macOS may ask again for permissions (notifications, login item) after an update, and managed Macs that allow only identified developers block the app.
+
+With a Developer ID later (an organization's): sign the app and its `bin/stage` with the hardened runtime and notarize in CI (for example `rcodesign` on the Linux runner), add a DMG, and drop the ad hoc wording here. Credentials stay in CI secrets or a keychain, never in the repository.
 
 ## Publishing (manual)
 
@@ -154,4 +158,4 @@ Never rebuild a published version: publish a new patch instead.
 
 - The installer ([install.md](install.md)) reads `stage-release.json` and `checksums.txt` (exactly the manifest's artifacts), picks the headless archive or this platform's desktop tar.gz, and checks the unpacked CLI against `cli.path`/`cli.sha256`. `scripts/install.sh` derives the asset names above and the CLI member (`<id>-<v>-<os>-<arch>/stage`, `bin/stage`, `Stage.app/Contents/Resources/bin/stage`). `scripts/install-dev.sh` uses `STAGE_DIST_OUT`.
 - In-app updates, if wanted later, call the same authority (`stage update`); MyGo's own updater stays off (it would swap the bundle without restarting the service). Signing needs a key and a signature check in `stage install`. Workers already update through it when their main server asks ([ADR 0015](adr/0015-worker-updates.md)).
-- The macOS release path is implemented but unverified until a Mac with a Developer ID runs it.
+- The macOS desktop is cross-built and never run natively by a release; installs on a Mac validate it (`codesign --verify`, then the selfcheck).

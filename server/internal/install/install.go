@@ -308,6 +308,9 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		return newErr(CodeVerify, verifyFix, "the release's CLI is %s %s, the manifest says %s %s", target.Identity, target.Version, m.Identity, m.Version)
 	}
 	if mode == ModeDesktop {
+		if err := signApp(ctx, d, l, staged); err != nil {
+			return err
+		}
 		if err := selfcheck(ctx, d, l, staged, m.Version); err != nil {
 			return err
 		}

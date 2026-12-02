@@ -189,12 +189,10 @@ case "$mode" in
     fi
     DATE=$(git show -s --format=%cI HEAD)
     CLI_TARGETS=(linux-amd64 linux-arm64 darwin-arm64 darwin-amd64)
-    DESKTOP_TARGETS=(linux-amd64 linux-arm64)
-    if [ "$(host_os)" = darwin ] && [ -n "${MACOS_SIGNING_IDENTITY:-}" ] && [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
-      DESKTOP_TARGETS+=(darwin-universal)
-    else
-      OMIT=("desktop/darwin/universal=needs a Mac with Developer ID signing and notarization (MACOS_SIGNING_IDENTITY, MACOS_NOTARY_PROFILE)")
-    fi
+    DESKTOP_TARGETS=(linux-amd64 linux-arm64 darwin-universal)
+    # The macOS app ships unsigned (ad hoc on a Mac) and without a DMG; the
+    # installer signs it ad hoc on the user's Mac (docs/release.md#macos).
+    DESKTOP_FLAGS=(-skip-dmg)
     OUT=${STAGE_RELEASE_OUT:-$ROOT/.scratch/release/v$VERSION}
     if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT")" ]; then die "$OUT is not empty"; fi
     # Only tracked files of HEAD: no .env, .scratch, databases or keys.

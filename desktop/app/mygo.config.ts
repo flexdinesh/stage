@@ -8,10 +8,6 @@ if (identity !== "stage" && identity !== "stage-dev") {
   throw new Error(`IDENTITY must be stage or stage-dev, not ${identity}`);
 }
 const stable = identity === "stage";
-// Release builds on a Mac sign with a Developer ID and notarize the DMG
-// (docs/release.md); without these, MyGo signs ad hoc (on macOS only).
-const signingIdentity = process.env.MACOS_SIGNING_IDENTITY;
-const notaryProfile = process.env.MACOS_NOTARY_PROFILE;
 
 export default {
   name: stable ? "Stage" : "Stage Dev",
@@ -45,7 +41,5 @@ export default {
   macos: {
     minimumSystemVersion: "12.0",
     icon: "icon/icon.icns",
-    ...(signingIdentity ? { signingIdentity } : {}),
-    ...(notaryProfile ? { notarize: { keychainProfile: notaryProfile } } : {}),
   },
 };
