@@ -72,9 +72,9 @@ export function totalLoad(loads: Iterable<ProjectLoad>): ProjectLoad {
 /** The sidebar's project lists. */
 export interface SidebarProjects {
   pinned: Project[];
-  /** Not pinned, with open work (or the selected scope). */
+  /** Not pinned, with open work (or held: selected and gone quiet since). */
   active: Project[];
-  /** Not pinned, nothing open: folded away. */
+  /** Not pinned, nothing open: folded away. Selecting one leaves it here. */
   quiet: Project[];
 }
 
@@ -83,16 +83,20 @@ const activity = (p: Project) => (p.lastActivityAt === null ? 0 : new Date(p.las
 /** Most recent activity first; never-active projects last, by title. */
 export const byActivity = (a: Project, b: Project) => activity(b) - activity(a) || a.title.localeCompare(b.title);
 
+/**
+ * Sections follow state, never selection: a project is active while it has open work. `held` (the selected project, once
+ * seen active) stays active after it goes quiet, so its row does not move under the user.
+ */
 export function sidebarProjects(
   projects: readonly Project[],
   loads: ReadonlyMap<number, ProjectLoad>,
   pinned: readonly number[],
-  selected: number | null,
+  held: number | null,
 ): SidebarProjects {
   const out: SidebarProjects = { pinned: [], active: [], quiet: [] };
   for (const p of projects.toSorted(byActivity)) {
     if (pinned.includes(p.id)) out.pinned.push(p);
-    else if ((loads.get(p.id)?.open ?? 0) > 0 || p.id === selected) out.active.push(p);
+    else if ((loads.get(p.id)?.open ?? 0) > 0 || p.id === held) out.active.push(p);
     else out.quiet.push(p);
   }
   return out;
