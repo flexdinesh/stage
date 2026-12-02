@@ -40,7 +40,7 @@ Full behavior: [docs/features.md](docs/features.md).
 
 ## Install
 
-Linux and macOS, per user, no root. The desktop app includes the CLI/server; `--headless` installs the CLI/server only, for remote machines (and Macs until the Mac desktop ships).
+Linux and macOS, per user, no root. The desktop app includes the CLI/server; `--headless` installs the CLI/server only, for remote machines.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh                  # desktop

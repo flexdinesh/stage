@@ -1,8 +1,8 @@
 # Install, update and uninstall
 
 Stage installs per user, without root, from its GitHub releases: the
-desktop app with its CLI/server (Linux, macOS when a release ships the
-Mac app), or the headless CLI/server for remote machines. One authority,
+desktop app with its CLI/server (Linux, macOS), or the headless
+CLI/server for remote machines. One authority,
 the release's own `stage install`, does every install, reinstall and update,
 so the desktop app, the CLI on `PATH` and the per-user service always run
 one version. Code: `scripts/install.sh`, `server/internal/install`,
@@ -38,13 +38,13 @@ member paths, unpacks only the release's `stage`, and runs
 `stage install --from <dir>`. That command:
 
 1. checks the manifest (schema, identity `stage`, channel `stable`, version, this platform), that `checksums.txt` lists exactly the manifest's artifacts with the same hashes, the archive's size and sha256, and that it is itself that release's CLI;
-2. takes the install lock, unpacks into a staging dir next to the app (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
+2. takes the install lock, unpacks into a staging dir next to the app (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
 4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install, checks the server reports the new version, and reopens the desktop app.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
 
-**Requirements.** Linux desktop: glibc, GTK 3 and WebKitGTK 4.1. When they are missing the install stops (exit 7) and prints the command for your distribution (`apt-get`, `dnf`, `pacman`, `zypper`); it never installs packages itself. The headless CLI/server needs nothing. macOS 12 or later; releases ship the Mac desktop only once it can be signed and notarized, until then use `--headless` on a Mac.
+**Requirements.** Linux desktop: glibc, GTK 3 and WebKitGTK 4.1. When they are missing the install stops (exit 7) and prints the command for your distribution (`apt-get`, `dnf`, `pacman`, `zypper`); it never installs packages itself. The headless CLI/server needs nothing. macOS 12 or later. The Mac desktop ships unsigned and the installer signs it ad hoc, so install and update it only with the script or `stage update`; a browser-downloaded tarball is blocked by Gatekeeper ([release.md](release.md#macos)).
 
 ## Layout
 
