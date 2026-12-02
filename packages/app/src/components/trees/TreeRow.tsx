@@ -3,6 +3,8 @@ import { useTree } from "../../api/queries.ts";
 import type { TreeSummary } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
 import { closedLabel, nextActionText, rollupLabel, treeClosed, treeMetaParts, treeProjectLabel, treeRollup, type Rollup } from "../../lib/trees.ts";
+import { harnessSet } from "../../lib/harnessSets.ts";
+import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { IconSteer } from "../icons.tsx";
 import { steererPhase } from "../../lib/steering.ts";
@@ -119,6 +121,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const failures = start.data?.errors ?? [];
   const error = errorText(start.error) ?? (failures[0] === undefined ? null : `#${failures[0].taskId}: ${failures[0].error}`);
   const [memberCount, ...meta] = treeMetaParts(tree);
+  const order = useHarnessOrder();
 
   return (
     <div className={cx("group/row", TREE_ROW_GRID)}>
@@ -140,7 +143,10 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </Chip>
           )}
         </div>
-        <p className="mt-0.5 font-mono text-meta text-fg [overflow-wrap:anywhere]">{treeProjectLabel(tree)}</p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere]">
+          <span className="min-w-0">{treeProjectLabel(tree)}</span>
+          <HarnessMarks kinds={harnessSet(tree.harnesses, order)} />
+        </p>
         <MetaLine className="mt-0.5 tabular">
           {tasks === undefined ? (
             memberCount

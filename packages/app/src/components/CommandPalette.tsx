@@ -4,7 +4,9 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
-import { useInvalidateWork, useProjectGroups, useSchedules, useTasks, useTrees } from "../api/queries.ts";
+import { useHarnesses, useInvalidateWork, useProjectGroups, useSchedules, useTasks, useTrees } from "../api/queries.ts";
+import { groupHarnesses } from "../lib/harnessSets.ts";
+import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { paletteHits } from "../lib/palette.ts";
 import { taskClosedLabel, treeMeta } from "../lib/trees.ts";
@@ -37,6 +39,8 @@ interface Item {
   /** Second line: message snippet. */
   detail?: string | null;
   badge?: ReactNode;
+  /** Harness marks after the label: a task's harness, a project's harnesses. */
+  marks?: ReactNode;
   run: () => void;
   /** Ctrl+Enter target. */
   sessionUrl?: string | null;
@@ -83,7 +87,10 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
   const projects = useProjectGroups();
   const trees = useTrees({ status: "all" }, { live: false });
   const schedules = useSchedules();
+  const { active: connectionActive, harness: connectionHarness } = useHarnesses();
+  const order = useHarnessOrder();
   const items = useMemo<Item[]>(() => {
+    const harnessOf = (id: number) => (connectionActive(id) ? connectionHarness(id) : null);
     const go = (to: string) => () => {
       onClose();
       void navigate(to);
@@ -98,6 +105,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           idTag: { id: t.id, matched: byId },
           hint: t.projectTitle,
           badge: <ClosedBadge label={taskClosedLabel(t)}><NodeChip task={t} /></ClosedBadge>,
+          marks: <HarnessMark kind={t.harness} />,
           run: go(`/tasks/${t.id}`),
           sessionUrl: destination(t),
           link: { kind: "task", id: t.id, title: t.title },
@@ -130,6 +138,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           group: "Projects",
           label: p.title,
           hint: groupWorkspaceSummary(p),
+          marks: <HarnessMarks kinds={groupHarnesses(p.members, harnessOf, order)} />,
           run: go(`/projects/${p.id}`),
           link: { kind: "project", id: p.id, title: p.title },
         });
@@ -152,7 +161,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
     ];
     out.push(...(q === "" ? actions : actions.filter((a) => has(a.label, q))));
     return out;
-  }, [q, tasks.data, trees.data, schedules.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, account]);
+  }, [q, tasks.data, trees.data, schedules.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, account, connectionActive, connectionHarness, order]);
 
   const found = items.findIndex((item) => item.key === activeKey);
   const active = found < 0 ? 0 : found;
@@ -250,6 +259,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
                       <span className="min-w-0 truncate text-fg/90">
                         <Highlight text={item.label} range={matchOf(item.label, q)} />
                       </span>
+                      {item.marks}
                       {hint === null && tag === null ? null : (
                         <span className="ml-auto flex max-w-[40%] min-w-0 shrink-0 pl-3 font-mono text-meta whitespace-nowrap text-muted md:max-w-none">
                           {hint === null ? null : <span className="truncate">{hint}</span>}

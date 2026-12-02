@@ -8,6 +8,7 @@ import { handoffHint } from "../../lib/handoff.ts";
 import { needCandidates, startModeCaption, treeClosed } from "../../lib/trees.ts";
 import { StateControl } from "../StateControl.tsx";
 import { HandoffToggle } from "../Handoff.tsx";
+import { HarnessName } from "../HarnessName.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
 import { Button, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, Segmented, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
@@ -91,7 +92,10 @@ export function TreeNodePanel({
     >
       <div className={cx(rowClass, "flex min-w-0 flex-col gap-1.5")}>
         <p className="text-body font-medium break-words">{task.title}</p>
-        <MetaLine>{task.projectTitle}</MetaLine>
+        <MetaLine>
+          {task.projectTitle}
+          <HarnessName task={task} className="align-bottom" />
+        </MetaLine>
       </div>
       <Section label="State">
         <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} />} />

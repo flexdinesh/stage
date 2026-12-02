@@ -2,9 +2,10 @@
 // row opens Manage) and the harness scope of a machine. A harness's own row (src/harnesses/) fills it in.
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HarnessScopeProvider, LOCAL_SCOPE, type HarnessScope } from "../api/harnessScope.tsx";
-import type { Machine } from "../api/types.ts";
+import type { Harness, Machine } from "../api/types.ts";
 import { machineScopeId } from "../lib/machines.ts";
 import type { ConnectionConfirmation } from "./HarnessPresentation.tsx";
+import { HarnessMark } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
 import { Button, Chip, ConfirmInline, Row, RowButton, type ChipTone } from "./ui.tsx";
 
@@ -20,6 +21,7 @@ export function MachineScope({ machine, children }: { machine: Pick<Machine, "id
 
 /** One connection: name (and the default chip) and where, state chip, Manage and Disconnect (laptop) or a whole-row button (phone). */
 export function ConnectionRow({
+  kind,
   name,
   machine,
   detail,
@@ -30,6 +32,8 @@ export function ConnectionRow({
   isDefault,
   overflow,
 }: {
+  /** Its harness, for the mark before the name. */
+  kind: Harness;
   name: string;
   machine: Machine;
   detail: string;
@@ -54,6 +58,7 @@ export function ConnectionRow({
   );
   const title = (
     <span className="flex min-w-0 items-center gap-x-2">
+      <HarnessMark kind={kind} size={14} label={false} />
       <span className="min-w-0 text-body font-medium text-fg wrap-anywhere">{name}</span>
       {isDefault ? <Chip className="shrink-0" title="New tasks start on this connection">default</Chip> : null}
     </span>

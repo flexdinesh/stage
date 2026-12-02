@@ -1076,6 +1076,8 @@ export interface TreeSummary extends Tree, TreeTimes {
   levels: number;
   /** Member project titles, sorted. */
   projects: string[];
+  /** Member tasks' harness kinds, sorted. */
+  harnesses: Harness[];
   /** When the final member was completed; null while work remains. */
   completedAt: string | null;
 }

@@ -114,6 +114,7 @@ export function Combobox({
   const all = useMemo(() => [...pinned, ...match("")], [pinned, match]);
   const search = searchable ?? all.length > SEARCH_THRESHOLD;
   const selected = all.find((o) => o.value === value);
+  const lead = leading ?? selected?.icon;
   const typed = search ? (query ?? "") : "";
   const items = useMemo(() => (typed.trim() === "" ? all : match(typed)), [typed, all, match]);
   const index = Math.min(active, items.length - 1);
@@ -279,14 +280,16 @@ export function Combobox({
             </span>
             <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
               <span className="flex min-w-0 items-center gap-2">
+                {o.icon}
                 <span className={cx("min-w-0 truncate text-ui", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
                 {o.chip === undefined && o.tag === undefined ? null : (
-                  <span className="ml-auto flex shrink-0 items-center gap-2">
-                    {o.chip === undefined ? null : <Chip>{o.chip}</Chip>}
+                  // Shrinks well before the label, so a long tag truncates instead of the label.
+                  <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
+                    {o.chip === undefined ? null : <Chip className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
-                      <span className="font-mono text-meta text-muted">
+                      <span className="min-w-0 truncate font-mono text-meta text-muted">
                         <Highlight text={o.tag} range={o.tagMatch} />
                       </span>
                     )}
@@ -384,15 +387,15 @@ export function Combobox({
             <span className="text-muted">{placeholder ?? " "}</span>
           ) : showTag && selected.tag !== undefined ? (
             <span className="flex min-w-0 items-baseline gap-2">
-              {leading}
+              {lead === undefined ? null : <span className="flex self-center">{lead}</span>}
               <span className="min-w-0 truncate">{selected.label}</span>
               <span className="ml-auto min-w-0 truncate font-mono text-meta text-muted">{selected.tag}</span>
             </span>
-          ) : leading === undefined ? (
+          ) : lead === undefined ? (
             selected.label
           ) : (
             <span className="flex min-w-0 items-center gap-2">
-              {leading}
+              {lead}
               <span className="min-w-0 truncate">{selected.label}</span>
             </span>
           )}

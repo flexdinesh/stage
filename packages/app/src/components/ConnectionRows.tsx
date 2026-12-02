@@ -299,6 +299,7 @@ function DisconnectedRow({ machine, row, isDefault, onManage }: { machine: Machi
   const remove = useRemoveAction(c);
   return (
     <ConnectionRow
+      kind={row.harness}
       name={harnesses.kindName(row.harness)}
       machine={machine}
       detail={disconnectedDetail(row, c)}
@@ -376,6 +377,7 @@ function RecordedRow({ machine, row, isDefault, descriptor, onManage }: { machin
   const { kindName } = useHarnesses();
   return (
     <ConnectionRow
+      kind={row.harness}
       name={kindName(row.harness)}
       machine={machine}
       detail={machineSetupAlert(machine) || descriptor?.reason || row.label || `Connection #${row.id}`}

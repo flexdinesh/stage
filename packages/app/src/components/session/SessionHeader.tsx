@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { TaskDetail } from "../../api/types.ts";
+import type { Harness, TaskDetail } from "../../api/types.ts";
+import { HarnessMark } from "../HarnessMark.tsx";
 import { Chip, CopyButton, Meta, Panel, type ChipTone } from "../ui.tsx";
 import { AttemptSwitcher } from "./AttemptSwitcher.tsx";
 
@@ -11,9 +12,11 @@ const STATE_TONE: Readonly<Record<string, ChipTone>> = {
 export const SESSION_ACTIONS_ANCHOR = "session-actions";
 
 export function SessionHeader({
-  task, harness, attempt, state, reason, sessionId, extra, actions,
+  task, kind, harness, attempt, state, reason, sessionId, extra, actions,
 }: {
   task: TaskDetail;
+  /** The shown attempt's harness (a past attempt may have run on another). */
+  kind: Harness;
   harness: string;
   attempt: number | undefined;
   state?: string | undefined;
@@ -24,7 +27,12 @@ export function SessionHeader({
 }) {
   return (
     <Panel
-      title={`${harness} session`}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <HarnessMark kind={kind} size={16} label={false} />
+          {harness} session
+        </span>
+      }
       actions={<AttemptSwitcher taskId={task.id} sessions={task.sessions} selected={attempt} />}
       flush
     >

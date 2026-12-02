@@ -46,8 +46,15 @@ export interface ConnectionRowProps {
   isDefault: boolean;
 }
 
+/** A harness mark's square size in CSS pixels. Marks are decorative; the caller names the harness. */
+export interface MarkProps {
+  size: number;
+}
+
 /** One harness's slots. A kind without an entry gets the generic one (generic.tsx). */
 export interface HarnessSlots {
+  /** Its brand mark: a light-theme and a dark-theme drawing (mark.tsx `ThemedMark`). */
+  Mark: ComponentType<MarkProps>;
   session?: SessionSlots;
   /** The Manage drawer's setup panel(s) on the harness scope's machine; each places its NewTaskDefaults. */
   Setup: ComponentType<{ descriptor: HarnessDescriptor }>;

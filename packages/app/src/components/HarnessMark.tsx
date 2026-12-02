@@ -1,0 +1,51 @@
+// Harness brand marks: a task's one harness, or the row of harnesses a project or tree runs on. Each harness draws its
+// own mark (its registry entry's `Mark`); these name it for hover and screen readers.
+import { useMemo } from "react";
+import { useHarnesses } from "../api/queries.ts";
+import type { Harness } from "../api/types.ts";
+import { harnessSlots } from "../harnesses/index.ts";
+import { cx } from "./ui.tsx";
+
+/** One harness's mark, named by its title (`label` false: decorative, beside text that already names it). */
+export function HarnessMark({ kind, size = 12, label = true, className }: { kind: Harness; size?: number; label?: boolean; className?: string }) {
+  const { kindName } = useHarnesses();
+  const { Mark } = harnessSlots(kind);
+  const name = kindName(kind);
+  return (
+    <span
+      role={label ? "img" : undefined}
+      aria-label={label ? name : undefined}
+      aria-hidden={label ? undefined : true}
+      title={label ? name : undefined}
+      className={cx("inline-flex shrink-0", className)}
+    >
+      <Mark size={size} />
+    </span>
+  );
+}
+
+/**
+ * The harnesses a project or tree runs on, as a row of marks with a 3px gap, in the server's harness order. Past `max`
+ * the rest fold into a `+n`. Nothing for none. One label names them all ("Runs on T3 Code, Codex").
+ */
+export function HarnessMarks({ kinds, size = 12, max = 4, className }: { kinds: readonly Harness[]; size?: number; max?: number; className?: string }) {
+  const { kindName } = useHarnesses();
+  if (kinds.length === 0) return null;
+  const shown = kinds.slice(0, max);
+  const rest = kinds.length - shown.length;
+  const label = `Runs on ${kinds.map(kindName).join(", ")}`;
+  return (
+    <span role="img" aria-label={label} title={label} className={cx("inline-flex shrink-0 items-center gap-[3px]", className)}>
+      {shown.map((k) => (
+        <HarnessMark key={k} kind={k} size={size} label={false} />
+      ))}
+      {rest > 0 ? <span className="font-mono text-label text-muted tabular">+{rest}</span> : null}
+    </span>
+  );
+}
+
+/** Harness kinds in the server's order, for `lib/harnessSets.ts`; stable while the descriptors are. */
+export function useHarnessOrder(): Harness[] {
+  const { descriptors } = useHarnesses();
+  return useMemo(() => descriptors.map((d) => d.kind), [descriptors]);
+}

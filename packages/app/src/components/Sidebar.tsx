@@ -5,6 +5,9 @@ import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
 import { duplicateGroupTitles } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
+import type { Harness } from "../api/types.ts";
+import { projectHarnesses } from "../lib/harnessSets.ts";
+import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconMore } from "./icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useScope } from "./Scope.tsx";
@@ -46,10 +49,16 @@ export function navRowClass(active: boolean, touch = false, fill = true): string
 
 /**
  * A row's open work as one neutral count in a fixed 2ch slot, so counts line up down the sidebar; nothing for a row with
- * none, so quiet names keep their room. The breakdown is the tooltip and screen-reader text.
+ * none, so quiet names keep their room (`reserve`: an empty slot, so harness marks before it line up). The breakdown is
+ * the tooltip and screen-reader text.
  */
-export function LoadCount({ load }: { load: ProjectLoad }) {
-  if (load.open === 0) return null;
+export function LoadCount({ load, reserve = false }: { load: ProjectLoad; reserve?: boolean }) {
+  if (load.open === 0)
+    return reserve ? (
+      <span aria-hidden className="flex shrink-0 font-mono text-meta-sm">
+        <span className="min-w-[2ch]" />
+      </span>
+    ) : null;
   const count = capCount(load.open);
   // A capped count's "+" hangs past the two-digit slot, so "99+" keeps the column.
   const hang = count.endsWith("+");
@@ -81,6 +90,7 @@ function ProjectItem({
   label,
   suffix,
   mono = true,
+  harnesses = [],
   selected,
   load,
   onSelect,
@@ -92,6 +102,8 @@ function ProjectItem({
   /** Muted text after the label: the id that tells same-named projects apart. */
   suffix?: string | undefined;
   mono?: boolean;
+  /** The harnesses its workspaces run on, as marks before the count. */
+  harnesses?: readonly Harness[];
   selected: boolean;
   load: ProjectLoad;
   onSelect: () => void;
@@ -112,7 +124,8 @@ function ProjectItem({
             {label}
             {suffix === undefined ? null : <span className="font-normal text-muted"> {suffix}</span>}
           </span>
-          <LoadCount load={load} />
+          <HarnessMarks kinds={harnesses} />
+          <LoadCount load={load} reserve={harnesses.length > 0} />
         </button>
       )}
       {actions ?? <span aria-hidden className="w-control-sm shrink-0" />}
@@ -124,8 +137,9 @@ function ProjectItem({
  * A project in the scope picker. Its menu (on hover or focus, always on touch) opens the project page, renames it in
  * the row, or pins it to the top.
  */
-function ProjectNavItem({ project, duplicate, selected, load, pinned, onSelect, onTogglePin, onOpen, touch }: {
+function ProjectNavItem({ project, harnesses, duplicate, selected, load, pinned, onSelect, onTogglePin, onOpen, touch }: {
   project: { id: number; title: string };
+  harnesses: readonly Harness[];
   duplicate: boolean;
   selected: boolean;
   load: ProjectLoad;
@@ -142,6 +156,7 @@ function ProjectNavItem({ project, duplicate, selected, load, pinned, onSelect, 
     <ProjectItem
       label={project.title}
       suffix={duplicate ? `#${project.id}` : undefined}
+      harnesses={harnesses}
       selected={selected}
       load={load}
       onSelect={onSelect}
@@ -214,10 +229,12 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
     onPick?.();
   };
   const duplicates = duplicateGroupTitles([...lists.pinned, ...lists.active, ...lists.quiet]);
-  const item = (p: { id: number; title: string }) => (
+  const order = useHarnessOrder();
+  const item = (p: (typeof lists.active)[number]) => (
     <ProjectNavItem
       key={p.id}
       project={p}
+      harnesses={projectHarnesses(p.bindings, order)}
       duplicate={duplicates.has(p.title.toLowerCase())}
       selected={scope.projectId === p.id}
       load={loads.get(p.id) ?? EMPTY_LOAD}

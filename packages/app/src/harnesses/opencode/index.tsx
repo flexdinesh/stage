@@ -5,11 +5,13 @@ import { Meta } from "../../components/ui.tsx";
 import { statusRead } from "../../lib/connections.ts";
 import { statusSlots } from "../status.ts";
 import type { ConnectionRowProps, HarnessSlots, SessionSlotProps } from "../types.ts";
+import { OpenCodeMark } from "./Mark.tsx";
 import { OPENCODE_STATUS, OPENCODE_STATUS_KEY, useOpenCodeStatus } from "./queries.ts";
 import { OPENCODE_DISCONNECT_PROMPT, OpenCodeSetup, useDisconnectOpenCode } from "./Setup.tsx";
 import { openCodeRowDetail, openCodeSummary } from "./status.ts";
 
 export const OPENCODE_SLOTS: HarnessSlots = {
+  Mark: OpenCodeMark,
   session: { HeaderExtra: OpenCodeSessionHeader },
   Setup: OpenCodeSetup,
   Row: OpenCodeRow,
@@ -41,6 +43,7 @@ function OpenCodeRow({ descriptor, machine, onManage, isDefault, overflow }: Con
   const s = read.data;
   return (
     <ConnectionRow
+      kind={descriptor.kind}
       name={descriptor.name}
       machine={machine}
       detail={s === undefined ? (read.error ?? "") : (s.presentation?.reason || openCodeRowDetail(s))}
