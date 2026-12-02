@@ -650,6 +650,16 @@ export function useInvalidateProjects(): () => Promise<void> {
   };
 }
 
+/** Renames a project: sends only the title, so a stale view never changes its archive state. */
+export function useRenameProject() {
+  const api = useApi();
+  const refresh = useInvalidateProjects();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: number; title: string }) => api.updateProject(id, { title }),
+    onSuccess: refresh,
+  });
+}
+
 const NO_REQUESTS: SessionRequest[] = [];
 
 /** How often pending requests are re-read while a task needs input: a request can appear or be answered elsewhere at any time. */

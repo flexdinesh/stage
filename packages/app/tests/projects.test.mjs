@@ -14,10 +14,14 @@ test("project writes and workspace inventory use their current routes", async ()
   });
   await api.createProject({ title: "Plan" });
   await api.updateProject(7, { title: "Plan", archived: false });
+  await api.updateProject(7, { title: "Renamed" });
+  await api.updateProject(7, { archived: true });
   assert.deepEqual(await api.workspaces(1), { workspaces: [] });
   assert.deepEqual(received, [
     { path: "/projects", method: "POST", body: { title: "Plan" } },
     { path: "/projects/7", method: "PATCH", body: { title: "Plan", archived: false } },
+    { path: "/projects/7", method: "PATCH", body: { title: "Renamed" } },
+    { path: "/projects/7", method: "PATCH", body: { archived: true } },
     { path: "/connections/1/workspaces", method: "GET", body: null },
   ]);
 });

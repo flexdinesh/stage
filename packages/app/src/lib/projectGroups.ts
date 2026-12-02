@@ -30,7 +30,14 @@ export function canRunProjectActions(projectId: number, workspace: GroupWorkspac
   ) === true;
 }
 
-export function duplicateGroupTitles(groups: readonly ProjectGroup[]): Set<string> {
+/** The title a rename saves: the trimmed input, or null (just close) when it is blank or unchanged. */
+export function renamedTitle(input: string, current: string): string | null {
+  const next = input.trim();
+  return next === "" || next === current ? null : next;
+}
+
+/** Lowercased titles shared by two or more of the projects, which then show their ids. */
+export function duplicateGroupTitles(groups: readonly { title: string }[]): Set<string> {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
   for (const group of groups) {

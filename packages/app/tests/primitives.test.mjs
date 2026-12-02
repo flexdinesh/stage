@@ -21,7 +21,7 @@ const RULES = [
     pattern: /<button\b/,
     fix: "use Button, IconButton, TextButton, RowButton, DisclosureButton or PickerButton",
     allow: {
-      "components/Sidebar.tsx": "nav row: navRowClass sizing and the pin button share one hover row",
+      "components/Sidebar.tsx": "nav row: navRowClass sizing and the project menu share one hover row",
       "components/TaskGroups.tsx": "stat cell: a tone-filled filter cell with its inset state edge (StatCount)",
       "components/Notifications.tsx": "toast stack '+N more': a full-width toast-shaped button",
       "components/Layout.tsx": "sidebar search field: a button that looks like the Input it opens",

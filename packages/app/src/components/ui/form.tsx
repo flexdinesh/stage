@@ -6,8 +6,9 @@ const inputBase =
   "border border-line-strong bg-surface px-2.5 text-input text-fg transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_1px_var(--accent)] focus:outline-none disabled:opacity-55";
 export const inputClass = `h-control ${inputBase}`;
 
-export function Input({ className, ...rest }: ComponentProps<"input">) {
-  return <input className={cx(inputClass, "w-full", className)} {...rest} />;
+/** `small` takes the small control height (an inline edit in a row). */
+export function Input({ small = false, className, ...rest }: ComponentProps<"input"> & { small?: boolean }) {
+  return <input className={cx(controlClass(small), "w-full", className)} {...rest} />;
 }
 
 export function Textarea({ className, ...rest }: ComponentProps<"textarea">) {
