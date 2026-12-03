@@ -1,0 +1,78 @@
+// Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark and name, the
+// connection's label when another live connection runs the same harness, then the model and each non-default choice
+// in the harness's own labels (lib/capabilities.ts runSummary). A default model reads muted; chosen values in Ink.
+// The whole launch config is the line's tooltip.
+import type { ReactNode } from "react";
+import { useConnectionCapabilities, useHarnesses } from "../api/queries.ts";
+import type { Harness, Task } from "../api/types.ts";
+import { runSummary, type RunSummary } from "../lib/capabilities.ts";
+import { HarnessMark } from "./HarnessMark.tsx";
+import { ReplacedChip } from "./HarnessName.tsx";
+import { cx } from "./ui.tsx";
+
+type RunTask = Pick<Task, "harness" | "connectionId" | "connectionActive" | "connectionLabel" | "executionConfig" | "adopted">;
+
+/** One value after the harness; its separator travels with it when the line wraps. */
+function Part({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
+  return (
+    <span className={cx("inline-flex min-w-0 items-center gap-1.5", muted ? "text-muted" : "text-fg")}>
+      <span aria-hidden className="text-muted">
+        ·
+      </span>
+      <span className="min-w-0 break-words">{children}</span>
+    </span>
+  );
+}
+
+/** The task's run line, its labels read from its connection's capabilities. */
+export function TaskRunLine({ task, className }: { task: RunTask; className?: string }) {
+  const { activeList } = useHarnesses();
+  const config = task.executionConfig;
+  // Labels come from the harness; a config with no choices has nothing to label.
+  const chosen = config != null && (config.model !== "" || (config.options ?? []).length > 0 || config.permission !== "" || config.mode !== "");
+  const caps = useConnectionCapabilities(task.connectionId, chosen);
+  const shared = activeList.filter((c) => c.harness === task.harness).length > 1;
+  return (
+    <RunLine
+      harness={task.harness}
+      connection={shared && task.connectionLabel !== "" ? task.connectionLabel : null}
+      run={runSummary(config, caps.data, task.adopted)}
+      className={className}
+      trailing={<ReplacedChip task={task} />}
+    />
+  );
+}
+
+/** The run line itself: mark and harness name, the connection label when given, then the summary's values. */
+export function RunLine({
+  harness,
+  connection,
+  run,
+  className,
+  trailing,
+}: {
+  harness: Harness;
+  /** Shown only when another live connection runs the same harness; null otherwise. */
+  connection: string | null;
+  run: RunSummary;
+  className?: string | undefined;
+  trailing?: ReactNode;
+}) {
+  const { kindName } = useHarnesses();
+  const name = kindName(harness);
+  const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ");
+  return (
+    <span title={title} className={cx("inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5", className)}>
+      <span className="inline-flex items-center gap-[5px] text-fg">
+        <HarnessMark kind={harness} label={false} />
+        {name}
+      </span>
+      {connection === null ? null : <span className="text-muted">{connection}</span>}
+      {run.defaultModel ? <Part muted>default model</Part> : null}
+      {run.values.map((v, i) => (
+        <Part key={i}>{v}</Part>
+      ))}
+      {trailing}
+    </span>
+  );
+}

@@ -3,10 +3,10 @@ import { Link } from "react-router";
 import { useHarnesses, useSessionRequests } from "../api/queries.ts";
 import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
-import { configModelText, dateTime, duration, relativeTime } from "../lib/format.ts";
+import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import type { CompletedItem } from "../lib/completed.ts";
 import { canStart, isWaiting, waitTarget } from "../lib/tasks.ts";
-import { HarnessName } from "./HarnessName.tsx";
+import { TaskRunLine } from "./TaskRunLine.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
 import { browserTimeZone, wallTime } from "../lib/schedules.ts";
 import { IconChainLink, IconClock, IconRepeat, IconSteer, IconTree } from "./icons.tsx";
@@ -281,7 +281,7 @@ export function TaskRow({
               {task.projectTitle}
             </TextLink>
           )}
-          <span className="inline-flex flex-wrap items-center gap-x-1"><HarnessName task={task} /> · {configModelText(task.executionConfig)}</span>
+          <TaskRunLine task={task} />
           {task.completedAt !== null ? (
             <CompletedMeta completedAt={task.completedAt} via={autoMeta} runStartedAt={task.runStartedAt} runEndedAt={task.runEndedAt} />
           ) : (

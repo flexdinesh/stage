@@ -65,28 +65,57 @@ export interface LaunchPart {
  * then explicit boolean overrides and other non-default options (harness-wide, then the model's own; undeclared ones
  * by id), permission and mode when set. Nothing for a config with no overrides.
  */
-export function launchParts(config: ExecutionConfig | null | undefined, caps: Pick<Capabilities, "models" | "options" | "permissions" | "modes" | "modeLabel"> | undefined): LaunchPart[] {
+export function launchParts(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): LaunchPart[] {
+  return launchEntries(config, caps).map(({ label, value }) => ({ label, value }));
+}
+
+type LaunchCaps = Pick<Capabilities, "models" | "options" | "permissions" | "modes" | "modeLabel">;
+
+/** launchParts, each marking whether it is a boolean option (its value alone, On or Off, names nothing). */
+function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): (LaunchPart & { flag: boolean })[] {
   if (config === null || config === undefined) return [];
   const model = caps?.models?.find((m) => m.id === config.model);
   const declared = optionsFor(caps, model);
   const options = config.options ?? [];
-  const parts: LaunchPart[] = [];
-  if (config.model !== "") parts.push({ label: "Model", value: model?.label || (modelName(config.model) ?? config.model) });
+  const parts: (LaunchPart & { flag: boolean })[] = [];
+  if (config.model !== "") parts.push({ label: "Model", value: model?.label || (modelName(config.model) ?? config.model), flag: false });
   const ordered = [...declared.flatMap((o) => options.filter((v) => v.id === o.id)), ...options.filter((v) => !declared.some((o) => o.id === v.id))];
   for (const v of ordered) {
     const o = declared.find((d) => d.id === v.id);
     if (typeof v.value !== "boolean" && o?.default === v.value) continue;
-    parts.push({ label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value) });
+    parts.push({ label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value), flag: typeof v.value === "boolean" });
   }
   const permission = (model?.permissions ?? caps?.permissions)?.find((p) => p.id === config.permission);
-  if (config.permission !== "") parts.push({ label: "Permission", value: permission?.label || config.permission });
+  if (config.permission !== "") parts.push({ label: "Permission", value: permission?.label || config.permission, flag: false });
   const mode = caps?.modes?.find((m) => m.id === config.mode);
-  if (config.mode !== "") parts.push({ label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode });
+  if (config.mode !== "") parts.push({ label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode, flag: false });
   return parts;
 }
 
+/** A task's launch config as a list row's run line: short values, and the whole config for hover. */
+export interface RunSummary {
+  /** The model (absent for an adopted session that named none), then each non-default choice, in launch order. */
+  values: string[];
+  /** No model was chosen: the line leads with a muted "default model" (Stage does not know which model that is). */
+  defaultModel: boolean;
+  /** "Model: Opus 5.5 · Reasoning effort: high · Permission: Full access", in the harness's labels. */
+  detail: string;
+}
+
+/**
+ * The run line's content: launchParts as bare values (a boolean option keeps its label, "Worktree on"), led by the
+ * default model when none was chosen. An adopted session ran whatever its harness chose, so it never claims a default.
+ */
+export function runSummary(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined, adopted = false): RunSummary {
+  const entries = launchEntries(config, caps);
+  const defaultModel = !adopted && (config == null || config.model === "");
+  const values = entries.map((e) => (e.flag ? `${e.label} ${e.value.toLowerCase()}` : e.value));
+  const detail = [...(defaultModel ? ["Model: Harness default"] : []), ...entries.map((e) => `${e.label}: ${e.value}`)].join(" · ");
+  return { values, defaultModel, detail };
+}
+
 /** A task's launch config for its Config pane: launchParts, led by "Harness default" when no model was chosen. */
-export function configParts(config: ExecutionConfig | null | undefined, caps: Parameters<typeof launchParts>[1]): LaunchPart[] {
+export function configParts(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): LaunchPart[] {
   const parts = launchParts(config, caps);
   return config == null || config.model === "" ? [{ label: "Model", value: "Harness default" }, ...parts] : parts;
 }

@@ -7,8 +7,7 @@ import { inState } from "../../lib/trees.ts";
 import { statusChipView } from "../StateBadge.tsx";
 import { AppButton, Button, Chip, IdTag, InlineError, Meta, TextButton, TextLink, cx, errorText, needEdgeClass } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
-import { isRetired } from "../../lib/harnesses.ts";
-import { HarnessName } from "../HarnessName.tsx";
+import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useLaunchGate, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 
@@ -104,8 +103,8 @@ export function NodeAction({ task, className, review = true }: { task: Task; pen
 
 /**
  * One member as a graph list row: level (first row of a level only; laptop), state chip, `#id` and title with project
- * beneath, needs (failed ones red), time in state, one action. Laptop rows sit on the list's subgrid;
- * phone rows wrap. Needs input takes the yellow edge; the selected row an inset Ink outline. The title
+ * and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. Laptop rows sit
+ * on the list's subgrid; phone rows wrap. Needs input takes the yellow edge; the selected row an inset Ink outline. The title
  * selects the row on lg+ (side panel) and opens the task below lg.
  */
 export function TreeNode({
@@ -157,9 +156,13 @@ export function TreeNode({
             {task.title}
           </TextLink>
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 font-mono text-meta text-fg [overflow-wrap:anywhere]">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-meta text-fg [overflow-wrap:anywhere]">
           {task.projectTitle}
-          {isRetired(task) ? <HarnessName task={task} className="text-muted" /> : null}
+          <span aria-hidden className="text-muted">
+            /
+          </span>
+          {/* Stays beside the project and wraps inside itself, so the project never sits alone on a line. */}
+          <TaskRunLine task={task} className="min-w-[12ch] flex-1" />
         </span>
       </span>
       <Meta className="order-4 tabular md:order-none md:truncate md:px-2" {...(failed.length > 0 ? { title: `blocked by failed ${ids(failed)}` } : {})}>
