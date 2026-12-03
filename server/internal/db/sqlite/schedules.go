@@ -176,16 +176,22 @@ func (r schedules) Due(ctx context.Context, now time.Time, connection int64) ([]
 	return collectRows(rows, rowTo[int64])
 }
 
-func (r schedules) DueTasks(ctx context.Context, now time.Time, connection int64) ([]store.DueTask, error) {
+// unlaunchedSpawnSQL: backlog task t was spawned by a cron fire (run r,
+// outcome started) and never launched. Run now spawns are started by their
+// caller.
+const unlaunchedSpawnSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.launch_attempt = 0
+  AND r.schedule_id = t.schedule_id AND r.task_id = t.id AND r.outcome = 'started'`
+
+func (r schedules) PendingLaunches(ctx context.Context, connection int64) ([]store.DueTask, error) {
 	rows, err := r.Query(ctx, `
-SELECT t.id, t.start_at FROM tasks t LEFT JOIN task_trees tr ON tr.id = t.tree_id
-WHERE t.state = 'backlog' AND t.acceptance_id IS NULL AND t.start_at <= $1 AND ($2=0 OR t.connection_id=$2) AND NOT `+closedSQL+` ORDER BY t.start_at, t.id`, now, connection)
+SELECT t.id, r.fire_at FROM tasks t JOIN schedule_runs r ON r.task_id = t.id LEFT JOIN task_trees tr ON tr.id = t.tree_id
+WHERE `+unlaunchedSpawnSQL+` AND t.scheduled_hold=0 AND ($1=0 OR t.connection_id=$1) AND NOT `+closedSQL+` ORDER BY r.fire_at, t.id`, connection)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, func(row rowScanner) (store.DueTask, error) {
 		var d store.DueTask
-		err := row.Scan(&d.ID, &d.StartAt)
+		err := row.Scan(&d.ID, &d.FireAt)
 		return d, err
 	})
 }
@@ -201,9 +207,11 @@ func (r schedules) PendingTask(ctx context.Context, id int64) (int64, store.Task
 	var prev int64
 	var prevState store.TaskState
 	err := r.QueryRow(ctx, `
-SELECT id, state FROM tasks WHERE schedule_id = $1
-  AND (state IN ('launching', 'running', 'needs_input') OR (state = 'backlog' AND acceptance_id IS NULL AND (start_at IS NOT NULL OR scheduled_hold=1)))
-ORDER BY id DESC LIMIT 1`, id).Scan(&prev, &prevState)
+SELECT t.id, t.state FROM tasks t WHERE t.schedule_id = $1
+  AND (t.state IN ('launching', 'running', 'needs_input')
+    OR (t.state = 'backlog' AND t.acceptance_id IS NULL AND t.scheduled_hold=1)
+    OR EXISTS (SELECT 1 FROM schedule_runs r WHERE `+unlaunchedSpawnSQL+`))
+ORDER BY t.id DESC LIMIT 1`, id).Scan(&prev, &prevState)
 	return prev, prevState, notFound(err)
 }
 

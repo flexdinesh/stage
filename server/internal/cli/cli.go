@@ -225,8 +225,8 @@ Usage:
   stage task show ID
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--after-me] [--tree ID]
                    [--start-mode auto|manual|inherit]
-                   [--start-at YYYY-MM-DDTHH:mm --tz ZONE] [--start]
-  stage task edit ID [config] [--start-at TIME --tz ZONE | --start-at ""]
+                   [--start]
+  stage task edit ID [config]
                    [--start-mode auto|manual|inherit]
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
   stage task rm|start|stop|dup ID     start launches a new harness session (requires completed

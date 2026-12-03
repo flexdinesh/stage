@@ -46,7 +46,7 @@ export const features: Feature[] = [
     id: 'schedules',
     title: 'Run it once at nine, or every weekday.',
     body: 'Start a backlog task at a set time, or make a schedule that spawns a fresh task on every fire: hourly, daily, weekdays, weekly or a raw cron, each in its own time zone.',
-    facts: ['one-shot or recurring', '5-field cron, IANA time zone', 'skips a fire while the last run is busy'],
+    facts: ['recurring task templates', '5-field cron, IANA time zone', 'skips a fire while the last run is busy'],
     link: { text: 'Scheduled tasks', href: '/docs/concepts/schedules' },
     demoLabel: 'Animated demo: a task is set to repeat on weekdays at 09:00 in its own time zone; when the time comes, the schedule fires and a new task starts running.',
   },

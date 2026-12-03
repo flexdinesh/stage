@@ -13,12 +13,12 @@ export const DASHBOARD_GROUPS: readonly GroupKey[] = ["needs", "done", "failed",
 
 export const parseGroupKey = (v: string | null): GroupKey | null => GROUP_KEYS.find((k) => k === v) ?? null;
 
-type Grouped = Pick<Task, "id" | "state" | "readiness" | "acceptanceId" | "startAt" | "completedAt">;
+type Grouped = Pick<Task, "id" | "state" | "readiness" | "acceptanceId" | "completedAt">;
 
 /**
  * Whether a task lists in a group. Needs input and running hold every such task; the rest only work not yet completed
- * in Stage. Backlog splits into ready, timed (scheduled) and the rest. Completed is the window since `since`; a task
- * completed here lingers in Awaiting review instead.
+ * in Stage. Backlog splits into ready and the rest. Scheduled lists schedules, never tasks. Completed is the window
+ * since `since`; a task completed here lingers in Awaiting review instead.
  */
 export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: ReadonlySet<number>): boolean {
   switch (key) {
@@ -38,9 +38,9 @@ export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: Rea
     case "ready":
       return t.state === "backlog" && t.readiness === "ready";
     case "backlog":
-      return t.state === "backlog" && t.startAt === null && t.readiness !== "ready";
+      return t.state === "backlog" && t.readiness !== "ready";
     case "scheduled":
-      return t.state === "backlog" && t.startAt !== null;
+      return false;
   }
 }
 
@@ -53,8 +53,6 @@ function enteredGroup(key: GroupKey, t: Ordered): string {
       return t.readyAt ?? t.createdAt;
     case "backlog":
       return t.createdAt;
-    case "scheduled":
-      return t.startAt ?? t.createdAt;
     case "completed":
       return t.completedAt ?? t.createdAt;
     default:
@@ -63,8 +61,8 @@ function enteredGroup(key: GroupKey, t: Ordered): string {
 }
 
 /**
- * A group's tasks in stable order: oldest arrival first (a queue: new rows append), Completed newest first, Scheduled
- * by start time; ties by id. A row moves only when it changes group.
+ * A group's tasks in stable order: oldest arrival first (a queue: new rows append), Completed newest first; ties by
+ * id. A row moves only when it changes group.
  */
 export function groupOrder<T extends Ordered>(key: GroupKey, tasks: readonly T[]): T[] {
   const sign = key === "completed" ? -1 : 1;

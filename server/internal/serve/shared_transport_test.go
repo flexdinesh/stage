@@ -590,14 +590,24 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tz := "UTC"
-	one, err := database.CreateTask(ctx, db.NewTask{
-		Title: "One-shot due during setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.Connection(), WorkspaceID: seed.WorkspaceID,
-		StartAt: &due, StartTz: &tz,
+	// A fire that spawned its task before the server stopped, not launched.
+	spawner, err := database.CreateSchedule(ctx, db.NewSchedule{
+		Title: "Spawned before setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.Connection(), WorkspaceID: seed.WorkspaceID,
+		Cron: "*/5 * * * *", Tz: "UTC",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := disk.Write(ctx, func(tx store.Tx) error {
+		return tx.Schedules().SetNextRun(ctx, spawner.ID, &due)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fired, err := database.FireSchedule(ctx, spawner.ID, time.Now(), time.Minute)
+	if err != nil || fired.TaskID == nil {
+		t.Fatalf("spawn before setup = %+v, %v", fired, err)
+	}
+	one := db.Task{ID: *fired.TaskID}
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}}
@@ -620,7 +630,7 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 		}
 		select {
 		case <-deadline:
-			t.Fatalf("due task did not resume after claim: %s", got.State)
+			t.Fatalf("spawned task did not launch after claim: %s", got.State)
 		case <-tick.C:
 		}
 	}

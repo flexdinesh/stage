@@ -39,7 +39,7 @@ Base path `/api`. JSON in and out (`Content-Type: application/json`). Field name
 | InteractionMode | `default` `plan` (default `default`) |
 | Delivery | `send` `steer` `queue` (default `send`) |
 | StartMode | `auto` (a tree member launches once its needs are completed in Stage) `manual` (it reads `ready` and notifies; the user starts it). New tree default `auto`; a task's own `startMode` null inherits the tree's |
-| Readiness | `blocked` (a need lacks user acceptance) `ready` (every need has user acceptance, no start time, and manual, no needs or an agent-claimed tree); backlog tree members only, else null |
+| Readiness | `blocked` (a need lacks user acceptance) `ready` (every need has user acceptance, and manual, no needs or an agent-claimed tree); backlog tree members only, else null |
 | NotificationEvent | `needs_input` `failed` `ready` `completed` `tree_completed` `schedule_started` `schedule_skipped` `done` (display order; `done` is an untracked session's finished run) |
 | ProjectSource | `app` (created via stage) `t3` (imported from T3) |
 | T3State | `unreachable` `unpaired` `expired` `rejected` `connected` (see [T3 details](#t3-details)) |
@@ -837,8 +837,6 @@ attempt is consumed.
   "dependents": [9],
   "adopted": false,
   "readyAt": null,
-  "startAt": null,
-  "startTz": null,
   "scheduleId": null,
   "scheduleTitle": null,
   "originSession": null,
@@ -872,7 +870,6 @@ attempt is consumed.
 - `treeId` / `treeTitle`: the task's tree (see "Trees"); null outside one. `needs`: tasks in the same tree this one needs (by id); `dependents`: tasks that need this one. Both `[]` outside a tree.
 - `startMode`: the task's own start mode (null = inherit the tree's); `effectiveStartMode`: `startMode`, else the tree's; null outside a tree. `readiness`: see "Tree rules". `readyAt`: when a manual task's needs all have user acceptance (the `ready` notification); cleared when it stops being ready or launches.
 - `adopted`: the task tracks an existing harness session (see "Adopt session"); `prompt` is `""`.
-- `startAt` (UTC instant) / `startTz` (IANA zone it was entered in): one-shot start time of a `backlog` task; the scheduler launches it at that time (see "Schedule rules"). Both null or both set; non-null only while the task is in `backlog` (any launch clears them). Never set together with `needs`.
 - `scheduleId` / `scheduleTitle`: the recurring schedule that spawned this task (null for ordinary tasks, or once the schedule is deleted).
 - `originSession` / `originSessionTitle`: the session that created the task (agent CLI/MCP provenance; spawned schedule tasks inherit the schedule's). Title is the mirrored session title, null when not mirrored. Not editable.
 - `attachments`: the task's images (`Attachment`, upload order), sent with the prompt on every launch. Default `[]`. See "Images".
@@ -912,24 +909,21 @@ Body `CreateTaskRequest`:
   "startMode": null,             // optional: auto | manual; omitted = inherit the tree's
   "originSession": null,         // optional: {connectionId, externalSessionId}, the session creating the task (provenance)
   "attachmentIds": [4],          // optional: staged uploads to attach (max 8)
-  "startLocal": null,            // optional: one-shot start, wall time "YYYY-MM-DDTHH:mm" in startTz
-  "startTz": null,               // required with startLocal: IANA zone, e.g. "America/New_York"
   "start": false                 // optional: true = Save & start (not with needs or needsSession)
 }
 ```
-201 `Task` (state `backlog`, or `launching` when started). 400 (incl. an `attachmentIds` entry that is not a staged upload, more than 8; `startLocal` without `startTz` or vice versa; unknown zone; unparseable `startLocal`; a start time not in the future; `startLocal` together with needs or `start: true`; `start: true` with needs; bad `startMode`). 404 project / tree / need / `needsSession` (session not mirrored). 409 tree rule broken (e.g. needs in different trees) or `needsSession` not adoptable. The removed T3 model inputs `providerInstanceId`, `model`, `modelOptions`, `runtimeMode` and `interactionMode` are 400 `<field> was removed in API v8; send executionConfig with connectionId` (also on update and on schedules). `handoff` is 400 `handoff was removed in API v9: ...` (also on update and on schedules; handoff is always on, see "Handoff"). An omitted `executionConfig` runs on the harness defaults. Start errors retain the task: preflight/rejection leaves backlog; uncertainty remains launching.
+201 `Task` (state `backlog`, or `launching` when started). 400 (incl. an `attachmentIds` entry that is not a staged upload, more than 8; `start: true` with needs; bad `startMode`). 404 project / tree / need / `needsSession` (session not mirrored). 409 tree rule broken (e.g. needs in different trees) or `needsSession` not adoptable. The removed T3 model inputs `providerInstanceId`, `model`, `modelOptions`, `runtimeMode` and `interactionMode` are 400 `<field> was removed in API v8; send executionConfig with connectionId` (also on update and on schedules). `handoff` is 400 `handoff was removed in API v9: ...` (also on update and on schedules; handoff is always on, see "Handoff"). The removed one-shot start inputs `startLocal` and `startTz` are 400 `<field> was removed in API v9; tasks have no one-shot start (start it, or create a schedule for recurring work)` (also on update and on schedules; [ADR 0020](adr/0020-remove-one-shot-start.md)). An omitted `executionConfig` runs on the harness defaults. Start errors retain the task: preflight/rejection leaves backlog; uncertainty remains launching.
 
-Immediate and one-shot starts require `connectionId` and a nonempty
+An immediate start requires `connectionId` and a nonempty
 `workspaceId`. With an exact selector, omitting `projectId` associates the
 task with that workspace's current group, with historical context as a
 fallback for an ungrouped row. For planning, provide `projectId` and a
 title; add `connectionId` to plan on a harness, and omit `workspaceId` or
 send null. Without `connectionId` the task names no harness
 ([ADR 0019](adr/0019-tasks-without-a-connection.md)): `workspaceId`,
-`executionConfig`, `start` or a one-shot time with it is 409
+`executionConfig` or `start` with it is 409
 `destination_required` (`executionConfig` is 400). The caller's connection
-is never borrowed. Select an exact workspace before starting or adding a
-one-shot time. `bindingId`
+is never borrowed. Select an exact workspace before starting. `bindingId`
 returns 400 with replacement guidance. [Workspace selection](#task-and-schedule-workspace-selection)
 
 ### `GET /api/tasks/:id`
@@ -958,14 +952,14 @@ uses Stage's observation cache and works without a live connection.
 400 invalid attempt. 404 no session recorded for that task and attempt.
 
 ### `PATCH /api/tasks/:id`
-Body `UpdateTaskRequest`: any of `projectId title prompt connectionId workspaceId executionConfig` `attachmentIds` `startLocal` `startTz` `startMode`. `executionConfig` replaces the stored config; a `connectionId` change needs one. `connectionId: null` removes the harness: it clears the workspace and resets `executionConfig` to the harness defaults (with a non-null `workspaceId` or a start time, 409 `destination_required`). `bindingId` and the removed T3 model inputs return 400 (see create).
+Body `UpdateTaskRequest`: any of `projectId title prompt connectionId workspaceId executionConfig` `attachmentIds` `startMode`. `executionConfig` replaces the stored config; a `connectionId` change needs one. `connectionId: null` removes the harness: it clears the workspace and resets `executionConfig` to the harness defaults (with a non-null `workspaceId`, 409 `destination_required`). `bindingId` and the removed T3 model inputs return 400 (see create).
 In `backlog` all fields are editable; otherwise only `title` (409 for others).
 A changed `title` on a task whose session Stage launched (not an adopted one) renames that session in its harness when the connection offers `sessionRename` ([execution.md](execution.md#session-rename)). The rename runs after the response, in the background, within 10 s; it never fails the update. A declared-unavailable `sessionRename` is skipped. Any other failure appends a system note (`actor.kind` `system`, `cause.kind` `session_rename`) to the task's journal: "Could not rename the <harness> session: <reason>". `attachmentIds` is the exact image set: the task's own ids to keep plus staged uploads to add; the task's images not listed are deleted (400 for ids that are neither, more than 8).
-`startLocal` + `startTz` (backlog only, 409 otherwise) set the one-shot start (same 400 rules as create); both `null` clears it; a task with needs cannot have one (400). `startMode`: `auto|manual`, `null` inherits the tree's (backlog only). Needs change with `PUT /api/tasks/:id/needs`; tree membership with the tree endpoints.
+`startMode`: `auto|manual`, `null` inherits the tree's (backlog only). Needs change with `PUT /api/tasks/:id/needs`; tree membership with the tree endpoints.
 200 `Task`. 404.
 
 ### `PUT /api/tasks/:id/needs`
-Body `{ "needs": number[] }` (required; `[]` clears them): replaces the task's needs per "Tree rules". A task outside a tree joins its needs' tree (or a new one). 200 `Task`. 400 missing `needs`, or needs on a task with a start time. 404 task / need. 409 tree rule broken.
+Body `{ "needs": number[] }` (required; `[]` clears them): replaces the task's needs per "Tree rules". A task outside a tree joins its needs' tree (or a new one). 200 `Task`. 400 missing `needs`. 404 task / need. 409 tree rule broken.
 
 ### `DELETE /api/tasks/:id`
 Only a task that never started and has no recorded work (`deletable`). 204. 409 when active (stop first), protected by notes/execution (archive instead), or in a done or archived tree. In a tree it is spliced out first: its dependents take over its needs (A→X→B becomes A→B).
@@ -1204,7 +1198,7 @@ prevented; Stage sees it only as the task's next state.
 - Edit and move return 204, 404 when `:qid` has left the queue (dispatched, cancelled or consumed), 403 `self_action_forbidden` on the caller's own task and 409 `operation_unavailable` with the declared reason. Success records "Queued message edited from Stage" or "Queued message moved from Stage" without the text.
 
 ### `POST /api/tasks/:id/duplicate`
-New `backlog` task with the same project, title, prompt, images (copied), execution config (launch options included); no copied notes, no tree, no needs, no start time, no schedule.
+New `backlog` task with the same project, title, prompt, images (copied), execution config (launch options included); no copied notes, no tree, no needs, no schedule.
 An optional JSON draft takes `title`, `prompt`, `connectionId`, `workspaceId`, and optional `projectId`, `executionConfig`, and `attachmentIds` under the create rules. For a draft, `attachmentIds` selects source images to copy and staged images to attach. Both forms record the source link in the copy's journal.
 201 `Task`. 404. 409 for an adopted task.
 
@@ -1342,7 +1336,7 @@ Once a task's current launch attempt has an agent claim, open or ended by a repo
 
 ## Schedules
 
-A schedule is a recurring task template: on each cron fire it spawns a new task (`scheduleId` set) with its config and images and starts it. One-shot starts are not schedules; they are `startAt` on a backlog task.
+A schedule is a recurring task template: on each cron fire it spawns a new task (`scheduleId` set) with its config and images and starts it. Stage has no one-shot start time on a task ([ADR 0020](adr/0020-remove-one-shot-start.md)).
 
 `Schedule`:
 ```json
@@ -1391,7 +1385,7 @@ Query (optional): `project` (project id), `dueWithin` (Go duration, e.g. `24h`: 
 200 `{ "schedules": Schedule[] }` ordered by `nextRunAt` asc (paused last), then id.
 
 ### `POST /api/schedules`
-Body `CreateScheduleRequest`: shared task config (`projectId connectionId workspaceId title prompt executionConfig attachmentIds originSession`), `notes` (initial-note template for each spawned task), required `cron` and `tz`, optional `paused` (default false). Example: `"cron": "0 2 * * *", "tz": "America/New_York"`. `initialNote`, `treeId`, `needs`, `needsSession`, `startMode`, `start`, `startLocal`, `startTz` are 400; spawned tasks are standalone.
+Body `CreateScheduleRequest`: shared task config (`projectId connectionId workspaceId title prompt executionConfig attachmentIds originSession`), `notes` (initial-note template for each spawned task), required `cron` and `tz`, optional `paused` (default false). Example: `"cron": "0 2 * * *", "tz": "America/New_York"`. `initialNote`, `treeId`, `needs`, `needsSession`, `startMode` and `start` are 400 (`startLocal` and `startTz` as removed inputs); spawned tasks are standalone.
 `connectionId` and `workspaceId` are required together, or both omitted for a draft saved with `paused: true` ([ADR 0019](adr/0019-tasks-without-a-connection.md)). 201 `Schedule` (`connectionId` null for a draft). 400 (invalid cron or zone, plus task field rules). 404 project. A missing destination on an unpaused schedule, or a connection without a workspace, returns 409 `destination_required`.
 
 ### `GET /api/schedules/:id`
@@ -1413,13 +1407,13 @@ Body `{ "cron": "0 2 * * 1-5", "tz": "America/New_York" }`. 200 `{ "next": [ISO,
 
 ### Schedule rules
 - The scheduler ticks every 15s (and on start).
-- One-shot: a `backlog` task with `startAt <= now` is launched (`startAt` cleared); the `launching` event detail reads `scheduled start` or `scheduled start, late by 12m` when more than a minute late (e.g. server was down: late starts are not skipped). Manual Start now also clears `startAt`.
 - A schedule with no connection is always paused, so it never fires; Run now is 409 `destination_required`.
 - Recurring, per unpaused schedule with `nextRunAt <= now`, in one transaction (holds the database write lock):
   - `now - nextRunAt > 2m` (server was down): record one `missed` run (`detail`: `missed N fires`), advance `nextRunAt` to the first fire after now. Nothing starts.
-  - A previous spawned task still `backlog` (pending launch), `launching`, `running` or `needs_input`: record `skipped` (`detail`: `#41 still running`), advance. A task in `done` does not block a schedule, even while awaiting acceptance.
+  - A previous spawned task still pending (spawned by a fire and not launched yet, or held), `launching`, `running` or `needs_input`: record `skipped` (`detail`: `#41 still running`), advance. A task in `done` does not block a schedule, even while awaiting acceptance.
   - A missing or unavailable workspace pin records a `skipped` run with the repair reason and advances `nextRunAt`.
-  - Else spawn a task (config + images copied, `scheduleId`, `startAt = fireAt`, `startTz = tz`), record `started`, advance. The one-shot pass then launches it (a crash in between still launches it on restart).
+  - Else spawn a `backlog` task (config + images copied, `scheduleId`), record `started` with the task, advance.
+- Then the scheduler launches every task a fire spawned (a `started` run) that is still `backlog`, never launched and not held, oldest fire first. A crash between spawn and launch still launches it on restart. The `launching` event detail reads `scheduled start`, or `scheduled start, late by 12m` when more than a minute after the fire (the server was down). A launch refused for its destination or connection holds the task (`lastError` names the repair; start it manually); a held task still skips fires. Archived tasks wait. Run now's task is started by the request, never by the scheduler. Deleting the schedule drops its runs, so a spawned task not launched yet stays in backlog.
 - Fires are computed in the schedule's `tz`; a fire is never run twice (`nextRunAt` advances in the same transaction).
 - A cron fire that spawns a task notifies `schedule_started` ("Schedule started"); a fire recorded `skipped` or `missed` notifies `schedule_skipped` ("Schedule skipped"). Run now never notifies. Both use group `schedule:<id>`, tag `schedule-<id>` and `url` `/schedules/<id>`. A failed launch notifies as usual (`failed`).
 
@@ -1520,6 +1514,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 - One way to finish (no version bump; [ADR 0016](adr/0016-agent-run-tasks.md#one-way-to-finish)): agents finish with `report_task`, their own task included, and a report also takes a `done` task that is not completed. `GET /api/tasks/:id/completion-preview` and `POST /api/tasks/:id/complete` become human routes; MCP drops `get_completion_preview` and `complete_task` (71 tools), the CLI drops `task preview|complete`. Complete and reopen lose `self_action_forbidden`; reopen's `revision` is optional. No migration.
 - Agent operation parity (additive, no version bump; [ADR 0011](adr/0011-agent-operation-parity.md)): agent callers may complete, reopen, list and answer requests, send messages, read opening prompts, create, rename and archive projects, read project events, edit group membership, manage snippets and delete attachments. 403 `agent_forbidden` on respond and send is now `self_action_forbidden`, only for the caller's own task. `PATCH /api/projects/:id` keeps omitted fields.
 
+- One-shot starts removed ([ADR 0020](adr/0020-remove-one-shot-start.md)): Task drops `startAt` and `startTz`; task create and update reject `startLocal` and `startTz` (table below); MCP `create_task` and `update_task` drop them, and the CLI drops `task add|edit --start-at` and `--tz`. Schedules launch the tasks they spawn directly. Migration 0063.
+
 - Workspace add (additive, no version bump; [ADR 0012](adr/0012-harness-workspace-add.md)): `POST /api/connections/:connectionId/workspaces`, capabilities `workspaceSources` and operation `workspaceAdd`, field kind `path`, MCP `list_workspace_sources` and `add_workspace`, CLI `stage workspaces sources|add`. Project events add type `workspace_added` and `actor`, `cause` and `sourceMachineId`. Workers relay `adapter.workspaceAdd` behind the `workspaceAdder` trait without a protocol change.
 
 Task detail and MCP `get_task` omit the former `batch` field. To list tasks created by a session, use `originConnectionId` and `originSessionId` on `GET /api/tasks` or `list_tasks {originSession}` in MCP.
@@ -1539,6 +1535,7 @@ Removed inputs return 400. MCP and CLI surface the same validation text where ap
 | Pushed observation `links.app` | `observations[i].links.app was removed in API v9` |
 | Pushed observation `reply.messageId` | `observations[i].reply.messageId was removed in API v9` |
 | Pushed observation `reply.position` | `observations[i].reply.position was removed in API v9` |
+| `startLocal` or `startTz` on task or schedule create and update ([ADR 0020](adr/0020-remove-one-shot-start.md)) | `<field> was removed in API v9; tasks have no one-shot start (start it, or create a schedule for recurring work)` |
 
 `wait_task` also rejects any other unknown state with `until: invalid state "<s>" (want one of ...)`.
 
@@ -1548,7 +1545,7 @@ Breaking, so `apiVersion` is 8 and v7 clients refuse this server. T3 is no longe
 
 - Removed inputs, 400 naming the replacement (`<field> was removed in API v8; send executionConfig with connectionId`): `providerInstanceId`, `model`, `modelOptions`, `runtimeMode` and `interactionMode` on task and schedule create and update. Send `executionConfig` with `connectionId`.
 - Task and schedule create take `connectionId` and `workspaceId`. See [current workspace selection](#task-and-schedule-workspace-selection). An omitted `executionConfig` runs on the harness defaults.
-- Tasks and schedules without a harness connection ([ADR 0019](adr/0019-tasks-without-a-connection.md)): Task and Schedule `connectionId` and Task `harness` may be null; create and edit accept no connection (PATCH `connectionId: null` removes it); the prompt is optional (a blank prompt launches with the title); a schedule with no connection saves only paused; a released member with no connection reads `ready`. MCP and the CLI no longer borrow the caller's connection for backlog; `update_task` and `update_schedule` take `connectionId: null`, and `task edit` and `schedule edit` take `--no-connection`. Migration 0062.
+- Tasks and schedules without a harness connection ([ADR 0019](adr/0019-tasks-without-a-connection.md)): Task and Schedule `connectionId` and Task `harness` may be null; create and edit accept no connection (PATCH `connectionId: null` removes it); the prompt is optional (a blank prompt launches with the title); a schedule with no connection saves only paused; a released member with no connection reads `ready`. MCP and the CLI no longer borrow the caller's connection for backlog; `update_task` and `update_schedule` take `connectionId: null`, and `task edit` and `schedule edit` take `--no-connection`. Migration 0063.
 - Removed routes: `GET /api/catalog` (404; use `GET /api/connections/:connectionId/capabilities`), `GET /api/connections/t3/projects` (use the connection id), and the T3 thread read `GET /api/connections/:connectionId/sessions/:id` (404; use `…/context`).
 - Removed fields: `thread` on task detail (use `session`, `links`, `finalReply`, `runStartedAt` / `runEndedAt` and `lastWordPreview`, now derived from the session's observation for every harness).
 - References: a bare session id or `…/sessions/<id>` names no connection: 400 without `connectionId`. T3 web and `t3code://` links resolve only through the T3 connection's adapter.
@@ -1621,8 +1618,8 @@ Reusable prompt text, inserted into prompts, follow-ups and notes by typing `/` 
 
 Send `connectionId` and `workspaceId` from
 `GET /api/projects?view=destinations` or the connection inventory. The
-exact pair is required for immediate start, a one-shot start and an
-unpaused schedule. A backlog task can provide `projectId` with or without
+exact pair is required for immediate start and an unpaused
+schedule. A backlog task can provide `projectId` with or without
 `connectionId` for planning and omit the workspace; with neither it has no
 harness until one is chosen. With an exact pair, an optional
 `projectId` organizes the work. When omitted, Stage resolves the
@@ -1798,14 +1795,14 @@ Execution `state` records the run's status. `acceptanceId` (nullable), `acceptan
 
 ## Tree rules
 
-- Needs (create `needs`, `PUT /api/tasks/:id/needs`, tree `needs`), 409 unless noted: change only in `backlog` (an unchanged set is a no-op in any state); not with a start time (400); each need exists (404), is not the task, is in the task's tree, and does not (transitively) need the task (no loops). An accepted need is allowed.
+- Needs (create `needs`, `PUT /api/tasks/:id/needs`, tree `needs`), 409 unless noted: change only in `backlog` (an unchanged set is a no-op in any state); each need exists (404), is not the task, is in the task's tree, and does not (transitively) need the task (no loops). An accepted need is allowed.
 - Joining a tree without needs (create with `treeId`, add to tree, adopt) makes a root, parallel to the other roots; `needs` chain the task after those members, and tasks that need the same member run in parallel. Nothing defaults needs: chaining is always explicit.
 - Create with `needs` and no `treeId` joins the needs' tree; needs outside any tree are pulled in; with no tree among them a new `auto` tree is created, titled after the first need. Needs in different trees (or another tree than `treeId`) 409. `needsSession` adopts that session first (see "Adopt session") and adds it as the first need. One transaction.
 - Tasks inherit the tree's start mode by default (`startMode` omitted or null; CLI/MCP also accept `inherit`). Set shared policy on the tree, and explicit task `auto` or `manual` only for an exception. In an auto tree a task created or joined after its needs already have user acceptance launches at once; agent guidance treats that as expected and does not steer to `manual` to avoid it. Tree mode changes preserve explicit overrides; clear a task's override to make it inherit again.
-- `start: true` or a start time with needs is 400. A non-backlog task may join a tree only without needs.
+- `start: true` with needs is 400. A non-backlog task may join a tree only without needs.
 - A need is passed only when `acceptanceId` is non-null. Execution success, stopping, failure and PR merge never release new work; a harness closure releases work only through inferred completion. Complete the need in Stage or edit dependencies.
-- `readiness` (backlog members only, else null): `blocked` while a need lacks user acceptance; `ready` when every need has user acceptance, there is no start time, and the task is manual, has no needs, is in an agent-claimed tree or names no harness connection (Stage cannot launch it; [ADR 0019](adr/0019-tasks-without-a-connection.md)). Ready marking (`readyAt`, the episode and its notification) runs in one pass that does not depend on any connection; each connection's release pass launches only members on that connection. Roots read `ready` (auto never launches them; the user starts them, or Start ready).
-- Release runner (on user or inferred completion/reopening, every transition out of `backlog`, every tree change, at startup and every 10s): launches every `auto` member whose needs all have user acceptance (no start time, not adopted, tree not agent-claimed); a `manual` member with needs that became ready, or any such member of an agent-claimed tree, gets `readyAt` and a `ready: needs completed` event once per episode and notifies `ready`.
+- `readiness` (backlog members only, else null): `blocked` while a need lacks user acceptance; `ready` when every need has user acceptance and the task is manual, has no needs, is in an agent-claimed tree or names no harness connection (Stage cannot launch it; [ADR 0019](adr/0019-tasks-without-a-connection.md)). Ready marking (`readyAt`, the episode and its notification) runs in one pass that does not depend on any connection; each connection's release pass launches only members on that connection. Roots read `ready` (auto never launches them; the user starts them, or Start ready).
+- Release runner (on user or inferred completion/reopening, every transition out of `backlog`, every tree change, at startup and every 10s): launches every `auto` member whose needs all have user acceptance (not adopted, tree not agent-claimed); a `manual` member with needs that became ready, or any such member of an agent-claimed tree, gets `readyAt` and a `ready: needs completed` event once per episode and notifies `ready`.
 - Agent-claimed tree (`POST /api/trees/:id/claim`, see "Agent-run tasks"): Stage launches no member on its own; the automatic launch claim refuses one (`Tree N is agent-run: Stage starts none of its members on its own.`). Start and Start ready stay allowed. Release resumes automatic launches. A backlog member with needs in an unclaimed auto tree cannot be claimed (409 `tree_claim_required`). `readyAt` clears when it stops being ready or launches.
 - Splice (remove from tree, delete, move to another tree): each dependent drops the task and takes over its needs (A→X→B becomes A→B, deduplicated); the task loses its needs and leaves the tree; an emptied tree is archived. Splicing an unfinished middle task can make dependents ready at once.
 - Moving between trees = remove + add (no merge). `POST /api/trees/:id/dissolve` dissolves a tree.
@@ -1815,7 +1812,7 @@ Execution `state` records the run's status. `acceptanceId` (nullable), `acceptan
 
 - A tree is `open`, `done` (marked done by hand: the remaining tasks will not be worked on) or `archived`. A task is archived when `archivedAt` is set. "Closed" = an archived task, or a member of a done or archived tree.
 - Marking done or archiving needs no member (or the task itself) in `launching|running|needs_input` (409 naming it). Members keep their states. Only standalone tasks are archived one by one; a tree member is closed with its tree.
-- A closed tree releases nothing (no auto launch, no `readiness`, no `ready` notification, no due one-shot start), and rejects structural changes with 409 (`tree N is done: reopen it first`): add or move a task into or out of it, set needs, remove from tree, delete a member, create a task with its `treeId`, adopt into it, change `startMode`, start ready. Rename, status, delete and dissolve stay allowed. An archived task waits too (no due one-shot start) and cannot join a tree (409 `unarchive it first`).
+- A closed tree releases nothing (no auto launch, no `readiness`, no `ready` notification), and rejects structural changes with 409 (`tree N is done: reopen it first`): add or move a task into or out of it, set needs, remove from tree, delete a member, create a task with its `treeId`, adopt into it, change `startMode`, start ready. Rename, status, delete and dissolve stay allowed. An archived task waits too (a spawned task is not launched) and cannot join a tree (409 `unarchive it first`).
 - Closed tasks and trees leave the default lists (`GET /api/tasks`, `GET /api/trees`), so they leave the Dashboard; `closed=true|all` and `status=done|archived|all` list them.
 - Activity may unarchive a standalone task. A done or archived tree stays closed until the user explicitly reopens it. Task completion or reopening never reopens its tree.
 - Delete only work that never started and has no recorded work (notes or execution): `DELETE /api/tasks/:id`, and `DELETE /api/trees/:id` for a tree with no recorded work whose members are all deletable (it deletes them). Tree protection survives recorded members leaving. Archive recorded work instead; dissolving or emptying preserves the archived tree identity and journal.

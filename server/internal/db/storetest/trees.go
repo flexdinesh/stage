@@ -432,17 +432,6 @@ func caseReadinessAndLaunchable(t *testing.T, open Factory) {
 			t.Fatalf("need %s: dependent launchable", st)
 		}
 	}
-	// A root with a start time waits on it (no readiness).
-	root := mustTask(t, s, ctx, p.ID, "root", nil)
-	tree := mustTree(t, s, ctx, "timed", "", db.TreeMember{TaskID: root.ID})
-	at := time.Now().Add(time.Hour)
-	tz := "UTC"
-	if _, err := s.UpdateTask(ctx, root.ID, db.TaskPatch{StartAt: db.Optional[time.Time]{Set: true, V: at}, StartTz: db.Optional[string]{Set: true, V: tz}}); err != nil {
-		t.Fatal(err)
-	}
-	if r := readiness(getTask(t, s, ctx, root.ID)); r != "-" {
-		t.Fatalf("timed root %s (tree %d)", r, tree.ID)
-	}
 	startable, err := s.StartableInTree(ctx, *b.TreeID)
 	if err != nil || !slices.Equal(startable, []int64{b.ID}) {
 		t.Fatalf("startable %v %v", startable, err)

@@ -504,7 +504,6 @@ func TestTaskNeedsSession(t *testing.T) {
 	s := runningSession(t, e, p.T3ProjectID, "Agent session")
 
 	e.agentTask(p.ID, "x", map[string]any{"needsSession": e.t3Session(s), "startMode": "auto", "start": true}, 400)
-	e.agentTask(p.ID, "y", map[string]any{"needsSession": e.t3Session(s), "startMode": "auto", "startLocal": "2999-01-01T10:00", "startTz": "UTC"}, 400)
 	// Removed v5 inputs are rejected.
 	e.agentTask(p.ID, "z", map[string]any{"needsSessionId": s, "startMode": "auto"}, 400)
 	e.agentTask(p.ID, "z", map[string]any{"originThreadId": s}, 400)

@@ -2,7 +2,7 @@ package api_test
 
 import (
 	"fmt"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,77 +30,34 @@ type schedule struct {
 
 type startTask struct {
 	task
-	StartAt       *time.Time `json:"startAt"`
-	StartTz       *string    `json:"startTz"`
-	ScheduleID    *int64     `json:"scheduleId"`
-	ScheduleTitle *string    `json:"scheduleTitle"`
+	ScheduleID    *int64  `json:"scheduleId"`
+	ScheduleTitle *string `json:"scheduleTitle"`
 }
 
-func TestTaskStartTime(t *testing.T) {
+// TestRemovedOneShotStart: startLocal and startTz were removed in API v9.
+func TestRemovedOneShotStart(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/start")
-	loc, err := time.LoadLocation("Asia/Kolkata")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wall := time.Now().In(loc).Add(2 * time.Hour).Truncate(time.Minute)
-	local := wall.Format("2006-01-02T15:04")
-	body := func(extra map[string]any) map[string]any {
-		b := e.taskBody(p.ID, "later", map[string]any{"prompt": "x"})
-		for k, v := range extra {
-			b[k] = v
-		}
-		return b
-	}
-
-	var tk startTask
-	e.must("POST", "/api/tasks", body(map[string]any{"startLocal": local, "startTz": "Asia/Kolkata"}), 201, &tk)
-	if tk.State != "backlog" || tk.StartAt == nil || !tk.StartAt.Equal(wall) || tk.StartTz == nil || *tk.StartTz != "Asia/Kolkata" {
-		t.Fatalf("created = %+v start %v", tk.task, tk.StartAt)
-	}
-
-	other := e.task(p.ID, "other", nil)
-	past := time.Now().In(loc).Add(-time.Hour).Format("2006-01-02T15:04")
-	for name, extra := range map[string]map[string]any{
-		"with needs": {"startLocal": local, "startTz": "Asia/Kolkata", "needs": []int64{other.ID}},
-		"with start": {"startLocal": local, "startTz": "Asia/Kolkata", "start": true},
-		"past":       {"startLocal": past, "startTz": "Asia/Kolkata"},
-		"bad tz":     {"startLocal": local, "startTz": "Nope/Zone"},
-		"no tz":      {"startLocal": local},
-		"bad format": {"startLocal": "tomorrow", "startTz": "UTC"},
-	} {
-		if code := e.do("POST", "/api/tasks", body(extra), nil); code != 400 {
-			t.Errorf("%s: status %d, want 400", name, code)
-		}
-	}
-
+	tk := e.task(p.ID, "later", nil)
 	path := fmt.Sprintf("/api/tasks/%d", tk.ID)
-	e.must("PUT", path+"/needs", map[string]any{"needs": []int64{other.ID}}, 400, nil)
-	e.must("PATCH", path, map[string]any{"startLocal": local}, 400, nil)
-	e.must("PATCH", path, map[string]any{"workspaceId": nil}, 409, nil)
-	var got startTask
-	e.must("PATCH", path, map[string]any{"startLocal": nil, "startTz": nil}, 200, &got)
-	e.must("PUT", path+"/needs", map[string]any{"needs": []int64{other.ID}}, 200, &got)
-	if got.StartAt != nil || !slices.Equal(got.Needs, []int64{other.ID}) {
-		t.Fatalf("switch to needs = %+v", got)
+	for _, field := range []string{"startLocal", "startTz"} {
+		create := e.taskBody(p.ID, "timed", map[string]any{"prompt": "x", field: "2999-01-01T10:00"})
+		var out errOut
+		e.must("POST", "/api/tasks", create, 400, &out)
+		if !strings.Contains(out.Error, field+" was removed in API v9") {
+			t.Fatalf("create %s: %+v", field, out)
+		}
+		e.must("PATCH", path, map[string]any{field: nil}, 400, &out)
+		if !strings.Contains(out.Error, field+" was removed in API v9") {
+			t.Fatalf("update %s: %+v", field, out)
+		}
 	}
-	e.must("PATCH", path, map[string]any{"startLocal": local, "startTz": "UTC"}, 400, nil)
-	e.must("PUT", path+"/needs", map[string]any{"needs": []int64{}}, 200, nil)
-	e.must("PATCH", path, map[string]any{"startLocal": local, "startTz": "UTC"}, 200, &got)
-	if got.StartAt == nil || len(got.Needs) != 0 || *got.StartTz != "UTC" {
-		t.Fatalf("switch to start = %+v", got)
-	}
-
-	// Start now clears the start time.
-	e.must("POST", path+"/start", nil, 200, &got)
-	if got.State != "running" || got.StartAt != nil || got.StartTz != nil {
-		t.Fatalf("started = %+v", got)
-	}
-	e.must("PATCH", path, map[string]any{"startLocal": local, "startTz": "UTC"}, 409, nil)
-	var dup startTask
-	e.must("POST", path+"/duplicate", nil, 201, &dup)
-	if dup.StartAt != nil || dup.ScheduleID != nil {
-		t.Fatalf("duplicate = %+v", dup)
+	var raw map[string]any
+	e.must("GET", path, nil, 200, &raw)
+	for _, field := range []string{"startAt", "startTz"} {
+		if _, ok := raw[field]; ok {
+			t.Fatalf("task JSON still has %s: %v", field, raw)
+		}
 	}
 }
 
@@ -120,14 +77,13 @@ func TestSchedulesAPI(t *testing.T) {
 		return b
 	}
 	for name, extra := range map[string]map[string]any{
-		"bad cron":   {"cron": "61 * * * *"},
-		"every":      {"cron": "@every 5m"},
-		"cron tz":    {"cron": "CRON_TZ=UTC 0 2 * * *"},
-		"bad tz":     {"cron": "0 2 * * *", "tz": "Nope/Zone"},
-		"no cron":    {},
-		"no title":   {"cron": "0 2 * * *", "title": ""},
-		"startLocal": {"cron": "0 2 * * *", "startLocal": "2030-01-01T00:00", "startTz": "UTC"},
-		"needs":      {"cron": "0 2 * * *", "needs": []int64{1}},
+		"bad cron": {"cron": "61 * * * *"},
+		"every":    {"cron": "@every 5m"},
+		"cron tz":  {"cron": "CRON_TZ=UTC 0 2 * * *"},
+		"bad tz":   {"cron": "0 2 * * *", "tz": "Nope/Zone"},
+		"no cron":  {},
+		"no title": {"cron": "0 2 * * *", "title": ""},
+		"needs":    {"cron": "0 2 * * *", "needs": []int64{1}},
 	} {
 		if code := e.do("POST", "/api/schedules", with(extra), nil); code != 400 {
 			t.Errorf("%s: status %d, want 400", name, code)
@@ -152,7 +108,7 @@ func TestSchedulesAPI(t *testing.T) {
 	var tk startTask
 	e.must("POST", path+"/run", nil, 201, &tk)
 	if tk.State != "running" || tk.ScheduleID == nil || *tk.ScheduleID != sc.ID || tk.ScheduleTitle == nil || *tk.ScheduleTitle != "nightly" ||
-		len(tk.Attachments) != 1 || tk.Attachments[0].ID == img.ID || tk.StartAt != nil {
+		len(tk.Attachments) != 1 || tk.Attachments[0].ID == img.ID {
 		t.Fatalf("run now = %+v", tk)
 	}
 	if last := e.fake.Launched[len(e.fake.Launched)-1]; len(last.Attachments) != 1 {

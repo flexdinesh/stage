@@ -261,17 +261,16 @@ func caseArchiveTaskRules(t *testing.T, open Factory) {
 		t.Fatalf("unarchive %+v %v", got, err)
 	}
 
-	// An unstarted task can be archived too; its one-shot start waits.
-	timed := mustTask(t, s, ctx, p.ID, "timed", nil)
-	at := time.Now().Add(-time.Minute).UTC()
-	tz := "UTC"
-	if _, err := s.UpdateTask(ctx, timed.ID, db.TaskPatch{StartAt: db.Optional[time.Time]{Set: true, V: at},
-		StartTz: db.Optional[string]{Set: true, V: tz}}); err != nil {
-		t.Fatal(err)
+	// An unlaunched spawned task can be archived too; its launch waits.
+	sc := mustSchedule(t, s, ctx, p.ID, "*/5 * * * *")
+	fired := mustFire(t, s, ctx, sc.ID, sc.NextRunAt.Add(time.Second))
+	if fired.TaskID == nil {
+		t.Fatalf("fire %+v", fired)
 	}
+	timed := getTask(t, s, ctx, *fired.TaskID)
 	due := func() []int64 {
 		t.Helper()
-		ds, err := s.DueOneShots(ctx, time.Now())
+		ds, err := s.PendingLaunches(ctx, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

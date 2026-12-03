@@ -18,7 +18,7 @@ func init() {
 	register("FireSchedule", caseFireSchedule)
 	register("SchedulePauseAndDelete", caseSchedulePauseAndDelete)
 	register("TaskScheduleFilter", caseTaskScheduleFilter)
-	register("TaskStartAt", caseTaskStartAt)
+	register("SchedulePendingLaunches", caseSchedulePendingLaunches)
 }
 
 func mustSchedule(t *testing.T, s *db.Store, ctx context.Context, projectID int64, cron string) db.Schedule {
@@ -114,7 +114,7 @@ func caseFireSchedule(t *testing.T, open Factory) {
 		t.Fatalf("early fire = %+v", res)
 	}
 
-	// Due within grace: spawns a backlog task starting at the fire time.
+	// Due within grace: spawns a backlog task the scheduler launches.
 	now := fire.Add(30 * time.Second)
 	res := mustFire(t, s, ctx, sc.ID, now)
 	if res.Outcome != db.RunStarted || res.TaskID == nil {
@@ -124,7 +124,7 @@ func caseFireSchedule(t *testing.T, open Factory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.State != db.StateBacklog || task.StartAt == nil || !task.StartAt.Equal(fire) || task.StartTz == nil || *task.StartTz != "UTC" ||
+	if task.State != db.StateBacklog || task.LaunchAttempt != 0 ||
 		task.ScheduleID == nil || *task.ScheduleID != sc.ID || task.ScheduleTitle == nil || *task.ScheduleTitle != "nightly" ||
 		task.Title != "nightly" {
 		t.Fatalf("spawned = %+v", task)
@@ -138,7 +138,7 @@ func caseFireSchedule(t *testing.T, open Factory) {
 		t.Fatalf("run = %+v", r)
 	}
 
-	// Pending (backlog with start time) previous run skips the next fire.
+	// A pending (spawned, not launched) previous run skips the next fire.
 	fire = *got.NextRunAt
 	if res := mustFire(t, s, ctx, sc.ID, fire.Add(time.Second)); res.Outcome != db.RunSkipped {
 		t.Fatalf("pending fire = %+v", res)
@@ -213,7 +213,7 @@ func caseSchedulePauseAndDelete(t *testing.T, open Factory) {
 	}
 
 	task, err := s.RunScheduleNow(ctx, sc.ID)
-	if err != nil || task.ScheduleID == nil || task.StartAt != nil {
+	if err != nil || task.ScheduleID == nil || task.State != db.StateBacklog {
 		t.Fatalf("run now = %+v %v", task, err)
 	}
 	if r := lastRun(t, s, ctx, sc.ID); r.Outcome != db.RunManual {
@@ -276,65 +276,61 @@ func caseTaskScheduleFilter(t *testing.T, open Factory) {
 	}
 }
 
-func caseTaskStartAt(t *testing.T, open Factory) {
+// caseSchedulePendingLaunches: a task a cron fire spawned is pending until
+// launched or held; run now spawns are their caller's to start.
+func caseSchedulePendingLaunches(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj")
-	a := mustTask(t, s, ctx, p.ID, "a", nil)
-	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	tz := "Asia/Kolkata"
-	b, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection,
-		ProjectID: p.ID, Title: "b", Prompt: "p",
-		StartAt: &at, StartTz: &tz,
-	})
-	if err != nil || b.StartAt == nil || !b.StartAt.Equal(at) || *b.StartTz != tz {
-		t.Fatalf("create = %+v %v", b, err)
-	}
-	// A start time excludes needs, both ways; clearing one allows the other.
-	var invalid *db.InvalidError
-	if _, err := s.SetNeeds(ctx, b.ID, []int64{a.ID}); !errors.As(err, &invalid) {
-		t.Fatalf("needs with start = %v", err)
-	}
-	if got, _ := s.GetTask(ctx, a.ID); got.TreeID != nil {
-		t.Fatalf("refused needs must roll back the tree: %+v", got)
-	}
-	b, err = s.UpdateTask(ctx, b.ID, db.TaskPatch{
-		StartAt: db.Optional[time.Time]{Set: true, Null: true}, StartTz: db.Optional[string]{Set: true, Null: true},
-	})
-	if err != nil || b.StartAt != nil {
-		t.Fatalf("clear start = %+v %v", b, err)
-	}
-	if b, err = s.SetNeeds(ctx, b.ID, []int64{a.ID}); err != nil || !slices.Equal(b.Needs, []int64{a.ID}) {
-		t.Fatalf("needs after clearing start = %+v %v", b, err)
-	}
-	if _, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{StartAt: db.Optional[time.Time]{Set: true, V: at}, StartTz: db.Optional[string]{Set: true, V: tz}}); !errors.As(err, &invalid) {
-		t.Fatalf("start with needs = %v", err)
-	}
-	if _, err := s.SetNeeds(ctx, b.ID, nil); err != nil {
+	sc := mustSchedule(t, s, ctx, p.ID, "*/5 * * * *")
+	fire := *sc.NextRunAt
+	if _, err := s.RunScheduleNow(ctx, sc.ID); err != nil {
 		t.Fatal(err)
 	}
-	b, err = s.UpdateTask(ctx, b.ID, db.TaskPatch{StartAt: db.Optional[time.Time]{Set: true, V: at}, StartTz: db.Optional[string]{Set: true, V: tz}})
-	if err != nil || b.StartAt == nil || len(b.Needs) != 0 {
-		t.Fatalf("switch back to start = %+v %v", b, err)
+	mustTask(t, s, ctx, p.ID, "plain", nil)
+	if due, err := s.PendingLaunches(ctx, 0); err != nil || len(due) != 0 {
+		t.Fatalf("pending before a fire = %+v %v", due, err)
 	}
-	due, _ := s.DueOneShots(ctx, at.Add(-time.Second))
-	if len(due) != 0 {
-		t.Fatalf("early due = %+v", due)
+	res := mustFire(t, s, ctx, sc.ID, fire.Add(time.Second))
+	if res.TaskID == nil {
+		t.Fatalf("fire = %+v", res)
 	}
-	due, _ = s.DueOneShots(ctx, at)
-	if len(due) != 1 || due[0].ID != b.ID {
-		t.Fatalf("due = %+v", due)
+	pending := func(connection int64) []db.DueTask {
+		t.Helper()
+		due, err := s.PendingLaunches(ctx, connection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return due
 	}
-	// A launch clears the start time; duplicate never copies it.
-	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: b.ID, From: []db.TaskState{db.StateBacklog}, To: db.StateLaunching, BeginAttempt: true}); err != nil {
+	if due := pending(0); len(due) != 1 || due[0].ID != *res.TaskID || !due[0].FireAt.Equal(fire) {
+		t.Fatalf("pending = %+v, want task %d at %v", due, *res.TaskID, fire)
+	}
+	if due := pending(dbtest.T3Connection); len(due) != 1 {
+		t.Fatalf("pending on its connection = %+v", due)
+	}
+	if due := pending(dbtest.T3Connection + 100); len(due) != 0 {
+		t.Fatalf("pending on another connection = %+v", due)
+	}
+	// While it is pending the next fire skips.
+	next := mustFire(t, s, ctx, sc.ID, fire.Add(5*time.Minute+time.Second))
+	if next.Outcome != db.RunSkipped {
+		t.Fatalf("fire while pending = %+v", next)
+	}
+	// Held: no longer pending, still blocks fires.
+	if err := s.HoldScheduled(ctx, *res.TaskID, "connection unavailable"); err != nil {
 		t.Fatal(err)
 	}
-	b, _ = s.GetTask(ctx, b.ID)
-	if b.StartAt != nil || b.StartTz != nil {
-		t.Fatalf("launch kept start = %+v", b)
+	if due := pending(0); len(due) != 0 {
+		t.Fatalf("held task pending = %+v", due)
 	}
-	// Start fields are backlog-only.
-	var conflict *db.ConflictError
-	if _, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{StartAt: db.Optional[time.Time]{Set: true, V: at}, StartTz: db.Optional[string]{Set: true, V: tz}}); !errors.As(err, &conflict) {
-		t.Fatalf("start outside backlog = %v", err)
+	if held := mustFire(t, s, ctx, sc.ID, fire.Add(10*time.Minute+time.Second)); held.Outcome != db.RunSkipped {
+		t.Fatalf("fire while held = %+v", held)
+	}
+	// A launch (manual Start of the held task) ends it.
+	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: *res.TaskID, From: []db.TaskState{db.StateBacklog}, To: db.StateLaunching, BeginAttempt: true}); err != nil {
+		t.Fatal(err)
+	}
+	if due := pending(0); len(due) != 0 {
+		t.Fatalf("launched task pending = %+v", due)
 	}
 }

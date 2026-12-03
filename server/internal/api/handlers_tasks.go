@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/cronexpr"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -86,8 +85,6 @@ type taskConfigReq struct {
 	Needs           []int64             `json:"needs"`
 	StartMode       *db.StartMode       `json:"startMode"`
 	AttachmentIDs   []int64             `json:"attachmentIds"`
-	StartLocal      *string             `json:"startLocal"`
-	StartTz         *string             `json:"startTz"`
 	Start           bool                `json:"start"`
 }
 
@@ -157,7 +154,7 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	}
 	in.WorkspaceID = req.WorkspaceID.V
 	in.UnresolvedWorkspace = in.WorkspaceID == ""
-	if in.UnresolvedWorkspace && (req.Start || req.StartLocal != nil || req.StartTz != nil) {
+	if in.UnresolvedWorkspace && req.Start {
 		return in, db.DestinationRequired()
 	}
 	if req.ProjectID == nil && in.WorkspaceID == "" {
@@ -169,47 +166,7 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	if in.Title == "" {
 		return in, db.Invalid("title is required")
 	}
-	var err error
-	if in.StartAt, err = startAt(req.StartLocal, req.StartTz, time.Now()); err != nil {
-		return in, err
-	}
-	if in.StartAt != nil {
-		in.StartTz = req.StartTz
-		if hasNeeds {
-			return in, db.Invalid("a task can have a start time or needs, not both")
-		}
-		if req.Start {
-			return in, db.Invalid("a task with a start time cannot also start now")
-		}
-	}
 	return in, nil
-}
-
-// startLocalLayout is the startLocal wall-time format.
-const startLocalLayout = "2006-01-02T15:04"
-
-// startAt converts a one-shot start (wall time local in zone tz) into an
-// instant, which must be after now. Both nil: no start.
-func startAt(local, tz *string, now time.Time) (*time.Time, error) {
-	if local == nil && tz == nil {
-		return nil, nil
-	}
-	if local == nil || tz == nil {
-		return nil, db.Invalid("startLocal and startTz must be set together")
-	}
-	loc, err := cronexpr.Zone(*tz)
-	if err != nil {
-		return nil, db.Invalid("%s", err.Error())
-	}
-	at, err := time.ParseInLocation(startLocalLayout, strings.TrimSpace(*local), loc)
-	if err != nil {
-		return nil, db.Invalid("invalid startLocal %q (want YYYY-MM-DDTHH:mm)", *local)
-	}
-	if !at.After(now) {
-		return nil, db.Invalid("start time %s %s is not in the future", *local, *tz)
-	}
-	at = at.UTC()
-	return &at, nil
 }
 
 func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
@@ -346,25 +303,6 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.StartMode.Set && !p.StartMode.Null && !p.StartMode.V.Valid() {
 		return db.Invalid("invalid startMode %q (want auto|manual or null)", p.StartMode.V)
-	}
-	if p.StartLocal.Set || p.StartTz.Set {
-		if p.StartLocal.Set != p.StartTz.Set || p.StartLocal.Null != p.StartTz.Null {
-			return db.Invalid("startLocal and startTz must be set (or null) together")
-		}
-		at, err := startAt(p.StartLocal.Ptr(), p.StartTz.Ptr(), time.Now())
-		if err != nil {
-			return err
-		}
-		p.StartAt = db.Optional[time.Time]{Set: true, Null: at == nil}
-		if at != nil {
-			if p.WorkspaceID.Null || !p.WorkspaceID.Set && current.WorkspaceID == "" {
-				return db.DestinationRequired()
-			}
-			p.StartAt.V = *at
-		}
-	}
-	if p.WorkspaceID.Null && current.StartAt != nil && !p.StartAt.Null {
-		return db.DestinationRequired()
 	}
 	task, err := s.Store.UpdateTask(r.Context(), id, p)
 	if err != nil {

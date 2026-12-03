@@ -76,6 +76,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	60: {{name: "handoff column dropped; startable tasks that had it off journaled", seed: seedV0060Handoff, check: checkV0060HandoffAlwaysOn}},
 	61: {{name: "steering tables, hold, note and playbook dropped; other snippets kept", seed: seedV0061Steering, check: checkV0061DropTreeSteering}},
 	62: {{name: "task and schedule connection optional; rows kept", seed: seedV0062Connections, check: checkV0062OptionalConnection}},
+	63: {{name: "one-shot starts noted and dropped; spawned launches kept", seed: seedV0032(v0063StartAtSeed...), check: checkV0063DropStartAt}},
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each
@@ -1152,4 +1153,32 @@ func checkV0039ObservationProducers(t *testing.T, pool *sql.DB) {
 	}
 	wantPGRows(t, pool, `SELECT CAST(count(*) AS TEXT) FROM observation_producers`, "0")
 	wantPGRows(t, pool, `SELECT CAST(count(*) AS TEXT) FROM observation_dispositions`, "0")
+}
+
+// v0063StartAtSeed matches SQLite's: a user's one-shot start on a tree
+// member with past attempts, a cron-spawned task not launched yet and a
+// finished task.
+var v0063StartAtSeed = []string{
+	`INSERT INTO projects(id,title) VALUES(4,'P')`,
+	`INSERT INTO harness_connections(id,machine_id,harness) VALUES(4,1,'t3')`,
+	`INSERT INTO session_identities(id,connection_id,external_id) VALUES(5,4,'sess')`,
+	`INSERT INTO task_trees(id,title) VALUES(1,'tree')`,
+	`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id) VALUES(1,4,'S','p','*/5 * * * *','UTC',4)`,
+	`INSERT INTO tasks(id,project_id,title,prompt,state,tree_id,session_id,launch_attempt,schedule_id,start_at,start_tz,connection_id) VALUES
+	 (6,4,'One-shot','p','backlog',1,5,2,NULL,'2026-12-01T09:30:00Z','Asia/Kolkata',4),
+	 (7,4,'Spawned','p','backlog',NULL,NULL,0,1,'2026-12-01T10:00:00Z','UTC',4),
+	 (8,4,'Needle done','p','done',NULL,NULL,1,NULL,NULL,NULL,4)`,
+	`INSERT INTO schedule_runs(schedule_id,fire_at,outcome,task_id) VALUES(1,'2026-12-01T10:00:00Z','started',7)`,
+}
+
+func checkV0063DropStartAt(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tasks' AND column_name IN ('start_at', 'start_tz')`, "0")
+	wantPGRows(t, pool, `SELECT count(*)::text FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'tasks_due_start_idx'`, "0")
+	wantPGRows(t, pool, `SELECT count(*)::text FROM pg_constraint WHERE conname = 'tasks_start_pair'`, "0")
+	// Only the user's one-shot start is noted; the spawned task still launches.
+	wantPGRows(t, pool, `SELECT concat_ws('|', task_id, tree_id, source_session_id, attempt, text) FROM journal_entries WHERE kind='event' AND event_type='task_event'`,
+		"6|1|5|2|One-shot starts were removed: this task no longer starts at 2026-12-01 09:30 UTC. Start it manually.")
+	wantPGRows(t, pool, `SELECT concat_ws('|', id, state, launch_attempt, COALESCE(schedule_id::text, 'NULL')) FROM tasks ORDER BY id`,
+		"6|backlog|2|NULL", "7|backlog|0|1", "8|done|1|NULL")
 }

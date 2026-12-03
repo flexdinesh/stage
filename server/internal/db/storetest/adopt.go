@@ -230,10 +230,4 @@ func caseCreateTaskNeedsSession(t *testing.T, open Factory) {
 	if err != nil || !slices.Equal(c.Needs, []int64{owner.ID}) || *c.TreeID != *b.TreeID {
 		t.Fatalf("second %+v %v", c, err)
 	}
-	var invalid *db.InvalidError
-	at := now.Add(time.Hour)
-	if _, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "x", Prompt: "p",
-		NeedsSession: ptr(session("caller")), StartAt: &at, StartTz: ptr("UTC")}); !errors.As(err, &invalid) {
-		t.Fatalf("start time with a session need: %v", err)
-	}
 }

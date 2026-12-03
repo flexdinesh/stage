@@ -16,7 +16,7 @@ The marketing and documentation site for stage, a self-hosted task manager for c
 stage sits beside the harness rather than replacing it, and treats every harness equally: Claude Code, Codex, OpenCode and T3 Code, always listed alphabetically at equal weight, none presented as the default. The harness is where sessions run; stage owns the backlog, run order, schedules and the cross-project, cross-harness view no harness provides, and lets a waiting session be answered in stage or from a phone. The site sells exactly those reasons, the ones stage was built for:
 1. Backlog tasks: save prompts with harness, model, effort and workspace now, start them later.
 2. Trees: a task waits for the tasks it needs; it starts when Stage records their completion, carrying a handoff from each.
-3. Scheduled and cron tasks: one-shot at a time, or a recurring schedule that spawns a task per fire.
+3. Scheduled tasks: a recurring schedule that spawns and starts a task per fire.
 4. Planning sessions: a session plans a complex job, breaks it into independent work, and uses stage's MCP to create tasks and a tree of the dependent ones, each on the harness and model that suit it.
 5. PWA and push notifications: install stage, get a push when a session needs input, answer it in the task's Session tab in a tap.
 

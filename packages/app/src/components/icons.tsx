@@ -101,7 +101,7 @@ export const IconBell = sharp(BellIcon);
 export const IconTriangleAlert = sharp(TriangleAlertIcon);
 export const IconRefresh = sharp(RefreshCwIcon);
 export const IconPlug = sharp(PlugIcon);
-/** One-shot start time ("at 02:00"). */
+/** Clock: a session activity event. */
 export const IconClock = sharp(ClockIcon, 12);
 /** Recurring schedule. */
 export const IconRepeat = sharp(RepeatIcon, 12);

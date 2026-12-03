@@ -6,14 +6,10 @@ import {
   buildCron,
   cronSummary,
   lastRun,
-  defaultStartLocal,
-  localToInstant,
   parseCron,
   parsePreviewKey,
   previewKey,
   repeatSummary,
-  toLocalInput,
-  until,
   wallTime,
 } from "../src/lib/schedules.ts";
 
@@ -58,33 +54,11 @@ test("summaries read as plain language", () => {
   assert.equal(cronSummary("0 */6 * * *"), "cron 0 */6 * * *");
 });
 
-test("wall time converts both ways in a zone", () => {
-  const iso = "2026-11-11T20:30:00Z";
-  assert.equal(toLocalInput(iso, "Asia/Kolkata"), "2026-11-12T02:00");
-  assert.equal(localToInstant("2026-11-12T02:00", "Asia/Kolkata"), Date.parse(iso));
-  assert.equal(localToInstant("2026-07-01T09:00", "America/New_York"), Date.parse("2026-07-01T13:00:00Z"));
-  assert.equal(localToInstant("2026-12-01T09:00", "America/New_York"), Date.parse("2026-12-01T14:00:00Z"));
-  assert.equal(localToInstant("nope", "UTC"), null);
-});
-
-test("default start is the next full hour of wall time", () => {
-  const now = Date.parse("2026-11-11T20:10:30Z"); // 01:40:30 IST
-  assert.equal(defaultStartLocal("Asia/Kolkata", now), "2026-11-12T02:00");
-  assert.equal(defaultStartLocal("UTC", now), "2026-11-11T21:00");
-});
-
 test("wallTime shortens to the clock on the same day", () => {
   const now = Date.parse("2026-11-12T00:00:00Z");
   assert.equal(wallTime("2026-11-12T02:00:00Z", "UTC", { short: true, now }), "02:00");
   assert.equal(wallTime("2026-11-13T02:00:00Z", "UTC", { short: true, now }), "Nov 13 02:00");
   assert.equal(wallTime("2026-11-13T02:00:00Z", "UTC", { now }), "Nov 13 02:00");
-});
-
-test("until formats remaining time", () => {
-  const now = 0;
-  assert.equal(until(-5, now), "now");
-  assert.equal(until((9 * 60 + 12) * 60_000, now), "9h 12m");
-  assert.equal(until((3 * 24 + 4) * 3_600_000, now), "3d 4h");
 });
 
 test("lastRun flags only failed or fire-blocking runs", () => {

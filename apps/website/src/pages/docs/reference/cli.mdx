@@ -62,13 +62,12 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `--tree ID` | join a tree (a parallel root unless `--needs`) |
 | `--start-mode auto\|manual\|inherit` | per-task exception to the tree's start mode; `inherit` clears it |
 | `--start` | launch now |
-| `--start-at YYYY-MM-DDTHH:mm --tz ZONE` | one-shot start at a wall time (`task edit --start-at ""` clears it) |
 | `--initial-note TEXT` | first journal note |
 | `--origin-connection ID --origin-session ID` | on `task ls`: tasks a session created |
 
 Use `stage projects ls --json` to select a matching connection and
-workspace. Pass both flags for immediate or one-shot starts and schedule
-creation. An untimed backlog task can use `--connection ID --project P`
+workspace. Pass both flags for immediate starts and schedule creation. A
+backlog task can use `--connection ID --project P`
 and omit the workspace. When upgrading scripts, replace `--binding` with
 `--workspace-id` and pass the workspace's connection. Use Projects in the
 app to move or separate workspaces previously managed by `projects merge`

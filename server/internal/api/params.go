@@ -49,9 +49,13 @@ const removedWorkspaceField = "workspace"
 // (ADR 0017): handoff is always on.
 const removedHandoffField = "handoff"
 
+// removedStartFields are the one-shot start inputs removed in API v9
+// (ADR 0020).
+var removedStartFields = []string{"startLocal", "startTz"}
+
 // decodeConfig reads a task or schedule body into v (rejecting unknown
-// fields when strict). A removed model, workspace or handoff input is a
-// 400 naming its replacement.
+// fields when strict). A removed model, workspace, handoff or one-shot start
+// input is a 400 naming its replacement.
 func decodeConfig(r *http.Request, v any, strict bool) error {
 	body, err := rawBody(r)
 	if err != nil {
@@ -66,6 +70,11 @@ func decodeConfig(r *http.Request, v any, strict bool) error {
 		}
 		if _, ok := fields["bindingId"]; ok {
 			return db.Invalid("bindingId was retired. Send connectionId and workspaceId from GET /api/projects?view=destinations.")
+		}
+		for _, f := range removedStartFields {
+			if _, ok := fields[f]; ok {
+				return db.Invalid("%s was removed in API v9; tasks have no one-shot start (start it, or create a schedule for recurring work)", f)
+			}
 		}
 		if _, ok := fields[removedWorkspaceField]; ok {
 			return db.Invalid("workspace was removed in API v8; set the harness's launch options in executionConfig.options (worktree, baseRef, branch where the connection declares them; see its capabilities)")

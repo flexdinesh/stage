@@ -74,9 +74,6 @@ export function taskWorkspaceLocation(workspace: TaskWorkspace): string {
 /** A tree member's start mode choice; inherit takes the tree's. */
 export type TreeStartChoice = "inherit" | StartMode;
 
-/** A one-shot start time, or null for none. */
-export type TimedStart = { startLocal: string; startTz: string } | null;
-
 /** A schedule with no harness yet saves paused: it cannot run until it has a destination. */
 export function scheduleBody(template: TaskTemplate, s: { notes: string; attachmentIds: number[]; cron: string; tz: string }): CreateScheduleRequest {
   const { workspaceId, ...fields } = template;
@@ -115,8 +112,7 @@ export function taskCreateBody(
   s: {
     notes: string;
     attachmentIds: number[];
-    timed: TimedStart;
-    /** Start right away (the Now option); ignored with a start time. */
+    /** Start right away (the Now option). */
     startNow: boolean;
     tree: { treeId: number; needs: number[] } | undefined;
     treeStart: TreeStartChoice;
@@ -126,7 +122,7 @@ export function taskCreateBody(
     ...template,
     initialNote: s.notes,
     ...(s.attachmentIds.length === 0 ? {} : { attachmentIds: s.attachmentIds }),
-    ...(s.timed !== null ? s.timed : { start: s.startNow }),
+    start: s.startNow,
     ...(s.tree === undefined ? {} : { treeId: s.tree.treeId }),
     ...(s.tree === undefined || s.tree.needs.length === 0 ? {} : { needs: s.tree.needs }),
     ...(s.tree === undefined || s.treeStart === "inherit" ? {} : { startMode: s.treeStart }),
@@ -140,36 +136,22 @@ export function taskCreateBody(
 export function taskUpdateBody(s: {
   /** The task as the form opened. */
   before: Task;
-  /** The form's start fields as it opened. */
-  openedStart: { mode: string; startLocal: string; tz: string } | null;
   full: boolean;
   template: TaskTemplate;
   attachmentIds: number[];
   /** Set when the form edits it (a tree member), else null. */
   treeStart: TreeStartChoice | null;
-  timed: TimedStart;
 }): UpdateTaskRequest {
   if (!s.full) return { title: s.template.title };
   const baseline = taskEditBaseline(s.before);
   const body = taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds });
   if (s.treeStart !== null && s.treeStart !== (s.before.startMode ?? "inherit")) body.startMode = s.treeStart === "inherit" ? null : s.treeStart;
-  if (s.timed !== null) {
-    const o = s.openedStart;
-    const sameStart = o !== null && o.mode === "at" && o.startLocal === s.timed.startLocal && o.tz === s.timed.startTz;
-    if (!sameStart) {
-      body.startLocal = s.timed.startLocal;
-      body.startTz = s.timed.startTz;
-    }
-  } else if (s.before.startAt !== null) {
-    body.startLocal = null;
-    body.startTz = null;
-  }
   return body;
 }
 
 /**
  * Start options a form disables while its harness cannot launch (launchBlock): every one but Backlog, except `keep`,
- * the timing an edited task opened with, so a title edit never clears its start time.
+ * the selected option, so the control never shows its own choice disabled.
  */
 export function blockedStartModes<M extends string>(modes: readonly M[], blocked: boolean, keep: M | null): M[] {
   return blocked ? modes.filter((m) => m !== "backlog" && m !== keep) : [];

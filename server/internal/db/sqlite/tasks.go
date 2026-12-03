@@ -24,11 +24,11 @@ const (
 	noHarnessSQL = `t.connection_id IS NULL`
 	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.adopted=1 OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
- WHEN t.start_at IS NULL AND (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
+ WHEN (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
-	// releasedSQL: a backlog task with needs, all accepted, and no start time
+	// releasedSQL: a backlog task with needs, all accepted
 	// (auto launches it; manual reads ready and notifies).
-	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.start_at IS NULL AND t.adopted = 0 AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
+	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.adopted = 0 AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
 	// unstartedSQL: task t has no notes or execution history (deletable).
 	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND t.adopted = 0 AND t.recorded_work = 0)`
 )
@@ -44,7 +44,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   t.adopted, t.ready_at, t.launch_attempt, t.last_error,
   t.launched_at, t.finished_at, json_extract(obs.observation,'$.startedAt'), json_extract(obs.observation,'$.endedAt'), substr(json_extract(obs.observation,'$.reply.text'),1,1000), json_extract(obs.observation,'$.reply.updatedAt'),
   t.created_at, t.updated_at,
-  t.start_at, t.start_tz, t.schedule_id, sc.title, (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=t.origin_session_id),
+  t.schedule_id, sc.title, (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=t.origin_session_id),
   COALESCE((SELECT json_group_array(json_object('id', a.id, 'name', a.name, 'mimeType', a.mime_type,
     'sizeBytes', a.size_bytes) ORDER BY a.id) FROM task_attachments a WHERE a.task_id = t.id), '[]'),
   (SELECT max(e.at) FROM task_events e WHERE e.task_id = t.id AND e.to_state = t.state), json_extract(obs.observation,'$.updatedAt'),
@@ -82,7 +82,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.StartMode, &t.EffectiveStartMode, &t.Readiness, &t.Needs, &t.Dependents, &t.Adopted, &t.ReadyAt,
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
-		&t.UpdatedAt, &t.StartAt, &t.StartTz, &t.ScheduleID, &t.ScheduleTitle,
+		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.TreeStatus, &t.Deletable,
 		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun)
@@ -242,10 +242,10 @@ func (r tasks) ProjectBySession(ctx context.Context, sessionID int64) (*int64, e
 func (r tasks) Insert(ctx context.Context, in store.TaskInsert) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `
-INSERT INTO tasks (project_id, title, prompt, start_at, start_tz, schedule_id, start_mode,
+INSERT INTO tasks (project_id, title, prompt, schedule_id, start_mode,
   connection_id, origin_session_id, execution_config, created_by_user_id, source_machine_id, binding_id, workspace_pin)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-		in.ProjectID, in.Title, in.Prompt, in.StartAt, in.StartTz, in.ScheduleID, in.StartMode,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, in.StartMode,
 		in.ConnectionID, in.OriginSessionID, in.ExecutionConfig, in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin,
 	).Scan(&id)
 	return id, err
@@ -261,15 +261,9 @@ func (r tasks) InsertAdopted(ctx context.Context, in store.AdoptedInsert) (int64
 
 func (r tasks) EditState(ctx context.Context, id int64) (store.TaskEditState, error) {
 	var e store.TaskEditState
-	err := r.QueryRow(ctx, `SELECT state, execution_config, adopted, connection_id, project_id, binding_id, workspace_pin,
-  (SELECT count(*) FROM task_needs WHERE task_id = tasks.id) FROM tasks WHERE id = $1`, id).
-		Scan(&e.State, &e.ExecutionConfig, &e.Adopted, &e.ConnectionID, &e.ProjectID, &e.BindingID, &e.WorkspacePin, &e.Needs)
+	err := r.QueryRow(ctx, `SELECT state, execution_config, adopted, connection_id, project_id, binding_id, workspace_pin FROM tasks WHERE id = $1`, id).
+		Scan(&e.State, &e.ExecutionConfig, &e.Adopted, &e.ConnectionID, &e.ProjectID, &e.BindingID, &e.WorkspacePin)
 	return e, notFound(err)
-}
-
-func (r tasks) SetStart(ctx context.Context, id int64, at *time.Time, tz *string) error {
-	_, err := r.Exec(ctx, `UPDATE tasks SET start_at = $2, start_tz = $3 WHERE id = $1`, id, at, tz)
-	return err
 }
 
 func (r tasks) Update(ctx context.Context, id int64, u store.TaskUpdate) error {
@@ -374,8 +368,6 @@ UPDATE tasks SET
   last_error = CASE WHEN $3 THEN NULL WHEN $5 IS NOT NULL THEN $5 ELSE last_error END,
   finished_at = CASE WHEN $3 THEN NULL
                      WHEN $6 AND finished_at IS NULL THEN COALESCE($9,`+nowSQL+`) ELSE finished_at END,
-  start_at = CASE WHEN $3 THEN NULL ELSE start_at END,
-  start_tz = CASE WHEN $3 THEN NULL ELSE start_tz END,
   ready_at = CASE WHEN $3 THEN NULL ELSE ready_at END,
   updated_at = `+nowSQL+`
 WHERE id = $1 RETURNING launch_attempt, COALESCE(launch_request_id, '')`,
@@ -405,7 +397,7 @@ func (r tasks) NoteBlocked(ctx context.Context, id int64, reason string) (bool, 
 }
 
 func (r tasks) HoldScheduled(ctx context.Context, id int64, reason string) (bool, error) {
-	tag, err := r.Exec(ctx, `UPDATE tasks SET scheduled_hold=1,start_at=NULL,start_tz=NULL,last_error=$2,updated_at=stage_now() WHERE id=$1 AND state='backlog' AND start_at IS NOT NULL`, id, reason)
+	tag, err := r.Exec(ctx, `UPDATE tasks SET scheduled_hold=1,last_error=$2,updated_at=stage_now() WHERE id=$1 AND state='backlog' AND launch_attempt=0 AND scheduled_hold=0`, id, reason)
 	return err == nil && tag.RowsAffected() > 0, err
 }
 

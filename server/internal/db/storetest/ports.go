@@ -262,17 +262,15 @@ func casePortTimeMicroseconds(t *testing.T, open Factory) {
 		t.Fatalf("lastSeenAt %+v, want %v", info, want.Add(time.Microsecond))
 	}
 
-	// Through the Store: a task's one-shot start.
+	// Through the Store: a spawned task's fire time.
 	s := db.NewStore(e)
 	p := mustProject(t, s, ctx, "p")
-	tz := "Asia/Kolkata"
-	task, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "later", Prompt: "p", StartAt: &in, StartTz: &tz})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := getTask(t, s, ctx, task.ID)
-	if got.StartAt == nil || !got.StartAt.Equal(want) || got.StartAt.Location() != time.UTC {
-		t.Fatalf("startAt %v, want %v UTC", got.StartAt, want)
+	sc := mustSchedule(t, s, ctx, p.ID, "*/5 * * * *")
+	fire := *sc.NextRunAt
+	mustFire(t, s, ctx, sc.ID, fire.Add(time.Second))
+	due, err := s.PendingLaunches(ctx, 0)
+	if err != nil || len(due) != 1 || !due[0].FireAt.Equal(fire) || due[0].FireAt.Location() != time.UTC {
+		t.Fatalf("pending %+v %v, want fire %v UTC", due, err, fire)
 	}
 }
 

@@ -110,6 +110,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	60: {{"handoff column dropped; startable tasks that had it off journaled", seedV0060Handoff, checkV0060HandoffAlwaysOn}},
 	61: {{"steering tables, hold, note and playbook dropped; other snippets kept", seedV0061Steering, checkV0061DropTreeSteering}},
 	62: {{"task and schedule connection optional; rows, search and ids kept", seedV0062Connections, checkV0062OptionalConnection}},
+	63: {{"one-shot starts noted and dropped; spawned launches kept", seedV0063StartAt, checkV0063DropStartAt}},
 }
 
 func seedV0061Steering(t *testing.T, pool *sqlite.DB) {
@@ -1456,4 +1457,61 @@ func checkV0039ObservationProducers(t *testing.T, pool *sqlite.DB) {
 	}
 	wantRows(t, pool, `SELECT CAST(count(*) AS TEXT) FROM observation_producers`, "0")
 	wantRows(t, pool, `SELECT CAST(count(*) AS TEXT) FROM observation_dispositions`, "0")
+}
+
+// v0063StartAtSeed: a user's one-shot start on a tree member with past
+// attempts, a cron-spawned task not launched yet, a finished task for search,
+// and a deleted id for the sequence.
+var v0063StartAtSeed = []string{
+	`INSERT INTO projects(id,title) VALUES(4,'P')`,
+	`INSERT INTO harness_connections(id,machine_id,harness) VALUES(4,1,'t3')`,
+	`INSERT INTO session_identities(id,connection_id,external_id) VALUES(5,4,'sess')`,
+	`INSERT INTO task_trees(id,title) VALUES(1,'tree')`,
+	`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id) VALUES(1,4,'S','p','*/5 * * * *','UTC',4)`,
+	`INSERT INTO tasks(id,project_id,title,prompt,state,tree_id,session_id,launch_attempt,schedule_id,start_at,start_tz,connection_id) VALUES
+	 (6,4,'One-shot','p','backlog',1,5,2,NULL,'2026-12-01T09:30:00.000000Z','Asia/Kolkata',4),
+	 (7,4,'Spawned','p','backlog',NULL,NULL,0,1,'2026-12-01T10:00:00.000000Z','UTC',4),
+	 (8,4,'Needle done','p','done',NULL,NULL,1,NULL,NULL,NULL,4),
+	 (9,4,'gone','p','backlog',NULL,NULL,0,NULL,NULL,NULL,4)`,
+	`DELETE FROM tasks WHERE id=9`,
+	`INSERT INTO schedule_runs(schedule_id,fire_at,outcome,task_id) VALUES(1,'2026-12-01T10:00:00.000000Z','started',7)`,
+}
+
+func seedV0063StartAt(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	for _, q := range v0063StartAtSeed {
+		mustExec(t, pool, q)
+	}
+}
+
+func checkV0063DropStartAt(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	for _, col := range []string{"start_at", "start_tz"} {
+		if columnExists(t, pool, "tasks", col) {
+			t.Errorf("tasks.%s kept", col)
+		}
+	}
+	if indexExists(t, pool, "tasks_due_start_idx") {
+		t.Error("tasks_due_start_idx kept")
+	}
+	for _, name := range []string{"tasks_state_idx", "tasks_project_id_idx", "tasks_created_at_idx", "tasks_schedule_idx",
+		"tasks_tree_idx", "tasks_archived_idx", "task_session_identity"} {
+		if !indexExists(t, pool, name) {
+			t.Errorf("index %s missing", name)
+		}
+	}
+	for _, name := range []string{"tasks_fts_insert", "tasks_fts_delete", "tasks_fts_update"} {
+		if !triggerExists(t, pool, name) {
+			t.Errorf("trigger %s missing", name)
+		}
+	}
+	wantRows(t, pool, `PRAGMA foreign_key_check`)
+	// Only the user's one-shot start is noted; the spawned task still launches.
+	wantRows(t, pool, `SELECT task_id,tree_id,source_session_id,attempt,text FROM journal_entries WHERE kind='event' AND event_type='task_event'`,
+		"6|1|5|2|One-shot starts were removed: this task no longer starts at 2026-12-01 09:30 UTC. Start it manually.")
+	wantRows(t, pool, `SELECT id,state,tree_id,session_id,launch_attempt,schedule_id,connection_id FROM tasks ORDER BY id`,
+		"6|backlog|1|5|2|NULL|4", "7|backlog|NULL|NULL|0|1|4", "8|done|NULL|NULL|1|NULL|4")
+	wantRows(t, pool, `SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH 'Needle'`, "8")
+	mustExec(t, pool, `INSERT INTO tasks(project_id,title,prompt,connection_id) VALUES(4,'new','p',4)`)
+	wantRows(t, pool, `SELECT max(id) FROM tasks`, "10")
 }

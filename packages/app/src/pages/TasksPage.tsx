@@ -126,7 +126,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
 
   const body = (key: GroupKey, list: Task[]) => {
     if (key === "completed") return <CompletedRows items={mergeCompleted(list)} emptyText={GROUP_META.completed.empty} showProject={!scoped} />;
-    if (key === "scheduled") return <ScheduledRows tasks={list} schedules={schedules} emptyText={GROUP_META.scheduled.empty} showProject={!scoped} />;
+    if (key === "scheduled") return <ScheduledRows schedules={schedules} emptyText={GROUP_META.scheduled.empty} showProject={!scoped} />;
     return (
       <>
         {key === "done" ? <CompleteAllFailures state={completeAll} /> : null}

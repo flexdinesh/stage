@@ -3,7 +3,7 @@ import type { Schedule, Task } from "../api/types.ts";
 import { isFolded, needsEpisode, parseFold, toggleFold, type GroupKey } from "../lib/dashboard.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { ScheduleRow } from "./ScheduleList.tsx";
-import { TaskRow, TaskRowsSkeleton } from "./TaskList.tsx";
+import { TaskRowsSkeleton } from "./TaskList.tsx";
 import { DisclosureButton, EmptyState, Marker, Meta, Panel, Row, RowList, SkeletonBar, TextButton, cx, toneClass, type ChipTone } from "./ui.tsx";
 
 export interface GroupMeta {
@@ -63,7 +63,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Scheduled",
     short: "sched",
     tone: "idle",
-    empty: "Nothing scheduled in the next 24 hours. Pick At time or Repeat under Start in New task.",
+    empty: "Nothing scheduled in the next 24 hours. Pick Repeat under Start in New task.",
   },
   completed: {
     title: "Completed · last 7 days",
@@ -235,36 +235,25 @@ export function StatStrip<K extends string>({
   );
 }
 
-/** Scheduled group: timed backlog tasks and due schedules interleaved, soonest first. */
-type ScheduledItem = { kind: "task"; task: Task; at: number } | { kind: "schedule"; schedule: Schedule; at: number };
-
 const ms = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : new Date(iso).getTime());
 
+/** Scheduled group: due schedules, soonest first. */
 export function ScheduledRows({
-  tasks,
   schedules,
   emptyText,
   showProject,
 }: {
-  tasks: readonly Task[];
   schedules: readonly Schedule[];
   emptyText: string;
   showProject: boolean;
 }) {
-  const items = [
-    ...tasks.map((task): ScheduledItem => ({ kind: "task", task, at: ms(task.startAt) })),
-    ...schedules.map((schedule): ScheduledItem => ({ kind: "schedule", schedule, at: ms(schedule.nextRunAt) })),
-  ].toSorted((a, b) => a.at - b.at);
+  const items = schedules.toSorted((a, b) => ms(a.nextRunAt) - ms(b.nextRunAt));
   if (items.length === 0) return <EmptyState inset>{emptyText}</EmptyState>;
   return (
     <RowList>
-      {items.map((item) => (
-        <Row key={item.kind === "task" ? `task-${item.task.id}` : `schedule-${item.schedule.id}`} bare>
-          {item.kind === "task" ? (
-            <TaskRow task={item.task} showProject={showProject} showTree />
-          ) : (
-            <ScheduleRow schedule={item.schedule} showProject={showProject} actions="run" />
-          )}
+      {items.map((schedule) => (
+        <Row key={schedule.id} bare>
+          <ScheduleRow schedule={schedule} showProject={showProject} actions="run" />
         </Row>
       ))}
     </RowList>

@@ -369,8 +369,6 @@ func TestCreateWithNeedsResolvesTree(t *testing.T) {
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{99999}}, 404, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "startMode": "soon"}, 400, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{a.ID}, "start": true}, 400, nil)
-	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{a.ID},
-		"startLocal": "2999-01-01T10:00", "startTz": "UTC"}, 400, nil)
 
 	f := e.task(p.ID, "f", map[string]any{"treeId": ta.ID, "startMode": "manual"})
 	if f.TreeID == nil || *f.TreeID != ta.ID || len(f.Needs) != 0 || readinessOf(f) != "ready" ||

@@ -29,7 +29,6 @@ import {
 import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
 import { useIdParam } from "../lib/params.ts";
-import { browserTimeZone, wallTime } from "../lib/schedules.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
@@ -92,23 +91,15 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
           ...(task.tree === null ? [] : [{ label: task.tree.title, to: treeTaskPath(task.tree.id, task.id) }]),
           { label: `task ${task.id}` },
         ]}
-        {...(task.startAt === null && task.scheduleId === null
+        {...(task.scheduleId === null
           ? {}
           : {
               meta: (
                 <>
-                  {task.startAt === null ? null : (
-                    <span title={dateTime(task.startAt)}>{`starts ${wallTime(task.startAt, task.startTz ?? browserTimeZone(), { zone: true })}`}</span>
-                  )}
-                  {task.startAt !== null && task.scheduleId !== null ? " · " : null}
-                  {task.scheduleId === null ? null : (
-                    <>
-                      {"from "}
-                      <TextLink to={`/schedules/${task.scheduleId}`} className="text-fg">
-                        {task.scheduleTitle ?? `schedule #${task.scheduleId}`}
-                      </TextLink>
-                    </>
-                  )}
+                  {"from "}
+                  <TextLink to={`/schedules/${task.scheduleId}`} className="text-fg">
+                    {task.scheduleTitle ?? `schedule #${task.scheduleId}`}
+                  </TextLink>
                 </>
               ),
             })}
@@ -300,9 +291,8 @@ export function TaskRoute() {
                     busy={start.isPending}
                     disabled={retired || block !== null}
                     onClick={() => start.mutate()}
-                    {...(lockedHint !== undefined || task.startAt === null ? {} : { title: "Starts now instead of at the scheduled time" })}
                   >
-                    {task.state !== "backlog" ? "Restart" : task.startAt !== null ? "Start now" : "Start"}
+                    {task.state !== "backlog" ? "Restart" : "Start"}
                   </Button>
                 </BlockedReason>
               ) : null}
@@ -437,11 +427,6 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
             <span className="wrap-anywhere">{part.value}</span>
           </Detail>
         ))}
-        {task.startAt === null ? null : (
-          <Detail label="Starts">
-            <span title={dateTime(task.startAt)}>{wallTime(task.startAt, task.startTz ?? browserTimeZone(), { zone: true })}</span>
-          </Detail>
-        )}
         {task.needs.length === 0 ? null : (
           <Detail label="Needs">
             <span className="flex flex-wrap gap-x-2">

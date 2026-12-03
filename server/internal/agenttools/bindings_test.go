@@ -48,7 +48,6 @@ func TestMCPLaunchRequiresExactDestination(t *testing.T) {
 		args map[string]any
 	}{
 		{"create_task", map[string]any{"start": true}},
-		{"create_task", map[string]any{"startLocal": "2027-01-01T09:00", "startTz": "UTC"}},
 		{"create_schedule", map[string]any{"cron": "@daily", "tz": "UTC"}},
 	} {
 		tc.args["project"], tc.args["connectionId"], tc.args["title"], tc.args["prompt"] = "1", 7, "Work", "Do it"

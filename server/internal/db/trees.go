@@ -816,7 +816,7 @@ func spliceOutTo(ctx context.Context, tx store.Tx, id int64, destination *int64)
 
 // setNeeds replaces id's needs (docs/api.md "Tree rules"; 409 unless noted):
 // needs change only in backlog (an unchanged set is a no-op in any state);
-// not with a start time (400); each need exists (404), is not the task, is
+// each need exists (404), is not the task, is
 // in the task's tree, and does not (transitively) need the task. A completed
 // need is allowed.
 func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
@@ -828,7 +828,7 @@ func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
 	if err != nil {
 		return fmt.Errorf("task %d: %w", id, err)
 	}
-	state, tree, startAt := ns.State, ns.TreeID, ns.StartAt
+	state, tree := ns.State, ns.TreeID
 	cur, err := tr.Needs(ctx, id)
 	if err != nil {
 		return err
@@ -843,9 +843,6 @@ func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
 	}
 	if state != StateBacklog {
 		return Conflict("task %d is %s: needs change only in backlog", id, state)
-	}
-	if len(want) > 0 && startAt != nil {
-		return errStartAndNeeds
 	}
 	for _, need := range want {
 		if need == id {

@@ -4,7 +4,7 @@ import { fakeApi } from "./fake-transport.mjs";
 import { canStart, canStop, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
-  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", adopted: false, readiness: null, needs: [], startAt: null, ...extra,
+  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", adopted: false, readiness: null, needs: [], ...extra,
 });
 
 test("an adopted backlog session keeps its launch controls in the harness", () => {

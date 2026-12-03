@@ -93,7 +93,7 @@ export function NodeAction({ task, className, review = true, secondary = false }
           onClick={() => start.mutate()}
           className={cls}
         >
-          {task.state === "backlog" ? (task.startAt === null ? "Start" : "Start now") : "Retry"}
+          {task.state === "backlog" ? "Start" : "Retry"}
         </Button>
       </BlockedReason>
     );

@@ -11,24 +11,20 @@ const task = {
   bindingId: null,
   attachments: [],
   startMode: null,
-  startAt: null,
 };
 const update = (patch) => ({
   before: task,
-  openedStart: { mode: "backlog", startLocal: "2026-11-23T09:00", tz: "UTC" },
   full: true,
   template,
   attachmentIds: [],
   treeStart: null,
-  timed: null,
   ...patch,
 });
 
-test("taskCreateBody: start now, or at a time, or join a tree with needs and a start mode", () => {
-  const base = { notes: "n", attachmentIds: [], timed: null, startNow: true, tree: undefined, treeStart: "inherit" };
+test("taskCreateBody: start now, or join a tree with needs and a start mode", () => {
+  const base = { notes: "n", attachmentIds: [], startNow: true, tree: undefined, treeStart: "inherit" };
   assert.deepEqual(taskCreateBody(template, base), { ...template, initialNote: "n", start: true });
-  const timed = { startLocal: "2026-11-23T09:00", startTz: "UTC" };
-  assert.deepEqual(taskCreateBody(template, { ...base, timed, attachmentIds: [4] }), { ...template, initialNote: "n", attachmentIds: [4], ...timed });
+  assert.deepEqual(taskCreateBody(template, { ...base, attachmentIds: [4] }), { ...template, initialNote: "n", attachmentIds: [4], start: true });
   assert.deepEqual(taskCreateBody(template, { ...base, startNow: false, tree: { treeId: 9, needs: [5] }, treeStart: "manual" }), {
     ...template,
     initialNote: "n",
@@ -62,7 +58,7 @@ test("a connection change sends reset options without altering unrelated task fi
 });
 
 test("task and schedule payloads pin the exact workspace and backlog can explicitly clear it", () => {
-  const taskState = { notes: "", attachmentIds: [], timed: null, startNow: false, tree: undefined, treeStart: "inherit" };
+  const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, treeStart: "inherit" };
   const scheduleState = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
   const pin = { ...template, workspaceId: "ws_unbound" };
   assert.equal(taskCreateBody(pin, taskState).workspaceId, pin.workspaceId);
@@ -192,7 +188,7 @@ test("the workspace line reads status, then the launch check, then the path, the
 
 test("task creation sends explicit Off and omits the option after choosing Harness default", () => {
   const boolean = { id: "fast", kind: "boolean", values: [true, false], default: false };
-  const state = { notes: "", attachmentIds: [], timed: null, startNow: false, tree: undefined, treeStart: "inherit" };
+  const state = { notes: "", attachmentIds: [], startNow: false, tree: undefined, treeStart: "inherit" };
   const off = setOption([], [boolean], "fast", false);
   const defaults = setOption(off, [boolean], "fast", undefined);
   const payload = (options) => JSON.parse(JSON.stringify(taskCreateBody({
@@ -207,24 +203,14 @@ test("taskUpdateBody: tree start only when edited and changed", () => {
   assert.deepEqual(taskUpdateBody(update({ treeStart: "auto" })), { startMode: "auto" });
 });
 
-test("taskUpdateBody: an unchanged start time is not resent; a new one is; leaving At clears it", () => {
-  const at = { startLocal: "2026-11-23T09:00", startTz: "UTC" };
-  const scheduled = { ...task, startAt: "2026-11-23T09:00:00Z" };
-  const opened = { mode: "at", startLocal: at.startLocal, tz: "UTC" };
-  assert.deepEqual(taskUpdateBody(update({ before: scheduled, openedStart: opened, timed: at })), {});
-  const later = { startLocal: "2026-11-23T10:00", startTz: "UTC" };
-  assert.deepEqual(taskUpdateBody(update({ before: scheduled, openedStart: opened, timed: later })), later);
-  assert.deepEqual(taskUpdateBody(update({ before: scheduled, openedStart: opened, timed: null })), { startLocal: null, startTz: null });
-});
-
 test("a harness that cannot launch leaves a new task Backlog only", () => {
-  const modes = ["now", "backlog", "at", "repeat"];
-  assert.deepEqual(blockedStartModes(modes, true, null), ["now", "at", "repeat"]);
+  const modes = ["now", "backlog", "repeat"];
+  assert.deepEqual(blockedStartModes(modes, true, null), ["now", "repeat"]);
   assert.deepEqual(blockedStartModes(modes, false, null), []);
 });
 
-test("an edited task keeps the timing it opened with while its harness cannot launch", () => {
-  assert.deepEqual(blockedStartModes(["backlog", "at"], true, "at"), []);
-  assert.deepEqual(blockedStartModes(["backlog", "at"], true, "backlog"), ["at"]);
+test("the selected start option never reads disabled while its harness cannot launch", () => {
+  assert.deepEqual(blockedStartModes(["now", "backlog", "repeat"], true, "now"), ["repeat"]);
+  assert.deepEqual(blockedStartModes(["now", "backlog"], true, "backlog"), ["now"]);
   assert.deepEqual(blockedStartModes([], true, "backlog"), []);
 });
