@@ -29,7 +29,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
   const [mode, setMode] = useState<StartMode>("auto");
   const [after, setAfter] = useState<number | null>(null);
   const detail = useTree(typeof picked === "number" ? picked : 0, typeof picked === "number");
-  const canNeed = task.state === "backlog" && task.startAt === null;
+  const canNeed = task.state === "backlog";
   const members = typeof picked === "number" && detail.data?.id === picked ? detail.data.tasks : [];
   const afterTask = canNeed ? (members.find((m) => m.id === after) ?? null) : null;
   const pick = (choice: TreeChoice) => {
@@ -109,9 +109,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
             label="After"
             hint={
               !canNeed
-                ? task.state !== "backlog"
-                  ? "It has already run, so it joins as a parallel root."
-                  : "It has a start time, so it joins as a parallel root."
+                ? "It has already run, so it joins as a parallel root."
                 : afterTask === null
                   ? "A parallel root starts when you start it."
                   : `Waits until #${afterTask.id} is completed.`

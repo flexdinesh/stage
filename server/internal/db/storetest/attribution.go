@@ -187,15 +187,4 @@ func caseAttributionAcrossWork(t *testing.T, open Factory) {
 		*outcome.Cause != (db.Cause{Kind: "launch_attempt", TaskID: manual.ID, Attempt: claim.Attempt, RequestID: claim.RequestID}) {
 		t.Fatalf("manual retry outcome = %+v", outcome)
 	}
-
-	startAt := db.Optional[time.Time]{Set: true, V: time.Now().Add(time.Minute)}
-	tz := db.Optional[string]{Set: true, V: "UTC"}
-	if _, err := s.UpdateTask(member, manual.ID, db.TaskPatch{StartAt: startAt, StartTz: tz}); err != nil {
-		t.Fatal(err)
-	}
-	scheduled, err := s.TransitionTask(delayed, db.Transition{TaskID: manual.ID, To: db.StateLaunching, BeginAttempt: true})
-	if err != nil || scheduled.Actor.Kind != "system" || scheduled.Actor.InitiatorUserID != memberID ||
-		scheduled.Attempt != claim.Attempt+1 || scheduled.RequestID == "" || scheduled.RequestID == claim.RequestID {
-		t.Fatalf("scheduled start = %+v, %v", scheduled, err)
-	}
 }

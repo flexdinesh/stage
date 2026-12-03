@@ -678,3 +678,19 @@ func TestRemovedWorkspaceFlags(t *testing.T) {
 		t.Fatalf("schedule --base-ref: %d %s", code, stderr)
 	}
 }
+
+// The one-shot start flags are gone (ADR 0020): each fails naming the
+// alternatives; schedule add keeps its own --tz.
+func TestRemovedStartFlags(t *testing.T) {
+	h := newHarness(t)
+	h.project("/w/cli-start")
+	h.caller = agentctx.Caller{Cwd: "/w/cli-start"}
+	for _, flag := range []string{"--start-at=2999-01-01T10:00", "--tz=UTC"} {
+		for _, cmd := range [][]string{{"task", "add", "--project", "1", "--title", "a", "--prompt", "x"}, {"task", "edit", "1"}} {
+			code, _, stderr := h.run("", append(cmd, flag)...)
+			if code == 0 || !strings.Contains(stderr, "was removed: tasks have no one-shot start") {
+				t.Fatalf("%v %s: %d %s", cmd, flag, code, stderr)
+			}
+		}
+	}
+}

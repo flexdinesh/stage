@@ -11,7 +11,7 @@ A task is one unit of agent work: a prompt, plus where and how to run it. Stage 
 ## What a task holds
 
 - **Prompt**, and optional images (PNG, JPEG, GIF or WebP, up to 8 of 10 MB each). Images go with the prompt on every launch, to Claude Code, Codex and T3 Code.
-- **Project, connection and workspace.** Select a connection and an exact workspace before launching or setting a start time. Backlog planning can save with project context and no workspace. Task detail shows the workspace that the launch used.
+- **Project, connection and workspace.** Select a connection and an exact workspace before launching. Backlog planning can save with project context and no workspace. Task detail shows the workspace that the launch used.
 - **Options** the harness declares: model and its options, and launch options such as a new worktree (with a base ref and branch on T3). Stage passes them on; the harness makes the worktree.
 - An optional **initial note** for its [journal](/docs/concepts/journals).
 
@@ -50,7 +50,7 @@ A connection with auto-complete on can also complete a successful run for you ([
 
 - **Start**: from backlog, or a fresh attempt after failed, interrupted or cancelled.
 - **Stop**: interrupt the session.
-- **Duplicate**: a new backlog task with the same config and images, without notes, tree or start time.
+- **Duplicate**: a new backlog task with the same config and images, without notes or tree.
 - **Archive**: close a standalone task. A tree member closes with its tree.
 - **Delete**: only for a task that never started and has no recorded work. Archive recorded work instead.
 - **Session** shows requests, messaging and recent activity where the connection supports them. Use **Open** or **Copy resume command** for the full conversation or requests that need the harness's own controls.

@@ -292,8 +292,6 @@ type CreateTask struct {
 	Needs           []int64           `json:"needs,omitempty"`
 	StartMode       *db.StartMode     `json:"startMode,omitempty"`
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
-	StartLocal      *string           `json:"startLocal,omitempty"`
-	StartTz         *string           `json:"startTz,omitempty"`
 	Start           bool              `json:"start,omitempty"`
 }
 

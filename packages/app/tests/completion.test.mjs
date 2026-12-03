@@ -55,7 +55,7 @@ test("autoCompletedMeta labels inferred completions only", () => {
 });
 
 const st = (extra = {}) => ({
-  state: "backlog", readiness: null, acceptanceId: null, needs: [], startAt: null, completedAt: null, finishedAt: null, completionProvenance: null,
+  state: "backlog", readiness: null, acceptanceId: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
   treeId: null, treeStatus: null, adopted: false, effectiveStartMode: null, ...extra,
 });
 const NONE = new Set();
@@ -90,14 +90,12 @@ test("stateMove derives a completed tree member's readiness the way the server d
   assert.equal(back({ ...member, needs: [3] }).to, "blocked", "a need not accepted blocks it");
   assert.equal(back({ ...member, needs: [3] }, new Set([3])).to, "backlog", "auto with accepted needs launches; no readiness");
   assert.equal(back({ ...member, needs: [3], effectiveStartMode: "manual" }, new Set([3])).to, "ready");
-  assert.equal(back({ ...member, startAt: "2026-11-21T09:00:00Z" }).to, "backlog", "a scheduled root waits for its time");
   assert.equal(back({ ...member, treeStatus: "done" }).to, "backlog", "a closed tree releases nothing");
   assert.equal(back({ ...member, adopted: true }).to, "backlog");
 });
 
 test("stateSummary says what the current state means", () => {
   assert.equal(stateSummary(st(), NOW), "Not run yet.");
-  assert.equal(stateSummary(st({ startAt: HOUR_AGO }), NOW), "Scheduled. Not run yet.");
   assert.equal(stateSummary(st({ readiness: "ready", needs: [3] }), NOW), "Needs met. Not run yet.");
   assert.equal(stateSummary(st({ readiness: "ready" }), NOW), "Not run yet.");
   assert.equal(stateSummary(st({ readiness: "blocked", needs: [3, 5] }), NOW), "Waiting on #3, #5.");

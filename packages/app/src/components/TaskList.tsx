@@ -8,8 +8,7 @@ import type { CompletedItem } from "../lib/completed.ts";
 import { canStart, isWaiting, waitTarget } from "../lib/tasks.ts";
 import { TaskRunLine } from "./TaskRunLine.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
-import { browserTimeZone, wallTime } from "../lib/schedules.ts";
-import { IconChainLink, IconClock, IconRepeat, IconTree } from "./icons.tsx";
+import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
 import { CompletionButton } from "./Completion.tsx";
 import { useCompletionLinger, useQuickComplete, useUndoComplete } from "./QuickComplete.tsx";
 import { LastWordLine } from "./LastWord.tsx";
@@ -125,9 +124,8 @@ interface RowChip {
 }
 
 /**
- * The row's one chip: closed rows lead with "archived" / "tree done" / "tree archived"; then the one-shot start time
- * while timed, "needs #3 #5" while blocked on its needs, else the schedule that spawned it, else the agent session that
- * created it.
+ * The row's one chip: closed rows lead with "archived" / "tree done" / "tree archived"; then "needs #3 #5" while
+ * blocked on its needs, else the schedule that spawned it, else the agent session that created it.
  */
 function rowChip(task: Task): RowChip | null {
   const closed = taskClosedLabel(task);
@@ -135,16 +133,6 @@ function rowChip(task: Task): RowChip | null {
     return task.archivedAt !== null || task.treeId === null
       ? { to: `/tasks/${task.id}`, label: closed, title: `Archived ${dateTime(task.archivedAt ?? "")}`, icon: null }
       : { to: `/trees/${task.treeId}`, label: closed, title: `In ${closed}: ${task.treeTitle ?? task.treeId}`, icon: <IconTree /> };
-  if (task.state === "backlog" && task.startAt !== null) {
-    const tz = browserTimeZone();
-    const when = wallTime(task.startAt, tz, { short: true });
-    return {
-      to: `/tasks/${task.id}`,
-      label: when.length <= 5 ? `at ${when}` : when,
-      title: `Starts ${wallTime(task.startAt, task.startTz ?? tz, { zone: true })}`,
-      icon: <IconClock />,
-    };
-  }
   const [firstNeed] = task.needs;
   if (isWaiting(task) && firstNeed !== undefined)
     return {
@@ -350,7 +338,7 @@ export function TaskRow({
         {showStart ? (
           <BlockedReason reason={block?.reason} showOnPhone>
             <Button small variant="primary" busy={start.isPending} disabled={block !== null} onClick={() => start.mutate()}>
-              {task.state !== "backlog" ? "Restart" : task.startAt !== null ? "Start now" : "Start"}
+              {task.state !== "backlog" ? "Restart" : "Start"}
             </Button>
           </BlockedReason>
         ) : null}

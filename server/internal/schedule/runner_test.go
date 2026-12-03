@@ -41,9 +41,12 @@ func (f *fakeLauncher) LaunchScheduled(ctx context.Context, id int64, detail str
 	return f.store.GetTask(ctx, id)
 }
 
-func TestReconcileLaunchesDueStarts(t *testing.T) {
+// scheduleFixture is a project on the T3 connection with a five-minute
+// schedule.
+func scheduleFixture(t *testing.T) (*db.Store, db.Project, db.Schedule) {
+	t.Helper()
 	store := db.NewStore(testDB.Reset(t))
-	ctx := context.Background()
+	ctx := t.Context()
 	p, err := store.InsertProject(ctx, db.Project{Title: "p", Bindings: []db.ProjectBinding{{ConnectionID: 1, ExternalProjectID: "p", Workspace: "/w/p"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -58,22 +61,23 @@ func TestReconcileLaunchesDueStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := sc.NextRunAt.Add(10 * time.Second)
-	tz := "UTC"
-	oneShot := func(title string, at time.Time) db.Task {
-		task, err := store.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection,
-			ProjectID: p.ID, Title: title, Prompt: "p",
-			StartAt: &at, StartTz: &tz,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return task
-	}
-	late := oneShot("late", now.Add(-12*time.Minute))
-	onTime := oneShot("on time", now.Add(-10*time.Second))
-	future := oneShot("future", now.Add(time.Minute))
+	return store, p, sc
+}
 
+func (f *fakeLauncher) launches() []launch {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.got)
+}
+
+func TestReconcileLaunchesSpawnedTask(t *testing.T) {
+	store, p, sc := scheduleFixture(t)
+	ctx := t.Context()
+	backlog, err := store.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "parked", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := sc.NextRunAt.Add(10 * time.Second)
 	l := &fakeLauncher{store: store}
 	r := schedule.NewRunner(store, l, nil)
 	r.Now = func() time.Time { return now }
@@ -88,39 +92,105 @@ func TestReconcileLaunchesDueStarts(t *testing.T) {
 		t.Fatalf("runs = %v, want %v", runs, want)
 	}
 	got, err := store.GetSchedule(ctx, sc.ID)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || got.LastTaskID == nil {
+		t.Fatalf("schedule did not spawn: %+v, %v", got, err)
 	}
-	if got.LastTaskID == nil {
-		t.Fatalf("schedule did not spawn: %+v", got)
+	// The fire spawns and the same pass launches it, on time; a plain
+	// backlog task is not the scheduler's.
+	if want := []launch{{*got.LastTaskID, "scheduled start"}}; !slices.Equal(l.launches(), want) {
+		t.Fatalf("launches = %+v, want %+v", l.launches(), want)
 	}
-	// Oldest start first; the spawned task (start = fire time, 10s ago) is on time.
-	want := []launch{
-		{late.ID, "scheduled start, late by 12m"},
-		{onTime.ID, "scheduled start"},
-		{*got.LastTaskID, "scheduled start"},
+	if b, err := store.GetTask(ctx, backlog.ID); err != nil || b.State != db.StateBacklog || b.LaunchAttempt != 0 {
+		t.Fatalf("backlog task = %+v, %v", b, err)
 	}
-	l.mu.Lock()
-	launched := slices.Clone(l.got)
-	l.mu.Unlock()
-	if !slices.Equal(launched, want) {
-		t.Fatalf("launches = %+v, want %+v", launched, want)
-	}
-	if slices.ContainsFunc(launched, func(x launch) bool { return x.ID == future.ID }) {
-		t.Fatalf("future task launched: %+v", launched)
-	}
-	n := len(launched)
-	// A second pass launches nothing new (start times cleared, next fire in the future).
+	// A second pass launches nothing new (launched, next fire in the future).
 	if err := r.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.got) != n {
-		t.Fatalf("second pass launched %+v", l.got[n:])
+	if len(l.launches()) != 1 || len(runs) != 1 {
+		t.Fatalf("second pass launched %+v, runs %v", l.launches(), runs)
 	}
-	if len(runs) != 1 {
-		t.Fatalf("second pass reported runs %v", runs)
+}
+
+func TestReconcileLaunchesTaskSpawnedBeforeACrash(t *testing.T) {
+	store, _, sc := scheduleFixture(t)
+	ctx := t.Context()
+	fire := *sc.NextRunAt
+	// The fire committed its task and run, then the server stopped before
+	// launching it.
+	res, err := store.FireSchedule(ctx, sc.ID, fire.Add(10*time.Second), schedule.Grace)
+	if err != nil || res.Outcome != db.RunStarted || res.TaskID == nil {
+		t.Fatalf("fire = %+v, %v", res, err)
+	}
+	spawned := *res.TaskID
+	// Run now spawns a task its caller starts: the scheduler leaves it.
+	manual, err := store.RunScheduleNow(ctx, sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := fire.Add(12*time.Minute + 10*time.Second)
+	l := &fakeLauncher{store: store}
+	r := schedule.NewRunner(store, l, nil)
+	r.Now = func() time.Time { return now }
+	var outcomes []string
+	r.OnRun = func(_ context.Context, _ int64, outcome string) { outcomes = append(outcomes, outcome) }
+	if err := r.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Fires missed while down are recorded missed; the spawned task still
+	// launches, noting how late.
+	if !slices.Equal(outcomes, []string{db.RunMissed}) {
+		t.Fatalf("outcomes = %v, want missed", outcomes)
+	}
+	if want := []launch{{spawned, "scheduled start, late by 12m"}}; !slices.Equal(l.launches(), want) {
+		t.Fatalf("launches = %+v, want %+v", l.launches(), want)
+	}
+	task, err := store.GetTask(ctx, spawned)
+	if err != nil || task.State != db.StateLaunching || task.LaunchAttempt != 1 {
+		t.Fatalf("spawned task = %+v, %v", task, err)
+	}
+	if m, err := store.GetTask(ctx, manual.ID); err != nil || m.State != db.StateBacklog || m.LaunchAttempt != 0 {
+		t.Fatalf("run now task = %+v, %v", m, err)
+	}
+}
+
+// refusingLauncher refuses every launch as an unavailable destination.
+type refusingLauncher struct{ calls int }
+
+func (f *refusingLauncher) LaunchScheduled(context.Context, int64, string) (db.Task, error) {
+	f.calls++
+	return db.Task{}, db.DestinationUnavailable()
+}
+
+func TestReconcileHoldsSpawnedTaskItCannotLaunch(t *testing.T) {
+	store, _, sc := scheduleFixture(t)
+	ctx := t.Context()
+	now := sc.NextRunAt.Add(10 * time.Second)
+	l := &refusingLauncher{}
+	r := schedule.NewRunner(store, l, nil)
+	r.Now = func() time.Time { return now }
+	if err := r.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSchedule(ctx, sc.ID)
+	if err != nil || got.LastTaskID == nil || l.calls != 1 {
+		t.Fatalf("schedule %+v, %v, %d launches", got, err, l.calls)
+	}
+	task, err := store.GetTask(ctx, *got.LastTaskID)
+	if err != nil || task.State != db.StateBacklog || task.LastError == nil {
+		t.Fatalf("held task = %+v, %v", task, err)
+	}
+	// Held: no retry, and the next fire skips while it is pending.
+	now = got.NextRunAt.Add(10 * time.Second)
+	if err := r.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l.calls != 1 {
+		t.Fatalf("held task relaunched: %d launches", l.calls)
+	}
+	runs, err := store.ScheduleRuns(ctx, sc.ID, 1)
+	if err != nil || len(runs) != 1 || runs[0].Outcome != db.RunSkipped {
+		t.Fatalf("next fire = %+v, %v", runs, err)
 	}
 }
 

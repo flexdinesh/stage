@@ -65,10 +65,11 @@ type ScheduleFilter struct {
 	DueBefore *time.Time
 }
 
-// DueTask is a backlog task whose one-shot start has come.
+// DueTask is a schedule-spawned task that was never launched, with the
+// fire time that spawned it.
 type DueTask struct {
-	ID      int64
-	StartAt time.Time
+	ID     int64
+	FireAt time.Time
 }
 
 // ScheduleInsert is a new schedule's columns.
@@ -166,9 +167,9 @@ type Schedules interface {
 	InsertRun(ctx context.Context, id int64, fireAt time.Time, outcome string, taskID *int64, detail string, attribution Attribution) error
 	// Due: unpaused schedules (of connection; 0 = any) due at now.
 	Due(ctx context.Context, now time.Time, connection int64) ([]int64, error)
-	// DueTasks: open backlog tasks (of connection; 0 = any) whose start
-	// time has come, oldest first.
-	DueTasks(ctx context.Context, now time.Time, connection int64) ([]DueTask, error)
+	// PendingLaunches: open tasks (of connection; 0 = any) a cron fire
+	// spawned that were never launched or held, oldest fire first.
+	PendingLaunches(ctx context.Context, connection int64) ([]DueTask, error)
 	FireState(ctx context.Context, id int64) (ScheduleFireState, error)
 	// PendingTask is the newest spawned task still pending or active
 	// (ErrNotFound: none).

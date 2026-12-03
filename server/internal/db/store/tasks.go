@@ -41,7 +41,7 @@ var TreeStatuses = []string{string(TreeOpen), string(TreeDone), string(TreeArchi
 func (s TreeStatus) Valid() bool { return slices.Contains(TreeStatuses, string(s)) }
 
 // Readiness of a backlog tree member: blocked (a need is not accepted) or
-// ready (every need accepted, no start time, and manual or no needs).
+// ready (every need accepted, and manual or no needs).
 type Readiness string
 
 const (
@@ -118,8 +118,6 @@ type Task struct {
 	// started, restarted or duplicated by stage.
 	Adopted            bool       `json:"adopted"`
 	ReadyAt            *time.Time `json:"readyAt"`    // a manual task's needs all accepted (ready notification episode)
-	StartAt            *time.Time `json:"startAt"`    // one-shot start of a backlog task (scheduler launches it)
-	StartTz            *string    `json:"startTz"`    // IANA zone startAt was entered in
 	ScheduleID         *int64     `json:"scheduleId"` // recurring schedule that spawned the task
 	ScheduleTitle      *string    `json:"scheduleTitle"`
 	OriginSessionTitle *string    `json:"originSessionTitle"` // the origin session's mirrored title (null when not mirrored)
@@ -323,8 +321,6 @@ type TaskInsert struct {
 	WorkspacePin    *WorkspacePin `json:"-"`
 	Title           string
 	Prompt          string
-	StartAt         *time.Time
-	StartTz         *string
 	ScheduleID      *int64
 	StartMode       *StartMode
 	ConnectionID    *int64
@@ -358,7 +354,6 @@ type TaskEditState struct {
 	ProjectID       int64
 	BindingID       *int64
 	WorkspacePin    *WorkspacePin `json:"-"`
-	Needs           int
 }
 
 // TaskUpdate lists the editable columns. Unset fields are kept.
@@ -419,7 +414,6 @@ type Tasks interface {
 	Insert(ctx context.Context, in TaskInsert) (int64, error)
 	InsertAdopted(ctx context.Context, in AdoptedInsert) (int64, error)
 	EditState(ctx context.Context, id int64) (TaskEditState, error)
-	SetStart(ctx context.Context, id int64, at *time.Time, tz *string) error
 	// Update sets u's columns and updated_at.
 	Update(ctx context.Context, id int64, u TaskUpdate) error
 	// Deletability is the task's state and whether it has no notes or
@@ -450,7 +444,7 @@ type Tasks interface {
 	SetLaunchError(ctx context.Context, a Attempt, msg string) error
 	// NoteBlocked sets a backlog task's last error (false: not in backlog).
 	NoteBlocked(ctx context.Context, id int64, reason string) (bool, error)
-	// HoldScheduled holds a timed backlog task (false: not one).
+	// HoldScheduled holds a never launched backlog task (false: not one).
 	HoldScheduled(ctx context.Context, id int64, reason string) (bool, error)
 }
 

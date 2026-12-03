@@ -124,10 +124,6 @@ func TestUnresolvedBacklogRequiresExactWorkspaceBeforeLaunch(t *testing.T) {
 			body["start"] = true
 			checkRequired("/api/tasks", body)
 			delete(body, "start")
-			body["startLocal"], body["startTz"] = "2999-01-01T00:00", "UTC"
-			checkRequired("/api/tasks", body)
-			delete(body, "startLocal")
-			delete(body, "startTz")
 			body["cron"], body["tz"] = "0 2 * * *", "UTC"
 			checkRequired("/api/schedules", body)
 			if got := e.getTask(planned.ID); got.State != "backlog" || got.LaunchAttempt != 0 {
@@ -142,7 +138,6 @@ func TestUnresolvedBacklogRequiresExactWorkspaceBeforeLaunch(t *testing.T) {
 	var planned db.Task
 	e.must("POST", "/api/tasks", map[string]any{"connectionId": 1, "projectId": p.ID, "title": "Repair", "prompt": "p"}, 201, &planned)
 	path := taskPath(planned.ID, "")
-	e.must("PATCH", path, map[string]any{"startLocal": "2999-01-01T00:00", "startTz": "UTC"}, 409, nil)
 	e.must("PATCH", path, map[string]any{"workspaceId": p.workspaceID()}, 200, &planned)
 	e.must("POST", path+"/start", nil, 200, &planned)
 	if planned.WorkspaceID != p.workspaceID() || planned.State != db.StateRunning || planned.Session == nil {

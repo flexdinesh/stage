@@ -320,7 +320,7 @@ func (r trees) DropNeeds(ctx context.Context, taskID int64) ([]store.TreeEdge, e
 
 func (r trees) NeedsState(ctx context.Context, taskID int64) (store.NeedsState, error) {
 	var n store.NeedsState
-	err := r.QueryRow(ctx, `SELECT state, tree_id, start_at FROM tasks WHERE id = $1`, taskID).Scan(&n.State, &n.TreeID, &n.StartAt)
+	err := r.QueryRow(ctx, `SELECT state, tree_id FROM tasks WHERE id = $1`, taskID).Scan(&n.State, &n.TreeID)
 	return n, notFound(err)
 }
 

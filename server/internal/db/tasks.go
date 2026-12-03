@@ -54,8 +54,6 @@ type NewTask struct {
 	Prompt              string
 	InitialNote         string
 	AttachmentIDs       []int64 // staged images to attach (setAttachments)
-	StartAt             *time.Time
-	StartTz             *string // set with StartAt (IANA zone)
 	ScheduleID          *int64  // spawning schedule
 	// TreeID: join this tree (docs/api.md "Tree rules"); nil with Needs joins
 	// the needs' tree (or a new one).
@@ -68,9 +66,6 @@ type NewTask struct {
 	NeedsWorkspace *AdoptionWorkspace
 	StartMode      *StartMode // nil = inherit the tree's
 }
-
-// errStartAndNeeds: a task waits on a start time or on needs, not both.
-var errStartAndNeeds = Invalid("a task can have a start time or needs, not both")
 
 // CreateTask inserts a backlog task (+ creation event) and places it in its
 // tree with its needs (the whole insert fails on a rule violation).
@@ -93,8 +88,8 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 
 func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewTask, error) {
 	if in.ConnectionID == 0 {
-		// No harness: backlog only, with no workspace or start time.
-		if in.BindingID != nil || in.WorkspaceID != "" || in.StartAt != nil {
+		// No harness: backlog only, with no workspace.
+		if in.BindingID != nil || in.WorkspaceID != "" {
 			return in, DestinationRequired()
 		}
 		in.ExecutionConfig = nil
@@ -106,7 +101,7 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 		return in, err
 	}
 	if in.UnresolvedWorkspace {
-		if in.BindingID != nil || in.WorkspaceID != "" || in.StartAt != nil {
+		if in.BindingID != nil || in.WorkspaceID != "" {
 			return in, DestinationRequired()
 		}
 		project, err := projectID(ctx, tx, in.ProjectID)
@@ -121,9 +116,6 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 // insertTask is createTask's insert, inside tx: insert, adopt
 // NeedsSession, resolve and join the tree, set needs.
 func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra func(tx store.Tx, id int64) error) (int64, error) {
-	if in.StartAt != nil && (len(in.Needs) > 0 || in.NeedsSession != nil) {
-		return 0, errStartAndNeeds
-	}
 	if err := requireProject(ctx, tx, in.ProjectID); err != nil {
 		return 0, err
 	}
@@ -146,8 +138,8 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	}
 	id, err := tx.Tasks().Insert(ctx, store.TaskInsert{
 		ProjectID: in.ProjectID, BindingID: in.BindingID, WorkspacePin: in.workspacePin, Title: in.Title, Prompt: in.Prompt,
-		StartAt: in.StartAt, StartTz: in.StartTz, ScheduleID: in.ScheduleID,
-		StartMode: in.StartMode, ConnectionID: connRef(in.ConnectionID), OriginSessionID: originID, ExecutionConfig: config,
+		ScheduleID: in.ScheduleID,
+		StartMode:  in.StartMode, ConnectionID: connRef(in.ConnectionID), OriginSessionID: originID, ExecutionConfig: config,
 		CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 	})
 	if err != nil {
@@ -216,17 +208,12 @@ type TaskPatch struct {
 	Prompt              Optional[string]           `json:"prompt"`
 	AttachmentIDs       Optional[[]int64]          `json:"attachmentIds"` // the exact image set; null = none
 	StartMode           Optional[StartMode]        `json:"startMode"`     // null = inherit the tree's
-	// One-shot start: the API converts startLocal (wall time in startTz) into
-	// StartAt; StartAt and StartTz are set (or null) together.
-	StartLocal Optional[string]    `json:"startLocal"`
-	StartTz    Optional[string]    `json:"startTz"`
-	StartAt    Optional[time.Time] `json:"-"`
 }
 
 // restrictedSet reports whether a field editable only in backlog is present.
 func (p TaskPatch) restrictedSet() bool {
 	return p.ConnectionID.Set || p.ExecutionConfig.Set || p.ProjectID.Set || p.BindingID.Set || p.WorkspaceID.Set || p.Prompt.Set || p.AttachmentIDs.Set ||
-		p.StartAt.Set || p.StartMode.Set
+		p.StartMode.Set
 }
 
 // UpdateTask applies a validated patch. Outside backlog only the title
@@ -253,14 +240,6 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if e.Adopted && p.restrictedSet() {
 			return Conflict("only the title is editable for an adopted session")
 		}
-		if p.StartAt.Set && !p.StartAt.Null && e.Needs > 0 {
-			return errStartAndNeeds
-		}
-		if p.StartAt.Set {
-			if err := tx.Tasks().SetStart(ctx, id, p.StartAt.Ptr(), p.StartTz.Ptr()); err != nil {
-				return err
-			}
-		}
 		if p.AttachmentIDs.Set {
 			if err := setOwned(ctx, tx, store.OwnerTask, id, p.AttachmentIDs.V); err != nil {
 				return err
@@ -270,7 +249,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			Title: p.Title, Prompt: p.Prompt, StartMode: p.StartMode}
 		if p.ConnectionID.Null {
 			// No harness: no workspace and no harness configuration.
-			if p.WorkspaceID.Set && !p.WorkspaceID.Null || p.BindingID.Set && !p.BindingID.Null || p.StartAt.Set && !p.StartAt.Null {
+			if p.WorkspaceID.Set && !p.WorkspaceID.Null || p.BindingID.Set && !p.BindingID.Null {
 				return DestinationRequired()
 			}
 			if e.ConnectionID != nil {
@@ -292,17 +271,13 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			return err
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
-			!p.StartMode.Set && !p.AttachmentIDs.Set && !p.StartAt.Set {
+			!p.StartMode.Set && !p.AttachmentIDs.Set {
 			return nil
 		}
 		if err := tx.Tasks().Update(ctx, id, u); err != nil {
 			return err
 		}
-		eventCtx := ctx
-		if p.StartAt.Set {
-			eventCtx = WithWorkCause(ctx, Cause{Kind: "start_time"})
-		}
-		return addTaskEventType(eventCtx, tx, id, &e.State, e.State, "Task edited", nil, "task_edited")
+		return addTaskEventType(ctx, tx, id, &e.State, e.State, "Task edited", nil, "task_edited")
 	})
 	if err != nil {
 		return Task{}, err

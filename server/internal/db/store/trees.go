@@ -64,9 +64,8 @@ type NeedInfo struct {
 
 // NeedsState is what a needs change checks.
 type NeedsState struct {
-	State   TaskState
-	TreeID  *int64
-	StartAt *time.Time
+	State  TaskState
+	TreeID *int64
 }
 
 // Trees is the task tree repository (trees, membership and needs).

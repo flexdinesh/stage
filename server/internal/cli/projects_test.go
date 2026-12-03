@@ -91,7 +91,6 @@ func TestLaunchCommandsRequireExactWorkspace(t *testing.T) {
 	h := &harness{t: t, url: srv.URL}
 	for _, args := range [][]string{
 		{"task", "add", "--start"},
-		{"task", "add", "--start-at", "2027-01-01T09:00", "--tz", "UTC"},
 		{"schedule", "add", "--cron", "@daily", "--tz", "UTC"},
 	} {
 		args = append(args, "--project", "1", "--connection", "8", "--title", "Work", "--prompt", "Do it")

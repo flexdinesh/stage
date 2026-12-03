@@ -34,8 +34,9 @@ workers. Shared startup serves static files, setup, health
 and authenticated worker liveness while the first admin claim is pending.
 Product requests return `403 setup_pending`. Work-producing observation,
 discovery, release, and schedule runners start after claim. Recurring fires
-due before the claim are recorded as missed. Existing one-shot tasks and
-dependent work resume through their existing claim and launch fences.
+due before the claim are recorded as missed. Tasks a fire spawned and did
+not launch yet, and dependent work, resume through their existing claim and
+launch fences.
 
 `STAGE_LISTEN` takes a comma list; `--listen` can be repeated (or take a
 comma list), and when given it replaces `STAGE_LISTEN` entirely. Each item is:

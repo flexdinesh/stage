@@ -221,7 +221,7 @@ type ContextOut struct {
 	WorkspaceID  string  `json:"workspaceId,omitempty"`
 	TreeID       *int64  `json:"treeId"`
 	TreeTitle    *string `json:"treeTitle"`
-	APIURL         string `json:"apiUrl"`
+	APIURL       string  `json:"apiUrl"`
 	// SessionSource: where session came from (request, argument,
 	// STAGE_CALLER_SESSION or a harness variable such as T3CODE_THREAD_ID).
 	SessionSource string `json:"sessionSource,omitempty"`
@@ -580,7 +580,6 @@ type TaskRow struct {
 	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | done | archived)
 	Archived   bool           `json:"archived,omitempty"`
 	Adopted    bool           `json:"adopted,omitempty"` // tracks an existing session
-	StartAt    *time.Time     `json:"startAt,omitempty"`
 	ScheduleID *int64         `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
 	// line (get_task has the full finalReply).
@@ -595,7 +594,7 @@ func taskRow(t client.Task) TaskRow {
 		ID:           t.ID, Title: t.Title, State: t.State, ProjectID: t.ProjectID, Project: t.ProjectTitle,
 		ExternalSessionID: t.ExternalSessionID, TreeID: t.TreeID, Needs: t.Needs, Readiness: t.Readiness, TreeStatus: t.TreeStatus,
 		Archived: t.ArchivedAt != nil, Adopted: t.Adopted,
-		StartAt: t.StartAt, ScheduleID: t.ScheduleID, LastWordPreview: t.LastWordPreview,
+		ScheduleID: t.ScheduleID, LastWordPreview: t.LastWordPreview,
 		UpdatedAt: t.UpdatedAt,
 	}
 }
@@ -694,12 +693,10 @@ func (o *Ops) GetTask(ctx context.Context, a IDArgs) (client.TaskDetail, error) 
 
 // WaitArgs are the tree and start options of create_task.
 type WaitArgs struct {
-	TreeID     *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
-	Needs      []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	AfterMe    bool    `json:"afterMe,omitempty" jsonschema:"also need your own session: it is adopted as a task in the tree and this task waits for its user completion in Stage (needs your session id)"`
-	StartMode  string  `json:"startMode,omitempty" jsonschema:"inherit (default; omit unless the user asks). In an auto tree the task launches once its needs are completed, at once if they already are: expected, not a reason for manual. auto or manual (reads ready) only for a user-requested per-task exception, preserved when the tree mode changes"`
-	StartLocal string  `json:"startLocal,omitempty" jsonschema:"one-shot start, wall time YYYY-MM-DDTHH:mm in startTz"`
-	StartTz    string  `json:"startTz,omitempty" jsonschema:"IANA zone for startLocal, e.g. America/New_York"`
+	TreeID    *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
+	Needs     []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
+	AfterMe   bool    `json:"afterMe,omitempty" jsonschema:"also need your own session: it is adopted as a task in the tree and this task waits for its user completion in Stage (needs your session id)"`
+	StartMode string  `json:"startMode,omitempty" jsonschema:"inherit (default; omit unless the user asks). In an auto tree the task launches once its needs are completed, at once if they already are: expected, not a reason for manual. auto or manual (reads ready) only for a user-requested per-task exception, preserved when the tree mode changes"`
 }
 
 // needsSession resolves afterMe to the caller's session id.
@@ -735,7 +732,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 	if err != nil {
 		return client.Task{}, err
 	}
-	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, a.Start || strings.TrimSpace(a.StartLocal) != "" || strings.TrimSpace(a.StartTz) != "")
+	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, a.Start)
 	if err != nil {
 		return client.Task{}, err
 	}
@@ -743,7 +740,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
 		TreeID: a.TreeID, Needs: a.Needs, NeedsSession: session, StartMode: mode.mode, OriginSession: c.Session,
-		StartLocal: strPtr(a.StartLocal), StartTz: strPtr(a.StartTz), Start: a.Start,
+		Start: a.Start,
 	})
 }
 
@@ -832,9 +829,7 @@ func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]d
 // UpdateTaskArgs is update_task.
 type UpdateTaskArgs struct {
 	UpdateArgs
-	StartLocal *string `json:"startLocal,omitempty" jsonschema:"set a one-shot start (with startTz); empty string clears it"`
-	StartTz    *string `json:"startTz,omitempty"`
-	StartMode  *string `json:"startMode,omitempty" jsonschema:"auto | manual | inherit (the tree's); backlog only"`
+	StartMode *string `json:"startMode,omitempty" jsonschema:"auto | manual | inherit (the tree's); backlog only"`
 }
 
 func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
@@ -844,13 +839,6 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 	})
 	if err != nil {
 		return client.Task{}, err
-	}
-	if a.StartLocal != nil {
-		if strings.TrimSpace(*a.StartLocal) == "" {
-			p["startLocal"], p["startTz"] = nil, nil
-		} else {
-			p["startLocal"], p["startTz"] = *a.StartLocal, a.StartTz
-		}
 	}
 	if a.StartMode != nil {
 		mode, err := startMode(*a.StartMode)

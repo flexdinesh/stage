@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 62; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 62 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0062 `optional_connection`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 63; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 63 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0063 `drop_start_at`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -701,6 +701,19 @@ and paging. (Thread search was removed with API v3.)
   the connection (`harness` null, `connectionActive` false). Tests: the
   step-wise scenarios on both engines (rows kept, null inserts, foreign key
   kept, SQLite search) and the `NoConnection*` contract cases.
+  Paired migration 0063 `drop_start_at` (API v9, contract, [ADR
+  0020](adr/0020-remove-one-shot-start.md)): one-shot starts are gone.
+  Each task with `start_at` set and no `started` schedule run (a user's
+  one-shot start) gets one `task_event` journal entry naming the time it
+  no longer starts at, in UTC; a task a fire spawned keeps its run and the
+  scheduler still launches it (a pending launch is derived from
+  `schedule_runs`, no new column). Then `tasks_due_start_idx`, the
+  `tasks_start_pair` check and `tasks.start_at` and `start_tz` go.
+  Postgres drops them in place; SQLite rebuilds `tasks` (the check is part
+  of the table, as in 0035) and restores its indexes, FTS triggers and id
+  sequence. Tests: the step-wise scenarios on both engines (a one-shot
+  tree member noted, a spawned task kept and not noted, FTS and the
+  sequence intact).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1131,11 +1144,12 @@ MCP or CLI. Test-only callers are noted where they are the only ones.
 | `projects.origin`, `imported_connection_id`, `imported_at`, `archive_owner` | Project import and archive-follow (`import.go`); API `origin`, `importedAt` | Keep | None |
 | `tasks.t3_thread_id` | Written with `session_id` on T3 launch and adopt (`execution.go` `FinishAttempt`, `adopt.go`); read as a fallback for `externalSessionId`, as the "has started" marker (`trees.go` `unstartedSQL`, `acceptance.go`, the recorded-work rule in `journal_events.go`), and as evidence `threadId`; journal events no longer copy it (#399) | Fallback-only: Dropped (0027, 0028) | Verify every row has `session_id`; markers and evidence `threadId` read `session_id` |
 | `tasks.origin_thread_id`, index `tasks_origin_thread_idx` | Insert column, but no caller sets `NewTask.OriginThreadID` (API v6 rejects it); read into a `json:"-"` field nothing uses | Dropped (0028) | `origin_session_id` already backfilled (0008) |
-| `tasks.after_thread_id`, `after_task_id`, constraint `tasks_one_wait` | None; 0003 nulled both and dropped their indexes | Dropped (0028) | None (`tasks_start_pair` stays) |
+| `tasks.after_thread_id`, `after_task_id`, constraint `tasks_one_wait` | None; 0003 nulled both and dropped their indexes | Dropped (0028) | None (`tasks_start_pair` stayed until 0063) |
 | `tasks.launch_reuse` | Always 0 outside tests (`ReuseAttempt` is test-only, `ReusesLaunch` has no caller); 0009 moved reuse into `execution_attempts` | Dropped (0028) | Remove the reads and `ReuseAttempt` |
 | `tasks` and `schedules`: `provider_instance_id`, `model`, `model_options`, `runtime_mode`, `interaction_mode` | Primary storage for the legacy T3 model inputs: stored raw on create and update, copied by duplicate and schedule spawn, translated only on read (`LegacyModel`/`LegacyConfig` in `api/shapes.go`, `sync/service.go`) | Legacy storage: Dropped (0027, 0028) | Translate legacy inputs to `execution_config` on write; backfill `execution_config` where NULL. API inputs may stay, translated |
 | `tasks.launch_request_id` | Launch intents | Keep | None |
 | `tasks.handoff` | Per-task handoff toggle, task API | Dropped (0060) | Handoff always on ([ADR 0017](adr/0017-handoff-always-on.md)); journal startable tasks that had it off |
+| `tasks.start_at`, `start_tz`, constraint `tasks_start_pair`, index `tasks_due_start_idx` | One-shot start of a backlog task; schedule spawns as `start_at = fire_at` | Dropped (0063) | One-shot starts removed ([ADR 0020](adr/0020-remove-one-shot-start.md)); journal the user's pending ones; spawned launches derive from `schedule_runs` |
 | `tasks.state_revision`, `answered_revision` | First answer wins: transition journal writes, guarded send and respond (0051) | Keep | None |
 | `tasks.settled_at` | Historical finish timestamp | Dropped (0035) | Backfill missing `finished_at` when converting state `settled` to `done` |
 | `schedules.origin_thread_id` | Insert column, never set by a caller; `COALESCE` puts it first, into a `json:"-"` field | Dropped (0028) | `origin_session_id` already backfilled (0008) |

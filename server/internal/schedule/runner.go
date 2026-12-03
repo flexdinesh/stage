@@ -1,4 +1,4 @@
-// Package schedule runs one-shot starts and recurring schedules
+// Package schedule runs recurring schedules and launches the tasks they spawn
 // (docs/api.md "Schedule rules").
 package schedule
 
@@ -22,10 +22,12 @@ type Launcher interface {
 // Grace: a recurring fire later than this (server was down) is missed.
 const Grace = 2 * time.Minute
 
-// lateAfter: a one-shot start later than this notes how late it was.
+// lateAfter: a spawned task launched later than this after its fire notes
+// how late it was (the server was down between spawn and launch).
 const lateAfter = time.Minute
 
-// Runner fires due schedules, then launches due one-shot tasks. Serialized.
+// Runner fires due schedules, then launches the tasks they spawned.
+// Serialized.
 type Runner struct {
 	// ConnectionID is the connection this runner reconciles (zero: every
 	// connection). The server runs one runner per active connection.
@@ -74,8 +76,9 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-// Reconcile fires every due schedule (spawning backlog tasks with a start
-// time), then launches every backlog task whose start time has come.
+// Reconcile fires every due schedule (spawning a backlog task and recording
+// its started run in one transaction), then launches every spawned task not
+// launched yet, including one left by a crash between spawn and launch.
 func (r *Runner) Reconcile(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -98,7 +101,7 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 			}
 		}
 	}
-	tasks, err := r.store.DueForConnection(ctx, now, r.ConnectionID)
+	tasks, err := r.store.PendingLaunches(ctx, r.ConnectionID)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -107,10 +110,10 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 			break // shutting down: start no new launch (an in-flight one finishes)
 		}
 		detail := "scheduled start"
-		if late := now.Sub(t.StartAt); late > lateAfter {
+		if late := now.Sub(t.FireAt); late > lateAfter {
 			detail += ", late by " + compact(late)
 		}
-		r.log.Info("start time reached; launching", "task", t.ID, "detail", detail)
+		r.log.Info("launching spawned task", "task", t.ID, "detail", detail)
 		_, err := r.launcher.LaunchScheduled(ctx, t.ID, detail)
 		var conflict *db.ConflictError
 		if errors.As(err, &conflict) {

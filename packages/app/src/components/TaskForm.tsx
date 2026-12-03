@@ -14,15 +14,11 @@ import {
   WEEKDAYS,
   browserTimeZone,
   buildCron,
-  defaultStartLocal,
-  localToInstant,
   parseCron,
   parsePreviewKey,
   previewKey,
   repeatSummary,
   timeZones,
-  toLocalInput,
-  until,
   validTimeZone,
   wallTime,
   type RepeatPreset,
@@ -50,7 +46,6 @@ import {
   InlineError,
   Input,
   Meta,
-  MetaLine,
   Muted,
   Segmented,
   Textarea,
@@ -58,14 +53,13 @@ import {
   Combobox,
 } from "./ui.tsx";
 
-/** How a saved task starts: right away, parked, at a time, or as a recurring schedule. */
-export const START_MODES = ["now", "backlog", "at", "repeat"] as const;
+/** How a saved task starts: right away, parked, or as a recurring schedule. */
+export const START_MODES = ["now", "backlog", "repeat"] as const;
 export type StartMode = (typeof START_MODES)[number];
 
 const START_OPTIONS: Record<StartMode, { value: StartMode; label: string; short: string }> = {
   now: { value: "now", label: "Now", short: "Now" },
   backlog: { value: "backlog", label: "Backlog", short: "Backlog" },
-  at: { value: "at", label: "At time", short: "At" },
   repeat: { value: "repeat", label: "Repeat", short: "Repeat" },
 };
 
@@ -87,10 +81,8 @@ interface FormState {
   mode: StartMode;
   /** Tree member's own start mode; inherit follows the tree. */
   treeStart: TreeStartChoice;
-  /** One-shot wall time "YYYY-MM-DDTHH:mm" in tz. */
-  startLocal: string;
   repeat: RepeatSpec;
-  /** IANA zone for the start time or the repeat. */
+  /** IANA zone for the repeat. */
   tz: string;
 }
 
@@ -105,7 +97,7 @@ type Template = Pick<
   | "prompt"
 >;
 
-function fromTemplate(t: Template): Omit<FormState, "mode" | "treeStart" | "startLocal" | "repeat" | "tz"> {
+function fromTemplate(t: Template): Omit<FormState, "mode" | "treeStart" | "repeat" | "tz"> {
   return {
     projectId: String(t.projectId),
     title: t.title,
@@ -136,7 +128,7 @@ function treeStartOptions(inherited: TreeStartMode | null): { value: TreeStartCh
 /** Start options for a new task: a task with needs waits in backlog; tree tasks never repeat (schedules take no tree). */
 function newModes(tree: TreePrefill | undefined): readonly StartMode[] {
   if (tree === undefined) return START_MODES;
-  return tree.needs.length > 0 ? ["backlog"] : ["now", "backlog", "at"];
+  return tree.needs.length > 0 ? ["backlog"] : ["now", "backlog"];
 }
 
 function initialState(
@@ -148,21 +140,13 @@ function initialState(
 ): FormState {
   const tz = browserTimeZone();
   const treeStart: TreeStartChoice = task?.startMode ?? "inherit";
-  const timing = { treeStart, startLocal: defaultStartLocal(tz), repeat: DEFAULT_REPEAT, tz };
+  const timing = { treeStart, repeat: DEFAULT_REPEAT, tz };
   if (schedule !== undefined) {
     return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
   if (task !== undefined) {
-    const startTz = task.startTz ?? tz;
-    // Start timing is a backlog choice; other states keep "backlog" so it never drives the label or validation.
-    const mode: StartMode = task.state === "backlog" && task.startAt !== null ? "at" : "backlog";
-    return {
-      ...fromTemplate(task),
-      ...timing,
-      mode,
-      startLocal: task.startAt === null ? defaultStartLocal(startTz) : toLocalInput(task.startAt, startTz),
-      tz: startTz,
-    };
+    // An edit keeps "backlog" so the mode never drives the label or validation.
+    return { ...fromTemplate(task), ...timing, mode: "backlog" };
   }
   return {
     ...timing,
@@ -271,10 +255,9 @@ function TaskFormDrawer({
     existing === undefined ||
     destinationChanged ||
     images.ids.some((id) => !existing.attachments?.some((attachment) => attachment.id === id));
-  // Start options: all for a new task, timing only for a backlog task without needs, none otherwise (or for a schedule).
-  const needs = task?.needs ?? [];
-  const modes: readonly StartMode[] = copySource !== undefined || defaultMode === "repeat" ? []
-    : isNew ? newModes(defaultTree) : task !== undefined && full && needs.length === 0 ? ["backlog", "at"] : [];
+  // Start options: a new task only (an edit, a duplicate or a schedule has none).
+  const modes: readonly StartMode[] = copySource !== undefined || defaultMode === "repeat" || !isNew ? []
+    : newModes(defaultTree);
   const operationGate = useOperationGate();
   const block = bound && full ? operationGate(connection, "launch") : null;
   const scopedBlock = bound && full ? operationReason("launch", caps.data, caps.error) : null;
@@ -283,10 +266,7 @@ function TaskFormDrawer({
   // a final answer (unsupported or an error) takes a Hint row of its own.
   const checkingLaunch = block === null && scopedBlock !== null && caps.data === undefined && caps.error === null;
   const mode = s.mode;
-  const timingUnchanged = opened !== null && mode === "at" && opened.state.mode === "at"
-    && s.startLocal === opened.state.startLocal && s.tz === opened.state.tz;
-  const requiresLaunch = mode === "now" || (mode === "at" && (!timingUnchanged || destinationChanged))
-    || (mode === "repeat" && connection !== null && (isNew || destinationChanged));
+  const requiresLaunch = mode === "now" || (mode === "repeat" && connection !== null && (isNew || destinationChanged));
   // With no harness yet, Repeat stays open: the schedule saves paused.
   const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || connection !== null);
   const planning = full && !bound && (mode === "backlog" || (mode === "repeat" && connection === null));
@@ -300,7 +280,7 @@ function TaskFormDrawer({
   // A tree member (or a new task joining a tree) picks its own start mode; backlog only.
   const inTree = isNew ? defaultTree !== undefined : task !== undefined && task.treeId !== null && full;
   const inheritedMode = isNew ? (defaultTree?.startMode ?? null) : task !== undefined && task.startMode === null ? task.effectiveStartMode : null;
-  const { tzValid, startMs, now, startPast, cron, previewInput, preview, previewStale, previewError } = useStartTiming({ ...s, mode });
+  const { tzValid, cron, previewInput, preview, previewStale, previewError } = useRepeatTiming({ ...s, mode });
 
   function resetConfig() {
     setKeepOriginalConfig(false);
@@ -342,16 +322,13 @@ function TaskFormDrawer({
         const saved = Object.keys(patch).length === 0 ? openedSchedule : await api.updateSchedule(openedSchedule.id, patch);
         return { kind: "schedule", schedule: saved };
       }
-      const timed = mode === "at" ? { startLocal: s.startLocal, startTz: s.tz } : null;
       if (task !== undefined) {
         const body = taskUpdateBody({
           before: opened?.task ?? task,
-          openedStart: opened?.state ?? null,
           full,
           template: template(),
           attachmentIds: images.ids,
           treeStart: inTree ? s.treeStart : null,
-          timed,
         });
         // Nothing changed: no request, so nothing on the server is touched.
         if (Object.keys(body).length === 0) return { kind: "task", task };
@@ -360,7 +337,6 @@ function TaskFormDrawer({
       const body = taskCreateBody(template(), {
         notes: s.notes,
         attachmentIds: images.ids,
-        timed,
         startNow: mode === "now",
         tree: defaultTree,
         treeStart: s.treeStart,
@@ -381,9 +357,7 @@ function TaskFormDrawer({
     full && checksImages && !acceptsImages && images.items.length > 0 && "remove images",
     images.uploading && "images still uploading",
     images.failed && "remove failed images",
-    (mode === "at" || mode === "repeat") && !tzValid && "time zone",
-    mode === "at" && startMs === null && "start time",
-    startPast && !timingUnchanged && "a future start time",
+    mode === "repeat" && !tzValid && "time zone",
     mode === "repeat" && cron === "" && "cron",
     previewError !== null && "a valid schedule",
   ].filter((m) => m !== false);
@@ -406,17 +380,14 @@ function TaskFormDrawer({
 
   const title = copySource !== undefined ? `Duplicate task #${copySource.id}` : schedule !== undefined ? "Edit schedule"
     : task !== undefined ? `Edit task #${task.id}` : mode === "repeat" ? "New schedule" : "New task";
-  const startLabel = startMs === null ? null : wallTime(new Date(startMs).toISOString(), s.tz, { short: true, now });
   const primaryLabel =
     mode === "repeat"
       ? "Save schedule"
-      : mode === "at" && startLabel !== null
-        ? `Save · starts ${startLabel}`
-        : task !== undefined
-          ? "Save"
-          : mode === "backlog"
-            ? "Save to backlog"
-            : "Save & start";
+      : task !== undefined
+        ? "Save"
+        : mode === "backlog"
+          ? "Save to backlog"
+          : "Save & start";
 
   const footer = (
     <>
@@ -544,9 +515,6 @@ function TaskFormDrawer({
             </div>
           </FieldGroup>
         ) : null}
-        {mode === "at" && modes.length > 0 ? (
-          <StartAtFields s={s} set={set} startMs={startMs} past={startPast} now={now} />
-        ) : null}
         {inTree ? (
           <Field label="Tree start" className="md:max-w-sm">
             {(id) => (
@@ -590,25 +558,16 @@ function TaskFormDrawer({
   );
 }
 
-/** When the task starts: a start time (validity, whether it passed, a clock that ticks while it shows) or a repeat (its cron and debounced preview). */
-function useStartTiming(s: FormState) {
+/** A repeat's timing: its zone's validity, cron and debounced preview. */
+function useRepeatTiming(s: FormState) {
   const mode = s.mode;
   const tzValid = validTimeZone(s.tz);
-  const startMs = mode === "at" && tzValid ? localToInstant(s.startLocal, s.tz) : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (mode !== "at") return;
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, [mode]);
-  const startPast = startMs !== null && startMs <= now;
-
   const cron = buildCron(s.repeat);
   const previewInput = parsePreviewKey(useDebounced(mode === "repeat" && cron !== "" && tzValid ? previewKey(cron, s.tz) : null, 300));
   const preview = useSchedulePreview(previewInput);
   const previewStale = previewInput === null || previewInput.cron !== cron || previewInput.tz !== s.tz;
   const previewError = mode === "repeat" && !previewStale && preview.isError ? errorText(preview.error) : null;
-  return { tzValid, startMs, now, startPast, cron, previewInput, preview, previewStale, previewError };
+  return { tzValid, cron, previewInput, preview, previewStale, previewError };
 }
 
 type FieldsProps = { s: FormState; set: (patch: Partial<FormState>) => void };
@@ -628,39 +587,6 @@ function ZoneField({ s, set }: FieldsProps) {
         />
       )}
     </Field>
-  );
-}
-
-function StartAtFields({ s, set, startMs, past, now }: FieldsProps & { startMs: number | null; past: boolean; now: number }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Field label="Starts at">
-          {(id) => (
-            <Input
-              id={id}
-              type="datetime-local"
-              value={s.startLocal}
-              onChange={(e) => set({ startLocal: e.target.value })}
-              className="font-mono"
-            />
-          )}
-        </Field>
-        <ZoneField s={s} set={set} />
-      </div>
-      <div aria-live="polite">
-        {startMs === null ? (
-          <Hint>Pick a date and time.</Hint>
-        ) : past ? (
-          <InlineError>That time has passed. Pick a later one.</InlineError>
-        ) : (
-          <MetaLine>
-            {`starts in ${until(startMs, now)}`}
-            {wallTime(new Date(startMs).toISOString(), s.tz, { zone: true, now })}
-          </MetaLine>
-        )}
-      </div>
-    </div>
   );
 }
 

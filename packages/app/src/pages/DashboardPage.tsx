@@ -144,9 +144,8 @@ function Dashboard() {
       <SkeletonBar className="h-3 w-44" />
     </span>
   );
-  const scheduledCount = (n: number) => n + (dueSchedules.data?.schedules.length ?? 0);
   const inFlight = (ready: boolean): InFlightCell[] => [
-    { key: "scheduled", label: "Scheduled · 24h", tone: "idle", count: ready ? scheduledCount(of("scheduled").length) : null },
+    { key: "scheduled", label: "Scheduled · 24h", tone: "idle", count: ready ? (dueSchedules.data?.schedules.length ?? 0) : null },
     { key: "backlog", label: "Backlog", tone: "idle", count: ready ? of("backlog").length : null },
   ];
 

@@ -37,11 +37,10 @@ const groupsOf = (t, lingering = new Set()) => GROUP_KEYS.filter((k) => inGroup(
 test("each open task lists in exactly one group", () => {
   assert.deepEqual(groupsOf(task(1, "needs_input")), ["needs"]);
   assert.deepEqual(groupsOf(task(1, "done")), ["done"]);
-  assert.deepEqual(groupsOf(task(1, "backlog", { readiness: "ready", startAt: null })), ["ready"]);
+  assert.deepEqual(groupsOf(task(1, "backlog", { readiness: "ready" })), ["ready"]);
   assert.deepEqual(groupsOf(task(1, "interrupted")), ["failed"]);
   assert.deepEqual(groupsOf(task(1, "launching")), ["running"]);
-  assert.deepEqual(groupsOf(task(1, "backlog", { startAt: null })), ["backlog"]);
-  assert.deepEqual(groupsOf(task(1, "backlog", { startAt: "2026-11-20T09:00:00Z" })), ["scheduled"]);
+  assert.deepEqual(groupsOf(task(1, "backlog")), ["backlog"], "Scheduled lists schedules, never tasks");
   assert.deepEqual(groupsOf(task(1, "done", { acceptanceId: 1, completedAt: "2026-11-15T00:00:00Z" })), ["completed"]);
   assert.deepEqual(groupsOf(task(1, "done", { acceptanceId: 1, completedAt: "2026-11-01T00:00:00Z" })), [], "completed before the window");
   assert.deepEqual(groupsOf(task(1, "failed", { acceptanceId: 4 })), [], "completed failures ask nothing");
@@ -166,10 +165,10 @@ const shape = (groups) => groups.map((g) => [g.key, ids(g.trees), ids(g.tasks)])
 test("dashboard groups: tree members list only through their tree, in Dashboard order", () => {
   const tasks = [
     task(1, "running"),
-    task(2, "backlog", { readiness: "ready", startAt: null }),
+    task(2, "backlog", { readiness: "ready" }),
     task(3, "needs_input"),
     task(4, "running", { treeId: 10 }),
-    task(5, "backlog", { readiness: "ready", startAt: null, treeId: 11 }),
+    task(5, "backlog", { readiness: "ready", treeId: 11 }),
     task(6, "failed"),
     task(7, "done"),
   ];
@@ -203,7 +202,7 @@ test("dashboard groups: waiting, completed and closed trees stay off, with their
 });
 
 test("dashboard counts: a tree counts once; Running is not owed; the load has no backlog", () => {
-  const tasks = [task(1, "running"), task(2, "needs_input"), task(3, "done"), task(4, "backlog", { startAt: null })];
+  const tasks = [task(1, "running"), task(2, "needs_input"), task(3, "done"), task(4, "backlog")];
   const trees = [tree(10, { total: 2, running: 2 }), tree(11, { total: 3, backlog: 3, ready: 2 })];
   const groups = dashboardGroups(tasks, trees, SINCE, new Set());
   assert.equal(needsYouCount(groups), 3, "needs input, review and one ready tree");
@@ -212,7 +211,7 @@ test("dashboard counts: a tree counts once; Running is not owed; the load has no
 });
 
 const day = (d) => `2026-11-${String(d).padStart(2, "0")}T00:00:00Z`;
-const timed = (id, state, created, extra = {}) => task(id, state, { createdAt: day(created), stateSince: null, readyAt: null, startAt: null, updatedAt: day(28), ...extra });
+const timed = (id, state, created, extra = {}) => task(id, state, { createdAt: day(created), stateSince: null, readyAt: null, updatedAt: day(28), ...extra });
 
 test("group order: a queue by when each task entered the group, oldest first, ties by id", () => {
   const needs = [
@@ -227,8 +226,6 @@ test("group order: a queue by when each task entered the group, oldest first, ti
   assert.deepEqual(ids(groupOrder("ready", ready)), [2, 1], "ready: when it became ready");
   const backlog = [timed(2, "backlog", 6, { stateSince: day(1) }), timed(1, "backlog", 7, { stateSince: day(2) })];
   assert.deepEqual(ids(groupOrder("backlog", backlog)), [2, 1], "backlog: creation");
-  const scheduled = [timed(1, "backlog", 1, { startAt: day(20) }), timed(2, "backlog", 2, { startAt: day(18) })];
-  assert.deepEqual(ids(groupOrder("scheduled", scheduled)), [2, 1], "scheduled: start time");
 });
 
 test("group order: Completed lists newest completed first", () => {

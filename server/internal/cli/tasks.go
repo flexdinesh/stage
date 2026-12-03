@@ -63,6 +63,15 @@ func removeWorkspaceFlags(c *cmd, names ...string) {
 	}
 }
 
+// removeStartFlags rejects the one-shot start flags removed with ADR 0020.
+func removeStartFlags(c *cmd) {
+	for _, name := range []string{"start-at", "tz"} {
+		c.fs.Func(name, "removed", func(string) error {
+			return fmt.Errorf("--%s was removed: tasks have no one-shot start; start the task, or use schedule add for recurring work", name)
+		})
+	}
+}
+
 func (f *configFlags) configInputFlag(c *cmd) {
 	c.fs.Func("execution-config", "harness configuration as JSON (null clears it on edit)", func(raw string) error {
 		if strings.TrimSpace(raw) == "null" {
@@ -196,11 +205,10 @@ func (c *cmd) oneID() (int64, error) {
 
 // waitFlags are the tree, needs and start flags of task add.
 type waitFlags struct {
-	needs            string
-	tree             int64
-	startMode        string
-	afterMe          bool
-	startAt, startTz string
+	needs     string
+	tree      int64
+	startMode string
+	afterMe   bool
 }
 
 func (w *waitFlags) register(c *cmd) {
@@ -209,8 +217,7 @@ func (w *waitFlags) register(c *cmd) {
 	c.fs.StringVar(&w.startMode, "start-mode", "", "inherit (default)|auto|manual; set shared policy on the tree, override only for a task exception")
 	removeWorkspaceFlags(c, "base-task")
 	c.fs.BoolVar(&w.afterMe, "after-me", false, "also need your own session (adopted as a task)")
-	c.fs.StringVar(&w.startAt, "start-at", "", "one-shot start YYYY-MM-DDTHH:mm")
-	c.fs.StringVar(&w.startTz, "tz", "", "IANA zone for --start-at")
+	removeStartFlags(c)
 }
 
 // needIDs parses --needs.
@@ -317,8 +324,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			ConfigArgs: cfg, Start: start, InitialNote: initialNote,
 			WaitArgs: agenttools.WaitArgs{
 				TreeID: int64Flag(c, "tree", wf.tree), Needs: needs, AfterMe: wf.afterMe,
-				StartMode:  wf.startMode,
-				StartLocal: wf.startAt, StartTz: wf.startTz,
+				StartMode: wf.startMode,
 			},
 		})
 		if err != nil {
@@ -327,10 +333,9 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return printTask(res)
 	case "edit", "update":
 		var f configFlags
-		var startAt, tz, startMode string
+		var startMode string
 		f.register(c)
-		c.fs.StringVar(&startAt, "start-at", "", "one-shot start (empty clears)")
-		c.fs.StringVar(&tz, "tz", "", "zone for --start-at")
+		removeStartFlags(c)
 		c.fs.StringVar(&startMode, "start-mode", "", "auto|manual|inherit")
 		removeWorkspaceFlags(c, "base-task")
 		if err := c.parse(rest); err != nil {
@@ -345,8 +350,8 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		a := agenttools.UpdateTaskArgs{
-			UpdateArgs: u, StartLocal: strFlag(c, "start-at", startAt), StartTz: strFlag(c, "tz", tz),
-			StartMode: strFlag(c, "start-mode", startMode),
+			UpdateArgs: u,
+			StartMode:  strFlag(c, "start-mode", startMode),
 		}
 		res, err := o().UpdateTask(ctx, a)
 		if err != nil {

@@ -20,7 +20,7 @@ type (
 	ScheduleRun = store.ScheduleRun
 	// ScheduleFilter: ProjectID; DueBefore = unpaused with next_run_at <= it.
 	ScheduleFilter = store.ScheduleFilter
-	// DueTask is a backlog task whose one-shot start has come.
+	// DueTask is a cron-spawned task that was never launched.
 	DueTask = store.DueTask
 )
 
@@ -344,7 +344,7 @@ func scheduleNoteParts(text string) []string {
 
 // spawnTask inserts a backlog task from schedule id's config and images. The
 // task and its initial notes attribute to the schedule's creator.
-func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64, startAt *time.Time) (int64, error) {
+func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64) (int64, error) {
 	tpl, err := tx.Schedules().Template(ctx, id)
 	if err != nil {
 		return 0, err
@@ -354,14 +354,11 @@ func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64, startAt *t
 	}
 	in := NewTask{ProjectID: tpl.ProjectID, BindingID: tpl.BindingID, Title: tpl.Title, Prompt: tpl.Prompt,
 		ConnectionID: connID(tpl.ConnectionID), workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig}
-	tz, notes := tpl.Tz, tpl.Notes
+	notes := tpl.Notes
 	// The schedule spawns the task, not the request that ran it: no source
 	// machine.
 	ctx = withoutMachine(WithUser(WithAttribution(ctx, WorkAttribution(ctx)), tpl.CreatedBy))
 	in.ScheduleID = &id
-	if startAt != nil {
-		in.StartAt, in.StartTz = startAt, &tz
-	}
 	return s.insertTask(ctx, tx, in, func(tx store.Tx, task int64) error {
 		if err := tx.Attachments().CopyToTask(ctx, store.OwnerSchedule, id, task); err != nil {
 			return err
@@ -385,26 +382,24 @@ func (s *Store) DueSchedules(ctx context.Context, now time.Time, connection int6
 	return read(ctx, s, func(tx store.Tx) ([]int64, error) { return tx.Schedules().Due(ctx, now, connection) })
 }
 
-// DueOneShots: backlog tasks with start_at at or before now, oldest first
-// (archived tasks and members of a done or archived tree wait).
-func (s *Store) DueOneShots(ctx context.Context, now time.Time) ([]DueTask, error) {
-	return s.DueForConnection(ctx, now, 0)
-}
-func (s *Store) DueForConnection(ctx context.Context, now time.Time, connection int64) ([]DueTask, error) {
-	return read(ctx, s, func(tx store.Tx) ([]DueTask, error) { return tx.Schedules().DueTasks(ctx, now, connection) })
+// PendingLaunches: tasks a cron fire spawned that were never launched or
+// held, oldest fire first (connection 0: any; archived tasks wait). The
+// scheduler launches them, so a crash between spawn and launch still
+// launches the task on restart.
+func (s *Store) PendingLaunches(ctx context.Context, connection int64) ([]DueTask, error) {
+	return read(ctx, s, func(tx store.Tx) ([]DueTask, error) { return tx.Schedules().PendingLaunches(ctx, connection) })
 }
 
-// scheduledStart derives a delayed launch from the last explicit time edit
-// or the creation event. Old tasks can lack a recorded source.
+// scheduledStart derives a spawned task's launch from its creation event.
+// Old tasks can lack a recorded source.
 func scheduledStart(ctx context.Context, tx store.Tx, taskID int64) (context.Context, error) {
 	events, err := tx.Tasks().Events(ctx, taskID)
 	if err != nil {
 		return ctx, err
 	}
 	cause := Cause{Kind: "scheduled_start", TaskID: taskID}
-	for i := len(events) - 1; i >= 0; i-- {
-		e := events[i]
-		if e.FromState != nil && (e.Cause == nil || e.Cause.Kind != "start_time") {
+	for _, e := range events {
+		if e.FromState != nil {
 			continue
 		}
 		kind := "system"
@@ -426,7 +421,8 @@ type FireResult struct {
 // FireSchedule handles one due fire of schedule id at now, in one
 // transaction with the row locked (docs/api.md "Schedule rules"): a fire
 // older than grace is recorded missed; a previous spawned task still pending
-// or active skips it; else a task is spawned with start_at = the fire time.
+// or active skips it; else a task is spawned and its started run recorded in
+// the same transaction; the scheduler then launches it (PendingLaunches).
 // next_run_at always advances past now.
 func (s *Store) FireSchedule(ctx context.Context, id int64, now time.Time, grace time.Duration) (FireResult, error) {
 	return s.FireScheduleSince(ctx, id, now, grace, time.Time{})
@@ -484,7 +480,7 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 				err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, fmt.Sprintf("#%d still %s", prev, stateWords(prevState)), WorkAttribution(ctx))
 			case errors.Is(err, ErrNotFound):
 				var task int64
-				task, err = s.spawnTask(ctx, tx, id, &fireAt)
+				task, err = s.spawnTask(ctx, tx, id)
 				if err != nil {
 					var conflict *ConflictError
 					if !errors.As(err, &conflict) || (conflict.Code != "destination_required" && conflict.Code != "destination_unavailable") {
@@ -521,8 +517,8 @@ func stateWords(s TaskState) string {
 	return strings.ReplaceAll(string(s), "_", " ")
 }
 
-// RunScheduleNow spawns a backlog task from the schedule (no start time) and
-// records a manual run; the caller starts it.
+// RunScheduleNow spawns a backlog task from the schedule and records a
+// manual run; the caller starts it.
 func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 	ctx = WithWorkCause(ctx, Cause{Kind: "schedule", ScheduleID: id})
 	var task int64
@@ -540,7 +536,7 @@ func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 		if !exists {
 			return ErrNotFound
 		}
-		if task, err = s.spawnTask(ctx, tx, id, nil); err != nil {
+		if task, err = s.spawnTask(ctx, tx, id); err != nil {
 			return err
 		}
 		return tx.Schedules().InsertRun(ctx, id, time.Now(), RunManual, &task, "run now", WorkAttribution(ctx))

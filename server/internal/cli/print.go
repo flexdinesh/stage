@@ -106,7 +106,7 @@ func optionValues(vs []execution.OptionValue, sep string) string {
 func printTaskRows(w io.Writer, res agenttools.TasksOut) {
 	table(w, "ID\tSTATE\tPROJECT\tTITLE\tWAITS ON", func(tw io.Writer) {
 		for _, t := range res.Tasks {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.State, t.Project, t.Title, waitsOn(t.Needs, t.StartAt))
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.State, t.Project, t.Title, waitsOn(t.Needs))
 		}
 	})
 	if res.Total > len(res.Tasks) {
@@ -114,12 +114,9 @@ func printTaskRows(w io.Writer, res agenttools.TasksOut) {
 	}
 }
 
-func waitsOn(needs []int64, start *time.Time) string {
-	switch {
-	case len(needs) > 0:
+func waitsOn(needs []int64) string {
+	if len(needs) > 0 {
 		return "needs " + needLabels(needs)
-	case start != nil:
-		return "start " + ts(start)
 	}
 	return "-"
 }
@@ -161,7 +158,7 @@ func printTask(w io.Writer, t client.Task) {
 		}
 		fmt.Fprintf(w, "  tree     %d %s (start %s)\n", *t.TreeID, orDash(t.TreeTitle), mode)
 	}
-	if s := waitsOn(t.Needs, t.StartAt); s != "-" {
+	if s := waitsOn(t.Needs); s != "-" {
 		fmt.Fprintf(w, "  waits on %s\n", s)
 	}
 	if t.Readiness != nil {

@@ -33,8 +33,8 @@ const ZONE = 'Asia/Kolkata'
 const initial: S = { drawer: true, mode: 'now', preset: 'daily', saved: false, left: 3, fired: false, run: 'launching' }
 const poster: S = { drawer: false, mode: 'repeat', preset: 'weekdays', saved: true, left: 0, fired: true, run: 'running' }
 
-const START_WIDE = ['Now', 'Backlog', 'At time', 'After task', 'Repeat']
-const START_SHORT = ['Now', 'Backlog', 'At', 'After', 'Repeat']
+const START_WIDE = ['Now', 'Backlog', 'Repeat']
+const START_SHORT = START_WIDE
 const PRESET_WIDE = ['Hourly', 'Daily', 'Weekdays', 'Weekly', 'Cron']
 const PRESET_SHORT = ['Hourly', 'Daily', 'Mon-Fri', 'Weekly', 'Cron']
 
@@ -123,8 +123,8 @@ function Drawer({ s, compact }: { s: S; compact: boolean }) {
           <Segmented
             className="sch-seg"
             items={compact ? START_SHORT : START_WIDE}
-            value={repeat ? 4 : 0}
-            targets={[undefined, undefined, undefined, undefined, 'start-repeat']}
+            value={repeat ? 2 : 0}
+            targets={[undefined, undefined, 'start-repeat']}
           />
         </div>
         <Collapse open={repeat}>

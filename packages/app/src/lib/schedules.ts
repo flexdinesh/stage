@@ -164,37 +164,6 @@ function wallParts(ms: number, tz: string): WallParts {
   return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour") % 24, minute: get("minute"), second: get("second") };
 }
 
-const localString = (p: WallParts) => `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
-
-/** An instant as wall time "YYYY-MM-DDTHH:mm" in tz (datetime-local value). */
-export function toLocalInput(iso: string, tz: string): string {
-  return localString(wallParts(new Date(iso).getTime(), tz));
-}
-
-/** Default one-shot start: the next full hour of wall time in tz, as "YYYY-MM-DDTHH:mm". */
-export function defaultStartLocal(tz: string, now: number = Date.now()): string {
-  const p = wallParts(now, tz);
-  const ms = now + ((60 - p.minute) * 60 - p.second) * 1000;
-  return localString(wallParts(ms, tz));
-}
-
-const LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
-
-/** Wall time "YYYY-MM-DDTHH:mm" in tz to an instant (ms); null when unparseable. Gaps resolve forward. */
-export function localToInstant(local: string, tz: string): number | null {
-  const m = LOCAL_RE.exec(local);
-  if (m === null) return null;
-  const wall = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  if (Number.isNaN(wall)) return null;
-  const offset = (ms: number) => {
-    const p = wallParts(ms, tz);
-    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
-  };
-  let guess = wall - offset(wall);
-  guess = wall - offset(guess);
-  return guess;
-}
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function zoneAbbr(ms: number, tz: string): string {
@@ -220,25 +189,12 @@ export function wallTime(iso: string, tz: string, opts: { short?: boolean; zone?
   return opts.zone === true ? `${date} ${zoneAbbr(ms, tz)}` : date;
 }
 
-/** Compact time until `ms`: "9h 12m", "3d 4h", "45s", "now". */
-export function until(ms: number, now: number = Date.now()): string {
-  const s = Math.floor((ms - now) / 1000);
-  if (s <= 0) return "now";
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`;
-  const d = Math.floor(h / 24);
-  return h % 24 === 0 ? `${d}d` : `${d}d ${h % 24}h`;
-}
-
 /**
  * How a schedule row shows its last spawned task. "quiet": a healthy or
  * finished run, plain meta text. "flag": a state chip, because the run failed
  * or keeps the next fire from spawning (`skip`, mirroring the server's skip
  * rule for launching/running/needs input; backlog is not claimed since only a
- * held or timed backlog task blocks).
+ * held or not yet launched spawned task blocks).
  */
 export type LastRun = { kind: "quiet"; word: string } | { kind: "flag"; skip: string | null };
 

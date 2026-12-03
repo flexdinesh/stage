@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -32,19 +31,18 @@ func acceptTask(t *testing.T, s *db.Store, ctx context.Context, id int64) {
 func caseAcceptedScheduledTaskDoesNotLaunch(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "p")
-	at := time.Now().Add(-time.Minute)
-	tz := "UTC"
-	task, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "scheduled", Prompt: "work", StartAt: &at, StartTz: &tz})
-	if err != nil {
-		t.Fatal(err)
+	sc := mustSchedule(t, s, ctx, p.ID, "*/5 * * * *")
+	fired := mustFire(t, s, ctx, sc.ID, sc.NextRunAt.Add(time.Second))
+	if fired.TaskID == nil {
+		t.Fatalf("fire %+v", fired)
 	}
-	acceptTask(t, s, ctx, task.ID)
-	due, err := s.DueOneShots(ctx, time.Now())
+	acceptTask(t, s, ctx, *fired.TaskID)
+	due, err := s.PendingLaunches(ctx, 0)
 	if err != nil || len(due) != 0 {
 		t.Fatalf("accepted task due: %v %v", due, err)
 	}
-	reopenTask(t, s, ctx, task.ID)
-	due, err = s.DueOneShots(ctx, time.Now())
+	reopenTask(t, s, ctx, *fired.TaskID)
+	due, err = s.PendingLaunches(ctx, 0)
 	if err != nil || len(due) != 1 {
 		t.Fatalf("reopened task not due: %v %v", due, err)
 	}

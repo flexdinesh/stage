@@ -19,7 +19,7 @@ function matches(tasks: readonly Task[], treeId: number, query: string): Task[] 
 }
 
 /**
- * Add an existing task to the tree: search tasks by title or #id, pick one, then (backlog without a start time only)
+ * Add an existing task to the tree: search tasks by title or #id, pick one, then (backlog only)
  * choose which members it runs after (none: a parallel root). `after` (Existing task under a member's Dependents) starts with that
  * member checked. A task in another tree moves (spliced out there).
  */
@@ -33,7 +33,7 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
   const picked = tasks.data?.tasks.find((t) => t.id === pickedId) ?? null;
   const [needs, setNeeds] = useState<number[]>(after === undefined ? [] : [after]);
   const results = matches(tasks.data?.tasks ?? [], tree.id, query);
-  const canNeed = picked !== null && picked.state === "backlog" && picked.startAt === null;
+  const canNeed = picked !== null && picked.state === "backlog";
   const chosen = canNeed ? needs : [];
 
   const add = useMutation({
@@ -99,9 +99,7 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
               hint={
                 canNeed
                   ? "None checked: a parallel root. Checked: it waits for them."
-                  : picked.state !== "backlog"
-                    ? "It has already run, so it joins as a parallel root."
-                    : "It has a start time; clear it to give it needs."
+                  : "It has already run, so it joins as a parallel root."
               }
             >
               <div className="flex flex-col">

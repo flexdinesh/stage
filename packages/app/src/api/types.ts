@@ -716,10 +716,6 @@ export interface Task {
   adopted: boolean;
   /** All of a manual task's needs completed (the ready notification episode); null otherwise. */
   readyAt: string | null;
-  /** One-shot start (UTC instant) of a backlog task; null once launched or when unset. */
-  startAt: string | null;
-  /** IANA zone the start time was entered in (set with startAt). */
-  startTz: string | null;
   /** Recurring schedule that spawned this task. */
   scheduleId: number | null;
   scheduleTitle: string | null;
@@ -1222,7 +1218,7 @@ export interface CreateTaskRequest {
   initialNote?: string;
   /** Join this tree (default: the needs' tree, else a new tree when there are needs). */
   treeId?: number;
-  /** Tasks this one needs (not with start or startLocal). */
+  /** Tasks this one needs (not with start). */
   needs?: number[];
   /** Also need this session (adopted as a task first). */
   needsSession?: SessionRef;
@@ -1230,9 +1226,6 @@ export interface CreateTaskRequest {
   startMode?: StartMode;
   /** Staged uploads to attach (max 8). */
   attachmentIds?: number[];
-  /** One-shot start, wall time "YYYY-MM-DDTHH:mm" in startTz (not with needs or start). */
-  startLocal?: string | null;
-  startTz?: string | null;
   start?: boolean;
 }
 
@@ -1253,9 +1246,6 @@ export interface UpdateTaskRequest {
   startMode?: StartMode | null;
   /** Backlog only: the exact image set (task's own ids + staged uploads). */
   attachmentIds?: number[];
-  /** Backlog only: one-shot start; both null clears. */
-  startLocal?: string | null;
-  startTz?: string | null;
 }
 
 // ---- Append-only journals ----

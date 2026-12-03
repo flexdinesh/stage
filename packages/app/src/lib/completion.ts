@@ -42,7 +42,7 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
   return closureFor(provenance, harness)?.via ?? "via harness";
 }
 
-type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "startAt" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun">;
+type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun">;
 
 /**
  * The one manual state change a task offers (the State picker's second option): Completed for open work, disabled
@@ -52,7 +52,7 @@ export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "adopted" | "needs" | "startAt" | "effectiveStartMode" | "agentRun">;
+type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "adopted" | "needs" | "effectiveStartMode" | "agentRun">;
 
 /** The task's State move. `accepted` holds the tree members with current acceptance (the server clears a completed task's readiness). */
 export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove {
@@ -71,7 +71,7 @@ export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove
 function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["readiness"] {
   if (t.treeId === null || t.state !== "backlog" || t.adopted || (t.treeStatus !== null && t.treeStatus !== "open")) return null;
   if (t.needs.some((id) => !accepted.has(id))) return "blocked";
-  return t.startAt === null && (t.effectiveStartMode === "manual" || t.needs.length === 0) ? "ready" : null;
+  return t.effectiveStartMode === "manual" || t.needs.length === 0 ? "ready" : null;
 }
 
 const isActiveState = (s: Task["state"]) => s === "launching" || s === "running" || s === "needs_input";
@@ -91,7 +91,7 @@ export function stateSummary(t: StateTask, now: number = Date.now(), harness?: P
     case "backlog":
       if (t.readiness === "blocked") return `Waiting on ${waitTarget(t)}.`;
       if (t.readiness === "ready" && t.needs.length > 0) return "Needs met. Not run yet.";
-      return t.startAt === null ? "Not run yet." : "Scheduled. Not run yet.";
+      return "Not run yet.";
     case "launching":
       return "Launch not confirmed yet.";
     case "running":
