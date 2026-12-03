@@ -833,7 +833,7 @@ func TestScheduleRunNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, outcome := range []string{db.RunManual, "", "unknown"} {
-		n.OnScheduleRun(ctx, sc.ID, outcome)
+		n.OnScheduleRun(ctx, sc.ID, outcome, nil)
 	}
 	if len(n.events) != 0 {
 		t.Fatalf("queued %d events for outcomes that do not notify", len(n.events))
@@ -842,7 +842,7 @@ func TestScheduleRunNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, outcome := range []string{db.RunStarted, db.RunSkipped, db.RunMissed} {
-		n.OnScheduleRun(ctx, sc.ID, outcome)
+		n.OnScheduleRun(ctx, sc.ID, outcome, nil)
 		n.handle(ctx, <-n.events)
 	}
 	rows := recorded(t, store, 0)
@@ -862,6 +862,19 @@ func TestScheduleRunNotifications(t *testing.T) {
 	if p := PayloadFor(rows[1], 0); p.Title != "Schedule skipped" || p.Body != "Nightly · stage" {
 		t.Fatalf("skipped payload %+v", p)
 	}
+
+	// A fire of a schedule run by agent notifies ready on the task it
+	// spawned, opening the task (ADR 0024).
+	n.OnScheduleRun(ctx, sc.ID, db.RunReady, &task.ID)
+	n.handle(ctx, <-n.events)
+	ready := recorded(t, store, lastID(rows))
+	if len(ready) != 1 || ready[0].Event != db.EventReady || ready[0].TaskID == nil || *ready[0].TaskID != task.ID || ready[0].ScheduleID != nil {
+		t.Fatalf("ready rows %+v", ready)
+	}
+	if p := PayloadFor(ready[0], 0); p.URL != fmt.Sprintf("/tasks/%d", task.ID) {
+		t.Fatalf("ready payload %+v", p)
+	}
+	rows = append(rows, ready...)
 
 	// Run started is opt-in: the default filter leaves it out.
 	if _, err := store.SetNotifyEvents(ctx, db.DefaultNotifyEvents); err != nil {

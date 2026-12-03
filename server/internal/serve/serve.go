@@ -281,8 +281,8 @@ func Run(ctx context.Context, o Options) error {
 	eng.Discovery.OnFullSync = moved.Kick
 	notifier := notify.New(store, cfg.PublicURL, logger)
 	notifier.SharedAccess = access != nil
-	// One release and one schedule runner per active connection, on every
-	// machine; the sets follow instance switches. Ready marking runs once,
+	// One release and one Stage schedule runner per active connection, on
+	// every machine; the sets follow instance switches. Ready marking runs once,
 	// with or without connections (a member with no harness reads ready).
 	releases := newPerConnection(store, func(id int64) *release.Runner {
 		r := release.NewRunner(store, eng.Coordinator, logger)
@@ -444,6 +444,13 @@ func Run(ctx context.Context, o Options) error {
 		wg.Go(func() { releases.Run(systemCtx) })
 		wg.Go(func() { ready.Run(systemCtx) })
 		wg.Go(func() { schedules.Run(systemCtx) })
+		// Schedules run by agent need no connection: one runner fires them
+		// all and launches nothing (ADR 0024).
+		agentSchedules := schedule.NewRunner(store, nil, logger)
+		agentSchedules.RunBy = db.RunByAgent
+		agentSchedules.Since = scheduleSince
+		agentSchedules.OnRun = notifier.OnScheduleRun
+		wg.Go(func() { agentSchedules.Run(systemCtx) })
 		wg.Go(func() { moved.Run(systemCtx) })
 		wg.Go(func() { sweepStagedAttachments(systemCtx, store, logger) })
 	})

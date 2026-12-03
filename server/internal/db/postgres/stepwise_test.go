@@ -81,6 +81,34 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	65: {{name: "run by backfilled from start mode, tree claims and manual overrides", seed: seedV0065RunBy, check: checkV0065RunBy}},
 	66: {{name: "start mode and tree agent claims dropped; run by kept", seed: seedV0066DropStartMode, check: checkV0066DropStartMode}},
 	67: {{name: "existing claims are takeovers; self-reports recorded with their execution", seed: seedV0067Claims, check: checkV0067SelfReports}},
+	68: {{name: "schedules run by stage; runs kept and accept ready", seed: seedV0068ScheduleRunBy, check: checkV0068ScheduleRunBy}},
+}
+
+// seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped
+// run.
+func seedV0068ScheduleRunBy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id) VALUES(3,4,'Nightly','p','0 2 * * *','UTC',4)`,
+		`INSERT INTO tasks(id,project_id,title,prompt,connection_id,schedule_id) VALUES(31,4,'Spawned','p',4,3)`,
+		`INSERT INTO schedule_runs(id,schedule_id,fire_at,outcome,task_id,detail) VALUES(7,3,'2026-11-01T02:00:00Z','started',31,''),(8,3,'2026-11-02T02:00:00Z','skipped',NULL,'#31 still running')`,
+	)(t, pool)
+}
+
+// checkV0068ScheduleRunBy: existing schedules are run by Stage; runs are
+// kept and accept ready (ADR 0024).
+func checkV0068ScheduleRunBy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM schedules`, "3|stage")
+	wantPGRows(t, pool, `SELECT id || '|' || outcome FROM schedule_runs ORDER BY id`, "7|started", "8|skipped")
+	seedV0032(`INSERT INTO schedule_runs(id,schedule_id,fire_at,outcome,task_id) VALUES(9,3,'2026-11-03T02:00:00Z','ready',31)`)(t, pool)
+	if _, err := pool.Exec(`INSERT INTO schedule_runs(schedule_id,fire_at,outcome) VALUES(3,'2026-11-04T02:00:00Z','launched')`); err == nil {
+		t.Fatal("accepted outcome launched")
+	}
+	if _, err := pool.Exec(`UPDATE schedules SET run_by='manual' WHERE id=3`); err == nil {
+		t.Fatal("accepted run_by manual")
+	}
 }
 
 // seedV0065RunBy (0065): trees in each start mode, with an open and an

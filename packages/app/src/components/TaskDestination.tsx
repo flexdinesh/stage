@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { keys, useHarnesses, useMachines } from "../api/queries.ts";
-import type { AddedWorkspace, HarnessConnection, Workspace } from "../api/types.ts";
+import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
 import { POLL } from "../lib/polling.ts";
 import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../lib/taskForm.ts";
 import { addedChoice } from "../lib/workspaceAdd.ts";
@@ -167,8 +167,8 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   checkingLaunch: boolean;
   /** A backlog task with no workspace yet. */
   backlogNeedsWorkspace: boolean;
-  /** Saving a schedule: with no harness yet it saves paused. */
-  repeat: boolean;
+  /** Saving a schedule, with who runs its tasks (stage: with no harness yet it saves paused); undefined for a task. */
+  repeat: RunBy | undefined;
   /** Null: no harness yet. */
   onConnection: (id: number | null) => void;
   onWorkspace: (id: string) => void;
@@ -190,7 +190,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   const pathText = d.selected === undefined ? null : d.selected.workspace || d.selected.externalId;
   // Read-only shows the path alone. Editable always keeps one line under the workspace (see workspaceLine) and fixed
   // refresh/clear buttons, so picking a connection or workspace never moves the form.
-  const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, repeat });
+  const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, ...(repeat === undefined ? {} : { repeat }) });
   const workspaceHint = readOnly
     ? pathText === null ? undefined : <span className="font-mono wrap-anywhere">{pathText}</span>
     : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>{line.text}</span>;

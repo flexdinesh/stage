@@ -18,7 +18,10 @@ func (s Schedule) Connection() int64 {
 // Schedule is a recurring task template (docs/api.md "Schedules").
 type Schedule struct {
 	ExecutionConfig *execution.Config `json:"executionConfig"`
-	ConnectionID    *int64            `json:"connectionId"` // nil: no harness connection (a paused draft)
+	ConnectionID    *int64            `json:"connectionId"` // nil: no harness connection (run by agent, or a paused draft)
+	// RunBy: stage launches each spawned task; agent spawns it for an
+	// agent to pick up (ADR 0024).
+	RunBy RunBy `json:"runBy"`
 	BindingID       *int64            `json:"bindingId"`
 	WorkspaceID     string            `json:"workspaceId,omitempty"`
 	WorkspacePin    *WorkspacePin     `json:"-"`
@@ -83,6 +86,7 @@ type ScheduleInsert struct {
 	Cron            string
 	Tz              string
 	Paused          bool
+	RunBy           RunBy
 	NextRunAt       *time.Time
 	OriginSessionID *int64
 	ExecutionConfig *execution.Config
@@ -97,6 +101,7 @@ type ScheduleEditState struct {
 	Cron            string
 	Tz              string
 	Paused          bool
+	RunBy           RunBy
 	ConnectionID    *int64
 	ProjectID       int64
 	BindingID       *int64
@@ -117,6 +122,7 @@ type ScheduleUpdate struct {
 	Cron            Optional[string]
 	Tz              Optional[string]
 	Paused          Optional[bool]
+	RunBy           Optional[RunBy]
 	NextRunAt       Optional[time.Time]
 }
 
@@ -129,10 +135,19 @@ type ScheduleTemplate struct {
 	Prompt          string
 	Notes           string
 	Tz              string
+	RunBy           RunBy
 	ConnectionID    *int64
 	OriginSession   *SessionRef
 	ExecutionConfig *execution.Config
 	CreatedBy       int64
+}
+
+// PendingSpawn is a schedule's spawned task that keeps its next fire from
+// spawning another.
+type PendingSpawn struct {
+	ID    int64
+	State TaskState
+	RunBy RunBy
 }
 
 // ScheduleFireState is what a fire reads.
@@ -140,6 +155,7 @@ type ScheduleFireState struct {
 	Cron      string
 	Tz        string
 	Paused    bool
+	RunBy     RunBy
 	NextRunAt *time.Time
 }
 
@@ -165,14 +181,15 @@ type Schedules interface {
 	Runs(ctx context.Context, id int64, limit int) ([]ScheduleRun, error)
 	Template(ctx context.Context, id int64) (ScheduleTemplate, error)
 	InsertRun(ctx context.Context, id int64, fireAt time.Time, outcome string, taskID *int64, detail string, attribution Attribution) error
-	// Due: unpaused schedules (of connection; 0 = any) due at now.
-	Due(ctx context.Context, now time.Time, connection int64) ([]int64, error)
+	// Due: unpaused schedules run by runBy (of connection; 0 = any) due at
+	// now.
+	Due(ctx context.Context, now time.Time, connection int64, runBy RunBy) ([]int64, error)
 	// PendingLaunches: open tasks (of connection; 0 = any) a cron fire
 	// spawned that were never launched or held, oldest fire first.
 	PendingLaunches(ctx context.Context, connection int64) ([]DueTask, error)
 	FireState(ctx context.Context, id int64) (ScheduleFireState, error)
-	// PendingTask is the newest spawned task still pending or active
-	// (ErrNotFound: none).
-	PendingTask(ctx context.Context, id int64) (int64, TaskState, error)
+	// PendingTask is the newest spawned task still pending, waiting for an
+	// agent or active, with its run by (ErrNotFound: none).
+	PendingTask(ctx context.Context, id int64) (PendingSpawn, error)
 	SetNextRun(ctx context.Context, id int64, next *time.Time) error
 }

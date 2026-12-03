@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 67; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 67 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0067 `self_reports`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 68; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 68 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0068 `schedule_run_by`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -252,6 +252,15 @@ released members of trees run by `agent`, and those with no connection
 and backfilled both columns; 0066 dropped
 `tasks.start_mode`, `task_trees.start_mode` and `tree_agent_claims`, which
 held tree claims until then.
+
+`schedules.run_by` (same values and default, [ADR
+0024](adr/0024-schedule-run-by.md), migration 0068) is copied to each task
+a schedule spawns. Per-connection schedule runners pick due schedules run by
+`stage` (`Due` filters `run_by`); one connection-independent runner picks
+those run by `agent`. A fire of a schedule run by agent records the run
+outcome `ready`, which `PendingLaunches` (only `started` runs) never
+launches. `PendingTask` also counts a spawned task run by agent that is
+`backlog`, unaccepted and not archived.
 
 ## Journal events
 
@@ -757,6 +766,15 @@ and paging. (Thread search was removed with API v3.)
   Tests: the step-wise scenarios on both engines (an existing claim reads
   as a takeover; a self-report row keeps its execution) and the
   `AgentSelfReport` contract case.
+  Paired migration 0068 `schedule_run_by` (API v9, expand, [ADR
+  0024](adr/0024-schedule-run-by.md)) adds `schedules.run_by` (text,
+  default `stage`, checked `stage` or `agent`; every existing schedule
+  keeps launching) and widens the `schedule_runs.outcome` check to allow
+  `ready`. SQLite rebuilds `schedule_runs` (ids, sequence, attribution and
+  `schedule_runs_schedule_idx` kept); Postgres replaces
+  `schedule_runs_outcome_check`. Tests: the step-wise scenarios on both
+  engines (runs kept, `ready` accepted, other values refused) and the
+  `ScheduleRunByAgent*` contract cases.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

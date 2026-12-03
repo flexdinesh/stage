@@ -1,5 +1,5 @@
 // Package schedule runs recurring schedules and launches the tasks they spawn
-// (docs/api.md "Schedule rules").
+// when run by Stage (docs/api.md "Schedule rules").
 package schedule
 
 import (
@@ -26,12 +26,16 @@ const Grace = 2 * time.Minute
 // how late it was (the server was down between spawn and launch).
 const lateAfter = time.Minute
 
-// Runner fires due schedules, then launches the tasks they spawned.
-// Serialized.
+// Runner fires due schedules run by RunBy, then, run by Stage, launches the
+// tasks they spawned. Serialized.
 type Runner struct {
 	// ConnectionID is the connection this runner reconciles (zero: every
-	// connection). The server runs one runner per active connection.
+	// connection). The server runs one Stage runner per active connection.
 	ConnectionID int64
+	// RunBy is the schedules this runner fires (default stage). The server
+	// runs one agent runner for every connection or none: it spawns tasks
+	// for agents and launches nothing (ADR 0024).
+	RunBy db.RunBy
 	store        *db.Store
 	launcher     Launcher
 	log          *slog.Logger
@@ -44,8 +48,9 @@ type Runner struct {
 	// fires are missed, even if they are within the startup grace period.
 	Since time.Time
 	// OnRun is called with each recorded cron fire's outcome (db.RunStarted,
-	// RunSkipped or RunMissed); nil = none.
-	OnRun func(ctx context.Context, scheduleID int64, outcome string)
+	// RunReady, RunSkipped or RunMissed) and the task it spawned (started and
+	// ready); nil = none.
+	OnRun func(ctx context.Context, scheduleID int64, outcome string, taskID *int64)
 
 	mu sync.Mutex
 }
@@ -56,7 +61,7 @@ func NewRunner(store *db.Store, launcher Launcher, log *slog.Logger) *Runner {
 	}
 	return &Runner{
 		store: store, launcher: launcher, log: log.With("component", "schedule"),
-		Every: 15 * time.Second, Now: time.Now,
+		RunBy: db.RunByStage, Every: 15 * time.Second, Now: time.Now,
 	}
 }
 
@@ -77,14 +82,15 @@ func (r *Runner) Run(ctx context.Context) {
 }
 
 // Reconcile fires every due schedule (spawning a backlog task and recording
-// its started run in one transaction), then launches every spawned task not
-// launched yet, including one left by a crash between spawn and launch.
+// its run in one transaction), then, run by Stage, launches every spawned
+// task not launched yet, including one left by a crash between spawn and
+// launch.
 func (r *Runner) Reconcile(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.Now()
 	var errs []error
-	due, err := r.store.DueSchedules(ctx, now, r.ConnectionID)
+	due, err := r.store.DueSchedules(ctx, now, r.ConnectionID, r.RunBy)
 	if err != nil {
 		return err
 	}
@@ -97,9 +103,12 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 		if res.Outcome != "" {
 			r.log.Info("schedule fired", "schedule", id, "outcome", res.Outcome)
 			if r.OnRun != nil {
-				r.OnRun(ctx, id, res.Outcome)
+				r.OnRun(ctx, id, res.Outcome, res.TaskID)
 			}
 		}
+	}
+	if r.RunBy == db.RunByAgent {
+		return errors.Join(errs...) // an agent picks the spawned tasks up
 	}
 	tasks, err := r.store.PendingLaunches(ctx, r.ConnectionID)
 	if err != nil {

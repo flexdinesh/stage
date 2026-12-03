@@ -89,7 +89,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
       <PageHeader
         title={s.title}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}` }, { label: `schedule ${s.id}` }]}
-        meta={`${cronSummary(s.cron)} · ${s.tz}`}
+        meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}`}
         actions={<CopyLinkPair subject={{ kind: "schedule", id: s.id, title: s.title }} />}
       />
       <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
@@ -108,7 +108,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
               busy={run.isPending}
               disabled={runBlock !== undefined}
               onClick={() => run.mutate()}
-              {...(runBlock === undefined ? { title: "Start a run now; the regular schedule is unchanged" } : {})}
+              {...(runBlock === undefined ? { title: runNowTitle(s.runBy) } : {})}
             >
               Run now
             </Button>
@@ -130,7 +130,11 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
         ) : null}
 
         <ErrorText error={actionError} />
-        {run.data === undefined ? null : (
+        {run.data === undefined ? null : run.data.runBy === "agent" && run.data.state === "backlog" ? (
+          <Alert tone="plain">
+            <TextLink to={`/tasks/${run.data.id}`}>Task #{run.data.id}</TextLink> is ready for an agent to claim.
+          </Alert>
+        ) : (
           <Alert tone="plain">
             Started{" "}
             <TextLink to={`/tasks/${run.data.id}`}>task #{run.data.id}</TextLink>
@@ -164,6 +168,10 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     </div>
   );
 }
+
+/** Run now's hover text: what a run does for who runs the schedule's tasks. */
+const runNowTitle = (runBy: ScheduleDetail["runBy"]) =>
+  runBy === "agent" ? "Spawn a task for an agent to claim now; the regular schedule is unchanged" : "Start a run now; the regular schedule is unchanged";
 
 function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
   const preview = useSchedulePreview(s.paused ? null : { cron: s.cron, tz: s.tz });
@@ -210,8 +218,11 @@ function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetai
         <Detail label="Project">
           <TextLink to={`/projects/${s.projectId}`}>{s.projectTitle}</TextLink>
         </Detail>
+        <Detail label="Run by">{s.runBy === "agent" ? "Agent" : "Stage"}</Detail>
         <Detail label="Harness">
-          {s.connectionId === null ? (
+          {s.connectionId === null && s.runBy === "agent" ? (
+            <span className="text-muted">None needed: an agent runs each task</span>
+          ) : s.connectionId === null ? (
             <NoHarness onChoose={onChooseHarness} />
           ) : (
             <HarnessConnectionState connectionId={s.connectionId}>
@@ -239,7 +250,7 @@ function RunsPanel({ schedule: s }: { schedule: ScheduleDetail }) {
         <EmptyState inset>
           {s.paused
             ? "No runs yet. Resume the schedule or use Run now."
-            : `No runs yet. The first one starts ${s.nextRunAt === null ? "on the next fire" : wallTime(s.nextRunAt, s.tz, { zone: true })}.`}
+            : `No runs yet. The first one ${s.runBy === "agent" ? "spawns" : "starts"} ${s.nextRunAt === null ? "on the next fire" : wallTime(s.nextRunAt, s.tz, { zone: true })}.`}
         </EmptyState>
       ) : (
         <RowList>
@@ -255,7 +266,7 @@ function RunsPanel({ schedule: s }: { schedule: ScheduleDetail }) {
 }
 
 function OutcomeChip({ run }: { run: ScheduleRun }) {
-  if (run.task !== null && (run.outcome === "started" || run.outcome === "manual")) return <NodeChip task={run.task} />;
+  if (run.task !== null && (run.outcome === "started" || run.outcome === "ready" || run.outcome === "manual")) return <NodeChip task={run.task} />;
   switch (run.outcome) {
     case "skipped":
       return (
@@ -273,11 +284,14 @@ function OutcomeChip({ run }: { run: ScheduleRun }) {
       return <Chip>run now</Chip>;
     case "started":
       return <Chip>started</Chip>;
+    case "ready":
+      return <Chip>ready</Chip>;
   }
 }
 
 const OUTCOME_TEXT: Record<ScheduleRun["outcome"], string> = {
   started: "Started on schedule",
+  ready: "Ready for an agent",
   manual: "Run now",
   skipped: "Skipped: previous run still active",
   missed: "Missed: server was down",

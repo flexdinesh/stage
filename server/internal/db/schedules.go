@@ -27,6 +27,9 @@ type (
 // Schedule run outcomes.
 const (
 	RunStarted = "started"
+	// RunReady: a fire of a schedule run by agent spawned a task for an
+	// agent to pick up; nothing launches it (ADR 0024).
+	RunReady   = "ready"
 	RunSkipped = "skipped"
 	RunMissed  = "missed"
 	RunManual  = "manual"
@@ -45,9 +48,11 @@ func (s *Store) ListSchedules(ctx context.Context, f ScheduleFilter) ([]Schedule
 
 // NewSchedule is a validated create input (cron and tz already parse).
 // ConnectionID 0 names no harness connection: then the schedule has no
-// workspace and is saved paused (a draft, ADR 0019). A nil ExecutionConfig
-// is the harness defaults.
+// workspace, and one run by Stage is saved paused (a draft, ADR 0019; run by
+// agent it needs none, ADR 0024). A nil ExecutionConfig is the harness
+// defaults. RunBy "" is stage.
 type NewSchedule struct {
+	RunBy           RunBy
 	ConnectionID    int64
 	ExecutionConfig *execution.Config
 	OriginSession   *SessionRef
@@ -87,6 +92,13 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 	if err != nil {
 		return Schedule{}, err
 	}
+	runBy := in.RunBy
+	if runBy == "" {
+		runBy = RunByStage
+	}
+	if !runBy.Valid() {
+		return Schedule{}, Invalid("invalid runBy %q (want stage|agent)", runBy)
+	}
 	id, err := write(ctx, s, func(tx store.Tx) (int64, error) {
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return 0, err
@@ -96,7 +108,7 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 		var project int64
 		var pin *WorkspacePin
 		if connection == 0 {
-			if in.BindingID != nil || in.WorkspaceID != "" || !in.Paused {
+			if in.BindingID != nil || in.WorkspaceID != "" || !in.Paused && runBy != RunByAgent {
 				return 0, DestinationRequired()
 			}
 			config = nil
@@ -123,7 +135,7 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 		}
 		id, err := tx.Schedules().Insert(ctx, store.ScheduleInsert{
 			ProjectID: project, BindingID: in.BindingID, WorkspacePin: pin, Title: in.Title, Prompt: in.Prompt,
-			Notes: in.Notes, Cron: strings.TrimSpace(in.Cron), Tz: in.Tz, Paused: in.Paused, NextRunAt: next,
+			Notes: in.Notes, Cron: strings.TrimSpace(in.Cron), Tz: in.Tz, Paused: in.Paused, RunBy: runBy, NextRunAt: next,
 			OriginSessionID: originID, ExecutionConfig: config,
 			ConnectionID: connRef(connection), CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 		})
@@ -143,7 +155,8 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 
 // SchedulePatch is a partial schedule update (JSON body of PATCH
 // /api/schedules/:id). A null connectionId clears the harness connection,
-// the workspace and the execution config; the schedule must then be paused.
+// the workspace and the execution config; a schedule run by Stage must then
+// be paused.
 type SchedulePatch struct {
 	// Validated: the Validated* fields hold the destination the API checked
 	// the patch against (ValidatedConnection 0: none).
@@ -164,6 +177,7 @@ type SchedulePatch struct {
 	Cron                Optional[string]           `json:"cron"`
 	Tz                  Optional[string]           `json:"tz"`
 	Paused              Optional[bool]             `json:"paused"`
+	RunBy               Optional[RunBy]            `json:"runBy"`
 }
 
 // UpdateSchedule applies a validated patch. Changing cron, tz or paused
@@ -185,7 +199,13 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		if err != nil {
 			return err
 		}
-		cron, tz, paused := e.Cron, e.Tz, e.Paused
+		cron, tz, paused, runBy := e.Cron, e.Tz, e.Paused, e.RunBy
+		if p.RunBy.Set {
+			if p.RunBy.Null || !p.RunBy.V.Valid() {
+				return Invalid("runBy must be stage or agent")
+			}
+			runBy = p.RunBy.V
+		}
 		if p.Validated && (connID(e.ConnectionID) != p.ValidatedConnection || e.ProjectID != p.ValidatedProject ||
 			!equalPtr(e.BindingID, p.ValidatedBinding) || !equalPtr(e.WorkspacePin, p.ValidatedWorkspace)) {
 			return Conflict("The destination changed during editing. Refresh and choose the task settings again.")
@@ -197,6 +217,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		}
 		u := store.ScheduleUpdate{ConnectionID: p.ConnectionID, ExecutionConfig: p.ExecutionConfig, ProjectID: p.ProjectID,
 			Title: p.Title, Prompt: p.Prompt, Notes: p.Notes}
+		if p.RunBy.Set && p.RunBy.V != e.RunBy {
+			u.RunBy = Optional[RunBy]{Set: true, V: runBy}
+		}
 		nextConnection := e.ConnectionID
 		if p.Paused.Set {
 			paused = p.Paused.V
@@ -215,8 +238,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 			}
 			nextConnection = &p.ConnectionID.V
 		}
-		if nextConnection == nil && !paused {
-			// A schedule with no harness is a paused draft until it has one.
+		if nextConnection == nil && !paused && runBy == RunByStage {
+			// A schedule run by Stage with no harness is a paused draft until
+			// it has one; run by agent it needs none.
 			return DestinationRequired()
 		}
 		if u.ProjectID.Set {
@@ -251,7 +275,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 			}
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
-			!p.Notes.Set && !u.NextRunAt.Set && !p.AttachmentIDs.Set {
+			!p.Notes.Set && !u.NextRunAt.Set && !p.AttachmentIDs.Set && !u.RunBy.Set {
 			return nil
 		}
 		return tx.Schedules().Update(ctx, id, u)
@@ -342,18 +366,24 @@ func scheduleNoteParts(text string) []string {
 	return parts
 }
 
-// spawnTask inserts a backlog task from schedule id's config and images. The
+// spawnTask inserts a standalone backlog task from schedule id's config and
+// images, run by the schedule's run by (agent: an agent picks it up). The
 // task and its initial notes attribute to the schedule's creator.
 func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64) (int64, error) {
 	tpl, err := tx.Schedules().Template(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := verifiedPin(ctx, tx, connID(tpl.ConnectionID), tpl.WorkspacePin); err != nil {
-		return 0, err
+	// Run by agent, a schedule may name no destination (ADR 0024); one it
+	// names must still resolve.
+	if tpl.ConnectionID != nil || tpl.RunBy != RunByAgent {
+		if _, err := verifiedPin(ctx, tx, connID(tpl.ConnectionID), tpl.WorkspacePin); err != nil {
+			return 0, err
+		}
 	}
 	in := NewTask{ProjectID: tpl.ProjectID, BindingID: tpl.BindingID, Title: tpl.Title, Prompt: tpl.Prompt,
-		ConnectionID: connID(tpl.ConnectionID), workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig}
+		ConnectionID: connID(tpl.ConnectionID), workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig,
+		RunBy: tpl.RunBy}
 	notes := tpl.Notes
 	// The schedule spawns the task, not the request that ran it: no source
 	// machine.
@@ -377,9 +407,10 @@ func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64) (int64, er
 	})
 }
 
-// DueSchedules: unpaused schedules whose next fire is at or before now.
-func (s *Store) DueSchedules(ctx context.Context, now time.Time, connection int64) ([]int64, error) {
-	return read(ctx, s, func(tx store.Tx) ([]int64, error) { return tx.Schedules().Due(ctx, now, connection) })
+// DueSchedules: unpaused schedules run by runBy (of connection; 0 = any)
+// whose next fire is at or before now.
+func (s *Store) DueSchedules(ctx context.Context, now time.Time, connection int64, runBy RunBy) ([]int64, error) {
+	return read(ctx, s, func(tx store.Tx) ([]int64, error) { return tx.Schedules().Due(ctx, now, connection, runBy) })
 }
 
 // PendingLaunches: tasks a cron fire spawned that were never launched or
@@ -420,10 +451,11 @@ type FireResult struct {
 
 // FireSchedule handles one due fire of schedule id at now, in one
 // transaction with the row locked (docs/api.md "Schedule rules"): a fire
-// older than grace is recorded missed; a previous spawned task still pending
-// or active skips it; else a task is spawned and its started run recorded in
-// the same transaction; the scheduler then launches it (PendingLaunches).
-// next_run_at always advances past now.
+// older than grace is recorded missed; a previous spawned task still pending,
+// waiting for an agent or active skips it; else a task is spawned and its run
+// recorded in the same transaction: started (run by Stage: the scheduler
+// then launches it, PendingLaunches) or ready (run by agent: nothing
+// launches it). next_run_at always advances past now.
 func (s *Store) FireSchedule(ctx context.Context, id int64, now time.Time, grace time.Duration) (FireResult, error) {
 	return s.FireScheduleSince(ctx, id, now, grace, time.Time{})
 }
@@ -448,7 +480,7 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 		if err != nil {
 			return err
 		}
-		cron, tz, paused, next := fs.Cron, fs.Tz, fs.Paused, fs.NextRunAt
+		cron, tz, paused, next, runBy := fs.Cron, fs.Tz, fs.Paused, fs.NextRunAt, fs.RunBy
 		if paused || next == nil || next.After(now) {
 			return nil
 		}
@@ -471,13 +503,12 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 			res.Outcome = RunMissed
 			err = sc.InsertRun(ctx, id, fireAt, RunMissed, nil, detail, WorkAttribution(ctx))
 		default:
-			var prev int64
-			var prevState TaskState
-			prev, prevState, err = sc.PendingTask(ctx, id)
+			var prev store.PendingSpawn
+			prev, err = sc.PendingTask(ctx, id)
 			switch {
 			case err == nil:
 				res.Outcome = RunSkipped
-				err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, fmt.Sprintf("#%d still %s", prev, stateWords(prevState)), WorkAttribution(ctx))
+				err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, fmt.Sprintf("#%d still %s", prev.ID, pendingWords(prev)), WorkAttribution(ctx))
 			case errors.Is(err, ErrNotFound):
 				var task int64
 				task, err = s.spawnTask(ctx, tx, id)
@@ -490,8 +521,12 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 					err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, conflict.Msg, WorkAttribution(ctx))
 					break
 				}
-				res.Outcome, res.TaskID = RunStarted, &task
-				err = sc.InsertRun(ctx, id, fireAt, RunStarted, &task, "", WorkAttribution(ctx))
+				outcome := RunStarted
+				if runBy == RunByAgent {
+					outcome = RunReady
+				}
+				res.Outcome, res.TaskID = outcome, &task
+				err = sc.InsertRun(ctx, id, fireAt, outcome, &task, "", WorkAttribution(ctx))
 			}
 		}
 		if err != nil {
@@ -509,16 +544,21 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 	return res, nil
 }
 
-// stateWords renders a state for run details ("needs input", "pending").
-func stateWords(s TaskState) string {
-	if s == StateBacklog {
+// pendingWords renders a pending spawn for run details ("needs input",
+// "pending", "waiting for an agent").
+func pendingWords(p store.PendingSpawn) string {
+	if p.State == StateBacklog {
+		if p.RunBy == RunByAgent {
+			return "waiting for an agent"
+		}
 		return "pending"
 	}
-	return strings.ReplaceAll(string(s), "_", " ")
+	return strings.ReplaceAll(string(p.State), "_", " ")
 }
 
 // RunScheduleNow spawns a backlog task from the schedule and records a
-// manual run; the caller starts it.
+// manual run; the caller starts it when the schedule is run by Stage (the
+// task's RunBy), or notifies it ready when run by agent.
 func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 	ctx = WithWorkCause(ctx, Cause{Kind: "schedule", ScheduleID: id})
 	var task int64

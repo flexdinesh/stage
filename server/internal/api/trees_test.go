@@ -385,7 +385,7 @@ func TestSchedulesRejectTreeFields(t *testing.T) {
 	a := e.task(p.ID, "a", nil)
 	base := map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "n", "prompt": "go", "cron": "0 2 * * *", "tz": "UTC"}
 	for _, extra := range []map[string]any{
-		{"treeId": 1}, {"needs": []int64{a.ID}}, {"needs": []int64{}}, {"runBy": "agent"}, {"needsSession": map[string]any{"connectionId": 1, "externalSessionId": "s"}},
+		{"treeId": 1}, {"needs": []int64{a.ID}}, {"needs": []int64{}}, {"runBy": "robot"}, {"needsSession": map[string]any{"connectionId": 1, "externalSessionId": "s"}},
 		{"workspace": map[string]any{"type": "worktree", "baseRef": "origin/main", "base": "predecessor"}},
 	} {
 		body := map[string]any{}

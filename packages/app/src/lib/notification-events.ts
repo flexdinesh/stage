@@ -68,7 +68,7 @@ export const NOTIFICATION_EVENT_GROUPS: readonly { title: string; note?: string;
     events: [
       { event: "needs_input", label: "Needs input", hint: "waits on you" },
       { event: "failed", label: "Failed", hint: "run failed" },
-      { event: "ready", label: "Ready to start", hint: "needs completed" },
+      { event: "ready", label: "Ready to start", hint: "needs completed, or an agent schedule ran" },
       { event: "completed", label: "Completed", hint: "by harness or agent, not you" },
     ],
   },

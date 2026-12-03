@@ -62,14 +62,17 @@ test("wallTime shortens to the clock on the same day", () => {
 });
 
 test("lastRun flags only failed or fire-blocking runs", () => {
-  assert.deepEqual(lastRun(131, "done"), { kind: "quiet", word: "finished" });
-  assert.deepEqual(lastRun(7, "cancelled"), { kind: "quiet", word: "cancelled" });
-  assert.deepEqual(lastRun(7, "backlog"), { kind: "quiet", word: "pending" });
-  assert.deepEqual(lastRun(208, "running"), { kind: "flag", skip: "skips while #208 runs" });
-  assert.deepEqual(lastRun(208, "launching"), { kind: "flag", skip: "skips while #208 runs" });
-  assert.deepEqual(lastRun(214, "needs_input"), { kind: "flag", skip: "skips until #214 is answered" });
-  assert.deepEqual(lastRun(190, "failed"), { kind: "flag", skip: null });
-  assert.deepEqual(lastRun(190, "interrupted"), { kind: "flag", skip: null });
+  assert.deepEqual(lastRun(131, "done", "stage"), { kind: "quiet", word: "finished" });
+  assert.deepEqual(lastRun(7, "cancelled", "stage"), { kind: "quiet", word: "cancelled" });
+  assert.deepEqual(lastRun(7, "backlog", "stage"), { kind: "quiet", word: "pending" });
+  assert.deepEqual(lastRun(208, "running", "stage"), { kind: "flag", skip: "skips while #208 runs" });
+  assert.deepEqual(lastRun(208, "launching", "stage"), { kind: "flag", skip: "skips while #208 runs" });
+  assert.deepEqual(lastRun(214, "needs_input", "stage"), { kind: "flag", skip: "skips until #214 is answered" });
+  assert.deepEqual(lastRun(190, "failed", "stage"), { kind: "flag", skip: null });
+  assert.deepEqual(lastRun(190, "interrupted", "stage"), { kind: "flag", skip: null });
+  // Run by agent, a backlog task waits for an agent and keeps the next fire from spawning.
+  assert.deepEqual(lastRun(7, "backlog", "agent"), { kind: "flag", skip: "skips until #7 is picked up" });
+  assert.deepEqual(lastRun(208, "running", "agent"), { kind: "flag", skip: "skips while #208 runs" });
 });
 
 test("a preview key is stable by value and round-trips its input", () => {
@@ -80,7 +83,10 @@ test("a preview key is stable by value and round-trips its input", () => {
 });
 
 test("scheduleDestinationBlock: a schedule with no harness yet cannot resume or run", () => {
-  assert.equal(scheduleDestinationBlock({ connectionId: null }, "resume"), "Choose a harness and workspace in Edit before resuming.");
-  assert.equal(scheduleDestinationBlock({ connectionId: null }, "run"), "Choose a harness and workspace in Edit before running.");
-  assert.equal(scheduleDestinationBlock({ connectionId: 3 }, "run"), null);
+  assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "stage" }, "resume"), "Choose a harness and workspace in Edit before resuming.");
+  assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "stage" }, "run"), "Choose a harness and workspace in Edit before running.");
+  assert.equal(scheduleDestinationBlock({ connectionId: 3, runBy: "stage" }, "run"), null);
+  // Run by agent, it needs no harness.
+  assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "agent" }, "run"), null);
+  assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "agent" }, "resume"), null);
 });

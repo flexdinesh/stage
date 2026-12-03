@@ -1276,17 +1276,20 @@ export interface AppendNoteInput {
 
 // ---- Schedules ----
 
-export const SCHEDULE_RUN_OUTCOMES = ["started", "skipped", "missed", "manual"] as const;
+/** started: spawned and launched by Stage; ready: spawned for an agent to pick up (run by agent); manual: Run now. */
+export const SCHEDULE_RUN_OUTCOMES = ["started", "ready", "skipped", "missed", "manual"] as const;
 export type ScheduleRunOutcome = (typeof SCHEDULE_RUN_OUTCOMES)[number];
 
 /** Recurring task template: each cron fire spawns a task with this config. */
 export interface Schedule {
   executionConfig?: ExecutionConfig | null;
-  /** Null implies no workspace; such a schedule stays paused. */
+  /** Null implies no workspace; such a schedule stays paused unless run by agent. */
   connectionId: number | null;
   bindingId: number | null;
   workspaceId?: string;
   originSession: SessionRef | null;
+  /** stage: each run launches its task; agent: each run spawns a task for an agent to pick up. */
+  runBy: RunBy;
   id: number;
   projectId: number;
   projectTitle: string;
@@ -1339,7 +1342,7 @@ export interface ScheduleListQuery {
 }
 
 export interface CreateScheduleRequest {
-  /** Null saves without a destination (paused only). */
+  /** Null saves without a destination (paused only, unless run by agent). */
   connectionId?: number | null;
   workspaceId?: string;
   executionConfig?: ExecutionConfig;
@@ -1351,6 +1354,8 @@ export interface CreateScheduleRequest {
   cron: string;
   tz: string;
   paused?: boolean;
+  /** Default stage. */
+  runBy?: RunBy;
 }
 
 export type UpdateScheduleRequest = Partial<Omit<CreateScheduleRequest, "workspaceId">> & { workspaceId?: string | null };

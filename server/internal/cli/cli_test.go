@@ -480,6 +480,24 @@ func TestScheduleAndContextCommands(t *testing.T) {
 	if code != 0 || !decode[db.Schedule](t, stdout).Paused {
 		t.Fatalf("pause: %s", stdout)
 	}
+	// Run by agent: no destination, live, and Run now readies a task.
+	code, stdout, stderr = h.run("", "schedule", "add", "--title", "triage", "--project", fmt.Sprint(p.ID), "--cron", "0 3 * * *", "--tz", "UTC", "--run-by", "agent", "--json")
+	agent := decode[db.Schedule](t, stdout)
+	if code != 0 || agent.RunBy != db.RunByAgent || agent.ConnectionID != nil || agent.Paused {
+		t.Fatalf("schedule add --run-by agent: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "schedule", "run", fmt.Sprint(agent.ID))
+	if code != 0 || !strings.Contains(stdout, "is ready for an agent to claim") {
+		t.Fatalf("schedule run agent: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "schedule", "edit", fmt.Sprint(agent.ID), "--run-by", "stage")
+	if code == 0 {
+		t.Fatalf("edit to stage without harness: %s", stdout)
+	}
+	code, stdout, _ = h.run("", "schedule", "show", fmt.Sprint(agent.ID))
+	if code != 0 || !strings.Contains(stdout, "run by agent") || strings.Contains(stdout, "no harness yet") {
+		t.Fatalf("schedule show: %s", stdout)
+	}
 	code, stdout, _ = h.run("", "schedule", "preview", "--cron", "@hourly", "--tz", "UTC")
 	if code != 0 || len(strings.Fields(stdout)) != 3 {
 		t.Fatalf("preview: %s", stdout)

@@ -18,6 +18,7 @@ import {
   parsePreviewKey,
   previewKey,
   repeatSummary,
+  scheduleRunByCaption,
   timeZones,
   validTimeZone,
   wallTime,
@@ -80,7 +81,7 @@ interface FormState {
   prompt: string;
   notes: string;
   mode: StartMode;
-  /** A standalone task's run by (a tree member follows its tree). */
+  /** A standalone task's run by (a tree member follows its tree), or a schedule's (who runs the tasks it spawns). */
   runBy: RunBy;
   repeat: RepeatSpec;
   /** IANA zone for the repeat. */
@@ -134,7 +135,7 @@ function initialState(
   const runBy: RunBy = task?.runBy ?? "stage";
   const timing = { runBy, repeat: DEFAULT_REPEAT, tz };
   if (schedule !== undefined) {
-    return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
+    return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, runBy: schedule.runBy, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
   if (task !== undefined) {
     // An edit keeps "backlog" so the mode never drives the label or validation.
@@ -258,9 +259,11 @@ function TaskFormDrawer({
   // a final answer (unsupported or an error) takes a Hint row of its own.
   const checkingLaunch = block === null && scopedBlock !== null && caps.data === undefined && caps.error === null;
   const mode = s.mode;
-  const requiresLaunch = mode === "now" || (mode === "repeat" && connection !== null && (isNew || destinationChanged));
-  // With no harness yet, Repeat stays open: the schedule saves paused.
-  const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || connection !== null);
+  // A schedule run by agent launches nothing: its harness and workspace are optional, but a harness needs its workspace.
+  const agentRepeat = mode === "repeat" && s.runBy === "agent";
+  const requiresLaunch = mode === "now" || (mode === "repeat" && !agentRepeat && connection !== null && (isNew || destinationChanged));
+  // With no harness yet, Repeat stays open: the schedule saves paused (run by Stage) or waits for agents.
+  const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || (connection !== null && s.runBy === "stage"));
   const planning = full && !bound && (mode === "backlog" || (mode === "repeat" && connection === null));
   const chosenProject = s.projectId === "" ? undefined : Number(s.projectId);
   const workspaceProject = selected?.groupProjectId ?? undefined;
@@ -269,9 +272,11 @@ function TaskFormDrawer({
   const snippetProject = projectId ?? null;
   const showPlanningProject = isNew && planning;
   const projects = useProjects("false", { enabled: showPlanningProject });
-  // A standalone task picks who runs it (backlog only); a tree member follows its tree. Schedules take no run by.
+  // A standalone task picks who runs it (backlog only); a tree member follows its tree. A schedule picks who runs the
+  // tasks it spawns.
   const standalone = copySource === undefined && mode !== "repeat" &&
     (isNew ? defaultTree === undefined : task !== undefined && task.treeId === null && full);
+  const showRunBy = standalone || (copySource === undefined && mode === "repeat");
   const { tzValid, cron, previewInput, preview, previewStale, previewError } = useRepeatTiming({ ...s, mode });
 
   function resetConfig() {
@@ -308,7 +313,7 @@ function TaskFormDrawer({
         return { kind: "task", task: await api.duplicateTask(copySource.id, body) };
       }
       if (mode === "repeat") {
-        const body = scheduleBody(template(), { notes: s.notes, attachmentIds: images.ids, cron, tz: s.tz });
+        const body = scheduleBody(template(), { notes: s.notes, attachmentIds: images.ids, cron, tz: s.tz, runBy: s.runBy });
         if (openedSchedule === undefined) return { kind: "schedule", schedule: await api.createSchedule(body) };
         const patch = scheduleUpdateBody(openedSchedule, body);
         const saved = Object.keys(patch).length === 0 ? openedSchedule : await api.updateSchedule(openedSchedule.id, patch);
@@ -343,6 +348,7 @@ function TaskFormDrawer({
     // A blank prompt is fine: Stage sends the title when it launches the task.
     full && (isNew || destinationChanged) && connection !== null && !destination.canPlan && "connection",
     full && requiresLaunch && !bound && (connection === null ? "harness and workspace" : "workspace"),
+    full && agentRepeat && connection !== null && !bound && (isNew || destinationChanged) && "workspace",
     full && requiresLaunch && bound && !launchable && "available launch connection",
     full && !bound && workspaceId !== null && (isNew || destinationChanged) && "choose or clear workspace",
     full && issues.length > 0 && `resolve ${issues.join(", ")}`,
@@ -423,7 +429,7 @@ function TaskFormDrawer({
           canClear={mode === "backlog"}
           checkingLaunch={checkingLaunch}
           backlogNeedsWorkspace={planning && workspaceId === null}
-          repeat={mode === "repeat"}
+          repeat={mode === "repeat" ? s.runBy : undefined}
           onConnection={(id) => {
             destination.chooseConnection(id);
             resetConfig();
@@ -507,8 +513,8 @@ function TaskFormDrawer({
             </div>
           </FieldGroup>
         ) : null}
-        {standalone ? (
-          <FieldGroup start label="Run by" hint={standaloneRunByCaption(s.runBy)}>
+        {showRunBy ? (
+          <FieldGroup start label="Run by" hint={mode === "repeat" ? scheduleRunByCaption(s.runBy) : standaloneRunByCaption(s.runBy)}>
             <div>
               <Segmented label="Run by" options={RUN_BY_OPTIONS} value={s.runBy} onChange={(runBy) => set({ runBy })} />
             </div>

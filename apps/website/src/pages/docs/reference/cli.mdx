@@ -101,8 +101,8 @@ Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI ge
 |---|---|
 | `stage schedule ls [--project P]` | list schedules |
 | `stage schedule show ID` | a schedule with its recent runs |
-| `stage schedule add --title T --prompt TEXT --cron CRON --tz ZONE [config] [--paused] [--notes TEXT]` | create a schedule; `--notes` is a template for each spawned task's note |
-| `stage schedule edit ID [config] [--cron CRON] [--tz ZONE]` | edit it |
+| `stage schedule add --title T --prompt TEXT --cron CRON --tz ZONE [config] [--paused] [--notes TEXT] [--run-by stage\|agent]` | create a schedule; `--notes` is a template for each spawned task's note; `--run-by agent` spawns each run for an agent to claim (no connection needed) |
+| `stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage\|agent]` | edit it |
 | `stage schedule rm\|run\|pause\|resume ID` | delete (spawned tasks stay), run now, pause, resume |
 | `stage schedule preview --cron CRON --tz ZONE` | the next three fire times |
 
