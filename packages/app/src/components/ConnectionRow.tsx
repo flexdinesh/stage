@@ -91,7 +91,7 @@ export function ConnectionRow({
           <div className="flex items-center gap-1.5">
             {onManage === undefined ? null : <Button small onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName}>{manageLabel}</Button>}
             {disconnect === null ? null : (
-              <Button ref={trigger} small variant="ghost" aria-expanded={confirm} aria-label={`${action} ${name} on ${machine.label}`}
+              <Button ref={trigger} small variant="danger" aria-expanded={confirm} aria-label={`${action} ${name} on ${machine.label}`}
                 onClick={() => {
                   if (disconnect.busy) return;
                   disconnect.reset();
