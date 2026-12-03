@@ -4,9 +4,11 @@ Accepted on 2026-11-27. This ADR supersedes the agent limits of
 [ADR 0009](0009-shared-access.md#principals-and-endpoint-policy) and the
 scoped-agent column of [ADR 0010](0010-harness-workspaces-and-logical-projects.md#access-and-attribution)
 for the operations below. Everything else in both stays.
-[ADR 0016](0016-agent-run-tasks.md#self-completion) amends
-[Never on its own work](#never-on-its-own-work): complete on an agent-run
-task skips the guard.
+[ADR 0016](0016-agent-run-tasks.md#one-way-to-finish) (amended
+2026-12-04) amends [Never on its own work](#never-on-its-own-work),
+[Two-step acceptance](#two-step-acceptance) and the acceptance row:
+agents finish work with a report, their own included, have no preview or
+complete, and reopen any task, their own included.
 [Current agent interface](../api.md#agent-interface)
 
 ## Context
@@ -31,7 +33,7 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 
 | Area | Routes | MCP tools | CLI |
 | --- | --- | --- | --- |
-| Acceptance | `GET /api/tasks/{id}/completion-preview`, `POST /api/tasks/{id}/complete`, `POST /api/tasks/{id}/reopen` | `get_completion_preview`, `complete_task`, `reopen_task` | `stage task preview\|complete\|reopen` |
+| Acceptance | `POST /api/tasks/{id}/reopen` (preview and complete are human routes since [ADR 0016](0016-agent-run-tasks.md#one-way-to-finish); agents finish by report) | `reopen_task` | `stage task reopen` |
 | Opening prompt | `GET /api/tasks/{id}/opening-prompt` | `get_opening_prompt` | `stage task opening-prompt` |
 | Session interaction | `GET /api/tasks/{id}/requests`, `POST /api/tasks/{id}/requests/{rid}`, `POST /api/tasks/{id}/messages` | `list_requests`, `respond_request`, `send_message` | `stage task requests\|respond\|send` |
 | Projects | `POST /api/projects`, `PATCH /api/projects/{id}`, `GET /api/projects/{id}/events` | `create_project`, `update_project`, `get_project_events` | `stage projects add\|edit` |
@@ -48,19 +50,22 @@ trees.
 
 A request whose caller session (`Stage-Caller-Session`, which the CLI and
 MCP tools send) owns the target task gets 403 `self_action_forbidden` on
-complete, reopen, respond, send and declared session actions (closing a
-session in its harness can infer completion). An agent reports its own outcome with a
-journal note; the user or another agent completes it. Agent-run tasks are
-the exception for complete: an agent reports and completes them, its own
-included ([ADR 0016](0016-agent-run-tasks.md#self-completion)). The guard applies to
+respond, send, queue writes and declared session actions (closing a
+session in its harness can infer completion). *Amended by
+[ADR 0016](0016-agent-run-tasks.md#one-way-to-finish):* complete and
+reopen are no longer guarded; an agent finishes its own task with a
+report and may reopen it. The guard applies to
 any principal that names a caller. It is best effort: a request naming no
 caller session passes, and a caller session no task owns passes.
 
 ### Two-step acceptance
 
-`complete_task` takes the `revision` and `evidenceVersion` from
+*Superseded for agents by
+[ADR 0016](0016-agent-run-tasks.md#one-way-to-finish):* agents have no
+preview or complete, and `reopen_task` takes an optional revision. The app
+keeps the two steps for people. `complete_task` took the `revision` and `evidenceVersion` from
 `get_completion_preview`, as the app does. A changed task or evidence is
-409; the tool tells the agent to preview again. `reopen_task` takes the
+409; the tool told the agent to preview again. `reopen_task` took the
 revision. `requestId` is required and replays exactly. The CLI derives a
 request ID from the task and revision when omitted.
 

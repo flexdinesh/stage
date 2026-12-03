@@ -2,91 +2,156 @@ package api_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/dbtest"
+	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
-// An agent completes another task through its worker gateway: the
-// acceptance is attributed to the agent (its caller session and forwarding
-// machine) and releases the auto dependent. Completing or reopening its own
-// task is refused, directly or through the gateway, before anything else.
-func TestAgentCompletesOtherTaskNotOwn(t *testing.T) {
+// An agent finishes its own Stage-launched task by report, through its
+// worker gateway: a report on the done task (finished by its session, or
+// reported for review) completes it, attributed to the agent, and releases
+// the auto dependent. The agent reopens its own task too.
+func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 	e := gatewayEnv(t)
 	ctx := t.Context()
 	j := e.join("laptop")
-	p := e.project("/w/agent-accept")
-	a := e.task(p.ID, "source", nil)
-	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	p := e.project("/w/agent-report")
 	worker := e.task(p.ID, "worker", map[string]any{"start": true})
+	dependent := e.task(p.ID, "dependent", map[string]any{"needs": []int64{worker.ID}, "startMode": "auto"})
 	st, err := e.store.GetTask(ctx, worker.ID)
 	if err != nil || st.Session == nil {
 		t.Fatalf("worker session: %v", err)
 	}
-	caller := fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
+	if _, err := e.store.TransitionTask(ctx, db.Transition{TaskID: worker.ID, To: db.StateDone}); err != nil {
+		t.Fatal(err)
+	}
 	headers := workerHeaders(j.Token)
-	headers[agentctx.CallerHeader] = caller
-
-	var errOut struct {
-		Code  string `json:"code"`
-		Error string `json:"error"`
-	}
-	var own db.CompletionPreview
-	if rec := raw(t, e.h, "GET", fmt.Sprintf("%s/api/tasks/%d/completion-preview", api.GatewayPrefix, worker.ID), headers, nil, &own); rec.Code != 200 {
-		t.Fatalf("own preview: %d %s", rec.Code, rec.Body)
-	}
-	for _, c := range []struct {
-		action, msg string
-		body        db.AcceptanceRequest
-	}{
-		{"complete", "complete its own task", db.AcceptanceRequest{RequestID: "self", Revision: own.Revision, EvidenceVersion: own.EvidenceVersion}},
-		{"reopen", "reopen its own task", db.AcceptanceRequest{RequestID: "self-reopen", Revision: own.Revision}},
-	} {
-		path := fmt.Sprintf("/api/tasks/%d/%s", worker.ID, c.action)
-		if rec := raw(t, e.h, "POST", api.GatewayPrefix+path, headers, c.body, &errOut); rec.Code != 403 || errOut.Code != "self_action_forbidden" || !strings.Contains(errOut.Error, c.msg) {
-			t.Fatalf("gateway self %s: %d %s", c.action, rec.Code, rec.Body)
+	headers[agentctx.CallerHeader] = fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
+	report := func(requestID string, complete bool) reportOut {
+		t.Helper()
+		var out reportOut
+		body := map[string]any{"state": "done", "summary": "Shipped " + requestID, "complete": complete, "requestId": requestID}
+		if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, worker.ID), headers, body, &out); rec.Code != 200 {
+			t.Fatalf("report %s: %d %s", requestID, rec.Code, rec.Body)
 		}
-		direct := map[string]string{agentctx.CallerHeader: caller}
-		if rec := raw(t, e.h, "POST", path, direct, c.body, &errOut); rec.Code != 403 || errOut.Code != "self_action_forbidden" {
-			t.Fatalf("direct self %s: %d %s", c.action, rec.Code, rec.Body)
-		}
+		return out
 	}
 
-	var preview db.CompletionPreview
-	if rec := raw(t, e.h, "GET", fmt.Sprintf("%s/api/tasks/%d/completion-preview", api.GatewayPrefix, a.ID), headers, nil, &preview); rec.Code != 200 {
-		t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+	review := report("review", false)
+	if review.Task.State != "done" || review.AcceptanceID != nil || review.Task.AcceptanceID != nil {
+		t.Fatalf("report for review %+v", review)
 	}
-	stale := db.AcceptanceRequest{RequestID: "stale", Revision: preview.Revision, EvidenceVersion: "stale"}
-	if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/complete", api.GatewayPrefix, a.ID), headers, stale, &errOut); rec.Code != 409 || !strings.Contains(errOut.Error, "Evidence changed") {
-		t.Fatalf("stale evidence: %d %s", rec.Code, rec.Body)
+	done := report("finish", true)
+	if done.AcceptanceID == nil || done.Task.AcceptanceID == nil || *done.Task.AcceptanceID != *done.AcceptanceID {
+		t.Fatalf("report on done work did not complete it: %+v", done)
 	}
-	var result db.AcceptanceResult
-	request := db.AcceptanceRequest{RequestID: "agent-accept", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}
-	if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/complete", api.GatewayPrefix, a.ID), headers, request, &result); rec.Code != 200 || result.AcceptanceID == nil {
-		t.Fatalf("agent complete: %d %s", rec.Code, rec.Body)
-	}
-	acceptances, err := e.store.Acceptances(ctx, a.ID)
+	acceptances, err := e.store.Acceptances(ctx, worker.ID)
 	if err != nil || len(acceptances) != 1 {
 		t.Fatalf("acceptances %+v %v", acceptances, err)
 	}
-	stamp := acceptances[0].Attribution
-	if stamp.Actor.Kind != "agent" || !machineIs(stamp.SourceMachine, j.MachineID) || stamp.Cause == nil ||
-		stamp.Cause.Session == nil || *stamp.Cause.Session != *st.Session || stamp.Cause.RequestID != "agent-accept" {
-		t.Fatalf("acceptance attribution %+v", stamp)
+	a := acceptances[0]
+	if a.Attribution.Actor.Kind != "agent" || !machineIs(a.Attribution.SourceMachine, j.MachineID) || a.Attribution.Cause == nil ||
+		a.Attribution.Cause.Session == nil || *a.Attribution.Cause.Session != *st.Session ||
+		a.Evidence.Reply == nil || *a.Evidence.Reply != "Shipped finish" {
+		t.Fatalf("acceptance %+v", a)
 	}
 	if err := e.runner.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.getTask(b.ID); got.LaunchAttempt != 1 {
-		t.Fatalf("agent acceptance did not release the auto dependent: %+v", got)
+	if got := e.getTask(dependent.ID); got.LaunchAttempt != 1 {
+		t.Fatalf("report did not release the auto dependent: %+v", got)
+	}
+
+	completed, err := e.store.GetTask(ctx, worker.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reopened db.AcceptanceResult
+	path := fmt.Sprintf("%s/api/tasks/%d/reopen", api.GatewayPrefix, worker.ID)
+	if rec := raw(t, e.h, "POST", path, headers, map[string]any{"requestId": "own-reopen"}, &reopened); rec.Code != 200 || reopened.AcceptanceID != nil {
+		t.Fatalf("own reopen: %d %s", rec.Code, rec.Body)
+	}
+	if got := e.getTask(worker.ID); got.AcceptanceID != nil || got.State != "done" {
+		t.Fatalf("reopened task %+v", got)
+	}
+	var errOut struct {
+		Error string `json:"error"`
+	}
+	if rec := raw(t, e.h, "POST", path, headers, map[string]any{"requestId": "stale", "revision": completed.AcceptanceRevision}, &errOut); rec.Code != 409 || !strings.Contains(errOut.Error, "Acceptance changed") {
+		t.Fatalf("stale revision reopen: %d %s", rec.Code, rec.Body)
+	}
+	if rec := raw(t, e.h, "POST", path, headers, map[string]any{"requestId": "again"}, &errOut); rec.Code != 409 || !strings.Contains(errOut.Error, "already open") {
+		t.Fatalf("reopen of open work: %d %s", rec.Code, rec.Body)
 	}
 }
 
-// Completed notifies for an agent's completion, never for a person's own.
+// People complete through the preview and complete routes; an agent
+// credential, or a worker gateway, is refused them and finishes by report.
+func TestCompletionRoutesAreHumanOnly(t *testing.T) {
+	ctx := t.Context()
+	var accounts *auth.Service
+	e := newEnv(t, func(d *api.Deps) {
+		accounts = auth.New(d.Store, notificationOrigin, nil)
+		on := true
+		_, link, err := accounts.Start(ctx, &on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.ClaimSetup(ctx, notificationToken(t, link.URL()), "owner@example.test", "Owner", ownerPassphrase); err != nil {
+			t.Fatal(err)
+		}
+		state, _, err := accounts.Start(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Access = api.NewAccess(accounts, notificationOrigin, state, nil)
+	})
+	member := addNotificationMember(t, accounts)
+	cred, err := accounts.RotateAgent(ctx, member.Token.Reveal(), store.SessionBrowser)
+	agent := "Bearer " + principal.AgentTokenPrefix + mustValue(t, cred, err).Token.Reveal()
+	row, err := e.store.InsertProject(ctx, db.Project{Title: "Shared", Bindings: []db.ProjectBinding{
+		{ConnectionID: dbtest.T3Connection, ExternalProjectID: "shared", Workspace: "/w/shared"},
+	}})
+	row = mustValue(t, row, err)
+	tk, err := e.store.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: row.ID, Title: "Shared work", Prompt: "Work"})
+	tk = mustValue(t, tk, err)
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, notificationOrigin+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:32101"
+		req.Header.Set("Authorization", agent)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, fmt.Sprintf("/api/tasks/%d/completion-preview", tk.ID), ""},
+		{http.MethodPost, fmt.Sprintf("/api/tasks/%d/complete", tk.ID), `{"requestId":"agent","revision":0,"evidenceVersion":"v"}`},
+	} {
+		if rec := send(c.method, c.path, c.body); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "principal_forbidden") {
+			t.Fatalf("agent %s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	notifyRequest(t, e, member, http.MethodGet, fmt.Sprintf("/api/tasks/%d/completion-preview", tk.ID), "", http.StatusOK, nil)
+	// Reopen stays an agent route: open work is a conflict, not a refusal.
+	if rec := send(http.MethodPost, fmt.Sprintf("/api/tasks/%d/reopen", tk.ID), `{"requestId":"agent-reopen"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("agent reopen: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Completed notifies for an agent's completion by report, never for a
+// person's own completion.
 func TestCompletionNotifiesForAgentsOnly(t *testing.T) {
 	e := gatewayEnv(t)
 	ctx := t.Context()
@@ -94,35 +159,29 @@ func TestCompletionNotifiesForAgentsOnly(t *testing.T) {
 	j := e.join("laptop")
 	p := e.project("/w/agent-notify")
 	mine := e.task(p.ID, "mine", nil)
-	theirs := e.task(p.ID, "theirs", nil)
-	worker := e.task(p.ID, "worker", map[string]any{"start": true})
-	st, err := e.store.GetTask(ctx, worker.ID)
-	if err != nil || st.Session == nil {
-		t.Fatalf("worker session: %v", err)
-	}
-	agent := workerHeaders(j.Token)
-	agent[agentctx.CallerHeader] = fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
-	complete := func(prefix string, headers map[string]string, id int64, requestID string) {
-		t.Helper()
-		var preview db.CompletionPreview
-		if rec := raw(t, e.h, "GET", fmt.Sprintf("%s/api/tasks/%d/completion-preview", prefix, id), headers, nil, &preview); rec.Code != 200 {
-			t.Fatalf("preview %d: %d %s", id, rec.Code, rec.Body)
-		}
-		request := db.AcceptanceRequest{RequestID: requestID, Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}
-		for range 2 { // an exact replay notifies nothing more
-			if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/complete", prefix, id), headers, request, nil); rec.Code != 200 {
-				t.Fatalf("complete %d: %d %s", id, rec.Code, rec.Body)
-			}
+	theirs := e.task(p.ID, "theirs", map[string]any{"start": true})
+	for _, id := range []int64{mine.ID, theirs.ID} {
+		if _, err := e.store.TransitionTask(ctx, db.Transition{TaskID: id, To: db.StateDone}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	complete("", nil, mine.ID, "person")
-	complete(api.GatewayPrefix, agent, theirs.ID, "agent")
+	var preview db.CompletionPreview
+	e.must("GET", fmt.Sprintf("/api/tasks/%d/completion-preview", mine.ID), nil, 200, &preview)
+	request := db.AcceptanceRequest{RequestID: "person", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}
+	body := map[string]any{"state": "done", "summary": "Done by the agent.", "requestId": "agent"}
+	for range 2 { // an exact replay notifies nothing more
+		e.must("POST", fmt.Sprintf("/api/tasks/%d/complete", mine.ID), request, 200, nil)
+		if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, theirs.ID), workerHeaders(j.Token), body, nil); rec.Code != 200 {
+			t.Fatalf("report: %d %s", rec.Code, rec.Body)
+		}
+	}
 
 	// Events are handled in order: once the agent's completion is recorded,
 	// a person's earlier completion would have been too.
 	var rows []db.Notification
 	deadline := time.Now().Add(5 * time.Second)
 	for {
+		var err error
 		rows, err = e.store.ListNotifications(ctx, 10, nil)
 		if err != nil {
 			t.Fatal(err)

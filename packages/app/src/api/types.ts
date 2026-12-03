@@ -965,7 +965,8 @@ export interface CompletionPreview {
 }
 export interface AcceptanceRequest {
   requestId: string;
-  revision: number;
+  /** The acceptance revision reviewed. Complete requires it; a reopen without it acts on the current revision. */
+  revision?: number;
   evidenceVersion?: string;
   note?: string;
 }

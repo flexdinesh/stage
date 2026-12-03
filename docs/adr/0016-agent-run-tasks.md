@@ -12,6 +12,12 @@ brief carries each accepted need's handoff for every task.
 **Amended on 2026-12-03 by [ADR 0018](0018-remove-tree-steering.md):**
 tree steering is removed, so the steering exclusions below (struck
 through) no longer apply. An agent that claims a tree replaces a steerer.
+
+**Amended on 2026-12-04 by [One way to finish](#one-way-to-finish):** a
+report is the one way an agent finishes a task, its own included, and it
+also takes done work. Agents lose the two-step preview and complete;
+complete and reopen lose the self-action guard. It supersedes
+[Self-completion](#self-completion).
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -127,7 +133,8 @@ completed, its branch, pull request and accepted result (600 characters).
 
 ### Self-completion
 
-ADR 0011 refuses complete on the caller's own task. For an agent-run
+*Superseded by [One way to finish](#one-way-to-finish).* ADR 0011 refuses
+complete on the caller's own task. For an agent-run
 task (a claim on its current attempt, open or reported), complete skips
 that guard: the report decides the task, so the session that worked it,
 a Stage-launched one included, completes it by report or with
@@ -179,6 +186,49 @@ claim per tree). New tables, expand only, no backfill.
   each other; a steerer task cannot be claimed.~~ ADR 0013 is superseded by
   [ADR 0018](0018-remove-tree-steering.md); a tree claim has no steering
   exclusion.
+
+## One way to finish
+
+Amendment, 2026-12-04. An agent had two ways to finish work: a report for
+agent-run work, and a preview then complete (`get_completion_preview`,
+`complete_task`, CLI `task preview|complete`) for anything else, refused
+on its own Stage-observed task. A Stage-launched session that finished
+its work could neither complete it nor report it once it read done
+("Review and complete it instead").
+
+- **Report is the verb.** `report_task` (CLI `task done|fail`, `POST
+  /api/tasks/{id}/report`) is the one way an agent finishes a task, its
+  own included, whether Stage launched it or an agent claimed it.
+- **Report takes done work.** With no open claim, a report also takes a
+  `done` task that is not completed: one its session finished, or one
+  reported with `complete: false`. It claims the task for its current
+  attempt without a state change, records the summary or reason and ends
+  the claim. `done` completes it (unless `complete: false`); `failed`
+  moves it to failed. `claim_task` still refuses done work and points to
+  the report. A completed task is reopened first.
+- **No agent preview or complete.** MCP `get_completion_preview` and
+  `complete_task`, and CLI `task preview|complete`, are removed. `GET
+  /api/tasks/{id}/completion-preview` and `POST /api/tasks/{id}/complete`
+  become human routes: people review evidence and complete in the app;
+  with shared access an agent credential or worker gateway gets 403
+  `principal_forbidden`. A person's completion and a report's completion
+  run one transaction (`completeTx`).
+- **No self-action guard on complete or reopen.** A session may reopen
+  its own task (`reopen_task`, CLI `task reopen`). Respond, send, queue
+  writes and session actions keep the guard
+  ([ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work)).
+- **Reopen without a handshake.** `revision` is optional on reopen: sent,
+  a changed revision is 409; omitted (or 0), Stage reopens the current
+  result. `requestId` still replays. Safe because reopen only clears an
+  acceptance, which stays in history; the worst race reopens a newer
+  completion, which a person or agent can complete again. Complete keeps
+  its revision and evidence version: a person confirms what they saw.
+
+No schema change: claims allow several per attempt, and the latest one
+decides `agentRun`. MCP now lists 71 tools.
+
+Out of scope: whether a report completes the task or waits for review
+(a review policy).
 
 ## Out of scope
 

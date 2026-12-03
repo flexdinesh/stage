@@ -6,7 +6,7 @@ showAskAi: false
 
 # Agents that queue work
 
-Agents running in Claude Code, Codex, OpenCode or T3 can plan follow-up work in Stage: add tasks, build [trees](/docs/concepts/trees), and record what they learned in [journals](/docs/concepts/journals). They use the `stage` CLI by default, or MCP. An agent can also run a Stage task or tree itself and report the result. Stage never lets an agent complete its own task while Stage watches its session, and tells it to complete others only when you ask.
+Agents running in Claude Code, Codex, OpenCode or T3 can plan follow-up work in Stage: add tasks, build [trees](/docs/concepts/trees), and record what they learned in [journals](/docs/concepts/journals). They use the `stage` CLI by default, or MCP. An agent can also run a Stage task or tree itself and report the result. An agent finishes its task by reporting it, and is told to complete other sessions' work only when you ask.
 
 ## Set up each machine
 
@@ -121,7 +121,7 @@ stage task wait 42 --until done --timeout 30m   # exit 3 on timeout
 :::
 
 :::note
-Agents complete other tasks only when you ask, and never their own task while Stage watches its session. Work an agent claimed and reported is the exception: its report completes it unless it passes `--no-complete`. You can reopen any completed task.
+An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete`. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.
 :::
 
 ## Next steps

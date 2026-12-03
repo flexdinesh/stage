@@ -235,14 +235,13 @@ Usage:
                                       prints its brief (prompt, accepted needs, how to report)
   stage task done ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
                    [--no-complete] [--request-id KEY]
-                                      report a claimed (or running) task done; completes it unless --no-complete
-  stage task fail ID --reason TEXT|- [--request-id KEY]   report a claimed (or running) task failed
+                                      report a task done, your own included; completes it unless --no-complete
+                                      (claimed, running, done for review, or ended work)
+  stage task fail ID --reason TEXT|- [--request-id KEY]   report a claimed, running or done task failed
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
   stage task wait ID [--until S,..] [--timeout 10m]      exit 3 on timeout
-  stage task preview ID               completion preview: revision, evidence version, dependents
-  stage task complete ID --revision N --evidence-version V [--note TEXT] [--request-id KEY]
-  stage task reopen ID --revision N [--request-id KEY]
+  stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed task, your own included
   stage task requests ID              what the task's session waits on
   stage task respond ID RID [--option O] [--text T] [--answers JSON] [--expect-revision N]
   stage task send ID --text TEXT [--steer | --queue] [--expect-revision N]
@@ -251,7 +250,7 @@ Usage:
                                       list or manage native queued messages
                                       --expect-revision: first answer wins (409 already_answered)
   stage task opening-prompt ID [--full]
-                                      complete, reopen, respond and send: never your own task or session
+                                      respond, send and queue writes: never your own task or session
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)

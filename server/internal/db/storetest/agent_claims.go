@@ -21,6 +21,7 @@ func init() {
 	register("AgentReportTakesSessionOver", caseAgentReportTakesSessionOver)
 	register("AgentClaimRelease", caseAgentClaimRelease)
 	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
+	register("AgentReportOnDoneWork", caseAgentReportOnDoneWork)
 }
 
 // asAgent is ctx as an agent naming caller session ref (nil: none).
@@ -159,7 +160,7 @@ func caseAgentClaimGates(t *testing.T, open Factory) {
 		}
 	}
 	setState(t, s, ctx, solo.ID, db.StateDone)
-	if _, err := s.ClaimTask(agent, solo.ID); err == nil || !strings.Contains(err.Error(), "already finished") {
+	if _, err := s.ClaimTask(agent, solo.ID); err == nil || !strings.Contains(err.Error(), "already finished. Report it") {
 		t.Fatalf("claimed finished work: %v", err)
 	}
 }
@@ -327,5 +328,62 @@ func caseAgentReportFailedAndReview(t *testing.T, open Factory) {
 	preview, err := s.CompletionPreview(ctx, stale.ID)
 	if err != nil || preview.BlockedReason != "" {
 		t.Fatalf("completion after takeover blocked: %q %v", preview.BlockedReason, err)
+	}
+}
+
+// caseAgentReportOnDoneWork: a report decides work already done (finished
+// by its Stage-observed session, or reported for review): done completes
+// it with the summary, its own session included, and failed moves it to
+// failed. A completed task is not reported on.
+func caseAgentReportOnDoneWork(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-done")
+	task := mustTask(t, s, ctx, p.ID, "work", nil)
+	launch(t, s, ctx, task.ID, "done-session", db.StateDone)
+	own := asAgent(ctx, &db.SessionRef{ConnectionID: s.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: "done-session"})
+
+	no := false
+	review := done("for review", "review-1")
+	review.Complete = &no
+	res, err := s.ReportTask(own, task.ID, review)
+	if err != nil || res.Task.State != db.StateDone || res.Task.AcceptanceID != nil || res.Task.AgentRun == nil || res.Task.AgentRun.TookOver {
+		t.Fatalf("review report on done work: %+v %v", res.Task, err)
+	}
+	if res, err = s.ReportTask(own, task.ID, review); err != nil || !res.Replayed {
+		t.Fatalf("replay: %+v %v", res, err)
+	}
+	res, err = s.ReportTask(own, task.ID, done("shipped", "done-1"))
+	if err != nil || res.AcceptanceID == nil || res.Task.AcceptanceID == nil {
+		t.Fatalf("done report on done work: %+v %v", res, err)
+	}
+	if a := currentAcceptance(t, s, ctx, res.Task); a.Evidence.Reply == nil || *a.Evidence.Reply != "shipped" ||
+		a.Attribution.Actor.Kind != "agent" || a.Attribution.Cause == nil || a.Attribution.Cause.Session == nil ||
+		a.Attribution.Cause.Session.ExternalSessionID != "done-session" {
+		t.Fatalf("accepted %+v", a)
+	}
+	events, err := s.TaskEvents(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := 0
+	for _, e := range events {
+		if e.Detail == "reported done by agent" {
+			reported++
+		}
+	}
+	if reported != 2 {
+		t.Fatalf("reported events %d in %+v", reported, events)
+	}
+	if _, err := s.ReportTask(own, task.ID, done("again", "done-2")); err == nil || !strings.Contains(err.Error(), "completed") {
+		t.Fatalf("report on completed work: %v", err)
+	}
+
+	// Its own session reopens it without a revision, then reports it failed.
+	if _, err := s.ChangeAcceptance(own, task.ID, db.AcceptanceRequest{RequestID: "reopen"}, true); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.ReportTask(own, task.ID, db.ReportInput{State: db.StateFailed, Reason: "regressed", RequestID: "fail-1"})
+	if err != nil || res.Task.State != db.StateFailed || res.Task.LastError == nil || *res.Task.LastError != "regressed" || res.Task.AcceptanceID != nil {
+		t.Fatalf("failed report on done work: %+v %v", res.Task, err)
 	}
 }

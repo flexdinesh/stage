@@ -13,28 +13,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// Accepting and driving another task's session (docs/api.md "Acceptance"
-// and "Session interaction"). caller names the calling agent's session
-// (the Stage-Caller-Session header): the server refuses an action on the
-// caller's own task or session.
+// Reopening work and driving another task's session (docs/api.md
+// "Acceptance" and "Session interaction"). caller names the calling
+// agent's session (the Stage-Caller-Session header): the server refuses a
+// session action on the caller's own task or session.
 
-// CompletionPreview reads what completing a task would accept: its revision
-// and evidenceVersion confirm CompleteTask.
-func (c *Client) CompletionPreview(ctx context.Context, id int64) (db.CompletionPreview, error) {
-	var out db.CompletionPreview
-	err := c.do(ctx, http.MethodGet, taskPath(id, "completion-preview"), nil, &out)
-	return out, err
-}
-
-// CompleteTask accepts a task's evidence at the previewed revision and
-// evidenceVersion (409 when either changed).
-func (c *Client) CompleteTask(ctx context.Context, id int64, in db.AcceptanceRequest, caller *db.SessionRef) (db.AcceptanceResult, error) {
-	var out db.AcceptanceResult
-	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "complete"), in, caller, &out)
-	return out, err
-}
-
-// ReopenTask clears a task's acceptance at revision.
+// ReopenTask clears a task's acceptance, at in.Revision when set (409 when
+// it changed), else at the current revision.
 func (c *Client) ReopenTask(ctx context.Context, id int64, in db.AcceptanceRequest, caller *db.SessionRef) (db.AcceptanceResult, error) {
 	var out db.AcceptanceResult
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "reopen"), in, caller, &out)

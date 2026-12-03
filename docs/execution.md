@@ -484,9 +484,16 @@ exclusive. Stage records the branch, worktree and pull request an agent
 reports and verifies none of them
 ([ADR 0007](adr/0007-harness-boundary.md)).
 
-A done report completes the task by default, through the same acceptance
-transaction as a person's, with the summary as the accepted reply. Its
-dependents get that snapshot in their handoff like any accepted result.
+A report is the one way an agent finishes a task, its own included
+([ADR 0016](adr/0016-agent-run-tasks.md#one-way-to-finish)). A done report
+completes the task by default, through the same acceptance transaction as
+a person's (`completeTx`), with the summary as the accepted reply. Its
+dependents get that snapshot in their handoff like any accepted result. A
+report also takes a `done` task that is not completed, one its
+Stage-launched session finished or one reported for review: it claims the
+current attempt without a state change, so later observations of that
+session no longer move the task. Agents have no preview or complete;
+people complete in the app.
 [Agent-run tasks API](api.md#agent-run-tasks)
 
 ### Takeover

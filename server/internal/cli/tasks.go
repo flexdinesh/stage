@@ -454,7 +454,9 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			return errTimeout
 		}
 		return nil
-	case "preview", "complete", "reopen", "requests", "respond", "send", "activity", "queue", "opening-prompt":
+	case "preview", "complete":
+		return usagef("task %s was removed: report your work with `task done ID --summary TEXT`, which completes it; people complete tasks in the app", v)
+	case "reopen", "requests", "respond", "send", "activity", "queue", "opening-prompt":
 		return runTaskWork(ctx, c, v, rest)
 	case "claim", "done", "fail", "release":
 		return runTaskAgentRun(ctx, c, v, rest)
