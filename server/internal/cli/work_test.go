@@ -18,44 +18,37 @@ import (
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
-// task preview, then task complete with its revision and evidence version;
-// the caller's own task is refused.
-func TestTaskCompleteFromPreview(t *testing.T) {
+// An agent finishes its own task with task done and reopens it with task
+// reopen (no revision); task preview and task complete point to task done;
+// its own session still refuses messages.
+func TestTaskDoneAndReopenOwnTask(t *testing.T) {
 	h := newHarness(t)
 	p := h.project("/w/cli-work")
 	workspace := h.workspaceID(p)
 	c := client.New(h.url)
-	a, err := c.CreateTask(t.Context(), client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "a", Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	worker, err := c.CreateTask(t.Context(), client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "worker", Prompt: "y", Start: true})
 	if err != nil || worker.ExternalSessionID == nil {
 		t.Fatalf("worker %+v %v", worker, err)
 	}
 	h.caller = agentctx.Caller{Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: *worker.ExternalSessionID}}
-	id := fmt.Sprint(a.ID)
-	if code, _, stderr := h.run("", "task", "complete", id); code != 2 || !strings.Contains(stderr, "task preview "+id) {
-		t.Fatalf("complete without preview: %d %s", code, stderr)
+	id := fmt.Sprint(worker.ID)
+	for _, v := range []string{"preview", "complete"} {
+		if code, _, stderr := h.run("", "task", v, id); code != 2 || !strings.Contains(stderr, "task done ID --summary") {
+			t.Fatalf("task %s: %d %s", v, code, stderr)
+		}
 	}
-	code, stdout, stderr := h.run("", "task", "preview", id, "--json")
-	preview := decode[db.CompletionPreview](t, stdout)
-	if code != 0 || preview.EvidenceVersion == "" {
-		t.Fatalf("preview: %d %s %s", code, stdout, stderr)
+	code, stdout, stderr := h.run("", "task", "done", id, "--summary", "Shipped.", "--json")
+	if code != 0 || !strings.Contains(stdout, `"acceptanceId"`) || strings.Contains(stdout, `"acceptanceId":null`) {
+		t.Fatalf("done own task: %d %s %s", code, stdout, stderr)
 	}
-	code, stdout, stderr = h.run("", "task", "complete", id, "--revision", fmt.Sprint(preview.Revision), "--evidence-version", preview.EvidenceVersion, "--json")
-	if res := decode[db.AcceptanceResult](t, stdout); code != 0 || res.AcceptanceID == nil {
-		t.Fatalf("complete: %d %s %s", code, stdout, stderr)
+	code, stdout, stderr = h.run("", "task", "reopen", id, "--json")
+	if res := decode[db.AcceptanceResult](t, stdout); code != 0 || res.AcceptanceID != nil || res.Revision != 2 {
+		t.Fatalf("reopen own task: %d %s %s", code, stdout, stderr)
 	}
-	code, stdout, _ = h.run("", "task", "preview", fmt.Sprint(worker.ID), "--json")
-	own := decode[db.CompletionPreview](t, stdout)
-	if code != 0 {
-		t.Fatalf("own preview: %d %s", code, stdout)
+	if code, _, stderr = h.run("", "task", "reopen", id, "--revision", "1"); code != 1 || !strings.Contains(stderr, "Acceptance changed") {
+		t.Fatalf("stale reopen: %d %s", code, stderr)
 	}
-	if code, _, stderr = h.run("", "task", "complete", fmt.Sprint(worker.ID), "--revision", fmt.Sprint(own.Revision), "--evidence-version", own.EvidenceVersion); code != 1 || !strings.Contains(stderr, "complete its own task") {
-		t.Fatalf("complete own task: %d %s", code, stderr)
-	}
-	if code, _, stderr = h.run("", "task", "send", fmt.Sprint(worker.ID), "--text", "hi"); code != 1 || !strings.Contains(stderr, "message its own session") {
+	if code, _, stderr = h.run("", "task", "send", id, "--text", "hi"); code != 1 || !strings.Contains(stderr, "message its own session") {
 		t.Fatalf("send own session: %d %s", code, stderr)
 	}
 }

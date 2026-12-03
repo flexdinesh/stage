@@ -12,8 +12,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// runTaskWork handles acceptance and session interaction commands. Stage
-// refuses each write on the caller's own task or session.
+// runTaskWork handles reopen and session interaction commands. Stage
+// refuses each session write on the caller's own task or session.
 func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 	caller := c.sessionFlags("caller")
 	callerArgs := func() (agenttools.CallerArgs, error) {
@@ -22,76 +22,33 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 	}
 	printTask := func(t any) error { return c.out(t, func(w io.Writer) { printAnyTask(w, t) }) }
 	switch v {
-	case "preview":
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		res, err := c.ops().GetCompletionPreview(ctx, agenttools.TaskIDArgs{TaskID: id})
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) {
-			kv(w, "Revision", "%d", res.Revision)
-			kv(w, "Evidence version", "%s", res.EvidenceVersion)
-			if res.BlockedReason != "" {
-				warn(w, "%s", res.BlockedReason)
-			}
-			if res.Evidence.Reply != nil {
-				kv(w, "Reply", "%s", *res.Evidence.Reply)
-			}
-			for _, d := range res.Dependents {
-				kv(w, "Dependent", "#%d %s", d.TaskID, d.Title)
-			}
-		})
-	case "complete", "reopen":
+	case "reopen":
 		var revision int64
-		var evidence, requestID, note string
-		c.fs.Int64Var(&revision, "revision", 0, "revision from task preview")
-		c.fs.StringVar(&requestID, "request-id", "", "idempotency key (default: derived from the task and revision)")
-		if v == "complete" {
-			c.fs.StringVar(&evidence, "evidence-version", "", "evidence version from task preview")
-			c.fs.StringVar(&note, "note", "", "outcome note")
-		}
+		var requestID string
+		c.fs.Int64Var(&revision, "revision", 0, "acceptance revision you saw (task show); refused if it changed. Default: the current one")
+		c.fs.StringVar(&requestID, "request-id", "", "idempotency key (default: derived from the task and --revision, else new)")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
 		id, err := c.oneID()
 		if err != nil {
 			return err
-		}
-		if !c.set("revision") || (v == "complete" && evidence == "") {
-			need := "--revision"
-			if v == "complete" {
-				need += " and --evidence-version"
-			}
-			return usagef("task %s: supply %s from `task preview %d`", v, need, id)
 		}
 		if requestID == "" {
-			requestID = fmt.Sprintf("%s-%d-%d", v, id, revision)
+			requestID = fmt.Sprintf("reopen-%d-%d", id, revision)
+			if revision == 0 {
+				requestID = fmt.Sprintf("reopen-%d-t%d", id, time.Now().UnixNano())
+			}
 		}
 		ca, err := callerArgs()
 		if err != nil {
 			return err
 		}
-		ops := c.ops()
-		var res any
-		if v == "complete" {
-			res, err = ops.CompleteTask(ctx, agenttools.CompleteTaskArgs{CallerArgs: ca, TaskID: id, Revision: revision, EvidenceVersion: evidence, RequestID: requestID, Note: note})
-		} else {
-			res, err = ops.ReopenTask(ctx, agenttools.ReopenTaskArgs{CallerArgs: ca, TaskID: id, Revision: revision, RequestID: requestID})
-		}
+		res, err := c.ops().ReopenTask(ctx, agenttools.ReopenTaskArgs{CallerArgs: ca, TaskID: id, Revision: revision, RequestID: requestID})
 		if err != nil {
 			return err
 		}
-		done := "Completed"
-		if v == "reopen" {
-			done = "Reopened"
-		}
-		return c.out(res, func(w io.Writer) { success(w, "%s task %d", done, id) })
+		return c.out(res, func(w io.Writer) { success(w, "Reopened task %d", id) })
 	case "requests":
 		if err := c.parse(rest); err != nil {
 			return err

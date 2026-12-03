@@ -26,8 +26,10 @@ type (
 // running and needs_input take a Stage-launched session over.
 var claimFrom = []TaskState{StateBacklog, StateFailed, StateInterrupted, StateCancelled, StateRunning, StateNeedsInput}
 
-// reportFrom: the states a report without an open claim takes over.
-var reportFrom = []TaskState{StateRunning, StateNeedsInput, StateFailed, StateInterrupted, StateCancelled}
+// reportFrom: the states a report without an open claim takes over. done:
+// work a session finished, or reported with complete false, that the
+// report now decides.
+var reportFrom = []TaskState{StateRunning, StateNeedsInput, StateFailed, StateInterrupted, StateCancelled, StateDone}
 
 // ClaimResult is a claim: the task, and whether this call created it
 // (false: the task was already claimed; the same claim is returned).
@@ -76,7 +78,7 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 		if err != nil {
 			return err
 		}
-		viaTree, err := claimable(ctx, tx, t, true)
+		viaTree, err := claimable(ctx, tx, t, false)
 		if err != nil {
 			return err
 		}
@@ -95,22 +97,23 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 }
 
 // claimable checks that t may be claimed and reports whether its tree is
-// agent-claimed. guardAuto refuses an auto tree member outside an
-// agent-claimed tree unless the claim takes a running session over.
-func claimable(ctx context.Context, tx store.Tx, t Task, guardAuto bool) (bool, error) {
+// agent-claimed. A claim refuses done work and an auto tree member outside
+// an agent-claimed tree; a report (report) takes done work and skips the
+// auto tree gate.
+func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, error) {
 	if t.Adopted {
 		return false, Conflict("Adopted tasks continue in their harness; they cannot be claimed.")
 	}
 	if t.AcceptanceID != nil {
 		return false, Conflict("Task is completed. Reopen it before claiming it.")
 	}
-	switch t.State {
-	case StateLaunching:
+	switch {
+	case t.State == StateLaunching:
 		return false, Conflict("Task #%d is launching. Wait for its launch or link its session before claiming it.", t.ID)
-	case StateDone:
-		return false, Conflict("Task #%d already finished. Review and complete it instead.", t.ID)
+	case t.State == StateDone && !report:
+		return false, Conflict("Task #%d already finished. Report it to complete it (report_task, stage task done %d).", t.ID, t.ID)
 	}
-	if !slices.Contains(claimFrom, t.State) {
+	if !slices.Contains(claimFrom, t.State) && !(report && t.State == StateDone) {
 		return false, Conflict("task is %s; cannot claim", t.State)
 	}
 	if t.State == StateBacklog {
@@ -134,7 +137,7 @@ func claimable(ctx context.Context, tx store.Tx, t Task, guardAuto bool) (bool, 
 		viaTree = claimed
 		// Only a backlog member with needs is one Stage would launch on its own.
 		autoLaunched := t.State == StateBacklog && len(t.Needs) > 0 && t.EffectiveStartMode != nil && *t.EffectiveStartMode == StartAuto
-		if guardAuto && !claimed && autoLaunched {
+		if !report && !claimed && autoLaunched {
 			return false, &ConflictError{Code: "tree_claim_required", Msg: fmt.Sprintf("Tree %d starts members automatically. Claim the tree first (claim_tree, stage tree claim %d) so Stage launches none of them while you run them.", *t.TreeID, *t.TreeID)}
 		}
 	}
@@ -156,6 +159,10 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 	if _, err := tx.AgentClaims().Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
 		Actor: actor, ViaTree: viaTree, TookOver: tookOver}); err != nil {
 		return nil, err
+	}
+	if t.State == StateDone {
+		// A report on finished work records its own event.
+		return nil, nil
 	}
 	detail := "claimed by " + actorLabel(actor) + "; Stage does not launch or watch a session for it"
 	if tookOver {
@@ -239,7 +246,8 @@ func (in ReportInput) completes() bool {
 }
 
 // ReportTask records a report on task id. Without an open claim it takes a
-// running, needs-input, failed, interrupted or cancelled task over first.
+// running, needs-input, failed, interrupted, cancelled or done task over
+// first.
 // done records the summary (and references) and, unless complete is
 // false, completes the task with them as its accepted result; failed
 // records the reason. The claim ends either way. requestId replays exactly.
@@ -280,7 +288,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 				}
 				return Conflict("task is %s; nothing to report on", t.State)
 			}
-			viaTree, err := claimable(ctx, tx, t, false)
+			viaTree, err := claimable(ctx, tx, t, true)
 			if err != nil {
 				return err
 			}
@@ -316,6 +324,12 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		}
 		if res.Changed {
 			r.Change = &res
+		} else if t.State == in.State {
+			// done reported on done work: the same-state event records it.
+			from := t.State
+			if err := addTaskEvent(ctx, tx, id, &from, in.State, detail); err != nil {
+				return err
+			}
 		}
 		requestID := in.RequestID
 		if err := ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest); err != nil {
@@ -377,15 +391,11 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	if in.PRURL != nil {
 		e.PRURL = nullIfEmpty(*in.PRURL)
 	}
-	acceptanceID, err := insertAcceptance(ctx, tx, id, "user", e, "")
-	if err != nil {
-		return 0, err
-	}
 	detail := "Completed by " + by + " from a report; accepted evidence saved in Stage."
 	if by == "you" {
 		detail = "Completed by you: finished elsewhere; accepted evidence saved in Stage."
 	}
-	return acceptanceID, recordAcceptance(ctx, tx, id, p.Revision+1, &acceptanceID, "task_completed", detail)
+	return completeTx(ctx, tx, id, p.Revision+1, e, "", detail)
 }
 
 // ReleaseTask ends task id's open claim and returns it to backlog (ready

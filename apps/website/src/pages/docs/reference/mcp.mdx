@@ -6,7 +6,7 @@ showAskAi: false
 
 # MCP tools
 
-Stage exposes its agent operations as MCP tools, over the server's REST API. The same tools run from the CLI with `stage call TOOL JSON` ([CLI](/docs/reference/cli)). Agents can create work, read accepted results, contribute journal notes, claim and run tasks themselves, and complete, answer or message other tasks. Stage refuses those on the agent's own task, except completing work the agent ran itself ([Run tasks yourself](#run-tasks-yourself)).
+Stage exposes its agent operations as MCP tools, over the server's REST API. The same tools run from the CLI with `stage call TOOL JSON` ([CLI](/docs/reference/cli)). Agents can create work, read accepted results, contribute journal notes, claim and run tasks themselves, finish tasks by reporting them (their own included, [Run tasks yourself](#run-tasks-yourself)), reopen tasks, and answer or message other sessions. Stage refuses answers and messages to the agent's own session.
 
 ## Front ends
 
@@ -84,7 +84,7 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 | Journals | `read_journal`, `get_journal_entry`, `append_note` |
 | Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task`, `get_opening_prompt` |
 | Agent-run | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree` |
-| Acceptance | `get_completion_preview`, `complete_task`, `reopen_task` |
+| Acceptance | `reopen_task` (finish work with `report_task`) |
 | Interaction | `list_requests`, `respond_request`, `send_message` |
 | Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
 | Schedules | `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule`, `preview_schedule` |
@@ -110,19 +110,18 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 
 | Tool | Details |
 |---|---|
-| `get_completion_preview` | the evidence Stage would accept, `blockedReason`, the dependents it releases, and `revision` and `evidenceVersion` |
-| `complete_task` | `taskId`, `revision` and `evidenceVersion` from the preview, `requestId`, optional `note`. A changed preview fails: preview again. Releases dependents; auto ones launch |
-| `reopen_task` | `taskId`, `revision`, `requestId`; unclaimed dependents wait again |
+| `reopen_task` | `taskId`, `requestId`, optional `revision` (the task's `acceptanceRevision`; a changed one fails). Your own task included; unclaimed dependents wait again |
 | `list_requests` | what a task's session waits on: approvals, questions, input, with options |
 | `respond_request` | `taskId`, `requestId`, and `option`, `text` or `answers`; optional `expectedStateRevision` |
 | `send_message` | `taskId`, `text`, optional `delivery` (`send`, `steer`, `queue`) and `expectedStateRevision` |
 | `get_session_activity` | `taskId`, optional `attempt` and `limit`. Bounded items, plan and changed files |
 | `queued_messages` | `taskId`, `action` (`list`, `cancel`, `steer`), and `id` for cancel or steer |
 
-- Stage refuses complete, reopen, respond, send and queue writes on your own task or session (403 `self_action_forbidden`). Report your own outcome with `append_note`, or with `report_task`, which also completes work you claimed or took over.
+- Finish a task with `report_task`, your own included: it completes the task with your summary. There is no agent preview or complete; people review and complete in the app.
+- Stage refuses respond, send and queue writes on your own task or session (403 `self_action_forbidden`).
 - First answer wins: pass the task's `stateRevision` as `expectedStateRevision` when answering a task that needs input. If the user, another agent or the harness answered first, Stage sends nothing and returns 409 `already_answered` with the task's current state and revision.
-- Leave acceptance to the user unless asked. An agent's completion is recorded as the agent's, with its caller session.
-- CLI: `stage task preview|complete|reopen|requests|respond|send|activity|queue|opening-prompt` ([CLI](/docs/reference/cli#tasks)).
+- Leave other sessions' work to the user unless asked. An agent's completion is recorded as the agent's, with its caller session.
+- CLI: `stage task reopen|requests|respond|send|activity|queue|opening-prompt` ([CLI](/docs/reference/cli#tasks)).
 
 ## Context and destination
 
@@ -191,7 +190,7 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 | Tool | Details |
 |---|---|
 | `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member with needs in an auto tree needs the tree claimed first (`tree_claim_required`). Also takes over a Stage-launched task that is running or needs input |
-| `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Without a claim it takes over a running, needs-input, failed, interrupted or cancelled task |
+| `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Works on your own task. Without a claim it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `release_task` | `taskId`. Hands the task back to backlog |
 | `claim_tree` | `id`. Stage launches none of the tree's members on its own until `release_tree`; members whose needs are completed read ready. Returns the tree and its brief |
 | `release_tree` | `id`. Automatic starts resume; member claims stay |

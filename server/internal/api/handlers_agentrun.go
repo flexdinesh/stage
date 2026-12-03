@@ -59,7 +59,7 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !result.Replayed {
 		s.treeChanged()
-		// An agent's completion notifies like complete_task does.
+		// An agent's completion notifies; a person's own never does.
 		if result.AcceptanceID != nil && s.Push != nil && db.WorkAttribution(r.Context()).Actor.Kind == "agent" {
 			s.Push.OnCompleted(r.Context(), id, *result.AcceptanceID)
 		}

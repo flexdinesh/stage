@@ -116,11 +116,13 @@ func (s *Store) CompletionPreview(ctx context.Context, id int64) (CompletionPrev
 }
 
 type AcceptanceRequest struct {
-	RequestID       string `json:"requestId"`
+	RequestID string `json:"requestId"`
+	// Revision is the acceptance revision the caller saw. Complete requires
+	// it; reopen without it (0) acts on the current revision.
 	Revision        int64  `json:"revision"`
 	EvidenceVersion string `json:"evidenceVersion"`
 	Note            string `json:"note"`
-	// CallerSession is the agent session that asked (attribution only; not
+	// CallerSession is the agent session that reopens (attribution only; not
 	// part of the request body or its requestId replay check).
 	CallerSession *SessionRef `json:"-"`
 }
@@ -169,20 +171,25 @@ func (s *Store) ChangeAcceptance(ctx context.Context, id int64, in AcceptanceReq
 		if err != nil {
 			return err
 		}
-		if p.Revision != in.Revision {
+		// Reopen without a revision (0: a completed task's is at least 1)
+		// acts on the current one; requestId still replays.
+		if p.Revision != in.Revision && (!reopen || in.Revision != 0) {
 			return Conflict("Acceptance changed. Refresh and review it again.")
 		}
 		current, err := ac.Current(ctx, id)
 		if err != nil {
 			return err
 		}
-		event, detail := "task_reopened", "Reopened by "+by+"; unclaimed dependents wait for acceptance again."
+		result.Revision = p.Revision + 1
 		if reopen {
 			if current == nil {
 				return Conflict("Task is already open. Refresh its acceptance.")
 			}
 			// A session still closed in its harness must not re-complete this execution.
 			if err = ac.MarkReopened(ctx, id); err != nil {
+				return err
+			}
+			if err = recordAcceptance(ctx, tx, id, result.Revision, nil, "task_reopened", "Reopened by "+by+"; unclaimed dependents wait for acceptance again."); err != nil {
 				return err
 			}
 		} else {
@@ -192,25 +199,31 @@ func (s *Store) ChangeAcceptance(ctx context.Context, id int64, in AcceptanceReq
 			if p.EvidenceVersion != in.EvidenceVersion {
 				return Conflict("Evidence changed. Refresh and review it again.")
 			}
-			acceptanceID, err := insertAcceptance(ctx, tx, id, "user", p.Evidence, in.Note)
-			if err != nil {
-				return err
-			}
-			result.AcceptanceID = &acceptanceID
-			event, detail = "task_completed", "Completed by "+by+"; accepted evidence saved in Stage."
 			if strings.TrimSpace(in.Note) != "" {
 				if _, err = appendNote(ctx, tx, JournalOwner{TaskID: &id}, AppendNoteInput{Text: in.Note, Category: "outcome", RequestID: "acceptance:" + in.RequestID}); err != nil {
 					return err
 				}
 			}
-		}
-		result.Revision = p.Revision + 1
-		if err = recordAcceptance(ctx, tx, id, result.Revision, result.AcceptanceID, event, detail); err != nil {
-			return err
+			acceptanceID, err := completeTx(ctx, tx, id, result.Revision, p.Evidence, in.Note, "Completed by "+by+"; accepted evidence saved in Stage.")
+			if err != nil {
+				return err
+			}
+			result.AcceptanceID = &acceptanceID
 		}
 		return ac.SaveRequest(ctx, id, in.RequestID, string(raw), result)
 	})
 	return result, err
+}
+
+// completeTx completes task id with evidence at revision: it saves the
+// acceptance, journals detail and releases dependents. A person's
+// completion and a report's share it.
+func completeTx(ctx context.Context, tx store.Tx, id, revision int64, evidence AcceptedEvidence, note, detail string) (int64, error) {
+	acceptanceID, err := insertAcceptance(ctx, tx, id, "user", evidence, note)
+	if err != nil {
+		return 0, err
+	}
+	return acceptanceID, recordAcceptance(ctx, tx, id, revision, &acceptanceID, "task_completed", detail)
 }
 
 // recordAcceptance sets (or, with a nil acceptance, clears) the task's current

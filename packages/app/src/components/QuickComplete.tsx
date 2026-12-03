@@ -105,16 +105,13 @@ export function useQuickComplete(task: Task) {
   };
 }
 
-/** Undo of a lingering completion: reopens at the fresh preview revision. */
+/** Undo of a lingering completion: reopens the current result. */
 export function useUndoComplete(task: Task) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const linger = useCompletionLinger();
   return useMutation({
-    mutationFn: async () => {
-      const p = await api.completionPreview(task.id);
-      return api.reopenTask(task.id, { requestId: noteRequest(null, "acceptance", "decision").requestId, revision: p.revision });
-    },
+    mutationFn: () => api.reopenTask(task.id, { requestId: noteRequest(null, "acceptance", "decision").requestId }),
     // Refresh first so the row stays put until the reopened task is back in Awaiting review.
     onSuccess: async () => {
       await invalidate();

@@ -142,8 +142,8 @@ func (s *server) taskActivity(w http.ResponseWriter, r *http.Request) error {
 
 // selfAction refuses (403 self_action_forbidden, true) a request whose
 // caller session (agentctx.CallerHeader, which the CLI and MCP tools send)
-// belongs to task id: an agent may complete, reopen, answer or message other
-// work, never its own task or session. It applies to any principal naming a
+// belongs to task id: an agent may answer or message other sessions, or
+// change their queues, never its own. It applies to any principal naming a
 // caller. Best effort: a request naming no caller session passes. It returns
 // the named caller session for attribution.
 func (s *server) selfAction(w http.ResponseWriter, r *http.Request, id int64, msg string) (*db.SessionRef, bool, error) {

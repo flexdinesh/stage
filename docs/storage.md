@@ -217,7 +217,10 @@ effect. `actor` is `agent` or `user` (a person's "Finished elsewhere");
 `session_id` is the caller session (`session_identities`, null when none
 was named); `via_tree` records a claim made while the tree was claimed;
 `took_over` a claim made from a Stage-launched running or needs-input
-session. `reported_at` is the latest report: the claim, a note on the task
+session. A report on a `done` task with no open claim inserts a claim for
+the current attempt and ends it in the same `Write`
+([ADR 0016](adr/0016-agent-run-tasks.md#one-way-to-finish)); an attempt
+may hold several ended claims, and the latest decides `agentRun`. `reported_at` is the latest report: the claim, a note on the task
 while it is open (`Touch`), or its end. A report ends the claim
 (`reported`) and stores its `report_request_id` and `report_digest` (a
 SHA-256 of the report body) in the same `Write` as its note, transition
@@ -346,7 +349,7 @@ records through the released cursor. The main requests a resample.
 | --- | --- | --- | --- | --- |
 | Launch claim | `TransitionTask` (begin attempt) | one attempt begins per task and attempt number; current acceptance checked and inputs pinned atomically | task row lock; unique `(task_id, attempt)` | `ConcurrentLaunchClaim` |
 | Release and schedule runner picks | `LaunchableForConnection`, `DueForConnection` | each item launches once | the launch claim's row lock decides; the runners stay reconcilers under Leases (#409), not Queue jobs ([ADR 0004](adr/0004-queue-port.md#loops)) | `ConcurrentLaunchClaim` (the claim decides) |
-| Acceptance | `ChangeAcceptance` | one revision sequence per task; idempotent `requestId` | task row lock before the request lookup; unique request key as a backstop | `ConcurrentAcceptance`, `ConcurrentAcceptanceRequestID` |
+| Acceptance | `ChangeAcceptance`, `ReportTask` (both complete through `completeTx`; reopen without a revision acts on the current one) | one revision sequence per task; idempotent `requestId` | task row lock before the request lookup; unique request key as a backstop | `ConcurrentAcceptance`, `ConcurrentAcceptanceRequestID` |
 | Tree mutations | `CreateTree`, `UpdateTree`, `SetTreeStatus`, `DeleteTree`, `DissolveTree`, `AddToTree`, `RemoveFromTree`, `SetNeeds` | no cycles; a task in at most one tree; needs within the tree | `lockTreeWork`: the named trees and the trees of the tasks involved, then the tasks (the task, its needs, the members joining), before any check; a task that moved meanwhile gets its new tree locked too | `ConcurrentNeedsSerialize`, `ConcurrentNeedsCycle`, `ConcurrentTreeMembership`, `ConcurrentNeedsAndRemoval`, `JournalMoveAndAppendSerialize` |
 | Schedule fire | `FireSchedule` | one spawn per fire time | schedule row lock; next fire advanced in the same transaction | `ConcurrentScheduleFire` |
 | Connection switch | `SwitchInstance`, `RetireConnection`, `ForgetConnection`, `RetireAndForget` | at most one active connection per machine and kind; identity unique per machine | the machine row lock; partial unique indexes | `ConcurrentConnectionSwitch` |

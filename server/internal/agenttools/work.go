@@ -3,7 +3,6 @@ package agenttools
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -12,17 +11,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Accepting other work and driving other sessions. Stage refuses each
+// Reopening work and driving other sessions. Stage refuses each session
 // action on the caller's own task or session (403 self_action_forbidden);
-// the caller session goes with every write.
+// the caller session goes with every write. Agents finish work with
+// report_task (ADR 0016).
 
 const selfRule = " Never on your own task or session: Stage refuses that."
 
-// addWorkTools registers the acceptance and session interaction tools.
+// addWorkTools registers reopen and the session interaction tools.
 func addWorkTools(s *mcp.Server, o *Ops, ro *mcp.ToolAnnotations) {
-	add(s, o, "get_completion_preview", "Preview completing a task: the evidence Stage would accept, blockedReason, the dependents it would release, and the revision and evidenceVersion complete_task requires.", ro, o.GetCompletionPreview)
-	add(s, o, "complete_task", "Complete (accept) another task's result. Call get_completion_preview first and pass its revision and evidenceVersion; if either changed, re-read the preview. Completion releases the task's dependents in auto trees, which then launch. requestId is an idempotency key."+selfRule, nil, o.CompleteTask)
-	add(s, o, "reopen_task", "Reopen a completed task at its current revision (from get_completion_preview); unclaimed dependents wait for acceptance again."+selfRule, nil, o.ReopenTask)
+	add(s, o, "reopen_task", "Reopen a completed task, your own included: its accepted result stays in history and unclaimed dependents wait for acceptance again. requestId is an idempotency key.", nil, o.ReopenTask)
 	add(s, o, "get_opening_prompt", "Read an adopted task's opening prompt (full=true: untruncated).", ro, o.GetOpeningPrompt)
 	add(s, o, "list_requests", "List what a task's session waits on: approvals, questions and input requests, with their options.", ro, o.ListRequests)
 	add(s, o, "respond_request", "Answer a pending request of a task's session with option, text or answers (by question id)."+selfRule, nil, o.RespondRequest)
@@ -31,37 +29,12 @@ func addWorkTools(s *mcp.Server, o *Ops, ro *mcp.ToolAnnotations) {
 	add(s, o, "queued_messages", "List, cancel, steer, edit or move messages in the current session's native queue. List, cancel and steer require queueManage; edit requires queueEdit and move requires queueReorder. Edit replaces the whole text and the last edit wins. Move places the message before another queued message, or at the end without before. Listing your own queue is allowed. Changes to your own queue are refused.", nil, o.QueuedMessages)
 }
 
-func (o *Ops) GetCompletionPreview(ctx context.Context, a TaskIDArgs) (db.CompletionPreview, error) {
-	return o.Client.CompletionPreview(ctx, a.TaskID)
-}
-
-// CompleteTaskArgs is complete_task.
-type CompleteTaskArgs struct {
-	CallerArgs
-	TaskID          int64  `json:"taskId" jsonschema:"task to complete (not your own)"`
-	Revision        int64  `json:"revision" jsonschema:"revision from get_completion_preview"`
-	EvidenceVersion string `json:"evidenceVersion" jsonschema:"evidenceVersion from get_completion_preview"`
-	RequestID       string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
-	Note            string `json:"note,omitempty" jsonschema:"optional outcome note (up to 16 KiB), saved to the task journal"`
-}
-
-func (o *Ops) CompleteTask(ctx context.Context, a CompleteTaskArgs) (db.AcceptanceResult, error) {
-	if strings.TrimSpace(a.EvidenceVersion) == "" {
-		return db.AcceptanceResult{}, fmt.Errorf("evidenceVersion is required: call get_completion_preview first")
-	}
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return db.AcceptanceResult{}, err
-	}
-	out, err := o.Client.CompleteTask(ctx, a.TaskID, db.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision, EvidenceVersion: a.EvidenceVersion, Note: a.Note}, c.Session)
-	return out, stalePreview(err)
-}
-
 // ReopenTaskArgs is reopen_task.
 type ReopenTaskArgs struct {
 	CallerArgs
-	TaskID    int64  `json:"taskId" jsonschema:"task to reopen (not your own)"`
-	Revision  int64  `json:"revision" jsonschema:"revision from get_completion_preview"`
+	TaskID int64 `json:"taskId" jsonschema:"task to reopen"`
+	// Revision guards a reopen; omitted, Stage reopens the current result.
+	Revision  int64  `json:"revision,omitempty" jsonschema:"acceptanceRevision from get_task to refuse the reopen if the task's acceptance changed since; omit to reopen the current result"`
 	RequestID string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
 }
 
@@ -70,16 +43,7 @@ func (o *Ops) ReopenTask(ctx context.Context, a ReopenTaskArgs) (db.AcceptanceRe
 	if err != nil {
 		return db.AcceptanceResult{}, err
 	}
-	out, err := o.Client.ReopenTask(ctx, a.TaskID, db.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision}, c.Session)
-	return out, stalePreview(err)
-}
-
-// stalePreview adds the recovery to an acceptance conflict.
-func stalePreview(err error) error {
-	if client.IsStatus(err, http.StatusConflict) {
-		return fmt.Errorf("%w; call get_completion_preview again and retry with its revision and evidenceVersion and a new requestId", err)
-	}
-	return err
+	return o.Client.ReopenTask(ctx, a.TaskID, db.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision}, c.Session)
 }
 
 // OpeningPromptArgs is get_opening_prompt.
