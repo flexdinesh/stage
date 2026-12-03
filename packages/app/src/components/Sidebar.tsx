@@ -288,9 +288,10 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
           <ul>{lists.pinned.map(item)}</ul>
         </>
       )}
+      {/* No end padding: the arrow sits in the rows' action slot, flush right, on the column of their `…` menus. */}
       <SubHeading
         title="Projects"
-        className="px-2.5 pt-3 pb-1"
+        className="pl-2.5 pt-3 pb-1"
         actions={
           <Link
             to="/projects"
