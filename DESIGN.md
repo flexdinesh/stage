@@ -323,7 +323,7 @@ Flat. Depth comes from tone and line, not shadow: a Bench Gray header bar over a
 ### Shadow Vocabulary
 - **Palette overlay** (`box-shadow: 0 16px 48px rgba(0,0,0,0.28)`): command palette on laptop only.
 - **Selected stat bar** (`box-shadow: inset 0 -2px var(--c)`): the active stat strip cell, in its tone.
-- **Active row box** (`box-shadow: inset 0 0 0 1px var(--line-strong)`): over a Bench Gray fill, the current sidebar row and the highlighted palette, combobox and snippet picker result. Inset, so rows never shift.
+- **Active row box** (`box-shadow: inset 0 0 0 1px var(--line-strong)`): over a Bench Gray fill, the current sidebar row and the highlighted palette, combobox and snippet picker result. Inset, so rows never shift. The selected sidebar project row draws it on an overlay above its children, so a filled control at its edge (the `…` menu, rename's Save and Cancel) never cuts the box.
 - **Input focus ring** (`box-shadow: 0 0 0 1px var(--accent)`): with an ink border on focused inputs and selects.
 
 ### Named Rules
