@@ -287,15 +287,20 @@ them. 2, 3, 13 and 14 come from the evidence.
     background. `claude://code/new?q=&folder=` only prefills Desktop's
     prompt (the user confirms the folder and sends) with no model, effort,
     permission, worktree or title, and Stage could not learn the session
-    until it was sent. So the launch option `continueIn` (`cli` default,
-    `desktop`) keeps the background launch and hands the session off with
+    until it was sent. So the launch option `continueIn` (`cli`,
+    `desktop`; fixed, Stage's not Claude's setting, with `desktop` the
+    default where handoff is ready, the Claude Desktop app installed
+    included, else `cli` with `desktop` unavailable and why) keeps the
+    background launch and hands the session off with
     `claude --desktop --resume <uuid>` when its first turn ends, after
     stopping its live process. The adapter owns the handoff record (marker
     files in its state folder: pending, open, failed). A failed handoff
     stays in the CLI with the reason and is not retried. A handed-off
     session is followed read-only: send, steer and queue are Busy, and the
     resume command and the user action "Open in Claude Desktop" reopen it
-    there. Where handoff can't work the option and action are not declared.
+    there. Where Claude Desktop can't exist (another platform, no state
+    folder) the option and action are not declared; where it can but
+    isn't ready, only the action is not.
     The documented behavior is not yet verified against a real Mac
     (`claude agents` listing after handoff, exit codes, a launchd service
     opening Desktop); revisit the success check and the stop-first step

@@ -23,7 +23,7 @@ func launchOptions() []execution.Option {
 	off := execution.BoolValue(false)
 	inWorktree := &execution.OptionDependency{Option: OptionWorktree, Value: execution.BoolValue(true)}
 	return []execution.Option{
-		{ID: OptionWorktree, Kind: execution.OptionBoolean, Label: "New worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off},
+		{ID: OptionWorktree, Kind: execution.OptionBoolean, Label: "New worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off, Fixed: true},
 		{ID: OptionBaseRef, Kind: execution.OptionText, Label: "Base ref", Values: []execution.OptionValue{}, DependsOn: inWorktree},
 		{ID: OptionBranch, Kind: execution.OptionText, Label: "Branch", Values: []execution.OptionValue{}, DependsOn: inWorktree},
 	}

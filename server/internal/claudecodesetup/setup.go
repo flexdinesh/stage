@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,12 @@ type Options struct {
 	// <data dir>/claude. Empty: no push, polling alone follows sessions, and
 	// no images.
 	StateDir string
+	// Platform is GOOS/GOARCH for the Claude Desktop check (default this
+	// machine's); tests set it.
+	Platform string
+	// DesktopInstalled reports whether the Claude Desktop app is installed
+	// here (default claudecode.DesktopAppInstalled); tests set it.
+	DesktopInstalled func() bool
 	// NewAdapter builds the adapter (nil: claudecode.New); tests shorten
 	// its timings.
 	NewAdapter func(claudecode.Options) execution.Adapter
@@ -86,6 +93,9 @@ type Details struct {
 	// Events is how Stage hears about the sessions it launches (set up
 	// connections only).
 	Events *claudecode.EventsStatus `json:"events,omitempty"`
+	// desktop is the Claude Desktop fact's value ("": Claude Desktop
+	// can't exist on this machine).
+	desktop string
 }
 
 // Service is Claude Code's setup on one machine.
@@ -135,6 +145,13 @@ func New(ctx context.Context, p Ports, o Options) (*Service, error) {
 	if o.NewAdapter == nil {
 		o.NewAdapter = func(opts claudecode.Options) execution.Adapter { return claudecode.New(opts) }
 	}
+	if o.Platform == "" {
+		o.Platform = runtime.GOOS + "/" + runtime.GOARCH
+	}
+	if o.DesktopInstalled == nil {
+		platform, home := o.Platform, o.Home
+		o.DesktopInstalled = func() bool { return claudecode.DesktopAppInstalled(platform, home, os.Getenv) }
+	}
 	saved, err := loadSettings(ctx, p.Settings)
 	if err != nil {
 		return nil, err
@@ -176,7 +193,7 @@ func (s *Service) adapter(conn int64, bin, identity string) execution.Adapter {
 	if s.hooks != nil {
 		s.hooks.Reset()
 	}
-	return s.opts.NewAdapter(claudecode.Options{Connection: conn, CLI: s.cli(bin), Identity: identity, ImageRoot: s.imageRoot(), Hooks: s.hooks, Inventory: machine.LocalOps{}, StateDir: s.opts.StateDir, Logger: s.log})
+	return s.opts.NewAdapter(claudecode.Options{Connection: conn, CLI: s.cli(bin), Identity: identity, ImageRoot: s.imageRoot(), Hooks: s.hooks, Inventory: machine.LocalOps{}, StateDir: s.opts.StateDir, Platform: s.opts.Platform, DesktopInstalled: s.opts.DesktopInstalled, Logger: s.log})
 }
 
 // imageRoot is where launches write their images: <StateDir>/images.
@@ -275,6 +292,12 @@ func (s *Service) check(ctx context.Context) (string, string, Details, claudecod
 		return StateError, "Stage can't read Claude Code's login: " + err.Error(), d, claudecode.Auth{}
 	}
 	d.ConfigDirectory, d.LoggedIn = au.ConfigDirectory, au.LoggedIn
+	if ok, why := claudecode.DesktopReadiness(s.opts.Platform, au.AuthMethod, v, s.opts.DesktopInstalled()); ok {
+		d.desktop = "Available"
+		if why != "" {
+			d.desktop = why
+		}
+	}
 	if !au.LoggedIn {
 		return StateLoggedOut, "Claude Code isn't logged in. Run `claude auth login` in a terminal, then connect again.", d, au
 	}
@@ -487,6 +510,9 @@ func statusFacts(d Details) []execution.Fact {
 	}
 	if d.Events != nil {
 		facts = append(facts, execution.Fact{ID: "events", Label: "Updates", Value: d.Events.Mode})
+	}
+	if d.desktop != "" {
+		facts = append(facts, execution.Fact{ID: "desktop", Label: "Claude Desktop", Value: d.desktop})
 	}
 	return facts
 }

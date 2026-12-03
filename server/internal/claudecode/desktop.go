@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,8 +16,8 @@ import (
 )
 
 // Claude Desktop handoff: `claude --desktop --resume <uuid>` moves a session
-// into Claude Desktop (macOS and x64 Windows, a claude.ai login, Claude Code
-// 2.1.285 or later). The CLI can't start a Desktop session with a prompt,
+// into Claude Desktop (macOS and x64 Windows, the app installed, a
+// claude.ai login, Claude Code 2.1.285 or later). The CLI can't start a Desktop session with a prompt,
 // so a launch that continues in Desktop starts as a background session and
 // is handed off when its first turn ends. Markers under the adapter's state
 // folder record each session's handoff, so it survives a Stage restart.
@@ -53,22 +55,98 @@ const (
 	handoffFailed  = "failed"
 )
 
+// Claude Desktop preconditions (an unmet one disables the Desktop choice),
+// and the note on what a Desktop launch does.
+const (
+	desktopNotInstalled = "Not installed where Claude Code runs."
+	desktopNeedsLogin   = "Needs a claude.ai login."
+	desktopNeedsVersion = "Needs Claude Code 2.1.285 or later."
+	desktopNote         = "Claude Code can't start a session in Claude Desktop. Stage starts it in the Claude Code CLI and moves it to Claude Desktop when the first turn ends."
+)
+
 // desktopPlatform reports whether Claude Desktop handoff exists on
 // platform (GOOS/GOARCH).
 func desktopPlatform(platform string) bool {
 	return strings.HasPrefix(platform, "darwin/") || platform == "windows/amd64"
 }
 
-// desktopSupported: the machine, the login and the CLI can hand off.
-func (a *Adapter) desktopSupported(ctx context.Context) bool {
-	if a.desktopDir == "" || !desktopPlatform(a.platform) {
-		return false
+// DesktopReadiness reports whether Claude Desktop can exist on platform
+// (GOOS/GOARCH) and, where it can, the first unmet precondition for
+// handing a session to it ("": ready): the app installed, a claude.ai
+// login, Claude Code 2.1.285 or later.
+func DesktopReadiness(platform, authMethod, version string, appInstalled bool) (bool, string) {
+	switch {
+	case !desktopPlatform(platform):
+		return false, ""
+	case !appInstalled:
+		return true, desktopNotInstalled
+	case authMethod != "claude.ai":
+		return true, desktopNeedsLogin
+	case !versionAtLeast(version, desktopMinVersion):
+		return true, desktopNeedsVersion
 	}
-	if au, err := a.authStatus(ctx, false); err != nil || au.AuthMethod != "claude.ai" {
-		return false
+	return true, ""
+}
+
+// DesktopAppInstalled reports whether the Claude Desktop app is installed
+// for the user with home and environment getenv: Claude.app in
+// /Applications or ~/Applications on macOS; on Windows its per-user
+// install (%LOCALAPPDATA%\AnthropicClaude\claude.exe) or its registered
+// claude:// protocol. Elsewhere it never is.
+func DesktopAppInstalled(platform, home string, getenv func(string) string) bool {
+	switch {
+	case strings.HasPrefix(platform, "darwin/"):
+		for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
+			if fi, err := os.Stat(filepath.Join(dir, "Claude.app")); err == nil && fi.IsDir() {
+				return true
+			}
+		}
+	case strings.HasPrefix(platform, "windows/"):
+		if local := getenv("LOCALAPPDATA"); local != "" {
+			if fi, err := os.Stat(filepath.Join(local, "AnthropicClaude", "claude.exe")); err == nil && !fi.IsDir() {
+				return true
+			}
+		}
+		if runtime.GOOS == "windows" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return exec.CommandContext(ctx, "reg", "query", `HKCU\Software\Classes\claude`).Run() == nil
+		}
+	}
+	return false
+}
+
+// desktopReadiness: whether Claude Desktop handoff can exist here (the
+// platform and a state folder) and why it can't run now ("": it can).
+func (a *Adapter) desktopReadiness(ctx context.Context) (bool, string) {
+	if a.desktopDir == "" || !desktopPlatform(a.platform) {
+		return false, ""
+	}
+	method := ""
+	if au, err := a.authStatus(ctx, false); err == nil {
+		method = au.AuthMethod
 	}
 	v, err := a.cliVersion(ctx)
-	return err == nil && versionAtLeast(v, desktopMinVersion)
+	if err != nil {
+		v = ""
+	}
+	return DesktopReadiness(a.platform, method, v, a.desktopAppInstalled())
+}
+
+// desktopAppInstalled reuses the app check within versionTTL.
+func (a *Adapter) desktopAppInstalled() bool {
+	a.versionMu.Lock()
+	defer a.versionMu.Unlock()
+	if !a.appAt.IsZero() && a.now().Sub(a.appAt) < versionTTL {
+		return a.appInstalled
+	}
+	if a.appCheck != nil {
+		a.appInstalled = a.appCheck()
+	} else {
+		a.appInstalled = DesktopAppInstalled(a.platform, a.cli.claudeHome(), a.cli.getenv)
+	}
+	a.appAt = a.now()
+	return a.appInstalled
 }
 
 // cliVersion reuses the read version within versionTTL.
@@ -107,13 +185,23 @@ func versionAtLeast(v string, min [3]int) bool {
 	return true
 }
 
-func continueInOption() execution.Option {
-	cli := execution.StringValue(continueCLI)
+// continueInOption is the Continue in option: Claude Desktop by default
+// where it is ready, else the CLI with Desktop unavailable for reason.
+func continueInOption(reason string) execution.Option {
+	def := execution.StringValue(continueDesktop)
+	var unavailable map[string]string
+	if reason != "" {
+		def = execution.StringValue(continueCLI)
+		unavailable = map[string]string{continueDesktop: reason}
+	}
 	return execution.Option{
 		ID: optionContinueIn, Kind: execution.OptionChoice, Label: "Continue in",
-		Values:      []execution.OptionValue{cli, execution.StringValue(continueDesktop)},
-		ValueLabels: map[string]string{continueCLI: "Claude Code CLI", continueDesktop: "Claude Desktop"},
-		Default:     &cli,
+		Values:            []execution.OptionValue{execution.StringValue(continueCLI), execution.StringValue(continueDesktop)},
+		ValueLabels:       map[string]string{continueCLI: "Claude Code CLI", continueDesktop: "Claude Desktop"},
+		ValueNotes:        map[string]string{continueDesktop: desktopNote},
+		UnavailableValues: unavailable,
+		Default:           &def,
+		Fixed:             true,
 	}
 }
 
@@ -124,14 +212,15 @@ func openDesktopAction() execution.Action {
 	}
 }
 
-// wantsDesktop: the launch continues in Claude Desktop.
-func wantsDesktop(c execution.Config) bool {
-	for _, o := range c.Options {
-		if o.ID == optionContinueIn {
-			return o.Value.Str == continueDesktop
-		}
+// wantsDesktop: a launch with config c continues in Claude Desktop, chosen
+// or by default (Continue in declared and ready).
+func (a *Adapter) wantsDesktop(ctx context.Context, c execution.Config) bool {
+	ok, reason := a.desktopReadiness(ctx)
+	if !ok {
+		return false
 	}
-	return false
+	v, set := continueInOption(reason).Value(c)
+	return set && !v.IsBool && v.Str == continueDesktop
 }
 
 func (a *Adapter) handoffMarker(state, id string) string {
@@ -178,8 +267,8 @@ func (a *Adapter) setHandoff(id, state, reason string) error {
 
 // markDesktop records a launch that continues in Claude Desktop, unless
 // its session was already handed off or failed.
-func (a *Adapter) markDesktop(in execution.Intent, id string) {
-	if !wantsDesktop(in.Config) {
+func (a *Adapter) markDesktop(ctx context.Context, in execution.Intent, id string) {
+	if !a.wantsDesktop(ctx, in.Config) {
 		return
 	}
 	if state, _ := a.handoff(id); state != handoffNone {
@@ -305,8 +394,11 @@ func (a *Adapter) actOpenDesktop(ctx context.Context, r execution.ActionRequest)
 	if r.Session == nil || r.Session.ConnectionID != a.conn {
 		return execution.ActionResult{}, &execution.Invalid{Reason: "Open in Claude Desktop applies to a session on this connection."}
 	}
-	if !a.desktopSupported(ctx) {
-		return execution.ActionResult{}, fmt.Errorf("%w: Claude Desktop needs macOS or x64 Windows, a claude.ai login and Claude Code 2.1.285 or later", execution.ErrUnavailable)
+	if ok, reason := a.desktopReadiness(ctx); !ok || reason != "" {
+		if reason == "" {
+			reason = "Needs macOS or x64 Windows."
+		}
+		return execution.ActionResult{}, fmt.Errorf("%w: Claude Desktop: %s", execution.ErrUnavailable, reason)
 	}
 	s, err := a.read(ctx, r.Session.ExternalSessionID, true)
 	if err != nil {

@@ -119,8 +119,16 @@ func validDeclaration(o Option) error {
 	default:
 		return fmt.Errorf("malformed capabilities: option %s has unknown kind %q", o.ID, o.Kind)
 	}
+	for v := range o.UnavailableValues {
+		if !slices.Contains(o.Values, StringValue(v)) {
+			return fmt.Errorf("malformed capabilities: option %s marks unlisted value %q unavailable", o.ID, v)
+		}
+	}
 	if o.Default != nil && o.check(*o.Default) != nil {
 		return fmt.Errorf("malformed capabilities: option %s has a default it does not take", o.ID)
+	}
+	if o.Fixed && o.Default == nil {
+		return fmt.Errorf("malformed capabilities: fixed option %s has no default", o.ID)
 	}
 	return nil
 }
@@ -140,6 +148,9 @@ func (o Option) check(v OptionValue) error {
 	default:
 		if !slices.Contains(o.Values, v) {
 			return fmt.Errorf("option %s is unavailable for this model; choose a value from list_models", o.ID)
+		}
+		if reason, ok := o.UnavailableValues[v.Str]; ok && !v.IsBool {
+			return fmt.Errorf("option %s can't be %s now: %s", o.ID, v.Str, reason)
 		}
 	}
 	return nil

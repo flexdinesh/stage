@@ -15,17 +15,26 @@ import (
 )
 
 // desktopOptions are the fake's adapter options on a Mac with a state
-// folder: Claude Desktop handoff is supported (claude.ai login, 2.1.332).
+// folder and Claude Desktop installed: handoff is supported (claude.ai
+// login, 2.1.332).
 func desktopOptions(f *claudetest.Fake) claudecode.Options {
 	o := f.Options(conn)
 	o.StateDir = filepath.Join(f.Home, "stage-claude")
 	o.Platform = "darwin/arm64"
+	o.DesktopInstalled = func() bool { return true }
 	return o
 }
 
 func desktopIntent(f *claudetest.Fake, req string) execution.Intent {
 	in := intent(f, req)
 	in.Config.Options = append(in.Config.Options, execution.ModelOption{ID: "continueIn", Value: execution.StringValue("desktop")})
+	return in
+}
+
+// cliIntent continues in the CLI (Desktop is the default where ready).
+func cliIntent(f *claudetest.Fake, req string) execution.Intent {
+	in := intent(f, req)
+	in.Config.Options = append(in.Config.Options, execution.ModelOption{ID: "continueIn", Value: execution.StringValue("cli")})
 	return in
 }
 
@@ -77,25 +86,31 @@ func observe(t *testing.T, a *claudecode.Adapter, ref execution.SessionRef) exec
 	return o
 }
 
-// The Continue in option and the Open in Claude Desktop action exist only
-// where Claude Desktop handoff works: macOS or x64 Windows, a claude.ai
-// login, Claude Code 2.1.285 or later, and a state folder.
+// Where Claude Desktop can exist (macOS or x64 Windows, with a state
+// folder) the Continue in option is declared, fixed (no harness setting),
+// with a note on Desktop. Desktop is its default once ready (the app, a
+// claude.ai login, Claude Code 2.1.285 or later); otherwise the CLI is, and
+// Desktop is unavailable with the reason. The Open in Claude Desktop action
+// exists only once ready.
 func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 	cases := []struct {
 		name     string
 		platform string
 		method   string
 		version  string
+		noApp    bool
 		noState  bool
-		want     bool
+		declared bool
+		reason   string
 	}{
-		{name: "mac", platform: "darwin/arm64", want: true},
-		{name: "x64 windows", platform: "windows/amd64", want: true},
+		{name: "mac", platform: "darwin/arm64", declared: true},
+		{name: "x64 windows", platform: "windows/amd64", declared: true},
 		{name: "linux", platform: "linux/amd64"},
 		{name: "arm windows", platform: "windows/arm64"},
-		{name: "api key login", platform: "darwin/arm64", method: "api_key"},
-		{name: "old claude", platform: "darwin/arm64", version: "2.1.284"},
 		{name: "no state folder", platform: "darwin/arm64", noState: true},
+		{name: "no app", platform: "darwin/arm64", noApp: true, declared: true, reason: "Not installed where Claude Code runs."},
+		{name: "api key login", platform: "darwin/arm64", method: "api_key", declared: true, reason: "Needs a claude.ai login."},
+		{name: "old claude", platform: "darwin/arm64", version: "2.1.284", declared: true, reason: "Needs Claude Code 2.1.285 or later."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -111,9 +126,15 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 			if c.noState {
 				o.StateDir = ""
 			}
+			if c.noApp {
+				o.DesktopInstalled = func() bool { return false }
+			}
 			a := claudecode.New(o)
 			base, err := a.Features(t.Context())
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := base.Valid(); err != nil {
 				t.Fatal(err)
 			}
 			// Task sessions read the workspace-scoped declarations.
@@ -124,22 +145,80 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 			if err := execution.ScopedActions(base.Actions, scoped.Actions); err != nil {
 				t.Fatal(err)
 			}
+			ready := c.declared && c.reason == ""
 			for name, caps := range map[string]execution.Capabilities{"Features": base, "FeaturesForWorkspace": scoped} {
 				i := slices.IndexFunc(caps.Options, func(o execution.Option) bool { return o.ID == "continueIn" })
 				j := slices.IndexFunc(caps.Actions, func(a execution.Action) bool { return a.ID == claudecode.ActionOpenDesktop })
-				if (i >= 0) != c.want || (j >= 0) != c.want {
-					t.Fatalf("%s: option at %d, action at %d, want declared %v", name, i, j, c.want)
+				if (i >= 0) != c.declared || (j >= 0) != ready {
+					t.Fatalf("%s: option at %d, action at %d, want option %v, action %v", name, i, j, c.declared, ready)
 				}
-				if !c.want {
+				if !c.declared {
 					continue
 				}
-				opt, act := caps.Options[i], caps.Actions[j]
-				if opt.Label != "Continue in" || opt.Default == nil || opt.Default.Str != "cli" || opt.ValueLabels["cli"] != "Claude Code CLI" || opt.ValueLabels["desktop"] != "Claude Desktop" {
+				opt := caps.Options[i]
+				want := "desktop"
+				if !ready {
+					want = "cli"
+				}
+				if opt.Label != "Continue in" || !opt.Fixed || opt.Default == nil || opt.Default.Str != want || opt.ValueLabels["cli"] != "Claude Code CLI" || opt.ValueLabels["desktop"] != "Claude Desktop" {
 					t.Fatalf("%s: option %+v", name, opt)
 				}
+				if !strings.Contains(opt.ValueNotes["desktop"], "starts it in the Claude Code CLI") {
+					t.Fatalf("%s: desktop note %q", name, opt.ValueNotes["desktop"])
+				}
+				if got := opt.UnavailableValues["desktop"]; got != c.reason {
+					t.Fatalf("%s: desktop unavailable %q, want %q", name, got, c.reason)
+				}
+				if !ready {
+					continue
+				}
+				act := caps.Actions[j]
 				if act.Label != "Open in Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) || !act.Availability.Available {
 					t.Fatalf("%s: action %+v", name, act)
 				}
+			}
+		})
+	}
+}
+
+// A machine where Desktop is declared but not ready rejects a launch that
+// asks for it with the reason; nothing runs.
+func TestDesktopLaunchRejectedWhenNotReady(t *testing.T) {
+	f := claudetest.New(t)
+	o := desktopOptions(f)
+	o.DesktopInstalled = func() bool { return false }
+	_, err := claudecode.New(o).Launch(t.Context(), desktopIntent(f, "req-noapp"), execution.Checkpoint{}, nil)
+	var rejected *execution.Rejected
+	if !errors.As(err, &rejected) || !strings.Contains(rejected.Reason, "Not installed where Claude Code runs.") {
+		t.Fatalf("launch: %v", err)
+	}
+	if n := len(f.Launches()); n != 0 {
+		t.Fatalf("%d launches ran", n)
+	}
+}
+
+// Where Desktop is ready it is the default: a launch that leaves Continue
+// in out hands off like one that chose Desktop; choosing the CLI does not.
+func TestDesktopIsTheDefaultWhereReady(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		choose string
+		want   bool
+	}{{name: "omitted", want: true}, {name: "cli", choose: "cli"}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := claudetest.New(t)
+			a := claudecode.New(desktopOptions(f))
+			in := intent(f, "req-default-"+c.name)
+			if c.choose != "" {
+				in.Config.Options = append(in.Config.Options, execution.ModelOption{ID: "continueIn", Value: execution.StringValue(c.choose)})
+			}
+			o, err := a.Launch(t.Context(), in, execution.Checkpoint{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fact, ok := continueFact(observe(t, a, o.Session))
+			if ok != c.want || (ok && fact.Value != "Claude Desktop after this turn") {
+				t.Fatalf("continueIn fact %+v (present %v), want present %v", fact, ok, c.want)
 			}
 		})
 	}
@@ -281,7 +360,7 @@ func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
 func TestOpenDesktopAction(t *testing.T) {
 	f := claudetest.New(t)
 	a := claudecode.New(desktopOptions(f))
-	o, err := a.Launch(t.Context(), intent(f, "req-open"), execution.Checkpoint{}, nil)
+	o, err := a.Launch(t.Context(), cliIntent(f, "req-open"), execution.Checkpoint{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +404,7 @@ func TestOpenDesktopAction(t *testing.T) {
 func TestOpenDesktopActionFailure(t *testing.T) {
 	f := claudetest.New(t)
 	a := claudecode.New(desktopOptions(f))
-	o, err := a.Launch(t.Context(), intent(f, "req-refused"), execution.Checkpoint{}, nil)
+	o, err := a.Launch(t.Context(), cliIntent(f, "req-refused"), execution.Checkpoint{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

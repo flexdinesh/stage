@@ -347,7 +347,7 @@ func (o *Ops) destinationCapabilities(ctx context.Context, connectionID int64, w
 type ConfigArgs struct {
 	ConnectionID    int64        `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId"`
 	WorkspaceID     *string      `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from list_projects, including unbound workspaces"`
-	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them); omitted = the connection's pinned model, else the harness defaults"`
+	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model, else the harness defaults"`
 	Project         string       `json:"project,omitempty" jsonschema:"Stage project id or unambiguous exact title; optional with workspaceId. Sets historical context and can use the caller's Stage project for backlog"`
 	Title           string       `json:"title" jsonschema:"short task title"`
 	Prompt          string       `json:"prompt" jsonschema:"the full prompt the agent session starts with; self-contained"`

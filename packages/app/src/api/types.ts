@@ -560,6 +560,12 @@ export interface HarnessOption {
   /** Display labels keyed by a choice's string values. */
   valueLabels?: Record<string, string>;
   default?: string | boolean | null;
+  /** The harness has no setting of its own (the adapter decides): an omitted option means `default`, and forms show it selected, never "Harness default". */
+  fixed?: boolean;
+  /** Notes keyed by a choice's string values, shown while that value applies. */
+  valueNotes?: Record<string, string>;
+  /** A choice's listed values it can't take now, each with the reason. */
+  unavailableValues?: Record<string, string>;
   /** It applies only while another option of the same config has this value (baseRef only with worktree on). */
   dependsOn?: { option: string; value: string | boolean };
 }

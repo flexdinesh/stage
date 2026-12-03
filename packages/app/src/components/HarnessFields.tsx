@@ -1,5 +1,19 @@
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from "../api/types.ts";
-import { hasOverrides, optionAccepts, optionApplies, optionKind, optionLabel, optionValueLabel, optionsFor, setOption as withOption, shownOptions } from "../lib/options.ts";
+import {
+  hasOverrides,
+  optionAccepts,
+  optionApplies,
+  optionKind,
+  optionLabel,
+  optionNote,
+  optionPick,
+  optionShown,
+  optionUnavailable,
+  optionValueLabel,
+  optionsFor,
+  setOption as withOption,
+  shownOptions,
+} from "../lib/options.ts";
 import { Alert, Button, Field, FieldGroup, Combobox, Input, Segmented, Skeleton, SkeletonBar, errorText } from "./ui.tsx";
 
 export { incompatibleSettings } from "../lib/options.ts";
@@ -129,7 +143,11 @@ export function HarnessFields({
   );
 }
 
-/** One launch option, by kind: a choice in a combobox, a three-state boolean, or a text input. */
+/**
+ * One launch option, by kind: a choice in a combobox, a boolean as a Segmented, or a text input. Only an option the
+ * harness has a setting for offers "Harness default"; a fixed one shows its default selected. A choice's unavailable
+ * values stay listed, disabled with the reason, and the harness's note on the shown value reads under the field.
+ */
 function OptionField({
   option: o,
   config,
@@ -143,17 +161,20 @@ function OptionField({
 }) {
   const label = optionLabel(o);
   const current = config.options.find((v) => v.id === o.id);
+  const shown = optionShown(o, config.options);
+  const fixed = o.fixed === true;
+  const pick = (value: string | boolean | undefined) => onChange(optionPick(o, value));
   switch (optionKind(o)) {
     case "boolean": {
-      const selected = current === undefined ? "default" : current.value === true ? "on" : current.value === false ? "off" : "unavailable";
+      const selected = shown === undefined ? "default" : shown === true ? "on" : shown === false ? "off" : "unavailable";
       return (
         <FieldGroup label={label} start>
           <Segmented
             label={label}
             value={selected}
-            onChange={(next) => onChange(next === "default" ? undefined : next === "on")}
+            onChange={(next) => pick(next === "default" ? undefined : next === "on")}
             options={[
-              { value: "default", label: "Harness default", disabled },
+              ...(fixed ? [] : [{ value: "default", label: "Harness default", disabled }]),
               { value: "on", label: optionValueLabel(o, true), disabled: disabled || !optionAccepts(o, true) },
               { value: "off", label: optionValueLabel(o, false), disabled: disabled || !optionAccepts(o, false) },
             ]}
@@ -176,22 +197,28 @@ function OptionField({
         </Field>
       );
     case "choice": {
-      const idx = o.values.findIndex((v) => v === current?.value);
+      const idx = shown === undefined ? -1 : o.values.findIndex((v) => v === shown);
+      const unlisted = current !== undefined && idx < 0;
+      const blocked = shown === undefined ? undefined : optionUnavailable(o, shown);
+      const hint = blocked ?? optionNote(o, config.options);
       return (
-        <Field label={label}>
+        <Field label={label} {...(hint === undefined ? {} : { hint })}>
           {(id) => (
             <Combobox
               id={id}
               disabled={disabled}
-              value={current && idx < 0 ? "unavailable" : String(idx)}
-              onChange={(next) => onChange(o.values[Number(next)])}
+              value={unlisted ? "unavailable" : String(idx)}
+              onChange={(next) => pick(o.values[Number(next)])}
               listLabel={label}
               options={[
-                { value: "-1", label: "Harness default" },
-                ...(current && idx < 0
+                ...(fixed ? [] : [{ value: "-1", label: "Harness default" }]),
+                ...(current && unlisted
                   ? [{ value: "unavailable", label: `${optionValueLabel(o, current.value)} (unavailable)`, disabled: true }]
                   : []),
-                ...o.values.map((v, i) => ({ value: String(i), label: optionValueLabel(o, v) })),
+                ...o.values.map((v, i) => {
+                  const reason = optionUnavailable(o, v);
+                  return { value: String(i), label: optionValueLabel(o, v), ...(reason === undefined ? {} : { disabled: true, detail: reason }) };
+                }),
               ]}
             />
           )}
