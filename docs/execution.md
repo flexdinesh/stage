@@ -420,7 +420,9 @@ snapshots first. When it ties, Stage uses the sample capture time or the
 time the main received a bridge push. Bridge task events still use the
 harness timestamp. An idle observation leaves a known task state in place.
 An observation of a task whose current attempt has an agent claim is
-stored and changes nothing else ([Takeover](#takeover)).
+stored and changes nothing else ([Takeover](#takeover)), and so is one of
+the execution in which the task's own session self-reported
+([Self-report](#self-report)).
 
 The worker seals records with contiguous cursors and sends one batch at a
 time. The server commits each record with its durable effects or permanent
@@ -493,16 +495,36 @@ completes the task by default, through the same acceptance transaction as
 a person's (`completeTx`), with the summary as the accepted reply. Its
 dependents get that snapshot in their handoff like any accepted result. A
 report also takes a `done` task that is not completed, one its
-Stage-launched session finished or one reported for review: it claims the
-current attempt without a state change, so later observations of that
-session no longer move the task. Agents have no preview or complete;
+Stage-launched session finished or one reported for review: from another
+session it claims the current attempt without a state change, so later
+observations of that session no longer move the task; from the task's own
+session it is a [self-report](#self-report). Agents have no preview or complete;
 people complete in the app.
 [Agent-run tasks API](api.md#agent-run-tasks)
 
+### Self-report
+
+A report whose caller session is the task's current session, with no
+claim on the attempt, is a self-report: Stage records the outcome and
+keeps following the session. The report stores an ended `self_report`
+claim with the session's `executionId` from its stored observation; it
+never sets `agentRun`. `ApplyObservation` stores an observation of that
+execution and returns before any transition or inferred completion, so
+the rest of the reporting turn neither moves the task back to running nor
+infers a completion the report left for review. A new execution (a
+follow-up turn) moves the task as usual and may infer completion. A
+stale stored observation (the reporting turn not yet observed) leaves
+nothing held: that turn's samples then move the task as usual.
+`InferCompletion` and the report lock the task row, so a self-report and
+an inferred completion of one attempt cannot both complete it; a `done`
+self-report on completed work only adds its note.
+[ADR 0016](adr/0016-agent-run-tasks.md#self-report)
+
 ### Takeover
 
-Claiming or reporting on a Stage-launched task that is running or needs
-input takes its session over. From then on the attempt belongs to the
+Claiming a Stage-launched task that is running or needs input, or
+reporting on it from another session or with no caller session, takes its
+session over (a self-report does not). From then on the attempt belongs to the
 agent's reports: `ApplyObservation` stores each observation of the
 session for history and returns before any transition or inferred
 completion while the task's `agentRun` is set (a claim on the current

@@ -22,6 +22,7 @@ func init() {
 	register("AgentClaimRelease", caseAgentClaimRelease)
 	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
 	register("AgentReportOnDoneWork", caseAgentReportOnDoneWork)
+	register("AgentSelfReport", caseAgentSelfReport)
 }
 
 // asAgent is ctx as an agent naming caller session ref (nil: none).
@@ -354,8 +355,8 @@ func caseAgentReportOnDoneWork(t *testing.T, open Factory) {
 	review := done("for review", "review-1")
 	review.Complete = &no
 	res, err := s.ReportTask(own, task.ID, review)
-	if err != nil || res.Task.State != db.StateDone || res.Task.AcceptanceID != nil || res.Task.AgentRun == nil || res.Task.AgentRun.TookOver {
-		t.Fatalf("review report on done work: %+v %v", res.Task, err)
+	if err != nil || res.Task.State != db.StateDone || res.Task.AcceptanceID != nil || res.Task.AgentRun != nil {
+		t.Fatalf("review self-report on done work: %+v %v", res.Task, err)
 	}
 	if res, err = s.ReportTask(own, task.ID, review); err != nil || !res.Replayed {
 		t.Fatalf("replay: %+v %v", res, err)
@@ -382,8 +383,22 @@ func caseAgentReportOnDoneWork(t *testing.T, open Factory) {
 	if reported != 2 {
 		t.Fatalf("reported events %d in %+v", reported, events)
 	}
-	if _, err := s.ReportTask(own, task.ID, done("again", "done-2")); err == nil || !strings.Contains(err.Error(), "completed") {
-		t.Fatalf("report on completed work: %v", err)
+	// Its own session reporting completed work again: a note, no new
+	// acceptance. Failed would contradict the completion.
+	completedID := *res.Task.AcceptanceID
+	res, err = s.ReportTask(own, task.ID, done("again", "done-2"))
+	if err != nil || res.AcceptanceID != nil || res.Task.AcceptanceID == nil || *res.Task.AcceptanceID != completedID {
+		t.Fatalf("self-report on completed work: %+v %v", res, err)
+	}
+	if events, err = s.TaskEvents(ctx, task.ID); err != nil || events[len(events)-1].Detail != "reported done by agent; already completed" {
+		t.Fatalf("late report event %+v %v", events, err)
+	}
+	if _, err := s.ReportTask(own, task.ID, db.ReportInput{State: db.StateFailed, Reason: "late", RequestID: "fail-0"}); err == nil || !strings.Contains(err.Error(), "completed") {
+		t.Fatalf("failed report on completed work: %v", err)
+	}
+	other := asAgent(ctx, &db.SessionRef{ConnectionID: s.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: "elsewhere"})
+	if _, err := s.ReportTask(other, task.ID, done("again", "done-3")); err == nil || !strings.Contains(err.Error(), "completed") {
+		t.Fatalf("report from another session on completed work: %v", err)
 	}
 
 	// Its own session reopens it without a revision, then reports it failed.
@@ -394,4 +409,91 @@ func caseAgentReportOnDoneWork(t *testing.T, open Factory) {
 	if err != nil || res.Task.State != db.StateFailed || res.Task.LastError == nil || *res.Task.LastError != "regressed" || res.Task.AcceptanceID != nil {
 		t.Fatalf("failed report on done work: %+v %v", res.Task, err)
 	}
+}
+
+// caseAgentSelfReport: the task's own launched session reports it: no
+// takeover (agentRun stays null), its session, link and run stay on the
+// task and the accepted result, and the execution it reported in is held.
+// Another session's report, or one with no caller, takes the session over,
+// and a later report from the launched session does not undo that.
+func caseAgentSelfReport(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-self")
+	conn := s.ActiveID(db.LocalMachine, "t3")
+	observe := func(thread, executionID string) {
+		t.Helper()
+		o := runningSample(conn, thread, executionID, "proj-self")
+		if err := s.PutObservation(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task := mustTask(t, s, ctx, p.ID, "self", nil)
+	launch(t, s, ctx, task.ID, "self-session", db.StateRunning)
+	observe("self-session", "turn-1")
+	own := asAgent(ctx, &db.SessionRef{ConnectionID: conn, ExternalSessionID: "self-session"})
+	res, err := s.ReportTask(own, task.ID, done("shipped", "self-1"))
+	if err != nil || res.AcceptanceID == nil || res.Task.State != db.StateDone || res.Task.AgentRun != nil {
+		t.Fatalf("self-report: %+v %v", res.Task, err)
+	}
+	if res.Task.Session == nil || res.Task.Session.ExternalSessionID != "self-session" {
+		t.Fatalf("self-report dropped the session: %+v", res.Task.Session)
+	}
+	e := currentAcceptance(t, s, ctx, res.Task).Evidence
+	if e.Reply == nil || *e.Reply != "shipped" || e.ReportedBy == nil || e.RunID == nil || *e.RunID != "turn-1" ||
+		e.SessionLink == nil || *e.SessionLink != "https://t3.example/self-session" {
+		t.Fatalf("self-report evidence %+v", e)
+	}
+	events, err := s.TaskEvents(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if strings.Contains(ev.Detail, "taken over") || strings.Contains(ev.Detail, "claimed by") {
+			t.Fatalf("self-report took over: %q", ev.Detail)
+		}
+	}
+	for id, want := range map[string]bool{"turn-1": true, "turn-2": false, "": false} {
+		if held, err := s.SelfReportHolds(ctx, task.ID, res.Task.LaunchAttempt, id); err != nil || held != want {
+			t.Fatalf("held %q: %v %v", id, held, err)
+		}
+	}
+	if res, err := s.ReportTask(own, task.ID, done("shipped", "self-1")); err != nil || !res.Replayed {
+		t.Fatalf("self-report replay: %+v %v", res, err)
+	}
+
+	// Another session's report takes the launched session over.
+	moved := mustTask(t, s, ctx, p.ID, "moved", nil)
+	launch(t, s, ctx, moved.ID, "launched", db.StateRunning)
+	observe("launched", "turn-1")
+	elsewhere := asAgent(ctx, &db.SessionRef{ConnectionID: conn, ExternalSessionID: "elsewhere"})
+	no := false
+	review := done("continued elsewhere", "moved-1")
+	review.Complete = &no
+	res, err = s.ReportTask(elsewhere, moved.ID, review)
+	if err != nil || res.Task.AgentRun == nil || !res.Task.AgentRun.TookOver {
+		t.Fatalf("report from another session: %+v %v", res.Task.AgentRun, err)
+	}
+	if held, err := s.SelfReportHolds(ctx, moved.ID, res.Task.LaunchAttempt, "turn-1"); err != nil || held {
+		t.Fatalf("takeover recorded a self-report hold: %v %v", held, err)
+	}
+	// The launched session reporting a taken-over attempt stays a takeover.
+	launched := asAgent(ctx, &db.SessionRef{ConnectionID: conn, ExternalSessionID: "launched"})
+	res, err = s.ReportTask(launched, moved.ID, done("done after all", "moved-2"))
+	if err != nil || res.AcceptanceID == nil || res.Task.AgentRun == nil {
+		t.Fatalf("report on a taken-over attempt: %+v %v", res.Task.AgentRun, err)
+	}
+
+	// No caller session: a takeover.
+	anon := mustTask(t, s, ctx, p.ID, "anon", nil)
+	launch(t, s, ctx, anon.ID, "anon-session", db.StateNeedsInput)
+	res, err = s.ReportTask(asAgent(ctx, nil), anon.ID, done("reported over HTTP", "anon-1"))
+	if err != nil || res.Task.AgentRun == nil || !res.Task.AgentRun.TookOver {
+		t.Fatalf("report with no caller: %+v %v", res.Task.AgentRun, err)
+	}
+}
+
+// runningSample is a running observation of thread in executionID.
+func runningSample(conn int64, thread, executionID, project string) execution.Observation {
+	return execution.Observation{Session: db.SessionRef{ConnectionID: conn, ExternalSessionID: thread}, State: "running", Active: true,
+		Project: project, ExecutionID: executionID, Links: execution.Links{Web: "https://t3.example/" + thread}, UpdatedAt: time.Now().UTC()}
 }

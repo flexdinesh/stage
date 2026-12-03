@@ -80,6 +80,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	64: {{name: "adopted tasks become ordinary tasks with recorded work", seed: seedV0063Adopted, check: checkV0064DropAdopted}},
 	65: {{name: "run by backfilled from start mode, tree claims and manual overrides", seed: seedV0065RunBy, check: checkV0065RunBy}},
 	66: {{name: "start mode and tree agent claims dropped; run by kept", seed: seedV0066DropStartMode, check: checkV0066DropStartMode}},
+	67: {{name: "existing claims are takeovers; self-reports recorded with their execution", seed: seedV0067Claims, check: checkV0067SelfReports}},
 }
 
 // seedV0065RunBy (0065): trees in each start mode, with an open and an
@@ -124,6 +125,19 @@ func checkV0066DropStartMode(t *testing.T, pool *sql.DB) {
 	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM tasks WHERE id IN (24,25) ORDER BY id`, "24|agent", "25|stage")
 	seedV0032(`INSERT INTO task_trees(id,title) VALUES(30,'New')`)(t, pool)
 	wantPGRows(t, pool, `SELECT run_by FROM task_trees WHERE id=30`, "stage")
+}
+
+func seedV0067Claims(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(`INSERT INTO agent_claims(task_id,launch_attempt,actor,took_over,ended_at,end_reason) VALUES(6,1,'agent',true,now(),'reported')`)(t, pool)
+}
+
+func checkV0067SelfReports(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT took_over || '|' || self_report || '|' || COALESCE(execution_id,'null') FROM agent_claims`, "true|false|null")
+	seedV0032(`INSERT INTO agent_claims(task_id,launch_attempt,actor,self_report,execution_id,ended_at,end_reason) VALUES(6,1,'agent',true,'turn-2',now(),'reported')`)(t, pool)
+	wantPGRows(t, pool, `SELECT self_report || '|' || execution_id FROM agent_claims WHERE self_report`, "true|turn-2")
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each

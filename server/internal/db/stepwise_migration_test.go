@@ -114,6 +114,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	64: {{"adopted tasks become ordinary tasks with recorded work", seedV0063Adopted, checkV0064DropAdopted}},
 	65: {{"run by backfilled from start mode, tree claims and manual overrides", seedV0065RunBy, checkV0065RunBy}},
 	66: {{"start mode and tree agent claims dropped; run by kept", seedV0066DropStartMode, checkV0066DropStartMode}},
+	67: {{"existing claims are takeovers; self-reports recorded with their execution", seedV0067Claims, checkV0067SelfReports}},
 }
 
 // seedV0065RunBy (0065): trees in each start mode, with an open and an
@@ -165,6 +166,19 @@ func checkV0066DropStartMode(t *testing.T, pool *sqlite.DB) {
 	wantRows(t, pool, `SELECT id,run_by FROM tasks WHERE id IN (24,25) ORDER BY id`, "24|agent", "25|stage")
 	mustExec(t, pool, `INSERT INTO task_trees(id,title) VALUES(30,'New')`)
 	wantRows(t, pool, `SELECT run_by FROM task_trees WHERE id=30`, "stage")
+}
+
+func seedV0067Claims(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor,took_over,ended_at,end_reason) VALUES(6,1,'agent',1,stage_now(),'reported')`)
+}
+
+func checkV0067SelfReports(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,took_over,self_report,COALESCE(execution_id,'null') FROM agent_claims`, "1|1|0|null")
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor,self_report,execution_id,ended_at,end_reason) VALUES(6,1,'agent',1,'turn-2',stage_now(),'reported')`)
+	wantRows(t, pool, `SELECT id,self_report,execution_id FROM agent_claims WHERE id=2`, "2|1|turn-2")
 }
 
 func seedV0061Steering(t *testing.T, pool *sqlite.DB) {

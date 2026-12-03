@@ -63,6 +63,12 @@ type NewAgentClaim struct {
 	Actor         string
 	ViaTree       bool
 	TookOver      bool
+	// SelfReport: a report from the task's own current session, which
+	// keeps that session followed (never the task's agentRun).
+	SelfReport bool
+	// ExecutionID: a self-report's session execution when it reported
+	// (nil: unknown); observations of it change nothing.
+	ExecutionID *string
 }
 
 // AgentClaims stores task claims.
@@ -75,6 +81,9 @@ type AgentClaims interface {
 	// ForAttempt is the task's latest claim for launch attempt (ErrNotFound:
 	// none).
 	ForAttempt(ctx context.Context, taskID int64, attempt int) (AgentClaim, error)
+	// SelfReportExecution is the execution of the latest self-report on
+	// the task's launch attempt (nil: none, or its execution was unknown).
+	SelfReportExecution(ctx context.Context, taskID int64, attempt int) (*string, error)
 	// ByReport is the task's claim ended by the report requestID
 	// (ErrNotFound: none).
 	ByReport(ctx context.Context, taskID int64, requestID string) (AgentClaim, error)

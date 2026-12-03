@@ -123,7 +123,7 @@ stage task wait 42 --until done --timeout 30m   # exit 3 on timeout
 :::
 
 :::note
-An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete`. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.
+An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete`. Reported from the session Stage launched, Stage keeps following that session; reported from anywhere else, Stage stops following the launched session. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.
 :::
 
 ## Next steps

@@ -89,3 +89,31 @@ func TestAgentRunCommands(t *testing.T) {
 		t.Fatalf("task release: %d %s %s", code, stdout, stderr)
 	}
 }
+
+// TestSelfReportCommands: the launched session reports its own task with
+// task done: no takeover; reported again once completed, it only records
+// the summary.
+func TestSelfReportCommands(t *testing.T) {
+	h := newHarness(t)
+	p := h.project("/w/cli-self-report")
+	h.caller = agentctx.Caller{Cwd: "/w/cli-self-report"}
+	code, stdout, stderr := h.run("", "task", "add", "--project", fmt.Sprint(p.ID), "--connection", "1", "--workspace-id", h.workspaceID(p), "--title", "launched", "--prompt", "p", "--start", "--json")
+	if code != 0 {
+		t.Fatalf("task add --start: %d %s %s", code, stdout, stderr)
+	}
+	task := decode[client.Task](t, stdout)
+	if task.ExternalSessionID == nil {
+		t.Fatalf("task add --start: %d %s %s", code, stdout, stderr)
+	}
+	h.caller = agentctx.Caller{Session: t3Session(*task.ExternalSessionID)}
+	id := fmt.Sprint(task.ID)
+	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "shipped", "--json")
+	report := decode[client.TaskReport](t, stdout)
+	if code != 0 || report.AcceptanceID == nil || report.Task.AgentRun != nil {
+		t.Fatalf("self-report: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "follow-up shipped")
+	if code != 0 || !strings.Contains(stdout, "already completed; summary recorded as a note") {
+		t.Fatalf("late self-report: %d %s %s", code, stdout, stderr)
+	}
+}
