@@ -18,6 +18,10 @@ report is the one way an agent finishes a task, its own included, and it
 also takes done work. Agents lose the two-step preview and complete;
 complete and reopen lose the self-action guard. It supersedes
 [Self-completion](#self-completion).
+
+**Amended on 2026-12-04 by [ADR 0020](0020-agent-session-reads.md):**
+agents no longer respond, send or change a queue, so of the guards below
+only session actions remain.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -214,9 +218,11 @@ its work could neither complete it nor report it once it read done
   `principal_forbidden`. A person's completion and a report's completion
   run one transaction (`completeTx`).
 - **No self-action guard on complete or reopen.** A session may reopen
-  its own task (`reopen_task`, CLI `task reopen`). Respond, send, queue
-  writes and session actions keep the guard
-  ([ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work)).
+  its own task (`reopen_task`, CLI `task reopen`). ~~Respond, send, queue
+  writes and~~ Session actions keep the guard
+  ([ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work));
+  respond, send and queue writes are a person's since
+  [ADR 0020](0020-agent-session-reads.md).
 - **Reopen without a handshake.** `revision` is optional on reopen: sent,
   a changed revision is 409; omitted (or 0), Stage reopens the current
   result. `requestId` still replays. Safe because reopen only clears an

@@ -461,7 +461,9 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return nil
 	case "preview", "complete":
 		return usagef("task %s was removed: report your work with `task done ID --summary TEXT`, which completes it; people complete tasks in the app", v)
-	case "reopen", "requests", "respond", "send", "activity", "queue", "opening-prompt":
+	case "respond", "send":
+		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
+	case "reopen", "requests", "activity", "queue", "opening-prompt":
 		return runTaskWork(ctx, c, v, rest)
 	case "claim", "done", "fail", "release":
 		return runTaskAgentRun(ctx, c, v, rest)

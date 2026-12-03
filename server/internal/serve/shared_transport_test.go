@@ -304,8 +304,8 @@ func TestSharedAccountsThroughHTTPSProxyAndUnix(t *testing.T) {
 	(transportRequest{method: "GET", path: "/api/me", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "GET", path: "/api/notifications/stream", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "GET", path: "/api/push/config", headers: cliHeaders}).send(t, anon, origin, 403, nil)
-	// Agents answer other sessions' requests (an empty answer is invalid).
-	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", headers: agentHeaders, body: "{}"}).send(t, anon, origin, 400, nil)
+	// Only people answer a session's requests (ADR 0020).
+	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", headers: agentHeaders, body: "{}"}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "PUT", path: "/api/harnesses/t3/settings", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "PUT", path: "/api/machines/1/harnesses/t3/settings", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	claims := http.Header{agentctx.CallerHeader: {"1:guessed"}, "Stage-Action-Agent": {"1"}}

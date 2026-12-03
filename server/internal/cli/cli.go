@@ -242,15 +242,10 @@ Usage:
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
   stage task wait ID [--until S,..] [--timeout 10m]      exit 3 on timeout
   stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed task, your own included
-  stage task requests ID              what the task's session waits on
-  stage task respond ID RID [--option O] [--text T] [--answers JSON] [--expect-revision N]
-  stage task send ID --text TEXT [--steer | --queue] [--expect-revision N]
+  stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
-  stage task queue ID [--cancel QID | --steer QID | --edit QID --text T | --move QID [--before QID]]
-                                      list or manage native queued messages
-                                      --expect-revision: first answer wins (409 already_answered)
+  stage task queue ID                 list native queued messages
   stage task opening-prompt ID [--full]
-                                      respond, send and queue writes: never your own task or session
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)

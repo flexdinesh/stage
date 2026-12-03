@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
@@ -20,18 +18,14 @@ import (
 
 // An agent finishes and reopens its own task: report_task completes it,
 // attributed to the agent and its session, and releases the auto
-// dependent; reopen_task needs no revision. It still cannot answer, message
-// or change the queue of its own session, whether its caller comes from its
-// environment or the HTTP MCP header.
-func TestWorkToolsFinishOwnTaskGuardOwnSession(t *testing.T) {
+// dependent; reopen_task needs no revision. It reads its own session's
+// requests, whether its caller comes from its environment or the HTTP MCP
+// header, and has no tool to answer or message a session (ADR 0020).
+func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	p := e.project("/w/work")
 	workspace := e.workspaceID(p.Bindings[0])
-	other, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "other", Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	worker, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "worker", Prompt: "z", Start: true})
 	if err != nil || worker.ExternalSessionID == nil {
 		t.Fatalf("worker: %+v %v", worker, err)
@@ -46,23 +40,13 @@ func TestWorkToolsFinishOwnTaskGuardOwnSession(t *testing.T) {
 
 	envCaller := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}})
 	for name, cs := range map[string]*mcp.ClientSession{"env": envCaller, "header": mustTransport(t, e, "http", header)} {
-		for _, c := range []struct {
-			tool, want string
-			args       map[string]any
-		}{
-			{"respond_request", "answer its own session's request", map[string]any{"taskId": worker.ID, "requestId": "q1", "option": "allow"}},
-			{"send_message", "message its own session", map[string]any{"taskId": worker.ID, "text": "hello"}},
-			{"queued_messages", "change its own session's queue", map[string]any{"taskId": worker.ID, "action": "cancel", "id": "queued-run"}},
-			{"queued_messages", "change its own session's queue", map[string]any{"taskId": worker.ID, "action": "steer", "id": "queued-run"}},
-		} {
-			if msg := call(t, cs, c.tool, c.args, nil); !strings.Contains(msg, c.want) {
-				t.Fatalf("%s: %s on own task: %q", name, c.tool, msg)
+		for _, tool := range []string{"respond_request", "send_message"} {
+			if msg := call(t, cs, tool, map[string]any{"taskId": worker.ID}, nil); msg == "" {
+				t.Fatalf("%s: removed tool %s ran", name, tool)
 			}
 		}
-		// Another task passes the self check and reaches the coordinator (it has no session yet).
-		if msg := call(t, cs, "send_message", map[string]any{"taskId": other.ID, "text": "hello"}, nil); !strings.Contains(msg, "no execution session") {
-			t.Fatalf("%s: send_message to another task: %q", name, msg)
-		}
+		var requests agenttools.RequestsOut
+		mustCall(t, cs, "list_requests", map[string]any{"taskId": worker.ID}, &requests)
 	}
 
 	var reported struct {
@@ -106,12 +90,6 @@ func TestSessionSurfaceTools(t *testing.T) {
 				{Attempt: 2, Session: current, Current: true, State: "running"},
 				{Attempt: 1, Session: past, State: "failed"},
 			}})
-		case "POST /api/tasks/7/messages":
-			var in execution.Message
-			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Text != "hello" || in.Delivery != execution.DeliveryQueue {
-				t.Errorf("message request %+v: %v", in, err)
-			}
-			_ = json.NewEncoder(w).Encode(client.Task{})
 		case "GET /api/tasks/7/activity":
 			if r.URL.Query().Get("limit") != "2" || r.URL.Query().Get("attempt") != "0" {
 				t.Errorf("activity query %s", r.URL)
@@ -126,10 +104,6 @@ func TestSessionSurfaceTools(t *testing.T) {
 	}))
 	defer srv.Close()
 	cs := connect(t, &agenttools.Ops{Client: client.New(srv.URL)})
-	if msg := call(t, cs, "send_message", map[string]any{"taskId": 7, "text": "hello", "delivery": "restart"}, nil); !strings.Contains(msg, "enum") {
-		t.Fatalf("unexpected MCP validation error %q", msg)
-	}
-	mustCall(t, cs, "send_message", map[string]any{"taskId": 7, "text": "hello", "delivery": "queue"}, nil)
 	var task client.TaskDetail
 	mustCall(t, cs, "get_task", map[string]any{"id": 7}, &task)
 	if len(task.Sessions) != 2 || task.Sessions[0].Session != current || !task.Sessions[0].Current ||
@@ -143,9 +117,9 @@ func TestSessionSurfaceTools(t *testing.T) {
 	}
 }
 
+// queued_messages only lists: agents read a session's queue, including
+// their own, and never change it (ADR 0020).
 func TestQueuedMessagesTool(t *testing.T) {
-	caller := &db.SessionRef{ConnectionID: 9, ExternalSessionID: "caller"}
-	var writes []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.EscapedPath() {
 		case "GET /api/tasks/7/queue":
@@ -154,67 +128,24 @@ func TestQueuedMessagesTool(t *testing.T) {
 			}})
 		case "GET /api/tasks/8/queue":
 			_ = json.NewEncoder(w).Encode(client.SessionQueue{Messages: []execution.QueuedMessage{}})
-		case "DELETE /api/tasks/7/queue/queue%2F1", "POST /api/tasks/7/queue/queue%2F1/steer":
-			if r.Header.Get(agentctx.CallerHeader) != "9:caller" {
-				t.Error("write did not carry caller session")
-			}
-			w.WriteHeader(http.StatusNoContent)
-		case "PATCH /api/tasks/7/queue/queue%2F1", "POST /api/tasks/7/queue/queue%2F1/move":
-			var body map[string]string
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if r.Header.Get(agentctx.CallerHeader) != "9:caller" {
-				t.Error("write did not carry caller session")
-			}
-			writes = append(writes, r.Method+" "+fmt.Sprint(body))
-			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
-	cs := connect(t, &agenttools.Ops{Client: client.New(srv.URL), Caller: agentctx.Caller{Session: caller}})
-	for _, args := range []struct {
-		in   map[string]any
-		want string
-	}{
-		{map[string]any{"taskId": 7, "action": "rename", "id": "queue/1"}, "enum"},
-		{map[string]any{"taskId": 7, "action": "list", "id": "queue/1"}, "id cannot be used"},
-		{map[string]any{"taskId": 7, "action": "steer"}, "id is required"},
-		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1"}, "text is required"},
-		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1", "text": "  "}, "text is required"},
-		{map[string]any{"taskId": 7, "action": "steer", "id": "queue/1", "text": "x"}, "text can only be used with edit"},
-		{map[string]any{"taskId": 7, "action": "edit", "id": "queue/1", "text": "x", "before": "queue/2"}, "before can only be used with move"},
-		{map[string]any{"taskId": 7, "action": "move"}, "id is required"},
-	} {
-		if msg := call(t, cs, "queued_messages", args.in, nil); !strings.Contains(msg, args.want) {
-			t.Fatalf("unexpected MCP validation error %q, want %q", msg, args.want)
-		}
+	cs := connect(t, &agenttools.Ops{Client: client.New(srv.URL)})
+	if msg := call(t, cs, "queued_messages", map[string]any{"taskId": 7, "action": "cancel", "id": "queue/1"}, nil); msg == "" {
+		t.Fatal("queued_messages accepted a write action")
 	}
 	var list client.SessionQueue
-	mustCall(t, cs, "queued_messages", map[string]any{"taskId": 7, "action": "list"}, &list)
+	mustCall(t, cs, "queued_messages", map[string]any{"taskId": 7}, &list)
 	if len(list.Messages) != 1 || list.Messages[0].ID != "queue/1" || list.Messages[0].Text != "preview" {
 		t.Fatalf("queue %+v", list)
 	}
 	var empty client.SessionQueue
-	mustCall(t, cs, "queued_messages", map[string]any{"taskId": 8, "action": "list"}, &empty)
+	mustCall(t, cs, "queued_messages", map[string]any{"taskId": 8}, &empty)
 	if empty.Messages == nil || len(empty.Messages) != 0 {
 		t.Fatalf("empty queue %+v", empty)
-	}
-	for _, args := range []map[string]any{
-		{"taskId": 7, "action": "cancel", "id": "queue/1"},
-		{"taskId": 7, "action": "steer", "id": "queue/1"},
-		{"taskId": 7, "action": "edit", "id": "queue/1", "text": "revised"},
-		{"taskId": 7, "action": "move", "id": "queue/1", "before": "queue/0"},
-		{"taskId": 7, "action": "move", "id": "queue/1"},
-	} {
-		var result agenttools.QueuedMessagesOut
-		mustCall(t, cs, "queued_messages", args, &result)
-		if !result.OK {
-			t.Fatalf("%v result %+v", args, result)
-		}
-	}
-	if want := []string{"PATCH map[text:revised]", "POST map[before:queue/0]", "POST map[before:]"}; !slices.Equal(writes, want) {
-		t.Fatalf("queue writes %q, want %q", writes, want)
 	}
 }

@@ -158,8 +158,6 @@ func TestContractQueueManagement(t *testing.T) {
 			t.Fatalf("queue metadata, order or preview did not cross the boundary")
 		}
 		edit, move := "/"+steerID, "/"+moveID+"/move"
-		requestBody(http.MethodPatch, edit, `{"text":"revised"}`, session, 403, "self_action_forbidden")
-		requestBody(http.MethodPost, move, `{}`, session, 403, "self_action_forbidden")
 		requestBody(http.MethodPatch, edit, `{"text":"  "}`, foreign, 400, "message text is required")
 		requestBody(http.MethodPatch, edit, `{"text":"revised steer"}`, foreign, 204, "")
 		requestBody(http.MethodPatch, "/gone", `{"text":"revised"}`, foreign, 404, "queued message is no longer pending")
@@ -180,8 +178,6 @@ func TestContractQueueManagement(t *testing.T) {
 		}
 		requestBody(http.MethodDelete, "/"+moveID, "", foreign, 204, "")
 		del, promote := "/"+url.PathEscape(cancelID), "/"+steerID+"/steer"
-		request(http.MethodDelete, del, session, 403, "self_action_forbidden")
-		request(http.MethodPost, promote, session, 403, "self_action_forbidden")
 		request(http.MethodDelete, del, foreign, 204, "")
 		request(http.MethodDelete, del, foreign, 404, "queued message is no longer pending")
 		request(http.MethodPost, promote, foreign, 204, "")
@@ -208,7 +204,8 @@ func TestContractQueueManagement(t *testing.T) {
 		var details []string
 		for _, event := range events {
 			if event.Cause != nil && event.Cause.Kind == "session_queue" {
-				if event.Cause.Session == nil || *event.Cause.Session != foreign || event.Cause.TaskID != task.ID {
+				// A person's write names no caller session (ADR 0020).
+				if event.Cause.Session != nil || event.Cause.TaskID != task.ID {
 					t.Fatalf("queue event attribution: %+v", event)
 				}
 				details = append(details, event.Detail)

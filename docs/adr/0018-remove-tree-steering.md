@@ -4,6 +4,8 @@ Accepted on 2026-12-03. Stage task #601 in tree #219 ("Agent-run
 consolidation"). This ADR supersedes [ADR 0013](0013-tree-steering.md)
 and amends [ADR 0016](0016-agent-run-tasks.md). It keeps first answer wins
 from ADR 0013, which now lives here.
+[ADR 0020](0020-agent-session-reads.md) amends
+[First answer wins](#first-answer-wins): only people answer.
 [Current contract](../api.md#api-v9-changes)
 
 ## Context
@@ -64,8 +66,9 @@ that needs input; the first answer through Stage wins.
   matching revision and no answer at that revision, else 409
   `already_answered {state, stateRevision}`. Success sets
   `answered_revision`.
-- The app's Reply and Requests pass it; agents pass it through
-  `send_message` and `respond_request` (CLI `--expect-revision`).
+- The app's Reply and Requests pass it. ~~Agents pass it through
+  `send_message` and `respond_request` (CLI `--expect-revision`).~~
+  Removed by [ADR 0020](0020-agent-session-reads.md).
 - Answers typed directly inside a harness cannot be prevented. Stage sees
   them only as the task's next state.
 

@@ -631,7 +631,7 @@ and paging. (Thread search was removed with API v3.)
   ([ADR 0013](adr/0013-tree-steering.md#first-answer-wins), now
   [ADR 0018](adr/0018-remove-tree-steering.md#first-answer-wins)). Every real
   state transition bumps `state_revision` in its journal write
-  (`addTaskEventType`, from != to); a guarded send or respond sets
+  (`addTaskEventType`, from != to); a guarded send or respond (the app's, [ADR 0020](adr/0020-agent-session-reads.md)) sets
   `answered_revision` in the same write as its event. Existing rows start
   at 0 and unanswered; copies carry both unchanged.
   Paired migration 0052 `tree_steering` adds `tree_steerers` and

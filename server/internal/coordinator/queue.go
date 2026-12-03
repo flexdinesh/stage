@@ -79,7 +79,7 @@ func (s *Service) recordQueueChange(ctx context.Context, id int64, detail string
 	case err != nil:
 		return harnessErr(err)
 	}
-	record, cancel := recordContext(ctx, db.Cause{Kind: "session_queue", TaskID: id, Session: db.CallerRef(ctx)})
+	record, cancel := recordContext(ctx, db.Cause{Kind: "session_queue", TaskID: id})
 	defer cancel()
 	if err := s.store.AddTaskEvent(record, id, detail); err != nil {
 		s.log.Warn("record queue action", "task", id, "err", err)

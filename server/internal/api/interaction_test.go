@@ -1,7 +1,10 @@
 package api_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,7 +12,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -160,12 +166,12 @@ func TestT3Interaction(t *testing.T) {
 	}
 }
 
-// Agents answer and message other tasks' sessions, never their own: a
-// request whose caller session (header, directly or through a worker's
-// agent gateway) owns the task is refused before anything else; another
-// caller reaches the harness (T3: the request is not pending, the message
-// is sent).
-func TestRespondRefusesOwnSession(t *testing.T) {
+// Only a person answers, messages or changes a session's queue (ADR 0020).
+// In personal mode a worker's agent gateway and MCP- or CLI-marked
+// requests get 403 principal_forbidden whatever their caller session; the
+// app's plain request reaches the harness (T3: the request is not pending,
+// the message is sent). Agents still list requests.
+func TestSessionWritesAreHumanOnly(t *testing.T) {
 	e := gatewayEnv(t)
 	j := e.join("laptop")
 	p := e.project("/w/agents")
@@ -179,39 +185,90 @@ func TestRespondRefusesOwnSession(t *testing.T) {
 		return fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
 	}
 	own, foreign := sessionHeader(a.ID), sessionHeader(other.ID)
-	var out struct {
-		Code  string `json:"code"`
-		Error string `json:"error"`
-	}
 	for _, c := range []struct {
-		path, msg string
-		body      map[string]any
-		reached   int
+		method, path string
+		body         map[string]any
+		reached      int
 	}{
-		{fmt.Sprintf("/api/tasks/%d/requests/q1", a.ID), "answer its own session's request", map[string]any{"option": "allow"}, 404},
-		{fmt.Sprintf("/api/tasks/%d/messages", a.ID), "message its own session", map[string]any{"text": "hello", "delivery": "queue"}, 200},
+		{"POST", fmt.Sprintf("/api/tasks/%d/requests/q1", a.ID), map[string]any{"option": "allow"}, 404},
+		{"POST", fmt.Sprintf("/api/tasks/%d/messages", a.ID), map[string]any{"text": "hello", "delivery": "queue"}, 200},
+		{"DELETE", fmt.Sprintf("/api/tasks/%d/queue/gone", a.ID), nil, 404},
+		{"POST", fmt.Sprintf("/api/tasks/%d/queue/gone/steer", a.ID), nil, 404},
+		{"PATCH", fmt.Sprintf("/api/tasks/%d/queue/gone", a.ID), map[string]any{"text": "x"}, 404},
+		{"POST", fmt.Sprintf("/api/tasks/%d/queue/gone/move", a.ID), map[string]any{}, 404},
 	} {
-		direct := map[string]string{buildinfo.APIVersionHeader: apiVersion, agentctx.CallerHeader: own}
-		if rec := raw(t, e.h, "POST", c.path, direct, c.body, &out); rec.Code != 403 || out.Code != "self_action_forbidden" || !strings.Contains(out.Error, c.msg) {
-			t.Fatalf("own session %s: %d %s", c.path, rec.Code, rec.Body)
+		denied := func(name string, h map[string]string, path string) {
+			t.Helper()
+			var out errOut
+			if rec := raw(t, e.h, c.method, path, h, c.body, &out); rec.Code != 403 || out.Code != "principal_forbidden" || !strings.Contains(out.Error, "Only a person") {
+				t.Fatalf("%s %s %s: %d %s", name, c.method, c.path, rec.Code, rec.Body)
+			}
 		}
-		gateway := workerHeaders(j.Token)
-		gateway[agentctx.CallerHeader] = own
-		if rec := raw(t, e.h, "POST", api.GatewayPrefix+c.path, gateway, c.body, &out); rec.Code != 403 || out.Code != "self_action_forbidden" {
-			t.Fatalf("gateway own session %s: %d %s", c.path, rec.Code, rec.Body)
+		for name, caller := range map[string]string{"own": own, "foreign": foreign, "none": ""} {
+			gateway := workerHeaders(j.Token)
+			mcp := map[string]string{buildinfo.APIVersionHeader: apiVersion, principal.ToolTransportHeader: "mcp"}
+			if caller != "" {
+				gateway[agentctx.CallerHeader], mcp[agentctx.CallerHeader] = caller, caller
+			}
+			denied("gateway "+name, gateway, api.GatewayPrefix+c.path)
+			denied("mcp "+name, mcp, c.path)
 		}
-		gateway[agentctx.CallerHeader] = foreign
-		if rec := raw(t, e.h, "POST", api.GatewayPrefix+c.path, gateway, c.body, nil); rec.Code != c.reached {
-			t.Fatalf("gateway other session %s: %d %s", c.path, rec.Code, rec.Body)
-		}
-		if rec := e.gw(j.Token, "POST", c.path, c.body, nil); rec.Code != c.reached {
-			t.Fatalf("gateway without caller %s: %d %s", c.path, rec.Code, rec.Body)
+		if rec := raw(t, e.h, c.method, c.path, map[string]string{buildinfo.APIVersionHeader: apiVersion}, c.body, nil); rec.Code != c.reached {
+			t.Fatalf("app %s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
 		}
 	}
-	if len(e.fake.Sent) != 2 {
-		t.Fatalf("messages from other callers: %+v", e.fake.Sent)
+	if len(e.fake.Sent) != 1 {
+		t.Fatalf("only the app's message is sent: %+v", e.fake.Sent)
 	}
 	if rec := e.gw(j.Token, "GET", fmt.Sprintf("/api/tasks/%d/requests", a.ID), nil, nil); rec.Code != 200 {
 		t.Fatalf("gateway listing: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.gw(j.Token, "GET", fmt.Sprintf("/api/tasks/%d/queue", a.ID), nil, nil); rec.Code != 200 {
+		t.Fatalf("gateway queue listing: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Shared access: an agent credential gets 403 principal_forbidden on every
+// session write; a signed-in person passes the route policy.
+func TestSharedSessionWritesAreHumanOnly(t *testing.T) {
+	e, _, accounts, owner, _ := sharedNotificationEnv(t)
+	ctx := t.Context()
+	cred, err := accounts.RotateAgent(ctx, owner.Token.Reveal(), store.SessionBrowser)
+	agent := "Bearer " + principal.AgentTokenPrefix + mustValue(t, cred, err).Token.Reveal()
+	project, err := e.store.InsertProject(ctx, db.Project{Title: "Shared"})
+	project = mustValue(t, project, err)
+	tk, err := e.store.CreateTask(ctx, db.NewTask{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ProjectID: project.ID, Title: "Work", Prompt: "Work"})
+	tk = mustValue(t, tk, err)
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, fmt.Sprintf("/api/tasks/%d/requests/q1", tk.ID), `{"option":"allow"}`},
+		{http.MethodPost, fmt.Sprintf("/api/tasks/%d/messages", tk.ID), `{"text":"hello"}`},
+		{http.MethodDelete, fmt.Sprintf("/api/tasks/%d/queue/q", tk.ID), ""},
+		{http.MethodPost, fmt.Sprintf("/api/tasks/%d/queue/q/steer", tk.ID), ""},
+		{http.MethodPatch, fmt.Sprintf("/api/tasks/%d/queue/q", tk.ID), `{"text":"x"}`},
+		{http.MethodPost, fmt.Sprintf("/api/tasks/%d/queue/q/move", tk.ID), `{}`},
+	} {
+		send := func(auth func(*http.Request)) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(c.method, notificationOrigin+c.path, strings.NewReader(c.body))
+			req.RemoteAddr = "127.0.0.1:32101"
+			req.Header.Set("Content-Type", "application/json")
+			auth(req)
+			w := httptest.NewRecorder()
+			e.h.ServeHTTP(w, req)
+			return w
+		}
+		var out errOut
+		w := send(func(r *http.Request) { r.Header.Set("Authorization", agent) })
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 403 || out.Code != "principal_forbidden" {
+			t.Fatalf("agent %s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+		// The task has no session: the person passes the policy and the
+		// coordinator answers.
+		w = send(func(r *http.Request) {
+			r.Header.Set("Origin", notificationOrigin)
+			r.AddCookie(&http.Cookie{Name: "stage_session", Value: owner.Token.Reveal()})
+		})
+		if w.Code == 401 || w.Code == 403 {
+			t.Fatalf("person %s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
 	}
 }
