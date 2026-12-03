@@ -6,7 +6,7 @@ import { ApiError } from "../api/client.ts";
 import { useConnectionOperation } from "../api/queries.ts";
 import { useApi } from "../platform/context.tsx";
 import { RefText } from "./StageLinks.tsx";
-import { Alert, Button, EmptyState, InlineError, Panel, RelTime, Skeleton, SkeletonBar, cx, errorText, CopyButton } from "./ui.tsx";
+import { Alert, Button, EmptyState, InlineError, Muted, Panel, RelTime, Skeleton, SkeletonBar, cx, errorText, CopyButton } from "./ui.tsx";
 
 /** A truncated preview: the full text loads from the adopted task opening-prompt route. */
 interface FullSource {
@@ -63,10 +63,13 @@ export function PromptPanel({
   const truncated = full !== undefined;
   const clamped = !expanded && (overflows || truncated);
   const canToggle = expanded || overflows || truncated;
+  // A blank prompt is allowed: Stage sends the title when it starts the task.
+  const blank = whole.trim() === "";
   return (
-    <Panel title="Prompt" meta={meta} actions={<CopyButton text={whole} label="Copy" />}>
+    <Panel title="Prompt" meta={meta} actions={blank ? undefined : <CopyButton text={whole} label="Copy" />}>
       <div className="flex flex-col gap-3">
-        <div>
+        {blank ? <Muted>No prompt. Stage sends the title when it starts.</Muted> : null}
+        <div className={blank ? "hidden" : undefined}>
           <div ref={box} className={cx("min-w-0", !expanded && "max-h-[9.75em] overflow-hidden", clamped && "prompt-clamp")}>
             <pre ref={content} className="font-mono text-small leading-relaxed break-words whitespace-pre-wrap">
               <RefText text={shown} />
@@ -98,7 +101,7 @@ export function PromptPanel({
  * The session's first own message, read through its harness (an adopted task's detail) when the connection offers
  * operation `opening`; `harness` is its display name. A declared "unavailable" shows the harness's reason instead.
  */
-export function OpeningPrompt({ taskId, connectionId, harness, live }: { taskId: number; connectionId: number; harness: string; live: boolean }) {
+export function OpeningPrompt({ taskId, connectionId, harness, live }: { taskId: number; connectionId: number | null; harness: string; live: boolean }) {
   const api = useApi();
   const opening = useConnectionOperation(connectionId, "opening", true);
   const unavailable = opening.known && !opening.offered;

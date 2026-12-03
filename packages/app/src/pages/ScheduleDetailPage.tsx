@@ -7,7 +7,8 @@ import { isNotFound, useHarnesses, useInvalidateWork, useSchedule, useSchedulePr
 import type { ScheduleDetail, ScheduleRun } from "../api/types.ts";
 import { CopyLinkPair, RefText } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
-import { HarnessConnectionState } from "../components/ConnectionState.tsx";
+import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
+import { BlockedReason } from "../components/LaunchGate.tsx";
 import { ImageStrip } from "../components/Images.tsx";
 import { NextRun, ScheduleChip } from "../components/ScheduleList.tsx";
 import { NodeChip } from "../components/trees/TreeNode.tsx";
@@ -36,7 +37,7 @@ import {
 } from "../components/ui.tsx";
 import { configModelText, dateTime, executionModes } from "../lib/format.ts";
 import { useIdParam } from "../lib/params.ts";
-import { cronSummary, wallTime } from "../lib/schedules.ts";
+import { cronSummary, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
 export function ScheduleDetailPage() {
@@ -80,6 +81,8 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     },
   });
   const actionError = run.error ?? pause.error ?? remove.error;
+  const runBlock = scheduleDestinationBlock(s, "run") ?? undefined;
+  const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
 
   return (
     <div>
@@ -99,17 +102,22 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            busy={run.isPending}
-            onClick={() => run.mutate()}
-            title="Start a run now; the regular schedule is unchanged"
-          >
-            Run now
-          </Button>
-          <Button busy={pause.isPending} onClick={() => pause.mutate()}>
-            {s.paused ? "Resume" : "Pause"}
-          </Button>
+          <BlockedReason reason={runBlock}>
+            <Button
+              variant="primary"
+              busy={run.isPending}
+              disabled={runBlock !== undefined}
+              onClick={() => run.mutate()}
+              {...(runBlock === undefined ? { title: "Start a run now; the regular schedule is unchanged" } : {})}
+            >
+              Run now
+            </Button>
+          </BlockedReason>
+          <BlockedReason reason={resumeBlock}>
+            <Button busy={pause.isPending} disabled={resumeBlock !== undefined} onClick={() => pause.mutate()}>
+              {s.paused ? "Resume" : "Pause"}
+            </Button>
+          </BlockedReason>
           <Button onClick={() => setEditing(true)}>Edit</Button>
           <Button variant="danger" className="ml-auto" disabled={confirmingDelete} onClick={() => setConfirmingDelete(true)}>
             Delete
@@ -136,7 +144,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
           </div>
           <div className="flex min-w-0 flex-col gap-3.5">
             <WhenPanel schedule={s} />
-            <ConfigPanel schedule={s} />
+            <ConfigPanel schedule={s} onChooseHarness={() => setEditing(true)} />
             <Panel title="Prompt" actions={<CopyButton text={s.prompt} label="Copy" />}>
               <div className="flex flex-col gap-3">
                 <pre className="max-h-80 overflow-auto font-mono text-small leading-relaxed whitespace-pre-wrap"><RefText text={s.prompt} /></pre>
@@ -193,7 +201,8 @@ function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
   );
 }
 
-function ConfigPanel({ schedule: s }: { schedule: ScheduleDetail }) {
+/** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
+function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetail; onChooseHarness: () => void }) {
   const harnesses = useHarnesses();
   return (
     <Panel title="Config">
@@ -202,11 +211,15 @@ function ConfigPanel({ schedule: s }: { schedule: ScheduleDetail }) {
           <TextLink to={`/projects/${s.projectId}`}>{s.projectTitle}</TextLink>
         </Detail>
         <Detail label="Harness">
-          <HarnessConnectionState connectionId={s.connectionId}>
-            {harnesses.name(s.connectionId)}
-            {harnesses.retired(s.connectionId) ? <span className="text-muted"> (replaced)</span> : null}
-            {harnesses.unconfigured(s.connectionId) ? <span className="text-muted"> (disconnected)</span> : null}
-          </HarnessConnectionState>
+          {s.connectionId === null ? (
+            <NoHarness onChoose={onChooseHarness} />
+          ) : (
+            <HarnessConnectionState connectionId={s.connectionId}>
+              {harnesses.name(s.connectionId)}
+              {harnesses.retired(s.connectionId) ? <span className="text-muted"> (replaced)</span> : null}
+              {harnesses.unconfigured(s.connectionId) ? <span className="text-muted"> (disconnected)</span> : null}
+            </HarnessConnectionState>
+          )}
         </Detail>
         <Detail label="Model">{configModelText(s.executionConfig)}</Detail>
         <Detail label="Permission">{executionModes(s).permission || "Harness default"}</Detail>

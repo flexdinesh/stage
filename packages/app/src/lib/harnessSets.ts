@@ -31,7 +31,7 @@ export function groupHarnesses(
   return harnessSet(kinds, order);
 }
 
-/** The harnesses a set of tasks ran on (a tree's members). */
-export function taskHarnesses(tasks: readonly { harness: Harness }[], order: readonly Harness[]): Harness[] {
-  return harnessSet(tasks.map((t) => t.harness), order);
+/** The harnesses a set of tasks ran on (a tree's members); a task with no harness yet adds none. */
+export function taskHarnesses(tasks: readonly { harness: Harness | null }[], order: readonly Harness[]): Harness[] {
+  return harnessSet(tasks.flatMap((t) => (t.harness === null ? [] : [t.harness])), order);
 }

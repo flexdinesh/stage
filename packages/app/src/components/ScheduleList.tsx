@@ -4,8 +4,9 @@ import { useApi } from "../platform/context.tsx";
 import { useInvalidateWork } from "../api/queries.ts";
 import type { Schedule } from "../api/types.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
-import { cronSummary, lastRun, wallTime } from "../lib/schedules.ts";
+import { cronSummary, lastRun, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
 import { IconRepeat } from "./icons.tsx";
+import { BlockedReason } from "./LaunchGate.tsx";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
 import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, toneClass } from "./ui.tsx";
 
@@ -116,6 +117,8 @@ export function ScheduleRow({
   const pause = useMutation({ mutationFn: () => api.updateSchedule(s.id, { paused: !s.paused }), onSettled: invalidate });
   const underTitle = showProject ? "md:col-span-3 md:col-start-3" : "md:col-span-3 md:col-start-2";
   const error = run.error ?? pause.error;
+  const runBlock = scheduleDestinationBlock(s, "run") ?? undefined;
+  const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
   // Healthy last runs read as plain meta; failed or fire-blocking ones get the chip (lastRun).
   const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState);
   const flag = view?.kind === "flag" && s.lastTaskState !== null ? { state: s.lastTaskState, skip: view.skip } : null;
@@ -186,13 +189,23 @@ export function ScheduleRow({
       </div>
 
       <div className="order-4 col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end">
-        <Button small busy={run.isPending} onClick={() => run.mutate()} title="Start a run now; the regular schedule is unchanged">
-          Run now
-        </Button>
-        {actions === "full" ? (
-          <Button small variant="ghost" busy={pause.isPending} onClick={() => pause.mutate()}>
-            {s.paused ? "Resume" : "Pause"}
+        <BlockedReason reason={runBlock}>
+          <Button
+            small
+            busy={run.isPending}
+            disabled={runBlock !== undefined}
+            onClick={() => run.mutate()}
+            {...(runBlock === undefined ? { title: "Start a run now; the regular schedule is unchanged" } : {})}
+          >
+            Run now
           </Button>
+        </BlockedReason>
+        {actions === "full" ? (
+          <BlockedReason reason={resumeBlock}>
+            <Button small variant="ghost" busy={pause.isPending} disabled={resumeBlock !== undefined} onClick={() => pause.mutate()}>
+              {s.paused ? "Resume" : "Pause"}
+            </Button>
+          </BlockedReason>
         ) : null}
       </div>
 

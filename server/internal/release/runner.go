@@ -21,15 +21,21 @@ type Launcher interface {
 	LaunchTask(ctx context.Context, id int64) (db.Task, error)
 }
 
-// Runner launches released auto members and marks manual ones ready.
+// Runner launches released auto members and marks the others ready.
 // Reconciles are serialized.
 type Runner struct {
-	// ConnectionID is the connection this runner reconciles (zero: every
-	// connection). The server runs one runner per active connection.
+	// ConnectionID is the connection this runner launches for (zero: every
+	// connection). The server runs one launching runner per active
+	// connection and one ready runner (NewReadyRunner) beside them.
 	ConnectionID int64
 	store        *db.Store
-	launcher     Launcher
+	launcher     Launcher // nil: a ready runner, which launches nothing
 	log          *slog.Logger
+	// Ready: marks released members Stage does not launch as ready and
+	// reports them to OnReady. On by default; the server turns it off on
+	// its per-connection runners, so ready marking runs once, with or
+	// without connections (ADR 0019).
+	Ready bool
 
 	// Every is the reconcile interval (catches changes missed while down).
 	Every time.Duration
@@ -47,9 +53,14 @@ func NewRunner(store *db.Store, launcher Launcher, log *slog.Logger) *Runner {
 	}
 	return &Runner{
 		store: store, launcher: launcher, log: log.With("component", "release"),
-		Every: 10 * time.Second,
-		kick:  make(chan struct{}, 1),
+		Every: 10 * time.Second, Ready: true,
+		kick: make(chan struct{}, 1),
 	}
+}
+
+// NewReadyRunner marks ready members only: no connection, no launches.
+func NewReadyRunner(store *db.Store, log *slog.Logger) *Runner {
+	return NewRunner(store, nil, log)
 }
 
 // OnTransition reconciles when a launch ends a readiness episode.
@@ -91,9 +102,12 @@ func (r *Runner) Run(ctx context.Context) {
 func (r *Runner) Reconcile(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ids, err := r.store.LaunchableForConnection(ctx, r.ConnectionID)
-	if err != nil {
-		return err
+	var ids []int64
+	if r.launcher != nil {
+		var err error
+		if ids, err = r.store.LaunchableForConnection(ctx, r.ConnectionID); err != nil {
+			return err
+		}
 	}
 	var errs []error
 	for _, id := range ids {
@@ -109,6 +123,9 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 		if err != nil {
 			errs = append(errs, err) // The task is failed with lastError.
 		}
+	}
+	if !r.Ready {
+		return errors.Join(errs...)
 	}
 	ready, err := r.store.MarkReady(ctx)
 	if err != nil {

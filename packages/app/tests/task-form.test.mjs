@@ -140,9 +140,44 @@ test("task workspace display keeps the recorded path or pathless external identi
   assert.equal(taskWorkspaceLocation({ bindingId: 42, path: "", source: "pinned" }), "Binding #42");
 });
 
+test("no harness yet: a task and a schedule send connectionId null, never 0, and no workspace or config", () => {
+  const none = { projectId: 1, title: "T", prompt: "", connectionId: null };
+  const taskState = { notes: "", attachmentIds: [], timed: null, startNow: false, tree: undefined, treeStart: "inherit" };
+  const created = taskCreateBody(none, taskState);
+  assert.equal(created.connectionId, null);
+  assert.equal("workspaceId" in created, false);
+  assert.equal("executionConfig" in created, false);
+  assert.equal(created.prompt, "");
+  const schedule = scheduleBody(none, { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" });
+  assert.equal(schedule.connectionId, null);
+  assert.equal(schedule.paused, true);
+  assert.equal("workspaceId" in schedule, false);
+  assert.equal("executionConfig" in schedule, false);
+});
+
+test("switching a backlog task to no harness sends connectionId and workspaceId null and no config", () => {
+  const none = { projectId: 1, title: "T", prompt: "P", connectionId: null, workspaceId: null };
+  assert.deepEqual(taskUpdateBody(update({ template: none })), { connectionId: null, workspaceId: null });
+});
+
+test("clearing a running schedule's harness also clears its workspace and pauses it", () => {
+  const timing = { notes: "n", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
+  const before = { ...scheduleBody(template, timing), bindingId: 42, attachments: [], paused: false };
+  const none = { projectId: 1, title: "T", prompt: "P", connectionId: null };
+  assert.deepEqual(scheduleUpdateBody(before, scheduleBody(none, timing)), { connectionId: null, workspaceId: null, paused: true });
+  // Already paused without a destination: an untouched edit sends nothing.
+  const parked = { ...scheduleBody(none, timing), connectionId: null, bindingId: null, attachments: [], paused: true };
+  assert.deepEqual(scheduleUpdateBody(parked, scheduleBody(none, timing)), {});
+});
+
+test("the workspace line with no harness yet says what it means for a task or a schedule", () => {
+  const none = { status: null, path: null, checkingLaunch: false, backlogNeedsWorkspace: true, hasConnection: false };
+  assert.deepEqual(workspaceLine(none), { text: "Any agent can claim it. Choose a harness and workspace to let Stage run it.", isPath: false });
+  assert.deepEqual(workspaceLine({ ...none, repeat: true }), { text: "Saves paused. Choose a harness and workspace to resume.", isPath: false });
+});
+
 test("the workspace line reads status, then the launch check, then the path, then what is missing", () => {
   const none = { status: null, path: null, checkingLaunch: false, backlogNeedsWorkspace: false, hasConnection: false };
-  assert.deepEqual(workspaceLine(none), { text: "No connection selected", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, hasConnection: true }), { text: "No workspace selected", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, hasConnection: true, backlogNeedsWorkspace: true }),
     { text: "Choose a workspace before starting this backlog task.", isPath: false });

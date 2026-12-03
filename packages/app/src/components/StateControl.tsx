@@ -5,7 +5,7 @@ import { stateMove, stateSummary } from "../lib/completion.ts";
 import { statusChips } from "../lib/tasks.ts";
 import { AgentRunLine } from "./AgentRun.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
-import { useLaunchGate } from "./LaunchGate.tsx";
+import { useReadyBlocked } from "./LaunchGate.tsx";
 import { statusChipView } from "./StateBadge.tsx";
 import { Combobox, Marker, Muted } from "./ui.tsx";
 
@@ -17,7 +17,7 @@ import { Combobox, Marker, Muted } from "./ui.tsx";
 export function StateControl({ task, tree, action, small = false }: { task: Task; tree: TreeDetail | null; action?: ReactNode; small?: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const { descriptor } = useHarnesses();
-  const blocked = useLaunchGate()(task) !== null;
+  const blocked = useReadyBlocked(task);
   const current = statusChipView(statusChips(task, { blocked })[0] ?? task.state);
   const move = stateMove(task, new Set((tree?.tasks ?? []).flatMap((t) => (t.acceptanceId === null ? [] : [t.id]))));
   return (

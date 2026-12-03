@@ -43,6 +43,7 @@ type configFlags struct {
 	project, title, prompt, promptFile string
 	images                             list
 	clearConfig                        bool // --execution-config null (edit only)
+	noConnection                       bool // --no-connection (edit only)
 }
 
 // removedConfigFlags are the T3 model flags removed with API v8.
@@ -83,8 +84,9 @@ func (f *configFlags) configInputFlag(c *cmd) {
 }
 func (f *configFlags) register(c *cmd) {
 	f.configInputFlag(c)
-	c.fs.Int64Var(&f.connection, "connection", 0, "destination connection ID")
+	c.fs.Int64Var(&f.connection, "connection", 0, "destination connection ID (omit to plan backlog with no harness)")
 	c.fs.StringVar(&f.workspace, "workspace-id", "", "exact workspace ID from projects ls (empty clears it on edit)")
+	c.fs.BoolVar(&f.noConnection, "no-connection", false, "edit: remove the harness, its workspace and execution config (a schedule must be paused)")
 	retireDestinationFlag(c, "binding")
 	c.fs.StringVar(&f.project, "project", "", "project id or title")
 	c.fs.StringVar(&f.title, "title", "", "title")
@@ -119,8 +121,11 @@ func (f *configFlags) create(c *cmd) (agenttools.ConfigArgs, error) {
 	if err != nil {
 		return agenttools.ConfigArgs{}, err
 	}
-	if strings.TrimSpace(f.title) == "" || strings.TrimSpace(prompt) == "" {
-		return agenttools.ConfigArgs{}, usagef("--title and --prompt are required")
+	if strings.TrimSpace(f.title) == "" {
+		return agenttools.ConfigArgs{}, usagef("--title is required")
+	}
+	if f.noConnection {
+		return agenttools.ConfigArgs{}, usagef("--no-connection removes a harness on edit; omit --connection here to plan with no harness")
 	}
 	if f.clearConfig {
 		return agenttools.ConfigArgs{}, usagef("--execution-config null clears a configuration on edit; omit it here for the defaults")
@@ -146,9 +151,18 @@ func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 	if err != nil {
 		return agenttools.UpdateArgs{}, err
 	}
+	if f.noConnection && c.set("connection") {
+		return agenttools.UpdateArgs{}, usagef("choose --connection or --no-connection")
+	}
 	a := agenttools.UpdateArgs{
-		ConnectionID: f.connection, ID: id, Project: strFlag(c, "project", f.project), Title: strFlag(c, "title", f.title),
+		ID: id, Project: strFlag(c, "project", f.project), Title: strFlag(c, "title", f.title),
 		ImagePaths: f.images,
+	}
+	switch {
+	case f.noConnection:
+		a.ConnectionID = db.Optional[int64]{Set: true, Null: true}
+	case c.set("connection"):
+		a.ConnectionID = db.Optional[int64]{Set: true, V: f.connection}
 	}
 	if f.clearConfig {
 		a.ExecutionConfig = db.Optional[agenttools.ConfigInput]{Set: true, Null: true}

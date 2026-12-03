@@ -8,7 +8,8 @@ import { harnessSlots } from "../harnesses/index.ts";
 import { connectionGate, type ConnectionChip } from "../lib/connections.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
 import { MachineScope } from "./ConnectionRow.tsx";
-import { Chip, TextLink } from "./ui.tsx";
+import { NO_HARNESS } from "../lib/harnesses.ts";
+import { Button, Chip, TextLink } from "./ui.tsx";
 
 /** The Harness row's value: `children` (the name) with the connection's state chip, and "Fix in Settings" under it on a problem. */
 export function HarnessConnectionState({ connectionId, children }: { connectionId: number; children: ReactNode }) {
@@ -30,6 +31,20 @@ export function HarnessConnectionState({ connectionId, children }: { connectionI
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>{children}</span>
       {state}
+    </span>
+  );
+}
+
+/** The Harness row's value with no connection: muted "No harness yet", and "Choose harness" (opens Edit) when `onChoose` is given. */
+export function NoHarness({ onChoose }: { onChoose: (() => void) | null }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="text-muted">{NO_HARNESS}</span>
+      {onChoose === null ? null : (
+        <Button small onClick={onChoose}>
+          Choose harness
+        </Button>
+      )}
     </span>
   );
 }

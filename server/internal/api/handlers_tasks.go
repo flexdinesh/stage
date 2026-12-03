@@ -91,10 +91,13 @@ type taskConfigReq struct {
 	Start           bool                `json:"start"`
 }
 
-// chooseConnection validates the explicit connection and resolves historical project context.
+// chooseConnection validates the explicit connection, if any, and resolves
+// historical project context. No connection (omitted or null) plans backlog
+// with no harness and no workspace (ADR 0019).
 func (s *server) chooseConnection(r *http.Request, req *taskConfigReq) error {
 	ctx := r.Context()
-	if req.ConnectionID == nil || *req.ConnectionID <= 0 || req.WorkspaceID.Set && !req.WorkspaceID.Null && req.WorkspaceID.V == "" {
+	none := req.ConnectionID == nil
+	if none && req.WorkspaceID.V != "" || !none && *req.ConnectionID <= 0 || req.WorkspaceID.Set && !req.WorkspaceID.Null && req.WorkspaceID.V == "" {
 		return db.DestinationRequired()
 	}
 	if req.ProjectID != nil {
@@ -103,6 +106,9 @@ func (s *server) chooseConnection(r *http.Request, req *taskConfigReq) error {
 			return err
 		}
 		req.ProjectID = &id
+	}
+	if none {
+		return nil
 	}
 	return s.plannedConnection(ctx, *req.ConnectionID)
 }
@@ -127,15 +133,17 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 		StartMode:       req.StartMode,
 		AttachmentIDs:   req.AttachmentIDs,
 	}
-	if req.ConnectionID == nil {
-		return in, db.Invalid("connectionId is required: choose a harness connection")
+	if req.ConnectionID != nil {
+		if *req.ConnectionID <= 0 {
+			return in, db.Invalid("choose a positive connectionId")
+		}
+		in.ConnectionID = *req.ConnectionID
 	}
-	if *req.ConnectionID <= 0 {
-		return in, db.Invalid("choose a positive connectionId")
-	}
-	in.ConnectionID = *req.ConnectionID
-	if in.ExecutionConfig == nil {
+	if in.ExecutionConfig == nil && in.ConnectionID != 0 {
 		in.ExecutionConfig = &execution.Config{}
+	}
+	if in.ConnectionID == 0 && in.ExecutionConfig != nil {
+		return in, db.Invalid("executionConfig needs a connectionId")
 	}
 	if in.StartMode != nil && !in.StartMode.Valid() {
 		return in, db.Invalid("invalid startMode %q (want auto|manual)", *in.StartMode)
@@ -160,9 +168,6 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	}
 	if in.Title == "" {
 		return in, db.Invalid("title is required")
-	}
-	if strings.TrimSpace(in.Prompt) == "" {
-		return in, db.Invalid("prompt is required")
 	}
 	var err error
 	if in.StartAt, err = startAt(req.StartLocal, req.StartTz, time.Now()); err != nil {
@@ -283,7 +288,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			if obs.DataChangedAt != nil {
 				out.SessionPush = &sessionPushJSON{ChangedAt: *obs.DataChangedAt, Live: s.Engine.Observe.StreamError(obs.Session.ConnectionID) == ""}
 			}
-			d, _ := s.registry().Lookup(task.Harness)
+			d, _ := s.registry().Lookup(task.HarnessKind())
 			out.Facts = d.DisplayFacts(obs.Facts)
 			if obs.Branch != "" || obs.Directory != "" {
 				out.Reported = &reportedJSON{Branch: obs.Branch, Directory: obs.Directory}
@@ -325,7 +330,8 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p.ValidatedConnection, p.ValidatedProject, p.ValidatedBinding = current.ConnectionID, current.ProjectID, current.BindingID
+	p.Validated = true
+	p.ValidatedConnection, p.ValidatedProject, p.ValidatedBinding = current.Connection(), current.ProjectID, current.BindingID
 	p.ValidatedWorkspace = current.WorkspacePin
 	if err := validateConfigPatch(configPatch{
 		ProjectID: &p.ProjectID, Title: &p.Title, Prompt: &p.Prompt,
@@ -333,7 +339,7 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
-	original := taskDestination{current.ConnectionID, current.WorkspaceID}
+	original := taskDestination{current.Connection(), current.WorkspaceID}
 	if err := s.validateDestinationPatch(r.Context(), original, p.ConnectionID, &p.ProjectID, p.WorkspaceID,
 		current.ExecutionConfig, p.ExecutionConfig, current.Attachments, p.AttachmentIDs); err != nil {
 		return err

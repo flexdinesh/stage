@@ -14,7 +14,7 @@ import (
 
 func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 	task, err := read(ctx, s, func(tx store.Tx) (Task, error) { return tx.Tasks().Get(ctx, id) })
-	task.WorkspaceID = selectorOf(task.ConnectionID, task.WorkspacePin)
+	task.WorkspaceID = selectorOf(connID(task.ConnectionID), task.WorkspacePin)
 	return task, err
 }
 
@@ -38,7 +38,8 @@ func (s *Store) TaskEvents(ctx context.Context, taskID int64) ([]TaskEvent, erro
 	return read(ctx, s, func(tx store.Tx) ([]TaskEvent, error) { return tx.Tasks().Events(ctx, taskID) })
 }
 
-// NewTask is a validated create input. ConnectionID is required; a nil
+// NewTask is a validated create input. ConnectionID 0 names no harness
+// connection (backlog any agent can claim, ADR 0019); a nil
 // ExecutionConfig is the harness defaults.
 type NewTask struct {
 	ExecutionConfig     *execution.Config
@@ -68,9 +69,6 @@ type NewTask struct {
 	StartMode      *StartMode // nil = inherit the tree's
 }
 
-// errConnectionRequired: no harness connection was chosen.
-var errConnectionRequired = Invalid("connectionId is required: choose a harness connection")
-
 // errStartAndNeeds: a task waits on a start time or on needs, not both.
 var errStartAndNeeds = Invalid("a task can have a start time or needs, not both")
 
@@ -79,9 +77,6 @@ var errStartAndNeeds = Invalid("a task can have a start time or needs, not both"
 func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 	id, err := write(ctx, s, func(tx store.Tx) (int64, error) {
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
-			return 0, err
-		}
-		if err := connectionUsable(ctx, tx, in.ConnectionID); err != nil {
 			return 0, err
 		}
 		in, err := taskCreationDestination(ctx, tx, in)
@@ -97,6 +92,19 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 }
 
 func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewTask, error) {
+	if in.ConnectionID == 0 {
+		// No harness: backlog only, with no workspace or start time.
+		if in.BindingID != nil || in.WorkspaceID != "" || in.StartAt != nil {
+			return in, DestinationRequired()
+		}
+		in.ExecutionConfig = nil
+		project, err := projectID(ctx, tx, in.ProjectID)
+		in.ProjectID = project
+		return in, err
+	}
+	if err := connectionUsable(ctx, tx, in.ConnectionID); err != nil {
+		return in, err
+	}
 	if in.UnresolvedWorkspace {
 		if in.BindingID != nil || in.WorkspaceID != "" || in.StartAt != nil {
 			return in, DestinationRequired()
@@ -120,11 +128,10 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 		return 0, err
 	}
 	var originID *int64
-	if in.ConnectionID == 0 {
-		return 0, errConnectionRequired
-	}
-	if err := requireConnection(ctx, tx, in.ConnectionID); err != nil {
-		return 0, err
+	if in.ConnectionID != 0 {
+		if err := requireConnection(ctx, tx, in.ConnectionID); err != nil {
+			return 0, err
+		}
 	}
 	config := in.ExecutionConfig
 	if config == nil {
@@ -140,7 +147,7 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	id, err := tx.Tasks().Insert(ctx, store.TaskInsert{
 		ProjectID: in.ProjectID, BindingID: in.BindingID, WorkspacePin: in.workspacePin, Title: in.Title, Prompt: in.Prompt,
 		StartAt: in.StartAt, StartTz: in.StartTz, ScheduleID: in.ScheduleID,
-		StartMode: in.StartMode, ConnectionID: in.ConnectionID, OriginSessionID: originID, ExecutionConfig: config,
+		StartMode: in.StartMode, ConnectionID: connRef(in.ConnectionID), OriginSessionID: originID, ExecutionConfig: config,
 		CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 	})
 	if err != nil {
@@ -189,8 +196,13 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 }
 
 // TaskPatch is a partial task update (JSON body of PATCH /api/tasks/:id).
-// A null bindingId selects the primary. A null startMode inherits the tree mode.
+// A null bindingId selects the primary. A null startMode inherits the tree
+// mode. A null connectionId clears the harness connection, the workspace and
+// the execution config (ADR 0019).
 type TaskPatch struct {
+	// Validated: the Validated* fields hold the destination the API checked
+	// the patch against (ValidatedConnection 0: none).
+	Validated           bool                       `json:"-"`
 	ValidatedConnection int64                      `json:"-"`
 	ValidatedProject    int64                      `json:"-"`
 	ValidatedBinding    *int64                     `json:"-"`
@@ -231,7 +243,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if err != nil {
 			return err
 		}
-		if p.ValidatedConnection != 0 && (e.ConnectionID != p.ValidatedConnection || e.ProjectID != p.ValidatedProject ||
+		if p.Validated && (connID(e.ConnectionID) != p.ValidatedConnection || e.ProjectID != p.ValidatedProject ||
 			!equalPtr(e.BindingID, p.ValidatedBinding) || !equalPtr(e.WorkspacePin, p.ValidatedWorkspace)) {
 			return Conflict("The destination changed during editing. Refresh and choose the task settings again.")
 		}
@@ -256,8 +268,16 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		}
 		u := store.TaskUpdate{ConnectionID: p.ConnectionID, ExecutionConfig: p.ExecutionConfig, ProjectID: p.ProjectID,
 			Title: p.Title, Prompt: p.Prompt, StartMode: p.StartMode}
-		if p.ConnectionID.Set {
-			if err := checkDestinationChange(ctx, tx, e.ConnectionID, p.ConnectionID.V, p.ExecutionConfig); err != nil {
+		if p.ConnectionID.Null {
+			// No harness: no workspace and no harness configuration.
+			if p.WorkspaceID.Set && !p.WorkspaceID.Null || p.BindingID.Set && !p.BindingID.Null || p.StartAt.Set && !p.StartAt.Null {
+				return DestinationRequired()
+			}
+			if e.ConnectionID != nil {
+				u.ExecutionConfig = Optional[execution.Config]{Set: true, V: execution.Config{Options: []execution.ModelOption{}}}
+			}
+		} else if p.ConnectionID.Set {
+			if err := checkDestinationChange(ctx, tx, connID(e.ConnectionID), p.ConnectionID.V, p.ExecutionConfig); err != nil {
 				return err
 			}
 		}
@@ -267,7 +287,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 				return err
 			}
 		}
-		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, e.ConnectionID, u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
+		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -365,13 +385,10 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 			return 0, Conflict("task %d tracks an adopted session: it has no prompt to duplicate", id)
 		}
 		in := NewTask{
-			ProjectID: src.ProjectID, ConnectionID: src.ConnectionID, BindingID: src.BindingID,
+			ProjectID: src.ProjectID, ConnectionID: connID(src.ConnectionID), BindingID: src.BindingID,
 			ExecutionConfig: src.ExecutionConfig, Title: src.Title, Prompt: src.Prompt, workspacePin: src.WorkspacePin,
 		}
 		if draft != nil {
-			if err := connectionUsable(ctx, tx, draft.ConnectionID); err != nil {
-				return 0, err
-			}
 			in, err = taskCreationDestination(ctx, tx, *draft)
 			if err != nil {
 				return 0, err
@@ -384,7 +401,7 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return 0, err
 			}
-			if err == nil && frozen.ConnectionID == src.ConnectionID {
+			if err == nil && frozen.ConnectionID == connID(src.ConnectionID) {
 				in.workspacePin = &WorkspacePin{ExternalID: frozen.ExternalProjectID, Root: frozen.Workspace}
 			}
 		}

@@ -32,11 +32,11 @@ func TestContractTaskLinksAndAcceptedHandoff(t *testing.T) {
 	forPlacements(t, func(t *testing.T, p placement) {
 		store, task := contractTask(t, p)
 		fake := &documentHarness{}
-		adapters := map[int64]execution.Adapter{task.ConnectionID: fake}
+		adapters := map[int64]execution.Adapter{task.Connection(): fake}
 		var svc *engine.Engine
 		if p.remote {
 			rig := remotetest.NewWithConnectors(t, remoteMachine, adapters, map[string]harness.Connector{
-				task.Harness: documentLinkConnector{connectionID: task.ConnectionID},
+				task.HarnessKind(): documentLinkConnector{connectionID: task.Connection()},
 			})
 			svc = engine.NewForMachines(store, documentHarnesses, rig.Set(), nil)
 		} else {
@@ -112,7 +112,7 @@ func TestContractTaskLinksAndAcceptedHandoff(t *testing.T) {
 		}
 
 		next, err := store.CreateTask(ctx, db.NewTask{
-			ProjectID: task.ProjectID, ConnectionID: task.ConnectionID, Title: "Follow-up", Prompt: "Build on the result",
+			ProjectID: task.ProjectID, ConnectionID: task.Connection(), Title: "Follow-up", Prompt: "Build on the result",
 			ExecutionConfig: task.ExecutionConfig, Needs: []int64{task.ID},
 		})
 		if err != nil {

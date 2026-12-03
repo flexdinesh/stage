@@ -141,7 +141,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
             </div>
           ) : null}
           <SessionToolbarActions key={`buttons:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.buttons} run={run} />
-          <DeclaredActions key={`forms:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.forms} run={run} connectionId={connectionId} className="max-md:basis-full" />
+          <DeclaredActions key={`forms:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.forms} run={run} connectionId={connectionId ?? undefined} className="max-md:basis-full" />
         </div>
       ) : null}
     />
@@ -155,7 +155,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const offline = activity.fetchStatus === "paused" || (activityError instanceof ApiError && activityError.status === 503);
 
   return (
-    <section aria-label={`${harness} session`} className="flex min-w-0 flex-col gap-3.5">
+    <section aria-label={kind === null ? "Session" : `${harness} session`} className="flex min-w-0 flex-col gap-3.5">
       {header}
       {current || attempt === undefined ? null : <PastSessionBanner taskId={task.id} attempt={attempt} />}
       <QueryState isPending={!current && past.isPending} error={current ? null : past.error} hasData={current || snapshot !== undefined}>

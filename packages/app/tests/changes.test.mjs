@@ -46,6 +46,19 @@ test("a new harness or project also carries the config the server checks against
   });
 });
 
+test("switching to no harness clears the workspace and sends no config", () => {
+  const pinned = { ...task, workspaceId: "ws_saved" };
+  const { executionConfig: _config, ...rest } = taskEditBaseline(pinned);
+  const next = { ...rest, connectionId: null, workspaceId: null };
+  assert.deepEqual(taskEditChanges(taskEditBaseline(pinned), next), { connectionId: null, workspaceId: null });
+});
+
+test("a task with no harness yet keeps null as its unchanged connection", () => {
+  const none = { ...task, connectionId: null, executionConfig: null };
+  const next = { ...taskEditBaseline(none), title: "Renamed" };
+  assert.deepEqual(taskEditChanges(taskEditBaseline(none), next), { title: "Renamed" });
+});
+
 test("a changed image set is sent as the exact set", () => {
   const next = { ...taskEditBaseline(task), attachmentIds: [11, 12] };
   assert.deepEqual(taskEditChanges(taskEditBaseline(task), next), { attachmentIds: [11, 12] });

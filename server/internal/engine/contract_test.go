@@ -354,7 +354,7 @@ func TestContractSchedulesAndHandoffPreserveScopedConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if spawned.ConnectionID != 2 || spawned.ExecutionConfig == nil || spawned.ExecutionConfig.Model != "brain-7" {
+		if spawned.Connection() != 2 || spawned.ExecutionConfig == nil || spawned.ExecutionConfig.Model != "brain-7" {
 			t.Fatalf("schedule lost contract: %+v", spawned)
 		}
 		if _, err = svc.Coordinator.StartTask(ctx, spawned.ID); err != nil {

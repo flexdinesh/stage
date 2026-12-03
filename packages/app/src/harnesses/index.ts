@@ -33,12 +33,14 @@ const registered = (): readonly (readonly [Harness, HarnessSlots])[] => [
 ];
 
 /** A kind's entry, or the generic one. */
-export function harnessSlots(kind: Harness): HarnessSlots {
+/** Null (no harness yet) reads the generic slots. */
+export function harnessSlots(kind: Harness | null): HarnessSlots {
+  if (kind === null) return GENERIC_SLOTS;
   if (import.meta.env.DEV && kind === SESSION_FIXTURE_KIND) return { ...GENERIC_SLOTS, session: SESSION_FIXTURE_SLOTS };
   return registered().find(([k]) => k === kind)?.[1] ?? GENERIC_SLOTS;
 }
 
-export function harnessSessionSlots(kind: Harness): SessionSlots | undefined {
+export function harnessSessionSlots(kind: Harness | null): SessionSlots | undefined {
   return harnessSlots(kind).session;
 }
 

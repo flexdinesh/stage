@@ -196,13 +196,13 @@ func TestSharedLocalHarnessLaunchAndReportBack(t *testing.T) {
 			var task client.Task
 			browserPost(t, owner, proxy.URL, "/api/tasks",
 				fmt.Sprintf(`{"projectId":%d,"connectionId":%d,"workspaceId":%q,"title":"Report back","prompt":%q,"start":true}`, project.ID, status.ConnectionID, workspace.WorkspaceID, prompt), 201, &task)
-			if task.ExternalSessionID == nil || task.ConnectionID != status.ConnectionID || task.State != "running" {
+			if task.ExternalSessionID == nil || task.Connection() != status.ConnectionID || task.State != "running" {
 				if task.LastError != nil {
 					t.Logf("launch error: %s", *task.LastError)
 				}
 				t.Fatalf("launched task: %+v", task)
 			}
-			ref := db.SessionRef{ConnectionID: task.ConnectionID, ExternalSessionID: *task.ExternalSessionID}
+			ref := db.SessionRef{ConnectionID: task.Connection(), ExternalSessionID: *task.ExternalSessionID}
 			delivered := tc.prompt(t, ref.ExternalSessionID)
 			for _, want := range []string{prompt, fmt.Sprintf("Stage taskId: %d.", task.ID), tc.callerEnv, agentURL, "STAGE_AGENT_URL", "--url", "curl --unix-socket"} {
 				if !strings.Contains(delivered, want) {

@@ -223,7 +223,7 @@ Usage:
                                       TARGET is --connection ID, --task ID, or --project ID --on-connection ID --workspace-id ID
   stage task ls [--project P] [--state S,..] [-q TEXT] [--closed true|all] [--limit N]
   stage task show ID
-  stage task add --title T --prompt TEXT|- [config] [--needs ID,..] [--after-me] [--tree ID]
+  stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--after-me] [--tree ID]
                    [--start-mode auto|manual|inherit]
                    [--start-at YYYY-MM-DDTHH:mm --tz ZONE] [--start]
   stage task edit ID [config] [--start-at TIME --tz ZONE | --start-at ""]
@@ -267,7 +267,7 @@ Usage:
   stage tree dissolve ID              detach every task (needs go) and archive the tree
   stage schedule ls [--project P]
   stage schedule show ID
-  stage schedule add --title T --prompt TEXT --cron CRON --tz ZONE [config] [--paused]
+  stage schedule add --title T [--prompt TEXT] --cron CRON --tz ZONE [config] [--paused]
   stage schedule edit ID [config] [--cron CRON] [--tz ZONE]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
@@ -281,7 +281,8 @@ Usage:
 
 Config: --connection ID --workspace-id ID from projects ls (optional --project P)
         --workspace-id "" clears the workspace on a backlog task.
-        Planning backlog: --connection ID --project P
+        Planning backlog: --project P (no harness: any agent can claim it; start needs
+        --connection and --workspace-id). Edit: --no-connection removes the harness.
         --execution-config JSON (models ls shows the choices,
         including launch options such as a worktree, its base ref or branch)
         --prompt-file PATH --image PATH...

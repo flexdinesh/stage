@@ -454,7 +454,7 @@ func assertSharedWorkflowSchedule(t *testing.T, origin string, creator, member *
 	browserPost(t, creator, origin, "/api/schedules", fmt.Sprintf(
 		`{"title":"Worker schedule","prompt":"Run scheduled work","connectionId":%d,"workspaceId":%q,"cron":"0 3 * * *","tz":"UTC","paused":true}`,
 		target.ConnectionID, target.WorkspaceID), http.StatusCreated, &schedule)
-	if schedule.CreatedBy != creatorID || schedule.ConnectionID != target.ConnectionID || schedule.WorkspaceID != target.WorkspaceID {
+	if schedule.CreatedBy != creatorID || schedule.Connection() != target.ConnectionID || schedule.WorkspaceID != target.WorkspaceID {
 		t.Fatalf("schedule creation: %+v", schedule)
 	}
 	path := fmt.Sprintf("/api/schedules/%d", schedule.ID)

@@ -75,6 +75,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	59: {{name: "one open agent claim per task and per tree", seed: seedV0040SharedAccess, check: checkV0059AgentClaims}},
 	60: {{name: "handoff column dropped; startable tasks that had it off journaled", seed: seedV0060Handoff, check: checkV0060HandoffAlwaysOn}},
 	61: {{name: "steering tables, hold, note and playbook dropped; other snippets kept", seed: seedV0061Steering, check: checkV0061DropTreeSteering}},
+	62: {{name: "task and schedule connection optional; rows kept", seed: seedV0062Connections, check: checkV0062OptionalConnection}},
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each
@@ -125,6 +126,32 @@ func checkV0061DropTreeSteering(t *testing.T, pool *sql.DB) {
 	wantPGRows(t, pool, `SELECT id || '|' || event || '|' || task_id || '|' || title FROM notifications`, "1|needs_input|6|T")
 	wantPGRows(t, pool, `SELECT id || '|' || title FROM task_trees WHERE id=9`, "9|Steered")
 	wantPGRows(t, pool, `SELECT name FROM snippets ORDER BY name`, "keep-me")
+}
+
+func seedV0062Connections(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`UPDATE tasks SET workspace_pin='{"externalId":"x","root":"/w"}', state_revision=2 WHERE id=6`,
+		`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id,workspace_pin) VALUES(3,4,'Nightly','p','0 2 * * *','UTC',4,'{"externalId":"x","root":"/w"}')`,
+	)(t, pool)
+}
+
+func checkV0062OptionalConnection(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT table_name || '|' || is_nullable || '|' || COALESCE(column_default,'none') FROM information_schema.columns
+WHERE table_name IN ('tasks','schedules') AND column_name='connection_id' ORDER BY table_name`, "schedules|YES|none", "tasks|YES|none")
+	wantPGRows(t, pool, `SELECT id || '|' || connection_id || '|' || (workspace_pin->>'root') || '|' || state_revision FROM tasks`, "6|4|/w|2")
+	wantPGRows(t, pool, `SELECT id || '|' || connection_id FROM schedules`, "3|4")
+	seedV0032(
+		`INSERT INTO tasks(id,project_id,title,prompt) VALUES(7,4,'Backlog for any agent','')`,
+		`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,paused) VALUES(4,4,'Draft','','0 2 * * *','UTC',true)`,
+	)(t, pool)
+	wantPGRows(t, pool, `SELECT id || '|' || COALESCE(connection_id::text,'null') FROM tasks ORDER BY id`, "6|4", "7|null")
+	wantPGRows(t, pool, `SELECT id || '|' || COALESCE(connection_id::text,'null') FROM schedules ORDER BY id`, "3|4", "4|null")
+	if _, err := pool.Exec(`INSERT INTO tasks(id,project_id,title,prompt,connection_id) VALUES(8,4,'x','',999)`); err == nil {
+		t.Fatal("accepted an unknown connection")
+	}
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {

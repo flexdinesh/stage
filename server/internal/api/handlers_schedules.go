@@ -25,7 +25,7 @@ type scheduleDetailJSON struct {
 func (s *server) scheduleJSON(sc db.Schedule) db.Schedule {
 	sc.ExecutionConfig = configForClient(sc.ExecutionConfig)
 	if sc.WorkspacePin != nil {
-		sc.WorkspaceID = db.WorkspaceID(sc.ConnectionID, sc.WorkspacePin.ExternalID, sc.WorkspacePin.Root)
+		sc.WorkspaceID = db.WorkspaceID(sc.Connection(), sc.WorkspacePin.ExternalID, sc.WorkspacePin.Root)
 	}
 	return sc
 }
@@ -77,7 +77,9 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &req, true); err != nil {
 		return err
 	}
-	if req.WorkspaceID.V == "" {
+	// A schedule names a connection and a workspace, or neither while paused
+	// (a draft, ADR 0019).
+	if req.WorkspaceID.V == "" && (req.ConnectionID != nil || !req.Paused) {
 		return db.DestinationRequired()
 	}
 	if req.TreeID != nil || req.Needs != nil || req.NeedsSession != nil || req.StartMode != nil ||
@@ -145,14 +147,15 @@ func (s *server) updateSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &p, false); err != nil {
 		return err
 	}
-	if p.WorkspaceID.Null {
+	if p.WorkspaceID.Null && !p.ConnectionID.Null {
 		return db.DestinationRequired()
 	}
 	current, err := s.Store.GetSchedule(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	p.ValidatedConnection, p.ValidatedProject, p.ValidatedBinding = current.ConnectionID, current.ProjectID, current.BindingID
+	p.Validated = true
+	p.ValidatedConnection, p.ValidatedProject, p.ValidatedBinding = current.Connection(), current.ProjectID, current.BindingID
 	p.ValidatedWorkspace = current.WorkspacePin
 	if err := validateConfigPatch(configPatch{
 		ProjectID: &p.ProjectID, Title: &p.Title, Prompt: &p.Prompt,
@@ -160,7 +163,7 @@ func (s *server) updateSchedule(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
-	original := taskDestination{current.ConnectionID, current.WorkspaceID}
+	original := taskDestination{current.Connection(), current.WorkspaceID}
 	if err := s.validateDestinationPatch(r.Context(), original, p.ConnectionID, &p.ProjectID, p.WorkspaceID,
 		current.ExecutionConfig, p.ExecutionConfig, current.Attachments, p.AttachmentIDs); err != nil {
 		return err

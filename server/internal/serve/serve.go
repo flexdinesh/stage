@@ -282,13 +282,16 @@ func Run(ctx context.Context, o Options) error {
 	notifier := notify.New(store, cfg.PublicURL, logger)
 	notifier.SharedAccess = access != nil
 	// One release and one schedule runner per active connection, on every
-	// machine; the sets follow instance switches.
+	// machine; the sets follow instance switches. Ready marking runs once,
+	// with or without connections (a member with no harness reads ready).
 	releases := newPerConnection(store, func(id int64) *release.Runner {
 		r := release.NewRunner(store, eng.Coordinator, logger)
 		r.ConnectionID = id
-		r.OnReady = notifier.OnReady
+		r.Ready = false
 		return r
 	})
+	ready := release.NewReadyRunner(store, logger)
+	ready.OnReady = notifier.OnReady
 	var scheduleSince time.Time
 	schedules := newPerConnection(store, func(id int64) *schedule.Runner {
 		sc := schedule.NewRunner(store, eng.Coordinator, logger)
@@ -299,6 +302,7 @@ func Run(ctx context.Context, o Options) error {
 	})
 	kickTrees := func() {
 		releases.Each(func(r *release.Runner) { r.Kick() })
+		ready.Kick()
 	}
 	// The coordinator and runners follow the machine's adapters.
 	local.OnChange(func(old, next int64) {
@@ -314,12 +318,14 @@ func Run(ctx context.Context, o Options) error {
 	// Hooks only queue work; set before RecoverLaunching emits transitions.
 	eng.Coordinator.OnTransition = func(ctx context.Context, c workevent.TaskChange) {
 		releases.Each(func(r *release.Runner) { r.OnTransition(ctx, c) })
+		ready.OnTransition(ctx, c)
 		eng.Observe.Kick()
 		notifier.OnTransition(ctx, c)
 		inbox.Signal()
 	}
 	eng.Coordinator.OnObservedTransition = func(ctx context.Context, c workevent.TaskChange) {
 		releases.Each(func(r *release.Runner) { r.OnTransition(ctx, c) })
+		ready.OnTransition(ctx, c)
 		eng.Observe.Kick()
 		inbox.Signal()
 	}
@@ -436,6 +442,7 @@ func Run(ctx context.Context, o Options) error {
 		wg.Go(func() { pruneNotifications(systemCtx, store, logger, inbox.Signal) })
 		wg.Go(func() { eng.Run(systemCtx) })
 		wg.Go(func() { releases.Run(systemCtx) })
+		wg.Go(func() { ready.Run(systemCtx) })
 		wg.Go(func() { schedules.Run(systemCtx) })
 		wg.Go(func() { moved.Run(systemCtx) })
 		wg.Go(func() { sweepStagedAttachments(systemCtx, store, logger) })

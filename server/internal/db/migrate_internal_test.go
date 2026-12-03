@@ -331,10 +331,10 @@ func TestLegacyScheduleTemplatesPreserveTextAcrossJournalParts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.RefreshWorkspaces(ctx, schedule.ConnectionID, []execution.WorkspaceInfo{{ID: "p", WorkspaceRoot: "/w"}}); err != nil {
+			if _, err := s.RefreshWorkspaces(ctx, schedule.Connection(), []execution.WorkspaceInfo{{ID: "p", WorkspaceRoot: "/w"}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.UpdateSchedule(ctx, 1, SchedulePatch{WorkspaceID: Optional[string]{Set: true, V: WorkspaceID(schedule.ConnectionID, "p", "/w")}}); err != nil {
+			if _, err := s.UpdateSchedule(ctx, 1, SchedulePatch{WorkspaceID: Optional[string]{Set: true, V: WorkspaceID(schedule.Connection(), "p", "/w")}}); err != nil {
 				t.Fatal(err)
 			}
 			manual, err := s.RunScheduleNow(ctx, 1)

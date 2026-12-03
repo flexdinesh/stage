@@ -20,7 +20,7 @@ import (
 func observationTask(t *testing.T, placement placement) (*db.Store, db.Task, execution.SessionRef) {
 	t.Helper()
 	store, task := contractTask(t, placement)
-	ref := execution.SessionRef{ConnectionID: task.ConnectionID, ExternalSessionID: "observed-session"}
+	ref := execution.SessionRef{ConnectionID: task.Connection(), ExternalSessionID: "observed-session"}
 	if _, err := store.TransitionTask(t.Context(), db.Transition{TaskID: task.ID, To: db.StateRunning, Session: &ref}); err != nil {
 		t.Fatal(err)
 	}

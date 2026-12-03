@@ -248,8 +248,14 @@ func TestTaskCommands(t *testing.T) {
 	if code, _, stderr := h.run("", "task", "show", "999"); code != 1 || !strings.Contains(stderr, "404") {
 		t.Fatalf("missing task: %d %s", code, stderr)
 	}
-	if code, _, _ := h.run("", "task", "add", "--project", "1", "--title", "x"); code != 2 {
-		t.Fatalf("missing prompt exit %d", code)
+	if code, _, _ := h.run("", "task", "add", "--project", "1", "--prompt", "x"); code != 2 {
+		t.Fatalf("missing title exit %d", code)
+	}
+	if code, _, _ := h.run("", "task", "add", "--project", "1", "--title", "x", "--no-connection"); code != 2 {
+		t.Fatalf("--no-connection on add exit %d", code)
+	}
+	if code, _, _ := h.run("", "task", "edit", "1", "--connection", "1", "--no-connection"); code != 2 {
+		t.Fatalf("--connection with --no-connection exit %d", code)
 	}
 	if code, _, _ := h.run("", "task", "show"); code != 2 {
 		t.Fatalf("missing id exit %d", code)

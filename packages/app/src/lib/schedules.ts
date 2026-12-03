@@ -260,3 +260,12 @@ export function lastRun(taskId: number, state: TaskState): LastRun {
       return { kind: "quiet", word: state };
   }
 }
+
+/**
+ * Why a schedule with no harness yet cannot resume or run (the server answers destination_required); null when it
+ * names a connection, and the server checks the rest.
+ */
+export function scheduleDestinationBlock(s: { connectionId: number | null }, action: "resume" | "run"): string | null {
+  if (s.connectionId !== null) return null;
+  return `Choose a harness and workspace in Edit before ${action === "resume" ? "resuming" : "running"}.`;
+}

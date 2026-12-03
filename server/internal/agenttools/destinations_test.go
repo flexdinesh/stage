@@ -70,7 +70,7 @@ func TestMCPExactDestinations(t *testing.T) {
 
 	var root client.Task
 	mustCall(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 1, "title": "Root", "prompt": "plan"}, &root)
-	if root.ProjectID != p.ID || root.ConnectionID != 1 || root.WorkspaceID != "" || root.State != db.StateBacklog {
+	if root.ProjectID != p.ID || root.Connection() != 1 || root.WorkspaceID != "" || root.State != db.StateBacklog {
 		t.Fatalf("unresolved backlog: %+v", root)
 	}
 	if msg := call(t, cs, "start_task", map[string]any{"id": root.ID}, nil); !strings.Contains(msg, "Choose a connection and workspace before launching") {
@@ -96,7 +96,7 @@ func TestMCPExactDestinations(t *testing.T) {
 	args["executionConfig"] = map[string]any{"model": "one"}
 	var task client.Task
 	mustCall(t, cs, "create_task", args, &task)
-	if task.ConnectionID != 7 || task.WorkspaceID != one || task.ProjectID == 0 || task.ProjectID == p.ID ||
+	if task.Connection() != 7 || task.WorkspaceID != one || task.ProjectID == 0 || task.ProjectID == p.ID ||
 		task.TreeID == nil || *task.TreeID != tree.ID || task.OriginSession == nil || *task.OriginSession != *caller {
 		t.Fatalf("exact member: %+v", task)
 	}

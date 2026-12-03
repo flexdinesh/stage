@@ -213,7 +213,7 @@ func (s *Service) syncConnection(ctx context.Context, id int64, freshSessions bo
 			return r, errors.Join(append(errs, err)...)
 		}
 		for _, t := range tasks {
-			if t.ConnectionID != id || t.Session == nil {
+			if t.Connection() != id || t.Session == nil {
 				continue
 			}
 			if err := s.poller.PollTask(ctx, t); err != nil {

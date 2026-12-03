@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  scheduleDestinationBlock,
   DEFAULT_REPEAT,
   buildCron,
   cronSummary,
@@ -102,4 +103,10 @@ test("a preview key is stable by value and round-trips its input", () => {
   assert.equal(previewKey("0 9 * * *", "Europe/Paris"), previewKey("0 9 * * *", "Europe/Paris"));
   assert.deepEqual(parsePreviewKey(previewKey("*/5 * * * *", "UTC")), { cron: "*/5 * * * *", tz: "UTC" });
   assert.equal(parsePreviewKey(null), null);
+});
+
+test("scheduleDestinationBlock: a schedule with no harness yet cannot resume or run", () => {
+  assert.equal(scheduleDestinationBlock({ connectionId: null }, "resume"), "Choose a harness and workspace in Edit before resuming.");
+  assert.equal(scheduleDestinationBlock({ connectionId: null }, "run"), "Choose a harness and workspace in Edit before running.");
+  assert.equal(scheduleDestinationBlock({ connectionId: 3 }, "run"), null);
 });

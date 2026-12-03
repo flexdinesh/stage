@@ -27,7 +27,7 @@ func (s *Service) pollConnection(ctx context.Context, id int64) error {
 		return e
 	}
 	for _, t := range tasks {
-		if t.ConnectionID != id {
+		if t.Connection() != id {
 			continue
 		}
 		if ctx.Err() != nil {

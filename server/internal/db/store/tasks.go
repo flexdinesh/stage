@@ -49,20 +49,39 @@ const (
 	ReadinessReady   Readiness = "ready"
 )
 
+// Connection is the task's harness connection id, 0 when it names none.
+func (t Task) Connection() int64 {
+	if t.ConnectionID == nil {
+		return 0
+	}
+	return *t.ConnectionID
+}
+
+// HarnessKind is the task's harness kind, "" without a connection.
+func (t Task) HarnessKind() string {
+	if t.Harness == nil {
+		return ""
+	}
+	return *t.Harness
+}
+
 type Task struct {
 	ExecutionConfig *execution.Config `json:"executionConfig"`
 	Launch          *Attempt          `json:"launch,omitempty"`
-	ConnectionID    int64             `json:"connectionId"`
-	BindingID       *int64            `json:"bindingId"`
-	WorkspaceID     string            `json:"workspaceId,omitempty"`
-	WorkspacePin    *WorkspacePin     `json:"-"`
-	Workspace       *TaskWorkspace    `json:"workspace"`
+	// ConnectionID: nil while the task names no harness connection
+	// (backlog any agent can claim; ADR 0019).
+	ConnectionID *int64         `json:"connectionId"`
+	BindingID    *int64         `json:"bindingId"`
+	WorkspaceID  string         `json:"workspaceId,omitempty"`
+	WorkspacePin *WorkspacePin  `json:"-"`
+	Workspace    *TaskWorkspace `json:"workspace"`
 	// AgentRun: the task's agent claim for its current attempt (nil: none;
 	// ADR 0016).
 	AgentRun *AgentRun `json:"agentRun"`
-	// Harness of the connection; ConnectionActive is false once its
-	// instance was replaced (ConnectionLabel names that instance).
-	Harness                 string      `json:"harness"`
+	// Harness of the connection (nil without one); ConnectionActive is
+	// false once its instance was replaced or without a connection
+	// (ConnectionLabel names that instance).
+	Harness                 *string     `json:"harness"`
 	ConnectionActive        bool        `json:"connectionActive"`
 	ConnectionLabel         string      `json:"connectionLabel"`
 	SessionIdentityID       *int64      `json:"-"`
@@ -308,7 +327,7 @@ type TaskInsert struct {
 	StartTz         *string
 	ScheduleID      *int64
 	StartMode       *StartMode
-	ConnectionID    int64
+	ConnectionID    *int64
 	OriginSessionID *int64
 	ExecutionConfig *execution.Config
 	CreatedBy       int64
@@ -335,7 +354,7 @@ type TaskEditState struct {
 	State           TaskState
 	ExecutionConfig *execution.Config
 	Adopted         bool
-	ConnectionID    int64
+	ConnectionID    *int64
 	ProjectID       int64
 	BindingID       *int64
 	WorkspacePin    *WorkspacePin `json:"-"`

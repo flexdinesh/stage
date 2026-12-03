@@ -109,7 +109,7 @@ func TestUnresolvedBacklogRequiresExactWorkspaceBeforeLaunch(t *testing.T) {
 			var planned db.Task
 			e.must("POST", "/api/tasks", body, 201, &planned)
 			if planned.WorkspaceID != "" || planned.BindingID != nil || planned.ProjectID != p.ID ||
-				planned.ConnectionID != 1 || planned.State != db.StateBacklog {
+				planned.Connection() != 1 || planned.State != db.StateBacklog {
 				t.Fatalf("unresolved task inherited a destination: %+v", planned)
 			}
 			checkRequired := func(path string, body any) {
@@ -179,17 +179,17 @@ func TestConnectionPatchRequiresWorkspaceSelection(t *testing.T) {
 	}
 	checkPatch(schedulePath, map[string]any{"connectionId": second, "workspaceId": nil, "executionConfig": config}, "destination_required")
 	e.must("GET", schedulePath, nil, 200, &schedule)
-	if schedule.ConnectionID != first || schedule.WorkspaceID != firstWorkspace {
+	if schedule.Connection() != first || schedule.WorkspaceID != firstWorkspace {
 		t.Fatalf("rejected patch moved schedule: %+v", schedule)
 	}
 	var cleared db.Task
 	e.must("PATCH", draftPath, map[string]any{"connectionId": second, "workspaceId": nil, "executionConfig": config}, 200, &cleared)
-	if cleared.ConnectionID != second || cleared.WorkspaceID != "" || cleared.BindingID != nil {
+	if cleared.Connection() != second || cleared.WorkspaceID != "" || cleared.BindingID != nil {
 		t.Fatalf("connection change populated an omitted workspace: %+v", cleared)
 	}
 	e.must("POST", draftPath+"/start", nil, 409, nil)
 	e.must("PATCH", schedulePath, map[string]any{"connectionId": second, "workspaceId": secondWorkspace, "executionConfig": config}, 200, &schedule)
-	if schedule.ConnectionID != second || schedule.WorkspaceID != secondWorkspace || schedule.BindingID != nil {
+	if schedule.Connection() != second || schedule.WorkspaceID != secondWorkspace || schedule.BindingID != nil {
 		t.Fatalf("schedule did not save the exact pair: %+v", schedule)
 	}
 }
@@ -228,11 +228,15 @@ func TestLegacyProjectCannotBorrowSharedDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := map[string]any{"projectId": projectID, "title": "Choose a destination", "prompt": "p"}
-	var refused errOut
-	e.must("POST", "/api/tasks", in, 409, &refused)
-	if refused.Code != "destination_required" {
-		t.Fatalf("legacy selector repair = %+v", refused)
+	// No connection plans backlog with no harness: the default is not borrowed.
+	var planned struct {
+		ConnectionID *int64 `json:"connectionId"`
 	}
+	e.must("POST", "/api/tasks", in, 201, &planned)
+	if planned.ConnectionID != nil {
+		t.Fatalf("borrowed the default connection: %+v", planned)
+	}
+	var refused errOut
 	in["connectionId"] = other
 	in["workspaceId"] = db.WorkspaceID(preferred, "repo", hostedWorkspace)
 	e.must("POST", "/api/tasks", in, 409, &refused)

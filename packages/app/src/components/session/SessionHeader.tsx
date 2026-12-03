@@ -15,8 +15,8 @@ export function SessionHeader({
   task, kind, harness, attempt, state, reason, sessionId, extra, actions,
 }: {
   task: TaskDetail;
-  /** The shown attempt's harness (a past attempt may have run on another). */
-  kind: Harness;
+  /** The shown attempt's harness (a past attempt may have run on another); null: no harness yet. */
+  kind: Harness | null;
   harness: string;
   attempt: number | undefined;
   state?: string | undefined;
@@ -30,7 +30,7 @@ export function SessionHeader({
       title={
         <span className="inline-flex items-center gap-2">
           <HarnessMark kind={kind} size={16} label={false} />
-          {harness} session
+          {kind === null ? "Session" : `${harness} session`}
         </span>
       }
       actions={<AttemptSwitcher taskId={task.id} sessions={task.sessions} selected={attempt} />}

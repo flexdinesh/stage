@@ -314,7 +314,7 @@ func pinDestination(ctx context.Context, tx store.Tx, taskID int64, attempt int,
 	if err != nil {
 		return err
 	}
-	if check != nil && (task.ConnectionID != check.ConnectionID || task.WorkspacePin == nil ||
+	if check != nil && (connID(task.ConnectionID) != check.ConnectionID || task.WorkspacePin == nil ||
 		*task.WorkspacePin != check.WorkspacePin || !sameLaunchConfig(task.ExecutionConfig, check.Config)) {
 		return Conflict("The destination or launch options changed. Review the task and start again.")
 	}

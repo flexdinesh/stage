@@ -123,7 +123,7 @@ func checkUpgradedProjectHistory(t *testing.T, s *Store) {
 		{9, 5, 5, 1, ""},
 	} {
 		task, err := s.GetTask(ctx, want.id)
-		if err != nil || task.ProjectID != want.project || task.ConnectionID != want.connection || task.CreatedBy != want.creator || task.WorkspaceID != want.workspace {
+		if err != nil || task.ProjectID != want.project || task.Connection() != want.connection || task.CreatedBy != want.creator || task.WorkspaceID != want.workspace {
 			t.Errorf("task %d: %+v, %v, want %+v", want.id, task, err, want)
 		}
 		if want.id == 9 && (task.ArchivedAt == nil || task.ConnectionActive || task.Session == nil || *task.Session != (SessionRef{ConnectionID: 5, ExternalSessionID: "old-session"})) {
@@ -138,7 +138,7 @@ func checkUpgradedProjectHistory(t *testing.T, s *Store) {
 		{7, 5, 1, ""},
 	} {
 		schedule, err := s.GetSchedule(ctx, want.id)
-		if err != nil || schedule.ProjectID != 4 || schedule.ConnectionID != want.connection || schedule.CreatedBy != want.creator || schedule.WorkspaceID != want.workspace {
+		if err != nil || schedule.ProjectID != 4 || schedule.Connection() != want.connection || schedule.CreatedBy != want.creator || schedule.WorkspaceID != want.workspace {
 			t.Errorf("schedule %d: %+v, %v, want %+v", want.id, schedule, err, want)
 		}
 	}

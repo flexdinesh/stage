@@ -8,7 +8,7 @@ import { statusChipView } from "../StateBadge.tsx";
 import { AppButton, Button, Chip, IdTag, InlineError, Meta, TextButton, TextLink, cx, errorText, needEdgeClass } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
-import { BlockedReason, useLaunchGate, useStartTask } from "../LaunchGate.tsx";
+import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 import { canFinishElsewhere, isAgentRun, sessionUnfollowed } from "../../lib/agentRun.ts";
 import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, useReleaseTask } from "../AgentRun.tsx";
@@ -29,7 +29,7 @@ export function NodeChip({
   groupClassName?: string | undefined;
 }) {
   // A ready task its connection cannot launch reads backlog.
-  const blocked = useLaunchGate()(task) !== null;
+  const blocked = useReadyBlocked(task);
   const chips = statusChips(task, { blocked }).map((c) => {
     const { label, tone } = statusChipView(c);
     return (
@@ -151,7 +151,7 @@ export function TreeNode({
   onSelect: (id: number) => void;
 }) {
   const { pending, failed } = pendingNeeds(task, byId);
-  const blocked = useLaunchGate()(task) !== null;
+  const blocked = useReadyBlocked(task);
   const when = inState(task, undefined, { blocked });
   const ran = task.state === "done" ? duration(task.runStartedAt, task.runEndedAt) : null;
   const titleCls = "truncate text-ui font-medium after:absolute after:inset-0";

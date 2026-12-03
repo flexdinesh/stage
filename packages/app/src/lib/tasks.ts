@@ -56,10 +56,15 @@ export function taskEditBaseline(task: Pick<Task, "projectId" | "title" | "promp
 /**
  * The update body for a full edit: only the fields that differ from the baseline, so an untouched field never
  * reverts a change another client made while the form was open. A new project or harness also carries the
- * execution config, which the server checks against them.
+ * execution config, which the server checks against them. Switching to no harness clears the workspace and sends no
+ * config: the server clears both with the connection.
  */
 export function taskEditChanges(baseline: UpdateTaskRequest, next: UpdateTaskRequest): UpdateTaskRequest {
   const body = changedFields(baseline, next);
+  if (body.connectionId === null) {
+    delete body.executionConfig;
+    return { ...body, workspaceId: null };
+  }
   if (body.projectId === undefined && body.connectionId === undefined && body.workspaceId === undefined) return body;
   return {
     ...body,

@@ -13,36 +13,39 @@ export interface Harnesses {
   connectedList: readonly HarnessConnection[];
   /** Every harness kind the server knows, in its order. */
   descriptors: readonly HarnessDescriptor[];
-  descriptor: (kind: Harness) => HarnessDescriptor | undefined;
-  /** A kind's display name ("T3"); the kind itself while descriptors load. */
-  kindName: (kind: Harness) => string;
-  connection: (id: number) => HarnessConnection | undefined;
+  /** Undefined for null (a task with no harness yet). */
+  descriptor: (kind: Harness | null) => HarnessDescriptor | undefined;
+  /** A kind's display name ("T3"); the kind itself while descriptors load; "Harness" for null (no harness yet). */
+  kindName: (kind: Harness | null) => string;
+  /** Id lookups take null (no harness yet) and answer as for an unknown id. */
+  connection: (id: number | null) => HarnessConnection | undefined;
   /** The connection's harness name; "Harness" for an id not (yet) loaded. */
-  name: (id: number) => string;
-  harness: (id: number) => Harness | null;
+  name: (id: number | null) => string;
+  harness: (id: number | null) => Harness | null;
   /** False for retired and unknown ids. */
-  active: (id: number) => boolean;
+  active: (id: number | null) => boolean;
   /** True only for a loaded connection that was replaced (unknown ids are not retired). */
-  retired: (id: number) => boolean;
+  retired: (id: number | null) => boolean;
   /** True for a loaded active connection that is not set up (disconnected, or never connected). */
-  unconfigured: (id: number) => boolean;
-  label: (id: number) => string;
+  unconfigured: (id: number | null) => boolean;
+  label: (id: number | null) => string;
   /** The active connection of a harness, or null when none. */
   activeId: (harness: Harness) => number | null;
   activeConnection: (harness: Harness) => HarnessConnection | undefined;
 }
 
 export function harnessLookup(list: readonly HarnessConnection[], descriptors: readonly HarnessDescriptor[] = []): Harnesses {
-  const byId = new Map(list.map((c) => [c.id, c]));
+  const ids = new Map(list.map((c) => [c.id, c]));
+  const byId = { get: (id: number | null) => (id === null ? undefined : ids.get(id)) };
   const byKind = new Map(descriptors.map((d) => [d.kind, d]));
   const activeConnection = (h: Harness) => list.find((c) => c.harness === h && c.active);
-  const kindName = (kind: Harness) => byKind.get(kind)?.name ?? kind;
+  const kindName = (kind: Harness | null) => (kind === null ? "Harness" : (byKind.get(kind)?.name ?? kind));
   return {
     list,
     activeList: list.filter((c) => c.active),
     connectedList: list.filter((c) => c.active && c.configured),
     descriptors,
-    descriptor: (kind) => byKind.get(kind),
+    descriptor: (kind) => (kind === null ? undefined : byKind.get(kind)),
     kindName,
     connection: (id) => byId.get(id),
     name: (id) => {
@@ -69,8 +72,15 @@ export function harnessLookup(list: readonly HarnessConnection[], descriptors: r
 export const isDisconnected = (c: Pick<HarnessConnection, "active" | "configured" | "label" | "tasks" | "bindings">): boolean =>
   c.active && !c.configured && (c.label !== "" || c.tasks > 0 || c.bindings > 0);
 
-/** The task ran on a connection another instance replaced: read-only history. */
-export const isRetired = (t: { connectionActive?: boolean }) => t.connectionActive === false;
+/** Where a task or schedule with no connection names its harness: Stage cannot launch it yet. */
+export const NO_HARNESS = "No harness yet";
+
+/**
+ * The task ran on a connection another instance replaced: read-only history. A task with no harness yet (connection
+ * or harness null) also reads connectionActive false, but has nothing to retire.
+ */
+export const isRetired = (t: { connectionActive?: boolean; connectionId?: number | null; harness?: Harness | null }) =>
+  t.connectionActive === false && t.connectionId !== null && t.harness !== null;
 
 const quoted = (label: string) => (label === "" ? "" : ` '${label}'`);
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

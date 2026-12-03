@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -72,20 +73,78 @@ func TestRemovedWorkspaceFieldNamesLaunchOptions(t *testing.T) {
 	}
 }
 
-// With no harness binding and no default connection, a task or schedule
-// names its connection: there is no default harness.
-func TestConnectionRequiredWithoutBinding(t *testing.T) {
+// A task or schedule may name no harness connection (ADR 0019): backlog
+// any agent can claim, or a paused schedule draft. Starting needs both a
+// connection and a workspace.
+func TestTaskAndScheduleWithoutConnection(t *testing.T) {
 	e := newEnv(t)
 	var p project
 	e.must("POST", "/api/projects", map[string]any{"title": "Unbound"}, 201, &p)
-	msg := e.refused("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "x", "prompt": "y"}, 409)
-	if !strings.Contains(msg, "Choose a connection and workspace") {
-		t.Fatalf("task without connection: %q", msg)
+	var created struct {
+		ID              int64           `json:"id"`
+		ConnectionID    *int64          `json:"connectionId"`
+		Harness         *string         `json:"harness"`
+		Prompt          string          `json:"prompt"`
+		ExecutionConfig json.RawMessage `json:"executionConfig"`
 	}
-	msg = e.refused("POST", "/api/schedules", map[string]any{"projectId": p.ID, "title": "x", "prompt": "y", "cron": "0 2 * * *", "tz": "UTC"}, 409)
-	if !strings.Contains(msg, "Choose a connection and workspace") {
-		t.Fatalf("schedule without connection: %q", msg)
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "Plan it"}, 201, &created)
+	if created.ConnectionID != nil || created.Harness != nil || created.Prompt != "" {
+		t.Fatalf("task without connection = %+v", created)
 	}
+	if msg := e.refused("POST", fmt.Sprintf("/api/tasks/%d/start", created.ID), nil, 409); !strings.Contains(msg, "Choose a connection and workspace") {
+		t.Fatalf("start without connection: %q", msg)
+	}
+	for _, body := range []map[string]any{
+		{"projectId": p.ID, "title": "x", "start": true},
+		{"projectId": p.ID, "title": "x", "workspaceId": "ws_x"},
+		{"projectId": p.ID, "title": "x", "connectionId": nil, "workspaceId": "ws_x"},
+	} {
+		if msg := e.refused("POST", "/api/tasks", body, 409); !strings.Contains(msg, "Choose a connection and workspace") {
+			t.Fatalf("create %v: %q", body, msg)
+		}
+	}
+	e.refused("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "x", "executionConfig": map[string]any{"model": ""}}, 400)
+
+	// A task on a connection can drop it in backlog: workspace and config go too.
+	var planned struct {
+		ID           int64  `json:"id"`
+		ConnectionID *int64 `json:"connectionId"`
+	}
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "On T3", "prompt": "p", "connectionId": dbtest.T3Connection}, 201, &planned)
+	if planned.ConnectionID == nil || *planned.ConnectionID != dbtest.T3Connection {
+		t.Fatalf("planned on T3 = %+v", planned)
+	}
+	e.must("PATCH", fmt.Sprintf("/api/tasks/%d", planned.ID), map[string]any{"connectionId": nil, "workspaceId": nil}, 200, &created)
+	if created.ConnectionID != nil || created.Harness != nil {
+		t.Fatalf("cleared connection = %+v", created)
+	}
+	e.refused("PATCH", fmt.Sprintf("/api/tasks/%d", planned.ID), map[string]any{"connectionId": nil, "workspaceId": "ws_x"}, 409)
+
+	// Claiming needs neither a connection nor a workspace.
+	var claim struct {
+		Created bool `json:"created"`
+	}
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/claim", planned.ID), nil, 201, &claim)
+
+	// A schedule with no harness is a paused draft until it has one.
+	sched := map[string]any{"projectId": p.ID, "title": "x", "cron": "0 2 * * *", "tz": "UTC"}
+	if msg := e.refused("POST", "/api/schedules", sched, 409); !strings.Contains(msg, "Choose a connection and workspace") {
+		t.Fatalf("unpaused schedule without connection: %q", msg)
+	}
+	sched["paused"] = true
+	var draft struct {
+		ID           int64  `json:"id"`
+		ConnectionID *int64 `json:"connectionId"`
+		Paused       bool   `json:"paused"`
+	}
+	e.must("POST", "/api/schedules", sched, 201, &draft)
+	if draft.ConnectionID != nil || !draft.Paused {
+		t.Fatalf("schedule draft = %+v", draft)
+	}
+	e.refused("PATCH", fmt.Sprintf("/api/schedules/%d", draft.ID), map[string]any{"paused": false}, 409)
+	e.refused("POST", fmt.Sprintf("/api/schedules/%d/run", draft.ID), nil, 409)
+	sched["connectionId"] = dbtest.T3Connection
+	e.refused("POST", "/api/schedules", sched, 409) // a connection needs its workspace
 }
 
 // connectionId and executionConfig choose the harness and its config, on

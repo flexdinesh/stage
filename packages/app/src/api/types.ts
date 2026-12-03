@@ -675,11 +675,12 @@ export interface Task {
  launch?: LaunchRecovery;
   session: SessionRef | null;
   originSession: SessionRef | null;
-  connectionId: number;
+  /** Null for backlog with no harness yet: no workspace, empty execution config, Stage cannot launch it. */
+  connectionId: number | null;
   bindingId: number | null;
   workspaceId?: string;
   workspace: TaskWorkspace | null;
-  harness: Harness;
+  harness: Harness | null;
   /** False once the task's connection was replaced: read-only history, Stage no longer follows it. */
   connectionActive: boolean;
   /** The connection's T3 environment label or OpenCode address. */
@@ -1208,12 +1209,14 @@ export interface TaskList {
 }
 
 export interface CreateTaskRequest {
-  connectionId?: number;
+  /** Null or omitted saves backlog with no harness yet. */
+  connectionId?: number | null;
   /** Null saves an explicitly unresolved backlog item. */
   workspaceId?: string | null;
   executionConfig?: ExecutionConfig;
   projectId?: number;
   title: string;
+  /** Blank allowed: Stage sends the title when it launches the task. */
   prompt: string;
   initialNote?: string;
   /** Join this tree (default: the needs' tree, else a new tree when there are needs). */
@@ -1233,12 +1236,13 @@ export interface CreateTaskRequest {
 }
 
 export type DuplicateTaskRequest = Pick<CreateTaskRequest, "projectId" | "title" | "prompt" | "executionConfig" | "attachmentIds"> & {
-  connectionId: number;
+  connectionId: number | null;
   workspaceId: string | null;
 };
 
 export interface UpdateTaskRequest {
-  connectionId?: number;
+  /** Null (backlog only) clears connection, workspace and execution config. */
+  connectionId?: number | null;
   workspaceId?: string | null;
   executionConfig?: ExecutionConfig;
   projectId?: number;
@@ -1311,7 +1315,8 @@ export type ScheduleRunOutcome = (typeof SCHEDULE_RUN_OUTCOMES)[number];
 /** Recurring task template: each cron fire spawns a task with this config. */
 export interface Schedule {
   executionConfig?: ExecutionConfig | null;
-  connectionId: number;
+  /** Null implies no workspace; such a schedule stays paused. */
+  connectionId: number | null;
   bindingId: number | null;
   workspaceId?: string;
   originSession: SessionRef | null;
@@ -1367,7 +1372,8 @@ export interface ScheduleListQuery {
 }
 
 export interface CreateScheduleRequest {
-  connectionId?: number;
+  /** Null saves without a destination (paused only). */
+  connectionId?: number | null;
   workspaceId?: string;
   executionConfig?: ExecutionConfig;
   projectId?: number;

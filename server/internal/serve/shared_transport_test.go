@@ -545,7 +545,7 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 		{method: "PUT", path: "/api/harnesses/t3/settings", body: "{}"},
 		{method: "PUT", path: "/api/machines/1/harnesses/t3/settings", body: "{}"},
 		{method: "POST", path: "/api/auth/cli/login", body: "{}"},
-		{method: "POST", path: fmt.Sprintf("/api/connections/%d/observations", task.ConnectionID), body: `{"observations":[]}`},
+		{method: "POST", path: fmt.Sprintf("/api/connections/%d/observations", task.Connection()), body: `{"observations":[]}`},
 	} {
 		restricted.send(t, gw.HTTP, "http://stage", 403, nil)
 	}
@@ -578,7 +578,7 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 	defer disk.Close()
 	database := db.NewStore(disk)
 	cron, err := database.CreateSchedule(ctx, db.NewSchedule{
-		Title: "Cron paused for setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.ConnectionID, WorkspaceID: seed.WorkspaceID,
+		Title: "Cron paused for setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.Connection(), WorkspaceID: seed.WorkspaceID,
 		Cron: "*/5 * * * *", Tz: "UTC",
 	})
 	if err != nil {
@@ -592,7 +592,7 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 	}
 	tz := "UTC"
 	one, err := database.CreateTask(ctx, db.NewTask{
-		Title: "One-shot due during setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.ConnectionID, WorkspaceID: seed.WorkspaceID,
+		Title: "One-shot due during setup", Prompt: "work", ProjectID: seed.ProjectID, ConnectionID: seed.Connection(), WorkspaceID: seed.WorkspaceID,
 		StartAt: &due, StartTz: &tz,
 	})
 	if err != nil {

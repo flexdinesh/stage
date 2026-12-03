@@ -31,14 +31,14 @@ import { pendingHandoffNote } from "../lib/handoff.ts";
 import { useIdParam } from "../lib/params.ts";
 import { browserTimeZone, wallTime } from "../lib/schedules.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { canStart, isActive } from "../lib/tasks.ts";
+import { canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { configParts, launchParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
 import { HarnessMark } from "../components/HarnessMark.tsx";
-import { HarnessConnectionState } from "../components/ConnectionState.tsx";
+import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { machineTag, withMachine } from "../lib/machines.ts";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
@@ -123,7 +123,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       <div className="flex flex-col gap-3.5">
         {waiting ? (
           <Alert tone="need" actions={currentSession ? undefined : <AnswerLink taskId={task.id} />}>
-            {harness} needs input.
+            {task.harness === null ? "Needs input." : `${harness} needs input.`}
           </Alert>
         ) : null}
         <TabNav
@@ -133,7 +133,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
             { to: taskPath(task.id), label: "Task", end: true },
             {
               to: taskSessionPath(task.id),
-              label: `${harness} session`,
+              label: task.harness === null ? "Session" : `${harness} session`,
               icon: <HarnessMark kind={task.harness} size={14} label={false} />,
               marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
             },
@@ -375,7 +375,7 @@ export function TaskRoute() {
           <div className="flex min-w-0 flex-col gap-3.5">
             <StatePanel task={task} className="max-lg:hidden" />
             {task.tree === null ? <NoTreePanel task={task} /> : <TreePanel task={task} tree={task.tree} />}
-            <ConfigPanel task={task} />
+            <ConfigPanel task={task} onChooseHarness={() => setForm("edit")} />
           </div>
         </div>
       </div>
@@ -400,7 +400,8 @@ function StatePanel({ task, className }: { task: TaskDetail; className: string }
 
 const WORKSPACE_SOURCE = { pinned: "pinned at launch", chosen: "selected", primary: "primary" };
 
-function ConfigPanel({ task }: { task: TaskDetail }) {
+/** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
+function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarness: () => void }) {
   const { kindName, connection } = useHarnesses();
   const { machines } = useMachines();
   const workspace = task.workspace;
@@ -415,11 +416,15 @@ function ConfigPanel({ task }: { task: TaskDetail }) {
     <Panel title="Config">
       <Details>
         <Detail label="Harness">
-          <HarnessConnectionState connectionId={task.connectionId}>
-            {withMachine(kindName(task.harness), machineTag(machines, connection(task.connectionId)?.machineId ?? 0))}
-            {task.connectionLabel === "" ? null : <span className="text-muted"> {task.connectionLabel}</span>}
-            {isRetired(task) ? <span className="text-muted"> (replaced)</span> : null}
-          </HarnessConnectionState>
+          {task.connectionId === null ? (
+            <NoHarness onChoose={isFullyEditable(task) ? onChooseHarness : null} />
+          ) : (
+            <HarnessConnectionState connectionId={task.connectionId}>
+              {withMachine(kindName(task.harness), machineTag(machines, connection(task.connectionId)?.machineId ?? 0))}
+              {task.connectionLabel === "" ? null : <span className="text-muted"> {task.connectionLabel}</span>}
+              {isRetired(task) ? <span className="text-muted"> (replaced)</span> : null}
+            </HarnessConnectionState>
+          )}
         </Detail>
         {location === null ? null : (
           <Detail label="Workspace">
