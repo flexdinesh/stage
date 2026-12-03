@@ -99,6 +99,9 @@ func (a *Adapter) Send(ctx context.Context, ref execution.SessionRef, m executio
 	if ref.ConnectionID != a.conn {
 		return execution.ErrNotFound
 	}
+	if state, _ := a.handoff(ref.ExternalSessionID); state == handoffOpen {
+		return &execution.Busy{Reason: busyDesktop}
+	}
 	if op != execution.OpSend {
 		return a.deliverMessage(ctx, ref.ExternalSessionID, m)
 	}

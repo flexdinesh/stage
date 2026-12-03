@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -53,8 +54,15 @@ type Options struct {
 	// StateLockWait bounds the wait for Claude's lock on its state file
 	// (default 12s, past a dead holder's stale lock).
 	StateLockWait time.Duration
-	Now           func() time.Time
-	Logger        *slog.Logger
+	// StateDir is the adapter's own folder (under Stage's data dir, on a
+	// worker the worker's): Claude Desktop handoff markers live in its
+	// desktop folder. Empty: no Claude Desktop handoff.
+	StateDir string
+	// Platform is GOOS/GOARCH for the Claude Desktop check (default this
+	// machine's); tests set it.
+	Platform string
+	Now      func() time.Time
+	Logger   *slog.Logger
 }
 
 // Adapter is the Claude Code execution.Adapter for one connection.
@@ -88,6 +96,19 @@ type Adapter struct {
 	lockWait  time.Duration
 	// beforeRename runs before a trust write's final check (tests).
 	beforeRename func()
+
+	// desktopDir holds the Claude Desktop handoff markers ("": none);
+	// handing the sessions a handoff runs for (desktop.go).
+	desktopDir string
+	platform   string
+	handingMu  sync.Mutex
+	handing    map[string]bool
+
+	// versionMu guards the cached `claude --version`.
+	versionMu  sync.Mutex
+	version    string
+	versionErr error
+	versionAt  time.Time
 }
 
 var (
@@ -123,10 +144,18 @@ func New(o Options) *Adapter {
 	if o.StateLockWait == 0 {
 		o.StateLockWait = stateLockStale + 2*time.Second
 	}
+	if o.Platform == "" {
+		o.Platform = runtime.GOOS + "/" + runtime.GOARCH
+	}
+	desktopDir := ""
+	if o.StateDir != "" {
+		desktopDir = filepath.Join(o.StateDir, "desktop")
+	}
 	return &Adapter{
 		conn: o.Connection, cli: o.CLI, identity: o.Identity, launchWait: o.LaunchWait, now: o.Now, log: o.Logger,
 		hooks: o.Hooks, imageRoot: o.ImageRoot, settleDelays: o.SettleDelays, alive: o.ProcessAlive,
 		inventory: o.Inventory, lockWait: o.StateLockWait,
+		desktopDir: desktopDir, platform: o.Platform, handing: map[string]bool{},
 		roster: &roster{cli: o.CLI, ttl: o.RosterTTL, now: o.Now},
 		logs:   &transcripts{now: o.Now},
 	}
@@ -230,14 +259,22 @@ const (
 	reasonImages = "Stage has no folder for Claude Code's images on this machine."
 )
 
-// Features is static: the catalog is Claude's aliases, not a probe.
-func (a *Adapter) Features(context.Context) (execution.Capabilities, error) {
+// Features is static: the catalog is Claude's aliases, not a probe. Where
+// Claude Desktop handoff works (desktopSupported) it adds the Continue in
+// option and the Open in Claude Desktop action.
+func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) {
 	off := execution.BoolValue(false)
 	effort := execution.Option{ID: optionEffort, Kind: execution.OptionChoice, Label: "Effort", ValueLabels: make(map[string]string, len(efforts))}
 	worktree := execution.Option{ID: optionWorktree, Kind: execution.OptionBoolean, Label: "Claude Code worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off}
 	for _, e := range efforts {
 		effort.Values = append(effort.Values, execution.StringValue(e.id))
 		effort.ValueLabels[e.id] = e.label
+	}
+	options := []execution.Option{effort, worktree}
+	actions := []execution.Action{a.trustAction(a.trustAvailability())}
+	if a.desktopSupported(ctx) {
+		options = append(options, continueInOption())
+		actions = append(actions, openDesktopAction())
 	}
 	return execution.Capabilities{
 		Operations: map[execution.Op]execution.Availability{
@@ -257,9 +294,9 @@ func (a *Adapter) Features(context.Context) (execution.Capabilities, error) {
 			execution.OpDirectoryBrowse: {Reason: "Type the path."},
 		},
 		WorkspaceSources: []execution.WorkspaceSource{a.trustSource()},
-		Actions:          []execution.Action{a.trustAction(a.trustAvailability())},
+		Actions:          actions,
 		Models:           slices.Clone(models),
-		Options:          []execution.Option{effort, worktree},
+		Options:          options,
 		Permissions:      slices.Clone(permissions),
 		Modes:            []execution.Choice{},
 	}, nil
@@ -559,6 +596,7 @@ func (a *Adapter) observation(s session) (execution.Observation, error) {
 		o.Reply = &execution.Reply{ItemID: t.ReplyID, RunID: t.LastPromptID, Text: text, Truncated: cut, UpdatedAt: t.ReplyAt.UTC()}
 	}
 	o.Usage = a.usage(s)
+	a.desktopView(&o, s)
 	if o.Project == "" {
 		return execution.Observation{}, errors.New("claude session has no working directory")
 	}
@@ -596,6 +634,7 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 	if err != nil {
 		return execution.Observation{}, err
 	}
+	a.continueInDesktop(s)
 	o, err := a.observation(s)
 	if mode == execution.SessionReadPreview {
 		o.Reply = nil
@@ -679,11 +718,15 @@ func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bo
 	return &execution.Reply{Text: text, Truncated: cut, UpdatedAt: s.transcript.FirstAt.UTC()}, nil
 }
 
-// links: attach while Claude lists the background session, else resume in
+// links: open in Claude Desktop once handed off there, attach while Claude
+// lists the background session, else resume in
 // its folder. A terminal, IDE or SDK session whose process runs has none:
 // it is answered where it runs (a resume there would open a second client
 // on the same session).
 func (a *Adapter) links(s session) execution.Links {
+	if state, _ := a.handoff(s.id); state == handoffOpen {
+		return execution.Links{Command: "claude --desktop --resume " + s.id}
+	}
 	if s.listed && s.entry.Background() && s.entry.ID != "" {
 		return execution.Links{Command: "claude attach " + s.entry.ID}
 	}

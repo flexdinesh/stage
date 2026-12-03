@@ -53,7 +53,11 @@ func run(s *fakestate.State, args []string) (int, error) {
 		fmt.Printf("%s (Claude Code)\n", s.Version)
 		return 0, nil
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
-		b, _ := json.Marshal(map[string]any{"loggedIn": s.LoggedIn, "authMethod": "claude.ai", "configDirectory": s.ConfigDir, "projectsDirectory": s.ProjectsDir})
+		method := s.AuthMethod
+		if method == "" {
+			method = "claude.ai"
+		}
+		b, _ := json.Marshal(map[string]any{"loggedIn": s.LoggedIn, "authMethod": method, "configDirectory": s.ConfigDir, "projectsDirectory": s.ProjectsDir})
 		fmt.Println(string(b))
 		if !s.LoggedIn {
 			return 1, nil
@@ -117,6 +121,8 @@ func run(s *fakestate.State, args []string) (int, error) {
 		}
 		fmt.Fprintf(os.Stderr, "No session matching '%s'.\n", args[1])
 		return 1, nil
+	case len(args) == 3 && args[0] == "--desktop" && args[1] == "--resume":
+		return desktop(s, args[2])
 	case len(args) >= 3 && args[0] == "--bg" && args[1] == "--resume":
 		return resume(s, args[2], args[3:])
 	case len(args) >= 1 && args[0] == "--bg":
@@ -215,6 +221,30 @@ func launch(s *fakestate.State, args []string) (int, error) {
 		return 1, nil
 	}
 	fmt.Printf("backgrounded · %s · %s\n\n  claude agents          list sessions\n", id[:8], name)
+	return 0, nil
+}
+
+// desktop is `--desktop --resume <uuid>` as Claude documents it: it opens
+// the session in Claude Desktop and exits, but never moves a background
+// session whose process still runs. Without Claude Desktop it prints a
+// download link and exits.
+func desktop(s *fakestate.State, id string) (int, error) {
+	if s.DesktopMissing {
+		fmt.Println("Claude Desktop isn't installed. Download it from https://claude.ai/download")
+		return 0, nil
+	}
+	if s.DesktopFail != "" {
+		fmt.Fprintln(os.Stderr, s.DesktopFail)
+		return 1, nil
+	}
+	for _, e := range s.Sessions {
+		if !e.Removed && e.SessionID == id && e.Kind == "background" && e.PID > 0 {
+			fmt.Fprintf(os.Stderr, "Session %s is still running in the background. Stop it first.\n", id)
+			return 1, nil
+		}
+	}
+	s.Desktop = append(s.Desktop, id)
+	fmt.Printf("Opening session %s in Claude Desktop\n", id)
 	return 0, nil
 }
 

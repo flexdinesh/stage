@@ -70,6 +70,15 @@ type State struct {
 	MCP map[string]MCPServer `json:"mcp,omitempty"`
 	// HangMCP: `mcp get` answers, then does not exit for a minute.
 	HangMCP bool `json:"hangMcp,omitempty"`
+	// AuthMethod is what `auth status` reports ("": claude.ai).
+	AuthMethod string `json:"authMethod,omitempty"`
+	// DesktopFail: `--desktop --resume` prints it on stderr and exits 1.
+	DesktopFail string `json:"desktopFail,omitempty"`
+	// DesktopMissing: `--desktop` prints a download link and exits 0, as
+	// Claude does when Claude Desktop isn't installed.
+	DesktopMissing bool `json:"desktopMissing,omitempty"`
+	// Desktop are the session ids opened in Claude Desktop, in order.
+	Desktop []string `json:"desktop,omitempty"`
 	Sessions   []Session `json:"sessions"`
 	Calls       []Call    `json:"calls"`
 }
