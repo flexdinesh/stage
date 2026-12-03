@@ -54,13 +54,13 @@ func (r acceptances) JournalThrough(ctx context.Context, id int64, treeID *int64
 }
 
 func (r acceptances) Dependents(ctx context.Context, id int64) ([]store.AcceptanceImpact, error) {
-	rows, err := r.Query(ctx, `SELECT t.id,t.title,t.launch_attempt>0 OR t.session_id IS NOT NULL,`+effectiveModeSQL+` FROM task_needs n JOIN tasks t ON t.id=n.task_id LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE n.need_id=$1 ORDER BY t.id`, id)
+	rows, err := r.Query(ctx, `SELECT t.id,t.title,t.launch_attempt>0 OR t.session_id IS NOT NULL,`+runBySQL+` FROM task_needs n JOIN tasks t ON t.id=n.task_id LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE n.need_id=$1 ORDER BY t.id`, id)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, func(r rowScanner) (store.AcceptanceImpact, error) {
 		var d store.AcceptanceImpact
-		err := r.Scan(&d.TaskID, &d.Title, &d.Claimed, &d.StartMode)
+		err := r.Scan(&d.TaskID, &d.Title, &d.Claimed, &d.RunBy)
 		return d, err
 	})
 }
@@ -136,7 +136,7 @@ func (r acceptances) RecordInference(ctx context.Context, id int64, executionID,
 
 func (r acceptances) ClaimState(ctx context.Context, id int64, _ int) (store.ClaimState, error) {
 	var c store.ClaimState
-	err := r.QueryRow(ctx, `SELECT t.acceptance_id,t.tree_id,`+effectiveModeSQL+` FROM tasks t LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE t.id=$1`, id).Scan(&c.Accepted, &c.TreeID, &c.StartMode)
+	err := r.QueryRow(ctx, `SELECT t.acceptance_id,t.tree_id,`+runBySQL+` FROM tasks t LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE t.id=$1`, id).Scan(&c.Accepted, &c.TreeID, &c.RunBy)
 	return c, err
 }
 

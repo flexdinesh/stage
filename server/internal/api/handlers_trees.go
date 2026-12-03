@@ -42,25 +42,25 @@ func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// createTree: POST /api/trees {title, startMode?, tasks: [{taskId, needs?}]}.
+// createTree: POST /api/trees {title, runBy?, tasks: [{taskId, needs?}]}.
 func (s *server) createTree(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		Title     string          `json:"title"`
-		StartMode *db.StartMode   `json:"startMode"`
-		Tasks     []db.TreeMember `json:"tasks"`
+		Title string          `json:"title"`
+		RunBy *db.RunBy       `json:"runBy"`
+		Tasks []db.TreeMember `json:"tasks"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	in := db.NewTree{Title: strings.TrimSpace(req.Title), StartMode: db.StartAuto, Tasks: req.Tasks}
+	in := db.NewTree{Title: strings.TrimSpace(req.Title), RunBy: db.RunByStage, Tasks: req.Tasks}
 	if in.Title == "" {
 		return db.Invalid("title is required")
 	}
-	if req.StartMode != nil {
-		if !req.StartMode.Valid() {
-			return db.Invalid("invalid startMode %q (want auto|manual)", *req.StartMode)
+	if req.RunBy != nil {
+		if !req.RunBy.Valid() {
+			return db.Invalid("invalid runBy %q (want stage|agent)", *req.RunBy)
 		}
-		in.StartMode = *req.StartMode
+		in.RunBy = *req.RunBy
 	}
 	tree, err := s.Store.CreateTree(r.Context(), in)
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *server) writeTree(w http.ResponseWriter, r *http.Request, status int, i
 	return nil
 }
 
-// updateTree: PATCH /api/trees/{id} {title?, startMode?, status?} (status
+// updateTree: PATCH /api/trees/{id} {title?, runBy?, status?} (status
 // first: open reopens, done marks done, archived archives).
 func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
@@ -114,8 +114,8 @@ func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	if err := requiredText("title", &p.Title); err != nil {
 		return err
 	}
-	if p.StartMode.Set && (p.StartMode.Null || !p.StartMode.V.Valid()) {
-		return db.Invalid("startMode must be auto or manual")
+	if p.RunBy.Set && (p.RunBy.Null || !p.RunBy.V.Valid()) {
+		return db.Invalid("runBy must be stage or agent")
 	}
 	if p.Status.Set {
 		if p.Status.Null || !p.Status.V.Valid() {

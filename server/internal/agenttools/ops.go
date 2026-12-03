@@ -403,26 +403,16 @@ func strPtr(s string) *string {
 	return &s
 }
 
-// parsedStartMode is a startMode argument: mode nil = omitted (or inherit).
-type parsedStartMode struct {
-	mode    *db.StartMode
-	inherit bool
-}
-
-// startMode parses auto | manual | inherit ("" = omitted).
-func startMode(s string) (parsedStartMode, error) {
-	switch v := strings.TrimSpace(s); v {
-	case "":
-		return parsedStartMode{}, nil
-	case "inherit":
-		return parsedStartMode{inherit: true}, nil
-	default:
-		m := db.StartMode(v)
-		if !m.Valid() {
-			return parsedStartMode{}, fmt.Errorf("invalid startMode %q (want auto|manual|inherit)", v)
-		}
-		return parsedStartMode{mode: &m}, nil
+// runBy parses stage | agent ("" = omitted).
+func runBy(s string) (*db.RunBy, error) {
+	v := db.RunBy(strings.TrimSpace(s))
+	if v == "" {
+		return nil, nil
 	}
+	if !v.Valid() {
+		return nil, fmt.Errorf("invalid runBy %q (want stage|agent)", s)
+	}
+	return &v, nil
 }
 
 // uploadImages stages local and inline images and returns their attachment
@@ -692,9 +682,9 @@ func (o *Ops) GetTask(ctx context.Context, a IDArgs) (client.TaskDetail, error) 
 
 // WaitArgs are the tree and start options of create_task.
 type WaitArgs struct {
-	TreeID    *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
-	Needs     []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	StartMode string  `json:"startMode,omitempty" jsonschema:"inherit (default; omit unless the user asks). In an auto tree the task launches once its needs are completed, at once if they already are: expected, not a reason for manual. auto or manual (reads ready) only for a user-requested per-task exception, preserved when the tree mode changes"`
+	TreeID *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
+	Needs  []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
+	RunBy  string  `json:"runBy,omitempty" jsonschema:"standalone task only (a tree member follows its tree; set it there with update_tree): stage (default) | agent (an agent pulls it through claim_task and report_task)"`
 }
 
 // CreateTaskArgs is create_task.
@@ -749,7 +739,7 @@ func (o *Ops) CreateTaskTool(ctx context.Context, a CreateTaskArgs) (any, error)
 }
 
 func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Caller) (client.CreateTask, error) {
-	mode, err := startMode(a.StartMode)
+	by, err := runBy(a.RunBy)
 	if err != nil {
 		return client.CreateTask{}, err
 	}
@@ -760,7 +750,7 @@ func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Calle
 	return client.CreateTask{
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
-		TreeID: a.TreeID, Needs: a.Needs, StartMode: mode.mode, OriginSession: c.Session,
+		TreeID: a.TreeID, Needs: a.Needs, RunBy: by, OriginSession: c.Session,
 		Start: a.Start,
 	}, nil
 }
@@ -850,7 +840,7 @@ func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]d
 // UpdateTaskArgs is update_task.
 type UpdateTaskArgs struct {
 	UpdateArgs
-	StartMode *string `json:"startMode,omitempty" jsonschema:"auto | manual | inherit (the tree's); backlog only"`
+	RunBy *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: update_tree)"`
 }
 
 func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
@@ -861,16 +851,15 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 	if err != nil {
 		return client.Task{}, err
 	}
-	if a.StartMode != nil {
-		mode, err := startMode(*a.StartMode)
+	if a.RunBy != nil {
+		by, err := runBy(*a.RunBy)
 		if err != nil {
 			return client.Task{}, err
 		}
-		if mode.inherit || mode.mode == nil {
-			p["startMode"] = nil
-		} else {
-			p["startMode"] = *mode.mode
+		if by == nil {
+			return client.Task{}, errors.New("runBy must be stage or agent")
 		}
+		p["runBy"] = *by
 	}
 	return o.Client.UpdateTask(ctx, a.ID, p)
 }

@@ -20,7 +20,7 @@ func derivedState(t *testing.T, pool *sqlite.DB) string {
  (SELECT count(*) FROM task_events)||'|'||
  ifnull((SELECT group_concat(task_id||'-'||need_id) FROM task_needs), '')||'|'||
  ifnull((SELECT group_concat(id||':'||ifnull(tree_id,'')||':'||recorded_work||':'||updated_at) FROM tasks), '')||'|'||
- ifnull((SELECT group_concat(id||':'||title||start_mode||status||recorded_work||membership_revision||updated_at||ifnull(closed_at,'')) FROM task_trees), '')||'|'||
+ ifnull((SELECT group_concat(id||':'||title||run_by||status||recorded_work||membership_revision||updated_at||ifnull(closed_at,'')) FROM task_trees), '')||'|'||
  (SELECT count(*) FROM task_acceptances)||'|'||(SELECT count(*) FROM task_handoffs)||'|'||(SELECT count(*) FROM session_identities)`).Scan(&s)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func newDerivedFixture(t *testing.T, s *Store, ctx context.Context) derivedFixtu
 	}
 	f.tree = tr.ID
 	if err := s.e.Write(ctx, func(tx store.Tx) error {
-		f.empty, err = insertTree(ctx, tx, "E", StartAuto)
+		f.empty, err = insertTree(ctx, tx, "E", RunByStage)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -108,11 +108,11 @@ func TestDerivedWritesOnceAndRollBack(t *testing.T) {
 			return err
 		}},
 		{"tree created", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
-			_, err := insertTree(ctx, tx, "new", StartManual)
+			_, err := insertTree(ctx, tx, "new", RunByAgent)
 			return err
 		}},
 		{"tree config", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
-			return updateTree(ctx, tx, f.tree, Optional[string]{Set: true, V: "renamed"}, Optional[StartMode]{})
+			return updateTree(ctx, tx, f.tree, Optional[string]{Set: true, V: "renamed"}, Optional[RunBy]{})
 		}},
 		{"tree status", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
 			return setTreeStatus(ctx, tx, f.tree, TreeDone)

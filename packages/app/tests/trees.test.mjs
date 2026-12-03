@@ -17,7 +17,7 @@ import {
   parseTreeGroup,
   pickedTask,
   rollupLabel,
-  startModeCaption,
+  runByCaption,
   taskClosedLabel,
   treeClosed,
   treeGroup,
@@ -199,19 +199,19 @@ test("next action text", () => {
 });
 
 test("tree meta reads the same for a list row and a detail", () => {
-  const summary = { startMode: "auto", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
-  assert.equal(treeMeta(summary), "7 tasks · 3 levels · 2 projects · auto");
+  const summary = { runBy: "stage", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
+  assert.equal(treeMeta(summary), "7 tasks · 3 levels · 2 projects · run by Stage");
   const detail = {
-    startMode: "manual",
+    runBy: "agent",
     tasks: [{ projectId: 1 }],
     levels: [[1]],
   };
-  assert.equal(treeMeta(detail), "1 task · 1 level · 1 project · manual");
+  assert.equal(treeMeta(detail), "1 task · 1 level · 1 project · run by agent");
 });
 
 test("tree meta parts lead with the task count a list row folds its members with", () => {
-  const summary = { startMode: "auto", counts: { total: 16 }, levels: 5, projects: ["stage"] };
-  assert.deepEqual(treeMetaParts(summary), ["16 tasks", "5 levels", "1 project", "auto"]);
+  const summary = { runBy: "stage", counts: { total: 16 }, levels: 5, projects: ["stage"] };
+  assert.deepEqual(treeMetaParts(summary), ["16 tasks", "5 levels", "1 project", "run by Stage"]);
   assert.equal(treeMetaParts(summary).join(" · "), treeMeta(summary));
 });
 
@@ -337,23 +337,23 @@ test("?task= selects only a current member", () => {
   for (const bad of ["", "abc", "3x", "-3", "0", "03", "3.0", " 3"]) assert.equal(pickedTask(bad, diamond), null, bad);
 });
 
-test("startModeCaption: a root never starts on its own, whatever the mode", () => {
-  assert.equal(startModeCaption({ needs: [], effectiveStartMode: "auto" }), "A root never starts on its own: start it, or give it a need.");
-  assert.equal(startModeCaption({ needs: [], effectiveStartMode: "manual" }), "A root reads ready; you start it.");
-  assert.equal(startModeCaption({ needs: [3], effectiveStartMode: "auto" }), "Starts on its own once every need is completed.");
-  assert.equal(startModeCaption({ needs: [3], effectiveStartMode: "manual" }), "Reads ready when its needs are completed; you start it.");
+test("runByCaption: a root never starts on its own, whoever runs the tree", () => {
+  assert.equal(runByCaption({ needs: [], runBy: "stage" }), "A root never starts on its own: start it, or give it a need.");
+  assert.equal(runByCaption({ needs: [], runBy: "agent" }), "A root reads ready for an agent to claim, or for you to start.");
+  assert.equal(runByCaption({ needs: [3], runBy: "stage" }), "Starts on its own once every need is completed.");
+  assert.equal(runByCaption({ needs: [3], runBy: "agent" }), "Reads ready when its needs are completed; an agent claims it, or you start it.");
 });
 
 test("joinSummary: parallel root without needs, runs after them with needs", () => {
   const open = { id: 2, acceptanceId: null };
   const done = { id: 3, acceptanceId: 7 };
-  assert.equal(joinSummary(9, [], "auto", "OAuth"), "#9 joins OAuth as a parallel root");
-  assert.equal(joinSummary(9, [], "auto"), "#9 joins the tree as a parallel root");
-  assert.equal(joinSummary(9, [open], "auto"), "#9 runs after #2");
-  assert.equal(joinSummary(9, [open, done], "auto"), "#9 runs after #2 #3");
-  // Every need completed in an auto tree: the release runner launches it at once.
-  assert.equal(joinSummary(9, [done], "auto"), "#9 runs after #3: starts right away");
-  assert.equal(joinSummary(9, [done], "manual"), "#9 runs after #3");
+  assert.equal(joinSummary(9, [], "stage", "OAuth"), "#9 joins OAuth as a parallel root");
+  assert.equal(joinSummary(9, [], "stage"), "#9 joins the tree as a parallel root");
+  assert.equal(joinSummary(9, [open], "stage"), "#9 runs after #2");
+  assert.equal(joinSummary(9, [open, done], "stage"), "#9 runs after #2 #3");
+  // Every need completed in a tree run by Stage: the release runner launches it at once.
+  assert.equal(joinSummary(9, [done], "stage"), "#9 runs after #3: starts right away");
+  assert.equal(joinSummary(9, [done], "agent"), "#9 runs after #3");
 });
 
 const m = (state, extra = {}) => ({ state, readiness: null, acceptanceId: null, ...extra });

@@ -7,10 +7,10 @@ import (
 
 // Tree is a DAG of tasks (docs/api.md "Trees").
 type Tree struct {
-	ID        int64      `json:"id"`
-	Title     string     `json:"title"`
-	StartMode StartMode  `json:"startMode"`
-	Status    TreeStatus `json:"status"`
+	ID     int64      `json:"id"`
+	Title  string     `json:"title"`
+	RunBy  RunBy      `json:"runBy"`
+	Status TreeStatus `json:"status"`
 	// ClosedAt: when it was marked done or archived (nil while open).
 	ClosedAt  *time.Time `json:"closedAt"`
 	CreatedAt time.Time  `json:"createdAt"`
@@ -22,8 +22,6 @@ type Tree struct {
 	// Deletable: no recorded work, including from members that left.
 	Deletable         bool      `json:"deletable"`
 	JournalActivityAt time.Time `json:"-"`
-	// AgentRun: the tree's open agent claim (nil: none; ADR 0016).
-	AgentRun *TreeAgentRun `json:"agentRun"`
 }
 
 // TreeEdge: TaskID needs NeedID.
@@ -76,7 +74,7 @@ type Trees interface {
 	// Take locks in the order of docs/storage.md "Transactions and locking":
 	// machine, connection, tree, task, schedule.
 	Lock(ctx context.Context, ids ...int64) error
-	Insert(ctx context.Context, title string, mode StartMode, createdBy int64, sourceMachine *int64) (int64, error)
+	Insert(ctx context.Context, title string, runBy RunBy, createdBy int64, sourceMachine *int64) (int64, error)
 	Get(ctx context.Context, id int64) (Tree, error)
 	// List orders by creation, newest first (created_at DESC, id DESC).
 	List(ctx context.Context, f TreeFilter) ([]Tree, error)
@@ -89,10 +87,10 @@ type Trees interface {
 	Edges(ctx context.Context, trees []int64) ([]TreeEdge, error)
 	// Events are the members' newest task events, newest first.
 	Events(ctx context.Context, id int64, limit int) ([]TaskEvent, error)
-	// Config is the tree's title and start mode (ErrNotFound).
-	Config(ctx context.Context, id int64) (string, StartMode, error)
-	// Update sets the title and start mode when set, and updated_at.
-	Update(ctx context.Context, id int64, title Optional[string], mode Optional[StartMode]) error
+	// Config is the tree's title and run-by (ErrNotFound).
+	Config(ctx context.Context, id int64) (string, RunBy, error)
+	// Update sets the title and run-by when set, and updated_at.
+	Update(ctx context.Context, id int64, title Optional[string], runBy Optional[RunBy]) error
 	SetStatus(ctx context.Context, id int64, status TreeStatus) error
 	// MarkRecordedWork protects the tree from deletion and, with touched,
 	// sets its updated_at.
@@ -123,17 +121,20 @@ type Trees interface {
 	ArchiveDissolved(ctx context.Context, id int64) error
 	// Startable: the tree's ready members, by id.
 	Startable(ctx context.Context, id int64) ([]int64, error)
-	// Launchable: released auto members (of connection; 0 = any), by id.
+	// Launchable: released members of trees run by Stage (of connection; 0 =
+	// any), by id.
 	Launchable(ctx context.Context, connection int64) ([]int64, error)
-	// ClearReady clears ready_at where a manual member is no longer released.
+	// ClearReady clears ready_at where an agent-run tree member is no longer
+	// released.
 	ClearReady(ctx context.Context) error
-	// SetReady sets ready_at on newly released manual members and returns
+	// SetReady sets ready_at on newly released agent-run tree members and returns
 	// their ids.
 	SetReady(ctx context.Context) ([]int64, error)
 	// NeedsInfo reads the tasks with these ids (unknown ids are skipped).
 	NeedsInfo(ctx context.Context, ids []int64) ([]NeedInfo, error)
 	IsArchived(ctx context.Context, taskID int64) (bool, error)
 	// SetMembership puts the task in tree (nil: none) and bumps updated_at.
+	// A task leaving a tree takes the tree's run-by as its own (ADR 0023).
 	SetMembership(ctx context.Context, taskID int64, tree *int64) error
 	// InheritNeeds gives the task's dependents its needs and returns the
 	// added edges, by task then need.

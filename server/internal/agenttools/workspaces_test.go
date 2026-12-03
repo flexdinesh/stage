@@ -27,7 +27,9 @@ func (a *folderAdder) Features(ctx context.Context) (execution.Capabilities, err
 	}, nil
 }
 
-func (a *folderAdder) Workspaces(context.Context) ([]execution.WorkspaceInfo, error) { return a.rows, nil }
+func (a *folderAdder) Workspaces(context.Context) ([]execution.WorkspaceInfo, error) {
+	return a.rows, nil
+}
 
 func (a *folderAdder) AddWorkspace(_ context.Context, r execution.WorkspaceAddRequest) (execution.WorkspaceAdded, error) {
 	a.requests = append(a.requests, r)

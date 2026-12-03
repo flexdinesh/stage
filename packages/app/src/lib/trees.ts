@@ -1,4 +1,4 @@
-import type { StartMode, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
+import type { RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
 import { age, relativeTime } from "./format.ts";
 
 /** What layout and graph helpers need of a member. */
@@ -321,23 +321,23 @@ export function treeProjectLabel(tree: TreeSummary | TreeDetail): string {
   return `Project${projects.length === 1 ? "" : "s"}: ${projects.join(" · ")}`;
 }
 
-/** "7 tasks · 3 levels · 2 projects · auto" for a tree list row or a tree detail. */
+/** "7 tasks · 3 levels · 2 projects · run by Stage" for a tree list row or a tree detail. */
 export function treeMeta(tree: TreeSummary | TreeDetail): string {
   return treeMetaParts(tree).join(" · ");
 }
 
 /** The parts of `treeMeta`, the task count first (a tree list row makes it the members toggle). */
 export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, ...rest: string[]] {
-  const shape: { tasks: number; levels: number; projects: number; mode: StartMode } =
+  const shape: { tasks: number; levels: number; projects: number; runBy: RunBy } =
     "tasks" in tree
       ? {
           tasks: tree.tasks.length,
           levels: tree.levels.length,
           projects: new Set(tree.tasks.map((t) => t.projectId)).size,
-          mode: tree.startMode,
+          runBy: tree.runBy,
         }
-      : { tasks: tree.counts.total, levels: tree.levels, projects: tree.projects.length, mode: tree.startMode };
-  return [plural(shape.tasks, "task"), plural(shape.levels, "level"), plural(shape.projects, "project"), shape.mode];
+      : { tasks: tree.counts.total, levels: tree.levels, projects: tree.projects.length, runBy: tree.runBy };
+  return [plural(shape.tasks, "task"), plural(shape.levels, "level"), plural(shape.projects, "project"), `run by ${runByLabel(shape.runBy)}`];
 }
 
 /** A member's node label: ready / blocked for backlog members with readiness, else its task state. */
@@ -427,26 +427,39 @@ export function taskClosedLabel(t: Pick<Task, "archivedAt" | "treeStatus">): str
   return null;
 }
 
-/** Start mode caption for a backlog member: a root never starts on its own, whatever the mode. */
-export function startModeCaption(t: Pick<Task, "needs" | "effectiveStartMode">): string {
-  const manual = t.effectiveStartMode === "manual";
-  if (t.needs.length === 0) return manual ? "A root reads ready; you start it." : "A root never starts on its own: start it, or give it a need.";
-  return manual ? "Reads ready when its needs are completed; you start it." : "Starts on its own once every need is completed.";
+/** Run by choices for a Segmented: Stage or Agent (ADR 0023). */
+export const RUN_BY_OPTIONS: { value: RunBy; label: string }[] = [
+  { value: "stage", label: "Stage" },
+  { value: "agent", label: "Agent" },
+];
+
+/** "Stage" or "agent", as prose reads it ("run by Stage", "run by agent"). */
+export const runByLabel = (runBy: RunBy) => (runBy === "stage" ? "Stage" : "agent");
+
+/** What run by means for a backlog member: a root never starts on its own, whoever runs the tree. */
+export function runByCaption(t: Pick<Task, "needs" | "runBy">): string {
+  const agent = t.runBy === "agent";
+  if (t.needs.length === 0) return agent ? "A root reads ready for an agent to claim, or for you to start." : "A root never starts on its own: start it, or give it a need.";
+  return agent ? "Reads ready when its needs are completed; an agent claims it, or you start it." : "Starts on its own once every need is completed.";
 }
 
+/** What run by means for a standalone task. */
+export const standaloneRunByCaption = (runBy: RunBy) =>
+  runBy === "agent" ? "An agent picks it up through Stage and reports back. You can still start it." : "You start it, and Stage launches and follows its session.";
+
 /**
- * Confirm line for a task joining a tree: a parallel root without needs, else runs after them. Notes an auto launch
- * when every need is already completed. `mode` is the task's effective start mode in that tree.
+ * Confirm line for a task joining a tree: a parallel root without needs, else runs after them. Notes Stage's launch
+ * when every need is already completed in a tree run by Stage.
  */
 export function joinSummary(
   taskId: number,
   needs: readonly Pick<Task, "id" | "acceptanceId">[],
-  mode: StartMode,
+  runBy: RunBy,
   treeTitle?: string,
 ): string {
   if (needs.length === 0) return `#${taskId} joins ${treeTitle ?? "the tree"} as a parallel root`;
   const after = `#${taskId} runs after ${needs.map((n) => `#${n.id}`).join(" ")}`;
-  return mode === "auto" && needs.every((n) => n.acceptanceId !== null) ? `${after}: starts right away` : after;
+  return runBy === "stage" && needs.every((n) => n.acceptanceId !== null) ? `${after}: starts right away` : after;
 }
 
 /** Where a member sits in the tree's level order (1-based), and the member count; null when not a member. */

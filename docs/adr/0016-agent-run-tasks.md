@@ -27,6 +27,13 @@ only session actions remain.
 session adoption is removed. A session tracks its own work by creating and
 claiming a task in one call (`create_task` with `claim: true`); the adopted
 refusal below (struck through) no longer applies. MCP lists 67 tools.
+
+**Amended on 2026-12-04 by [ADR 0023](0023-run-by.md):** a tree's `runBy`
+(stage or agent), chosen when planning, replaces start mode and tree
+claims. [Tree claim](#tree-claim), the [auto tree gate](#task-claim) and
+the tree claim rows below (struck through) no longer apply: an agent sets
+the tree to run by agent instead, and `claim_task` refuses every backlog
+member of a tree run by Stage (`tree_run_by_stage`). MCP lists 65 tools.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -74,12 +81,13 @@ caller session is valid, which is how a person reports.
   done tasks (review and complete instead), ~~a task that steers a
   tree,~~ a backlog task whose needs lack acceptance and a member of a
   done or archived tree.
-- **Auto tree gate.** A backlog member with needs whose effective start
+- ~~**Auto tree gate.** A backlog member with needs whose effective start
   mode is auto, in a tree without an agent claim, gets 409
   `tree_claim_required`: Stage would launch it on its own, and its
   dependents once it completes. Claim the tree first. Roots and members
   that already ran (failed, interrupted, cancelled, running, needs input)
-  are claimable without it.
+  are claimable without it.~~ *Replaced by ADR 0023: 409
+  `tree_run_by_stage` for every backlog member of a tree run by Stage.*
 - `release_task` ends the claim and returns the task to backlog, where it
   reads ready again if its needs allow.
 - A note on the task refreshes the claim's `reportedAt`. Stage enforces no
@@ -101,7 +109,8 @@ caller session is valid, which is how a person reports.
 - **Implicit takeover.** With no open claim, a report on a running, needs
   input, failed, interrupted or cancelled task claims it first. Agents and
   people alike (the app's "Finished elsewhere" is a person's report). A
-  backlog task must be claimed first. The auto tree gate does not apply.
+  backlog task must be claimed first. The ~~auto tree~~ run-by gate does
+  not apply.
 
 ### Takeover
 
@@ -119,6 +128,9 @@ caller session is valid, which is how a person reports.
 
 ### Tree claim
 
+*Superseded by [ADR 0023](0023-run-by.md): a tree run by agent replaces a
+claimed tree, and `claim_tree` and `release_tree` are removed.*
+
 - `claim_tree` makes a tree agent-run: Stage launches none of its members
   on its own until `release_tree`. It is idempotent and returns the tree
   brief.
@@ -133,8 +145,8 @@ caller session is valid, which is how a person reports.
 
 ### Tree brief
 
-`get_tree` with `brief` and `claim_tree` return a text plan for running
-the tree outside Stage: the start mode and status, whether Stage still
+`get_tree` with `brief` ~~and `claim_tree`~~ returns a text plan for running
+the tree outside Stage: the ~~start mode~~ run by (ADR 0023) and status, whether Stage still
 launches members, the ordering rules (members on one level may run in
 parallel; a member may start once every need is completed in Stage), then
 each member by level with its state or readiness, needs, prompt and, once
@@ -158,11 +170,12 @@ work.
 | Claim a task | `POST /api/tasks/{id}/claim` | `claim_task` | `stage task claim` |
 | Report | `POST /api/tasks/{id}/report {state, summary\|reason, branch?, worktree?, prUrl?, complete?, requestId}` | `report_task` | `stage task done\|fail` |
 | Release a task | `POST /api/tasks/{id}/release` | `release_task` | `stage task release` |
-| Claim a tree | `POST /api/trees/{id}/claim` | `claim_tree` | `stage tree claim` |
-| Release a tree | `POST /api/trees/{id}/release` | `release_tree` | `stage tree release` |
+| ~~Claim a tree~~ | ~~`POST /api/trees/{id}/claim`~~ | ~~`claim_tree`~~ | ~~`stage tree claim`~~ |
+| ~~Release a tree~~ | ~~`POST /api/trees/{id}/release`~~ | ~~`release_tree`~~ | ~~`stage tree release`~~ |
 | Tree brief | `GET /api/trees/{id}?brief=1` | `get_tree {brief: true}` | `stage tree show --brief` |
 
-Task JSON gains `agentRun`, Tree JSON gains `agentRun`, and accepted
+Task JSON gains `agentRun`, Tree JSON gains `agentRun` (replaced by
+`runBy`, ADR 0023), and accepted
 evidence gains `prUrl` and `reportedBy`. The changes are additive; the
 API version stays 9. The routes are agent routes, so people and agents
 call them alike.
@@ -172,7 +185,8 @@ call them alike.
 Paired migration 0059 `agent_claims` adds `agent_claims` (one open claim
 per task, bound to the launch attempt it was made in, with `took_over`
 and the report's request key and digest) and `tree_agent_claims` (one open
-claim per tree). New tables, expand only, no backfill.
+claim per tree; dropped by 0066, ADR 0023). New tables, expand only, no
+backfill.
 [Storage](../storage.md#agent-run-tasks)
 
 ### Considered and dropped
@@ -255,9 +269,10 @@ Out of scope: whether a report completes the task or waits for review
   in the loop, now also on its own task. Reopen, the journal event
   ("Completed by agent from a report") and `reportedBy` keep it visible
   and reversible.
-- A forgotten claim keeps a task running, and a forgotten tree claim
-  stops the tree's automatic starts. Anyone can release either; the app
-  shows both.
+- A forgotten claim keeps a task running~~, and a forgotten tree claim
+  stops the tree's automatic starts~~. Anyone can release ~~either~~ it;
+  the app shows ~~both~~ it. *A tree run by agent replaces the tree claim
+  (ADR 0023); the tree header shows and switches it.*
 - Takeover is one way for an attempt: the original session may keep
   running in its harness, unobserved by Stage.
-- MCP now lists 77 tools (73 after ADR 0018).
+- MCP now lists 77 tools (73 after ADR 0018, 71 after One way to finish, 65 after ADR 0023).

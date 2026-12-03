@@ -87,22 +87,30 @@ func TestReportTakesLaunchedSessionOver(t *testing.T) {
 	}
 }
 
-// A claimed tree reads with its agentRun and brief; Stage launches none of
-// its members until it is released.
-func TestTreeClaimBrief(t *testing.T) {
+// A tree run by agent reads with runBy and its brief; claim_task refuses a
+// backlog member of a tree run by Stage; Stage launches no member of a tree
+// run by agent until it is switched back (ADR 0023). The tree claim routes
+// are gone.
+func TestTreeRunByAgentBrief(t *testing.T) {
 	e := newEnv(t)
-	p := e.project("/w/tree-claim")
+	p := e.project("/w/tree-run-by")
 	a := e.task(p.ID, "Root", map[string]any{"prompt": "Lay the foundation."})
 	b := e.task(p.ID, "Next", map[string]any{"needs": []int64{a.ID}})
 	tree := *e.getTask(b.ID).TreeID
-	var claimed map[string]json.RawMessage
-	e.must("POST", fmt.Sprintf("/api/trees/%d/claim", tree), nil, 201, &claimed)
-	var brief string
-	if err := json.Unmarshal(claimed["brief"], &brief); err != nil || !strings.Contains(brief, "Level 0") || !strings.Contains(brief, "Lay the foundation.") || !strings.Contains(brief, "Agent-run") {
-		t.Fatalf("tree brief %q %v", brief, err)
+	var refused map[string]any
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/claim", a.ID), nil, 409, &refused)
+	if refused["code"] != "tree_run_by_stage" {
+		t.Fatalf("claim in a tree run by Stage: %v", refused)
 	}
-	if string(claimed["agentRun"]) == "null" {
-		t.Fatal("claimed tree without agentRun")
+	e.must("POST", fmt.Sprintf("/api/trees/%d/claim", tree), nil, 404, nil)
+	e.must("POST", fmt.Sprintf("/api/trees/%d/release", tree), nil, 404, nil)
+	var switched map[string]json.RawMessage
+	e.must("PATCH", treePath(tree), map[string]any{"runBy": "agent"}, 200, &switched)
+	if string(switched["runBy"]) != `"agent"` {
+		t.Fatalf("runBy %s", switched["runBy"])
+	}
+	if _, ok := switched["agentRun"]; ok {
+		t.Fatal("tree JSON still carries agentRun")
 	}
 	var plain map[string]json.RawMessage
 	e.must("GET", fmt.Sprintf("/api/trees/%d", tree), nil, 200, &plain)
@@ -110,8 +118,9 @@ func TestTreeClaimBrief(t *testing.T) {
 		t.Fatal("plain tree read carries a brief")
 	}
 	e.must("GET", fmt.Sprintf("/api/trees/%d?brief=1", tree), nil, 200, &plain)
-	if _, ok := plain["brief"]; !ok {
-		t.Fatal("brief=1 without brief")
+	var brief string
+	if err := json.Unmarshal(plain["brief"], &brief); err != nil || !strings.Contains(brief, "Level 0") || !strings.Contains(brief, "Lay the foundation.") || !strings.Contains(brief, "Run by agent") {
+		t.Fatalf("tree brief %q %v", brief, err)
 	}
 	e.must("GET", fmt.Sprintf("/api/trees/%d?brief=maybe", tree), nil, 400, nil)
 
@@ -122,13 +131,13 @@ func TestTreeClaimBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := e.getTask(b.ID); got.LaunchAttempt != 0 || got.Readiness == nil || *got.Readiness != "ready" {
-		t.Fatalf("claimed tree launched or did not ready its member: %+v", got)
+		t.Fatalf("tree run by agent launched or did not ready its member: %+v", got)
 	}
-	e.must("POST", fmt.Sprintf("/api/trees/%d/release", tree), nil, 200, nil)
+	e.must("PATCH", treePath(tree), map[string]any{"runBy": "stage"}, 200, nil)
 	if err := e.runner.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.getTask(b.ID); got.LaunchAttempt != 1 {
-		t.Fatalf("release did not resume automatic starts: %+v", got)
+		t.Fatalf("run by Stage did not resume automatic starts: %+v", got)
 	}
 }

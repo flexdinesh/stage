@@ -29,7 +29,7 @@ Left standing (candidates, not gate lines): `jump`/`settle snap` on state chips 
 
 Assumptions / liberties:
 - Real stage shows the pending line and the sent handoff in the Prompt panel; here they sit in the Tree panel so one surface tells the story. Handoff is always on, so there is no toggle.
-- Dependents section, start mode and base omitted from #13's panel. `then #13` on #12's row is illustrative (real rows show only the `needs` chip). Running-task "Open in app" actions omitted from rows.
+- Dependents section and base omitted from #13's panel. `then #13` on #12's row is illustrative (real rows show only the `needs` chip). Running-task "Open in app" actions omitted from rows.
 - Header meta reads `2 tasks · 2 levels` (real: the tree title, then `2 tasks · 2 levels · 1 project · auto`).
 - Combobox drawn as a dropdown list with an Add button (real NeedsPicker is a native select that adds on pick); Remove stands in for the real per-need remove icon. Before trees the panel linked tasks (Runs after, Link, Unlink); strings were updated to the tree model.
 

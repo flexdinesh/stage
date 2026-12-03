@@ -1,15 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useInvalidateWork, useTree, useTrees } from "../../api/queries.ts";
-import type { StartMode, Task } from "../../api/types.ts";
+import type { RunBy, Task } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
-import { joinSummary, treeMeta } from "../../lib/trees.ts";
+import { RUN_BY_OPTIONS, joinSummary, runByCaption, treeMeta } from "../../lib/trees.ts";
 import { Button, Drawer, ErrorText, Field, FieldGroup, Input, Meta, Muted, QueryState, Radio, Segmented, cx, Combobox, rowButtonClass } from "../ui.tsx";
-
-const MODE_OPTIONS: { value: StartMode; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "manual", label: "Manual" },
-];
 
 /** "new" or an active tree's id. */
 type TreeChoice = "new" | number;
@@ -26,7 +21,8 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
   const list = trees.data?.trees ?? [];
   const [picked, setPicked] = useState<TreeChoice>("new");
   const [title, setTitle] = useState(task.title);
-  const [mode, setMode] = useState<StartMode>("auto");
+  // A new tree starts with the task's own run by.
+  const [runBy, setRunBy] = useState<RunBy>(task.runBy);
   const [after, setAfter] = useState<number | null>(null);
   const detail = useTree(typeof picked === "number" ? picked : 0, typeof picked === "number");
   const canNeed = task.state === "backlog";
@@ -39,7 +35,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
 
   const add = useMutation({
     mutationFn: async (choice: TreeChoice) => {
-      if (choice === "new") await api.createTree({ title: title.trim(), startMode: mode, tasks: [{ taskId: task.id }] });
+      if (choice === "new") await api.createTree({ title: title.trim(), runBy, tasks: [{ taskId: task.id }] });
       else await api.addToTree(choice, task.id, afterTask === null ? undefined : [afterTask.id]);
     },
     onSuccess: async () => {
@@ -57,7 +53,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
           ? "required: title"
           : target === null
             ? `#${task.id} roots a new tree`
-            : joinSummary(task.id, afterTask === null ? [] : [afterTask], task.startMode ?? target.startMode, target.title)}
+            : joinSummary(task.id, afterTask === null ? [] : [afterTask], target.runBy, target.title)}
       </Meta>
       <Button variant="primary" busy={add.isPending} disabled={blocked} onClick={() => add.mutate(picked)}>
         {picked === "new" ? "Create tree" : "Add to tree"}
@@ -94,13 +90,9 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
         {picked === "new" ? (
           <>
             <Field label="Title">{(id) => <Input id={id} data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
-            <FieldGroup
-              start
-              label="Start mode"
-              hint={mode === "auto" ? "A task starts on its own once every need is completed." : "A task reads ready when its needs are completed; you start it."}
-            >
+            <FieldGroup start label="Run by" hint={runByCaption({ runBy, needs: [0] })}>
               <div>
-                <Segmented label="Start mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
+                <Segmented label="Run by" options={RUN_BY_OPTIONS} value={runBy} onChange={setRunBy} />
               </div>
             </FieldGroup>
           </>

@@ -325,12 +325,12 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 
 	// tree new with ID:NEED members, then show/ls/edit/add/rm/start.
 	third, fourth := add("--title", "third"), add("--title", "fourth")
-	code, stdout, stderr = h.run("", "tree", "new", "--title", "Stack", "--start-mode", "manual", fmt.Sprint(third.ID), fmt.Sprintf("%d:%d", fourth.ID, third.ID), "--json")
+	code, stdout, stderr = h.run("", "tree", "new", "--title", "Stack", "--run-by", "agent", fmt.Sprint(third.ID), fmt.Sprintf("%d:%d", fourth.ID, third.ID), "--json")
 	if code != 0 {
 		t.Fatalf("tree new: %d %s", code, stderr)
 	}
 	tree := decode[client.TreeDetail](t, stdout)
-	if tree.Title != "Stack" || tree.StartMode != db.StartManual || len(tree.Levels) != 2 || !slices.Equal(tree.Levels[1], []int64{fourth.ID}) {
+	if tree.Title != "Stack" || tree.RunBy != db.RunByAgent || len(tree.Levels) != 2 || !slices.Equal(tree.Levels[1], []int64{fourth.ID}) {
 		t.Fatalf("tree new: %+v", tree)
 	}
 	if code, _, _ := h.run("", "tree", "new", fmt.Sprint(loose.ID)); code != 2 {
@@ -341,7 +341,7 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 	}
 	code, stdout, _ = h.run("", "tree", "show", fmt.Sprint(tree.ID))
 	for _, want := range []string{
-		fmt.Sprintf("tree %d  Stack  (manual)  2 tasks, 2 levels", tree.ID),
+		fmt.Sprintf("tree %d  Stack  (run by agent)  2 tasks, 2 levels", tree.ID),
 		fmt.Sprintf("#%d  backlog  third   -      ready", third.ID),
 		fmt.Sprintf("#%d  backlog  fourth  #%d", fourth.ID, third.ID),
 		"blocked",
@@ -351,7 +351,7 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 		}
 	}
 	code, stdout, _ = h.run("", "show", fmt.Sprintf("https://phone.lan/trees/%d", tree.ID))
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree %d  Stack  (manual)", tree.ID)) || !strings.Contains(stdout, "add_to_tree") {
+	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree %d  Stack  (run by agent)", tree.ID)) || !strings.Contains(stdout, "add_to_tree") {
 		t.Fatalf("show tree link:\n%s", stdout)
 	}
 	code, stdout, _ = h.run("", "tree", "ls")
@@ -362,8 +362,8 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 	if rows := decode[agenttools.TreesOut](t, stdout); code != 0 || len(rows.Trees) != 2 {
 		t.Fatalf("tree ls --json: %s", stdout)
 	}
-	code, stdout, _ = h.run("", "tree", "edit", fmt.Sprint(tree.ID), "--title", "Stacked", "--start-mode", "auto", "--json")
-	if tr := decode[client.TreeDetail](t, stdout); code != 0 || tr.Title != "Stacked" || tr.StartMode != db.StartAuto {
+	code, stdout, _ = h.run("", "tree", "edit", fmt.Sprint(tree.ID), "--title", "Stacked", "--run-by", "stage", "--json")
+	if tr := decode[client.TreeDetail](t, stdout); code != 0 || tr.Title != "Stacked" || tr.RunBy != db.RunByStage {
 		t.Fatalf("tree edit: %s", stdout)
 	}
 	code, stdout, stderr = h.run("", "tree", "add", fmt.Sprint(tree.ID), fmt.Sprint(loose.ID), "--needs", fmt.Sprint(fourth.ID), "--json")
@@ -380,7 +380,7 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 		t.Fatalf("task needs clear: %s", stdout)
 	}
 	code, stdout, _ = h.run("", "task", "show", fmt.Sprint(loose.ID))
-	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree     %d Stacked (start auto)", tree.ID)) || !strings.Contains(stdout, "readiness ready") {
+	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("tree     %d Stacked (run by stage)", tree.ID)) || !strings.Contains(stdout, "readiness ready") {
 		t.Fatalf("task show tree + readiness:\n%s", stdout)
 	}
 	code, stdout, _ = h.run("", "tree", "rm", fmt.Sprint(loose.ID))
@@ -436,24 +436,27 @@ func TestTreeFlags(t *testing.T) {
 		return decode[client.Task](t, stdout)
 	}
 	a := add("--title", "a")
-	b := add("--title", "b", "--needs", fmt.Sprint(a.ID), "--start-mode", "manual")
-	if b.TreeID == nil || b.StartMode == nil || *b.StartMode != db.StartManual {
-		t.Fatalf("--start-mode manual: %+v", b)
+	b := add("--title", "b", "--needs", fmt.Sprint(a.ID))
+	if b.TreeID == nil || b.RunBy != db.RunByStage {
+		t.Fatalf("--needs: %+v", b)
+	}
+	solo := add("--title", "solo", "--run-by", "agent")
+	if solo.TreeID != nil || solo.RunBy != db.RunByAgent {
+		t.Fatalf("--run-by agent: %+v", solo)
 	}
 	c := add("--title", "c", "--tree", fmt.Sprint(*b.TreeID), "--needs", fmt.Sprintf("%d,%d", a.ID, b.ID))
 	if c.TreeID == nil || *c.TreeID != *b.TreeID {
 		t.Fatalf("--tree: %+v", c)
 	}
-	code, stdout, _ := h.run("", "task", "edit", fmt.Sprint(c.ID), "--start-mode", "manual", "--json")
-	if tk := decode[client.Task](t, stdout); code != 0 || tk.StartMode == nil || *tk.StartMode != db.StartManual {
-		t.Fatalf("edit --start-mode manual: %s", stdout)
+	code, stdout, _ := h.run("", "task", "edit", fmt.Sprint(solo.ID), "--run-by", "stage", "--json")
+	if tk := decode[client.Task](t, stdout); code != 0 || tk.RunBy != db.RunByStage {
+		t.Fatalf("edit --run-by stage: %s", stdout)
 	}
-	code, stdout, _ = h.run("", "task", "edit", fmt.Sprint(c.ID), "--start-mode", "inherit", "--json")
-	if tk := decode[client.Task](t, stdout); code != 0 || tk.StartMode != nil || tk.EffectiveStartMode == nil || *tk.EffectiveStartMode != db.StartAuto {
-		t.Fatalf("edit --start-mode inherit: %s", stdout)
+	if code, _, stderr := h.run("", "task", "edit", fmt.Sprint(c.ID), "--run-by", "agent"); code != 1 || !strings.Contains(stderr, "runBy is set on the tree") {
+		t.Fatalf("member --run-by: %d %s", code, stderr)
 	}
-	if code, _, stderr := h.run("", "task", "edit", fmt.Sprint(c.ID), "--start-mode", "later"); code != 1 || !strings.Contains(stderr, "invalid startMode") {
-		t.Fatalf("bad --start-mode: %d %s", code, stderr)
+	if code, _, stderr := h.run("", "task", "edit", fmt.Sprint(solo.ID), "--run-by", "later"); code != 1 || !strings.Contains(stderr, "invalid runBy") {
+		t.Fatalf("bad --run-by: %d %s", code, stderr)
 	}
 	if code, _, _ := h.run("", "task", "add", "--project", "1", "--title", "x", "--prompt", "p", "--tree", "nope"); code != 2 {
 		t.Fatalf("bad --tree exit %d", code)

@@ -232,7 +232,7 @@ can certify rejection may return `Rejected` after dispatch.
 
 ## Launch
 
-Manual starts, schedules and automatic tree starts share the coordinator.
+Manual starts, schedules and automatic starts in trees run by Stage share the coordinator.
 A launch claim pins the verified destination and accepted dependency inputs.
 Reconciliation verifies the pinned workspace on the same connection.
 
@@ -512,14 +512,18 @@ covered by the claim, so a later Start observes its own session as usual.
 A released claim no longer covers the attempt, and the task returns to
 backlog, which observations do not move.
 
-### Tree claims
+### Run by
 
-A tree claim pauses automatic launches for the tree: the release runner's
-launchable set excludes claimed trees, and the automatic launch claim
-refuses a member of one. Released members read ready instead, with a
-readiness episode and notification. Start stays available for a person
-or an agent. Releasing the tree resumes automatic launches on the next
-reconcile; member claims stay open.
+A tree is run by Stage or by an agent ([ADR 0023](adr/0023-run-by.md)),
+chosen when planning; members follow their tree. Run by Stage, the release
+runner launches each member whose needs are completed. Run by agent, its
+launchable set excludes the tree's members and the automatic launch claim
+refuses them; released members read ready instead, with a readiness episode
+and notification, for an agent to claim. Start stays available for a person
+or an agent. Switching a tree back to Stage resumes automatic launches on
+the next reconcile; member claims stay open. `claim_task` refuses a backlog
+member of a tree run by Stage (`tree_run_by_stage`): the agent switches the
+tree first.
 
 ### Tasks without a connection
 

@@ -13,14 +13,11 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
-// Agent-run tasks and trees (ADR 0016, docs/api.md "Agent-run tasks"): an
-// agent claims a task and reports its outcome; Stage launches and observes
+// Agent-run tasks (ADR 0016, docs/api.md "Agent-run tasks"): an agent
+// claims a task and reports its outcome; Stage launches and observes
 // nothing for it. A person reports work finished elsewhere the same way.
 
-type (
-	AgentRun     = store.AgentRun
-	TreeAgentRun = store.TreeAgentRun
-)
+type AgentRun = store.AgentRun
 
 // claimFrom: the states a claim (or a report's implicit claim) starts from.
 // running and needs_input take a Stage-launched session over.
@@ -57,8 +54,8 @@ func actorLabel(actor string) string {
 
 // ClaimTask makes task id agent-run (running, no launch). An open claim is
 // returned as is. Refused for completed, launching or finished
-// (done) tasks, a task whose needs lack acceptance, and a member of an auto tree that is not agent-claimed (Stage would launch
-// its dependents itself).
+// (done) tasks, a task whose needs lack acceptance, and a backlog member of
+// a tree run by Stage (ADR 0023: switch the tree to run by agent first).
 func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 	var r ClaimResult
 	caller := CallerRef(ctx)
@@ -97,9 +94,9 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 }
 
 // claimable checks that t may be claimed and reports whether its tree is
-// agent-claimed. A claim refuses done work and an auto tree member outside
-// an agent-claimed tree; a report (report) takes done work and skips the
-// auto tree gate.
+// run by agent. A claim refuses done work and a backlog member of a tree
+// run by Stage (Stage launches it or its dependents itself, ADR 0023); a
+// report (report) takes done work and skips the gate.
 func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, error) {
 	if t.AcceptanceID != nil {
 		return false, Conflict("Task is completed. Reopen it before claiming it.")
@@ -122,23 +119,16 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 			return false, Conflict("Prerequisites %v need completion in Stage before #%d can be claimed.", needs, t.ID)
 		}
 	}
-	viaTree := false
-	if t.TreeID != nil {
-		if err := treeOpen(ctx, tx, *t.TreeID); err != nil {
-			return false, err
-		}
-		claimed, err := tx.AgentClaims().TreeOpen(ctx, *t.TreeID)
-		if err != nil {
-			return false, err
-		}
-		viaTree = claimed
-		// Only a backlog member with needs is one Stage would launch on its own.
-		autoLaunched := t.State == StateBacklog && len(t.Needs) > 0 && t.EffectiveStartMode != nil && *t.EffectiveStartMode == StartAuto
-		if !report && !claimed && autoLaunched {
-			return false, &ConflictError{Code: "tree_claim_required", Msg: fmt.Sprintf("Tree %d starts members automatically. Claim the tree first (claim_tree, stage tree claim %d) so Stage launches none of them while you run them.", *t.TreeID, *t.TreeID)}
-		}
+	if t.TreeID == nil {
+		return false, nil
 	}
-	return viaTree, nil
+	if err := treeOpen(ctx, tx, *t.TreeID); err != nil {
+		return false, err
+	}
+	if !report && t.RunBy == RunByStage && t.State == StateBacklog {
+		return false, &ConflictError{Code: "tree_run_by_stage", Msg: fmt.Sprintf("Tree %d is run by Stage: Stage starts its members itself. To run its members yourself, switch the tree to run by agent first (update_tree {id: %d, runBy: \"agent\"}, stage tree edit %d --run-by agent), then claim them.", *t.TreeID, *t.TreeID, *t.TreeID)}
+	}
+	return t.RunBy == RunByAgent, nil
 }
 
 // claimTx inserts t's claim and moves it to running.
@@ -445,71 +435,6 @@ func (s *Store) ReleaseTask(ctx context.Context, id int64) (Task, *TransitionRes
 // agent keeps it fresh). No open claim: no-op.
 func (s *Store) TouchAgentClaim(ctx context.Context, id int64) error {
 	return s.e.Write(ctx, func(tx store.Tx) error { return tx.AgentClaims().Touch(ctx, id) })
-}
-
-// ClaimTree makes tree id agent-run: Stage launches none of its members on
-// its own until released. Idempotent; refused for a tree that is not open.
-func (s *Store) ClaimTree(ctx context.Context, id int64) (TreeDetail, bool, error) {
-	created := false
-	caller := CallerRef(ctx)
-	err := s.e.Write(ctx, func(tx store.Tx) error {
-		// Write may rerun fn (Postgres retry): start each run from scratch.
-		created = false
-		if err := tx.Trees().Lock(ctx, id); err != nil {
-			return err
-		}
-		if err := treeExists(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := treeOpen(ctx, tx, id); err != nil {
-			return err
-		}
-		ac := tx.AgentClaims()
-		open, err := ac.TreeOpen(ctx, id)
-		if err != nil || open {
-			return err
-		}
-		var sessionID *int64
-		if caller != nil {
-			sid, err := ensureSession(ctx, tx, *caller)
-			if err != nil {
-				return err
-			}
-			sessionID = &sid
-		}
-		if err := ac.InsertTree(ctx, id, sessionID, claimActor(ctx)); err != nil {
-			return err
-		}
-		created = true
-		return nil
-	})
-	if err != nil {
-		return TreeDetail{}, false, err
-	}
-	d, err := s.GetTree(ctx, id)
-	return d, created, err
-}
-
-// ReleaseTree ends tree id's claim: automatic starts resume. Member claims
-// stay open.
-func (s *Store) ReleaseTree(ctx context.Context, id int64) (TreeDetail, error) {
-	err := s.e.Write(ctx, func(tx store.Tx) error {
-		if err := tx.Trees().Lock(ctx, id); err != nil {
-			return err
-		}
-		if err := treeExists(ctx, tx, id); err != nil {
-			return err
-		}
-		ended, err := tx.AgentClaims().EndTree(ctx, id)
-		if err == nil && !ended {
-			return Conflict("Tree %d is not claimed.", id)
-		}
-		return err
-	})
-	if err != nil {
-		return TreeDetail{}, err
-	}
-	return s.GetTree(ctx, id)
 }
 
 // NeedAcceptances are the current accepted results of task id's needs, by

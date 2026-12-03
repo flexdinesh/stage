@@ -152,11 +152,9 @@ func printTask(w io.Writer, t client.Task) {
 		fmt.Fprintf(w, "  options  %s\n", strings.Join(opts, " "))
 	}
 	if t.TreeID != nil {
-		mode := "-"
-		if t.EffectiveStartMode != nil {
-			mode = string(*t.EffectiveStartMode)
-		}
-		fmt.Fprintf(w, "  tree     %d %s (start %s)\n", *t.TreeID, orDash(t.TreeTitle), mode)
+		fmt.Fprintf(w, "  tree     %d %s (run by %s)\n", *t.TreeID, orDash(t.TreeTitle), t.RunBy)
+	} else {
+		fmt.Fprintf(w, "  run by   %s\n", t.RunBy)
 	}
 	if s := waitsOn(t.Needs); s != "-" {
 		fmt.Fprintf(w, "  waits on %s\n", s)
@@ -249,9 +247,9 @@ func printTreeRows(w io.Writer, res agenttools.TreesOut) {
 		fmt.Fprintln(w, "no trees")
 		return
 	}
-	table(w, "ID\tMODE\tTASKS\tLEVELS\tSTATES\tPROJECTS\tTITLE", func(tw io.Writer) {
+	table(w, "ID\tRUN BY\tTASKS\tLEVELS\tSTATES\tPROJECTS\tTITLE", func(tw io.Writer) {
 		for _, t := range res.Trees {
-			fmt.Fprintf(tw, "%d\t%s\t%d\t%d\t%s\t%s\t%s\n", t.ID, t.StartMode, t.Tasks, t.Levels, stateCounts(t.States),
+			fmt.Fprintf(tw, "%d\t%s\t%d\t%d\t%s\t%s\t%s\n", t.ID, t.RunBy, t.Tasks, t.Levels, stateCounts(t.States),
 				strings.Join(t.Projects, ","), t.Title)
 		}
 	})
@@ -286,10 +284,7 @@ func printAnyTree(w io.Writer, v any) {
 // printTree prints a tree's levels (roots first): each member's state, id,
 // title, needs and readiness.
 func printTree(w io.Writer, t client.TreeDetail) {
-	fmt.Fprintf(w, "tree %d  %s  (%s)  %d tasks, %d levels\n", t.ID, t.Title, t.StartMode, len(t.Tasks), len(t.Levels))
-	if t.AgentRun != nil {
-		fmt.Fprintln(w, "agent-run: Stage launches no member on its own until the tree is released")
-	}
+	fmt.Fprintf(w, "tree %d  %s  (run by %s)  %d tasks, %d levels\n", t.ID, t.Title, t.RunBy, len(t.Tasks), len(t.Levels))
 	byID := make(map[int64]client.Task, len(t.Tasks))
 	for _, m := range t.Tasks {
 		byID[m.ID] = m

@@ -1,7 +1,7 @@
-// Agent-run tasks and trees (ADR 0016): an agent (or the user) claims work, runs it anywhere and reports back; Stage
+// Agent-run tasks (ADR 0016): an agent (or the user) claims work, runs it anywhere and reports back; Stage
 // launches and watches no session for it. Copy, meta lines and the "finished elsewhere" report body.
-import type { AgentRun, AgentRunActor, ReportTaskRequest, Task, TaskState, TreeAgentRun } from "../api/types.ts";
-import { clockTime, relativeTime } from "./format.ts";
+import type { AgentRun, AgentRunActor, ReportTaskRequest, Task, TaskState } from "../api/types.ts";
+import { relativeTime } from "./format.ts";
 import { taskUrl, treeUrl, type StageLink } from "./refs.ts";
 
 /** Claimed and not reported or released yet: Stage launches, watches and stops nothing for it. */
@@ -13,11 +13,6 @@ export const actorLabel = (actor: AgentRunActor) => (actor === "user" ? "you" : 
 /** "agent · Fix login · reported 12m ago": who runs it, from which session, and when it last reported. */
 export function agentRunMeta(run: Pick<AgentRun, "actor" | "sessionTitle" | "reportedAt">, now: number = Date.now()): string {
   return `${actorLabel(run.actor)} · ${run.sessionTitle ?? "no session"} · reported ${relativeTime(run.reportedAt, now)}`;
-}
-
-/** "Plan · since 14:05 · Stage won't launch members": a claimed tree's strip, after its "Agent-run" label. */
-export function treeAgentRunMeta(run: Pick<TreeAgentRun, "sessionTitle" | "claimedAt">): string {
-  return `${run.sessionTitle ?? "no session"} · since ${clockTime(run.claimedAt)} · Stage won't launch members`;
 }
 
 /** An Open in {harness} for the task's session: not while an agent run took that session over (Stage left it). */
@@ -32,7 +27,7 @@ export const taskPickupText = (link: StageLink, id: number) =>
 
 /** What "Copy for agent" puts on the clipboard for a tree. */
 export const treePickupText = (link: StageLink, id: number) =>
-  `Pick up Stage tree #${id} (${treeUrl(link, id)}): claim the tree, run ready tasks in dependency order, and report each task when done.`;
+  `Pick up Stage tree #${id} (${treeUrl(link, id)}): set it to run by agent, then claim ready tasks in dependency order and report each one when done.`;
 
 /** States a report may take over without an open claim: a session that never reported back, or one that ended. */
 const TAKEOVER: readonly TaskState[] = ["running", "needs_input", "failed", "interrupted", "cancelled"];

@@ -136,7 +136,7 @@ func TestLiveMixedManualTree(t *testing.T) {
 		}
 		tasks = append(tasks, task)
 	}
-	_, err = store.CreateTree(ctx, db.NewTree{Title: "Mixed manual chain", StartMode: "manual", Tasks: []db.TreeMember{
+	_, err = store.CreateTree(ctx, db.NewTree{Title: "Mixed manual chain", RunBy: db.RunByAgent, Tasks: []db.TreeMember{
 		{TaskID: tasks[0].ID}, {TaskID: tasks[1].ID, Needs: []int64{tasks[0].ID}}, {TaskID: tasks[2].ID, Needs: []int64{tasks[1].ID}},
 	}})
 	if err != nil {

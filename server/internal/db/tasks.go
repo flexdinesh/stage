@@ -58,9 +58,12 @@ type NewTask struct {
 	// the needs' tree (or a new one).
 	TreeID *int64
 	// Needs: tasks this one needs (setNeeds rules).
-	Needs     []int64
-	StartMode *StartMode // nil = inherit the tree's
+	Needs []int64
+	RunBy RunBy // standalone only; "" = stage (a member follows its tree)
 }
+
+// errRunByMember: a tree member follows its tree's run-by.
+var errRunByMember = Invalid("runBy is set on the tree: a tree member follows its tree's run by (update_tree, stage tree edit ID --run-by)")
 
 // CreateTask inserts a backlog task (+ creation event) and places it in its
 // tree with its needs (the whole insert fails on a rule violation).
@@ -154,6 +157,9 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 // insertTask is createTask's insert, inside tx: insert, resolve and join
 // the tree, set needs.
 func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra func(tx store.Tx, id int64) error) (int64, error) {
+	if in.RunBy != "" && (in.TreeID != nil || len(in.Needs) > 0) {
+		return 0, errRunByMember
+	}
 	if err := requireProject(ctx, tx, in.ProjectID); err != nil {
 		return 0, err
 	}
@@ -177,7 +183,7 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	id, err := tx.Tasks().Insert(ctx, store.TaskInsert{
 		ProjectID: in.ProjectID, BindingID: in.BindingID, WorkspacePin: in.workspacePin, Title: in.Title, Prompt: in.Prompt,
 		ScheduleID: in.ScheduleID,
-		StartMode:  in.StartMode, ConnectionID: connRef(in.ConnectionID), OriginSessionID: originID, ExecutionConfig: config,
+		RunBy:      in.RunBy, ConnectionID: connRef(in.ConnectionID), OriginSessionID: originID, ExecutionConfig: config,
 		CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 	})
 	if err != nil {
@@ -219,9 +225,9 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 }
 
 // TaskPatch is a partial task update (JSON body of PATCH /api/tasks/:id).
-// A null bindingId selects the primary. A null startMode inherits the tree
-// mode. A null connectionId clears the harness connection, the workspace and
-// the execution config (ADR 0019).
+// A null bindingId selects the primary. runBy applies to a standalone task
+// (a member follows its tree). A null connectionId clears the harness
+// connection, the workspace and the execution config (ADR 0019).
 type TaskPatch struct {
 	// Validated: the Validated* fields hold the destination the API checked
 	// the patch against (ValidatedConnection 0: none).
@@ -238,13 +244,13 @@ type TaskPatch struct {
 	Title               Optional[string]           `json:"title"`
 	Prompt              Optional[string]           `json:"prompt"`
 	AttachmentIDs       Optional[[]int64]          `json:"attachmentIds"` // the exact image set; null = none
-	StartMode           Optional[StartMode]        `json:"startMode"`     // null = inherit the tree's
+	RunBy               Optional[RunBy]            `json:"runBy"`
 }
 
 // restrictedSet reports whether a field editable only in backlog is present.
 func (p TaskPatch) restrictedSet() bool {
 	return p.ConnectionID.Set || p.ExecutionConfig.Set || p.ProjectID.Set || p.BindingID.Set || p.WorkspaceID.Set || p.Prompt.Set || p.AttachmentIDs.Set ||
-		p.StartMode.Set
+		p.RunBy.Set
 }
 
 // UpdateTask applies a validated patch. Outside backlog only the title
@@ -268,13 +274,22 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if e.State != StateBacklog && p.restrictedSet() {
 			return Conflict("task is %s: only the title is editable outside backlog", e.State)
 		}
+		if p.RunBy.Set {
+			t, err := tx.Tasks().Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			if t.TreeID != nil {
+				return errRunByMember
+			}
+		}
 		if p.AttachmentIDs.Set {
 			if err := setOwned(ctx, tx, store.OwnerTask, id, p.AttachmentIDs.V); err != nil {
 				return err
 			}
 		}
 		u := store.TaskUpdate{ConnectionID: p.ConnectionID, ExecutionConfig: p.ExecutionConfig, ProjectID: p.ProjectID,
-			Title: p.Title, Prompt: p.Prompt, StartMode: p.StartMode}
+			Title: p.Title, Prompt: p.Prompt, RunBy: p.RunBy}
 		if p.ConnectionID.Null {
 			// No harness: no workspace and no harness configuration.
 			if p.WorkspaceID.Set && !p.WorkspaceID.Null || p.BindingID.Set && !p.BindingID.Null {
@@ -299,7 +314,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			return err
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
-			!p.StartMode.Set && !p.AttachmentIDs.Set {
+			!p.RunBy.Set && !p.AttachmentIDs.Set {
 			return nil
 		}
 		if err := tx.Tasks().Update(ctx, id, u); err != nil {

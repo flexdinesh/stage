@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { autoCompletedMeta, autoStarts, provenanceText, startsText, stateMove, stateSummary } from "../src/lib/completion.ts";
 
-const dep = (taskId, claimed, startMode) => ({ taskId, title: `t${taskId}`, claimed, startMode });
-const preview = { dependents: [dep(12, false, "auto"), dep(13, false, "manual"), dep(14, true, "auto"), dep(15, false, null), dep(16, false, "auto")] };
+const dep = (taskId, claimed, runBy) => ({ taskId, title: `t${taskId}`, claimed, runBy });
+const preview = { dependents: [dep(12, false, "stage"), dep(13, false, "agent"), dep(14, true, "stage"), dep(15, false, "agent"), dep(16, false, "stage")] };
 
-test("autoStarts lists unclaimed auto dependents while the tree is open or absent", () => {
+test("autoStarts lists unclaimed dependents run by Stage while the tree is open or absent", () => {
   assert.deepEqual(autoStarts(preview, { treeStatus: "open" }).map((d) => d.taskId), [12, 16]);
   assert.deepEqual(autoStarts(preview, { treeStatus: null }).map((d) => d.taskId), [12, 16]);
 });
 
-test("autoStarts is empty when the tree is closed or nothing auto-starts", () => {
+test("autoStarts is empty when the tree is closed or nothing is run by Stage", () => {
   assert.deepEqual(autoStarts(preview, { treeStatus: "done" }), []);
   assert.deepEqual(autoStarts(preview, { treeStatus: "archived" }), []);
   assert.deepEqual(autoStarts({ dependents: [dep(13, false, "manual")] }, { treeStatus: "open" }), []);
@@ -56,7 +56,7 @@ test("autoCompletedMeta labels inferred completions only", () => {
 
 const st = (extra = {}) => ({
   state: "backlog", readiness: null, acceptanceId: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
-  treeId: null, treeStatus: null, effectiveStartMode: null, ...extra,
+  treeId: null, treeStatus: null, runBy: "stage", ...extra,
 });
 const NONE = new Set();
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -85,11 +85,11 @@ test("stateMove takes completed work back to the status it shows without accepta
 });
 
 test("stateMove derives a completed tree member's readiness the way the server does once acceptance clears", () => {
-  const member = { treeId: 1, treeStatus: "open", effectiveStartMode: "auto" };
+  const member = { treeId: 1, treeStatus: "open", runBy: "stage" };
   assert.equal(back({ ...member }).to, "ready", "a root reads ready");
   assert.equal(back({ ...member, needs: [3] }).to, "blocked", "a need not accepted blocks it");
-  assert.equal(back({ ...member, needs: [3] }, new Set([3])).to, "backlog", "auto with accepted needs launches; no readiness");
-  assert.equal(back({ ...member, needs: [3], effectiveStartMode: "manual" }, new Set([3])).to, "ready");
+  assert.equal(back({ ...member, needs: [3] }, new Set([3])).to, "backlog", "run by Stage with accepted needs launches; no readiness");
+  assert.equal(back({ ...member, needs: [3], runBy: "agent" }, new Set([3])).to, "ready");
   assert.equal(back({ ...member, treeStatus: "done" }).to, "backlog", "a closed tree releases nothing");
 });
 

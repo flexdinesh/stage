@@ -22,7 +22,7 @@ Press `N` (or click **New task**). Pick the connection and exact workspace, ente
 
 ### Group them into a tree
 
-Open the first task and click **Add to tree**. Pick **New tree**, give it a title, choose a start mode (next step) and click **Create tree**. That task is the tree's root.
+Open the first task and click **Add to tree**. Pick **New tree**, give it a title, choose who runs it (next step) and click **Create tree**. That task is the tree's root.
 
 Open the second task, click **Add to tree**, pick the new tree, and under **After** pick the first task. Repeat for a third task: pick the first task to run it in parallel with the second, or the second to chain it.
 
@@ -32,12 +32,12 @@ From a terminal, the same tree in one command (task 43 needs 41):
 stage tree new --title "API and client" 41 43:41
 ```
 
-### Pick the start mode
+### Pick who runs it
 
-- **Auto**: a task starts on its own once every task it needs is completed.
-- **Manual**: it reads ready when its needs are completed, and you start it.
+- **Stage**: a task starts on its own once every task it needs is completed.
+- **Agent**: it reads ready when its needs are completed, for an agent to claim or for you to start.
 
-In both modes a root waits for you to start it. A task can override the tree's mode in its Tree panel.
+Either way a root waits for you to start it. Every task follows its tree; change it with **Run by** on the tree header.
 
 ### Start the root
 
@@ -53,7 +53,7 @@ When the run finishes, the task waits for you in the Dashboard. Click **Review**
 
 ### Watch the dependent
 
-In auto mode the dependent starts on its own. In manual mode it reads ready and a ready notification offers **Start**.
+Run by Stage, the dependent starts on its own. Run by an agent, it reads ready and a ready notification offers **Start**.
 
 ### See the handoff
 
@@ -67,6 +67,6 @@ When the tree is finished, or you will not work on the rest, open the tree's men
 
 ## Next steps
 
-- [Trees](/docs/concepts/trees): start modes, editing and handoff in depth.
+- [Trees](/docs/concepts/trees): run by, editing and handoff in depth.
 - [Agents that queue work](/docs/guides/agents): let an agent build trees for you.
 - [App reference](/docs/reference/app): the Dashboard, task detail and the tree view.

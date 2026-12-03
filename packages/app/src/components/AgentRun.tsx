@@ -1,13 +1,13 @@
-// Agent-run tasks and trees (ADR 0016): Copy for agent, the agent meta line, Release, and Finished elsewhere.
+// Agent-run tasks (ADR 0016): Copy for agent, the agent meta line, Release, and Finished elsewhere.
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useInvalidateWork } from "../api/queries.ts";
-import type { ReportTaskRequest, Task, TreeDetail } from "../api/types.ts";
-import { actorLabel, agentRunMeta, canFinishElsewhere, finishedElsewhereRequest, isAgentRun, taskPickupText, treeAgentRunMeta, treePickupText } from "../lib/agentRun.ts";
+import type { ReportTaskRequest, Task } from "../api/types.ts";
+import { actorLabel, agentRunMeta, canFinishElsewhere, finishedElsewhereRequest, isAgentRun, taskPickupText, treePickupText } from "../lib/agentRun.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { Button, Checkbox, ChoiceRow, CopyButton, Drawer, ErrorText, Field, Hint, Input, Meta, Textarea, cx } from "./ui.tsx";
+import { Button, Checkbox, ChoiceRow, CopyButton, Drawer, ErrorText, Field, Hint, Input, Textarea, cx } from "./ui.tsx";
 
 /** Copies a pickup prompt (link plus claim, work, report) for an agent to run the task or tree anywhere. */
 export function CopyForAgent({ kind, id, small = false, className }: { kind: "task" | "tree"; id: number; small?: boolean; className?: string }) {
@@ -127,28 +127,5 @@ function FinishedElsewhereDrawer({ task, reply, onClose }: { task: Task; reply: 
         <ErrorText error={report.error} />
       </div>
     </Drawer>
-  );
-}
-
-/** A claimed tree's strip under the header: who runs it and since when, with Release. Nothing while unclaimed. */
-export function TreeAgentRunStrip({ tree }: { tree: Pick<TreeDetail, "id" | "agentRun"> }) {
-  const api = useApi();
-  const invalidate = useInvalidateWork();
-  const release = useMutation({ mutationFn: () => api.releaseTree(tree.id), onSettled: invalidate });
-  const run = tree.agentRun;
-  if (run === null) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      <section aria-label="Agent-run" className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-line-strong bg-surface py-row pr-2.5 pl-3 md:pr-2">
-        <span className="label-caps shrink-0 text-muted">Agent-run</span>
-        <Meta className="min-w-0 tabular" title={`Claimed by ${actorLabel(run.actor)} ${dateTime(run.claimedAt)}`}>
-          {treeAgentRunMeta(run)}
-        </Meta>
-        <Button small busy={release.isPending} title="Ends the claim: Stage starts members on their own again" onClick={() => release.mutate()} className="ml-auto">
-          Release
-        </Button>
-      </section>
-      <ErrorText error={release.error} />
-    </div>
   );
 }

@@ -160,7 +160,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "title": "Contributor", "prompt": "contribute", "claim": true}, &mine)
 	var first client.TreeDetail
 	mustCall(t, cs, "create_tree", map[string]any{
-		"title": "First", "startMode": "manual", "tasks": []map[string]any{{"id": mine.Task.ID}},
+		"title": "First", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &first)
 	var contextOut agenttools.ContextOut
 	mustCall(t, cs, "get_context", nil, &contextOut)
@@ -178,7 +178,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	}
 	var second client.TreeDetail
 	mustCall(t, cs, "create_tree", map[string]any{
-		"title": "Second", "startMode": "manual", "tasks": []map[string]any{{"id": mine.Task.ID}},
+		"title": "Second", "runBy": "agent", "tasks": []map[string]any{{"id": mine.Task.ID}},
 	}, &second)
 	mustCall(t, cs, "get_context", nil, &contextOut)
 	if contextOut.TreeID == nil || *contextOut.TreeID != second.ID || contextOut.TreeTitle == nil || *contextOut.TreeTitle != "Second" {

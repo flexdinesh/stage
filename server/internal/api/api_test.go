@@ -320,8 +320,7 @@ type task struct {
 	Needs         []int64 `json:"needs"`
 	Dependents    []int64 `json:"dependents"`
 	Readiness     *string `json:"readiness"`
-	StartMode     *string `json:"startMode"`
-	EffStartMode  *string `json:"effectiveStartMode"`
+	RunBy         string  `json:"runBy"`
 	LaunchAttempt int     `json:"launchAttempt"`
 	LastError     *string `json:"lastError"`
 	Links         links   `json:"links"`
@@ -922,7 +921,7 @@ func TestReleaseRunLoopProcessesKicks(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/one")
 	a := e.task(p.ID, "s1", map[string]any{"start": true})
-	b := e.task(p.ID, "s2", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	b := e.task(p.ID, "s2", map[string]any{"needs": []int64{a.ID}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { e.runner.Run(ctx); close(done) }()
@@ -987,7 +986,7 @@ func TestCancelledTaskReopens(t *testing.T) {
 	// Cancelled with a dependent: the dependent stays blocked; the task keeps
 	// following T3 and the dependent starts once it settles.
 	b := e.task(p.ID, "b", map[string]any{"start": true})
-	c := e.task(p.ID, "c", map[string]any{"needs": []int64{b.ID}, "startMode": "auto"})
+	c := e.task(p.ID, "c", map[string]any{"needs": []int64{b.ID}})
 	_ = e.fake.SetStatus(*b.ExternalSessionID, t3.StatusCancelled)
 	e.poll()
 	e.reconcile()

@@ -112,7 +112,7 @@ func TestLegacyProjectAliasResolvesRelatedAPIRequests(t *testing.T) {
 	member := e.task(from.ID, "Existing work", nil)
 	var tree db.Tree
 	e.must("POST", "/api/trees", map[string]any{
-		"title": "Move this tree member", "startMode": "manual", "tasks": []db.TreeMember{{TaskID: member.ID}},
+		"title": "Move this tree member", "runBy": "agent", "tasks": []db.TreeMember{{TaskID: member.ID}},
 	}, 201, &tree)
 	var sn db.Snippet
 	e.must("POST", "/api/snippets", map[string]any{"name": "Move this snippet", "body": "body", "projectId": from.ID}, 201, &sn)

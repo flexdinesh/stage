@@ -224,12 +224,12 @@ Usage:
   stage task ls [--project P] [--state S,..] [-q TEXT] [--closed true|all] [--limit N]
   stage task show ID
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
-                   [--start-mode auto|manual|inherit]
+                   [--run-by stage|agent]
                    [--start | --claim]
                                       --claim: create it and claim it for yourself (prints its brief);
                                       to run work after yours, claim your task then add the next with --needs
   stage task edit ID [config]
-                   [--start-mode auto|manual|inherit]
+                   [--run-by stage|agent]
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
   stage task rm|start|stop|dup ID     start launches a new harness session (requires completed
                                       prerequisites); rm only for a task that never started
@@ -250,12 +250,10 @@ Usage:
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)
-  stage tree claim ID                 run a tree yourself: Stage launches none of its members
-  stage tree release ID               end the tree claim: automatic starts resume
-  stage tree new --title T [--start-mode auto|manual] ID[:NEED,..]...
+  stage tree new --title T [--run-by stage|agent] ID[:NEED,..]...
   stage tree add TREE_ID TASK_ID [--needs ID,..]   a task in another tree moves
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
-  stage tree edit ID [--title T] [--start-mode auto|manual]
+  stage tree edit ID [--title T] [--run-by stage|agent]
   stage tree start ID                 start every ready member
   stage tree done|archive ID [--undo] mark done / archive (--undo reopens)
   stage tree rm-tree ID               delete a tree and its tasks (none started)
@@ -282,9 +280,10 @@ Config: --connection ID --workspace-id ID from projects ls (optional --project P
 Notes: task add accepts --initial-note TEXT; schedules accept --notes TEXT.
 Trees: joining a tree without --needs makes a parallel root; --needs ID runs it after
        that task (joining its tree); tasks that need the same task run in parallel.
-Start mode: tasks inherit their tree by default (auto: roots wait for a start, other
-            members launch once their needs are completed). Set shared policy on the tree;
-            task --start-mode auto|manual overrides it; inherit clears the override.
+Run by: a tree is run by Stage (default: roots wait for a start, other members launch once
+        their needs are completed) or by an agent (Stage launches none on its own; members
+        whose needs are completed read ready to claim). Members follow their tree
+        (tree edit --run-by); task --run-by applies to a standalone task.
   stage task|tree notes ID [list] [--kind notes|events|all] [--category C] [--q TEXT]
                           [--task ID (tree only)] [--cursor CURSOR] [--limit N]
   stage task|tree notes ID add --text TEXT [--category C] [--request-id KEY] [--source-task ID]

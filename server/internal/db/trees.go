@@ -14,16 +14,16 @@ import (
 // SQLite), which serializes
 // them with every other write, so need checks and updates are atomic.
 
-// StartMode is when a tree member launches once its needs settle.
-type StartMode = store.StartMode
+// RunBy is who runs a tree or task: Stage or an agent (ADR 0023).
+type RunBy = store.RunBy
 
 const (
-	StartAuto   = store.StartAuto
-	StartManual = store.StartManual
+	RunByStage = store.RunByStage
+	RunByAgent = store.RunByAgent
 )
 
-// StartModes are the valid start modes.
-var StartModes = store.StartModes
+// RunByValues are the valid run-by values.
+var RunByValues = store.RunByValues
 
 // TreeStatus is a tree's lifecycle.
 type TreeStatus = store.TreeStatus
@@ -166,15 +166,15 @@ type TreeMember struct {
 
 // NewTree is a validated create input.
 type NewTree struct {
-	Title     string
-	StartMode StartMode
-	Tasks     []TreeMember
+	Title string
+	RunBy RunBy // "" = stage
+	Tasks []TreeMember
 }
 
 // TreePatch is a partial tree update.
 type TreePatch struct {
-	Title     Optional[string]    `json:"title"`
-	StartMode Optional[StartMode] `json:"startMode"`
+	Title Optional[string] `json:"title"`
+	RunBy Optional[RunBy]  `json:"runBy"`
 	// Status is applied by SetTreeStatus (UpdateTree ignores it).
 	Status Optional[TreeStatus] `json:"status"`
 }
@@ -238,9 +238,9 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 		}
 		seen[m.TaskID] = true
 	}
-	mode := in.StartMode
-	if mode == "" {
-		mode = StartAuto
+	runBy := in.RunBy
+	if runBy == "" {
+		runBy = RunByStage
 	}
 	var id int64
 	err := s.e.Write(ctx, func(tx store.Tx) error {
@@ -252,7 +252,7 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 			return err
 		}
 		var err error
-		if id, err = insertTree(ctx, tx, in.Title, mode); err != nil {
+		if id, err = insertTree(ctx, tx, in.Title, runBy); err != nil {
 			return err
 		}
 		for _, m := range in.Tasks {
@@ -283,13 +283,6 @@ func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 		tree, err := tr.Get(ctx, id)
 		if err != nil {
 			return TreeDetail{}, fmt.Errorf("tree: %w", err)
-		}
-		runs, err := tx.AgentClaims().ForTrees(ctx, []int64{id})
-		if err != nil {
-			return TreeDetail{}, err
-		}
-		if run, ok := runs[id]; ok {
-			tree.AgentRun = &run
 		}
 		tasks, err := tr.Members(ctx, []int64{id})
 		if err != nil {
@@ -341,18 +334,11 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 		if err != nil {
 			return nil, err
 		}
-		runs, err := tx.AgentClaims().ForTrees(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
 		byTree := map[int64][]Task{}
 		for _, m := range members {
 			byTree[*m.TreeID] = append(byTree[*m.TreeID], m)
 		}
 		for i, t := range trees {
-			if run, ok := runs[t.ID]; ok {
-				t.AgentRun = &run
-			}
 			out[i] = summarize(t, byTree[t.ID], edges)
 		}
 		return out, nil
@@ -411,8 +397,8 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 	return sum
 }
 
-// UpdateTree applies a validated patch. Start mode changes only while the
-// tree is open (Conflict).
+// UpdateTree applies a validated patch. Run-by changes only while the tree
+// is open (Conflict).
 func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
@@ -421,12 +407,12 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 		if err := treeExists(ctx, tx, id); err != nil {
 			return err
 		}
-		if p.StartMode.Set {
+		if p.RunBy.Set {
 			if err := treeOpen(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		return updateTree(ctx, tx, id, p.Title, p.StartMode)
+		return updateTree(ctx, tx, id, p.Title, p.RunBy)
 	})
 	if err != nil {
 		return Tree{}, err
@@ -615,7 +601,7 @@ func (s *Store) StartableInTree(ctx context.Context, treeID int64) ([]int64, err
 	})
 }
 
-// LaunchableTasks: auto members whose needs all accepted (the release runner
+// LaunchableTasks: members of trees run by Stage whose needs all accepted (the release runner
 // launches them), by id.
 func (s *Store) LaunchableTasks(ctx context.Context) ([]int64, error) {
 	return s.LaunchableForConnection(ctx, 0)
@@ -624,7 +610,8 @@ func (s *Store) LaunchableForConnection(ctx context.Context, connection int64) (
 	return read(ctx, s, func(tx store.Tx) ([]int64, error) { return tx.Trees().Launchable(ctx, connection) })
 }
 
-// MarkReady records readiness episodes of manual members with needs: clears
+// MarkReady records readiness episodes of members with needs in trees run
+// by agent: clears
 // ready_at where the task is no longer ready, sets it (once per episode,
 // with a task event) where it became ready, and returns those task ids (the
 // release runner notifies them).
@@ -692,7 +679,7 @@ func placeNeeds(ctx context.Context, tx store.Tx, id int64, tree *int64, needs [
 
 // resolveTree picks the tree for a task with needs (docs/api.md "Tree
 // rules"): tree when set (404 when missing), else the needs' tree, else a
-// new auto tree titled after the first need. Needs outside any tree are
+// new tree run by Stage titled after the first need. Needs outside any tree are
 // pulled into it; needs in another tree are a Conflict. Missing needs are
 // 404.
 func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (int64, error) {
@@ -737,7 +724,7 @@ func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (
 	case len(trees) == 1:
 		target = trees[0]
 	default:
-		if target, err = insertTree(ctx, tx, found[needs[0]].title, StartAuto); err != nil {
+		if target, err = insertTree(ctx, tx, found[needs[0]].title, RunByStage); err != nil {
 			return 0, err
 		}
 	}

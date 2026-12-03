@@ -4,10 +4,10 @@ import { statusChips, waitTarget, type StatusChip } from "./tasks.ts";
 
 type Dependent = CompletionPreview["dependents"][number];
 
-/** Dependents completing the task would start: unclaimed auto-mode ones, while the task's tree (if any) is open. */
+/** Dependents completing the task would start: unclaimed ones run by Stage, while the task's tree (if any) is open. */
 export function autoStarts(preview: Pick<CompletionPreview, "dependents">, task: Pick<Task, "treeStatus">): Dependent[] {
   if (task.treeStatus !== null && task.treeStatus !== "open") return [];
-  return preview.dependents.filter((d) => !d.claimed && d.startMode === "auto");
+  return preview.dependents.filter((d) => !d.claimed && d.runBy === "stage");
 }
 
 /** "Starts #12, #13" (ids deduplicated, first-seen order); "" when nothing starts. */
@@ -52,7 +52,7 @@ export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "effectiveStartMode" | "agentRun">;
+type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "runBy" | "agentRun">;
 
 /** The task's State move. `accepted` holds the tree members with current acceptance (the server clears a completed task's readiness). */
 export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove {
@@ -71,7 +71,7 @@ export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove
 function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["readiness"] {
   if (t.treeId === null || t.state !== "backlog" || (t.treeStatus !== null && t.treeStatus !== "open")) return null;
   if (t.needs.some((id) => !accepted.has(id))) return "blocked";
-  return t.effectiveStartMode === "manual" || t.needs.length === 0 ? "ready" : null;
+  return t.runBy === "agent" || t.needs.length === 0 ? "ready" : null;
 }
 
 const isActiveState = (s: Task["state"]) => s === "launching" || s === "running" || s === "needs_input";

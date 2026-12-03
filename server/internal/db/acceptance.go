@@ -312,17 +312,8 @@ func checkLaunchClaim(ctx context.Context, tx store.Tx, t Transition, attempt in
 		if err != nil {
 			return err
 		}
-		if !eligible || c.StartMode == nil || *c.StartMode != StartAuto {
-			return Conflict("Task no longer qualifies for automatic release. Refresh its dependencies and start policy.")
-		}
-		if c.TreeID != nil {
-			claimed, err := tx.AgentClaims().TreeOpen(ctx, *c.TreeID)
-			if err != nil {
-				return err
-			}
-			if claimed {
-				return Conflict("Tree %d is agent-run: Stage starts none of its members on its own.", *c.TreeID)
-			}
+		if !eligible || c.TreeID == nil || c.RunBy != RunByStage {
+			return Conflict("Task no longer qualifies for automatic release. Refresh its dependencies and its tree's run by.")
 		}
 	}
 	return nil

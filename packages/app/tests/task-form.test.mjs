@@ -10,29 +10,29 @@ const task = {
   id: 7,
   bindingId: null,
   attachments: [],
-  startMode: null,
+  runBy: "stage",
 };
 const update = (patch) => ({
   before: task,
   full: true,
   template,
   attachmentIds: [],
-  treeStart: null,
+  runBy: null,
   ...patch,
 });
 
-test("taskCreateBody: start now, or join a tree with needs and a start mode", () => {
-  const base = { notes: "n", attachmentIds: [], startNow: true, tree: undefined, treeStart: "inherit" };
+test("taskCreateBody: start now, or join a tree with needs; runBy only for a standalone agent-run task", () => {
+  const base = { notes: "n", attachmentIds: [], startNow: true, tree: undefined, runBy: "stage" };
   assert.deepEqual(taskCreateBody(template, base), { ...template, initialNote: "n", start: true });
   assert.deepEqual(taskCreateBody(template, { ...base, attachmentIds: [4] }), { ...template, initialNote: "n", attachmentIds: [4], start: true });
-  assert.deepEqual(taskCreateBody(template, { ...base, startNow: false, tree: { treeId: 9, needs: [5] }, treeStart: "manual" }), {
+  assert.deepEqual(taskCreateBody(template, { ...base, startNow: false, tree: { treeId: 9, needs: [5] }, runBy: "agent" }), {
     ...template,
     initialNote: "n",
     start: false,
     treeId: 9,
     needs: [5],
-    startMode: "manual",
   });
+  assert.deepEqual(taskCreateBody(template, { ...base, runBy: "agent" }), { ...template, initialNote: "n", start: true, runBy: "agent" });
 });
 
 test("scheduleBody carries the template, notes, images and repeat", () => {
@@ -58,7 +58,7 @@ test("a connection change sends reset options without altering unrelated task fi
 });
 
 test("task and schedule payloads pin the exact workspace and backlog can explicitly clear it", () => {
-  const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, treeStart: "inherit" };
+  const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage" };
   const scheduleState = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
   const pin = { ...template, workspaceId: "ws_unbound" };
   assert.equal(taskCreateBody(pin, taskState).workspaceId, pin.workspaceId);
@@ -188,7 +188,7 @@ test("the workspace line reads status, then the launch check, then the path, the
 
 test("task creation sends explicit Off and omits the option after choosing Harness default", () => {
   const boolean = { id: "fast", kind: "boolean", values: [true, false], default: false };
-  const state = { notes: "", attachmentIds: [], startNow: false, tree: undefined, treeStart: "inherit" };
+  const state = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage" };
   const off = setOption([], [boolean], "fast", false);
   const defaults = setOption(off, [boolean], "fast", undefined);
   const payload = (options) => JSON.parse(JSON.stringify(taskCreateBody({
@@ -198,9 +198,9 @@ test("task creation sends explicit Off and omits the option after choosing Harne
   assert.deepEqual(payload(defaults), []);
 });
 
-test("taskUpdateBody: tree start only when edited and changed", () => {
-  assert.deepEqual(taskUpdateBody(update({ treeStart: "inherit" })), {});
-  assert.deepEqual(taskUpdateBody(update({ treeStart: "auto" })), { startMode: "auto" });
+test("taskUpdateBody: runBy only when editable and changed", () => {
+  assert.deepEqual(taskUpdateBody(update({ runBy: "stage" })), {});
+  assert.deepEqual(taskUpdateBody(update({ runBy: "agent" })), { runBy: "agent" });
 });
 
 test("a harness that cannot launch leaves a new task Backlog only", () => {

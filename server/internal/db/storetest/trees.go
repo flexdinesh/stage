@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ func init() {
 	register("MoveBetweenTrees", caseMoveBetweenTrees)
 	register("DissolveAndEmptyTrees", caseDissolveAndEmptyTrees)
 	register("ReadinessAndLaunchable", caseReadinessAndLaunchable)
+	register("RunByStandaloneAndLeaving", caseRunByStandaloneAndLeaving)
 	register("MarkReadyOnce", caseMarkReadyOnce)
 	register("ListTreesRollup", caseListTreesRollup)
 	register("TreeTimesAndEvents", caseTreeTimesAndEvents)
@@ -61,9 +63,9 @@ func readiness(task db.Task) string {
 	return string(*task.Readiness)
 }
 
-func mustTree(t *testing.T, s *db.Store, ctx context.Context, title string, mode db.StartMode, members ...db.TreeMember) db.TreeDetail {
+func mustTree(t *testing.T, s *db.Store, ctx context.Context, title string, runBy db.RunBy, members ...db.TreeMember) db.TreeDetail {
 	t.Helper()
-	tree, err := s.CreateTree(ctx, db.NewTree{Title: title, StartMode: mode, Tasks: members})
+	tree, err := s.CreateTree(ctx, db.NewTree{Title: title, RunBy: runBy, Tasks: members})
 	if err != nil {
 		t.Fatalf("create tree %q: %v", title, err)
 	}
@@ -92,14 +94,14 @@ func caseCreateTreeAndLevels(t *testing.T, open Factory) {
 	x := mustTask(t, s, ctx, p.ID, "x", nil)
 	old := mustTree(t, s, ctx, "old", "", db.TreeMember{TaskID: x.ID})
 
-	tree := mustTree(t, s, ctx, "Ship it", db.StartAuto,
+	tree := mustTree(t, s, ctx, "Ship it", db.RunByStage,
 		db.TreeMember{TaskID: e.ID, Needs: []int64{c.ID, d.ID}}, // needs may name members listed later
 		db.TreeMember{TaskID: a.ID}, db.TreeMember{TaskID: b.ID},
 		db.TreeMember{TaskID: c.ID, Needs: []int64{a.ID, b.ID}},
 		db.TreeMember{TaskID: d.ID, Needs: []int64{a.ID}},
 		db.TreeMember{TaskID: x.ID},
 	)
-	if tree.Title != "Ship it" || tree.StartMode != db.StartAuto || len(tree.Tasks) != 6 {
+	if tree.Title != "Ship it" || tree.RunBy != db.RunByStage || len(tree.Tasks) != 6 {
 		t.Fatalf("tree %+v", tree.Tree)
 	}
 	if got := fmt.Sprint(tree.Levels); got != fmt.Sprint([][]int64{{a.ID, b.ID, x.ID}, {c.ID, d.ID}, {e.ID}}) {
@@ -111,7 +113,7 @@ func caseCreateTreeAndLevels(t *testing.T, open Factory) {
 	}
 	got := getTask(t, s, ctx, c.ID)
 	if got.TreeID == nil || *got.TreeID != tree.ID || got.TreeTitle == nil || *got.TreeTitle != "Ship it" ||
-		got.StartMode != nil || got.EffectiveStartMode == nil || *got.EffectiveStartMode != db.StartAuto ||
+		got.RunBy != db.RunByStage ||
 		!slices.Equal(got.Needs, []int64{a.ID, b.ID}) || !slices.Equal(got.Dependents, []int64{e.ID}) {
 		t.Fatalf("member c %+v", got)
 	}
@@ -160,10 +162,10 @@ func caseSetNeedsRules(t *testing.T, open Factory) {
 	var conflict *db.ConflictError
 
 	// Create with needs and no tree: treeless needs are pulled into a new
-	// auto tree named after the first need.
+	// tree run by Stage named after the first need.
 	a := mustTask(t, s, ctx, p.ID, "Plan", nil)
 	b := mustTask(t, s, ctx, p.ID, "Build", []int64{a.ID})
-	if b.TreeID == nil || b.TreeTitle == nil || *b.TreeTitle != "Plan" || *b.EffectiveStartMode != db.StartAuto || !slices.Equal(b.Needs, []int64{a.ID}) {
+	if b.TreeID == nil || b.TreeTitle == nil || *b.TreeTitle != "Plan" || b.RunBy != db.RunByStage || !slices.Equal(b.Needs, []int64{a.ID}) {
 		t.Fatalf("created with needs %+v", b)
 	}
 	tree := *b.TreeID
@@ -296,7 +298,7 @@ func caseMoveBetweenTrees(t *testing.T, open Factory) {
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
 	c := mustTask(t, s, ctx, p.ID, "c", []int64{b.ID})
 	m := mustTask(t, s, ctx, p.ID, "m", nil)
-	t2 := mustTree(t, s, ctx, "second", db.StartManual, db.TreeMember{TaskID: m.ID})
+	t2 := mustTree(t, s, ctx, "second", db.RunByAgent, db.TreeMember{TaskID: m.ID})
 
 	tree, err := s.AddToTree(ctx, t2.ID, b.ID, []int64{m.ID})
 	if err != nil {
@@ -306,7 +308,7 @@ func caseMoveBetweenTrees(t *testing.T, open Factory) {
 		t.Fatalf("second tree %+v", tree)
 	}
 	gb := getTask(t, s, ctx, b.ID)
-	if *gb.TreeID != t2.ID || !slices.Equal(gb.Needs, []int64{m.ID}) || len(gb.Dependents) != 0 || *gb.EffectiveStartMode != db.StartManual {
+	if *gb.TreeID != t2.ID || !slices.Equal(gb.Needs, []int64{m.ID}) || len(gb.Dependents) != 0 || gb.RunBy != db.RunByAgent {
 		t.Fatalf("moved b %+v", gb)
 	}
 	if gc := getTask(t, s, ctx, c.ID); !slices.Equal(gc.Needs, []int64{a.ID}) || *gc.TreeID != *c.TreeID {
@@ -365,7 +367,7 @@ func caseReadinessAndLaunchable(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "proj-1")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartAuto}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByStage}}); err != nil {
 		t.Fatal(err)
 	}
 	launchable := func() []int64 {
@@ -400,25 +402,29 @@ func caseReadinessAndLaunchable(t *testing.T, open Factory) {
 	if ids := launchable(); !slices.Equal(ids, []int64{b.ID}) {
 		t.Fatalf("launchable %v", ids)
 	}
-	// Manual override: ready, not launchable; null inherits again.
-	if _, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	// A member follows its tree: no runBy of its own.
+	if _, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err == nil || !strings.Contains(err.Error(), "runBy is set on the tree") {
+		t.Fatalf("member runBy patch: %v", err)
+	}
+	// Run by agent: ready, not launchable.
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" || *got.StartMode != db.StartManual || *got.EffectiveStartMode != db.StartManual {
-		t.Fatalf("manual b %+v", got)
+	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" || got.RunBy != db.RunByAgent {
+		t.Fatalf("agent-run b %+v", got)
 	}
 	if ids := launchable(); len(ids) != 0 {
-		t.Fatalf("manual must not launch %v", ids)
+		t.Fatalf("run by agent must not launch %v", ids)
 	}
-	if got, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{StartMode: db.Optional[db.StartMode]{Set: true, Null: true}}); err != nil || got.StartMode != nil {
-		t.Fatalf("inherit %+v %v", got, err)
-	}
-	// The tree's manual mode applies when inheriting.
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	// Back to Stage: launchable again; then agent for the rest.
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByStage}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" || got.StartMode != nil || *got.EffectiveStartMode != db.StartManual {
-		t.Fatalf("tree manual b %+v", got)
+	if ids := launchable(); !slices.Equal(ids, []int64{b.ID}) {
+		t.Fatalf("run by stage launchable %v", ids)
+	}
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
+		t.Fatal(err)
 	}
 	// A failed, interrupted or cancelled need keeps dependents blocked.
 	for _, st := range []db.TaskState{db.StateFailed, db.StateInterrupted, db.StateCancelled} {
@@ -438,12 +444,62 @@ func caseReadinessAndLaunchable(t *testing.T, open Factory) {
 	}
 }
 
+// caseRunByStandaloneAndLeaving: a standalone task has its own run-by
+// (default stage), a task joining a tree cannot set one, and a task leaving
+// a tree keeps the tree's (ADR 0023).
+func caseRunByStandaloneAndLeaving(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-1")
+	solo := mustTask(t, s, ctx, p.ID, "solo", nil)
+	if solo.RunBy != db.RunByStage {
+		t.Fatalf("default run by %q", solo.RunBy)
+	}
+	agent, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "agent", Prompt: "p", RunBy: db.RunByAgent})
+	if err != nil || agent.RunBy != db.RunByAgent {
+		t.Fatalf("create run by agent %+v %v", agent, err)
+	}
+	if got, err := s.UpdateTask(ctx, solo.ID, db.TaskPatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil || got.RunBy != db.RunByAgent {
+		t.Fatalf("patch standalone %+v %v", got, err)
+	}
+	if _, err := s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "member", Prompt: "p",
+		Needs: []int64{solo.ID}, RunBy: db.RunByAgent}); err == nil || !strings.Contains(err.Error(), "runBy is set on the tree") {
+		t.Fatalf("member create with runBy: %v", err)
+	}
+	// A member follows its tree; leaving it keeps the tree's run-by.
+	b := mustTask(t, s, ctx, p.ID, "b", []int64{solo.ID})
+	if b.RunBy != db.RunByStage {
+		t.Fatalf("member of a new tree %q", b.RunBy)
+	}
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
+		t.Fatal(err)
+	}
+	c := mustTask(t, s, ctx, p.ID, "c", []int64{b.ID})
+	if err := s.RemoveFromTree(ctx, *c.TreeID, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := getTask(t, s, ctx, c.ID); got.TreeID != nil || got.RunBy != db.RunByAgent {
+		t.Fatalf("removed member %+v", got)
+	}
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByStage}}); err != nil {
+		t.Fatal(err)
+	}
+	tree := *b.TreeID
+	if err := s.DissolveTree(ctx, tree); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{solo.ID, b.ID} {
+		if got := getTask(t, s, ctx, id); got.TreeID != nil || got.RunBy != db.RunByStage {
+			t.Fatalf("dissolved member %+v", got)
+		}
+	}
+}
+
 func caseMarkReadyOnce(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-1")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	mark := func() []int64 {

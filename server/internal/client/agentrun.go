@@ -7,7 +7,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-// Agent-run tasks and trees (ADR 0016). Every write names the caller
+// Agent-run tasks (ADR 0016). Every write names the caller
 // session, which Stage records on the claim.
 
 // TaskClaim is POST /api/tasks/:id/claim.
@@ -24,7 +24,7 @@ type TaskReport struct {
 	Replayed     bool   `json:"replayed"`
 }
 
-// TreeBrief is a tree with the agent brief (claim, or GET ?brief=1).
+// TreeBrief is a tree with the agent brief (GET ?brief=1).
 type TreeBrief struct {
 	TreeDetail
 	Brief string `json:"brief,omitempty"`
@@ -48,20 +48,6 @@ func (c *Client) ReportTask(ctx context.Context, id int64, in db.ReportInput, ca
 func (c *Client) ReleaseTask(ctx context.Context, id int64, caller *db.SessionRef) (Task, error) {
 	var out Task
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "release"), struct{}{}, caller, &out)
-	return out, err
-}
-
-// ClaimTree claims a tree (Stage launches none of its members on its own).
-func (c *Client) ClaimTree(ctx context.Context, id int64, caller *db.SessionRef) (TreeBrief, error) {
-	var out TreeBrief
-	err := c.doCaller(ctx, http.MethodPost, treePath(id, "claim"), struct{}{}, caller, &out)
-	return out, err
-}
-
-// ReleaseTree ends a tree's claim (automatic starts resume).
-func (c *Client) ReleaseTree(ctx context.Context, id int64, caller *db.SessionRef) (TreeDetail, error) {
-	var out TreeDetail
-	err := c.doCaller(ctx, http.MethodPost, treePath(id, "release"), struct{}{}, caller, &out)
 	return out, err
 }
 

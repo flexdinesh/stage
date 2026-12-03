@@ -54,9 +54,6 @@ func caseAutomaticClaimRechecksReleaseEligibility(t *testing.T, open Factory) {
 	a := mustTask(t, s, ctx, p.ID, "source", nil)
 	b := mustTask(t, s, ctx, p.ID, "dependent", []int64{a.ID})
 	acceptTask(t, s, ctx, a.ID)
-	if _, err := s.UpdateTask(ctx, b.ID, db.TaskPatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartAuto}}); err != nil {
-		t.Fatal(err)
-	}
 	// A stale runner must not launch after the task became a root.
 	if _, err := s.SetNeeds(ctx, b.ID, nil); err != nil {
 		t.Fatal(err)
@@ -85,7 +82,7 @@ func caseExecutionNeverAcceptsNewWork(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "p")
 	a := mustTask(t, s, ctx, p.ID, "source", nil)
 	b := mustTask(t, s, ctx, p.ID, "dependent", []int64{a.ID})
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, state := range []db.TaskState{db.StateDone, db.StateInterrupted, db.StateFailed, db.StateCancelled} {

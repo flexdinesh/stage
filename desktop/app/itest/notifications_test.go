@@ -607,11 +607,16 @@ func TestNotificationsServerRestart(t *testing.T) {
 
 	// A missing harness session preserves execution state. A new Stage-only
 	// readiness event proves the notification stream reconnects without replay.
-	var source, dependent task
+	var source task
+	var dependent struct {
+		task
+		TreeID int64 `json:"treeId"`
+	}
 	a.do("POST", "/api/tasks", destination.draft("Review prerequisite", "review"), 201, &source)
 	draft := destination.draft("Ready after restart", "continue")
-	draft["needs"], draft["startMode"] = []int64{source.ID}, "manual"
+	draft["needs"] = []int64{source.ID}
 	a.do("POST", "/api/tasks", draft, 201, &dependent)
+	a.do("PATCH", fmt.Sprintf("/api/trees/%d", dependent.TreeID), map[string]any{"runBy": "agent"}, 200, nil)
 	var preview struct {
 		Revision        int64  `json:"revision"`
 		EvidenceVersion string `json:"evidenceVersion"`

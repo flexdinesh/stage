@@ -13,11 +13,11 @@ import (
 )
 
 type treeDetail struct {
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	StartMode string `json:"startMode"`
-	Tasks     []task `json:"tasks"`
-	Edges     []struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	RunBy string `json:"runBy"`
+	Tasks []task `json:"tasks"`
+	Edges []struct {
 		TaskID int64 `json:"taskId"`
 		NeedID int64 `json:"needId"`
 	} `json:"edges"`
@@ -64,14 +64,14 @@ func TestTreesLifecycle(t *testing.T) {
 
 	e.must("POST", "/api/trees", map[string]any{"title": "T", "tasks": []any{}}, 400, nil)
 	e.must("POST", "/api/trees", map[string]any{"title": " ", "tasks": []any{map[string]any{"taskId": a.ID}}}, 400, nil)
-	e.must("POST", "/api/trees", map[string]any{"title": "T", "startMode": "later", "tasks": []any{map[string]any{"taskId": a.ID}}}, 400, nil)
+	e.must("POST", "/api/trees", map[string]any{"title": "T", "runBy": "later", "tasks": []any{map[string]any{"taskId": a.ID}}}, 400, nil)
 	var tr treeDetail
 	e.must("POST", "/api/trees", map[string]any{"title": " T ", "tasks": []any{
 		map[string]any{"taskId": a.ID},
 		map[string]any{"taskId": b.ID, "needs": []int64{a.ID}},
-		map[string]any{"taskId": c.ID, "needs": []int64{a.ID, b.ID}, "startMode": "auto"},
+		map[string]any{"taskId": c.ID, "needs": []int64{a.ID, b.ID}},
 	}}, 201, &tr)
-	if tr.Title != "T" || tr.StartMode != "auto" || len(tr.Tasks) != 3 || len(tr.Edges) != 3 ||
+	if tr.Title != "T" || tr.RunBy != "stage" || len(tr.Tasks) != 3 || len(tr.Edges) != 3 ||
 		fmt.Sprint(tr.Levels) != fmt.Sprint([][]int64{{a.ID}, {b.ID}, {c.ID}}) {
 		t.Fatalf("tree %+v", tr)
 	}
@@ -113,26 +113,20 @@ func TestTreesLifecycle(t *testing.T) {
 	}
 	e.must("GET", "/api/trees?all=maybe", nil, 400, nil)
 
-	// Tree start mode and per-task override (null = inherit).
+	// Tree run by; a member follows it (no runBy of its own).
 	e.must("PATCH", treePath(tr.ID), map[string]any{"title": " "}, 400, nil)
-	e.must("PATCH", treePath(tr.ID), map[string]any{"startMode": nil}, 400, nil)
-	e.must("PATCH", treePath(tr.ID), map[string]any{"title": "T2", "startMode": "manual"}, 200, &tr)
-	if tr.Title != "T2" || tr.StartMode != "manual" {
+	e.must("PATCH", treePath(tr.ID), map[string]any{"runBy": nil}, 400, nil)
+	e.must("PATCH", treePath(tr.ID), map[string]any{"runBy": "manual"}, 400, nil)
+	e.must("PATCH", treePath(tr.ID), map[string]any{"title": "T2", "runBy": "agent"}, 200, &tr)
+	if tr.Title != "T2" || tr.RunBy != "agent" {
 		t.Fatalf("patched %+v", tr)
 	}
 	got := e.getTask(c.ID)
-	if got.Tree == nil || got.Tree.Title != "T2" || got.StartMode != nil || got.EffStartMode == nil || *got.EffStartMode != "manual" {
-		t.Fatalf("c in manual tree %+v", got)
+	if got.Tree == nil || got.Tree.Title != "T2" || got.RunBy != "agent" {
+		t.Fatalf("c in a tree run by agent %+v", got)
 	}
-	e.must("PATCH", taskPath(c.ID), map[string]any{"startMode": "soon"}, 400, nil)
-	e.must("PATCH", taskPath(c.ID), map[string]any{"startMode": "auto"}, 200, &got)
-	if got.StartMode == nil || *got.StartMode != "auto" || *got.EffStartMode != "auto" {
-		t.Fatalf("override %+v", got)
-	}
-	e.must("PATCH", taskPath(c.ID), map[string]any{"startMode": nil}, 200, &got)
-	if got.StartMode != nil || *got.EffStartMode != "manual" {
-		t.Fatalf("inherit %+v", got)
-	}
+	e.must("PATCH", taskPath(c.ID), map[string]any{"runBy": "soon"}, 400, nil)
+	e.must("PATCH", taskPath(c.ID), map[string]any{"runBy": "stage"}, 400, nil)
 
 	// Needs: replace, cycle, missing, required.
 	e.must("PUT", taskPath(c.ID, "/needs"), map[string]any{"needs": []int64{a.ID}}, 200, &got)
@@ -224,7 +218,7 @@ func TestAutoFanInLaunchesWhenAllNeedsSettle(t *testing.T) {
 	p2 := e.project("/w/two")
 	a := e.task(p1.ID, "a", map[string]any{"start": true})
 	b := e.task(p1.ID, "b", map[string]any{"start": true})
-	c := e.task(p2.ID, "c", map[string]any{"needs": []int64{a.ID, b.ID}, "startMode": "auto"})
+	c := e.task(p2.ID, "c", map[string]any{"needs": []int64{a.ID, b.ID}})
 	if c.State != "backlog" || readinessOf(c) != "blocked" || c.TreeID == nil {
 		t.Fatalf("c %+v", c)
 	}
@@ -271,11 +265,11 @@ func TestManualReadyNotifiesOnceAndStartTree(t *testing.T) {
 	}
 	p := e.project("/w/manual")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}, "startMode": "manual"})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	c := e.task(p.ID, "c", map[string]any{"needs": []int64{a.ID}})
-	e.must("PATCH", treePath(*b.TreeID), map[string]any{"startMode": "manual"}, 200, nil)
-	if b.EffStartMode == nil || *b.EffStartMode != "manual" {
-		t.Fatalf("b %+v", b)
+	e.must("PATCH", treePath(*b.TreeID), map[string]any{"runBy": "agent"}, 200, nil)
+	if got := e.getTask(b.ID); got.RunBy != "agent" {
+		t.Fatalf("b %+v", got)
 	}
 
 	e.reconcile()
@@ -297,7 +291,7 @@ func TestManualReadyNotifiesOnceAndStartTree(t *testing.T) {
 	for _, id := range []int64{b.ID, c.ID} {
 		got := e.getTask(id)
 		if got.State != "backlog" || readinessOf(got) != "ready" || hasEvent(got, "ready: needs completed") != 1 {
-			t.Fatalf("manual task %d: %+v", id, got)
+			t.Fatalf("agent-run tree task %d: %+v", id, got)
 		}
 	}
 
@@ -356,23 +350,23 @@ func TestCreateWithNeedsResolvesTree(t *testing.T) {
 
 	c := e.task(p.ID, "c", map[string]any{"needs": []int64{a.ID}})
 	ta := e.getTask(c.ID).Tree
-	if ta == nil || ta.Title != "a" || ta.StartMode != "auto" || len(ta.Tasks) != 2 {
+	if ta == nil || ta.Title != "a" || ta.RunBy != "stage" || len(ta.Tasks) != 2 {
 		t.Fatalf("new tree after the first need %+v", ta)
 	}
 	d := e.task(p.ID, "d", map[string]any{"needs": []int64{b.ID}})
 	if d.TreeID == nil || *d.TreeID == ta.ID {
 		t.Fatalf("second tree %+v", d)
 	}
-	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{a.ID, b.ID}, "startMode": "auto"}, 409, nil)
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{a.ID, b.ID}}, 409, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "treeId": ta.ID, "needs": []int64{b.ID}}, 409, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "treeId": 99999}, 404, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{99999}}, 404, nil)
-	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "startMode": "soon"}, 400, nil)
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "runBy": "soon"}, 400, nil)
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "treeId": ta.ID, "runBy": "agent"}, 400, nil)
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "x", "prompt": "y", "needs": []int64{a.ID}, "start": true}, 400, nil)
 
-	f := e.task(p.ID, "f", map[string]any{"treeId": ta.ID, "startMode": "manual"})
-	if f.TreeID == nil || *f.TreeID != ta.ID || len(f.Needs) != 0 || readinessOf(f) != "ready" ||
-		f.StartMode == nil || *f.StartMode != "manual" {
+	f := e.task(p.ID, "f", map[string]any{"treeId": ta.ID})
+	if f.TreeID == nil || *f.TreeID != ta.ID || len(f.Needs) != 0 || readinessOf(f) != "ready" || f.RunBy != "stage" {
 		t.Fatalf("join tree as a root %+v", f)
 	}
 	// A failed create leaves nothing behind.
@@ -391,7 +385,7 @@ func TestSchedulesRejectTreeFields(t *testing.T) {
 	a := e.task(p.ID, "a", nil)
 	base := map[string]any{"projectId": p.ID, "connectionId": 1, "workspaceId": p.workspaceID(), "title": "n", "prompt": "go", "cron": "0 2 * * *", "tz": "UTC"}
 	for _, extra := range []map[string]any{
-		{"treeId": 1}, {"needs": []int64{a.ID}}, {"needs": []int64{}}, {"startMode": "manual"}, {"needsSession": map[string]any{"connectionId": 1, "externalSessionId": "s"}},
+		{"treeId": 1}, {"needs": []int64{a.ID}}, {"needs": []int64{}}, {"runBy": "agent"}, {"needsSession": map[string]any{"connectionId": 1, "externalSessionId": "s"}},
 		{"workspace": map[string]any{"type": "worktree", "baseRef": "origin/main", "base": "predecessor"}},
 	} {
 		body := map[string]any{}

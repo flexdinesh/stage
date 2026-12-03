@@ -68,7 +68,7 @@ func caseNoConnectionTaskBacklog(t *testing.T, open Factory) {
 }
 
 // caseNoConnectionMemberReadsReady: Stage cannot launch a member with no
-// harness, so once its needs are completed it reads ready in an auto tree,
+// harness, so once its needs are completed it reads ready in a tree run by Stage,
 // gets its readiness episode, and no connection's launch pass picks it.
 func caseNoConnectionMemberReadsReady(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
@@ -78,7 +78,7 @@ func caseNoConnectionMemberReadsReady(t *testing.T, open Factory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustTree(t, s, ctx, "auto", db.StartAuto,
+	mustTree(t, s, ctx, "auto", db.RunByStage,
 		db.TreeMember{TaskID: root.ID}, db.TreeMember{TaskID: free.ID, Needs: []int64{root.ID}})
 	acceptTask(t, s, ctx, root.ID)
 	got, err := s.GetTask(ctx, free.ID)

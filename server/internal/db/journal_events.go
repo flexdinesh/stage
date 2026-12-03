@@ -174,35 +174,35 @@ func treeEvent(ctx context.Context, tx store.Tx, tree int64, event, text string)
 }
 
 // insertTree creates a tree and journals it.
-func insertTree(ctx context.Context, tx store.Tx, title string, mode StartMode) (int64, error) {
-	id, err := tx.Trees().Insert(ctx, title, mode, ActingUser(ctx), ActingMachine(ctx))
+func insertTree(ctx context.Context, tx store.Tx, title string, runBy RunBy) (int64, error) {
+	id, err := tx.Trees().Insert(ctx, title, runBy, ActingUser(ctx), ActingMachine(ctx))
 	if err != nil {
 		return 0, err
 	}
 	return id, treeEvent(ctx, tx, id, "tree_created", title)
 }
 
-// updateTree sets the tree's title and start mode when set, journaling a
+// updateTree sets the tree's title and run-by when set, journaling a
 // change of either.
-func updateTree(ctx context.Context, tx store.Tx, id int64, title Optional[string], mode Optional[StartMode]) error {
+func updateTree(ctx context.Context, tx store.Tx, id int64, title Optional[string], runBy Optional[RunBy]) error {
 	oldTitle, oldMode, err := tx.Trees().Config(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := tx.Trees().Update(ctx, id, title, mode); err != nil {
+	if err := tx.Trees().Update(ctx, id, title, runBy); err != nil {
 		return err
 	}
 	newTitle, newMode := oldTitle, oldMode
 	if title.Set {
 		newTitle = title.V
 	}
-	if mode.Set {
-		newMode = mode.V
+	if runBy.Set {
+		newMode = runBy.V
 	}
 	if newTitle == oldTitle && newMode == oldMode {
 		return nil
 	}
-	return treeEvent(ctx, tx, id, "tree_config_changed", fmt.Sprintf("Title: %s -> %s; start mode: %s -> %s", oldTitle, newTitle, oldMode, newMode))
+	return treeEvent(ctx, tx, id, "tree_config_changed", fmt.Sprintf("Title: %s -> %s; run by: %s -> %s", oldTitle, newTitle, oldMode, newMode))
 }
 
 // setTreeStatus sets the tree's status, journaling a change.

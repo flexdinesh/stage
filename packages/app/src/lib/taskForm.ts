@@ -1,5 +1,5 @@
 // Request bodies the task form (components/TaskForm.tsx) saves: a new task, a task edit, or a schedule.
-import type { CreateScheduleRequest, CreateTaskRequest, ExecutionConfig, Schedule, StartMode, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
+import type { CreateScheduleRequest, CreateTaskRequest, ExecutionConfig, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { buildCron, parseCron } from "./schedules.ts";
 import { taskEditBaseline, taskEditChanges } from "./tasks.ts";
@@ -71,9 +71,6 @@ export function taskWorkspaceLocation(workspace: TaskWorkspace): string {
   return workspace.path || workspace.externalId || `Binding #${workspace.bindingId}`;
 }
 
-/** A tree member's start mode choice; inherit takes the tree's. */
-export type TreeStartChoice = "inherit" | StartMode;
-
 /** A schedule with no harness yet saves paused: it cannot run until it has a destination. */
 export function scheduleBody(template: TaskTemplate, s: { notes: string; attachmentIds: number[]; cron: string; tz: string }): CreateScheduleRequest {
   const { workspaceId, ...fields } = template;
@@ -115,7 +112,8 @@ export function taskCreateBody(
     /** Start right away (the Now option). */
     startNow: boolean;
     tree: { treeId: number; needs: number[] } | undefined;
-    treeStart: TreeStartChoice;
+    /** A standalone task's run by (a task joining a tree follows the tree); stage is the default and is not sent. */
+    runBy: RunBy;
   },
 ): CreateTaskRequest {
   return {
@@ -125,7 +123,7 @@ export function taskCreateBody(
     start: s.startNow,
     ...(s.tree === undefined ? {} : { treeId: s.tree.treeId }),
     ...(s.tree === undefined || s.tree.needs.length === 0 ? {} : { needs: s.tree.needs }),
-    ...(s.tree === undefined || s.treeStart === "inherit" ? {} : { startMode: s.treeStart }),
+    ...(s.tree !== undefined || s.runBy === "stage" ? {} : { runBy: s.runBy }),
   };
 }
 
@@ -139,13 +137,13 @@ export function taskUpdateBody(s: {
   full: boolean;
   template: TaskTemplate;
   attachmentIds: number[];
-  /** Set when the form edits it (a tree member), else null. */
-  treeStart: TreeStartChoice | null;
+  /** Set when the form edits it (a standalone backlog task), else null. */
+  runBy: RunBy | null;
 }): UpdateTaskRequest {
   if (!s.full) return { title: s.template.title };
   const baseline = taskEditBaseline(s.before);
   const body = taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds });
-  if (s.treeStart !== null && s.treeStart !== (s.before.startMode ?? "inherit")) body.startMode = s.treeStart === "inherit" ? null : s.treeStart;
+  if (s.runBy !== null && s.runBy !== s.before.runBy) body.runBy = s.runBy;
   return body;
 }
 

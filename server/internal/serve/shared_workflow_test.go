@@ -210,7 +210,7 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 		t.Fatalf("explicit destination was lost: %+v", task)
 	}
 	var tree db.TreeDetail
-	browserPost(t, creator, origin, "/api/trees", fmt.Sprintf(`{"title":"Shared launch","startMode":"manual","tasks":[{"taskId":%d}]}`, task.ID), http.StatusCreated, &tree)
+	browserPost(t, creator, origin, "/api/trees", fmt.Sprintf(`{"title":"Shared launch","runBy":"agent","tasks":[{"taskId":%d}]}`, task.ID), http.StatusCreated, &tree)
 	if tree.CreatedBy != creatorAccount.ID || len(tree.Tasks) != 1 || tree.Tasks[0].ID != task.ID {
 		t.Fatalf("member A's tree: %+v", tree)
 	}

@@ -9,19 +9,21 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// StartMode is when a tree member launches once its needs settle: auto
-// (the release runner launches it) or manual (it reads ready).
-type StartMode string
+// RunBy is who runs a tree or task (ADR 0023): stage (Stage launches a
+// member once its needs are completed; roots wait for a start) or agent
+// (Stage launches nothing on its own; a member whose needs are completed
+// reads ready and an agent pulls it through claim and report).
+type RunBy string
 
 const (
-	StartAuto   StartMode = "auto"
-	StartManual StartMode = "manual"
+	RunByStage RunBy = "stage"
+	RunByAgent RunBy = "agent"
 )
 
-// StartModes are the valid start modes.
-var StartModes = []string{string(StartAuto), string(StartManual)}
+// RunByValues are the valid run-by values.
+var RunByValues = []string{string(RunByStage), string(RunByAgent)}
 
-func (m StartMode) Valid() bool { return slices.Contains(StartModes, string(m)) }
+func (m RunBy) Valid() bool { return slices.Contains(RunByValues, string(m)) }
 
 // TreeStatus is a tree's lifecycle (docs/api.md "Done, archive and delete"):
 // open, done (marked done by hand) or archived. A tree that is not open
@@ -106,10 +108,8 @@ type Task struct {
 	ExternalSessionID *string `json:"externalSessionId"`
 	TreeID            *int64  `json:"treeId"` // the task's tree (docs/api.md "Trees")
 	TreeTitle         *string `json:"treeTitle"`
-	// StartMode is the task's own start mode (nil = inherit the tree's);
-	// EffectiveStartMode applies the tree's (nil outside a tree without one).
-	StartMode          *StartMode `json:"startMode"`
-	EffectiveStartMode *StartMode `json:"effectiveStartMode"`
+	// RunBy is who runs the task: its tree's for a member, else its own.
+	RunBy RunBy `json:"runBy"`
 	// Readiness: blocked | ready for a backlog tree member, else nil.
 	Readiness          *Readiness `json:"readiness"`
 	Needs              []int64    `json:"needs"`      // tasks this one needs (same tree), by id
@@ -318,7 +318,7 @@ type TaskInsert struct {
 	Title           string
 	Prompt          string
 	ScheduleID      *int64
-	StartMode       *StartMode
+	RunBy           RunBy // "" = stage
 	ConnectionID    *int64
 	OriginSessionID *int64
 	ExecutionConfig *execution.Config
@@ -346,7 +346,7 @@ type TaskUpdate struct {
 	ProjectID       Optional[int64]
 	Title           Optional[string]
 	Prompt          Optional[string]
-	StartMode       Optional[StartMode]
+	RunBy           Optional[RunBy]
 }
 
 // TaskLaunchState is a task's state and launch identity.

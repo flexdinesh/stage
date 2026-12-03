@@ -81,8 +81,8 @@ func caseCreateClaimedTask(t *testing.T, open Factory) {
 }
 
 // caseCreateClaimedTaskRefusal: a claim the new task could not take
-// (prerequisites without acceptance, an auto tree member outside a claimed
-// tree) refuses the whole create.
+// (prerequisites without acceptance, a member of a tree run by Stage)
+// refuses the whole create.
 func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-create-refuse")
@@ -105,8 +105,8 @@ func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 	if _, err := s.ReportTask(agent, need.ID, done("need done", "r-need")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateClaimedTask(agent, in); conflictCode(err) != "tree_claim_required" {
-		t.Fatalf("created and claimed an auto tree member: %v", err)
+	if _, err := s.CreateClaimedTask(agent, in); conflictCode(err) != "tree_run_by_stage" {
+		t.Fatalf("created and claimed a member of a tree run by Stage: %v", err)
 	}
 	if after := count(); after != before {
 		t.Fatalf("a refused claim left %d tasks (want %d)", after, before)
@@ -116,11 +116,11 @@ func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	if tree.TreeID != nil {
-		if _, _, err := s.ClaimTree(agent, *tree.TreeID); err != nil {
+		if _, err := s.UpdateTree(ctx, *tree.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.CreateClaimedTask(agent, in); err != nil {
-			t.Fatalf("claimed tree: %v", err)
+			t.Fatalf("tree run by agent: %v", err)
 		}
 	}
 }

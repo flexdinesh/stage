@@ -54,7 +54,7 @@ func (e *PushError) Error() string { return e.Msg }
 type event struct {
 	task      *workevent.TaskChange
 	session   *workevent.SessionChange
-	ready     *int64 // a manual tree member whose needs are completed
+	ready     *int64 // a member of a tree run by agent whose needs are completed
 	completed *completion
 	schedule  *scheduleRun
 	saved     *db.NewNotification
@@ -151,7 +151,7 @@ func (n *Notifier) OnSessionChange(_ context.Context, c workevent.SessionChange)
 	}
 }
 
-// OnReady is the release runner hook: a manual tree member whose needs are all
+// OnReady is the release runner hook: a member of a tree run by agent whose needs are all
 // completed (the ready event).
 func (n *Notifier) OnReady(_ context.Context, taskID int64) {
 	n.enqueue(event{ready: &taskID})

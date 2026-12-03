@@ -61,25 +61,3 @@ func (o *Ops) ReleaseTask(ctx context.Context, a ReleaseTaskArgs) (client.Task, 
 	}
 	return o.Client.ReleaseTask(ctx, a.TaskID, c.Session)
 }
-
-// TreeClaimArgs is claim_tree and release_tree.
-type TreeClaimArgs struct {
-	CallerArgs
-	ID int64 `json:"id" jsonschema:"tree id"`
-}
-
-func (o *Ops) ClaimTree(ctx context.Context, a TreeClaimArgs) (client.TreeBrief, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return client.TreeBrief{}, err
-	}
-	return o.Client.ClaimTree(ctx, a.ID, c.Session)
-}
-
-func (o *Ops) ReleaseTree(ctx context.Context, a TreeClaimArgs) (client.TreeDetail, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return client.TreeDetail{}, err
-	}
-	return o.Client.ReleaseTree(ctx, a.ID, c.Session)
-}
