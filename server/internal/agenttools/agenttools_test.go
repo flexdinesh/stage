@@ -223,7 +223,7 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	// Tree steering is gone (ADR 0018); agents finish work with
-	// report_task (ADR 0016) and only read sessions (ADR 0020).
+	// report_task (ADR 0016) and only read sessions (ADR 0021).
 	for _, name := range []string{"set_tree_steerer", "end_tree_steering", "get_steering_events", "escalate_to_user", "get_completion_preview", "complete_task", "respond_request", "send_message"} {
 		if slices.Contains(names, name) {
 			t.Fatalf("removed tool %s is registered", name)

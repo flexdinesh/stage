@@ -19,7 +19,7 @@ also takes done work. Agents lose the two-step preview and complete;
 complete and reopen lose the self-action guard. It supersedes
 [Self-completion](#self-completion).
 
-**Amended on 2026-12-04 by [ADR 0020](0020-agent-session-reads.md):**
+**Amended on 2026-12-04 by [ADR 0021](0021-agent-session-reads.md):**
 agents no longer respond, send or change a queue, so of the guards below
 only session actions remain.
 [Current contract](../api.md#agent-run-tasks)
@@ -222,7 +222,7 @@ its work could neither complete it nor report it once it read done
   writes and~~ Session actions keep the guard
   ([ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work));
   respond, send and queue writes are a person's since
-  [ADR 0020](0020-agent-session-reads.md).
+  [ADR 0021](0021-agent-session-reads.md).
 - **Reopen without a handshake.** `revision` is optional on reopen: sent,
   a changed revision is 409; omitted (or 0), Stage reopens the current
   result. `requestId` still replays. Safe because reopen only clears an

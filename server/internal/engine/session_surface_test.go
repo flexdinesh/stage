@@ -87,7 +87,7 @@ func TestContractSessionSurface(t *testing.T) {
 		var details []string
 		for _, ev := range events {
 			if ev.Cause != nil && ev.Cause.Kind == "session_message" {
-				// A person's message names no caller session (ADR 0020).
+				// A person's message names no caller session (ADR 0021).
 				if ev.Cause.Session != nil || ev.Cause.TaskID != task.ID || ev.Actor.Kind != "personal" {
 					t.Fatalf("delivery attribution %+v", ev)
 				}

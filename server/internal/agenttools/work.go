@@ -11,7 +11,7 @@ import (
 
 // Reopening work and reading sessions. Agents finish work with report_task
 // (ADR 0016); only a person answers, messages or reorders a session
-// (ADR 0020).
+// (ADR 0021).
 
 // addWorkTools registers reopen and the session read tools.
 func addWorkTools(s *mcp.Server, o *Ops, ro *mcp.ToolAnnotations) {

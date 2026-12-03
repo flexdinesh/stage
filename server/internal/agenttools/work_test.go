@@ -20,7 +20,7 @@ import (
 // attributed to the agent and its session, and releases the auto
 // dependent; reopen_task needs no revision. It reads its own session's
 // requests, whether its caller comes from its environment or the HTTP MCP
-// header; it has no tool to answer or message one (ADR 0020, see
+// header; it has no tool to answer or message one (ADR 0021, see
 // TestToolList).
 func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	e := newEnv(t)
@@ -114,7 +114,7 @@ func TestSessionSurfaceTools(t *testing.T) {
 }
 
 // queued_messages only lists: agents read a session's queue, including
-// their own, and never change it (ADR 0020).
+// their own, and never change it (ADR 0021).
 func TestQueuedMessagesTool(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.EscapedPath() {

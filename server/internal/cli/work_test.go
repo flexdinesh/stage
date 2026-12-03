@@ -49,7 +49,7 @@ func TestTaskDoneAndReopenOwnTask(t *testing.T) {
 }
 
 // Agents read sessions; task respond and task send point to the app
-// (ADR 0020).
+// (ADR 0021).
 func TestTaskSessionSurfaceCommands(t *testing.T) {
 	h := newHarness(t)
 	p := h.project("/w/cli-delivery")
@@ -109,7 +109,7 @@ func TestTaskSessionSurfaceCommands(t *testing.T) {
 }
 
 // task queue lists the native queue, the caller's own included; it has no
-// write flags (ADR 0020).
+// write flags (ADR 0021).
 func TestTaskQueueCommand(t *testing.T) {
 	h := newHarness(t)
 	c := client.New(h.url)

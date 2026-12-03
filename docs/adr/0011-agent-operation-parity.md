@@ -9,7 +9,7 @@ for the operations below. Everything else in both stays.
 [Two-step acceptance](#two-step-acceptance) and the acceptance row:
 agents finish work with a report, their own included, have no preview or
 complete, and reopen any task, their own included.
-[ADR 0020](0020-agent-session-reads.md) amends session interaction and
+[ADR 0021](0021-agent-session-reads.md) amends session interaction and
 [Never on its own work](#never-on-its-own-work): agents only read
 sessions; answering, messaging and queue writes are a person's.
 [Current agent interface](../api.md#agent-interface)
@@ -38,7 +38,7 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 | --- | --- | --- | --- |
 | Acceptance | `POST /api/tasks/{id}/reopen` (preview and complete are human routes since [ADR 0016](0016-agent-run-tasks.md#one-way-to-finish); agents finish by report) | `reopen_task` | `stage task reopen` |
 | Opening prompt | `GET /api/tasks/{id}/opening-prompt` | `get_opening_prompt` | `stage task opening-prompt` |
-| Session interaction (reads only since [ADR 0020](0020-agent-session-reads.md)) | `GET /api/tasks/{id}/requests`, ~~`POST /api/tasks/{id}/requests/{rid}`, `POST /api/tasks/{id}/messages`~~ | `list_requests`, ~~`respond_request`, `send_message`~~ | `stage task requests`, ~~`respond\|send`~~ |
+| Session interaction (reads only since [ADR 0021](0021-agent-session-reads.md)) | `GET /api/tasks/{id}/requests`, ~~`POST /api/tasks/{id}/requests/{rid}`, `POST /api/tasks/{id}/messages`~~ | `list_requests`, ~~`respond_request`, `send_message`~~ | `stage task requests`, ~~`respond\|send`~~ |
 | Projects | `POST /api/projects`, `PATCH /api/projects/{id}`, `GET /api/projects/{id}/events` | `create_project`, `update_project`, `get_project_events` | `stage projects add\|edit` |
 | Group membership | `POST /api/project-groups/membership` | `preview_membership`, `set_membership` | `stage call` |
 | Workspace add ([ADR 0012](0012-harness-workspace-add.md)) | `GET /api/connections/{id}/capabilities` (`workspaceSources`), `POST /api/connections/{id}/workspaces` | `list_workspace_sources`, `add_workspace` | `stage workspaces sources\|add` |
@@ -55,7 +55,7 @@ A request whose caller session (`Stage-Caller-Session`, which the CLI and
 MCP tools send) owns the target task gets 403 `self_action_forbidden` on
 ~~respond, send, queue writes~~ and declared session actions (closing a
 session in its harness can infer completion). *Amended by
-[ADR 0020](0020-agent-session-reads.md):* respond, send and queue writes
+[ADR 0021](0021-agent-session-reads.md):* respond, send and queue writes
 are a person's, so only session actions keep the guard. *Amended by
 [ADR 0016](0016-agent-run-tasks.md#one-way-to-finish):* complete and
 reopen are no longer guarded; an agent finishes its own task with a
@@ -94,7 +94,7 @@ without raw workspace paths, including the fresh preview in a 409
 | Preferences writes | Per-person defaults and delivery. |
 | Session roster search | Broad harness metadata ([ADR 0010](0010-harness-workspaces-and-logical-projects.md#session-selection-and-tracking)). |
 | Launch-link | Attaches an unconfirmed launch to a session a person identified. |
-| Answers, messages and queue writes ([ADR 0020](0020-agent-session-reads.md)) | Steering another session is gone; agents read requests, activity and the queue. |
+| Answers, messages and queue writes ([ADR 0021](0021-agent-session-reads.md)) | Steering another session is gone; agents read requests, activity and the queue. |
 | Account, admin, inbox, push and device bindings | Belong to a person ([ADR 0009](0009-shared-access.md#principals-and-endpoint-policy)). |
 
 User-only declared actions keep their caller policy. An action an agent
@@ -109,7 +109,7 @@ may run can still require the confirmation a person gives: MCP
   acceptance to the user unless asked. Reopen and the journal event make it
   visible and reversible before a claim.
 - ~~One agent can approve another session's permission prompt or answer its
-  question.~~ Removed by [ADR 0020](0020-agent-session-reads.md): only a
+  question.~~ Removed by [ADR 0021](0021-agent-session-reads.md): only a
   person answers.
 - The self-action guard needs a caller session. A bare HTTP request, or a
   caller the server cannot resolve to a task, is not refused. Treat it as a

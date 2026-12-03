@@ -204,7 +204,7 @@ func TestContractQueueManagement(t *testing.T) {
 		var details []string
 		for _, event := range events {
 			if event.Cause != nil && event.Cause.Kind == "session_queue" {
-				// A person's write names no caller session (ADR 0020).
+				// A person's write names no caller session (ADR 0021).
 				if event.Cause.Session != nil || event.Cause.TaskID != task.ID {
 					t.Fatalf("queue event attribution: %+v", event)
 				}

@@ -11,7 +11,7 @@ The bounded activity view and per-task attempt switcher are described in
 [DESIGN](../../DESIGN.md#sessions). Full transcripts and global session
 browsing stay in the harness.
 
-**Amended on 2026-12-04 by [ADR 0020](0020-agent-session-reads.md):**
+**Amended on 2026-12-04 by [ADR 0021](0021-agent-session-reads.md):**
 agents read requests, activity and the queue; answering, messaging and
 queue writes are a person's. The MCP and CLI write surfaces below
 (`respond_request`, `send_message`, `queued_messages` writes, `task
@@ -80,7 +80,7 @@ shared session view and can add its own sections.
   matching operation. Adapters return `Busy` with guidance when the
   state does not fit. Timeline events omit message text.
 - HTTP, MCP and CLI have operation parity and apply the
-  `self_action_forbidden` guard. *Since ADR 0020, MCP and CLI only read;
+  `self_action_forbidden` guard. *Since ADR 0021, MCP and CLI only read;
   the writes are human HTTP routes.*
 - The mode split ships for OpenCode in task 04 and T3 in task 05.
 

@@ -166,7 +166,7 @@ func TestT3Interaction(t *testing.T) {
 	}
 }
 
-// Only a person answers, messages or changes a session's queue (ADR 0020).
+// Only a person answers, messages or changes a session's queue (ADR 0021).
 // In personal mode a worker's agent gateway and MCP- or CLI-marked
 // requests get 403 principal_forbidden whatever their caller session; the
 // app's plain request reaches the harness (T3: the request is not pending,

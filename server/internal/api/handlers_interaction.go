@@ -14,7 +14,7 @@ import (
 // Interaction with a task's running session (docs/api.md "Session
 // interaction"). A harness without the operation answers 409
 // operation_unavailable. Agents read requests, the queue and activity;
-// only a person answers, messages or changes the queue (ADR 0020).
+// only a person answers, messages or changes the queue (ADR 0021).
 
 // sessionWriteMsg is the 403 principal_forbidden an agent gets on a
 // session write (humanSurface).

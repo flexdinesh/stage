@@ -159,7 +159,7 @@ func TestGuardedRespond(t *testing.T) {
 	}
 }
 
-// Send and respond are a person's (ADR 0020): the cause names the target
+// Send and respond are a person's (ADR 0021): the cause names the target
 // task and no session, even when the request names a caller session.
 func TestAnswerRecordsTargetCause(t *testing.T) {
 	e := newEnv(t)

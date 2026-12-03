@@ -1,4 +1,4 @@
-# ADR 0020: Agents read sessions, people write
+# ADR 0021: Agents read sessions, people write
 
 Accepted on 2026-12-04. Stage task #602 in tree #219 ("Agent-run
 consolidation"). This ADR amends the session interaction row and the
@@ -79,7 +79,7 @@ longer answer, so nothing on the agent surface carries it.
 ### API
 
 Breaking for agents, still API v9 ([API v9 changes](../api.md#api-v9-changes)).
-No schema change and no migration. MCP lists 69 tools.
+No schema change and no migration. MCP lists 68 tools.
 
 ## Considered and dropped
 

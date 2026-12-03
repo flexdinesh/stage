@@ -11,7 +11,7 @@ import (
 )
 
 // runTaskWork handles reopen and session read commands. Only a person
-// answers, messages or reorders a session (ADR 0020).
+// answers, messages or reorders a session (ADR 0021).
 func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 	caller := c.sessionFlags("caller")
 	callerArgs := func() (agenttools.CallerArgs, error) {
