@@ -59,6 +59,9 @@ import type {
   QueuedMessage,
   SessionRequest,
   Task,
+  ClaimTaskResponse,
+  ReportTaskRequest,
+  ReportTaskResponse,
   TaskDetail,
   TaskSessionSnapshot,
   LaunchLinkPreview,
@@ -297,6 +300,12 @@ export function createApi(transport: Transport) {
     unarchiveTask: (id: number) => apiFetch<Task>(`/tasks/${id}/unarchive`, post()),
     startTask: (id: number) => apiFetch<Task>(`/tasks/${id}/start`, post()),
     stopTask: (id: number) => apiFetch<Task>(`/tasks/${id}/stop`, post()),
+    /** Makes the task agent-run (ADR 0016): Stage launches and watches nothing for it until a report or release. */
+    claimTask: (id: number) => apiFetch<ClaimTaskResponse>(`/tasks/${id}/claim`, post()),
+    /** Reports an agent-run task's outcome; without an open claim it takes a running or ended session over first. */
+    reportTask: (id: number, body: ReportTaskRequest) => apiFetch<ReportTaskResponse>(`/tasks/${id}/report`, post(body)),
+    /** Ends the task's claim and returns it to backlog. */
+    releaseTask: (id: number) => apiFetch<Task>(`/tasks/${id}/release`, post()),
     taskActions: (id: number) => apiFetch<HarnessAction[]>(`/tasks/${id}/actions`),
     runTaskAction: (id: number, actionId: string, input: Record<string, unknown>, confirmed: boolean) =>
       apiFetch<ActionResult>(`/tasks/${id}/actions/${encodeURIComponent(actionId)}`, actionPost(input, confirmed)),
@@ -345,6 +354,8 @@ export function createApi(transport: Transport) {
     removeFromTree: (id: number, taskId: number) => apiSend(`/trees/${id}/tasks/${taskId}`, del),
     /** Starts every ready member. */
     startTree: (id: number) => apiFetch<StartTreeResponse>(`/trees/${id}/start`, post()),
+    /** Ends the tree's agent claim: automatic starts resume (409 when not claimed). */
+    releaseTree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}/release`, post()),
     /**
      * Creates, binds and launches the tree's steerer (ADR 0013). 409 `steerer_exists` without `replace`, `operation_unavailable` when the
      * connection can't send; `requestId` replays an identical request.

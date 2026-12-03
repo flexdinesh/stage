@@ -337,8 +337,10 @@ type task struct {
 		ToState   string  `json:"toState"`
 		Detail    string  `json:"detail"`
 	} `json:"events"`
-	Tree        *treeDetail  `json:"tree"`
-	Attachments []attachment `json:"attachments"`
+	Tree         *treeDetail  `json:"tree"`
+	Attachments  []attachment `json:"attachments"`
+	AgentRun     *db.AgentRun `json:"agentRun"`
+	AcceptanceID *int64       `json:"acceptanceId"`
 }
 
 // execConfig is a task's canonical executionConfig.

@@ -459,7 +459,20 @@ func (s *Store) TransitionTask(ctx context.Context, t Transition) (TransitionRes
 	var res TransitionResult
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
-		res = TransitionResult{}
+		var err error
+		res, err = s.transitionTx(ctx, tx, t)
+		return err
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return TransitionResult{}, fmt.Errorf("transition task %d: %w", t.TaskID, err)
+	}
+	return res, err
+}
+
+// transitionTx is TransitionTask within the caller's unit of work.
+func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (TransitionResult, error) {
+	var res TransitionResult
+	err := func() error {
 		eventCtx := ctx
 		if t.BeginAttempt {
 			if err := tx.Projects().LockIdentity(ctx); err != nil {
@@ -540,10 +553,7 @@ func (s *Store) TransitionTask(ctx context.Context, t Transition) (TransitionRes
 		res.Changed = true
 		res.Attribution = WorkAttribution(eventCtx)
 		return nil
-	})
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return TransitionResult{}, fmt.Errorf("transition task %d: %w", t.TaskID, err)
-	}
+	}()
 	return res, err
 }
 

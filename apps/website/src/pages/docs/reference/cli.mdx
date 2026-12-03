@@ -19,7 +19,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | `stage task add --title T --prompt TEXT\|- [config]` | create a task, saved to backlog unless `--start` |
 | `stage task edit ID [config]` | edit a task; outside backlog only the title changes |
 | `stage task needs ID [NEED...]` | replace a backlog task's needs (none clears them) |
-| `stage task start\|stop\|dup ID` | start (requires completed prerequisites), stop, duplicate |
+| `stage task start\|stop\|dup ID` | start in a new harness session (requires completed prerequisites), stop, duplicate |
 | `stage task rm ID` | delete a task that never started and has no recorded work |
 | `stage task archive ID [--undo]` | archive a standalone task (`--undo` unarchives) |
 | `stage task wait ID [--until S,..] [--timeout 10m]` | wait for a state; exit 3 on timeout |
@@ -35,7 +35,20 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | `stage task escalate ID --reason TEXT` | as the tree's steerer, notify the user about a member's wait now |
 | `stage task opening-prompt ID [--full]` | an adopted task's opening prompt |
 
-`complete`, `reopen`, `respond`, `send` and queue writes refuse your own task or session.
+`complete`, `reopen`, `respond`, `send` and queue writes refuse your own task or session, except `complete` on a task you ran yourself.
+
+### Run tasks yourself
+
+Run a task in this session, others or subagents instead of having Stage launch it. Stage launches and watches nothing for it; its status is what you report.
+
+| Command | Does |
+|---|---|
+| `stage task claim ID` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). In an auto tree, claim the tree first |
+| `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--no-complete] [--request-id KEY]` | report it done; completes it with the summary as its accepted result and releases dependents, unless `--no-complete` |
+| `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
+| `stage task release ID` | hand it back unfinished (back to backlog) |
+
+`done` and `fail` also work without a claim on a task that is running, needs input, failed, interrupted or cancelled: they take it over, and Stage stops following a session it launched. Without `--request-id` the CLI derives the key from the task and report, so rerunning the same command is safe.
 
 ### Task flags
 
@@ -70,7 +83,9 @@ or `projects split`.
 | Command | Does |
 |---|---|
 | `stage tree ls [--status active\|done\|archived\|all] [--all] [--project P]` | list trees; active by default |
-| `stage tree show ID` | levels, states, needs, readiness |
+| `stage tree show ID [--brief]` | levels, states, needs, readiness; `--brief` adds the plan for running it yourself (order, prompts, accepted results) |
+| `stage tree claim ID` | run the tree yourself: Stage launches none of its members until you release it |
+| `stage tree release ID` | end the tree claim: automatic starts resume |
 | `stage tree new --title T [--start-mode auto\|manual] ID[:NEED,..]...` | build a tree from existing tasks |
 | `stage tree add TREE_ID TASK_ID [--needs ID,..]` | add a task (a task in another tree moves) |
 | `stage tree rm TASK_ID` | take a task out of its tree (dependents take its needs) |

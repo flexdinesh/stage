@@ -3,6 +3,7 @@ import { useHarnesses } from "../api/queries.ts";
 import type { Task, TreeDetail } from "../api/types.ts";
 import { stateMove, stateSummary } from "../lib/completion.ts";
 import { statusChips } from "../lib/tasks.ts";
+import { AgentRunLine } from "./AgentRun.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
 import { useLaunchGate } from "./LaunchGate.tsx";
 import { statusChipView } from "./StateBadge.tsx";
@@ -35,6 +36,7 @@ export function StateControl({ task, tree, action, small = false }: { task: Task
         ]}
       />
       <Muted>{stateSummary(task, undefined, descriptor(task.harness))}</Muted>
+      <AgentRunLine task={task} />
       {action}
       {confirming ? <CompletionDrawer task={task} reopen={move.kind === "uncomplete"} to={move.to} onClose={() => setConfirming(false)} /> : null}
     </div>

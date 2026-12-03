@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 37; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 37 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 59; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 59 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0059 `agent_claims`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -157,7 +157,7 @@ they differ in more than syntax:
 | --- | --- | --- |
 | tasks | claims rely on the single writer | the claim locks the task row (`Tasks().Lock`) |
 | connections | single writer keeps one active connection per machine and kind | partial unique index plus a lock on the machine row (`Machines().Lock`) |
-| journal, acceptance | `requestId` idempotency under the single writer | the owner row's lock (`Tasks().Lock`, `Trees().Lock`) serializes appends and changes, then read, compare, insert; the unique keys stay as a backstop |
+| journal, acceptance, agent claims | `requestId` idempotency under the single writer | the owner row's lock (`Tasks().Lock`, `Trees().Lock`) serializes appends and changes, then read, compare, insert; the unique keys stay as a backstop (agent claims: the open-claim partial unique indexes) |
 | attachments, machine tokens | `BLOB` | `bytea` |
 
 The `harness_connections` snapshot cache stays in `db.Store` and is dropped by
@@ -247,6 +247,32 @@ guarded answer at the held revision cancel it in their own `Write`
 (null on expiry), a release code (`steerer_ended`, `steerer_inactive`,
 `left_tree`, `unanswerable`) or a cancel code (`answered`, `state_changed`).
 `notifications.note` carries the released notification's note.
+
+## Agent-run tasks
+
+`agent_claims` records agent claims on tasks
+([ADR 0016](adr/0016-agent-run-tasks.md)): a partial unique index allows
+one open claim (`ended_at` null) per task. `launch_attempt` is the task's
+attempt when claimed; Task JSON's `agentRun` reads the latest claim for the
+current attempt that is open or ended by a report (`end_reason`
+`reported`), so a released claim or a later launch attempt ends its
+effect. `actor` is `agent` or `user` (a person's "Finished elsewhere");
+`session_id` is the caller session (`session_identities`, null when none
+was named); `via_tree` records a claim made while the tree was claimed;
+`took_over` a claim made from a Stage-launched running or needs-input
+session. `reported_at` is the latest report: the claim, a note on the task
+while it is open (`Touch`), or its end. A report ends the claim
+(`reported`) and stores its `report_request_id` and `report_digest` (a
+SHA-256 of the report body) in the same `Write` as its note, transition
+and acceptance, so a retry with the same key replays and different content
+is refused. A release ends it (`released`) with no request. Rows cascade
+with their task.
+
+`tree_agent_claims` records tree claims: a partial unique index allows one
+open claim per tree; `end_reason` is `released`. While a claim is open the
+release runner's launchable query and the automatic launch claim skip the
+tree's members, and readiness treats them as manual (`treeClaimedSQL` in
+each adapter). Rows cascade with their tree.
 
 ## Journal events
 
@@ -687,6 +713,9 @@ and paging. (Thread search was removed with API v3.)
   `notify` or `auto`): the worker update policy of each machine, set by
   `SetMachineUpdatePolicy` (a machine not removed). Existing machines take
   the default; no backfill; copies carry it.
+  Paired migration 0059 `agent_claims` adds `agent_claims` and
+  `tree_agent_claims` ([Agent-run tasks](#agent-run-tasks)). New tables,
+  no backfill; copies carry both with their id sequences.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

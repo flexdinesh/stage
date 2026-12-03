@@ -13,6 +13,7 @@ import { AdoptSessionDrawer, useTrackSessionBlock } from "../components/trees/Ad
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
 import { SteeringStrip } from "../components/trees/SteeringStrip.tsx";
+import { CopyForAgent, TreeAgentRunStrip } from "../components/AgentRun.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
@@ -294,6 +295,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           ) : (
             <>
               <CopyLinkPair subject={linkSubject} />
+              <CopyForAgent kind="tree" id={tree.id} />
               <Segmented label="Tree start mode" options={MODE_OPTIONS} value={tree.startMode} onChange={(m) => m !== tree.startMode && mode.mutate(m)} />
               <TreeMenu tree={tree} onPick={onMenu} onHold={(seconds) => hold.mutate(seconds)} />
               <Button onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
@@ -323,6 +325,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       )}
 
       <div className="flex flex-col gap-3.5">
+        <TreeAgentRunStrip tree={tree} />
         <SteeringStrip tree={tree} />
         {confirming === "dissolve" ? (
           <ConfirmInline danger confirmLabel="Dissolve" busy={dissolve.isPending} onConfirm={() => dissolve.mutate()} onCancel={() => setConfirming(null)}>

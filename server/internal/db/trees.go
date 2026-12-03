@@ -293,6 +293,13 @@ func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 		if st, ok := steerers[id]; ok {
 			tree.Steerer = &st
 		}
+		runs, err := tx.AgentClaims().ForTrees(ctx, []int64{id})
+		if err != nil {
+			return TreeDetail{}, err
+		}
+		if run, ok := runs[id]; ok {
+			tree.AgentRun = &run
+		}
 		tasks, err := tr.Members(ctx, []int64{id})
 		if err != nil {
 			return TreeDetail{}, err
@@ -347,6 +354,10 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 		if err != nil {
 			return nil, err
 		}
+		runs, err := tx.AgentClaims().ForTrees(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
 		byTree := map[int64][]Task{}
 		for _, m := range members {
 			byTree[*m.TreeID] = append(byTree[*m.TreeID], m)
@@ -354,6 +365,9 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 		for i, t := range trees {
 			if st, ok := steerers[t.ID]; ok {
 				t.Steerer = &st
+			}
+			if run, ok := runs[t.ID]; ok {
+				t.AgentRun = &run
 			}
 			out[i] = summarize(t, byTree[t.ID], edges)
 		}

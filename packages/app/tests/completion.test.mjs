@@ -113,4 +113,23 @@ test("stateSummary for completed work names when and how it was accepted", () =>
   assert.equal(accepted({ completionProvenance: "user" }), "Accepted 1h ago.");
   assert.equal(accepted({ completionProvenance: "harness_settled" }), "Accepted 1h ago via Box settle.");
   assert.equal(accepted({ state: "running" }), "Accepted 1h ago. Execution moved on since.");
+  assert.equal(accepted({ state: "interrupted", completionProvenance: "user" }), "Accepted 1h ago. Run ended interrupted.");
+  assert.equal(accepted({ state: "failed", completionProvenance: "user" }), "Accepted 1h ago. Run ended failed.");
+  assert.equal(accepted({ state: "cancelled", completionProvenance: "user" }), "Accepted 1h ago. Run ended cancelled.");
+  assert.equal(accepted({ state: "backlog", completionProvenance: "user" }), "Accepted 1h ago.");
+});
+
+const run = (extra = {}) => ({ active: true, actor: "agent", tookOver: false, ...extra });
+
+test("an agent-run task waits for a report: no stop, and completing goes through the report", () => {
+  assert.equal(stateSummary(st({ state: "running", agentRun: run() }), NOW), "Agent-run. Stage watches no session; it waits for a report.");
+  assert.deepEqual(stateMove(st({ state: "running", agentRun: run() }), NONE), { kind: "complete", to: "completed", detail: "report or release first", disabled: true });
+  // Once reported, the run is history: the task reads by its state again.
+  assert.equal(stateSummary(st({ state: "failed", agentRun: run({ active: false }) }), NOW), "Run failed.");
+});
+
+test("a result accepted from a report names its reporter", () => {
+  assert.match(provenanceText("user", undefined, "agent"), /^Completed from a report by agent\./);
+  assert.match(provenanceText("user", settles, "you"), /^Completed from a report by you\./);
+  assert.match(provenanceText("user", settles, undefined), /^Completed in Stage\./);
 });

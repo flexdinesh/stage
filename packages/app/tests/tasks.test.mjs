@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
-import { canStart, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
+import { canStart, canStop, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
   acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", adopted: false, readiness: null, needs: [], startAt: null, ...extra,
@@ -57,6 +57,10 @@ test("HTTP contract: needs, trees and adopt calls", async () => {
   await api.unarchiveTask(7);
   await api.tasks({ project: 2, closed: "true" });
   await api.adoptSession({ connectionId: 1, externalSessionId: "a/b" }, { title: "Plan" });
+  await api.claimTask(7);
+  await api.reportTask(7, { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" });
+  await api.releaseTask(7);
+  await api.releaseTree(4);
   assert.deepEqual(calls, [
     { path: "/tasks/7/needs", method: "PUT", body: { needs: [3, 5] } },
     { path: "/trees?status=all&project=2", method: "GET", body: undefined },
@@ -72,13 +76,26 @@ test("HTTP contract: needs, trees and adopt calls", async () => {
     { path: "/tasks/7/unarchive", method: "POST", body: undefined },
     { path: "/tasks?project=2&closed=true", method: "GET", body: undefined },
     { path: "/connections/1/sessions/a%2Fb/adopt", method: "POST", body: { title: "Plan" } },
+    { path: "/tasks/7/claim", method: "POST", body: undefined },
+    { path: "/tasks/7/report", method: "POST", body: { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" } },
+    { path: "/tasks/7/release", method: "POST", body: undefined },
+    { path: "/trees/4/release", method: "POST", body: undefined },
   ]);
 });
 
-test("a completed task shows one chip until execution moves on", () => {
-  for (const state of ["done", "backlog"]) assert.deepEqual(statusChips(task(1, { state, acceptanceId: 9 })), ["completed"]);
-  for (const state of ["running", "needs_input", "launching", "failed", "interrupted", "cancelled"])
+test("a completed task shows one chip unless execution is active again", () => {
+  // An ended run (or none) stays unsaid: completed is the whole story.
+  for (const state of ["done", "backlog", "failed", "interrupted", "cancelled"]) assert.deepEqual(statusChips(task(1, { state, acceptanceId: 9 })), ["completed"]);
+  for (const state of ["running", "needs_input", "launching"])
     assert.deepEqual(statusChips(task(1, { state, acceptanceId: 9 })), ["completed", state]);
+});
+
+test("stop is never offered for agent-run work: Stage follows no session of it", () => {
+  const live = { connectionActive: true, externalSessionId: "s1", state: "running" };
+  assert.equal(canStop(task(1, { ...live, agentRun: null })), true);
+  assert.equal(canStop(task(1, { ...live, agentRun: { active: true, tookOver: true } })), false);
+  // A run that ended (reported) no longer holds the session back.
+  assert.equal(canStop(task(1, { ...live, agentRun: { active: false, tookOver: true } })), true);
 });
 
 test("a finished run not completed yet reads to review", () => {

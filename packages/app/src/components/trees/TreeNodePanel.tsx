@@ -98,7 +98,7 @@ export function TreeNodePanel({
         </MetaLine>
       </div>
       <Section label="State">
-        <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} />} />
+        <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} secondary />} />
       </Section>
       <TreeNodeEditor tree={tree} task={task} onSelect={onSelect} onRemoved={onClose} />
     </Panel>

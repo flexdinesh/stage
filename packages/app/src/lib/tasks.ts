@@ -14,7 +14,8 @@ export const isWaiting = (t: Task) => t.readiness === "blocked";
 export const waitTarget = (t: Pick<Task, "needs">) => t.needs.map((id) => `#${id}`).join(", ");
 /** Session is live: stop allowed, delete refused. */
 export const isActive = (t: Task) => ACTIVE.includes(t.state);
-export const canStop = (t: Task) => !isRetired(t) && t.externalSessionId !== null && isActive(t);
+/** Never for agent-run work: Stage follows no session of it (ADR 0016). */
+export const canStop = (t: Task) => !isRetired(t) && t.externalSessionId !== null && isActive(t) && t.agentRun?.active !== true;
 /** Stage edits launch settings only for work it can start. */
 export const isFullyEditable = (t: Task) => t.state === "backlog" && !t.adopted;
 /** Accepted: satisfies dependents until explicitly reopened. */
@@ -23,16 +24,13 @@ export const isFinal = (t: Task) => t.acceptanceId !== null;
 /** One status chip: acceptance ("completed", "to review"), readiness, or an execution state. */
 export type StatusChip = TaskState | "completed" | "to_review" | "ready" | "blocked";
 
-/** Execution states a completed task's chip leaves unsaid: the run it accepted, or no run at all. */
-const QUIET_WHEN_COMPLETED: readonly TaskState[] = ["backlog", "done"];
-
 /**
- * A task's status chips, acceptance first. Completed: "completed", plus the execution state only once execution moved
- * on (running again, needs input, failed...). A finished run not accepted yet reads "to review"; a backlog tree member
- * reads its readiness.
+ * A task's status chips, acceptance first. Completed: "completed", plus the execution state only while execution is
+ * active again (launching, running, needs input); an ended run (done, failed, interrupted, cancelled) or no run stays
+ * unsaid. A finished run not accepted yet reads "to review"; a backlog tree member reads its readiness.
  */
 export function statusChips(t: Pick<Task, "state" | "readiness" | "acceptanceId">, { blocked = false }: { blocked?: boolean } = {}): StatusChip[] {
-  if (t.acceptanceId !== null) return QUIET_WHEN_COMPLETED.includes(t.state) ? ["completed"] : ["completed", t.state];
+  if (t.acceptanceId !== null) return ACTIVE.includes(t.state) ? ["completed", t.state] : ["completed"];
   if (t.state === "done") return ["to_review"];
   // A ready task its connection cannot launch (launchBlock) is not ready: it reads backlog.
   if (t.state === "backlog" && t.readiness !== null) return [blocked && t.readiness === "ready" ? "backlog" : t.readiness];

@@ -290,6 +290,10 @@ func printAnyTree(w io.Writer, v any) {
 		printTree(w, t)
 		return
 	}
+	if t, ok := v.(client.TreeBrief); ok {
+		printTreeBrief(w, t)
+		return
+	}
 	fmt.Fprintf(w, "%v\n", v)
 }
 
@@ -299,6 +303,9 @@ func printTree(w io.Writer, t client.TreeDetail) {
 	fmt.Fprintf(w, "tree %d  %s  (%s)  %d tasks, %d levels\n", t.ID, t.Title, t.StartMode, len(t.Tasks), len(t.Levels))
 	if st := t.Steerer; st != nil {
 		fmt.Fprintf(w, "steered by #%d %s [%s], %d pending\n", st.TaskID, st.Title, st.State, st.Pending)
+	}
+	if t.AgentRun != nil {
+		fmt.Fprintln(w, "agent-run: Stage launches no member on its own until the tree is released")
 	}
 	byID := make(map[int64]client.Task, len(t.Tasks))
 	for _, m := range t.Tasks {
@@ -318,10 +325,17 @@ func printTree(w io.Writer, t client.TreeDetail) {
 				if m.Readiness != nil {
 					ready = string(*m.Readiness)
 				}
-				fmt.Fprintf(tw, "  %d\t#%d\t%s\t%s\t%s\t%s\n", lvl, m.ID, m.State, m.Title, needs, ready)
+				state := string(m.State)
+				if m.AgentRun != nil && m.AgentRun.Active {
+					state += " (agent)"
+				}
+				fmt.Fprintf(tw, "  %d\t#%d\t%s\t%s\t%s\t%s\n", lvl, m.ID, state, m.Title, needs, ready)
 			}
 		}
 	})
+	if len(t.Levels) > 1 {
+		fmt.Fprintln(w, dim("  Same LEVEL may run in parallel; a task starts once every NEED is completed."))
+	}
 }
 
 // printSteerer prints a set or stop steering result.

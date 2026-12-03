@@ -32,6 +32,12 @@ translate their native protocols, options and session state.
   instructions carry the descriptor's caller hint. Stage records the caller's
   session on created work and journal entries.
   [Agent interface](api.md#agent-interface)
+- **Two ways to run a task.** Stage launches it into a harness connection
+  and observes the session, or an agent runs it outside Stage and reports
+  (agent-run). In both, Stage owns the task, its tree, journal, acceptance
+  and handoff, and the harness owns any session. For an agent-run task
+  Stage launches and observes nothing; the agent's reports set its state.
+  [Agent-run tasks](#agent-run-tasks)
 
 The main server composes `coordinator`, `observe` and `discovery` in
 `internal/engine`. The coordinator owns launch, link repair, handoff and
@@ -300,8 +306,10 @@ launch preparation.
 Every launch adds separate journal instructions, including launches without
 handoff. They identify the task and tree at launch, the connection, the
 agent transport and caller hint. They ask the agent to refresh task and tree
-context, read relevant notes and journal progress and outcomes. Retries
-reuse the instruction block. [Handoff API](api.md#handoff)
+context, read relevant notes and journal progress and outcomes, and to
+report the task (`report_task`, `stage task done|fail`) if they finish it
+or continue it in another session or app. Retries reuse the instruction
+block. [Handoff API](api.md#handoff)
 
 ## Observation
 
@@ -390,6 +398,8 @@ observation and applies the transition. The harness's `updatedAt` orders
 snapshots first. When it ties, Stage uses the sample capture time or the
 time the main received a bridge push. Bridge task events still use the
 harness timestamp. An idle observation leaves a known task state in place.
+An observation of a task whose current attempt has an agent claim is
+stored and changes nothing else ([Takeover](#takeover)).
 
 The worker seals records with contiguous cursors and sends one batch at a
 time. The server commits each record with its durable effects or permanent
@@ -439,6 +449,49 @@ ahead of the server are invalid. A bridge can push for any active
 connection while its worker is offline or incompatible. Polling continues
 to reconcile lost events.
 [Observation API](api.md#harness-connections-api-v6)
+
+## Agent-run tasks
+
+An agent-run task runs outside Stage
+([ADR 0016](adr/0016-agent-run-tasks.md)). An agent in any harness, in
+any number of sessions or subagents, or an app outside Stage reads the
+task or tree through the CLI, MCP or HTTP, claims it, works it and reports
+`done` or `failed`. Stage launches no session, takes no launch claim and
+freezes no launch inputs for it. The coordinator
+serializes claims, reports and releases with launches on the per-task lock
+and publishes their transitions like any other. The claim records the
+caller session as provenance; it grants no destination and is not
+exclusive. Stage records the branch, worktree and pull request an agent
+reports and verifies none of them
+([ADR 0007](adr/0007-harness-boundary.md)).
+
+A done report completes the task by default, through the same acceptance
+transaction as a person's, with the summary as the accepted reply. Its
+dependents get that snapshot in their handoff like any accepted result.
+[Agent-run tasks API](api.md#agent-run-tasks)
+
+### Takeover
+
+Claiming or reporting on a Stage-launched task that is running or needs
+input takes its session over. From then on the attempt belongs to the
+agent's reports: `ApplyObservation` stores each observation of the
+session for history and returns before any transition or inferred
+completion while the task's `agentRun` is set (a claim on the current
+launch attempt, open or ended by a report). The harness keeps the
+session; Stage neither stops nor archives it. A new launch attempt is not
+covered by the claim, so a later Start observes its own session as usual.
+A released claim no longer covers the attempt, and the task returns to
+backlog, which observations do not move.
+
+### Tree claims
+
+A tree claim pauses automatic launches for the tree: the release runner's
+launchable set excludes claimed trees, and the automatic launch claim
+refuses a member of one. Released members read ready instead, with a
+readiness episode and notification. Start stays available for a person
+or an agent. Releasing the tree resumes automatic launches on the next
+reconcile; member claims stay open. A claimed tree and a steerer exclude
+each other.
 
 ## Extension kinds
 

@@ -97,6 +97,12 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if task.State == db.StateBacklog && !task.Adopted {
 		return nil, false, nil
 	}
+	// An agent claimed this attempt (ADR 0016): its reports, not the
+	// session, decide the task's state and completion. The observation is
+	// still stored for the session's history.
+	if task.AgentRun != nil {
+		return nil, false, nil
+	}
 	// Idle never overwrites a known state, but it may carry a closure (a
 	// Claude session removed with its state): inference reads the stored
 	// task state, so only a task Stage recorded done can complete.

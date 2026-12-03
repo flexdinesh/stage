@@ -1,0 +1,134 @@
+package api_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/flexdinesh/stage/server/internal/agentctx"
+)
+
+type claimOut struct {
+	Task    task   `json:"task"`
+	Brief   string `json:"brief"`
+	Created bool   `json:"created"`
+}
+
+type reportOut struct {
+	Task         task   `json:"task"`
+	AcceptanceID *int64 `json:"acceptanceId"`
+	Replayed     bool   `json:"replayed"`
+}
+
+// An agent claims a task over HTTP and gets the brief a launch would send;
+// it reports the task done (its own claim) and the report completes it.
+// Stage launched nothing.
+func TestAgentClaimBriefAndReport(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/claim")
+	tk := e.task(p.ID, "Claimed work", map[string]any{"prompt": "Build the importer."})
+	caller := map[string]string{agentctx.CallerHeader: "1:agent-desktop"}
+	var claim claimOut
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", tk.ID), caller, nil, &claim); rec.Code != 201 {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body)
+	}
+	if !claim.Created || claim.Task.State != "running" || claim.Task.LaunchAttempt != 0 || claim.Task.ExternalSessionID != nil {
+		t.Fatalf("claimed task %+v", claim.Task)
+	}
+	if run := claim.Task.AgentRun; run == nil || !run.Active || run.Session == nil || run.Session.ExternalSessionID != "agent-desktop" {
+		t.Fatalf("agentRun %+v", run)
+	}
+	for _, want := range []string{"Build the importer.", "<stage-agent-run task=", fmt.Sprintf("task done %d --summary", tk.ID)} {
+		if !strings.Contains(claim.Brief, want) {
+			t.Fatalf("brief lacks %q:\n%s", want, claim.Brief)
+		}
+	}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", tk.ID), caller, nil, &claim); rec.Code != 200 || claim.Created {
+		t.Fatalf("second claim: %d %s", rec.Code, rec.Body)
+	}
+
+	var out reportOut
+	body := map[string]any{"state": "done", "summary": "Importer built.", "prUrl": "https://example.com/pr/7", "requestId": "r1"}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), caller, body, &out); rec.Code != 200 || out.AcceptanceID == nil {
+		t.Fatalf("report: %d %s", rec.Code, rec.Body)
+	}
+	if out.Task.State != "done" || out.Task.AcceptanceID == nil || out.Task.ExternalSessionID != nil {
+		t.Fatalf("reported task %+v", out.Task)
+	}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), caller, map[string]any{"state": "done", "requestId": "r2"}, nil); rec.Code != 400 {
+		t.Fatalf("report without summary: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A Stage-launched task whose work continued elsewhere: a report takes its
+// session over, completes it, and later observations of that session no
+// longer move it.
+func TestReportTakesLaunchedSessionOver(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/takeover")
+	tk := e.task(p.ID, "Launched", map[string]any{"start": true})
+	session := *tk.ExternalSessionID
+	path := "/api/connections/1/observations"
+	at := time.Now().UTC().Add(time.Minute)
+	e.must("POST", path, pushBody(pushed(1, session, p.T3ProjectID, "needs_input", at)), 200, nil)
+	if got := e.getTask(tk.ID); got.State != "needs_input" {
+		t.Fatalf("state %s", got.State)
+	}
+	var out reportOut
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), map[string]any{"state": "done", "summary": "Finished in Desktop.", "requestId": "fin"}, 200, &out)
+	if out.Task.State != "done" || out.Task.AcceptanceID == nil || out.Task.AgentRun == nil || !out.Task.AgentRun.TookOver {
+		t.Fatalf("finished elsewhere %+v", out.Task)
+	}
+	e.must("POST", path, pushBody(pushed(1, session, p.T3ProjectID, "running", at.Add(time.Second))), 200, nil)
+	if got := e.getTask(tk.ID); got.State != "done" {
+		t.Fatalf("stale session moved a taken-over task to %s", got.State)
+	}
+}
+
+// A claimed tree reads with its agentRun and brief; Stage launches none of
+// its members until it is released.
+func TestTreeClaimBrief(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/tree-claim")
+	a := e.task(p.ID, "Root", map[string]any{"prompt": "Lay the foundation."})
+	b := e.task(p.ID, "Next", map[string]any{"needs": []int64{a.ID}})
+	tree := *e.getTask(b.ID).TreeID
+	var claimed map[string]json.RawMessage
+	e.must("POST", fmt.Sprintf("/api/trees/%d/claim", tree), nil, 201, &claimed)
+	var brief string
+	if err := json.Unmarshal(claimed["brief"], &brief); err != nil || !strings.Contains(brief, "Level 0") || !strings.Contains(brief, "Lay the foundation.") || !strings.Contains(brief, "Agent-run") {
+		t.Fatalf("tree brief %q %v", brief, err)
+	}
+	if string(claimed["agentRun"]) == "null" {
+		t.Fatal("claimed tree without agentRun")
+	}
+	var plain map[string]json.RawMessage
+	e.must("GET", fmt.Sprintf("/api/trees/%d", tree), nil, 200, &plain)
+	if _, ok := plain["brief"]; ok {
+		t.Fatal("plain tree read carries a brief")
+	}
+	e.must("GET", fmt.Sprintf("/api/trees/%d?brief=1", tree), nil, 200, &plain)
+	if _, ok := plain["brief"]; !ok {
+		t.Fatal("brief=1 without brief")
+	}
+	e.must("GET", fmt.Sprintf("/api/trees/%d?brief=maybe", tree), nil, 400, nil)
+
+	var claim claimOut
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/claim", a.ID), nil, 201, &claim)
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", a.ID), map[string]any{"state": "done", "summary": "Foundation laid.", "requestId": "a"}, 200, nil)
+	if err := e.runner.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.getTask(b.ID); got.LaunchAttempt != 0 || got.Readiness == nil || *got.Readiness != "ready" {
+		t.Fatalf("claimed tree launched or did not ready its member: %+v", got)
+	}
+	e.must("POST", fmt.Sprintf("/api/trees/%d/release", tree), nil, 200, nil)
+	if err := e.runner.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.getTask(b.ID); got.LaunchAttempt != 1 {
+		t.Fatalf("release did not resume automatic starts: %+v", got)
+	}
+}

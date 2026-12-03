@@ -6,7 +6,7 @@ showAskAi: false
 
 # Agents that queue work
 
-Agents running in Claude Code, Codex, OpenCode or T3 can plan follow-up work in Stage: add tasks, build [trees](/docs/concepts/trees), and record what they learned in [journals](/docs/concepts/journals). They use the `stage` CLI by default, or MCP. Stage never lets an agent complete its own task, and tells it to complete others only when you ask.
+Agents running in Claude Code, Codex, OpenCode or T3 can plan follow-up work in Stage: add tasks, build [trees](/docs/concepts/trees), and record what they learned in [journals](/docs/concepts/journals). They use the `stage` CLI by default, or MCP. An agent can also run a Stage task or tree itself and report the result. Stage never lets an agent complete its own task while Stage watches its session, and tells it to complete others only when you ask.
 
 ## Set up each machine
 
@@ -101,6 +101,17 @@ stage tree notes 7 add --text "API shape agreed" --source-task 42
 
 Progress goes on the task, shared conclusions on the tree. Categories are optional: `finding`, `decision`, `blocker`, `outcome`.
 
+### Run a task itself
+
+```sh
+stage tree show 7 --brief          # order, prompts, accepted results
+stage tree claim 7                 # Stage launches none of its members meanwhile
+stage task claim 42                # prints the task's brief
+stage task done 42 --summary "Added cookie sessions" --branch auth --pr https://github.com/acme/app/pull/12
+```
+
+`task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. Release the tree with `stage tree release 7`.
+
 ### Wait for a task
 
 ```sh
@@ -110,7 +121,7 @@ stage task wait 42 --until done --timeout 30m   # exit 3 on timeout
 :::
 
 :::note
-Agents report outcomes, but they have no tool to complete or reopen a task. Completion stays with you, in Stage.
+Agents complete other tasks only when you ask, and never their own task while Stage watches its session. Work an agent claimed and reported is the exception: its report completes it unless it passes `--no-complete`. You can reopen any completed task.
 :::
 
 ## Next steps

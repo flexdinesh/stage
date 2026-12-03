@@ -35,8 +35,27 @@ func (s *server) changeAcceptance(w http.ResponseWriter, r *http.Request, reopen
 	if reopen {
 		msg = "An agent cannot reopen its own task."
 	}
-	caller, refused, err := s.selfAction(w, r, id, msg)
-	if err != nil || refused {
+	var caller *db.SessionRef
+	agentRun := false
+	if !reopen {
+		// An agent completes agent-run work it reported, its own included
+		// (ADR 0016); the guard covers Stage-observed work.
+		t, err := s.Store.GetTask(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		agentRun = t.AgentRun != nil
+	}
+	if agentRun {
+		caller, _, err = s.callerOwns(r, id)
+	} else {
+		var refused bool
+		caller, refused, err = s.selfAction(w, r, id, msg)
+		if refused {
+			return err
+		}
+	}
+	if err != nil {
 		return err
 	}
 	var in db.AcceptanceRequest

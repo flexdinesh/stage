@@ -6,6 +6,7 @@ import { useConnections, useHarnesses, useInvalidateWork, useSetAutoComplete } f
 import { activeOn } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { provenanceText, stateMove } from "../lib/completion.ts";
+import { httpUrl } from "../lib/agentRun.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
 import { isActive, statusChips, type StatusChip } from "../lib/tasks.ts";
@@ -22,6 +23,7 @@ import {
   Drawer,
   EmptyState,
   ErrorText,
+  ExternalLink,
   Field,
   Hint,
   InlineError,
@@ -38,10 +40,13 @@ const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.tsx"));
 
 function Evidence({ evidence: e }: { evidence: AcceptedEvidence }) {
   const sessionId = e.session?.externalSessionId ?? e.externalSessionId;
-  const earlier = e.runId === null || e.replyRunId === null || e.runId !== e.replyRunId;
+  // A report's summary belongs to no observed run.
+  const earlier = e.reportedBy === undefined && (e.runId === null || e.replyRunId === null || e.runId !== e.replyRunId);
+  const pr = e.prUrl === undefined ? null : { text: e.prUrl, href: httpUrl(e.prUrl) };
   return <div className="flex min-w-0 flex-col gap-3">
     <p className="text-small">Execution at capture: {taskStateLabel(e.executionState)}.</p>
     <Hint>{e.observedAt === null ? "Execution observation unavailable." : `Cached execution observation: ${dateTime(e.observedAt)}.`} Later harness activity may have occurred.</Hint>
+    {e.reportedBy === undefined ? null : <p className="text-small">Summary reported by {e.reportedBy}.</p>}
     {e.reply === null || e.reply.trim() === "" ? <Muted>Final reply missing. No reply was available in Stage.</Muted> : <>
       {earlier ? <Alert>Reply belongs to an earlier or unverified run. It is not a verified current-run result.</Alert> : null}
       <Suspense fallback={<p className="whitespace-pre-wrap break-words">{e.reply}</p>}><ReplyMarkdown text={e.reply} /></Suspense>
@@ -52,6 +57,7 @@ function Evidence({ evidence: e }: { evidence: AcceptedEvidence }) {
       <Hint>{e.journalThroughId === 0 ? "No journal entries at capture." : `Journal context through entry #${e.journalThroughId}.`}</Hint>
       {e.treeId === null ? null : <TextLink to={`/trees/${e.treeId}?view=notes`} variant="rest">Tree #{e.treeId} journal</TextLink>}
       {e.branch === null ? null : <p className="font-mono text-meta break-all">Branch: {e.branch}</p>}
+      {pr === null ? null : <p className="font-mono text-meta break-all">Pull request: {pr.href === null ? pr.text : <ExternalLink href={pr.href}>{pr.text}</ExternalLink>}</p>}
       {sessionId === null ? <Muted>No execution reference.</Muted> : <p className="font-mono text-meta break-all">Session: {sessionId}</p>}
     </div>
   </div>;
@@ -61,7 +67,7 @@ export function AcceptedResult({ acceptance, current, harness }: { acceptance: A
   const descriptor = useHarnesses().descriptor(harness);
   return <Panel title={current ? "Accepted result" : "Previous accepted result"} meta={<>#{acceptance.id} · {relativeTime(acceptance.acceptedAt)} · <ActorLabel work={acceptance} /></>}>
     <div className="flex flex-col gap-3">
-      <Muted>{provenanceText(acceptance.provenance, descriptor)}</Muted>
+      <Muted>{provenanceText(acceptance.provenance, descriptor, acceptance.evidence.reportedBy)}</Muted>
       {acceptance.note === "" ? null : <section><SubHeading title="Acceptance note" className="mb-1" /><p className="whitespace-pre-wrap break-words text-small">{acceptance.note}</p></section>}
       <Evidence evidence={acceptance.evidence} />
     </div>

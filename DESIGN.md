@@ -257,7 +257,7 @@ An ink-and-paper neutral system with a strictly semantic state palette; beyond s
 - **Waiting Yellow** (`need`, text `need-fg`): needs input, waiting sessions, T3 pairing that waits on the user (unpaired, expired). The marker and border are the bright yellow; text uses the darker `need-fg` because the bright yellow fails as text on white.
 - **Running Sky** (`run`): launching, running, queued and starting sessions.
 - **Settle Teal** (`done`): a finished run not completed yet, whose task chip reads "to review" (history and notifications, which know only the run, read "run finished"); T3 threads labelled `completed` read "done".
-- **Settled Green** (`ok`): completed tasks and trees, T3 connected. A completed task shows one "completed" chip; its execution chip joins only once execution moves on (running again, needs input, failed, interrupted, cancelled).
+- **Settled Green** (`ok`): completed tasks and trees, T3 connected. A completed task shows one "completed" chip; its execution chip joins only while execution is active again (launching, running, needs input); a run that ended (failed, interrupted, cancelled) shows in the State summary instead.
 - **Fault Red** (`bad`): failed, interrupted, T3 unreachable or rejected, errors, danger buttons.
 - **Idle Gray** (`idle`): backlog, cancelled, idle, rolled back.
 - **On-state text** (`on-need`, `on-bad`): text on a solid need or bad fill (the corner badge). Ink on yellow in both themes; white on red in light, ink in dark.

@@ -9,6 +9,8 @@ import { HandoffRecord, SteeringBriefRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
+import { CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, useReleaseTask } from "../components/AgentRun.tsx";
+import { isAgentRun } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
 import { taskWorkspaceLocation } from "../lib/taskForm.ts";
@@ -258,6 +260,7 @@ export function TaskRoute() {
   const [form, setForm] = useState<"edit" | "duplicate" | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { start, block: launchBlock } = useStartTask(task);
+  const release = useReleaseTask(task);
   const remove = useMutation({
     mutationFn: () => api.deleteTask(task.id),
     onSuccess: async () => {
@@ -276,7 +279,9 @@ export function TaskRoute() {
   const startable = canStart({ ...task, connectionActive: true });
   const block = startable && !retired ? launchBlock : null;
   const lockedHint = retired ? retiredHint(kindName(task.harness)) : block?.reason;
-  const actionError = start.error ?? remove.error ?? archive.error;
+  const agentRun = isAgentRun(task);
+  const stopFirst = agentRun ? "Release or report the task first" : "Stop the task first";
+  const actionError = start.error ?? release.error ?? remove.error ?? archive.error;
   const { barProps, spacer } = usePhoneActionBar();
 
   return (
@@ -286,6 +291,11 @@ export function TaskRoute() {
         {block === null ? null : <LaunchBlockAlert block={block} tone="plain" />}
 
         <div className="flex flex-wrap items-center gap-2">
+          {agentRun ? (
+            <Button busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()}>
+              Release
+            </Button>
+          ) : null}
           {startable || waiting ? (
             <div {...barProps}>
               {startable ? (
@@ -304,6 +314,8 @@ export function TaskRoute() {
               {waiting ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
             </div>
           ) : null}
+          {startable && !retired ? <CopyForAgent kind="task" id={task.id} /> : null}
+          <FinishedElsewhereButton task={task} reply={task.finalReply?.text} />
           {task.adopted ? null : (
             <Button onClick={() => setForm("duplicate")}>
               Duplicate
@@ -319,7 +331,7 @@ export function TaskRoute() {
             <Button
               className="ml-auto"
               disabled={isActive(task)}
-              title={isActive(task) ? "Stop the task first" : "Hide it from the Dashboard and lists; activity on it unarchives it"}
+              title={isActive(task) ? stopFirst : "Hide it from the Dashboard and lists; activity on it unarchives it"}
               busy={archive.isPending}
               onClick={() => archive.mutate(true)}
             >
@@ -331,7 +343,7 @@ export function TaskRoute() {
               variant="danger"
               className={cx(!archived && task.treeId !== null && "ml-auto")}
               disabled={isActive(task)}
-              title={isActive(task) ? "Stop the task first" : undefined}
+              title={isActive(task) ? stopFirst : undefined}
               onClick={() => setConfirmingDelete(true)}
             >
               Delete

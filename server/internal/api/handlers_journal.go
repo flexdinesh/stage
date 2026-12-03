@@ -48,6 +48,12 @@ func (s *server) journal(w http.ResponseWriter, r *http.Request, owner db.Journa
 		if err != nil {
 			return err
 		}
+		if owner.TaskID != nil {
+			// A note keeps an agent claim fresh (ADR 0016).
+			if err := s.Store.TouchAgentClaim(r.Context(), *owner.TaskID); err != nil {
+				return err
+			}
+		}
 		writeJSON(w, http.StatusCreated, entry)
 		return nil
 	}

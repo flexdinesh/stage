@@ -454,6 +454,8 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return nil
 	case "preview", "complete", "reopen", "requests", "respond", "send", "activity", "queue", "escalate", "opening-prompt":
 		return runTaskWork(ctx, c, v, rest)
+	case "claim", "done", "fail", "release":
+		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return usagef("task %s: unknown", v)
 }

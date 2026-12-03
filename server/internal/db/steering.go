@@ -97,6 +97,11 @@ func (s *Store) SetTreeSteerer(ctx context.Context, tree int64, in SteererInput)
 		if err := treeOpen(ctx, tx, tree); err != nil {
 			return err
 		}
+		if claimed, err := tx.AgentClaims().TreeOpen(ctx, tree); err != nil {
+			return err
+		} else if claimed {
+			return Conflict("Tree %d is agent-run. Release it before giving it a steerer.", tree)
+		}
 		task := in.Task
 		if err := connectionUsable(ctx, tx, task.ConnectionID); err != nil {
 			return err
