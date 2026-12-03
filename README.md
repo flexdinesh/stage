@@ -40,7 +40,7 @@ It runs on your own machine as a desktop app or a headless server. Connect as ma
 
 - **Write the prompt now. Start it later.** Save a task with its prompt, harness, model, effort and workspace (root or worktree). It waits in the backlog until you start it, or until something you queued starts it.
 - **Tasks wait for what they need.** Put tasks in a tree, across projects if needed. A task becomes ready when you complete its needs in stage, and each one's final reply, links and branch are handed off into its prompt. Stacked work can start from a need's branch.
-- **Plan in one session. Fan out across harnesses.** Agents use stage's MCP server or CLI to create tasks, build trees and pick the harness and model each piece needs. `--after-me` queues work to follow the current session.
+- **Plan in one session. Fan out across harnesses.** Agents use stage's MCP server or CLI to create tasks, build trees and pick the harness and model each piece needs. `task add --claim` tracks the current session's work, and `--needs` queues work to follow it.
 - **Run it once at nine, or every weekday.** Start a backlog task at a set time, or make a schedule (presets or 5-field cron, per-schedule time zone) that spawns a fresh task on every fire.
 - **Know when work needs you.** Install stage as a PWA and get a push when a task needs input, fails, is ready or is done. Answer questions and approvals in the task's Session tab. The app badge counts what is waiting.
 - **One place for the whole picture.** The Dashboard puts needs input first, then trees, running, finished, ready and backlog work across projects. Append-only journals keep each task's and tree's findings and decisions.
@@ -77,7 +77,8 @@ Then a session can queue and link work itself through the CLI (`stage call TOOL 
 ```sh
 stage task add --title "Add sessions table" --prompt "..." --effort high   # backlog
 stage tree new --title "Auth" 41 43:41 42:43                               # 43 needs 41, 42 needs 43
-stage task add --title "Deploy" --prompt-file deploy.md --after-me         # after you complete this session's task
+stage task add --title "Plan auth" --claim                                  # this session's work, claimed (say #44)
+stage task add --title "Deploy" --prompt-file deploy.md --needs 44         # runs after you report #44 done
 ```
 
 Per-harness setup and the full tool list: [Agents that queue work](https://stage.hoplabs.dev/docs/guides/agents), [MCP tools](https://stage.hoplabs.dev/docs/reference/mcp).

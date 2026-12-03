@@ -133,7 +133,7 @@ test("Stop and Send check connection readiness independently of the task workspa
 });
 
 const member = (id, fields = {}) => ({
-  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, prompt: "Work", connectionActive: true, ...fields,
+  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, connectionActive: true, ...fields,
 });
 
 test("Start ready targets only launchable members of a mixed tree, in ID order", () => {
@@ -141,8 +141,8 @@ test("Start ready targets only launchable members of a mixed tree, in ID order",
   const ready = readyTreeStarts([
     member(5), member(3), member(4), member(2, { prompt: " " }), member(1, { readiness: "blocked" }),
   ], (task) => task.id === 3 ? blocked : null);
-  assert.deepEqual(ready.tasks.map((task) => task.id), [4, 5]);
-  assert.equal(ready.readyCount, 4, "a blank-prompt member is ready but cannot start");
+  assert.deepEqual(ready.tasks.map((task) => task.id), [2, 4, 5], "a blank-prompt member starts with its title");
+  assert.equal(ready.readyCount, 4);
   assert.equal(ready.firstBlock, blocked);
 });
 

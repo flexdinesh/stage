@@ -113,6 +113,11 @@ the adapter and controls that workspace or session's eligibility independently.
 
 ## Session selection and tracking
 
+*Superseded by [ADR 0020](0020-claim-replaces-adoption.md):* session
+roster search, adoption and its confirmation path are removed. A session
+tracks its own work by creating and claiming a task. Direct reference
+lookup (`read_ref`) and named session context remain.
+
 Browse only metadata from the selected connection's current harness roster
 through an optional, declared capability. Scope IDs and cursors to the
 connection. Provide bounded pagination, predictable ordering and title,

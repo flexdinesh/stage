@@ -62,7 +62,7 @@ Two homes, no shared or generated content between them:
 | [service.md](service.md) (worker service), [runtime.md](runtime.md) (worker process, agent gateway, remote main server), [storage.md](storage.md) (engines), `examples/kubernetes/`, `examples/postgres/` | `/docs/usage/workers` |
 | [features.md](features.md), [api.md](api.md) (MCP, tree rules) | `/docs/guides/first-tree`, `/docs/guides/agents` |
 | [features.md](features.md) (harness setup), [execution.md](execution.md) (placement, launch options, interaction, closures), [harnesses.md](harnesses.md) | `/docs/harnesses` |
-| [features.md](features.md) (Claude Code), [execution.md](execution.md#claude-code-adapter) (Claude Code adapter), [api.md](api.md) (Claude setup, adopt) | `/docs/harnesses/claude-code` |
+| [features.md](features.md) (Claude Code), [execution.md](execution.md#claude-code-adapter) (Claude Code adapter), [api.md](api.md) (Claude setup) | `/docs/harnesses/claude-code` |
 | [features.md](features.md) (Codex setup), [execution.md](execution.md#codex-adapter) (Codex adapter), [runtime.md](runtime.md#codex-connection), [api.md](api.md) (Codex setup) | `/docs/harnesses/codex` |
 | [features.md](features.md), [execution.md](execution.md#opencode-adapter) (OpenCode adapter), [api.md](api.md) (OpenCode setup) | `/docs/harnesses/opencode` |
 | [features.md](features.md) (T3 setup), [execution.md](execution.md#t3-adapter) (T3 adapter), [api.md](api.md) (T3 setup) | `/docs/harnesses/t3-code` |

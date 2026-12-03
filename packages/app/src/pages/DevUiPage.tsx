@@ -590,7 +590,6 @@ export function DevUiPage() {
             <RunLine harness="hosted" connection={null} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection="worker" run={runSummary({ ...SAMPLE_CONFIG, model: "gpt-5-mini", options: [] }, SAMPLE_CAPS)} />
-            <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS, true)} />
             <RunLine harness={null} connection={null} run={runSummary(null, undefined)} />
           </div>
         </Panel>

@@ -7,7 +7,9 @@ own work, and the adopted refusal is gone),
 roster search rows), the session selection and tracking section of
 [ADR 0010](0010-harness-workspaces-and-logical-projects.md#session-selection-and-tracking)
 and the adopted-task prompt of [ADR 0014](0014-session-surface.md). It
-respects [ADR 0007](0007-harness-boundary.md).
+respects [ADR 0007](0007-harness-boundary.md) and builds on
+[ADR 0019](0019-tasks-without-a-connection.md): a create-and-claim needs
+no harness connection.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -31,12 +33,12 @@ had to implement for one picker.
    `task add --claim`, HTTP `POST /api/tasks` with `"claim": true`) creates
    the task and opens the caller's claim in one transaction, then returns
    the claim shape: 201 `{task, brief, created: true}`. The task runs
-   without a launch. The claim gates of ADR 0016 apply; a refused claim
+   without a launch and, as any backlog task, needs no connection. The claim gates of ADR 0016 apply; a refused claim
    creates nothing. It cannot also start or schedule a start (400). The
    caller session is provenance only; a request naming none is valid.
 2. **Work after your own.** To run something after its own work, a session
    creates and claims its task, then creates the dependent with `needs` on
-   it. `report_task` done releases the dependent. This replaces `afterMe`
+   it. `report_task` done completes the task, which releases the dependent. This replaces `afterMe`
    (CLI `--after-me`) and `needsSession`; `needsSession` is a 400 that
    names the replacement.
 3. **Session context.** `get_context` resolves a session's task: the task
@@ -55,8 +57,9 @@ had to implement for one picker.
 5. **History.** Migration 0063 marks every adopted task as recorded work
    and drops `tasks.adopted`. Former adopted tasks read as ordinary tasks
    with their session and journal; no code path refuses or special-cases
-   them. Start and Duplicate refuse a task with an empty prompt; a title
-   edit does not rename the session of a task with an empty prompt.
+   them. Their prompt stays empty, which ADR 0019 allows: Start sends the
+   title, Duplicate copies it and a title edit renames the session where
+   the harness offers it.
 6. **Wraps.** A harness that wraps another refuses its sessions without
    offering adoption: Stage follows them through the wrapping harness.
 
@@ -68,6 +71,5 @@ had to implement for one picker.
   session's work is tracked by what it reports, not by observing it.
 - Adapters and workers implement no session search or opening-prompt
   read.
-- A failed former adopted task with an empty prompt cannot be started
-  again, because the prompt is editable only in backlog. Claim and report
-  still work on it.
+- A former adopted task started again launches a new session with its
+  title as the prompt; its first session stays in history.

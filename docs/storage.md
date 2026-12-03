@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 63; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 63 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0063 `drop_start_at`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 64; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 64 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0064 `drop_adopted`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -243,7 +243,7 @@ migration 0026 (#399).
 
 | Cause (helper) | Derived rows |
 | --- | --- |
-| Task event (`addTaskEvent`) | event `task_created` (no from state), `task_state_changed` (detail plus ` (from -> to)`) or `task_event` (same state), on the task and its tree, at the task event's time, with the task's session and launch attempt; the task records work when launched, adopted or entering launching, running, needs input, done, failed or interrupted, and a task with recorded work protects its tree |
+| Task event (`addTaskEvent`) | event `task_created` (no from state), `task_state_changed` (detail plus ` (from -> to)`) or `task_event` (same state), on the task and its tree, at the task event's time, with the task's session and launch attempt; the task records work when launched or entering launching, running, needs input, done, failed or interrupted, and a task with recorded work protects its tree |
 | Task edit (`UpdateTask`) | `task_edited` and timeline event in the edit transaction. A start-time edit records the source of a later scheduled launch. |
 | Successful harness action on a linked session (`RecordSessionAction`, `RecordTaskOperation`) | `session_action`, `session_response` or `task_stopped` on the task and its tree. Session responses retain the request ID. Dispatch occurs outside the database transaction. |
 | Note (`insertNote`) | protects its task and tree; the tree's `updated_at` becomes the note's time |
@@ -356,11 +356,7 @@ records through the released cursor. The main requests a resample.
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
-| Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, adoption, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
-
-Adoption refreshes the verified live workspace inventory under the identity
-lock before choosing or creating a binding. The refresh, binding, adopted
-task and tree changes commit together.
+| Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
 
 Each row's lock was checked to matter: with it removed, its `storetest`
 case fails on Postgres. On SQLite the single writer keeps every invariant,
@@ -663,9 +659,8 @@ and paging. (Thread search was removed with API v3.)
   unique across current and past attempts. The migration backfills each
   current link using its existing `launch_attempt` and
   `COALESCE(launched_at, created_at)`. Earlier links already superseded
-  before the migration may be unavailable. Task confirmation, linking
-  and adoption update history in the same transaction as the current
-  pointer. Deleting a task cascades to its history. Database copies
+  before the migration may be unavailable. Task confirmation and linking
+  update history in the same transaction as the current pointer. Deleting a task cascades to its history. Database copies
   preserve the rows and timestamps.
   Paired migration 0058 `machine_update_policy` adds
   `machines.update_policy` (text, default `notify`, checked `off`,
@@ -714,6 +709,13 @@ and paging. (Thread search was removed with API v3.)
   sequence. Tests: the step-wise scenarios on both engines (a one-shot
   tree member noted, a spawned task kept and not noted, FTS and the
   sequence intact).
+  Paired migration 0064 `drop_adopted` contracts session adoption
+  ([ADR 0021](adr/0021-claim-replaces-adoption.md)): it sets
+  `recorded_work` on every adopted task, then drops `tasks.adopted`.
+  Former adopted tasks keep their session, history, journal and
+  acceptance and read as ordinary tasks (empty prompt). No claims are
+  fabricated. Roll forward only. Tests: the step-wise scenarios on both
+  engines (a done tree member and a backlog task; column gone).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
