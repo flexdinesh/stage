@@ -102,6 +102,22 @@ func ApplyActionStates(actions []Action, states []ActionState) []Action {
 	return out
 }
 
+// ScopedActions checks a workspace-scoped declaration set (WorkspaceFeatures)
+// against the unscoped one (Features): the same actions, by ID and target,
+// in the same order. Scoping may change an action's availability only; it
+// never drops or adds one.
+func ScopedActions(base, scoped []Action) error {
+	if len(scoped) != len(base) {
+		return fmt.Errorf("scoped declares %d actions, unscoped %d", len(scoped), len(base))
+	}
+	for i, a := range base {
+		if s := scoped[i]; s.ID != a.ID || s.Target != a.Target {
+			return fmt.Errorf("scoped action %d is %s %q, unscoped %s %q", i, s.Target, s.ID, a.Target, a.ID)
+		}
+	}
+	return nil
+}
+
 type Tone string
 
 const (

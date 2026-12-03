@@ -24,6 +24,14 @@ func projectAvailability(t *testing.T, a *Adapter, p Project) map[string]string 
 	if err != nil {
 		t.Fatal(err)
 	}
+	base, err := a.Features(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Scoping changes availability only; it keeps every declared action.
+	if err := execution.ScopedActions(base.Actions, c.Actions); err != nil {
+		t.Fatal(err)
+	}
 	out := map[string]string{}
 	for _, action := range c.Actions {
 		if action.Target == execution.TargetProject {

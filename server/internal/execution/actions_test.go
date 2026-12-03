@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestScopedActionsKeepsDeclarations(t *testing.T) {
+	yes := Availability{Available: true}
+	base := []Action{
+		{ID: "trust", Target: TargetProject, Availability: yes},
+		{ID: "open", Target: TargetSession, Availability: yes},
+	}
+	cases := []struct {
+		name   string
+		scoped []Action
+		ok     bool
+	}{
+		{name: "availability changes", scoped: []Action{{ID: "trust", Target: TargetProject, Availability: Availability{Reason: "Already trusted."}}, base[1]}, ok: true},
+		{name: "drops a session action", scoped: []Action{base[0]}},
+		{name: "adds an action", scoped: []Action{base[0], base[1], {ID: "extra", Target: TargetSession, Availability: yes}}},
+		{name: "reorders", scoped: []Action{base[1], base[0]}},
+		{name: "changes target", scoped: []Action{base[0], {ID: "open", Target: TargetProject, Availability: yes}}},
+	}
+	for _, c := range cases {
+		if err := ScopedActions(base, c.scoped); (err == nil) != c.ok {
+			t.Errorf("%s: err %v, want ok %v", c.name, err, c.ok)
+		}
+	}
+}
+
 func TestApplyActionStatesOnlyRulesSessionActionsOut(t *testing.T) {
 	yes := Availability{Available: true}
 	declared := []Action{
