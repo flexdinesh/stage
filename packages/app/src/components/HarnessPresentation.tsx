@@ -102,7 +102,7 @@ export function ConfirmConnectionAction({ action, accessibleLabel, children }: {
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
         {children}
-        <Button ref={trigger} small variant="ghost" aria-label={accessibleLabel} aria-expanded={confirm} onClick={() => {
+        <Button ref={trigger} small variant="danger" aria-label={accessibleLabel} aria-expanded={confirm} onClick={() => {
           if (action.busy) return;
           action.reset();
           setConfirm(true);
