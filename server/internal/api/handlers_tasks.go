@@ -71,14 +71,14 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 type createTaskReq struct {
 	taskConfigReq
 	InitialNote string `json:"initialNote"`
-	// Claim: create and claim it for the caller (ADR 0020).
+	// Claim: create and claim it for the caller (ADR 0022).
 	Claim bool `json:"claim"`
 }
 
 type taskConfigReq struct {
 	ConnectionID *int64              `json:"connectionId"`
 	WorkspaceID  db.Optional[string] `json:"workspaceId"`
-	// NeedsSession was removed (ADR 0020); decoded only to explain the 400.
+	// NeedsSession was removed (ADR 0022); decoded only to explain the 400.
 	NeedsSession    json.RawMessage   `json:"needsSession"`
 	ExecutionConfig *execution.Config `json:"executionConfig"`
 	OriginSession   *db.SessionRef    `json:"originSession"`

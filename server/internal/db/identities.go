@@ -296,7 +296,7 @@ func (s *Store) TaskBySession(ctx context.Context, ref SessionRef) (Task, error)
 }
 
 // TaskByClaimSession is the task of the newest open claim naming the
-// session (ErrNotFound: none): the work a session claimed (ADR 0020).
+// session (ErrNotFound: none): the work a session claimed (ADR 0022).
 func (s *Store) TaskByClaimSession(ctx context.Context, ref SessionRef) (Task, error) {
 	id, err := read(ctx, s, func(tx store.Tx) (int64, error) { return tx.AgentClaims().OpenBySession(ctx, ref) })
 	if err != nil {

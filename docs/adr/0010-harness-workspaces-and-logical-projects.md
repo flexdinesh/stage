@@ -113,7 +113,7 @@ the adapter and controls that workspace or session's eligibility independently.
 
 ## Session selection and tracking
 
-*Superseded by [ADR 0020](0020-claim-replaces-adoption.md):* session
+*Superseded by [ADR 0022](0022-claim-replaces-adoption.md):* session
 roster search, adoption and its confirmation path are removed. A session
 tracks its own work by creating and claiming a task. Direct reference
 lookup (`read_ref`) and named session context remain.

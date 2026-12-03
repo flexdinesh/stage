@@ -82,7 +82,7 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 }
 
 // CreateClaimedTask creates a task and opens the caller's claim on it in one
-// transaction (create-and-claim, ADR 0020): the claim's rules apply to the
+// transaction (create-and-claim, ADR 0022): the claim's rules apply to the
 // new task, and a refused claim creates nothing.
 func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask) (ClaimResult, error) {
 	var r ClaimResult

@@ -189,11 +189,11 @@ for the active connection. [Workspace discovery](discovery.md)
 lists sessions the harness surfaces to Stage, such as sessions waiting on
 the user. Stage never binds such a session to a task: a session tracks its
 own work by creating and claiming a task
-([ADR 0020](adr/0020-claim-replaces-adoption.md)).
+([ADR 0022](adr/0022-claim-replaces-adoption.md)).
 
 Stage records one scoped session per confirmed or linked launch attempt.
 A session a former adoption recorded before it ever ran keeps attempt 0
-(migration 0063 left those tasks as ordinary tasks). Restarting clears the current pointer while the
+(migration 0064 left those tasks as ordinary tasks). Restarting clears the current pointer while the
 launch is pending and preserves earlier rows. Session history reads the
 latest stored observation for each recorded ref. All task interaction
 targets the current session.
@@ -547,7 +547,7 @@ Every adapter declares each operation and a reason when unavailable.
 For example, `images` gates image fields and image delivery in the API
 and MCP. The remote proxy passes the declarations through and drops
 operations Stage no longer knows (`adopt`, `opening` and `sessionSearch`,
-removed by [ADR 0020](adr/0020-claim-replaces-adoption.md)) when an older
+removed by [ADR 0022](adr/0022-claim-replaces-adoption.md)) when an older
 worker still declares them.
 
 ### Session rename

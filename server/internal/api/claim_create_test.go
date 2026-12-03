@@ -13,9 +13,7 @@ func TestCreateAndClaimTask(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/claim-create")
 	s := runningSession(t, e, p.T3ProjectID, "Planner")
-	for _, extra := range []map[string]any{{"start": true}, {"startLocal": "2030-01-01T09:00", "startTz": "UTC"}} {
-		e.createClaimed(s, e.taskBody(p.ID, "Mine", extra), 400)
-	}
+	e.createClaimed(s, e.taskBody(p.ID, "Mine", map[string]any{"start": true}), 400)
 	if all, err := e.store.ListTasks(t.Context(), db.TaskFilter{}); err != nil || len(all) != 0 {
 		t.Fatalf("refused claims created tasks: %+v %v", all, err)
 	}

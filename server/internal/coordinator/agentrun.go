@@ -29,7 +29,7 @@ func (s *Service) ClaimTask(ctx context.Context, id int64) (task db.Task, brief 
 }
 
 // CreateClaimedTask creates a task and opens the caller's claim on it
-// (create-and-claim, ADR 0020), returning the brief a claim returns.
+// (create-and-claim, ADR 0022), returning the brief a claim returns.
 func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask) (task db.Task, brief string, err error) {
 	r, err := s.store.CreateClaimedTask(ctx, in)
 	if err != nil {

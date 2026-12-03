@@ -21,7 +21,7 @@ func TestRetiredEndpointsAreNotAvailable(t *testing.T) {
 	p := e.project("/w/retirement")
 	task := e.task(p.ID, "Retained task", map[string]any{"start": true})
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/followup", task.ID), map[string]any{"message": "retired"}, 404, nil)
-	// ADR 0020: session adoption and the opening-prompt read are gone.
+	// ADR 0022: session adoption and the opening-prompt read are gone.
 	e.must("GET", fmt.Sprintf("/api/tasks/%d/opening-prompt", task.ID), nil, 404, nil)
 	e.must("POST", "/api/connections/1/sessions/"+*task.ExternalSessionID+"/adopt", map[string]any{}, 404, nil)
 	// API v8: the T3 thread read is gone; the session context remains.

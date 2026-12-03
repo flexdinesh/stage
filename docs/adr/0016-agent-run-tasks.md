@@ -23,7 +23,7 @@ complete and reopen lose the self-action guard. It supersedes
 agents no longer respond, send or change a queue, so of the guards below
 only session actions remain.
 
-**Amended on 2026-12-04 by [ADR 0020](0020-claim-replaces-adoption.md):**
+**Amended on 2026-12-04 by [ADR 0022](0022-claim-replaces-adoption.md):**
 session adoption is removed. A session tracks its own work by creating and
 claiming a task in one call (`create_task` with `claim: true`); the adopted
 refusal below (struck through) no longer applies. MCP lists 67 tools.

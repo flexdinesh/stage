@@ -10,7 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// Create-and-claim (ADR 0020) and the session project preview get_context
+// Create-and-claim (ADR 0022) and the session project preview get_context
 // shows for a session no task owns.
 
 func init() {

@@ -723,7 +723,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 }
 
 // CreateClaimedTask is create_task with claim: the task is created and
-// claimed for the caller in one call (ADR 0020).
+// claimed for the caller in one call (ADR 0022).
 func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.TaskClaim, error) {
 	if a.Start {
 		return client.TaskClaim{}, db.Invalid("a claimed task cannot also start: the caller runs it")

@@ -200,7 +200,7 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 
 ## Create and claim
 
-`create_task` with `claim: true` (CLI `stage task add ... --claim`) creates the task and claims it for your session in one call: the task is running and Stage launches nothing. It returns `{task, brief, created}`, like `claim_task`. It cannot be combined with `start` or `startLocal` and `startTz`: you run it.
+`create_task` with `claim: true` (CLI `stage task add ... --claim`) creates the task and claims it for your session in one call: the task is running and Stage launches nothing. It returns `{task, brief, created}`, like `claim_task`. It cannot be combined with `start`: you run it.
 
 To run work after yours, create and claim your own task, then create the dependent with `needs` on it. `report_task` done (CLI `stage task done ID --summary TEXT`) completes your task and releases the dependent.
 

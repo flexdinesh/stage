@@ -1,4 +1,4 @@
-# ADR 0020: Claim replaces session adoption
+# ADR 0022: Claim replaces session adoption
 
 Accepted on 2026-12-04. This ADR amends
 [ADR 0016](0016-agent-run-tasks.md) (a claim is how a session tracks its
@@ -9,7 +9,8 @@ roster search rows), the session selection and tracking section of
 and the adopted-task prompt of [ADR 0014](0014-session-surface.md). It
 respects [ADR 0007](0007-harness-boundary.md) and builds on
 [ADR 0019](0019-tasks-without-a-connection.md): a create-and-claim needs
-no harness connection.
+no harness connection, and on [ADR 0021](0021-agent-session-reads.md):
+agents only read sessions.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -34,7 +35,7 @@ had to implement for one picker.
    the task and opens the caller's claim in one transaction, then returns
    the claim shape: 201 `{task, brief, created: true}`. The task runs
    without a launch and, as any backlog task, needs no connection. The claim gates of ADR 0016 apply; a refused claim
-   creates nothing. It cannot also start or schedule a start (400). The
+   creates nothing. It cannot also start (400). The
    caller session is provenance only; a request naming none is valid.
 2. **Work after your own.** To run something after its own work, a session
    creates and claims its task, then creates the dependent with `needs` on
@@ -54,7 +55,7 @@ had to implement for one picker.
    page's Adopt as task, the tracked-session chip). Stage drops those
    operations when an older worker still declares them. Inbox waiting rows
    for untracked sessions stay, without Track.
-5. **History.** Migration 0063 marks every adopted task as recorded work
+5. **History.** Migration 0064 marks every adopted task as recorded work
    and drops `tasks.adopted`. Former adopted tasks read as ordinary tasks
    with their session and journal; no code path refuses or special-cases
    them. Their prompt stays empty, which ADR 0019 allows: Start sends the

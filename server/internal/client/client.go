@@ -565,7 +565,7 @@ func (c *Client) CreateTask(ctx context.Context, in CreateTask) (Task, error) {
 	return out, err
 }
 
-// CreateClaimedTask creates a task and claims it for caller (ADR 0020):
+// CreateClaimedTask creates a task and claims it for caller (ADR 0022):
 // the claim response with the brief.
 func (c *Client) CreateClaimedTask(ctx context.Context, in CreateTask, caller *db.SessionRef) (TaskClaim, error) {
 	in.Claim = true

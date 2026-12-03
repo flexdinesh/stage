@@ -12,7 +12,7 @@ complete, and reopen any task, their own included.
 [ADR 0021](0021-agent-session-reads.md) amends session interaction and
 [Never on its own work](#never-on-its-own-work): agents only read
 sessions; answering, messaging and queue writes are a person's.
-[ADR 0020](0020-claim-replaces-adoption.md) removes the opening prompt row
+[ADR 0022](0022-claim-replaces-adoption.md) removes the opening prompt row
 and session roster search: a session tracks its own work by creating and
 claiming a task.
 [Current agent interface](../api.md#agent-interface)
@@ -28,7 +28,7 @@ each step, even when the user had asked it to run the whole tree.
 MCP should cover most product operations. The primitives already exist and
 keep their contracts: [acceptance](../api.md#user-acceptance-api-v4),
 [session interaction](../api.md#session-interaction-api-v6),
-opening prompt (removed by ADR 0020),
+opening prompt (removed by ADR 0022),
 [projects](../api.md#projects), [group membership](../api.md#logical-project-groups),
 [snippets](../api.md#snippets) and [images](../api.md#images). This
 decision changes who may call them, not what they do.
@@ -40,7 +40,7 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 | Area | Routes | MCP tools | CLI |
 | --- | --- | --- | --- |
 | Acceptance | `POST /api/tasks/{id}/reopen` (preview and complete are human routes since [ADR 0016](0016-agent-run-tasks.md#one-way-to-finish); agents finish by report) | `reopen_task` | `stage task reopen` |
-| ~~Opening prompt~~ | ~~`GET /api/tasks/{id}/opening-prompt`~~ | ~~`get_opening_prompt`~~ | ~~`stage task opening-prompt`~~ (removed by ADR 0020) |
+| ~~Opening prompt~~ | ~~`GET /api/tasks/{id}/opening-prompt`~~ | ~~`get_opening_prompt`~~ | ~~`stage task opening-prompt`~~ (removed by ADR 0022) |
 | Session interaction (reads only since [ADR 0021](0021-agent-session-reads.md)) | `GET /api/tasks/{id}/requests`, ~~`POST /api/tasks/{id}/requests/{rid}`, `POST /api/tasks/{id}/messages`~~ | `list_requests`, ~~`respond_request`, `send_message`~~ | `stage task requests`, ~~`respond\|send`~~ |
 | Projects | `POST /api/projects`, `PATCH /api/projects/{id}`, `GET /api/projects/{id}/events` | `create_project`, `update_project`, `get_project_events` | `stage projects add\|edit` |
 | Group membership | `POST /api/project-groups/membership` | `preview_membership`, `set_membership` | `stage call` |
@@ -95,7 +95,7 @@ without raw workspace paths, including the fresh preview in a 409
 | Connection writes: auto-complete, new-task config, forget | Policy that governs every agent's launches and inferred completion. |
 | Harness management (settings, setup actions, disconnect), machine and pairing operations | Credentials and execution placement. |
 | Preferences writes | Per-person defaults and delivery. |
-| ~~Session roster search~~ | Removed for everyone by ADR 0020. |
+| ~~Session roster search~~ | Removed for everyone by ADR 0022. |
 | Launch-link | Attaches an unconfirmed launch to a session a person identified. |
 | Answers, messages and queue writes ([ADR 0021](0021-agent-session-reads.md)) | Steering another session is gone; agents read requests, activity and the queue. |
 | Account, admin, inbox, push and device bindings | Belong to a person ([ADR 0009](0009-shared-access.md#principals-and-endpoint-policy)). |

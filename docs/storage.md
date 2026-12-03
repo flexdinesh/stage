@@ -710,7 +710,7 @@ and paging. (Thread search was removed with API v3.)
   tree member noted, a spawned task kept and not noted, FTS and the
   sequence intact).
   Paired migration 0064 `drop_adopted` contracts session adoption
-  ([ADR 0021](adr/0021-claim-replaces-adoption.md)): it sets
+  ([ADR 0022](adr/0022-claim-replaces-adoption.md)): it sets
   `recorded_work` on every adopted task, then drops `tasks.adopted`.
   Former adopted tasks keep their session, history, journal and
   acceptance and read as ordinary tasks (empty prompt). No claims are

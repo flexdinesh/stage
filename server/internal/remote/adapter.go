@@ -146,7 +146,7 @@ var operationKinds = map[execution.Op][]string{
 
 func (a *Adapter) limitOperations(c *execution.Capabilities) {
 	// An older worker still declares operations Stage removed (adopt,
-	// opening, sessionSearch: ADR 0020); drop what Stage no longer knows.
+	// opening, sessionSearch: ADR 0022); drop what Stage no longer knows.
 	for op := range c.Operations {
 		if !slices.Contains(execution.Ops, op) {
 			delete(c.Operations, op)

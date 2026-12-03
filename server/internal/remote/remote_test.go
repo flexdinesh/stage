@@ -245,7 +245,7 @@ func TestProxyTraitsAndErrors(t *testing.T) {
 }
 
 // An older worker still declares adopt, opening and sessionSearch (removed by
-// ADR 0020); Stage drops them and keeps the operations it knows.
+// ADR 0022); Stage drops them and keeps the operations it knows.
 func TestOlderWorkerRemovedOperationsAreDropped(t *testing.T) {
 	legacy := []execution.Op{"adopt", "opening", "sessionSearch"}
 	rig := remotetest.New(t, 2, map[int64]execution.Adapter{5: &probe{legacy: legacy}})
