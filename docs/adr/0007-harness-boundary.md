@@ -5,6 +5,8 @@
   [ADR 0006](0006-codex-app-server-harness.md) named below. Earlier
   harness decisions are provisional: where one conflicts with this ADR,
   this ADR wins and the change revises it.
+- **Amended:** decision 12 by
+  [ADR 0019](0019-tasks-without-a-connection.md) (2026-12-03).
 - **Delivery:** one stack of PRs (`harness/01` to `harness/09`); each
   layer updates the contract docs it changes.
 
@@ -131,6 +133,8 @@ connection owns its catalog and supplies exact workspace destinations.
     in layer 07. The Stage and harness ownership rules above still apply.
 12. **No default harness.** No connection is seeded; `connectionId` is
     required unless a project binding or the default connection picks one.
+    [ADR 0019](0019-tasks-without-a-connection.md) amends this: a task or
+    schedule may name no connection; only a launch needs one.
     An omitted `executionConfig` means the harness defaults; an update
     that changes the connection must send one. Legacy T3
     model inputs, `/api/catalog`, `/api/connections/t3/projects` and the

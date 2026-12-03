@@ -50,6 +50,20 @@ func (s *server) validateDestinationPatch(ctx context.Context, original taskDest
 	config *execution.Config, configPatch db.Optional[execution.Config], images []db.Attachment, imagePatch db.Optional[[]int64],
 ) error {
 	next := original
+	if connection.Null {
+		// No harness: no workspace and no harness configuration to check.
+		if workspace.Set && !workspace.Null {
+			return db.DestinationRequired()
+		}
+		if project.Set {
+			id, err := s.projectID(ctx, project.V)
+			if err != nil {
+				return err
+			}
+			project.V = id
+		}
+		return nil
+	}
 	if connection.Set {
 		next.connectionID = connection.V
 		if err := s.plannedConnection(ctx, next.connectionID); err != nil {

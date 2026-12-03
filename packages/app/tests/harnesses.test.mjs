@@ -123,6 +123,18 @@ test("a task on a replaced connection is retired: no Start, Retry or Stop", () =
   assert.equal(canStop(task({ state: "running", connectionActive: true })), true);
 });
 
+test("a task with no harness yet is not retired: it can start once it has one, and lookups treat null as unknown", () => {
+  const none = task({ connectionId: null, harness: null, connectionActive: false, connectionLabel: "", state: "backlog", externalSessionId: null, links: undefined });
+  assert.equal(isRetired(none), false);
+  assert.equal(canStart(none), true);
+  const h = harnessLookup([oldT3, openCode]);
+  assert.equal(h.connection(null), undefined);
+  assert.equal(h.retired(null), false);
+  assert.equal(h.name(null), "Harness");
+  assert.equal(h.kindName(null), "Harness");
+  assert.equal(h.descriptor(null), undefined);
+});
+
 test("a retired task has no Open in harness destination", () => {
   assert.equal(sessionLinks(task()), null);
   assert.deepEqual(sessionLinks(task({ connectionActive: true })), { native: "t3code://threads/env/thread-9", web: "http://t3/thread-9", command: null });

@@ -257,7 +257,9 @@ function useNotificationAction() {
  * waiting session with neither is answered where it runs: say so instead of offering nothing.
  */
 function RowSessionButton({ action, harness, waiting, answered = false, connectionId }: { action: SessionAction | null; harness: string; waiting: boolean; answered?: boolean; connectionId: number }) {
-  if (action === null) return waiting && !answered ? <span className="text-small text-muted">Answer in {harness}</span> : null;
+  // No known connection (a task with no harness yet): no harness to answer in.
+  const known = useHarnesses().connection(connectionId) !== undefined;
+  if (action === null) return waiting && !answered && known ? <span className="text-small text-muted">Answer in {harness}</span> : null;
   return <SessionActionButton action={action} name={harness} small variant={waiting && !answered ? "primary" : "secondary"} connectionId={connectionId} />;
 }
 

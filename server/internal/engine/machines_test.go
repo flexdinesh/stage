@@ -96,7 +96,7 @@ func TestTwoMachinesLaunchPollAndScheduleIndependently(t *testing.T) {
 		t.Fatal(err)
 	}
 	spawned, err := store.RunScheduleNow(ctx, sc.ID)
-	if err != nil || spawned.ConnectionID != 3 {
+	if err != nil || spawned.Connection() != 3 {
 		t.Fatalf("spawned %+v %v", spawned, err)
 	}
 	if got, err := svc.Coordinator.StartTask(ctx, spawned.ID); err != nil || got.Session == nil || got.Session.ConnectionID != 3 {

@@ -266,10 +266,11 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 		t.Fatalf("current tree context %+v", cx)
 	}
 
-	// Explicit project wins; arguments override the environment.
+	// Explicit project wins; arguments override the environment. Without a
+	// connectionId the task has no harness: the caller's is not borrowed.
 	var tk2 client.Task
 	mustCall(t, cs, "create_task", map[string]any{"title": "B", "prompt": "x", "project": other.Title}, &tk2)
-	if tk2.ProjectID != other.ID || tk2.ConnectionID != dbtest.T3Connection || tk2.WorkspaceID != "" {
+	if tk2.ProjectID != other.ID || tk2.ConnectionID != nil || tk2.WorkspaceID != "" {
 		t.Fatalf("explicit project: %+v", tk2)
 	}
 	var cx2 agenttools.ContextOut

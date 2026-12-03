@@ -10,6 +10,10 @@ import { AddWorkspacePanel } from "./AddWorkspace.tsx";
 import { IconClose, IconPlus, IconRefresh } from "./icons.tsx";
 import { Combobox, ErrorText, Field, IconButton, TextLink, type ComboboxOption } from "./ui.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
+import { NO_HARNESS } from "../lib/harnesses.ts";
+
+/** The Connection option for no harness yet (connection null). */
+const NONE = "none";
 
 interface WorkspaceChoice {
   id: string;
@@ -22,6 +26,10 @@ function workspaceChoice(row: Workspace & { workspaceId: string }): WorkspaceCho
   return { id: row.workspaceId, label: row.title || detail, detail };
 }
 
+/**
+ * The form's connection and workspace. Null is a choice ("No harness yet": no workspace, no config); a new form
+ * (`allowPrefill`) without a default still auto-picks the only connected harness.
+ */
 export function useTaskDestination({ initialConnection, initialWorkspace, allowPrefill, projectId, enabled }: {
   initialConnection: number | null;
   initialWorkspace: WorkspaceChoice | null;
@@ -33,21 +41,25 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const client = useQueryClient();
   const harnesses = useHarnesses();
   const { machines } = useMachines();
+  // Undefined: a new form without a default, until connections load and the only connected one is picked.
   const [draft, setDraft] = useState<{
-    connection: number | null;
+    connection: number | null | undefined;
     workspace: WorkspaceChoice | null | undefined;
-  }>(() => ({ connection: initialConnection, workspace: allowPrefill ? undefined : initialWorkspace }));
-  const connection = draft.connection ?? 0;
+  }>(() => ({
+    connection: allowPrefill && initialConnection === null ? undefined : initialConnection,
+    workspace: allowPrefill ? undefined : initialWorkspace,
+  }));
+  const connection = draft.connection ?? null;
   const picked = harnesses.connection(connection);
   const selectable = harnesses.connectedList;
   const sole = selectable.length === 1 ? selectable[0] : undefined;
-  if (draft.connection === null && allowPrefill && harnesses.loaded && sole !== undefined) {
-    setDraft({ connection: sole.id, workspace: undefined });
+  if (draft.connection === undefined && harnesses.loaded) {
+    setDraft({ connection: sole?.id ?? null, workspace: undefined });
   }
   const queryKey = [...keys.workspaces, connection, "task-form"];
   const inventory = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.workspaces(connection, false, signal),
+    queryFn: ({ signal }) => api.workspaces(connection ?? 0, false, signal),
     enabled: enabled && picked?.active === true,
     retry: false,
     refetchInterval: (q) => {
@@ -59,8 +71,8 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const refreshing = refresh.isPending;
   const state = inventory.data?.inventory?.state;
   const ready = !refreshing && !refresh.isError && !inventory.isError && picked?.active === true && picked.configured && state === "ready";
-  const rows = ready ? availableTaskWorkspaces(inventory.data, connection, projectId) : [];
-  const blocked = ready ? blockedTaskWorkspaces(inventory.data, connection, projectId) : [];
+  const rows = ready && connection !== null ? availableTaskWorkspaces(inventory.data, connection, projectId) : [];
+  const blocked = ready && connection !== null ? blockedTaskWorkspaces(inventory.data, connection, projectId) : [];
   const prefill = draft.workspace !== undefined ? undefined : suggestedTaskWorkspace(rows, projectId);
   if (prefill !== undefined) setDraft({ connection, workspace: workspaceChoice(prefill) });
 
@@ -86,17 +98,20 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     icon: <HarnessMark kind={c.harness} size={14} label={false} />,
     chip: c.id === initialConnection && allowPrefill ? "default" : !c.configured ? "disconnected" : undefined,
   });
-  const connectionOptions = harnesses.activeList.map(describe);
-  if (connection > 0 && picked?.active !== true) {
+  const connectionOptions = [
+    { value: NONE, label: NO_HARNESS },
+    ...harnesses.activeList.map(describe),
+  ];
+  if (connection !== null && picked?.active !== true) {
     connectionOptions.push(picked === undefined
       ? { value: String(connection), label: harnesses.loaded ? "Saved connection" : "Loading connection…", disabled: true }
       : { ...describe(picked), chip: "retired", disabled: true });
   }
 
-  const loading = connection > 0 && (!harnesses.loaded || refreshing || (picked?.active === true && picked.configured && (inventory.isPending || state === "pending" || state === "refreshing")));
+  const loading = connection !== null && (!harnesses.loaded || refreshing || (picked?.active === true && picked.configured && (inventory.isPending || state === "pending" || state === "refreshing")));
   let status: string | null = null;
   if (loading) status = "Discovering workspaces…";
-  else if (connection > 0 && (picked?.active !== true || !picked.configured || state === "unavailable" || state === "retired")) {
+  else if (connection !== null && (picked?.active !== true || !picked.configured || state === "unavailable" || state === "retired")) {
     status = saved == null ? "Connection unavailable." : "Connection unavailable. The saved workspace needs verification.";
   } else if (inventory.isError || refresh.isError || state === "stale") {
     status = "Couldn’t verify the workspace inventory. Refresh workspaces to try again.";
@@ -118,9 +133,10 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     canRefresh: picked?.active === true,
     refreshing,
     canPlan: picked?.active === true,
-    workspacePlaceholder: connection === 0 ? "Choose a connection first" : loading ? "Discovering workspaces…" : "Choose a workspace…",
+    workspacePlaceholder: connection === null ? "Choose a harness first" : loading ? "Discovering workspaces…" : "Choose a workspace…",
     connectionName: picked === undefined ? harnesses.name(connection) : `${harnesses.kindName(picked.harness)} · ${machineLabel(picked)}`,
-    chooseConnection(id: number) {
+    /** Null: no harness yet. */
+    chooseConnection(id: number | null) {
       refresh.reset();
       setDraft({ connection: id, workspace: allowPrefill ? undefined : null });
     },
@@ -133,6 +149,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
       setDraft({ connection, workspace: addedChoice(result) });
     },
     refresh() {
+      if (connection === null) return;
       refresh.mutate(connection, { onSuccess: (data) => {
         client.setQueryData(queryKey, data);
         void client.invalidateQueries({ queryKey: [...keys.projects, "destinations"] });
@@ -142,7 +159,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   };
 }
 
-export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, onConnection, onWorkspace, onAdded }: {
+export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, repeat, onConnection, onWorkspace, onAdded }: {
   destination: ReturnType<typeof useTaskDestination>;
   readOnly: boolean;
   canClear: boolean;
@@ -150,7 +167,10 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   checkingLaunch: boolean;
   /** A backlog task with no workspace yet. */
   backlogNeedsWorkspace: boolean;
-  onConnection: (id: number) => void;
+  /** Saving a schedule: with no harness yet it saves paused. */
+  repeat: boolean;
+  /** Null: no harness yet. */
+  onConnection: (id: number | null) => void;
   onWorkspace: (id: string) => void;
   /** The inline Add workspace panel added one on this connection. */
   onAdded: (result: AddedWorkspace) => void;
@@ -170,23 +190,24 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   const pathText = d.selected === undefined ? null : d.selected.workspace || d.selected.externalId;
   // Read-only shows the path alone. Editable always keeps one line under the workspace (see workspaceLine) and fixed
   // refresh/clear buttons, so picking a connection or workspace never moves the form.
-  const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection > 0 });
+  const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, repeat });
   const workspaceHint = readOnly
     ? pathText === null ? undefined : <span className="font-mono wrap-anywhere">{pathText}</span>
     : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>{line.text}</span>;
-  const noHarness = !readOnly && d.connectionOptions.length === 0 && d.harnesses.loaded;
+  const noHarness = !readOnly && d.harnesses.activeList.length === 0 && d.harnesses.loaded;
+  const settings = <TextLink to="/settings/connections" variant="rest">Settings</TextLink>;
   return (
     <div className="flex flex-col gap-2">
       <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
-        <Field label="Connection" hint={noHarness ? <>Connect a harness in <TextLink to="/settings/connections" variant="rest">Settings</TextLink>.</> : undefined}>
-          {(id) => <Combobox id={id} value={d.connection === 0 ? "" : String(d.connection)} options={d.connectionOptions}
-            onChange={(next) => onConnection(Number(next))} listLabel="Connections" placeholder="Choose a connection…"
+        <Field label="Connection" hint={!noHarness ? undefined : <>Connect a harness in {settings} to let Stage run it.</>}>
+          {(id) => <Combobox id={id} value={d.connection === null ? NONE : String(d.connection)} options={d.connectionOptions}
+            onChange={(next) => onConnection(next === NONE ? null : Number(next))} listLabel="Connections" placeholder="Choose a connection…"
             searchable={false} showTag autoFocus={!readOnly} disabled={readOnly || d.connectionOptions.length === 0} />}
         </Field>
         <Field label="Workspace" hint={workspaceHint}>
           {(id) => (
             <div className="flex min-w-0 gap-1.5">
-              <Combobox key={d.connection} id={id} value={d.workspaceId ?? ""} options={d.workspaceOptions}
+              <Combobox key={String(d.connection)} id={id} value={d.workspaceId ?? ""} options={d.workspaceOptions}
                 onChange={onWorkspace} listLabel="Workspaces" placeholder={d.workspacePlaceholder} searchable
                 className="min-w-0 flex-1"
                 disabled={readOnly || d.selected === undefined && !d.canBrowse} />
@@ -206,7 +227,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
           )}
         </Field>
       </div>
-      {adding && !readOnly && d.connection > 0 ? (
+      {adding && !readOnly && d.connection !== null ? (
         <AddWorkspacePanel connectionId={d.connection} projectId={d.projectId} onClose={closeAdd}
           onAdded={(result) => { onAdded(result); closeAdd(); }} />
       ) : null}

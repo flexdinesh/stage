@@ -151,7 +151,7 @@ func caseAttributionAcrossWork(t *testing.T, open Factory) {
 		t.Fatalf("manual claim = %+v, %v", claim, err)
 	}
 	frozen, err := s.LaunchDestination(ctx, manual.ID, claim.Attempt)
-	if err != nil || frozen.ConnectionID != sc.ConnectionID || frozen.ExternalProjectID != "attribution" || frozen.Workspace != "/w/attribution" {
+	if err != nil || frozen.ConnectionID != sc.Connection() || frozen.ExternalProjectID != "attribution" || frozen.Workspace != "/w/attribution" {
 		t.Fatalf("manual destination = %+v, %v", frozen, err)
 	}
 	intent := execution.Intent{RequestID: claim.RequestID, ConnectionID: frozen.ConnectionID, Project: frozen.ExternalProjectID, Directory: frozen.Workspace}

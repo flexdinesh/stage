@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -45,19 +46,19 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if !t.ConnectionActive {
 		return t, db.DestinationUnavailable()
 	}
-	a, e := s.conns.Adapter(t.ConnectionID)
+	a, e := s.conns.Adapter(t.Connection())
 	if e != nil {
 		return t, e
 	}
 	if h := a.Health(ctx); !h.Available {
 		return t, &db.ConflictError{Code: "connection_unavailable", Msg: h.Reason}
 	}
-	d, _ := s.conns.Descriptor(t.Harness)
+	d, _ := s.conns.Descriptor(t.HarnessKind())
 	correlated := d.Launch == harness.LaunchCorrelated
 	if _, ok := execution.As[execution.Correlator](a); correlated && !ok {
 		return t, db.Conflict("Launch unavailable: this harness cannot reconcile a launch it does not reserve.")
 	}
-	if _, _, e = s.workspaces.RefreshInventory(ctx, t.ConnectionID); e != nil {
+	if _, _, e = s.workspaces.RefreshInventory(ctx, t.Connection()); e != nil {
 		var failed *db.HarnessError
 		if errors.As(e, &failed) {
 			return t, &db.ConflictError{Code: "connection_unavailable", Msg: "Cannot verify the workspace. Check its connection in Settings."}
@@ -69,7 +70,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		return t, db.Invalid("executionConfig is required for this harness")
 	}
 	pin := *t.WorkspacePin
-	if _, e := s.store.ResolveDestination(ctx, t.ConnectionID, t.WorkspaceID); e != nil {
+	if _, e := s.store.ResolveDestination(ctx, t.Connection(), t.WorkspaceID); e != nil {
 		return t, e
 	}
 	var features execution.Capabilities
@@ -90,7 +91,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		return t, &db.ConflictError{Code: "operation_unavailable", Msg: "Launch unavailable: " + op.Reason}
 	}
 	claim, e := s.transition(ctx, db.Transition{TaskID: id, From: []db.TaskState{db.StateBacklog, db.StateFailed, db.StateInterrupted, db.StateCancelled}, To: db.StateLaunching, Detail: detail, BeginAttempt: true, RequireAuto: automatic,
-		LaunchCheck: &db.LaunchCheck{ConnectionID: t.ConnectionID, WorkspacePin: pin, Config: config}})
+		LaunchCheck: &db.LaunchCheck{ConnectionID: t.Connection(), WorkspacePin: pin, Config: config}})
 	if e != nil {
 		return t, e
 	}
@@ -118,11 +119,11 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if e != nil {
 		return t, e
 	}
-	journal, e := s.store.JournalLaunchContext(ctx, t, journalInstructions(t, s.attribution(t.Harness), s.httpAPI(t.ConnectionID), s.CLI))
+	journal, e := s.store.JournalLaunchContext(ctx, t, journalInstructions(t, s.attribution(t.HarnessKind()), s.httpAPI(t.Connection()), s.CLI))
 	if e != nil {
 		return t, e
 	}
-	prompt := t.Prompt
+	prompt := launchPrompt(t)
 	if handoff != "" {
 		prompt += "\n\n" + handoff
 	}
@@ -131,7 +132,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if e != nil {
 		return t, e
 	}
-	in := execution.Intent{RequestID: claim.RequestID, ConnectionID: t.ConnectionID, Project: dest.ExternalProjectID, Directory: dest.Workspace, Title: t.Title, Prompt: prompt, Config: *config, Images: []execution.Image{}}
+	in := execution.Intent{RequestID: claim.RequestID, ConnectionID: t.Connection(), Project: dest.ExternalProjectID, Directory: dest.Workspace, Title: t.Title, Prompt: prompt, Config: *config, Images: []execution.Image{}}
 	if correlated {
 		in.Marker = execution.LaunchMarker(claim.RequestID)
 		in.Prompt += "\n\n" + in.Marker
@@ -215,7 +216,7 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 	record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer done()
 	if e == nil {
-		e = s.CheckObservation(t.Harness, o)
+		e = s.CheckObservation(t.HarnessKind(), o)
 	}
 	if e == nil && (o.Session.ConnectionID != attempt.Intent.ConnectionID || o.Project != attempt.Intent.Project) {
 		e = errors.New("launch returned a different destination")
@@ -272,4 +273,13 @@ func (s *Service) correlated(ctx context.Context, a execution.Launcher, attempt 
 		return o, errors.New("no session carries this launch's marker; if it started, link the session")
 	}
 	return o, err
+}
+
+// launchPrompt is the task's prompt, or its title when the prompt is blank
+// (a backlog item planned with a title only, ADR 0019).
+func launchPrompt(t db.Task) string {
+	if strings.TrimSpace(t.Prompt) == "" {
+		return t.Title
+	}
+	return t.Prompt
 }

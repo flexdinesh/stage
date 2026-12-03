@@ -138,7 +138,10 @@ func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttach
 	launches := make(map[int64][]db.Task)
 	hosted := s.adapters.All()
 	for _, task := range all {
-		id := task.ConnectionID
+		id := task.Connection()
+		if id == 0 {
+			continue // no harness: nothing to watch or launch
+		}
 		if task.State == db.StateLaunching {
 			if _, ok := hosted[id]; ok && s.adapters.Online(s.store.ConnectionMachine(id)) {
 				launches[id] = append(launches[id], task)

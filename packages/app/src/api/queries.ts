@@ -665,12 +665,13 @@ export function connectionCapabilityOptions(api: Pick<ReturnType<typeof useApi>,
   });
 }
 
-/** Read capabilities while enabled and the connection is not retired. */
-export function useConnectionCapabilities(connectionId: number, enabled: boolean, scope?: CapabilityScope) {
+/** Read capabilities while enabled and the connection is set and not retired (null: no harness yet). */
+export function useConnectionCapabilities(connectionId: number | null, enabled: boolean, scope?: CapabilityScope) {
   const api = useApi();
   const harnesses = useHarnesses();
-  const live = enabled && connectionId > 0 && !harnesses.retired(connectionId);
-  const caps = useQuery({ ...connectionCapabilityOptions(api, connectionId, scope), enabled: live });
+  const id = connectionId ?? 0;
+  const live = enabled && id > 0 && !harnesses.retired(id);
+  const caps = useQuery({ ...connectionCapabilityOptions(api, id, scope), enabled: live });
   return { ...caps, live };
 }
 
@@ -679,7 +680,7 @@ export function useConnectionCapabilities(connectionId: number, enabled: boolean
  * the harness's reason when it does not. Read only while `enabled`; `known` is false until the capabilities answer (or
  * always, when disabled or retired).
  */
-export function useConnectionOperation(connectionId: number, op: OperationId, enabled: boolean): { offered: boolean; known: boolean; reason: string | null } {
+export function useConnectionOperation(connectionId: number | null, op: OperationId, enabled: boolean): { offered: boolean; known: boolean; reason: string | null } {
   const caps = useConnectionCapabilities(connectionId, enabled);
   const o = caps.data?.operations[op];
   return { offered: caps.live && o?.available === true, known: caps.live && (caps.isSuccess || caps.isError), reason: o?.available === false && o.reason !== undefined && o.reason !== "" ? o.reason : null };
@@ -690,7 +691,7 @@ export function useConnectionOperation(connectionId: number, op: OperationId, en
  * input on an active connection; polled meanwhile. `ready`: whether the list is final for now (nothing to read, or
  * the first read answered), so a caller can tell "no requests" from "not read yet".
  */
-export function useSessionRequests({ taskId, connectionId, needsInput }: { taskId: number | null; connectionId: number; needsInput: boolean }) {
+export function useSessionRequests({ taskId, connectionId, needsInput }: { taskId: number | null; connectionId: number | null; needsInput: boolean }) {
   const api = useApi();
   const live = needsInput && taskId !== null;
   const respond = useConnectionOperation(connectionId, "respond", live);

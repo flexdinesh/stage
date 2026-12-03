@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionBlock, launchBlock, launchNotice, operationReason, readyTreeStarts } from "../src/lib/launch.ts";
+import { NO_HARNESS_BLOCK, connectionBlock, launchBlock, launchNotice, operationReason, readyBlocked, readyTreeStarts } from "../src/lib/launch.ts";
 
 const NOW = Date.parse("2026-11-24T04:10:00Z");
 const launch = (over = {}) => ({ attempt: 1, revision: 4, phase: "unconfirmed", reason: "", retryAt: null, retryCount: 0, session: null, ...over });
@@ -144,4 +144,28 @@ test("Start ready targets only launchable members of a mixed tree, in ID order",
   assert.deepEqual(ready.tasks.map((task) => task.id), [4, 5]);
   assert.equal(ready.readyCount, 3);
   assert.equal(ready.firstBlock, blocked);
+});
+
+test("launchBlock: a task with no harness yet points to Edit for a harness and workspace", () => {
+  const b = launchBlock({ connectionId: null }, ctx());
+  assert.equal(b, NO_HARNESS_BLOCK);
+  assert.equal(b?.reason, "Choose a harness and workspace in Edit before starting.");
+  assert.equal(b?.fix, null);
+});
+
+test("readyBlocked: a blocked ready task reads backlog, but one with no harness yet stays ready for an agent to claim", () => {
+  const block = { kind: "unreachable", reason: "T3 is offline.", fix: null };
+  assert.equal(readyBlocked({ connectionId: 4 }, block), true);
+  assert.equal(readyBlocked({ connectionId: 4 }, null), false);
+  assert.equal(readyBlocked({ connectionId: null }, NO_HARNESS_BLOCK), false);
+});
+
+const harnessGate = (task) => task.connectionId === null ? NO_HARNESS_BLOCK : null;
+
+test("readyTreeStarts leaves out a ready member with no harness yet and names why", () => {
+  const none = member(2, { connectionId: null, harness: null, connectionActive: false });
+  const ready = readyTreeStarts([member(1, { connectionId: 4, harness: "t3" }), none], harnessGate);
+  assert.deepEqual(ready.tasks.map((task) => task.id), [1]);
+  assert.equal(ready.readyCount, 2);
+  assert.equal(ready.firstBlock?.reason, "Choose a harness and workspace in Edit before starting.");
 });

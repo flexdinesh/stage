@@ -7,10 +7,18 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
+// Connection is the schedule's harness connection id, 0 when it names none.
+func (s Schedule) Connection() int64 {
+	if s.ConnectionID == nil {
+		return 0
+	}
+	return *s.ConnectionID
+}
+
 // Schedule is a recurring task template (docs/api.md "Schedules").
 type Schedule struct {
 	ExecutionConfig *execution.Config `json:"executionConfig"`
-	ConnectionID    int64             `json:"connectionId"`
+	ConnectionID    *int64            `json:"connectionId"` // nil: no harness connection (a paused draft)
 	BindingID       *int64            `json:"bindingId"`
 	WorkspaceID     string            `json:"workspaceId,omitempty"`
 	WorkspacePin    *WorkspacePin     `json:"-"`
@@ -77,7 +85,7 @@ type ScheduleInsert struct {
 	NextRunAt       *time.Time
 	OriginSessionID *int64
 	ExecutionConfig *execution.Config
-	ConnectionID    int64
+	ConnectionID    *int64
 	CreatedBy       int64
 	SourceMachineID *int64
 }
@@ -88,7 +96,7 @@ type ScheduleEditState struct {
 	Cron            string
 	Tz              string
 	Paused          bool
-	ConnectionID    int64
+	ConnectionID    *int64
 	ProjectID       int64
 	BindingID       *int64
 	WorkspacePin    *WorkspacePin `json:"-"`
@@ -120,7 +128,7 @@ type ScheduleTemplate struct {
 	Prompt          string
 	Notes           string
 	Tz              string
-	ConnectionID    int64
+	ConnectionID    *int64
 	OriginSession   *SessionRef
 	ExecutionConfig *execution.Config
 	CreatedBy       int64

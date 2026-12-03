@@ -156,7 +156,7 @@ func caseConnectionReplacementWorkspaceChoices(t *testing.T, open Factory) {
 	begin := db.Transition{TaskID: manual.ID, From: []db.TaskState{db.StateBacklog}, To: db.StateLaunching, BeginAttempt: true}
 	_, err = s.TransitionTask(ctx, begin)
 	assertProjectConflict(t, err, "destination_unavailable")
-	if got := getTask(t, s, ctx, manual.ID); got.ConnectionID != sw.Old || got.ConnectionActive ||
+	if got := getTask(t, s, ctx, manual.ID); got.Connection() != sw.Old || got.ConnectionActive ||
 		got.WorkspaceID != manual.WorkspaceID || got.State != db.StateBacklog || got.LaunchAttempt != 0 {
 		t.Fatalf("task after replacement: %+v", got)
 	}
@@ -165,7 +165,7 @@ func caseConnectionReplacementWorkspaceChoices(t *testing.T, open Factory) {
 	if got := mustFire(t, s, ctx, sc.ID, *sc.NextRunAt); got.Outcome != db.RunSkipped || got.TaskID != nil {
 		t.Fatalf("retired schedule fire: %+v", got)
 	}
-	if got, err := s.GetSchedule(ctx, sc.ID); err != nil || got.ConnectionID != sw.Old ||
+	if got, err := s.GetSchedule(ctx, sc.ID); err != nil || got.Connection() != sw.Old ||
 		got.WorkspaceID != sc.WorkspaceID || got.NextRunAt == nil || !got.NextRunAt.After(*sc.NextRunAt) {
 		t.Fatalf("schedule after blocked fire: %+v, %v", got, err)
 	}
@@ -191,7 +191,7 @@ func caseConnectionReplacementWorkspaceChoices(t *testing.T, open Factory) {
 	if fire.Outcome != db.RunStarted || fire.TaskID == nil {
 		t.Fatalf("repaired schedule fire: %+v", fire)
 	}
-	if got := getTask(t, s, ctx, *fire.TaskID); got.ConnectionID != sw.New || got.WorkspaceID != selector.V {
+	if got := getTask(t, s, ctx, *fire.TaskID); got.Connection() != sw.New || got.WorkspaceID != selector.V {
 		t.Fatalf("repaired schedule spawn: %+v", got)
 	}
 	if got, err := s.LaunchDestination(ctx, history.ID, 1); err != nil || got != frozen {

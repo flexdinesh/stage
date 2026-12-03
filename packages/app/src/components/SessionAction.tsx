@@ -21,7 +21,7 @@ export function SessionActionButton({
   small?: boolean;
   className?: string;
   /** The session's connection: its machine, when remote, is named on Copy resume command. */
-  connectionId: number;
+  connectionId: number | null;
 }) {
   const harnesses = useHarnesses();
   const { machines } = useMachines();

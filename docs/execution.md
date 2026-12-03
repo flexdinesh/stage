@@ -23,7 +23,10 @@ translate their native protocols, options and session state.
 - **Pin exact destinations.** Select a connection and one exact workspace
   under [ADR 0010](adr/0010-harness-workspaces-and-logical-projects.md#ownership-and-exact-destinations).
   Stage revalidates the pair before launch. Planning backlog can omit the
-  workspace. Group membership supplies project context and navigation.
+  workspace, or the connection too: a task with no connection is backlog
+  any agent can claim, and Stage launches it only once a connection and
+  workspace are chosen ([ADR 0019](adr/0019-tasks-without-a-connection.md)).
+  Group membership supplies project context and navigation.
 - **Attribute the caller independently of the destination.** Agent tools
   accept `callerSession`. A harness can declare a native per-call metadata
   key (OpenCode supplies its session ID in MCP metadata) or a session
@@ -37,6 +40,7 @@ translate their native protocols, options and session state.
   (agent-run). In both, Stage owns the task, its tree, journal, acceptance
   and handoff, and the harness owns any session. For an agent-run task
   Stage launches and observes nothing; the agent's reports set its state.
+  A task need not name a connection to be claimed.
   [Agent-run tasks](#agent-run-tasks)
 
 The main server composes `coordinator`, `observe` and `discovery` in
@@ -137,7 +141,9 @@ Replacing an instance retires its connection. Tasks, sessions and workspace reco
 remain on it as history. Edit a backlog task or schedule and select an
 exact workspace on the new connection to run future work there. Serve
 follows connection changes and runs release and schedule runners per
-active connection.
+active connection, plus one ready pass that marks released members ready
+whatever their connection (a member with no connection reads ready, since
+Stage cannot launch it).
 [Connection storage and lifecycle](architecture.md#project-and-session-identity)
 
 ## Adapter roles
@@ -504,6 +510,17 @@ refuses a member of one. Released members read ready instead, with a
 readiness episode and notification. Start stays available for a person
 or an agent. Releasing the tree resumes automatic launches on the next
 reconcile; member claims stay open.
+
+### Tasks without a connection
+
+A task or schedule may name no harness connection
+([ADR 0019](adr/0019-tasks-without-a-connection.md)). Such a task has no
+workspace and an empty execution config. Start and Start ready answer
+`destination_required` before any launch claim, no connection's release
+pass launches it, and observation and discovery skip it. Once its needs
+are completed it reads ready for a person or agent. Claim, report and
+release work as for any task. A launch whose prompt is blank sends the
+title. A schedule with no connection is always paused and never fires.
 
 ## Extension kinds
 

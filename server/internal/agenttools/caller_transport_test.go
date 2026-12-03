@@ -172,7 +172,7 @@ func TestScopedCallerTransports(t *testing.T) {
 			if msg := callMeta(t, cs, "create_task", args, meta, &task); msg != "" {
 				t.Fatal(msg)
 			}
-			if task.ConnectionID != 1 || task.ProjectID != other.ID || task.OriginSession == nil || *task.OriginSession != ref || len(task.Needs) != 2 || task.Readiness == nil || *task.Readiness != "blocked" {
+			if task.Connection() != 1 || task.ProjectID != other.ID || task.OriginSession == nil || *task.OriginSession != ref || len(task.Needs) != 2 || task.Readiness == nil || *task.Readiness != "blocked" {
 				t.Fatalf("mixed task %+v", task)
 			}
 			var rows agenttools.TasksOut
@@ -311,7 +311,7 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	args := map[string]any{"project": fmt.Sprint(p.ID), "title": "nightly", "prompt": "test", "callerSession": ref}
 	var backlog client.Task
 	mustCall(t, cs, "create_task", args, &backlog)
-	if backlog.ProjectID != p.ID || backlog.ConnectionID != 7 || backlog.WorkspaceID != "" ||
+	if backlog.ProjectID != p.ID || backlog.ConnectionID != nil || backlog.WorkspaceID != "" ||
 		backlog.OriginSession == nil || *backlog.OriginSession != ref {
 		t.Fatalf("backlog lost caller planning context: %+v", backlog)
 	}
@@ -331,11 +331,11 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	args["workspaceId"] = workspace
 	var sched db.Schedule
 	mustCall(t, cs, "create_schedule", args, &sched)
-	if sched.ConnectionID != 7 || sched.WorkspaceID != workspace || sched.OriginSession == nil || *sched.OriginSession != ref {
+	if sched.Connection() != 7 || sched.WorkspaceID != workspace || sched.OriginSession == nil || *sched.OriginSession != ref {
 		t.Fatal(sched)
 	}
 	task, err := e.store.RunScheduleNow(ctx, sched.ID)
-	if err != nil || task.ConnectionID != 7 || task.OriginSession == nil || *task.OriginSession != ref {
+	if err != nil || task.Connection() != 7 || task.OriginSession == nil || *task.OriginSession != ref {
 		t.Fatal(task, err)
 	}
 	if task.ExecutionConfig == nil || task.ExecutionConfig.Model != "remote-model" || len(task.ExecutionConfig.Options) != 1 || task.ExecutionConfig.Options[0].Value != execution.BoolValue(true) {
@@ -359,14 +359,14 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 		args       []string
 		connection int64
 	}{
-		{add, 7},
+		{add, 0}, // no harness: the caller's connection is not borrowed
 		{append(add, "--connection", "1"), 1},
 	} {
 		out.Reset()
 		code := cli.Run(ctx, tc.args, env)
 		var created client.Task
 		if code != 0 || json.Unmarshal(out.Bytes(), &created) != nil || created.ProjectID != unbound.ID ||
-			created.ConnectionID != tc.connection || created.WorkspaceID != "" || created.OriginSession == nil || *created.OriginSession != ref {
+			created.Connection() != tc.connection || created.WorkspaceID != "" || created.OriginSession == nil || *created.OriginSession != ref {
 			t.Fatal(code, out.String())
 		}
 	}

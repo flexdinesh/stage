@@ -34,7 +34,7 @@ const (
 
 func (s *Store) GetSchedule(ctx context.Context, id int64) (Schedule, error) {
 	schedule, err := read(ctx, s, func(tx store.Tx) (Schedule, error) { return tx.Schedules().Get(ctx, id) })
-	schedule.WorkspaceID = selectorOf(schedule.ConnectionID, schedule.WorkspacePin)
+	schedule.WorkspaceID = selectorOf(connID(schedule.ConnectionID), schedule.WorkspacePin)
 	return schedule, err
 }
 
@@ -44,7 +44,9 @@ func (s *Store) ListSchedules(ctx context.Context, f ScheduleFilter) ([]Schedule
 }
 
 // NewSchedule is a validated create input (cron and tz already parse).
-// ConnectionID is required; a nil ExecutionConfig is the harness defaults.
+// ConnectionID 0 names no harness connection: then the schedule has no
+// workspace and is saved paused (a draft, ADR 0019). A nil ExecutionConfig
+// is the harness defaults.
 type NewSchedule struct {
 	ConnectionID    int64
 	ExecutionConfig *execution.Config
@@ -90,17 +92,24 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 			return 0, err
 		}
 		connection := in.ConnectionID
+		config := in.ExecutionConfig
+		var project int64
+		var pin *WorkspacePin
 		if connection == 0 {
-			return 0, errConnectionRequired
+			if in.BindingID != nil || in.WorkspaceID != "" || !in.Paused {
+				return 0, DestinationRequired()
+			}
+			config = nil
+			project, err = projectID(ctx, tx, in.ProjectID)
+		} else {
+			if err := connectionUsable(ctx, tx, connection); err != nil {
+				return 0, err
+			}
+			project, pin, err = creationDestination(ctx, tx, connection, in.ProjectID, in.BindingID, in.WorkspaceID)
 		}
-		if err := connectionUsable(ctx, tx, connection); err != nil {
-			return 0, err
-		}
-		project, pin, err := creationDestination(ctx, tx, connection, in.ProjectID, in.BindingID, in.WorkspaceID)
 		if err != nil {
 			return 0, err
 		}
-		config := in.ExecutionConfig
 		if config == nil {
 			config = &execution.Config{Options: []execution.ModelOption{}}
 		}
@@ -116,7 +125,7 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 			ProjectID: project, BindingID: in.BindingID, WorkspacePin: pin, Title: in.Title, Prompt: in.Prompt,
 			Notes: in.Notes, Cron: strings.TrimSpace(in.Cron), Tz: in.Tz, Paused: in.Paused, NextRunAt: next,
 			OriginSessionID: originID, ExecutionConfig: config,
-			ConnectionID: connection, CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
+			ConnectionID: connRef(connection), CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 		})
 		if err != nil {
 			return 0, err
@@ -133,8 +142,12 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 }
 
 // SchedulePatch is a partial schedule update (JSON body of PATCH
-// /api/schedules/:id).
+// /api/schedules/:id). A null connectionId clears the harness connection,
+// the workspace and the execution config; the schedule must then be paused.
 type SchedulePatch struct {
+	// Validated: the Validated* fields hold the destination the API checked
+	// the patch against (ValidatedConnection 0: none).
+	Validated           bool                       `json:"-"`
 	ValidatedConnection int64                      `json:"-"`
 	ValidatedProject    int64                      `json:"-"`
 	ValidatedBinding    *int64                     `json:"-"`
@@ -173,7 +186,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 			return err
 		}
 		cron, tz, paused := e.Cron, e.Tz, e.Paused
-		if p.ValidatedConnection != 0 && (e.ConnectionID != p.ValidatedConnection || e.ProjectID != p.ValidatedProject ||
+		if p.Validated && (connID(e.ConnectionID) != p.ValidatedConnection || e.ProjectID != p.ValidatedProject ||
 			!equalPtr(e.BindingID, p.ValidatedBinding) || !equalPtr(e.WorkspacePin, p.ValidatedWorkspace)) {
 			return Conflict("The destination changed during editing. Refresh and choose the task settings again.")
 		}
@@ -184,10 +197,27 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		}
 		u := store.ScheduleUpdate{ConnectionID: p.ConnectionID, ExecutionConfig: p.ExecutionConfig, ProjectID: p.ProjectID,
 			Title: p.Title, Prompt: p.Prompt, Notes: p.Notes}
-		if p.ConnectionID.Set {
-			if err := checkDestinationChange(ctx, tx, e.ConnectionID, p.ConnectionID.V, p.ExecutionConfig); err != nil {
+		nextConnection := e.ConnectionID
+		if p.Paused.Set {
+			paused = p.Paused.V
+		}
+		if p.ConnectionID.Null {
+			if p.WorkspaceID.Set && !p.WorkspaceID.Null || p.BindingID.Set && !p.BindingID.Null {
+				return DestinationRequired()
+			}
+			if e.ConnectionID != nil {
+				u.ExecutionConfig = Optional[execution.Config]{Set: true, V: execution.Config{Options: []execution.ModelOption{}}}
+			}
+			nextConnection = nil
+		} else if p.ConnectionID.Set {
+			if err := checkDestinationChange(ctx, tx, connID(e.ConnectionID), p.ConnectionID.V, p.ExecutionConfig); err != nil {
 				return err
 			}
+			nextConnection = &p.ConnectionID.V
+		}
+		if nextConnection == nil && !paused {
+			// A schedule with no harness is a paused draft until it has one.
+			return DestinationRequired()
 		}
 		if u.ProjectID.Set {
 			u.ProjectID.V, err = projectID(ctx, tx, u.ProjectID.V)
@@ -195,7 +225,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 				return err
 			}
 		}
-		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, e.ConnectionID, u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
+		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -209,7 +239,6 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 				u.Tz = Optional[string]{Set: true, V: tz}
 			}
 			if p.Paused.Set {
-				paused = p.Paused.V
 				u.Paused = Optional[bool]{Set: true, V: paused}
 			}
 			next, err := nextRun(cron, tz, paused, time.Now())
@@ -320,11 +349,11 @@ func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64, startAt *t
 	if err != nil {
 		return 0, err
 	}
-	if _, err := verifiedPin(ctx, tx, tpl.ConnectionID, tpl.WorkspacePin); err != nil {
+	if _, err := verifiedPin(ctx, tx, connID(tpl.ConnectionID), tpl.WorkspacePin); err != nil {
 		return 0, err
 	}
 	in := NewTask{ProjectID: tpl.ProjectID, BindingID: tpl.BindingID, Title: tpl.Title, Prompt: tpl.Prompt,
-		ConnectionID: tpl.ConnectionID, workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig}
+		ConnectionID: connID(tpl.ConnectionID), workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig}
 	tz, notes := tpl.Tz, tpl.Notes
 	// The schedule spawns the task, not the request that ran it: no source
 	// machine.

@@ -12,7 +12,7 @@ import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
 import { isActive, statusChips, type StatusChip } from "../lib/tasks.ts";
 import { IconArrowRight } from "./icons.tsx";
 import { ActorLabel } from "./ActorLabel.tsx";
-import { useLaunchGate } from "./LaunchGate.tsx";
+import { useReadyBlocked } from "./LaunchGate.tsx";
 import { statusChipView, taskStateLabel } from "./StateBadge.tsx";
 import {
   Alert,
@@ -129,7 +129,7 @@ export function CompletionDrawer({ task, reopen, to, onClose }: { task: Task; re
 
 /** "[to review] → [completed]": the state a confirm moves the task from and to. */
 function StateChange({ task, to: toChip }: { task: Task; to: StatusChip }) {
-  const blocked = useLaunchGate()(task) !== null;
+  const blocked = useReadyBlocked(task);
   const from = statusChipView(statusChips(task, { blocked })[0] ?? task.state);
   const to = statusChipView(toChip);
   return (

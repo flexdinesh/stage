@@ -29,8 +29,9 @@ func TestFreshInstallHasNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateTask(t.Context(), db.NewTask{ProjectID: p.ID, Title: "T", Prompt: "p"}); err == nil {
-		t.Fatal("task created without a connection")
+	// With no connection a task is backlog with no harness (ADR 0019).
+	if task, err := s.CreateTask(t.Context(), db.NewTask{ProjectID: p.ID, Title: "T", Prompt: "p"}); err != nil || task.ConnectionID != nil {
+		t.Fatalf("task without a connection = %+v, %v", task, err)
 	}
 	sw, err := s.SwitchInstance(t.Context(), db.LocalMachine, harness.Descriptor{Kind: "opencode"}, "instance", "", 0)
 	if err != nil || s.Harness(sw.New) != "opencode" {

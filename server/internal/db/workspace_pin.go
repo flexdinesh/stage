@@ -23,6 +23,22 @@ func DestinationBlocked(reason string) error {
 	return &ConflictError{Code: "destination_unavailable", Msg: "The selected workspace can't launch. " + reason}
 }
 
+// connID is a nullable connection reference as an id (0: none).
+func connID(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+// connRef is an id (0: none) as a nullable connection reference.
+func connRef(id int64) *int64 {
+	if id == 0 {
+		return nil
+	}
+	return &id
+}
+
 func pinOf(w Workspace) *WorkspacePin {
 	return &WorkspacePin{ExternalID: w.ExternalID, Root: w.Workspace}
 }
@@ -201,14 +217,14 @@ func verifiedPin(ctx context.Context, tx store.Tx, connection int64, pin *Worksp
 }
 
 func workDestination(ctx context.Context, tx store.Tx, task Task) (LaunchDestination, error) {
-	if _, err := verifiedPin(ctx, tx, task.ConnectionID, task.WorkspacePin); err != nil {
+	if _, err := verifiedPin(ctx, tx, connID(task.ConnectionID), task.WorkspacePin); err != nil {
 		var conflict *ConflictError
 		if task.BindingID != nil && errors.As(err, &conflict) && conflict.Code == "destination_unavailable" {
 			return LaunchDestination{}, BindingUnavailable()
 		}
 		return LaunchDestination{}, err
 	}
-	d := LaunchDestination{ConnectionID: task.ConnectionID, ExternalProjectID: task.WorkspacePin.ExternalID, Workspace: task.WorkspacePin.Root}
+	d := LaunchDestination{ConnectionID: connID(task.ConnectionID), ExternalProjectID: task.WorkspacePin.ExternalID, Workspace: task.WorkspacePin.Root}
 	// Binding evidence is optional and never supplies launch identity.
 	b, err := tx.Projects().ActiveWorkspaceBinding(ctx, d.ConnectionID, d.ExternalProjectID, d.Workspace)
 	if err == nil && b.ProjectID == task.ProjectID {

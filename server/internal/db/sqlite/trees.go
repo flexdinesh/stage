@@ -249,16 +249,17 @@ WHERE t.tree_id = $1 AND (`+readinessSQL+`) = 'ready' ORDER BY t.id`, id)
 
 func (r trees) Launchable(ctx context.Context, connection int64) ([]int64, error) {
 	rows, err := r.Query(ctx, `SELECT t.id FROM tasks t JOIN task_trees tr ON tr.id = t.tree_id
-WHERE `+releasedSQL+` AND `+effectiveModeSQL+` = 'auto' AND NOT `+treeClaimedSQL+` AND ($1=0 OR t.connection_id=$1) ORDER BY t.id`, connection)
+WHERE `+releasedSQL+` AND `+effectiveModeSQL+` = 'auto' AND NOT `+treeClaimedSQL+` AND t.connection_id IS NOT NULL AND ($1=0 OR t.connection_id=$1) ORDER BY t.id`, connection)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, rowTo[int64])
 }
 
-// readyEligible: released manual members.
+// readyEligible: released members Stage does not launch on its own (manual,
+// in an agent-claimed tree, or with no harness connection).
 const readyEligible = `SELECT t.id FROM tasks t JOIN task_trees tr ON tr.id = t.tree_id
-WHERE ` + releasedSQL + ` AND (` + effectiveModeSQL + ` = 'manual' OR ` + treeClaimedSQL + `)`
+WHERE ` + releasedSQL + ` AND (` + effectiveModeSQL + ` = 'manual' OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `)`
 
 func (r trees) ClearReady(ctx context.Context) error {
 	_, err := r.Exec(ctx, `UPDATE tasks SET ready_at = NULL WHERE ready_at IS NOT NULL AND id NOT IN (`+readyEligible+`)`)

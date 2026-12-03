@@ -22,9 +22,12 @@ const (
 	effectiveModeSQL  = `COALESCE(t.start_mode, tr.start_mode)`
 	hasNeedsSQL       = `EXISTS (SELECT 1 FROM task_needs n WHERE n.task_id = t.id)`
 	unacceptedNeedSQL = `EXISTS (SELECT 1 FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.acceptance_id IS NULL)`
-	readinessSQL      = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.adopted OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
+	// noHarnessSQL: task t names no harness connection; Stage cannot launch
+	// it, so a released member reads ready for a person or agent (ADR 0019).
+	noHarnessSQL = `t.connection_id IS NULL`
+	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.adopted OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
- WHEN t.start_at IS NULL AND (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + `) THEN 'ready'
+ WHEN t.start_at IS NULL AND (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted, and no start time
 	// (auto launches it; manual reads ready and notifies).
@@ -52,7 +55,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   t.connection_id,t.session_id,t.origin_session_id,
  (SELECT jsonb_build_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.session_id),
  (SELECT jsonb_build_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.origin_session_id),t.acceptance_id,t.acceptance_revision,t.state_revision,t.answered_revision,(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id),(SELECT provenance FROM task_acceptances a WHERE a.id=t.acceptance_id),t.execution_config,
- hc.harness,hc.active,hc.label,t.created_by_user_id,t.source_machine_id,t.binding_id,t.workspace_pin,
+ hc.harness,COALESCE(hc.active,false),COALESCE(hc.label,''),t.created_by_user_id,t.source_machine_id,t.binding_id,t.workspace_pin,
  CASE WHEN d.task_id IS NOT NULL THEN jsonb_build_object('bindingId',COALESCE(d.binding_id,0),'path',d.workspace,'source','pinned','externalId',d.external_project_id)
       WHEN t.workspace_pin IS NOT NULL THEN jsonb_build_object('bindingId',COALESCE(b.id,0),'path',t.workspace_pin->>'root',
        'source',CASE WHEN t.binding_id IS NULL AND b.id IS NOT NULL THEN 'primary' ELSE 'chosen' END,'externalId',t.workspace_pin->>'externalId')
@@ -61,7 +64,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
  ` + agentRunSQL + `
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN harness_connections hc ON hc.id = t.connection_id
+LEFT JOIN harness_connections hc ON hc.id = t.connection_id
 LEFT JOIN task_trees tr ON tr.id = t.tree_id
 LEFT JOIN execution_observations obs ON obs.session_id=t.session_id
 LEFT JOIN schedules sc ON sc.id = t.schedule_id
@@ -283,7 +286,7 @@ func (r tasks) Update(ctx context.Context, id int64, u store.TaskUpdate) error {
 	var sets []string
 	set := func(col string, v any) { sets = append(sets, col+" = "+w.arg(v)) }
 	if u.ConnectionID.Set {
-		set("connection_id", u.ConnectionID.V)
+		set("connection_id", u.ConnectionID.Ptr())
 	}
 	if u.ExecutionConfig.Set {
 		set("execution_config", u.ExecutionConfig.Ptr())

@@ -101,7 +101,7 @@ func TestReplacedT3IsNeverPolledAgainstItsReplacement(t *testing.T) {
 		t.Fatal("A's thread read on B")
 	}
 	after, err := store.GetTask(ctx, task.ID)
-	if err != nil || after.State != db.StateRunning || after.ConnectionID != first || after.ConnectionActive {
+	if err != nil || after.State != db.StateRunning || after.Connection() != first || after.ConnectionActive {
 		t.Fatalf("replaced task changed %+v %v", after, err)
 	}
 	var conflict *db.ConflictError

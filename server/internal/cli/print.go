@@ -128,11 +128,14 @@ func printTask(w io.Writer, t client.Task) {
 	fmt.Fprintf(w, "task %d  %s  [%s]  %s\n", t.ID, t.Title, t.State, t.ProjectTitle)
 	fmt.Fprintf(w, "  state revision %d\n", t.StateRevision)
 	model, permission, mode := "harness default", "", ""
-	if !t.ConnectionActive && t.ConnectionID > 0 {
-		fmt.Fprintf(w, "  replaced connection %d (%s): history only\n", t.ConnectionID, t.ConnectionLabel)
-	}
-	if t.ConnectionID > 0 {
-		fmt.Fprintf(w, "  connection %d\n", t.ConnectionID)
+	switch id := t.Connection(); {
+	case id == 0:
+		fmt.Fprintln(w, "  no harness yet (any agent can claim it)")
+	case !t.ConnectionActive:
+		fmt.Fprintf(w, "  replaced connection %d (%s): history only\n", id, t.ConnectionLabel)
+		fmt.Fprintf(w, "  connection %d\n", id)
+	default:
+		fmt.Fprintf(w, "  connection %d\n", id)
 	}
 	if t.WorkspaceID != "" {
 		fmt.Fprintf(w, "  workspace %s\n", t.WorkspaceID)
@@ -346,8 +349,10 @@ func printSchedules(w io.Writer, ss []db.Schedule) {
 
 func printSchedule(w io.Writer, s db.Schedule) {
 	fmt.Fprintf(w, "schedule %d  %s  %s  (%s %s)  next %s\n", s.ID, s.Title, s.ProjectTitle, s.Cron, s.Tz, ts(s.NextRunAt))
-	if s.WorkspaceID != "" {
-		fmt.Fprintf(w, "  connection %d  workspace %s\n", s.ConnectionID, s.WorkspaceID)
+	if s.ConnectionID == nil {
+		fmt.Fprintln(w, "  no harness yet")
+	} else if s.WorkspaceID != "" {
+		fmt.Fprintf(w, "  connection %d  workspace %s\n", *s.ConnectionID, s.WorkspaceID)
 	}
 	if s.Paused {
 		fmt.Fprintln(w, "  paused")

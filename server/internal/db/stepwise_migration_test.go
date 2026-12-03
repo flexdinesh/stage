@@ -109,6 +109,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	59: {{"one open agent claim per task and per tree", seedV0040SharedAccess, checkV0059AgentClaims}},
 	60: {{"handoff column dropped; startable tasks that had it off journaled", seedV0060Handoff, checkV0060HandoffAlwaysOn}},
 	61: {{"steering tables, hold, note and playbook dropped; other snippets kept", seedV0061Steering, checkV0061DropTreeSteering}},
+	62: {{"task and schedule connection optional; rows, search and ids kept", seedV0062Connections, checkV0062OptionalConnection}},
 }
 
 func seedV0061Steering(t *testing.T, pool *sqlite.DB) {
@@ -134,6 +135,31 @@ func checkV0061DropTreeSteering(t *testing.T, pool *sqlite.DB) {
 	wantRows(t, pool, `SELECT id,event,task_id,title FROM notifications`, "1|needs_input|6|T")
 	wantRows(t, pool, `SELECT id,title FROM task_trees WHERE id=9`, "9|Steered")
 	wantRows(t, pool, `SELECT name FROM snippets ORDER BY name`, "keep-me")
+}
+
+func seedV0062Connections(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `UPDATE tasks SET title='Existing needle', workspace_pin='{"externalId":"x","root":"/w"}', state_revision=2 WHERE id=6`)
+	mustExec(t, pool, `INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id,workspace_pin) VALUES(3,4,'Nightly','p','0 2 * * *','UTC',4,'{"externalId":"x","root":"/w"}')`)
+}
+
+func checkV0062OptionalConnection(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT "notnull",COALESCE(dflt_value,'none') FROM pragma_table_info('tasks') WHERE name='connection_id'`, "0|none")
+	wantRows(t, pool, `SELECT "notnull",COALESCE(dflt_value,'none') FROM pragma_table_info('schedules') WHERE name='connection_id'`, "0|none")
+	wantRows(t, pool, `SELECT id,connection_id,title,json_extract(workspace_pin,'$.root'),state_revision FROM tasks`, "6|4|Existing needle|/w|2")
+	wantRows(t, pool, `SELECT id,connection_id,json_extract(workspace_pin,'$.root') FROM schedules`, "3|4|/w")
+	mustExec(t, pool, `INSERT INTO tasks(project_id,title,prompt) VALUES(4,'Backlog for any agent','')`)
+	mustExec(t, pool, `INSERT INTO schedules(project_id,title,prompt,cron,tz,paused) VALUES(4,'Draft','','0 2 * * *','UTC',1)`)
+	wantRows(t, pool, `SELECT id,COALESCE(connection_id,'null') FROM tasks ORDER BY id`, "6|4", "7|null")
+	wantRows(t, pool, `SELECT id,COALESCE(connection_id,'null') FROM schedules ORDER BY id`, "3|4", "4|null")
+	wantRows(t, pool, `SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH '"needle"'`, "6")
+	wantRows(t, pool, `SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH '"any agent"'`, "7")
+	if _, err := pool.Exec(`INSERT INTO tasks(project_id,title,prompt,connection_id) VALUES(4,'x','',999)`); err == nil {
+		t.Fatal("accepted an unknown connection")
+	}
+	wantRows(t, pool, `SELECT count(*) FROM pragma_foreign_key_check`, "0")
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {

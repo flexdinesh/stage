@@ -16,7 +16,7 @@ func (s *Service) Stop(ctx context.Context, task db.Task) error {
 	if task.Session == nil {
 		return db.Conflict("task has no execution session")
 	}
-	adapter, err := s.conns.Adapter(task.ConnectionID)
+	adapter, err := s.conns.Adapter(task.Connection())
 	if err != nil {
 		return err
 	}

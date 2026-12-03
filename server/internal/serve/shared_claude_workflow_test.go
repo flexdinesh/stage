@@ -89,7 +89,7 @@ func TestSharedClaudeNonRootDestinationAndForgottenHistory(t *testing.T) {
 		`{"connectionId":%d,"workspaceId":%q,"title":"Nested launch","prompt":"Run inside the subdirectory","start":true}`,
 		destination.ConnectionID, destination.WorkspaceID), http.StatusCreated, &task)
 	launches := fake.Launches()
-	if task.Session == nil || task.State != db.StateRunning || task.ConnectionID != status.ConnectionID || task.WorkspaceID != row.WorkspaceID ||
+	if task.Session == nil || task.State != db.StateRunning || task.Connection() != status.ConnectionID || task.WorkspaceID != row.WorkspaceID ||
 		task.Workspace == nil || task.Workspace.Path != nested || len(launches) != 1 || launches[0].Dir != nested {
 		t.Fatalf("exact nested launch: task %+v, Claude calls %+v", task, launches)
 	}

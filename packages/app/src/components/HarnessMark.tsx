@@ -6,11 +6,15 @@ import type { Harness } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
 import { cx } from "./ui.tsx";
 
-/** One harness's mark, named by its title (`label` false: decorative, beside text that already names it). */
-export function HarnessMark({ kind, size = 12, label = true, className }: { kind: Harness; size?: number; label?: boolean; className?: string | undefined }) {
+/**
+ * One harness's mark, named by its title (`label` false: decorative, beside text that already names it). Nothing for
+ * null (no harness yet): no harness has a mark to draw.
+ */
+export function HarnessMark({ kind, size = 12, label = true, className }: { kind: Harness | null; size?: number; label?: boolean; className?: string | undefined }) {
   const { kindName } = useHarnesses();
   const { Mark } = harnessSlots(kind);
   const name = kindName(kind);
+  if (kind === null) return null;
   return (
     <span
       role={label ? "img" : undefined}

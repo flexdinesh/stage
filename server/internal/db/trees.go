@@ -398,8 +398,8 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 		if !slices.Contains(sum.Projects, m.ProjectTitle) {
 			sum.Projects = append(sum.Projects, m.ProjectTitle)
 		}
-		if !slices.Contains(sum.Harnesses, m.Harness) {
-			sum.Harnesses = append(sum.Harnesses, m.Harness)
+		if m.Harness != nil && !slices.Contains(sum.Harnesses, *m.Harness) {
+			sum.Harnesses = append(sum.Harnesses, *m.Harness)
 		}
 	}
 	slices.Sort(sum.Projects)

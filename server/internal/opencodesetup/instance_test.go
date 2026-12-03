@@ -275,7 +275,7 @@ func TestOpenCodeAddressChangeWithAnUnboundWorkspace(t *testing.T) {
 		t.Fatal("the new service admitted the old workspace selector")
 	}
 	draft, err := store.GetTask(ctx, task.ID)
-	if err != nil || draft.ConnectionID != first || draft.WorkspaceID != oldSelector || draft.ConnectionActive {
+	if err != nil || draft.Connection() != first || draft.WorkspaceID != oldSelector || draft.ConnectionActive {
 		t.Fatalf("the draft followed the new service: %+v, %v", draft, err)
 	}
 }

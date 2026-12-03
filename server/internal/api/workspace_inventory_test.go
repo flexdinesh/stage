@@ -224,7 +224,7 @@ func TestConnectionInventoryAccessAndProjection(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.ConnectionID != 1 || created.WorkspaceID != byRoot[privateRoot+"two"] || created.ProjectID == p.ID || created.CreatedBy != member.Account.ID {
+	if created.Connection() != 1 || created.WorkspaceID != byRoot[privateRoot+"two"] || created.ProjectID == p.ID || created.CreatedBy != member.Account.ID {
 		t.Fatalf("scoped selection lost identity or attribution: %+v", created)
 	}
 	group, err := e.store.GetProject(ctx, created.ProjectID)

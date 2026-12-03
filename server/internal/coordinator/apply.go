@@ -17,7 +17,7 @@ func (s *Service) PollTask(ctx context.Context, task db.Task) error {
 	if task.Session == nil || task.State == db.StateLaunching {
 		return nil
 	}
-	a, e := s.conns.Sessions(task.ConnectionID)
+	a, e := s.conns.Sessions(task.Connection())
 	if e != nil {
 		return e
 	}
@@ -34,7 +34,7 @@ func (s *Service) PollTask(ctx context.Context, task db.Task) error {
 // Apply records an observation of task's session, polled or pushed, and
 // moves the task to its state.
 func (s *Service) Apply(ctx context.Context, task db.Task, o execution.Observation) error {
-	if e := s.CheckObservation(task.Harness, o); e != nil {
+	if e := s.CheckObservation(task.HarnessKind(), o); e != nil {
 		return e
 	}
 	var change *workevent.TaskChange
@@ -85,7 +85,7 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 		}
 		return nil, false, nil
 	}
-	d, _ := s.conns.Descriptor(task.Harness)
+	d, _ := s.conns.Descriptor(task.HarnessKind())
 	o.Facts = d.DisplayFacts(o.Facts)
 	if err := tx.PutObservationAt(ctx, o, capturedAt); err != nil {
 		return nil, false, err
@@ -124,7 +124,7 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 			transition = &workevent.TaskChange{TaskID: task.ID, From: res.From, To: change.To, Detail: detail, Attribution: res.Attribution}
 		}
 	}
-	closure, ok := s.closure(task.Harness, o)
+	closure, ok := s.closure(task.HarnessKind(), o)
 	if !ok {
 		return transition, false, nil
 	}

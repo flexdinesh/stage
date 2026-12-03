@@ -230,7 +230,7 @@ func TestRunnersPerConnectionFireOnlyTheirMachinesSchedules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out = append(out, task.ConnectionID)
+			out = append(out, task.Connection())
 		}
 		return out
 	}

@@ -7,7 +7,7 @@ import { useApi } from "../platform/context.tsx";
 import { useConnectionStatuses } from "../harnesses/index.ts";
 import type { StartTreeResponse, Task } from "../api/types.ts";
 import { statusTargets, type HarnessSummary } from "../lib/connections.ts";
-import { connectionBlock, launchBlock, operationReason, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
+import { NO_HARNESS_BLOCK, connectionBlock, launchBlock, operationReason, readyBlocked, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
 import { canStart, canStop } from "../lib/tasks.ts";
 import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
@@ -18,7 +18,8 @@ import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 /** The block on launching a task on its saved destination, or null. */
 export type LaunchGate = (t: LaunchTarget) => LaunchBlock | null;
 
-type OperationGate = (connectionId: number, operation: SessionOperation) => LaunchBlock | null;
+/** Null `connectionId`: no harness yet, so every operation is blocked. */
+type OperationGate = (connectionId: number | null, operation: SessionOperation) => LaunchBlock | null;
 const CHECKING: LaunchBlock = { kind: "operation", reason: "Checking harness capabilities.", fix: null };
 const LaunchGateContext = createContext<{ launch: LaunchGate; operation: OperationGate }>({
   launch: () => CHECKING,
@@ -27,6 +28,8 @@ const LaunchGateContext = createContext<{ launch: LaunchGate; operation: Operati
 
 export const useLaunchGate = (): LaunchGate => useContext(LaunchGateContext).launch;
 export const useOperationGate = (): OperationGate => useContext(LaunchGateContext).operation;
+/** A ready task its connection cannot launch reads backlog; one with no harness yet stays ready (readyBlocked). */
+export const useReadyBlocked = (task: LaunchTarget): boolean => readyBlocked(task, useLaunchGate()(task));
 
 export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -68,6 +71,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     };
   };
   const operation: OperationGate = (id, op) => {
+    if (id === null) return NO_HARNESS_BLOCK;
     const c = context(id);
     const block = connectionBlock(c, op);
     if (block !== null) return block;
@@ -79,12 +83,15 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
         : operationReason(op, c.machine === undefined ? undefined : caps?.data, caps?.error ?? connections.error);
     return reason === null ? null : { kind: "operation", reason, fix: null };
   };
-  const launch: LaunchGate = (t) =>
-    launchBlock(t, {
-      ...context(t.connectionId),
+  const launch: LaunchGate = (t) => {
+    const id = t.connectionId;
+    if (id === null) return NO_HARNESS_BLOCK;
+    return launchBlock(t, {
+      ...context(id),
       ...(destinations.data?.destinations === undefined ? {} : { destinations: destinations.data.destinations }),
       destinationError: destinations.data?.destinations === undefined && !destinations.isPending,
-    }) ?? operation(t.connectionId, "launch");
+    }) ?? operation(id, "launch");
+  };
   return <LaunchGateContext.Provider value={{ launch, operation }}>{children}</LaunchGateContext.Provider>;
 }
 

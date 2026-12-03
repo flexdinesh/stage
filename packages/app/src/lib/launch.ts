@@ -117,7 +117,17 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
 
 export type LaunchTarget = Pick<Task, "connectionId" | "workspaceId">;
 
+/** Start on a task with no harness yet: Stage cannot launch it until Edit picks a harness and workspace. */
+export const NO_HARNESS_BLOCK: LaunchBlock = { kind: "unbound", reason: "Choose a harness and workspace in Edit before starting.", fix: null };
+
+/**
+ * Whether a ready task reads backlog because Start is blocked. A task with no harness yet stays ready: Stage won't
+ * launch it, but a person or agent can claim it.
+ */
+export const readyBlocked = (t: Pick<Task, "connectionId">, block: LaunchBlock | null): boolean => t.connectionId !== null && block !== null;
+
 export function launchBlock(t: LaunchTarget, c: LaunchContext): LaunchBlock | null {
+  if (t.connectionId === null) return NO_HARNESS_BLOCK;
   const block = connectionBlock(c, "launch");
   if (block !== null) return block;
   if (!t.workspaceId) return { kind: "unbound", reason: "Choose a workspace in Edit before starting.", fix: null };

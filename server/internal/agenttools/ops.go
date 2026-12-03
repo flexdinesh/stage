@@ -340,12 +340,12 @@ func (o *Ops) destinationCapabilities(ctx context.Context, connectionID int64, w
 
 // ConfigArgs is the task configuration (create_task, create_schedule).
 type ConfigArgs struct {
-	ConnectionID    int64        `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId"`
+	ConnectionID    int64        `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId. Omit it to plan backlog with no harness: any agent can claim it, and Start needs a connection and workspace first"`
 	WorkspaceID     *string      `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from list_projects, including unbound workspaces"`
 	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model, else the harness defaults"`
 	Project         string       `json:"project,omitempty" jsonschema:"Stage project id or unambiguous exact title; optional with workspaceId. Sets historical context and can use the caller's Stage project for backlog"`
 	Title           string       `json:"title" jsonschema:"short task title"`
-	Prompt          string       `json:"prompt" jsonschema:"the full prompt the agent session starts with; self-contained"`
+	Prompt          string       `json:"prompt,omitempty" jsonschema:"the full prompt the agent session starts with; self-contained. Optional: a launch with no prompt sends the title"`
 	ImagePaths      []string     `json:"imagePaths,omitempty" jsonschema:"local image files (png/jpeg/gif/webp) sent with the prompt; stdio/CLI only. At most 8 images in all (attachmentIds, imagePaths, images)"`
 	Images          []ImageInput `json:"images,omitempty" jsonschema:"inline images sent with the prompt (any transport); uploaded first, like imagePaths"`
 	AttachmentIDs   []int64      `json:"attachmentIds,omitempty" jsonschema:"staged upload ids (POST /api/uploads) to attach, before imagePaths and images"`
@@ -482,12 +482,26 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 	}
 	if a.WorkspaceID != nil {
 		rc.workspaceID = *a.WorkspaceID
-	} else if rc.connectionID == 0 && c.Session != nil {
-		// Unresolved backlog can retain the caller's connection as context.
-		rc.connectionID = c.Session.ConnectionID
 	}
-	if rc.connectionID <= 0 {
-		return rc, fmt.Errorf("connectionId is required: %s", destinationHelp)
+	if rc.connectionID < 0 || rc.connectionID == 0 && a.WorkspaceID != nil {
+		return rc, fmt.Errorf("connectionId is required with workspaceId: %s", destinationHelp)
+	}
+	if rc.connectionID == 0 {
+		// No harness: backlog any agent can claim (ADR 0019). The caller's
+		// connection is not borrowed.
+		if a.ExecutionConfig != nil {
+			return rc, fmt.Errorf("executionConfig needs a connectionId: %s", destinationHelp)
+		}
+		p, _, err := agentctx.ResolveProject(ctx, o.Client, c, a.Project)
+		if err != nil {
+			return rc, fmt.Errorf("%w, or %s", err, destinationHelp)
+		}
+		rc.projectID = p.ID
+		uploaded, err := o.uploadImages(ctx, a.ImagePaths, a.Images, len(a.AttachmentIDs))
+		if len(a.AttachmentIDs)+len(uploaded) > 0 {
+			rc.attachmentIDs = append(slices.Clone(a.AttachmentIDs), uploaded...)
+		}
+		return rc, err
 	}
 	if a.WorkspaceID == nil || strings.TrimSpace(a.Project) != "" {
 		p, _, err := agentctx.ResolveProject(ctx, o.Client, c, a.Project)
@@ -551,7 +565,7 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 
 // TaskRow is a compact task for lists.
 type TaskRow struct {
-	ConnectionID      int64        `json:"connectionId"`
+	ConnectionID      *int64       `json:"connectionId"` // null: no harness yet
 	WorkspaceID       string       `json:"workspaceId,omitempty"`
 	ID                int64        `json:"id"`
 	Title             string       `json:"title"`
@@ -736,7 +750,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 // UpdateArgs are editable config fields (nil = unchanged). Outside backlog
 // only the title changes.
 type UpdateArgs struct {
-	ConnectionID    int64                    `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects"`
+	ConnectionID    db.Optional[int64]       `json:"connectionId,omitzero" jsonschema:"destination connection from list_projects; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
 	WorkspaceID     db.Optional[string]      `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from list_projects; null clears the pin"`
 	ExecutionConfig db.Optional[ConfigInput] `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (list_models); null clears it (the harness defaults)"`
 	ID              int64                    `json:"id"`
@@ -774,11 +788,13 @@ func (o *Ops) imagePatch(ctx context.Context, a UpdateArgs, current func() ([]db
 
 func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]db.Attachment, error)) (client.Patch, error) {
 	p := client.Patch{}
-	if a.ConnectionID != 0 {
-		p["connectionId"] = a.ConnectionID
+	if a.ConnectionID.Set {
+		p["connectionId"] = a.ConnectionID.Ptr()
 	}
 	if a.WorkspaceID.Set {
 		p["workspaceId"] = a.WorkspaceID.Ptr()
+	} else if a.ConnectionID.Null {
+		p["workspaceId"] = nil
 	}
 	if a.Project != nil {
 		pr, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, *a.Project)
@@ -995,7 +1011,8 @@ func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (db.Sche
 	if err != nil {
 		return db.Schedule{}, err
 	}
-	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, true)
+	// A schedule names a connection and workspace, or neither while paused.
+	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, !a.Paused || a.ConnectionID != 0)
 	if err != nil {
 		return db.Schedule{}, err
 	}

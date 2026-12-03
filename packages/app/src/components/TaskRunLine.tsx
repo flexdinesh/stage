@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { useConnectionCapabilities, useHarnesses } from "../api/queries.ts";
 import type { Harness, Task } from "../api/types.ts";
 import { runSummary, type RunSummary } from "../lib/capabilities.ts";
+import { NO_HARNESS } from "../lib/harnesses.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { ReplacedChip } from "./HarnessName.tsx";
 import { cx } from "./ui.tsx";
@@ -51,7 +52,10 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
   );
 }
 
-/** The run line itself: mark and harness name, the connection label when given, then the summary's values. */
+/**
+ * The run line itself: mark and harness name, the connection label when given, then the summary's values. A null
+ * harness (no harness yet) reads one muted "No harness yet": no mark, no model.
+ */
 export function RunLine({
   harness,
   connection,
@@ -59,7 +63,7 @@ export function RunLine({
   className,
   trailing,
 }: {
-  harness: Harness;
+  harness: Harness | null;
   /** Shown only when another live connection runs the same harness; null otherwise. */
   connection: string | null;
   run: RunSummary;
@@ -67,6 +71,14 @@ export function RunLine({
   trailing?: ReactNode;
 }) {
   const { kindName } = useHarnesses();
+  if (harness === null) {
+    return (
+      <span title={NO_HARNESS} className={cx("min-w-0 text-muted", className)}>
+        {NO_HARNESS}
+        {trailing === undefined ? null : <> {trailing}</>}
+      </span>
+    );
+  }
   const name = kindName(harness);
   const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ");
   return (

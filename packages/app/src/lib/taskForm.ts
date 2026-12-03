@@ -9,7 +9,8 @@ export interface TaskTemplate {
   projectId?: number;
   title: string;
   prompt: string;
-  connectionId: number;
+  /** Null: no harness yet (backlog, or a paused schedule); then no workspace and no execution config. */
+  connectionId: number | null;
   workspaceId?: string | null;
   executionConfig?: ExecutionConfig;
 }
@@ -39,9 +40,15 @@ export function suggestedTaskWorkspace(rows: readonly SelectableWorkspace[], pro
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
+/** The Workspace line of a task with no harness yet: Stage won't launch it, but any agent can claim it. */
+export const NO_HARNESS_TASK_LINE = "Any agent can claim it. Choose a harness and workspace to let Stage run it.";
+/** The Workspace line of a schedule with no harness yet: it saves paused. */
+export const NO_HARNESS_SCHEDULE_LINE = "Saves paused. Choose a harness and workspace to resume.";
+
 /**
  * The one line always kept under an editable Workspace field, so the form never moves: the destination status, else
- * the launch check, else the path (set in mono), else what is missing.
+ * the launch check, else the path (set in mono), else what is missing. With no harness yet the line says what that
+ * means for a task, or for a schedule (`repeat`).
  */
 export function workspaceLine(s: {
   status: string | null;
@@ -49,12 +56,14 @@ export function workspaceLine(s: {
   checkingLaunch: boolean;
   backlogNeedsWorkspace: boolean;
   hasConnection: boolean;
+  repeat?: boolean;
 }): { text: string; isPath: boolean } {
   if (s.status !== null) return { text: s.status, isPath: false };
   if (s.checkingLaunch) return { text: "Checking launch support…", isPath: false };
   if (s.path !== null) return { text: s.path, isPath: true };
+  if (!s.hasConnection) return { text: s.repeat === true ? NO_HARNESS_SCHEDULE_LINE : NO_HARNESS_TASK_LINE, isPath: false };
   if (s.backlogNeedsWorkspace) return { text: "Choose a workspace before starting this backlog task.", isPath: false };
-  return { text: s.hasConnection ? "No workspace selected" : "No connection selected", isPath: false };
+  return { text: "No workspace selected", isPath: false };
 }
 
 /** Display the assignment from the task itself, including pathless destinations. */
@@ -68,19 +77,33 @@ export type TreeStartChoice = "inherit" | StartMode;
 /** A one-shot start time, or null for none. */
 export type TimedStart = { startLocal: string; startTz: string } | null;
 
+/** A schedule with no harness yet saves paused: it cannot run until it has a destination. */
 export function scheduleBody(template: TaskTemplate, s: { notes: string; attachmentIds: number[]; cron: string; tz: string }): CreateScheduleRequest {
   const { workspaceId, ...fields } = template;
-  return { ...fields, ...(workspaceId == null ? {} : { workspaceId }), notes: s.notes, attachmentIds: s.attachmentIds, cron: s.cron, tz: s.tz };
+  return {
+    ...fields,
+    ...(workspaceId == null ? {} : { workspaceId }),
+    notes: s.notes,
+    attachmentIds: s.attachmentIds,
+    cron: s.cron,
+    tz: s.tz,
+    ...(template.connectionId === null ? { paused: true } : {}),
+  };
 }
 
-/** A schedule edit sends only changed fields, so other edits keep the saved destination and repeat. */
+/**
+ * A schedule edit sends only changed fields, so other edits keep the saved destination and repeat. Clearing the
+ * connection also clears the workspace and pauses it in the same request.
+ */
 export function scheduleUpdateBody(before: Schedule, next: CreateScheduleRequest): UpdateScheduleRequest {
   const body = changedFields<UpdateScheduleRequest>({
     ...taskEditBaseline(before),
     notes: before.notes,
     cron: buildCron(parseCron(before.cron)),
     tz: before.tz,
+    paused: before.paused,
   }, next);
+  if (body.connectionId === null) return { ...body, workspaceId: null };
   if ((body.connectionId !== undefined || body.workspaceId !== undefined) && next.executionConfig !== undefined) {
     body.executionConfig = next.executionConfig;
   }

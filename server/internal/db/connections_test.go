@@ -90,7 +90,7 @@ func TestConnectionIdentityMigrationKeepsDataOnTheCurrentInstance(t *testing.T) 
 		t.Fatalf("opencode connection %d %q %v", ocID, verified, err)
 	}
 	task, err := s.GetTask(ctx, 2)
-	if err != nil || task.ConnectionID != 2 || task.Harness != "opencode" || !task.ConnectionActive || task.Session == nil || task.Session.ExternalSessionID != "ses_x" {
+	if err != nil || task.Connection() != 2 || task.HarnessKind() != "opencode" || !task.ConnectionActive || task.Session == nil || task.Session.ExternalSessionID != "ses_x" {
 		t.Fatalf("task %+v %v", task, err)
 	}
 }
@@ -160,13 +160,13 @@ func TestSwitchInstanceRetiresAndRevivesWithoutRetargetingWork(t *testing.T) {
 		t.Fatalf("active %d", s.ActiveID(LocalMachine, "t3"))
 	}
 	ran, err := s.TaskBySession(ctx, SessionRef{ConnectionID: first, ExternalSessionID: "thread-a"})
-	if err != nil || ran.ConnectionID != first || ran.ConnectionActive || ran.ConnectionLabel != "box a" || ran.State != StateRunning {
+	if err != nil || ran.Connection() != first || ran.ConnectionActive || ran.ConnectionLabel != "box a" || ran.State != StateRunning {
 		t.Fatalf("launched task %+v %v", ran, err)
 	}
-	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.ConnectionID != first || got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
+	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.Connection() != first || got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
 		t.Fatalf("task after replacement: %+v, %v", got, err)
 	}
-	if got, err := s.GetSchedule(ctx, schedule.ID); err != nil || got.ConnectionID != first || got.WorkspaceID != schedule.WorkspaceID {
+	if got, err := s.GetSchedule(ctx, schedule.ID); err != nil || got.Connection() != first || got.WorkspaceID != schedule.WorkspaceID {
 		t.Fatalf("schedule after replacement: %+v, %v", got, err)
 	}
 	// The binding stays on the replaced connection: nothing is bound to env-b.
@@ -188,7 +188,7 @@ func TestSwitchInstanceRetiresAndRevivesWithoutRetargetingWork(t *testing.T) {
 	if err != nil || !sw.Revived || sw.New != first || sw.Old != second {
 		t.Fatalf("revive %+v %v", sw, err)
 	}
-	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.ConnectionID != first || !got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
+	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.Connection() != first || !got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
 		t.Fatalf("task after revival: %+v, %v", got, err)
 	}
 	if _, err := s.GetHarnessConnection(ctx, second); !errors.Is(err, ErrNotFound) {
@@ -336,7 +336,7 @@ func TestMovedConnectionsRetireOntoTheirReplacement(t *testing.T) {
 	if err != nil || c.Active || c.RetiredAt == nil || c.ForgottenAt != nil || c.Tasks != 2 || c.Bindings != 1 {
 		t.Fatalf("retired %+v %v", c, err)
 	}
-	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.ConnectionID != old || got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
+	if got, err := s.GetTask(ctx, backlog.ID); err != nil || got.Connection() != old || got.ConnectionActive || got.WorkspaceID != backlog.WorkspaceID {
 		t.Fatalf("task after move: %+v, %v", got, err)
 	}
 	selector := WorkspaceID(moved, workspace.ID, workspace.WorkspaceRoot)
@@ -345,7 +345,7 @@ func TestMovedConnectionsRetireOntoTheirReplacement(t *testing.T) {
 		WorkspaceID:     Optional[string]{Set: true, V: selector},
 		ExecutionConfig: Optional[execution.Config]{Set: true},
 	})
-	if err != nil || got.ConnectionID != moved || !got.ConnectionActive || got.WorkspaceID != selector {
+	if err != nil || got.Connection() != moved || !got.ConnectionActive || got.WorkspaceID != selector {
 		t.Fatalf("task after reselecting: %+v, %v", got, err)
 	}
 	if p, err := s.GetPreferences(ctx); err != nil || p.DefaultConnectionID == nil || *p.DefaultConnectionID != moved {

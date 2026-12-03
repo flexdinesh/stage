@@ -76,13 +76,13 @@ func TestFullSyncPollsLinkedTasksAfterInventoryFailure(t *testing.T) {
 		}
 		return fake.Workspaces(ctx)
 	}}
-	svc := engine.NewWithAdapters(store, documentHarnesses, map[int64]execution.Adapter{task.ConnectionID: a}, nil)
+	svc := engine.NewWithAdapters(store, documentHarnesses, map[int64]execution.Adapter{task.Connection(): a}, nil)
 
 	started, err := svc.Coordinator.StartTask(ctx, task.ID)
 	if err != nil || started.State != db.StateRunning {
 		t.Fatalf("launch %+v: %v", started, err)
 	}
-	if _, err := store.RefreshWorkspaces(ctx, task.ConnectionID, []execution.WorkspaceInfo{
+	if _, err := store.RefreshWorkspaces(ctx, task.Connection(), []execution.WorkspaceInfo{
 		{ID: "collection-z", WorkspaceRoot: "volume://checkout"},
 		{ID: "pending", Title: "Pending import", WorkspaceRoot: "/pending", Importable: true},
 	}); err != nil {
@@ -91,7 +91,7 @@ func TestFullSyncPollsLinkedTasksAfterInventoryFailure(t *testing.T) {
 	failed = true
 	fake.phase = "published"
 	result, err := svc.Discovery.FullSync(ctx)
-	if !errors.Is(err, inventoryErr) || result.Projects != 0 || result.Sessions != 1 || !slices.Equal(result.Unavailable, []int64{task.ConnectionID}) {
+	if !errors.Is(err, inventoryErr) || result.Projects != 0 || result.Sessions != 1 || !slices.Equal(result.Unavailable, []int64{task.Connection()}) {
 		t.Fatalf("sync result %+v: %v", result, err)
 	}
 	got, err := store.GetTask(ctx, task.ID)

@@ -93,7 +93,7 @@ func (r schedules) Update(ctx context.Context, id int64, u store.ScheduleUpdate)
 	var sets []string
 	set := func(col string, v any) { sets = append(sets, col+" = "+w.arg(v)) }
 	if u.ConnectionID.Set {
-		set("connection_id", u.ConnectionID.V)
+		set("connection_id", u.ConnectionID.Ptr())
 	}
 	if u.ExecutionConfig.Set {
 		set("execution_config", u.ExecutionConfig.Ptr())

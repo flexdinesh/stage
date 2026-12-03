@@ -68,7 +68,7 @@ func (s *server) task(t db.Task) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
 	t.ExecutionConfig = configForClient(t.ExecutionConfig)
 	if t.WorkspacePin != nil {
-		t.WorkspaceID = db.WorkspaceID(t.ConnectionID, t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
+		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
 	out := taskJSON{Task: t}
 	if t.Session != nil {

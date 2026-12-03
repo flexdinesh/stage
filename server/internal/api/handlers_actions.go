@@ -67,10 +67,10 @@ func (s *server) resolveActionSite(r *http.Request, target execution.ActionTarge
 		if err != nil {
 			return site, err
 		}
-		if task.Session == nil || task.Session.ConnectionID != task.ConnectionID {
+		if task.Session == nil || task.Session.ConnectionID != task.Connection() {
 			return site, fmt.Errorf("%w: the task has no linked session", db.ErrNotFound)
 		}
-		site.connectionID, site.taskID, site.request.Session = task.ConnectionID, task.ID, task.Session
+		site.connectionID, site.taskID, site.request.Session = task.Connection(), task.ID, task.Session
 		if pin := task.WorkspacePin; pin != nil {
 			site.workspace = &execution.ActionWorkspace{ExternalProjectID: pin.ExternalID, Directory: pin.Root}
 		}

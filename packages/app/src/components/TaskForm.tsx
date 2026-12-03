@@ -286,9 +286,10 @@ function TaskFormDrawer({
   const timingUnchanged = opened !== null && mode === "at" && opened.state.mode === "at"
     && s.startLocal === opened.state.startLocal && s.tz === opened.state.tz;
   const requiresLaunch = mode === "now" || (mode === "at" && (!timingUnchanged || destinationChanged))
-    || (mode === "repeat" && (isNew || destinationChanged));
-  const offModes = blockedStartModes(modes, !launchable, mode);
-  const planning = full && mode === "backlog" && !bound;
+    || (mode === "repeat" && connection !== null && (isNew || destinationChanged));
+  // With no harness yet, Repeat stays open: the schedule saves paused.
+  const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || connection !== null);
+  const planning = full && !bound && (mode === "backlog" || (mode === "repeat" && connection === null));
   const chosenProject = s.projectId === "" ? undefined : Number(s.projectId);
   const workspaceProject = selected?.groupProjectId ?? undefined;
   const projectId = existing?.projectId ?? (planning || (copySource !== undefined && !destinationChanged) ? chosenProject
@@ -307,6 +308,16 @@ function TaskFormDrawer({
   }
 
   function template(): TaskTemplate {
+    if (connection === null) {
+      // No harness yet: no workspace and no config; an existing task or schedule clears its workspace.
+      return {
+        ...(projectId === undefined ? {} : { projectId }),
+        title: s.title.trim(),
+        prompt: s.prompt,
+        connectionId: null,
+        ...(isNew || !destinationChanged ? {} : { workspaceId: null }),
+      };
+    }
     return {
       ...(projectId === undefined ? {} : { projectId }),
       title: s.title.trim(),
@@ -359,11 +370,11 @@ function TaskFormDrawer({
   });
 
   const missing = [
-    showPlanningProject && projectId === undefined && "project for backlog",
+    showPlanningProject && projectId === undefined && (mode === "repeat" ? "project" : "project for backlog"),
     s.title.trim() === "" && "title",
-    full && s.prompt.trim() === "" && "prompt",
-    full && (isNew || destinationChanged) && !destination.canPlan && "connection",
-    full && requiresLaunch && !bound && "workspace",
+    // A blank prompt is fine: Stage sends the title when it launches the task.
+    full && (isNew || destinationChanged) && connection !== null && !destination.canPlan && "connection",
+    full && requiresLaunch && !bound && (connection === null ? "harness and workspace" : "workspace"),
     full && requiresLaunch && bound && !launchable && "available launch connection",
     full && !bound && workspaceId !== null && (isNew || destinationChanged) && "choose or clear workspace",
     full && issues.length > 0 && `resolve ${issues.join(", ")}`,
@@ -449,6 +460,7 @@ function TaskFormDrawer({
           canClear={mode === "backlog"}
           checkingLaunch={checkingLaunch}
           backlogNeedsWorkspace={planning && workspaceId === null}
+          repeat={mode === "repeat"}
           onConnection={(id) => {
             destination.chooseConnection(id);
             resetConfig();
@@ -474,7 +486,7 @@ function TaskFormDrawer({
         <Field label="Title">
           {(id) => <Input id={id} data-autofocus={full ? undefined : true} value={s.title} onChange={(e) => set({ title: e.target.value })} />}
         </Field>
-        <Field label="Prompt" hint={full ? "Type / to insert a snippet." : undefined}>
+        <Field label="Prompt" hint={full ? "Optional. Left blank, Stage sends the title. Type / to insert a snippet." : undefined}>
           {(id) =>
             full ? (
               <div className="flex min-w-0 flex-col gap-2">
