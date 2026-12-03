@@ -79,7 +79,7 @@ longer answer, so nothing on the agent surface carries it.
 ### API
 
 Breaking for agents, still API v9 ([API v9 changes](../api.md#api-v9-changes)).
-No schema change and no migration. MCP lists 68 tools.
+No schema change and no migration. MCP lists 69 tools.
 
 ## Considered and dropped
 
