@@ -349,7 +349,6 @@ export function createApi(transport: Transport) {
     /** Starts every ready member. */
     startTree: (id: number) => apiFetch<StartTreeResponse>(`/trees/${id}/start`, post()),
     /** Ends the tree's agent claim: automatic starts resume (409 when not claimed). */
-    releaseTree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}/release`, post()),
 
     schedules: (q: ScheduleListQuery = {}) =>
       apiFetch<ScheduleList>(`/schedules${toQuery({ project: q.project, dueWithin: q.dueWithin })}`),

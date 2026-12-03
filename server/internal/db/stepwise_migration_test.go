@@ -112,6 +112,59 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	62: {{"task and schedule connection optional; rows, search and ids kept", seedV0062Connections, checkV0062OptionalConnection}},
 	63: {{"one-shot starts noted and dropped; spawned launches kept", seedV0063StartAt, checkV0063DropStartAt}},
 	64: {{"adopted tasks become ordinary tasks with recorded work", seedV0063Adopted, checkV0064DropAdopted}},
+	65: {{"run by backfilled from start mode, tree claims and manual overrides", seedV0065RunBy, checkV0065RunBy}},
+	66: {{"start mode and tree agent claims dropped; run by kept", seedV0066DropStartMode, checkV0066DropStartMode}},
+}
+
+// seedV0065RunBy (0065): trees in each start mode, with an open and an
+// ended agent claim, and with members overridden to manual (unfinished,
+// archived, in a closed tree); standalone tasks with and without an
+// override.
+func seedV0065RunBy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	for _, q := range []string{
+		`INSERT INTO task_trees(id,title,start_mode,status) VALUES (11,'Auto','auto','open'),(12,'Manual','manual','open'),(13,'Claimed','auto','open'),(14,'Released claim','auto','open'),(15,'Override','auto','open'),(16,'Archived override','auto','open'),(17,'Closed override','auto','done')`,
+		`INSERT INTO tasks(id,project_id,title,prompt,connection_id,tree_id,start_mode,archived_at) VALUES (21,4,'Manual member','p',4,15,'manual',NULL),(22,4,'Archived manual member','p',4,16,'manual','2026-11-01T00:00:00.000000Z'),(23,4,'Closed manual member','p',4,17,'manual',NULL),(24,4,'Manual standalone','p',4,NULL,'manual',NULL),(25,4,'Standalone','p',4,NULL,NULL,NULL),(26,4,'Auto member','p',4,11,'auto',NULL)`,
+		`INSERT INTO tree_agent_claims(tree_id,actor) VALUES (13,'agent')`,
+		`INSERT INTO tree_agent_claims(tree_id,actor,ended_at,end_reason) VALUES (14,'agent','2026-11-01T00:00:00.000000Z','released')`,
+	} {
+		mustExec(t, pool, q)
+	}
+}
+
+// checkV0065RunBy: nothing that would not have launched before launches
+// now (ADR 0023).
+func checkV0065RunBy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,run_by FROM task_trees ORDER BY id`,
+		"11|stage", "12|agent", "13|agent", "14|stage", "15|agent", "16|stage", "17|stage")
+	wantRows(t, pool, `SELECT id,run_by FROM tasks ORDER BY id`,
+		"6|stage", "21|agent", "22|agent", "23|agent", "24|agent", "25|stage", "26|stage")
+	if _, err := pool.Exec(`UPDATE task_trees SET run_by='manual' WHERE id=11`); err == nil {
+		t.Fatal("accepted run_by manual")
+	}
+}
+
+func seedV0066DropStartMode(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0065RunBy(t, pool)
+	mustExec(t, pool, `UPDATE task_trees SET run_by='agent' WHERE id=12`)
+	mustExec(t, pool, `UPDATE tasks SET run_by='agent' WHERE id=24`)
+}
+
+func checkV0066DropStartMode(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	if columnExists(t, pool, "tasks", "start_mode") || columnExists(t, pool, "task_trees", "start_mode") {
+		t.Fatal("start_mode remains")
+	}
+	if tableExists(t, pool, "tree_agent_claims") {
+		t.Fatal("tree_agent_claims remains")
+	}
+	wantRows(t, pool, `SELECT id,run_by FROM task_trees WHERE id IN (11,12) ORDER BY id`, "11|stage", "12|agent")
+	wantRows(t, pool, `SELECT id,run_by FROM tasks WHERE id IN (24,25) ORDER BY id`, "24|agent", "25|stage")
+	mustExec(t, pool, `INSERT INTO task_trees(id,title) VALUES(30,'New')`)
+	wantRows(t, pool, `SELECT run_by FROM task_trees WHERE id=30`, "stage")
 }
 
 func seedV0061Steering(t *testing.T, pool *sqlite.DB) {

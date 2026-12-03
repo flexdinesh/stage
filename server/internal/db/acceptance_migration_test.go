@@ -57,9 +57,9 @@ func TestAcceptanceMigrationPreservesHistoryAndPolicies(t *testing.T) {
 	if err != nil || note.Text != "keep this" {
 		t.Fatal("journal changed")
 	}
-	for id, mode := range map[int64]StartMode{1: StartAuto, 2: StartManual} {
+	for id, mode := range map[int64]RunBy{1: RunByStage, 2: RunByAgent} {
 		tree, err := s.GetTree(ctx, id)
-		if err != nil || tree.StartMode != mode {
+		if err != nil || tree.RunBy != mode {
 			t.Fatal("policy changed")
 		}
 	}

@@ -1,6 +1,6 @@
 // Package release releases tree members whose needs have user acceptance
-// (docs/api.md "Tree rules"): auto members launch; manual members with
-// needs read ready once per episode and are reported to OnReady (the ready
+// (docs/api.md "Tree rules"): members of trees run by Stage launch;
+// members of trees run by agent with needs read ready once per episode and are reported to OnReady (the ready
 // notification). A failed, interrupted or cancelled need keeps dependents
 // blocked.
 package release
@@ -21,7 +21,8 @@ type Launcher interface {
 	LaunchTask(ctx context.Context, id int64) (db.Task, error)
 }
 
-// Runner launches released auto members and marks the others ready.
+// Runner launches released members of trees run by Stage and marks the
+// others ready (trees run by agent, or members with no harness connection).
 // Reconciles are serialized.
 type Runner struct {
 	// ConnectionID is the connection this runner launches for (zero: every
@@ -39,7 +40,7 @@ type Runner struct {
 
 	// Every is the reconcile interval (catches changes missed while down).
 	Every time.Duration
-	// OnReady is called for each manual member that became ready (set
+	// OnReady is called for each agent-run tree member that became ready (set
 	// before Run). Must not block for long.
 	OnReady func(ctx context.Context, taskID int64)
 
@@ -70,7 +71,7 @@ func (r *Runner) OnTransition(_ context.Context, c workevent.TaskChange) {
 	}
 }
 
-// Kick schedules a reconcile (tree changes: needs, start modes, splices).
+// Kick schedules a reconcile (tree changes: needs, run by, splices).
 // Never blocks.
 func (r *Runner) Kick() {
 	select {
@@ -96,8 +97,9 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-// Reconcile launches every auto member whose needs all have user acceptance, then
-// records readiness episodes of manual members and reports new ones to
+// Reconcile launches every member of a tree run by Stage whose needs all have
+// user acceptance, then records readiness episodes of members of trees run by
+// agent and reports new ones to
 // OnReady.
 func (r *Runner) Reconcile(ctx context.Context) error {
 	r.mu.Lock()

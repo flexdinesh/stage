@@ -19,7 +19,7 @@ func (t *tx) Tasks() store.Tasks { return tasks{t.r} }
 
 // SQL over taskSelect's aliases (t = task, tr = its tree).
 const (
-	effectiveModeSQL  = `COALESCE(t.start_mode, tr.start_mode)`
+	runBySQL          = `COALESCE(tr.run_by, t.run_by)`
 	hasNeedsSQL       = `EXISTS (SELECT 1 FROM task_needs n WHERE n.task_id = t.id)`
 	unacceptedNeedSQL = `EXISTS (SELECT 1 FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.acceptance_id IS NULL)`
 	// noHarnessSQL: task t names no harness connection; Stage cannot launch
@@ -27,10 +27,10 @@ const (
 	noHarnessSQL = `t.connection_id IS NULL`
 	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
- WHEN (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
+ WHEN (tr.run_by = 'agent' OR NOT ` + hasNeedsSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted
-	// (auto launches it; manual reads ready and notifies).
+	// (run by Stage launches it; run by agent reads ready and notifies).
 	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
 	// unstartedSQL: task t has no notes or execution history (deletable).
 	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND NOT t.recorded_work)`
@@ -41,7 +41,7 @@ const closedSQL = `(t.archived_at IS NOT NULL OR COALESCE(tr.status, 'open') <> 
 
 var taskSelect = `
 SELECT t.id, t.project_id, p.title, t.title, t.prompt,
-  t.state, t.tree_id, tr.title, t.start_mode, ` + effectiveModeSQL + `, ` + readinessSQL + `,
+  t.state, t.tree_id, tr.title, ` + runBySQL + `, ` + readinessSQL + `,
   COALESCE((SELECT jsonb_agg(n.need_id ORDER BY n.need_id) FROM task_needs n WHERE n.task_id = t.id), '[]'::jsonb),
   COALESCE((SELECT jsonb_agg(n.task_id ORDER BY n.task_id) FROM task_needs n WHERE n.need_id = t.id), '[]'::jsonb),
   t.ready_at, t.launch_attempt, t.last_error,
@@ -82,7 +82,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 	var t store.Task
 	err := row.Scan(&t.ID, &t.ProjectID, &t.ProjectTitle, &t.Title, &t.Prompt,
 		&t.State, &t.TreeID, &t.TreeTitle,
-		&t.StartMode, &t.EffectiveStartMode, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
+		&t.RunBy, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
@@ -248,11 +248,15 @@ func (r tasks) ProjectBySession(ctx context.Context, sessionID int64) (*int64, e
 
 func (r tasks) Insert(ctx context.Context, in store.TaskInsert) (int64, error) {
 	var id int64
+	runBy := in.RunBy
+	if runBy == "" {
+		runBy = store.RunByStage
+	}
 	err := r.QueryRow(ctx, `
-INSERT INTO tasks (project_id, title, prompt, schedule_id, start_mode,
+INSERT INTO tasks (project_id, title, prompt, schedule_id, run_by,
   connection_id, origin_session_id, execution_config, created_by_user_id, source_machine_id, binding_id, workspace_pin)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, in.StartMode,
+		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, runBy,
 		in.ConnectionID, in.OriginSessionID, in.ExecutionConfig, in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin,
 	).Scan(&id)
 	return id, err
@@ -291,8 +295,8 @@ func (r tasks) Update(ctx context.Context, id int64, u store.TaskUpdate) error {
 	if u.Prompt.Set {
 		set("prompt", u.Prompt.V)
 	}
-	if u.StartMode.Set {
-		set("start_mode", u.StartMode.Ptr())
+	if u.RunBy.Set {
+		set("run_by", u.RunBy.V)
 	}
 	sets = append(sets, "updated_at = "+nowSQL)
 	_, err := r.Exec(ctx, `UPDATE tasks SET `+strings.Join(sets, ", ")+` WHERE id = $1`, w.args...)

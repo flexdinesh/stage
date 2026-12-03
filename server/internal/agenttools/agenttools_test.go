@@ -464,116 +464,96 @@ func readiness(t client.Task) string {
 	return string(*t.Readiness)
 }
 
-func TestTreeDefaultsToAutoAndTasksInherit(t *testing.T) {
+func TestTreeDefaultsToRunByStage(t *testing.T) {
 	e := newEnv(t)
-	e.project("/w/default-auto")
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/default-auto"}})
+	e.project("/w/default-stage")
+	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/default-stage"}})
 	var a, b client.Task
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "a", "prompt": "a"}, &a)
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "b", "prompt": "b"}, &b)
+	if a.RunBy != db.RunByStage {
+		t.Fatalf("standalone default run by %q", a.RunBy)
+	}
 	var tree client.TreeDetail
 	mustCall(t, cs, "create_tree", map[string]any{
 		"title": "Defaults", "tasks": []map[string]any{{"id": a.ID}, {"id": b.ID, "needs": []int64{a.ID}}},
 	}, &tree)
-	if tree.StartMode != db.StartAuto {
-		t.Fatalf("create_tree without startMode: %+v", tree.StartMode)
+	if tree.RunBy != db.RunByStage {
+		t.Fatalf("create_tree without runBy: %+v", tree.RunBy)
 	}
 	for _, m := range tree.Tasks {
-		if m.StartMode != nil || m.EffectiveStartMode == nil || *m.EffectiveStartMode != db.StartAuto {
-			t.Fatalf("member must inherit auto: %+v", m)
+		if m.RunBy != db.RunByStage {
+			t.Fatalf("member must follow its tree: %+v", m)
 		}
-	}
-	var c client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "c", "prompt": "c", "needs": []int64{b.ID}}, &c)
-	if c.StartMode != nil || c.EffectiveStartMode == nil || *c.EffectiveStartMode != db.StartAuto {
-		t.Fatalf("create_task with needs must inherit auto: %+v", c)
 	}
 	var d, x client.Task
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "d", "prompt": "d"}, &d)
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "x", "prompt": "x", "needs": []int64{d.ID}}, &x)
-	if x.TreeID == nil || x.StartMode != nil || x.EffectiveStartMode == nil || *x.EffectiveStartMode != db.StartAuto {
-		t.Fatalf("implicit tree from needs must be auto and inherited: %+v", x)
+	if x.TreeID == nil || x.RunBy != db.RunByStage {
+		t.Fatalf("implicit tree from needs must be run by Stage: %+v", x)
 	}
-	if strings.Contains(agenttools.Guide("stage"), "default to manual") {
-		t.Fatal("guide must not steer agents to manual")
+	var solo client.Task
+	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "solo", "prompt": "s", "runBy": "agent"}, &solo)
+	if solo.RunBy != db.RunByAgent {
+		t.Fatalf("standalone runBy agent: %+v", solo.RunBy)
 	}
-	if !strings.Contains(agenttools.Guide("stage"), "Do not pick manual to avoid launches") {
-		t.Fatal("guide must tell agents not to pick manual to avoid launches")
+	mustCall(t, cs, "update_task", map[string]any{"id": solo.ID, "runBy": "stage"}, &solo)
+	if solo.RunBy != db.RunByStage {
+		t.Fatalf("update_task runBy stage: %+v", solo.RunBy)
+	}
+	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "title": "m", "prompt": "m", "needs": []int64{d.ID}, "runBy": "agent"}, nil); !strings.Contains(msg, "runBy is set on the tree") {
+		t.Fatalf("member create_task runBy: %q", msg)
+	}
+	if msg := call(t, cs, "update_task", map[string]any{"id": x.ID, "runBy": "agent"}, nil); !strings.Contains(msg, "runBy is set on the tree") {
+		t.Fatalf("member update_task runBy: %q", msg)
+	}
+	guide := agenttools.Guide("stage")
+	if strings.Contains(guide, "startMode") || strings.Contains(guide, "claim_tree") || !strings.Contains(guide, "not to avoid launches you were asked for") {
+		t.Fatal("guide must describe runBy and not steer agents to agent to avoid launches")
 	}
 }
 
-func TestTreeStartModeDefaultsToInherit(t *testing.T) {
+func TestTreeRunByAgentAndSwitch(t *testing.T) {
 	e := newEnv(t)
-	p := e.project("/w/inherit")
+	p := e.project("/w/run-by")
 	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/inherit"}})
+	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/run-by"}})
 	var root client.Task
 	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "root", "prompt": "root", "start": true}, &root)
 	var tree client.TreeDetail
 	mustCall(t, cs, "create_tree", map[string]any{
-		"title": "Shared policy", "startMode": "manual", "tasks": []map[string]any{{"id": root.ID}},
+		"title": "Agent work", "runBy": "agent", "tasks": []map[string]any{{"id": root.ID}},
 	}, &tree)
-	if len(tree.Tasks) != 1 || tree.Tasks[0].StartMode != nil {
-		t.Fatalf("joining a tree must preserve default inheritance: %+v", tree.Tasks)
+	if tree.RunBy != db.RunByAgent || len(tree.Tasks) != 1 || tree.Tasks[0].RunBy != db.RunByAgent {
+		t.Fatalf("create_tree runBy agent: %+v", tree)
 	}
-
 	var members []client.Task
-	for _, mode := range []string{"", "inherit", "manual", "auto"} {
-		args := map[string]any{
-			"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace,
-			"title": "member " + mode, "prompt": "work", "treeId": tree.ID, "needs": []int64{root.ID},
-		}
-		if mode != "" {
-			args["startMode"] = mode
-		}
+	for _, title := range []string{"one", "two"} {
 		var member client.Task
-		mustCall(t, cs, "create_task", args, &member)
-		if mode == "" || mode == "inherit" {
-			if member.StartMode != nil || member.EffectiveStartMode == nil || *member.EffectiveStartMode != db.StartManual {
-				t.Fatalf("default/explicit inheritance for %q: %+v", mode, member)
-			}
-		} else if member.StartMode == nil || string(*member.StartMode) != mode {
-			t.Fatalf("explicit override %q: %+v", mode, member)
-		}
+		mustCall(t, cs, "create_task", map[string]any{
+			"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace,
+			"title": title, "prompt": "work", "treeId": tree.ID, "needs": []int64{root.ID},
+		}, &member)
 		members = append(members, member)
 	}
 	e.acceptTask(root)
-	for i, member := range members {
+	for _, member := range members {
 		var got client.TaskDetail
 		mustCall(t, cs, "get_task", map[string]any{"id": member.ID}, &got)
-		if i == 3 {
-			if got.State != db.StateRunning {
-				t.Fatalf("auto exception must launch in a manual tree: %+v", got.Task)
-			}
-		} else if got.State != db.StateBacklog || readiness(got.Task) != "ready" {
-			t.Fatalf("manual member must wait: %+v", got.Task)
+		if got.State != db.StateBacklog || readiness(got.Task) != "ready" {
+			t.Fatalf("member of a tree run by agent must wait ready: %+v", got.Task)
 		}
 	}
-
-	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "startMode": "auto"}, &tree)
+	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "runBy": "stage"}, &tree)
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for i, member := range members[:3] {
+	for _, member := range members {
 		var got client.TaskDetail
 		mustCall(t, cs, "get_task", map[string]any{"id": member.ID}, &got)
-		if i < 2 {
-			if got.StartMode != nil || got.State != db.StateRunning || got.EffectiveStartMode == nil || *got.EffectiveStartMode != db.StartAuto {
-				t.Fatalf("inherited task must follow tree change: %+v", got.Task)
-			}
-		} else if got.StartMode == nil || *got.StartMode != db.StartManual || got.State != db.StateBacklog || readiness(got.Task) != "ready" {
-			t.Fatalf("tree change must preserve manual exception: %+v", got.Task)
+		if got.State != db.StateRunning || got.RunBy != db.RunByStage {
+			t.Fatalf("switching to Stage must launch completed-needs members: %+v", got.Task)
 		}
-	}
-	var inherited client.Task
-	mustCall(t, cs, "update_task", map[string]any{"id": members[2].ID, "startMode": "inherit"}, &inherited)
-	if err := e.runner.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	var got client.TaskDetail
-	mustCall(t, cs, "get_task", map[string]any{"id": inherited.ID}, &got)
-	if got.StartMode != nil || got.State != db.StateRunning {
-		t.Fatalf("clearing override must follow tree and launch: %+v", got.Task)
 	}
 }
 
@@ -594,15 +574,15 @@ func TestLifecycleTreeTools(t *testing.T) {
 	}
 	a, b, c := newTask("a", nil), newTask("b", nil), newTask("c", nil)
 
-	// Fan-in: c needs a and b; manual tree.
-	if msg := call(t, cs, "create_tree", map[string]any{"title": "x", "startMode": "inherit", "tasks": []map[string]any{{"id": a.ID}}}, nil); !strings.Contains(msg, "auto|manual") {
-		t.Fatalf("create_tree startMode inherit: %q", msg)
+	// Fan-in: c needs a and b; tree run by agent.
+	if msg := call(t, cs, "create_tree", map[string]any{"title": "x", "runBy": "manual", "tasks": []map[string]any{{"id": a.ID}}}, nil); !strings.Contains(msg, "stage|agent") {
+		t.Fatalf("create_tree runBy manual: %q", msg)
 	}
 	var tree client.TreeDetail
-	mustCall(t, cs, "create_tree", map[string]any{"title": "Ship", "startMode": "manual", "tasks": []map[string]any{
+	mustCall(t, cs, "create_tree", map[string]any{"title": "Ship", "runBy": "agent", "tasks": []map[string]any{
 		{"id": a.ID}, {"id": b.ID}, {"id": c.ID, "needs": []int64{a.ID, b.ID}},
 	}}, &tree)
-	if tree.Title != "Ship" || tree.StartMode != db.StartManual || len(tree.Tasks) != 3 ||
+	if tree.Title != "Ship" || tree.RunBy != db.RunByAgent || len(tree.Tasks) != 3 ||
 		len(tree.Levels) != 2 || !slices.Equal(tree.Levels[0], []int64{a.ID, b.ID}) || !slices.Equal(tree.Levels[1], []int64{c.ID}) {
 		t.Fatalf("create_tree %+v", tree)
 	}
@@ -618,11 +598,11 @@ func TestLifecycleTreeTools(t *testing.T) {
 	}
 
 	mustCall(t, cs, "update_tree", map[string]any{"id": tree.ID, "title": "Ship it"}, &tree)
-	if tree.Title != "Ship it" || tree.StartMode != db.StartManual {
+	if tree.Title != "Ship it" || tree.RunBy != db.RunByAgent {
 		t.Fatalf("update_tree %+v", tree)
 	}
-	if msg := call(t, cs, "update_tree", map[string]any{"id": tree.ID, "startMode": "later"}, nil); !strings.Contains(msg, "invalid startMode") {
-		t.Fatalf("update_tree bad startMode: %q", msg)
+	if msg := call(t, cs, "update_tree", map[string]any{"id": tree.ID, "runBy": "later"}, nil); !strings.Contains(msg, "invalid runBy") {
+		t.Fatalf("update_tree bad runBy: %q", msg)
 	}
 
 	// list_tasks rows carry tree membership and readiness.
@@ -691,24 +671,16 @@ func TestLifecycleTreeTools(t *testing.T) {
 		t.Fatalf("set_needs [] clears needs, keeps the tree: %+v", ft)
 	}
 
-	// create_task with treeId + startMode; update_task startMode.
-	g := newTask("g", map[string]any{"treeId": tree.ID, "needs": []int64{c.ID, f.ID}, "startMode": "auto"})
-	if g.TreeID == nil || *g.TreeID != tree.ID || g.StartMode == nil || *g.StartMode != db.StartAuto {
+	// create_task with treeId follows the tree's run by.
+	g := newTask("g", map[string]any{"treeId": tree.ID, "needs": []int64{c.ID, f.ID}})
+	if g.TreeID == nil || *g.TreeID != tree.ID || g.RunBy != db.RunByAgent {
 		t.Fatalf("create_task tree fields %+v", g)
 	}
-	mustCall(t, cs, "update_task", map[string]any{"id": g.ID, "startMode": "inherit"}, &g)
-	if g.StartMode != nil || g.EffectiveStartMode == nil || *g.EffectiveStartMode != db.StartManual {
-		t.Fatalf("update_task startMode inherit: %+v", g)
-	}
-	mustCall(t, cs, "update_task", map[string]any{"id": g.ID, "startMode": "manual"}, &g)
-	if g.StartMode == nil || *g.StartMode != db.StartManual {
-		t.Fatalf("update_task startMode manual: %+v", g)
-	}
-	if msg := call(t, cs, "update_task", map[string]any{"id": g.ID, "startMode": "soon"}, nil); !strings.Contains(msg, "invalid startMode") {
-		t.Fatalf("update_task bad startMode: %q", msg)
+	if msg := call(t, cs, "update_task", map[string]any{"id": g.ID, "runBy": "soon"}, nil); !strings.Contains(msg, "invalid runBy") {
+		t.Fatalf("update_task bad runBy: %q", msg)
 	}
 
-	// start_tree starts the ready c (manual) and f (a root now).
+	// start_tree starts the ready c (run by agent) and f (a root now).
 	mustCall(t, cs, "start_tree", map[string]any{"id": tree.ID}, &started)
 	if len(started.Started) != 2 || started.Started[0].ID != c.ID || started.Started[1].ID != f.ID {
 		t.Fatalf("start_tree ready c %+v", started)

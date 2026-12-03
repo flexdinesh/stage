@@ -82,10 +82,10 @@ type Acceptance struct {
 }
 
 type AcceptanceImpact struct {
-	TaskID    int64      `json:"taskId"`
-	Title     string     `json:"title"`
-	Claimed   bool       `json:"claimed"`
-	StartMode *StartMode `json:"startMode"`
+	TaskID  int64  `json:"taskId"`
+	Title   string `json:"title"`
+	Claimed bool   `json:"claimed"`
+	RunBy   RunBy  `json:"runBy"`
 }
 type AcceptanceResult struct {
 	Revision     int64  `json:"revision"`
@@ -97,9 +97,9 @@ type AcceptanceResult struct {
 
 // ClaimState is what a launch claim checks.
 type ClaimState struct {
-	Accepted  *int64
-	TreeID    *int64
-	StartMode *StartMode // effective
+	Accepted *int64
+	TreeID   *int64
+	RunBy    RunBy // effective
 }
 
 // Acceptances is the task completion repository.

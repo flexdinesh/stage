@@ -47,7 +47,7 @@ test("HTTP contract: needs and trees calls", async () => {
   await api.setNeeds(7, [3, 5]);
   await api.trees({ status: "all", project: 2 });
   await api.createTree({ title: "T", tasks: [{ taskId: 3 }, { taskId: 7, needs: [3] }] });
-  await api.updateTree(4, { startMode: "manual" });
+  await api.updateTree(4, { runBy: "agent" });
   await api.addToTree(4, 9);
   await api.addToTree(4, 9, [7]);
   await api.startTree(4);
@@ -60,12 +60,11 @@ test("HTTP contract: needs and trees calls", async () => {
   await api.claimTask(7);
   await api.reportTask(7, { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" });
   await api.releaseTask(7);
-  await api.releaseTree(4);
   assert.deepEqual(calls, [
     { path: "/tasks/7/needs", method: "PUT", body: { needs: [3, 5] } },
     { path: "/trees?status=all&project=2", method: "GET", body: undefined },
     { path: "/trees", method: "POST", body: { title: "T", tasks: [{ taskId: 3 }, { taskId: 7, needs: [3] }] } },
-    { path: "/trees/4", method: "PATCH", body: { startMode: "manual" } },
+    { path: "/trees/4", method: "PATCH", body: { runBy: "agent" } },
     { path: "/trees/4/tasks", method: "POST", body: { taskId: 9 } },
     { path: "/trees/4/tasks", method: "POST", body: { taskId: 9, needs: [7] } },
     { path: "/trees/4/start", method: "POST", body: undefined },
@@ -78,7 +77,6 @@ test("HTTP contract: needs and trees calls", async () => {
     { path: "/tasks/7/claim", method: "POST", body: undefined },
     { path: "/tasks/7/report", method: "POST", body: { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" } },
     { path: "/tasks/7/release", method: "POST", body: undefined },
-    { path: "/trees/4/release", method: "POST", body: undefined },
   ]);
 });
 

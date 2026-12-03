@@ -60,12 +60,10 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { printTreeBrief(w, res) })
-	case "claim", "release":
-		return runTreeAgentRun(ctx, c, v, rest)
 	case "new", "create":
 		var a agenttools.CreateTreeArgs
 		c.fs.StringVar(&a.Title, "title", "", "tree title")
-		c.fs.StringVar(&a.StartMode, "start-mode", "", "auto|manual (default auto)")
+		c.fs.StringVar(&a.RunBy, "run-by", "", "stage|agent (default stage): who runs its members")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -128,9 +126,9 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Removed task %d from tree %d", res.TaskID, res.TreeID) })
 	case "edit", "update":
-		var title, mode string
+		var title, runBy string
 		c.fs.StringVar(&title, "title", "", "tree title")
-		c.fs.StringVar(&mode, "start-mode", "", "auto|manual")
+		c.fs.StringVar(&runBy, "run-by", "", "stage|agent: who runs its members")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -138,7 +136,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		a := agenttools.UpdateTreeArgs{ID: id, Title: strFlag(c, "title", title), StartMode: strFlag(c, "start-mode", mode)}
+		a := agenttools.UpdateTreeArgs{ID: id, Title: strFlag(c, "title", title), RunBy: strFlag(c, "run-by", runBy)}
 		res, err := c.ops().UpdateTree(ctx, a)
 		if err != nil {
 			return err

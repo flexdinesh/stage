@@ -15,12 +15,12 @@ import (
 
 // TreeRow is a compact tree for lists.
 type TreeRow struct {
-	ID        int64        `json:"id"`
-	Title     string       `json:"title"`
-	StartMode db.StartMode `json:"startMode"`
-	Tasks     int          `json:"tasks"`
-	Levels    int          `json:"levels"`
-	Projects  []string     `json:"projects"`
+	ID       int64    `json:"id"`
+	Title    string   `json:"title"`
+	RunBy    db.RunBy `json:"runBy"`
+	Tasks    int      `json:"tasks"`
+	Levels   int      `json:"levels"`
+	Projects []string `json:"projects"`
 	// States counts members by state (blocked and ready split backlog);
 	// zero counts are left out.
 	States      map[string]int `json:"states"`
@@ -41,7 +41,7 @@ func treeRow(t db.TreeSummary) TreeRow {
 		}
 	}
 	return TreeRow{
-		ID: t.ID, Title: t.Title, StartMode: t.StartMode, Tasks: c.Total, Levels: t.Levels,
+		ID: t.ID, Title: t.Title, RunBy: t.RunBy, Tasks: c.Total, Levels: t.Levels,
 		Projects: t.Projects, States: states, CompletedAt: t.CompletedAt, Status: t.Status,
 	}
 }
@@ -111,38 +111,29 @@ type TreeTaskArgs struct {
 
 // CreateTreeArgs is create_tree.
 type CreateTreeArgs struct {
-	Title     string         `json:"title" jsonschema:"tree title"`
-	StartMode string         `json:"startMode,omitempty" jsonschema:"auto (default; omit unless the user asks: roots never start on their own, other members launch once their needs are completed) | manual (only when the user asks: members read ready; the user starts them)"`
-	Tasks     []TreeTaskArgs `json:"tasks" jsonschema:"existing tasks to put in the tree, with the needs between them"`
+	Title string         `json:"title" jsonschema:"tree title"`
+	RunBy string         `json:"runBy,omitempty" jsonschema:"stage (default: roots wait for a start, other members launch once their needs are completed) | agent (you or another agent run the members: Stage launches none on its own; members whose needs are completed read ready)"`
+	Tasks []TreeTaskArgs `json:"tasks" jsonschema:"existing tasks to put in the tree, with the needs between them"`
 }
 
 func (o *Ops) CreateTree(ctx context.Context, a CreateTreeArgs) (client.TreeDetail, error) {
-	mode, err := treeStartMode(a.StartMode)
+	by, err := runBy(a.RunBy)
 	if err != nil {
 		return client.TreeDetail{}, err
 	}
-	in := client.NewTree{Title: a.Title, StartMode: mode, Tasks: make([]db.TreeMember, len(a.Tasks))}
+	in := client.NewTree{Title: a.Title, RunBy: by, Tasks: make([]db.TreeMember, len(a.Tasks))}
 	for i, t := range a.Tasks {
 		in.Tasks[i] = db.TreeMember{TaskID: t.ID, Needs: t.Needs}
 	}
 	return o.Client.CreateTree(ctx, in)
 }
 
-// treeStartMode parses a tree start mode (auto | manual; "" = omitted).
-func treeStartMode(s string) (*db.StartMode, error) {
-	m, err := startMode(s)
-	if err != nil || m.inherit {
-		return nil, fmt.Errorf("invalid startMode %q (want auto|manual)", s)
-	}
-	return m.mode, nil
-}
-
 // UpdateTreeArgs is update_tree.
 type UpdateTreeArgs struct {
-	ID        int64   `json:"id" jsonschema:"tree id"`
-	Title     *string `json:"title,omitempty"`
-	StartMode *string `json:"startMode,omitempty" jsonschema:"auto | manual"`
-	Status    *string `json:"status,omitempty" jsonschema:"done (mark done: remaining tasks never start) | archived | open (reopen or unarchive); not while a member is launching, running or needs input"`
+	ID     int64   `json:"id" jsonschema:"tree id"`
+	Title  *string `json:"title,omitempty"`
+	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent (switch to agent before claiming members to run them yourself; back to stage resumes automatic starts)"`
+	Status *string `json:"status,omitempty" jsonschema:"done (mark done: remaining tasks never start) | archived | open (reopen or unarchive); not while a member is launching, running or needs input"`
 }
 
 func (o *Ops) UpdateTree(ctx context.Context, a UpdateTreeArgs) (client.TreeDetail, error) {
@@ -150,15 +141,15 @@ func (o *Ops) UpdateTree(ctx context.Context, a UpdateTreeArgs) (client.TreeDeta
 	if a.Title != nil {
 		p["title"] = *a.Title
 	}
-	if a.StartMode != nil {
-		mode, err := treeStartMode(*a.StartMode)
+	if a.RunBy != nil {
+		by, err := runBy(*a.RunBy)
 		if err != nil {
 			return client.TreeDetail{}, err
 		}
-		if mode == nil {
-			return client.TreeDetail{}, errors.New("startMode must be auto or manual")
+		if by == nil {
+			return client.TreeDetail{}, errors.New("runBy must be stage or agent")
 		}
-		p["startMode"] = *mode
+		p["runBy"] = *by
 	}
 	if a.Status != nil {
 		st := db.TreeStatus(*a.Status)

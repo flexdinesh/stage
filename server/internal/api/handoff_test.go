@@ -86,7 +86,7 @@ func TestHandoffAppendedForNeed(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/handoff")
 	a := e.task(p.ID, "Build API", map[string]any{"start": true})
-	b := e.task(p.ID, "Write docs", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
+	b := e.task(p.ID, "Write docs", map[string]any{"needs": []int64{a.ID}})
 	if got := e.handoffTask(b.ID); got.CurrentHandoffs == nil || len(got.CurrentHandoffs) != 0 {
 		t.Fatalf("task with needs: no handoff record before launch: %+v", got)
 	}
@@ -144,7 +144,7 @@ func TestHandoffCapsReplyAndMarksTruncation(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/cap")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	thread := *a.ExternalSessionID
 	_ = e.fake.SetReply(thread, t3.Reply{Text: strings.Repeat("x", 5000) + "TAIL"})
 	e.acceptSession(thread)
@@ -165,7 +165,7 @@ func TestHandoffMissingReplyIsExplicit(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/fail")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	e.t3.failReply.Store(true)
 	e.acceptSession(*a.ExternalSessionID)
 	got := e.handoffTask(b.ID)
@@ -182,7 +182,7 @@ func TestHandoffFanInPerNeed(t *testing.T) {
 	a := e.task(p.ID, "a", map[string]any{"start": true})
 	b := e.task(p.ID, "b", map[string]any{"start": true})
 	c := e.task(p.ID, "c", map[string]any{"start": true})
-	d := e.task(p.ID, "d", map[string]any{"startMode": "auto", "needs": []int64{c.ID, a.ID, b.ID}})
+	d := e.task(p.ID, "d", map[string]any{"needs": []int64{c.ID, a.ID, b.ID}})
 	_ = e.fake.SetReply(*a.ExternalSessionID, t3.Reply{Text: strings.Repeat("a", 3000) + "TAIL"})
 	_ = e.fake.SetReply(*b.ExternalSessionID, t3.Reply{Text: "b done"})
 	_ = e.fake.SetReply(*c.ExternalSessionID, t3.Reply{Text: "c done"})
@@ -229,7 +229,7 @@ func TestHandoffNoReplyStillSendsContext(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/noreply")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	e.acceptSession(*a.ExternalSessionID)
 	h := e.handoffTask(b.ID).one(t)
 	if h == nil || h.Status != "sent" || !strings.Contains(h.Text, "Final reply: missing at acceptance.") ||
@@ -242,7 +242,7 @@ func TestHandoffAcceptedSnapshotSurvivesNewAttempt(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/restart")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	thread := *a.ExternalSessionID
 	_ = e.fake.SetReply(thread, t3.Reply{ItemID: "r1", Text: "first"})
 	e.t3.failLaunch.Store(true)
@@ -267,7 +267,7 @@ func TestHandoffReusedForSameAttempt(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/reuse")
 	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
+	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	thread := *a.ExternalSessionID
 	_ = e.fake.SetReply(thread, t3.Reply{ItemID: "r1", Text: "original"})
 	e.t3.lostLaunches.Store(2) // launch + same-id retry both lose the response

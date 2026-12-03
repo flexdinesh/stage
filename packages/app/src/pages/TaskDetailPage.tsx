@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
-import type { TaskDetail, TaskEvent } from "../api/types.ts";
+import type { RunBy, TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLinkPair } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
@@ -24,7 +24,7 @@ import { usePhoneActionBar } from "../components/session/PhoneActionBar.tsx";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
   Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Marker, Meta, PageHeader,
-  Panel, QueryState, RelTime, Row, Skeleton, SkeletonBar, TabNav, TextLink, cx,
+  Panel, QueryState, RelTime, Row, Segmented, Skeleton, SkeletonBar, TabNav, TextLink, cx,
 } from "../components/ui.tsx";
 import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
@@ -32,7 +32,7 @@ import { useIdParam } from "../lib/params.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
-import { treeTaskPath } from "../lib/trees.ts";
+import { RUN_BY_OPTIONS, treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { configParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
@@ -419,6 +419,7 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
             <span className="wrap-anywhere">{part.value}</span>
           </Detail>
         ))}
+        <RunByDetail task={task} />
         {task.needs.length === 0 ? null : (
           <Detail label="Needs">
             <span className="flex flex-wrap gap-x-2">
@@ -455,6 +456,30 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
         </Detail>
       </Details>
     </Panel>
+  );
+}
+
+/** Who runs the task. A standalone backlog task switches here; a member follows its tree. */
+function RunByDetail({ task }: { task: TaskDetail }) {
+  const api = useApi();
+  const invalidate = useInvalidateWork();
+  const update = useMutation({
+    mutationFn: (runBy: RunBy) => api.updateTask(task.id, { runBy }),
+    onSettled: invalidate,
+  });
+  const editable = task.treeId === null && task.state === "backlog" && task.archivedAt === null;
+  return (
+    <Detail label="Run by">
+      {editable ? (
+        <Segmented small label="Run by" options={RUN_BY_OPTIONS} value={update.isPending && update.variables !== undefined ? update.variables : task.runBy} onChange={(next) => update.mutate(next)} />
+      ) : (
+        <>
+          {task.runBy === "agent" ? "Agent" : "Stage"}
+          {task.treeId === null ? null : <span className="text-muted"> · from its tree</span>}
+        </>
+      )}
+      {update.error === null ? null : <ErrorText error={update.error} />}
+    </Detail>
   );
 }
 

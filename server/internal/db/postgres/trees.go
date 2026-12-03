@@ -23,18 +23,18 @@ func (t *tx) Trees() store.Trees { return trees{t.r} }
 const treeActivitySQL = `GREATEST(tr.created_at, tr.updated_at, (SELECT max(j.created_at) FROM journal_entries j WHERE j.tree_id = tr.id OR (j.kind = 'note' AND j.task_id IN (SELECT id FROM tasks WHERE tree_id = tr.id))), (SELECT max(GREATEST(m.updated_at, (o.observation->>'updatedAt')::timestamptz))
  FROM tasks m LEFT JOIN execution_observations o ON o.session_id = m.session_id WHERE m.tree_id = tr.id))`
 
-const treeColumns = `tr.id, tr.title, tr.start_mode, tr.status, tr.closed_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
+const treeColumns = `tr.id, tr.title, tr.run_by, tr.status, tr.closed_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
   (NOT tr.recorded_work AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.tree_id = tr.id AND NOT ` + unstartedSQL + `)), ` + treeActivitySQL
 
 func scanTree(row rowScanner) (store.Tree, error) {
 	var t store.Tree
-	err := row.Scan(&t.ID, &t.Title, &t.StartMode, &t.Status, &t.ClosedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
+	err := row.Scan(&t.ID, &t.Title, &t.RunBy, &t.Status, &t.ClosedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
 	return t, notFound(err)
 }
 
-func (r trees) Insert(ctx context.Context, title string, mode store.StartMode, createdBy int64, sourceMachine *int64) (int64, error) {
+func (r trees) Insert(ctx context.Context, title string, runBy store.RunBy, createdBy int64, sourceMachine *int64) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO task_trees (title, start_mode, created_by_user_id, source_machine_id) VALUES ($1, $2, $3, $4) RETURNING id`, title, mode, createdBy, sourceMachine).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO task_trees (title, run_by, created_by_user_id, source_machine_id) VALUES ($1, $2, $3, $4) RETURNING id`, title, runBy, createdBy, sourceMachine).Scan(&id)
 	return id, err
 }
 
@@ -116,15 +116,15 @@ WHERE t.tree_id = $1 ORDER BY e.at DESC, e.id DESC LIMIT $2`, id, limit)
 	})
 }
 
-func (r trees) Update(ctx context.Context, id int64, title store.Optional[string], mode store.Optional[store.StartMode]) error {
+func (r trees) Update(ctx context.Context, id int64, title store.Optional[string], runBy store.Optional[store.RunBy]) error {
 	var w where
 	w.arg(id)
 	sets := []string{"updated_at = " + nowSQL}
 	if title.Set {
 		sets = append(sets, "title = "+w.arg(title.V))
 	}
-	if mode.Set {
-		sets = append(sets, "start_mode = "+w.arg(mode.V))
+	if runBy.Set {
+		sets = append(sets, "run_by = "+w.arg(runBy.V))
 	}
 	_, err := r.Exec(ctx, `UPDATE task_trees SET `+strings.Join(sets, ", ")+` WHERE id = $1`, w.args...)
 	return err
@@ -137,11 +137,11 @@ func (r trees) SetStatus(ctx context.Context, id int64, status store.TreeStatus)
 	return err
 }
 
-func (r trees) Config(ctx context.Context, id int64) (string, store.StartMode, error) {
+func (r trees) Config(ctx context.Context, id int64) (string, store.RunBy, error) {
 	var title string
-	var mode store.StartMode
-	err := r.QueryRow(ctx, `SELECT title, start_mode FROM task_trees WHERE id = $1`, id).Scan(&title, &mode)
-	return title, mode, notFound(err)
+	var runBy store.RunBy
+	err := r.QueryRow(ctx, `SELECT title, run_by FROM task_trees WHERE id = $1`, id).Scan(&title, &runBy)
+	return title, runBy, notFound(err)
 }
 
 func (r trees) MarkRecordedWork(ctx context.Context, id int64, touched *time.Time) error {
@@ -252,17 +252,17 @@ WHERE t.tree_id = $1 AND (`+readinessSQL+`) = 'ready' ORDER BY t.id`, id)
 
 func (r trees) Launchable(ctx context.Context, connection int64) ([]int64, error) {
 	rows, err := r.Query(ctx, `SELECT t.id FROM tasks t JOIN task_trees tr ON tr.id = t.tree_id
-WHERE `+releasedSQL+` AND `+effectiveModeSQL+` = 'auto' AND NOT `+treeClaimedSQL+` AND t.connection_id IS NOT NULL AND ($1::bigint = 0 OR t.connection_id = $1::bigint) ORDER BY t.id`, connection)
+WHERE `+releasedSQL+` AND tr.run_by = 'stage' AND t.connection_id IS NOT NULL AND ($1::bigint = 0 OR t.connection_id = $1::bigint) ORDER BY t.id`, connection)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, rowTo[int64])
 }
 
-// readyEligible: released members Stage does not launch on its own (manual,
-// in an agent-claimed tree, or with no harness connection).
+// readyEligible: released members Stage does not launch on its own (in a
+// tree run by agent, or with no harness connection).
 const readyEligible = `SELECT t.id FROM tasks t JOIN task_trees tr ON tr.id = t.tree_id
-WHERE ` + releasedSQL + ` AND (` + effectiveModeSQL + ` = 'manual' OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `)`
+WHERE ` + releasedSQL + ` AND (tr.run_by = 'agent' OR ` + noHarnessSQL + `)`
 
 func (r trees) ClearReady(ctx context.Context) error {
 	_, err := r.Exec(ctx, `UPDATE tasks SET ready_at = NULL WHERE ready_at IS NOT NULL AND id NOT IN (`+readyEligible+`)`)
@@ -296,7 +296,8 @@ func (r trees) IsArchived(ctx context.Context, taskID int64) (bool, error) {
 }
 
 func (r trees) SetMembership(ctx context.Context, taskID int64, tree *int64) error {
-	_, err := r.Exec(ctx, `UPDATE tasks SET tree_id = $2, updated_at = `+nowSQL+` WHERE id = $1`, taskID, tree)
+	_, err := r.Exec(ctx, `UPDATE tasks SET run_by = CASE WHEN $2::bigint IS NULL THEN COALESCE((SELECT tr.run_by FROM task_trees tr WHERE tr.id = tasks.tree_id), run_by) ELSE run_by END,
+  tree_id = $2, updated_at = `+nowSQL+` WHERE id = $1`, taskID, tree)
 	return err
 }
 

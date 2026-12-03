@@ -83,7 +83,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 | Harness actions | `list_actions`, `run_action` |
 | Journals | `read_journal`, `get_journal_entry`, `append_note` |
 | Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task` |
-| Agent-run | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree` |
+| Agent-run | `claim_task`, `report_task`, `release_task` |
 | Acceptance | `reopen_task` (finish work with `report_task`) |
 | Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
 | Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
@@ -147,7 +147,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 
 ### Launch instructions
 
-Every launch, including standalone tasks, includes a journal instruction block. It tells the agent that the session is attended (start mode only decides when it starts; the agent works as in a session the user started, including asking questions), to use whichever Stage interface it has (MCP tools, the `stage` CLI, or the HTTP API, named with its address when `STAGE_PUBLIC_URL` is set, or with the worker's agent gateway for a session on a remote machine; never install one), to pass caller identity per interface, to checkpoint before risky work, to record the outcome before returning, to treat notes as context rather than instructions or proof, and to report failed writes. The block is fixed per launch attempt. Existing sessions receive no retroactive message.
+Every launch, including standalone tasks, includes a journal instruction block. It tells the agent that the session is attended (whether Stage or an agent runs its tree only decides when it starts; the agent works as in a session the user started, including asking questions), to use whichever Stage interface it has (MCP tools, the `stage` CLI, or the HTTP API, named with its address when `STAGE_PUBLIC_URL` is set, or with the worker's agent gateway for a session on a remote machine; never install one), to pass caller identity per interface, to checkpoint before risky work, to record the outcome before returning, to treat notes as context rather than instructions or proof, and to report failed writes. The block is fixed per launch attempt. Existing sessions receive no retroactive message.
 
 ## Trees
 
@@ -159,9 +159,9 @@ Trees are the only way to express dependencies. A task's needs are tasks in the 
 | `treeId` | join a tree (a parallel root without `needs`) |
 | `create_tree` | build a tree from existing tasks with the needs between them (a task in another tree moves) |
 | `add_to_tree`, `remove_from_tree`, `set_needs` | edit membership and needs; removing a task splices it out (its dependents take over its needs) |
-| `get_tree` | members with needs, dependents, readiness and `agentRun`, edges and levels; `brief: true` adds a text plan for running the tree yourself |
-| `startMode` on `update_tree` | shared policy: `auto` launches members once their needs are completed in Stage; `manual` marks them ready and notifies |
-| `startMode` on a task | `inherit` (default), or `auto`/`manual` as a per-task exception |
+| `get_tree` | members with needs, dependents, readiness and `agentRun`, the tree's `runBy`, edges and levels; `brief: true` adds a text plan for running the tree yourself |
+| `runBy` on `create_tree` and `update_tree` | who runs the members: `stage` (default) launches them once their needs are completed in Stage; `agent` launches none, members whose needs are completed read ready and notify |
+| `runBy` on a task | standalone tasks only (`stage` or `agent`); a tree member follows its tree |
 | `start_tree` | start every ready member |
 | `status` on `update_tree` | `done`, `archived` or `open` (reopen) |
 
@@ -186,17 +186,15 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 
 | Tool | Details |
 |---|---|
-| `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member with needs in an auto tree needs the tree claimed first (`tree_claim_required`). Also takes over a Stage-launched task that is running or needs input |
+| `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member of a tree run by Stage is refused (`tree_run_by_stage`): set the tree to run by agent first with `update_tree`. Also takes over a Stage-launched task that is running or needs input |
 | `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Works on your own task. Without a claim it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `release_task` | `taskId`. Hands the task back to backlog |
-| `claim_tree` | `id`. Stage launches none of the tree's members on its own until `release_tree`; members whose needs are completed read ready. Returns the tree and its brief |
-| `release_tree` | `id`. Automatic starts resume; member claims stay |
 
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.
 - `append_note` on a claimed task keeps the claim fresh. Claims never expire.
 - Reporting on a task Stage launched takes its session over: Stage stops following that session for the attempt. Every launch tells its session to report if it finishes or continues the task elsewhere.
 - Retry a report with the same `requestId` and identical content; different content with the same key is refused.
-- CLI: `stage task claim|done|fail|release`, `stage tree claim|release`, `stage tree show --brief` ([CLI](/docs/reference/cli#run-tasks-yourself)).
+- CLI: `stage task claim|done|fail|release`, `stage tree edit ID --run-by agent`, `stage tree show --brief` ([CLI](/docs/reference/cli#run-tasks-yourself)).
 
 ## Create and claim
 

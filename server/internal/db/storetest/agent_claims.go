@@ -17,7 +17,7 @@ import (
 func init() {
 	register("AgentClaimReportCompletes", caseAgentClaimReportCompletes)
 	register("AgentClaimGates", caseAgentClaimGates)
-	register("AgentTreeClaimPausesAutoStarts", caseAgentTreeClaimPausesAutoStarts)
+	register("AgentRunTreePausesAutoStarts", caseAgentRunTreePausesAutoStarts)
 	register("AgentReportTakesSessionOver", caseAgentReportTakesSessionOver)
 	register("AgentClaimRelease", caseAgentClaimRelease)
 	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
@@ -120,9 +120,10 @@ func caseAgentClaimReportCompletes(t *testing.T, open Factory) {
 	}
 }
 
-// caseAgentClaimGates: a claim needs completed prerequisites, refuses an
-// auto tree member outside a claimed tree, and refuses finished work;
-// reports validate their content.
+// caseAgentClaimGates: a claim needs completed prerequisites, refuses a
+// backlog member of a tree run by Stage (roots included; ADR 0023) but takes
+// a launched member over, and refuses finished work; reports validate their
+// content.
 func caseAgentClaimGates(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	agent := asAgent(ctx, nil)
@@ -132,18 +133,30 @@ func caseAgentClaimGates(t *testing.T, open Factory) {
 	if _, err := s.ClaimTask(agent, b.ID); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
 		t.Fatalf("claimed a blocked task: %v", err)
 	}
-	// A root of an auto tree: Stage never launches it on its own.
+	// A root of a tree run by Stage: switch the tree first.
+	_, err := s.ClaimTask(agent, a.ID)
+	if conflictCode(err) != "tree_run_by_stage" || !strings.Contains(err.Error(), "--run-by agent") {
+		t.Fatalf("claimed a root of a tree run by Stage: %v", err)
+	}
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
+		t.Fatal(err)
+	}
 	mustClaim(t, s, agent, a.ID)
 	if _, err := s.ReportTask(agent, a.ID, done("a done", "r-a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClaimTask(agent, b.ID); conflictCode(err) != "tree_claim_required" {
-		t.Fatalf("claimed an auto tree member: %v", err)
-	}
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
-		t.Fatal(err)
-	}
 	mustClaim(t, s, agent, b.ID)
+
+	// A launched member of a tree run by Stage is taken over.
+	x := mustTask(t, s, ctx, p.ID, "x", nil)
+	y := mustTask(t, s, ctx, p.ID, "y", []int64{x.ID})
+	launch(t, s, ctx, x.ID, "th-x", db.StateRunning)
+	if got := mustClaim(t, s, agent, x.ID); !got.Task.AgentRun.TookOver || got.Task.AgentRun.ViaTree {
+		t.Fatalf("takeover in a tree run by Stage %+v", got.Task.AgentRun)
+	}
+	if getTask(t, s, ctx, y.ID).RunBy != db.RunByStage {
+		t.Fatal("takeover changed the tree's run by")
+	}
 
 	solo := mustTask(t, s, ctx, p.ID, "solo", nil)
 	if _, err := s.ReportTask(agent, solo.ID, done("x", "r-solo")); err == nil || !strings.Contains(err.Error(), "Claim it first") {
@@ -165,10 +178,10 @@ func caseAgentClaimGates(t *testing.T, open Factory) {
 	}
 }
 
-// caseAgentTreeClaimPausesAutoStarts: while a tree is claimed Stage
-// launches none of its members (released members read ready); release
-// resumes automatic starts and keeps member claims.
-func caseAgentTreeClaimPausesAutoStarts(t *testing.T, open Factory) {
+// caseAgentRunTreePausesAutoStarts: while a tree is run by agent Stage
+// launches none of its members (released members read ready); switching
+// it back to Stage resumes automatic starts and keeps member claims.
+func caseAgentRunTreePausesAutoStarts(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	agent := asAgent(ctx, nil)
 	p := mustProject(t, s, ctx, "proj-tree")
@@ -176,13 +189,13 @@ func caseAgentTreeClaimPausesAutoStarts(t *testing.T, open Factory) {
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
 	c := mustTask(t, s, ctx, p.ID, "c", []int64{a.ID})
 	tree := *b.TreeID
-	d, created, err := s.ClaimTree(agent, tree)
-	if err != nil || !created || d.AgentRun == nil || d.AgentRun.Actor != "agent" {
-		t.Fatalf("claim tree: %+v %v %v", d.AgentRun, created, err)
+	runBy := func(v db.RunBy) {
+		t.Helper()
+		if d, err := s.UpdateTree(agent, tree, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: v}}); err != nil || d.RunBy != v {
+			t.Fatalf("run by %s: %+v %v", v, d, err)
+		}
 	}
-	if _, again, err := s.ClaimTree(agent, tree); err != nil || again {
-		t.Fatalf("second tree claim: %v %v", again, err)
-	}
+	runBy(db.RunByAgent)
 	r := mustClaim(t, s, agent, a.ID)
 	if r.Task.AgentRun == nil || !r.Task.AgentRun.ViaTree {
 		t.Fatalf("member claim %+v", r.Task.AgentRun)
@@ -192,28 +205,23 @@ func caseAgentTreeClaimPausesAutoStarts(t *testing.T, open Factory) {
 	}
 	launchable, err := s.LaunchableForConnection(ctx, 0)
 	if err != nil || len(launchable) != 0 {
-		t.Fatalf("claimed tree launchable %v %v", launchable, err)
+		t.Fatalf("agent-run tree launchable %v %v", launchable, err)
 	}
 	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" {
 		t.Fatalf("released member reads %s", readiness(got))
 	}
 	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: b.ID, From: []db.TaskState{db.StateBacklog}, To: db.StateLaunching, BeginAttempt: true, RequireAuto: true}); err == nil {
-		t.Fatal("automatic launch in a claimed tree")
+		t.Fatal("automatic launch in a tree run by agent")
 	}
 	mustClaim(t, s, agent, c.ID)
 
-	if _, err := s.ReleaseTree(agent, tree); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.ReleaseTree(agent, tree); err == nil {
-		t.Fatal("released an unclaimed tree")
-	}
+	runBy(db.RunByStage)
 	launchable, err = s.LaunchableForConnection(ctx, 0)
 	if err != nil || !slices.Equal(launchable, []int64{b.ID}) {
-		t.Fatalf("after release launchable %v %v", launchable, err)
+		t.Fatalf("run by Stage launchable %v %v", launchable, err)
 	}
 	if got := getTask(t, s, ctx, c.ID); got.AgentRun == nil || !got.AgentRun.Active || got.State != db.StateRunning {
-		t.Fatalf("member claim after tree release %+v %s", got.AgentRun, got.State)
+		t.Fatalf("member claim after switching to Stage %+v %s", got.AgentRun, got.State)
 	}
 }
 

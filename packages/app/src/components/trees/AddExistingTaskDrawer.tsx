@@ -50,7 +50,7 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
   const footer = (
     <>
       <Meta small className="min-w-0 flex-1 md:text-right">
-        {picked === null ? "required: a task" : joinSummary(picked.id, chosenTasks, picked.startMode ?? tree.startMode)}
+        {picked === null ? "required: a task" : joinSummary(picked.id, chosenTasks, tree.runBy)}
       </Meta>
       <Button variant="primary" busy={add.isPending} disabled={picked === null} onClick={() => picked !== null && add.mutate(picked)}>
         Add to tree

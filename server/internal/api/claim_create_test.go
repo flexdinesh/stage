@@ -39,7 +39,7 @@ func TestCreateAndClaimTask(t *testing.T) {
 	if msg := e.refused("POST", "/api/tasks", e.taskBody(p.ID, "After", map[string]any{"needsSession": e.t3Session(s)}), 400); !strings.Contains(msg, "needsSession was removed") {
 		t.Fatalf("needsSession: %q", msg)
 	}
-	after := e.task(p.ID, "After", map[string]any{"needs": []int64{got.Task.ID}, "startMode": "auto"})
+	after := e.task(p.ID, "After", map[string]any{"needs": []int64{got.Task.ID}})
 	if after.Readiness == nil || *after.Readiness != "blocked" {
 		t.Fatalf("dependent of a claimed task %+v", after)
 	}

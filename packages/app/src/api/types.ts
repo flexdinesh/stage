@@ -15,11 +15,14 @@ export const TASK_STATES = [
 ] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
-/** When a tree member launches once its needs are completed: auto (the server launches it) or manual (it reads ready). */
-export const START_MODES = ["auto", "manual"] as const;
-export type StartMode = (typeof START_MODES)[number];
+/**
+ * Who runs a tree or task (ADR 0023): stage (Stage launches a member once its needs are completed; roots wait for a
+ * start) or agent (Stage launches nothing on its own; a member whose needs are completed reads ready to claim).
+ */
+export const RUN_BY = ["stage", "agent"] as const;
+export type RunBy = (typeof RUN_BY)[number];
 
-/** A backlog tree member: blocked (a need is incomplete) or ready (every need completed and manual, or no needs). */
+/** A backlog tree member: blocked (a need is incomplete) or ready (every need completed in a tree run by agent, or no needs). */
 export type Readiness = "blocked" | "ready";
 
 // ---- Shared ----
@@ -698,10 +701,8 @@ export interface Task {
   /** The task's tree; null outside one. */
   treeId: number | null;
   treeTitle: string | null;
-  /** The task's own start mode; null inherits the tree's. */
-  startMode: StartMode | null;
-  /** startMode, else the tree's; null outside a tree. */
-  effectiveStartMode: StartMode | null;
+  /** Who runs it: its tree's for a member, else its own. */
+  runBy: RunBy;
   /** Backlog tree members only; null otherwise. */
   readiness: Readiness | null;
   /** Tasks (same tree) this one needs, by id. */
@@ -763,18 +764,10 @@ export interface AgentRun {
   /** The claimant's session, when it called from one. */
   session: SessionRef | null;
   sessionTitle: string | null;
-  /** Claimed while its tree was agent-claimed. */
+  /** Claimed while its tree was run by agent. */
   viaTree: boolean;
   /** Claimed from a Stage-launched session, which Stage no longer follows for this attempt. */
   tookOver: boolean;
-}
-
-/** A tree's open agent claim: Stage launches none of its members on its own while set. */
-export interface TreeAgentRun {
-  actor: AgentRunActor;
-  claimedAt: string;
-  session: SessionRef | null;
-  sessionTitle: string | null;
 }
 
 /** POST /tasks/:id/claim. */
@@ -951,7 +944,7 @@ export interface CompletionPreview {
   evidenceVersion: string;
   evidence: AcceptedEvidence;
   blockedReason: string;
-  dependents: { taskId: number; title: string; claimed: boolean; startMode: StartMode | null }[];
+  dependents: { taskId: number; title: string; claimed: boolean; runBy: RunBy }[];
 }
 export interface AcceptanceRequest {
   requestId: string;
@@ -988,7 +981,8 @@ export type TreeStatus = "open" | "done" | "archived";
 export interface Tree {
   id: number;
   title: string;
-  startMode: StartMode;
+  /** Who runs its members; they follow it. */
+  runBy: RunBy;
   status: TreeStatus;
   /** When it was marked done or archived; null while open. */
   closedAt: string | null;
@@ -1000,8 +994,6 @@ export interface Tree {
   updatedAt: string;
   /** Server eligibility: deletion must not discard recorded work, including departed members. */
   deletable: boolean;
-  /** The tree's open agent claim (ADR 0016); null when none. */
-  agentRun: TreeAgentRun | null;
 }
 
 /** taskId needs needId. */
@@ -1066,13 +1058,13 @@ export interface TreeMemberRequest {
 
 export interface CreateTreeRequest {
   title: string;
-  startMode?: StartMode;
+  runBy?: RunBy;
   tasks: TreeMemberRequest[];
 }
 
 export interface UpdateTreeRequest {
   title?: string;
-  startMode?: StartMode;
+  runBy?: RunBy;
   status?: TreeStatus;
 }
 
@@ -1206,8 +1198,8 @@ export interface CreateTaskRequest {
   treeId?: number;
   /** Tasks this one needs (not with start). */
   needs?: number[];
-  /** Omitted inherits the tree's. */
-  startMode?: StartMode;
+  /** A standalone task's own; a task joining a tree (treeId, needs) follows the tree. Omitted: stage. */
+  runBy?: RunBy;
   /** Staged uploads to attach (max 8). */
   attachmentIds?: number[];
   start?: boolean;
@@ -1226,8 +1218,8 @@ export interface UpdateTaskRequest {
   projectId?: number;
   title?: string;
   prompt?: string;
-  /** Backlog only: null inherits the tree's. */
-  startMode?: StartMode | null;
+  /** Backlog, standalone only (a member follows its tree). */
+  runBy?: RunBy;
   /** Backlog only: the exact image set (task's own ids + staged uploads). */
   attachmentIds?: number[];
 }

@@ -480,7 +480,7 @@ func caseJournalTreeMutationEvents(t *testing.T, open Factory) {
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", nil)
 	tr := mustTree(t, s, ctx, "tree", "", db.TreeMember{TaskID: a.ID}, db.TreeMember{TaskID: b.ID})
-	if _, err := s.UpdateTree(ctx, tr.ID, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}, StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, tr.ID, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}, RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetNeeds(ctx, b.ID, []int64{a.ID}); err != nil {

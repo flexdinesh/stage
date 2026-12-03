@@ -36,12 +36,15 @@ func TestAgentRunCommands(t *testing.T) {
 		t.Fatalf("tree show without --brief printed a brief: %s", stdout)
 	}
 
-	code, stdout, stderr = h.run("", "tree", "claim", tree)
-	if code != 0 || !strings.Contains(stdout, "Agent-run") {
-		t.Fatalf("tree claim: %d %s %s", code, stdout, stderr)
+	if code, stdout, stderr := h.run("", "tree", "claim", tree); code == 0 {
+		t.Fatalf("tree claim still exists: %s %s", stdout, stderr)
 	}
-	if code, stdout, _ := h.run("", "tree", "show", tree); code != 0 || !strings.Contains(stdout, "agent-run") {
-		t.Fatalf("tree show of a claimed tree: %s", stdout)
+	code, stdout, stderr = h.run("", "tree", "edit", tree, "--run-by", "agent")
+	if code != 0 {
+		t.Fatalf("tree edit --run-by agent: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "tree", "show", tree); code != 0 || !strings.Contains(stdout, "(run by agent)") {
+		t.Fatalf("tree show of an agent-run tree: %s", stdout)
 	}
 
 	code, stdout, stderr = h.run("", "task", "claim", fmt.Sprint(a.ID))
@@ -84,12 +87,5 @@ func TestAgentRunCommands(t *testing.T) {
 	code, stdout, stderr = h.run("", "task", "release", fmt.Sprint(b.ID), "--json")
 	if released := decode[client.Task](t, stdout); code != 0 || released.State != db.StateBacklog || released.AgentRun != nil {
 		t.Fatalf("task release: %d %s %s", code, stdout, stderr)
-	}
-
-	if code, _, stderr := h.run("", "tree", "release", tree); code != 0 {
-		t.Fatalf("tree release: %s", stderr)
-	}
-	if code, _, stderr := h.run("", "tree", "release", tree); code != 1 || !strings.Contains(stderr, "not claimed") {
-		t.Fatalf("second tree release: %d %s", code, stderr)
 	}
 }

@@ -9,9 +9,9 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-func mustTree(t *testing.T, s *db.Store, ctx context.Context, title string, mode db.StartMode, members ...db.TreeMember) db.TreeDetail {
+func mustTree(t *testing.T, s *db.Store, ctx context.Context, title string, runBy db.RunBy, members ...db.TreeMember) db.TreeDetail {
 	t.Helper()
-	tree, err := s.CreateTree(ctx, db.NewTree{Title: title, StartMode: mode, Tasks: members})
+	tree, err := s.CreateTree(ctx, db.NewTree{Title: title, RunBy: runBy, Tasks: members})
 	if err != nil {
 		t.Fatalf("create tree %q: %v", title, err)
 	}
@@ -141,14 +141,14 @@ func TestJournalEventRowsExact(t *testing.T) {
 	}
 
 	since = lastJournalID(t, ctx)
-	if _, err := s.UpdateTree(ctx, tr.ID, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}, StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, tr.ID, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}, RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateTree(ctx, tr.ID, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}}); err != nil {
 		t.Fatal(err)
 	}
 	wantRows(t, "update tree", journalRows(t, ctx, since), []string{
-		"event tree_config_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- Title: tree -> renamed; start mode: auto -> manual",
+		"event tree_config_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- Title: tree -> renamed; run by: stage -> agent",
 	})
 
 	// A note protects its task and tree and stamps the tree's updated_at.
@@ -271,7 +271,7 @@ func TestJournalEventRowsExact(t *testing.T) {
 		"event needs_changed task=- tree=4 src=8 sess=- att=- from=- to=- by=1 m=- Added need #7",
 		"event task_created task=8 tree=4 src=- sess=- att=0 from=- to=- by=1 m=- created",
 	})
-	if _, err := s.UpdateTree(ctx, *h.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *h.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	setState(t, s, ctx, g.ID, db.StateDone)

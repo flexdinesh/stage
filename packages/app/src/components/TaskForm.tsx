@@ -4,8 +4,8 @@ import { useApi } from "../platform/context.tsx";
 import { useConnectionCapabilities, usePreferences, useInvalidateWork, useProjects, useSchedulePreview } from "../api/queries.ts";
 import {
   type ExecutionConfig,
+  type RunBy,
   type Schedule,
-  type StartMode as TreeStartMode,
   type Task,
 } from "../api/types.ts";
 import {
@@ -25,7 +25,8 @@ import {
   type RepeatSpec,
 } from "../lib/schedules.ts";
 import { isFullyEditable } from "../lib/tasks.ts";
-import { blockedStartModes, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, type TaskTemplate, type TreeStartChoice } from "../lib/taskForm.ts";
+import { blockedStartModes, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, type TaskTemplate } from "../lib/taskForm.ts";
+import { RUN_BY_OPTIONS, standaloneRunByCaption } from "../lib/trees.ts";
 import { operationReason } from "../lib/launch.ts";
 import { LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
 import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
@@ -79,8 +80,8 @@ interface FormState {
   prompt: string;
   notes: string;
   mode: StartMode;
-  /** Tree member's own start mode; inherit follows the tree. */
-  treeStart: TreeStartChoice;
+  /** A standalone task's run by (a tree member follows its tree). */
+  runBy: RunBy;
   repeat: RepeatSpec;
   /** IANA zone for the repeat. */
   tz: string;
@@ -97,7 +98,7 @@ type Template = Pick<
   | "prompt"
 >;
 
-function fromTemplate(t: Template): Omit<FormState, "mode" | "treeStart" | "repeat" | "tz"> {
+function fromTemplate(t: Template): Omit<FormState, "mode" | "runBy" | "repeat" | "tz"> {
   return {
     projectId: String(t.projectId),
     title: t.title,
@@ -111,19 +112,10 @@ export interface TreePrefill {
   treeId: number;
   treeTitle: string;
   needs: number[];
-  /** The tree's start mode (names what Inherit means). */
-  startMode?: TreeStartMode;
+  /** The tree's run by; the new task follows it. */
+  runBy?: RunBy;
 }
 
-
-/** Start mode select options; Inherit names the tree's mode when known. */
-function treeStartOptions(inherited: TreeStartMode | null): { value: TreeStartChoice; label: string }[] {
-  return [
-    { value: "inherit", label: inherited === null ? "Inherit from tree" : `Inherit (tree: ${inherited})` },
-    { value: "auto", label: "Auto: starts when its needs are completed" },
-    { value: "manual", label: "Manual: reads ready, you start it" },
-  ];
-}
 
 /** Start options for a new task: a task with needs waits in backlog; tree tasks never repeat (schedules take no tree). */
 function newModes(tree: TreePrefill | undefined): readonly StartMode[] {
@@ -139,8 +131,8 @@ function initialState(
   tree: TreePrefill | undefined,
 ): FormState {
   const tz = browserTimeZone();
-  const treeStart: TreeStartChoice = task?.startMode ?? "inherit";
-  const timing = { treeStart, repeat: DEFAULT_REPEAT, tz };
+  const runBy: RunBy = task?.runBy ?? "stage";
+  const timing = { runBy, repeat: DEFAULT_REPEAT, tz };
   if (schedule !== undefined) {
     return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
@@ -277,9 +269,9 @@ function TaskFormDrawer({
   const snippetProject = projectId ?? null;
   const showPlanningProject = isNew && planning;
   const projects = useProjects("false", { enabled: showPlanningProject });
-  // A tree member (or a new task joining a tree) picks its own start mode; backlog only.
-  const inTree = isNew ? defaultTree !== undefined : task !== undefined && task.treeId !== null && full;
-  const inheritedMode = isNew ? (defaultTree?.startMode ?? null) : task !== undefined && task.startMode === null ? task.effectiveStartMode : null;
+  // A standalone task picks who runs it (backlog only); a tree member follows its tree. Schedules take no run by.
+  const standalone = copySource === undefined && mode !== "repeat" &&
+    (isNew ? defaultTree === undefined : task !== undefined && task.treeId === null && full);
   const { tzValid, cron, previewInput, preview, previewStale, previewError } = useRepeatTiming({ ...s, mode });
 
   function resetConfig() {
@@ -328,7 +320,7 @@ function TaskFormDrawer({
           full,
           template: template(),
           attachmentIds: images.ids,
-          treeStart: inTree ? s.treeStart : null,
+          runBy: standalone ? s.runBy : null,
         });
         // Nothing changed: no request, so nothing on the server is touched.
         if (Object.keys(body).length === 0) return { kind: "task", task };
@@ -339,7 +331,7 @@ function TaskFormDrawer({
         attachmentIds: images.ids,
         startNow: mode === "now",
         tree: defaultTree,
-        treeStart: s.treeStart,
+        runBy: standalone ? s.runBy : "stage",
       });
       return { kind: "task", task: await api.createTask(body) };
     },
@@ -515,22 +507,12 @@ function TaskFormDrawer({
             </div>
           </FieldGroup>
         ) : null}
-        {inTree ? (
-          <Field label="Tree start" className="md:max-w-sm">
-            {(id) => (
-              <Combobox
-                id={id}
-                value={s.treeStart}
-                onChange={(next) => {
-                  const picked = treeStartOptions(inheritedMode).find((o) => o.value === next);
-                  if (picked !== undefined) set({ treeStart: picked.value });
-                }}
-                listLabel="Tree start modes"
-                className="w-full"
-                options={treeStartOptions(inheritedMode)}
-              />
-            )}
-          </Field>
+        {standalone ? (
+          <FieldGroup start label="Run by" hint={standaloneRunByCaption(s.runBy)}>
+            <div>
+              <Segmented label="Run by" options={RUN_BY_OPTIONS} value={s.runBy} onChange={(runBy) => set({ runBy })} />
+            </div>
+          </FieldGroup>
         ) : null}
         {mode === "repeat" ? (
           <RepeatFields

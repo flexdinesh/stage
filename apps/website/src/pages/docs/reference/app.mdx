@@ -55,7 +55,7 @@ Task states, actions and completion: [Tasks](/docs/concepts/tasks).
 ## Trees
 
 - **Trees page**: Active trees (most pressing first) and Completed in the last 7 days, with a count strip by each tree's next step. Each tree shows its last activity and created date and expands to its members in level order. Closed and All add done, completed and archived trees.
-- **Tree view**: a list in level order with each task's needs and time in its state, or a top-down graph of execution steps and which needs are met. A side panel shows the tree's day-grouped activity or, for a selected task, its needs and start mode.
+- **Tree view**: a list in level order with each task's needs and time in its state, or a top-down graph of execution steps and which needs are met. A side panel shows the tree's day-grouped activity or, for a selected task, its needs. **Run by** on the tree header switches who runs the tree: Stage or an agent.
 - **Task detail** has a Tree panel with the same controls, or **Add to tree** (a new tree or an active one).
 
 How trees work: [Trees](/docs/concepts/trees).
@@ -108,7 +108,7 @@ Each connection keeps its own new-task defaults in its Manage drawer (Settings >
 |---|---|---|---|
 | Tasks | Needs input | a task or session asks a question or an approval | on |
 | Tasks | Failed | a run failed | on |
-| Tasks | Ready to start | a manual tree task can start; the notification offers Start | on |
+| Tasks | Ready to start | a task in a tree run by an agent can start; the notification offers Start | on |
 | Tasks | Completed | the harness or an agent completed a task | on |
 | Trees | Tree completed | the harness or an agent completed a tree's last task | on |
 | Schedules | Run started | a cron fire started a task (Run now never notifies) | off |

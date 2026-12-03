@@ -210,7 +210,7 @@ func TestMigrationTrees(t *testing.T) {
 	}
 	for id, title := range map[int64]string{1: "Build", 4: "Planner"} {
 		tree, err := s.GetTree(ctx, id)
-		if err != nil || tree.Title != title || tree.StartMode != StartAuto {
+		if err != nil || tree.Title != title || tree.RunBy != RunByStage {
 			t.Fatalf("tree %d %+v %v", id, tree.Tree, err)
 		}
 	}

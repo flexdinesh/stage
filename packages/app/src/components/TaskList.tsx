@@ -284,6 +284,9 @@ export function TaskRow({
               <span className="max-w-[26ch] truncate">{task.treeTitle ?? `tree ${treeLink}`}</span>
             </TextLink>
           )}
+          {task.runBy === "agent" && task.acceptanceId === null ? (
+            <span title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
+          ) : null}
           {chip === null ? null : (
             <TextLink to={chip.to} variant="muted" title={chip.title} className="inline-flex items-center gap-1 tabular md:hidden">
               {chip.icon}

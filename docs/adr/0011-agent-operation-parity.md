@@ -15,6 +15,9 @@ sessions; answering, messaging and queue writes are a person's.
 [ADR 0022](0022-claim-replaces-adoption.md) removes the opening prompt row
 and session roster search: a session tracks its own work by creating and
 claiming a task.
+[ADR 0023](0023-run-by.md) amends the agent-run row: tree claims are
+removed; an agent sets a tree's `runBy` to `agent` (`update_tree`)
+instead.
 [Current agent interface](../api.md#agent-interface)
 
 ## Context
@@ -46,11 +49,11 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 | Group membership | `POST /api/project-groups/membership` | `preview_membership`, `set_membership` | `stage call` |
 | Workspace add ([ADR 0012](0012-harness-workspace-add.md)) | `GET /api/connections/{id}/capabilities` (`workspaceSources`), `POST /api/connections/{id}/workspaces` | `list_workspace_sources`, `add_workspace` | `stage workspaces sources\|add` |
 | Snippets and attachments | `/api/snippets` CRUD, `DELETE /api/attachments/{id}` | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` | `stage call` |
-| Agent-run tasks ([ADR 0016](0016-agent-run-tasks.md)) | `POST /api/tasks/{id}/claim\|report\|release`, `POST /api/trees/{id}/claim\|release`, `GET /api/trees/{id}?brief=1` | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree`, `get_tree {brief}` | `stage task claim\|done\|fail\|release`, `stage tree claim\|release`, `stage tree show --brief` |
+| Agent-run tasks ([ADR 0016](0016-agent-run-tasks.md), [ADR 0023](0023-run-by.md)) | `POST /api/tasks/{id}/claim\|report\|release`, `PATCH /api/trees/{id}` `runBy`, `GET /api/trees/{id}?brief=1` | `claim_task`, `report_task`, `release_task`, `update_tree {runBy}`, `get_tree {brief}` | `stage task claim\|done\|fail\|release`, `stage tree edit --run-by`, `stage tree show --brief` |
 
 Agent completion runs the same transaction as a person's: it saves the
-evidence, updates the tree and releases dependents, which launch in auto
-trees.
+evidence, updates the tree and releases dependents, which launch in trees
+run by Stage.
 
 ### Never on its own work
 
@@ -107,8 +110,8 @@ may run can still require the confirmation a person gives: MCP
 
 ## Consequences and risks
 
-- An agent can release dependents with no person in the loop. Auto trees
-  then launch work on the agent's word. The guide tells agents to leave
+- An agent can release dependents with no person in the loop. Trees run
+  by Stage then launch work on the agent's word. The guide tells agents to leave
   acceptance to the user unless asked. Reopen and the journal event make it
   visible and reversible before a claim.
 - ~~One agent can approve another session's permission prompt or answer its

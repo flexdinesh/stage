@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { useInvalidateWork, useTree } from "../api/queries.ts";
-import type { StartMode, TreeDetail, TreeStatus } from "../api/types.ts";
+import type { RunBy, TreeDetail, TreeStatus } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { IconBack, IconPlus } from "../components/icons.tsx";
@@ -11,7 +11,7 @@ import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
-import { CopyForAgent, TreeAgentRunStrip } from "../components/AgentRun.tsx";
+import { CopyForAgent } from "../components/AgentRun.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
@@ -19,14 +19,9 @@ import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
 import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PickerButton, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
-import { closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
+import { RUN_BY_OPTIONS, closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
 import { CopyLinkPair, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
-
-const MODE_OPTIONS: { value: StartMode; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "manual", label: "Manual" },
-];
 
 type TreeTab = "tasks" | "notes" | "activity";
 
@@ -206,7 +201,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id, title: tree.title };
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
-  const mode = useMutation({ mutationFn: (startMode: StartMode) => api.updateTree(tree.id, { startMode }), onSettled: invalidate });
+  const runBy = useMutation({ mutationFn: (next: RunBy) => api.updateTree(tree.id, { runBy: next }), onSettled: invalidate });
   const status = useMutation({ mutationFn: (next: TreeStatus) => api.updateTree(tree.id, { status: next }), onSettled: invalidate });
   const leave = async () => {
     await navigate("/trees");
@@ -229,7 +224,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       treeId: tree.id,
       treeTitle: tree.title,
       needs: selected === null ? [] : [selected.id],
-      startMode: tree.startMode,
+      runBy: tree.runBy,
     });
   };
 
@@ -281,7 +276,10 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             <>
               <CopyLinkPair subject={linkSubject} />
               <CopyForAgent kind="tree" id={tree.id} />
-              <Segmented label="Tree start mode" options={MODE_OPTIONS} value={tree.startMode} onChange={(m) => m !== tree.startMode && mode.mutate(m)} />
+              <span className="inline-flex items-center gap-2" title={tree.runBy === "agent" ? "An agent runs its members: Stage launches none on its own" : "Stage launches members once their needs are completed"}>
+                <span className="label-caps text-muted" aria-hidden="true">Run by</span>
+                <Segmented label="Run by" options={RUN_BY_OPTIONS} value={tree.runBy} onChange={(m) => m !== tree.runBy && runBy.mutate(m)} />
+              </span>
               <TreeMenu tree={tree} onPick={onMenu} />
               <Button onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
                 <IconPlus size={14} />
@@ -310,7 +308,6 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       )}
 
       <div className="flex flex-col gap-3.5">
-        <TreeAgentRunStrip tree={tree} />
         {confirming === "dissolve" ? (
           <ConfirmInline danger confirmLabel="Dissolve" busy={dissolve.isPending} onConfirm={() => dissolve.mutate()} onCancel={() => setConfirming(null)}>
             Dissolve this tree? Its {tree.tasks.length} tasks stay in stage; their needs and tree membership go. The tree is archived and its history stays here.
@@ -321,7 +318,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             be undone.
           </ConfirmInline>
         ) : null}
-        <ErrorText error={mode.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
+        <ErrorText error={runBy.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
         {startFailures.length === 0 ? null : (
           <Alert tone="bad">
             {startFailures.map((f) => (

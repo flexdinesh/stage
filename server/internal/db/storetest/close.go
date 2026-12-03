@@ -134,7 +134,7 @@ func caseMarkTreeDoneAndReopen(t *testing.T, open Factory) {
 	wantConflict(t, s.RemoveFromTree(ctx, tree, c.ID), "is done")
 	_, err = s.StartableInTree(ctx, tree)
 	wantConflict(t, err, "is done")
-	_, err = s.UpdateTree(ctx, tree, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}})
+	_, err = s.UpdateTree(ctx, tree, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}})
 	wantConflict(t, err, "is done")
 	_, err = s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "e", Prompt: "p",
 		TreeID: &tree})
@@ -165,7 +165,7 @@ func caseClosedTreeReleasesNothing(t *testing.T, open Factory) {
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
 	launch(t, s, ctx, a.ID, "th-a", db.StateDone)
 	acceptTask(t, s, ctx, a.ID)
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartAuto}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByStage}}); err != nil {
 		t.Fatal(err)
 	}
 	if ids, err := s.LaunchableTasks(ctx); err != nil || !slices.Equal(ids, []int64{b.ID}) {
@@ -184,7 +184,7 @@ func caseClosedTreeReleasesNothing(t *testing.T, open Factory) {
 	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeOpen); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeArchived); err != nil {

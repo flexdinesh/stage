@@ -83,40 +83,6 @@ func (s *server) releaseTask(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// claimTree: POST /api/trees/{id}/claim. 201 when this call claimed it.
-// The response carries the tree brief.
-func (s *server) claimTree(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	tree, created, err := s.Store.ClaimTree(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-		s.treeChanged()
-	}
-	return s.writeTreeBrief(w, r, status, tree, true)
-}
-
-// releaseTree: POST /api/trees/{id}/release. Automatic starts resume.
-func (s *server) releaseTree(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	tree, err := s.Store.ReleaseTree(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.treeDetail(tree))
-	return nil
-}
-
 // treeBriefJSON is a tree detail with the agent brief.
 type treeBriefJSON struct {
 	treeDetailJSON

@@ -2,24 +2,16 @@ import { useMutation } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../../api/queries.ts";
 import { useNewTask } from "../NewTask.tsx";
-import type { StartMode, Task, TreeDetail, UpdateTaskRequest } from "../../api/types.ts";
+import type { Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
-import { needCandidates, startModeCaption, treeClosed } from "../../lib/trees.ts";
+import { needCandidates, runByCaption, treeClosed } from "../../lib/trees.ts";
 import { StateControl } from "../StateControl.tsx";
 import { HarnessName } from "../HarnessName.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
-import { Button, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, Segmented, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
+import { Button, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
 import { NeedsPicker } from "./NeedsPicker.tsx";
 import { NodeAction, NodeChip } from "./TreeNode.tsx";
-
-type ModeChoice = "inherit" | StartMode;
-
-const MODE_OPTIONS: { value: ModeChoice; label: string }[] = [
-  { value: "inherit", label: "Inherit" },
-  { value: "auto", label: "Auto" },
-  { value: "manual", label: "Manual" },
-];
 
 function Section({ label, meta, children }: { label: string; meta?: ReactNode; children: ReactNode }) {
   return (
@@ -106,8 +98,8 @@ export function TreeNodePanel({
 /**
  * A member's tree controls (tree view side panel, task detail Tree panel): needs (remove, cycle-safe add),
  * dependents (stacked New task and Existing task buttons, each captioned: a task added from here waits for this one),
- * start mode, then Remove from tree. Edits apply at once; needs and mode
- * change only in backlog. A done or archived tree is read-only (reopen it first). Member lines select
+ * who runs it (its tree's run by, set on the tree), then Remove from tree. Edits apply at once; needs change only in
+ * backlog. A done or archived tree is read-only (reopen it first). Member lines select
  * (`onSelect`) or open the task.
  */
 export function TreeNodeEditor({
@@ -136,18 +128,12 @@ export function TreeNodeEditor({
   const candidates = needCandidates(tree.tasks, task.id);
 
   const setNeeds = useMutation({ mutationFn: (next: number[]) => api.setNeeds(task.id, next), onSettled: invalidate });
-  const update = useMutation({
-    mutationFn: (body: UpdateTaskRequest) => api.updateTask(task.id, body),
-    onSettled: invalidate,
-  });
   const remove = useMutation({
     mutationFn: () => api.removeFromTree(tree.id, task.id),
     onSuccess: () => onRemoved?.(),
     onSettled: invalidate,
   });
-  const error = setNeeds.error ?? update.error ?? remove.error;
-
-  const mode: ModeChoice = task.startMode ?? "inherit";
+  const error = setNeeds.error ?? remove.error;
 
   return (
     <>
@@ -203,7 +189,7 @@ export function TreeNodeEditor({
                 small
                 aria-describedby={newHintId}
                 className="w-full justify-start"
-                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], startMode: tree.startMode })}
+                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], runBy: tree.runBy })}
               >
                 <IconPlus size={12} />
                 New task
@@ -222,23 +208,15 @@ export function TreeNodeEditor({
       </Section>
       {linking ? <AddExistingTaskDrawer tree={tree} after={task.id} onClose={() => setLinking(false)} /> : null}
 
-      {/* Start mode only shapes a launch: once it has run it no longer applies. */}
+      {/* Run by only shapes how a backlog member starts: once it has run it no longer applies. */}
       {editable ? (
-      <Section label="Start mode">
-        <fieldset disabled={!editable || update.isPending} className="min-w-0 disabled:opacity-55">
-          <Segmented
-            label="Start mode"
-            options={MODE_OPTIONS}
-            value={mode}
-            onChange={(m) => update.mutate({ startMode: m === "inherit" ? null : m })}
-          />
-        </fieldset>
-        <Hint>
-          {mode === "inherit" ? `Tree is ${tree.startMode}. ` : ""}
-          {startModeCaption(task)}
-        </Hint>
-      </Section>
-
+        <Section label="Run by">
+          <p className="text-small">
+            {task.runBy === "agent" ? "Agent" : "Stage"}
+            <span className="text-muted"> · set on the tree; every member follows it</span>
+          </p>
+          <Hint>{runByCaption(task)}</Hint>
+        </Section>
       ) : null}
 
       {closed && error === null ? null : (

@@ -87,7 +87,7 @@ type taskConfigReq struct {
 	Prompt          string            `json:"prompt"`
 	TreeID          *int64            `json:"treeId"`
 	Needs           []int64           `json:"needs"`
-	StartMode       *db.StartMode     `json:"startMode"`
+	RunBy           *db.RunBy         `json:"runBy"`
 	AttachmentIDs   []int64           `json:"attachmentIds"`
 	Start           bool              `json:"start"`
 }
@@ -133,7 +133,6 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 		Prompt:          req.Prompt,
 		TreeID:          req.TreeID,
 		Needs:           req.Needs,
-		StartMode:       req.StartMode,
 		AttachmentIDs:   req.AttachmentIDs,
 	}
 	if req.ConnectionID != nil {
@@ -148,8 +147,11 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	if in.ConnectionID == 0 && in.ExecutionConfig != nil {
 		return in, db.Invalid("executionConfig needs a connectionId")
 	}
-	if in.StartMode != nil && !in.StartMode.Valid() {
-		return in, db.Invalid("invalid startMode %q (want auto|manual)", *in.StartMode)
+	if req.RunBy != nil {
+		if !req.RunBy.Valid() {
+			return in, db.Invalid("invalid runBy %q (want stage|agent)", *req.RunBy)
+		}
+		in.RunBy = *req.RunBy
 	}
 	if req.NeedsSession != nil {
 		return in, db.Invalid("needsSession was removed in API v9; create and claim your own task (claim: true), then create this one with needs")
@@ -313,15 +315,12 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 		current.ExecutionConfig, p.ExecutionConfig, current.Attachments, p.AttachmentIDs); err != nil {
 		return err
 	}
-	if p.StartMode.Set && !p.StartMode.Null && !p.StartMode.V.Valid() {
-		return db.Invalid("invalid startMode %q (want auto|manual or null)", p.StartMode.V)
+	if p.RunBy.Set && (p.RunBy.Null || !p.RunBy.V.Valid()) {
+		return db.Invalid("runBy must be stage or agent")
 	}
 	task, err := s.Store.UpdateTask(r.Context(), id, p)
 	if err != nil {
 		return err
-	}
-	if p.StartMode.Set {
-		s.treeChanged()
 	}
 	// A new title renames the session Stage launched, in the background.
 	if p.Title.Set && task.Title != current.Title && task.Session != nil {

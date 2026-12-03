@@ -16,10 +16,6 @@ const agentRunSQL = `(SELECT json_object('active',json(CASE WHEN c.ended_at IS N
  'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END))
  FROM (SELECT * FROM agent_claims l WHERE l.task_id=t.id AND l.launch_attempt=t.launch_attempt ORDER BY l.id DESC LIMIT 1) c WHERE c.ended_at IS NULL OR c.end_reason='reported')`
 
-// treeClaimedSQL: task t's tree has an open agent claim (Stage launches no
-// member on its own; released members read ready).
-const treeClaimedSQL = `EXISTS (SELECT 1 FROM tree_agent_claims tc WHERE tc.tree_id = t.tree_id AND tc.ended_at IS NULL)`
-
 type agentClaims struct{ *runner }
 
 func (t *tx) AgentClaims() store.AgentClaims { return agentClaims{t.r} }
@@ -66,44 +62,4 @@ func (r agentClaims) Touch(ctx context.Context, taskID int64) error {
 func (r agentClaims) End(ctx context.Context, id int64, reason string, requestID, digest *string) error {
 	_, err := r.Exec(ctx, `UPDATE agent_claims SET ended_at=`+nowSQL+`,reported_at=`+nowSQL+`,end_reason=$2,report_request_id=$3,report_digest=$4 WHERE id=$1 AND ended_at IS NULL`, id, reason, requestID, digest)
 	return err
-}
-
-func (r agentClaims) TreeOpen(ctx context.Context, treeID int64) (bool, error) {
-	var open bool
-	err := r.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tree_agent_claims WHERE tree_id=$1 AND ended_at IS NULL)`, treeID).Scan(&open)
-	return open, err
-}
-
-func (r agentClaims) InsertTree(ctx context.Context, treeID int64, sessionID *int64, actor string) error {
-	_, err := r.Exec(ctx, `INSERT INTO tree_agent_claims(tree_id,session_id,actor,claimed_at) VALUES($1,$2,$3,`+nowSQL+`)`, treeID, sessionID, actor)
-	return err
-}
-
-func (r agentClaims) EndTree(ctx context.Context, treeID int64) (bool, error) {
-	tag, err := r.Exec(ctx, `UPDATE tree_agent_claims SET ended_at=`+nowSQL+`,end_reason='released' WHERE tree_id=$1 AND ended_at IS NULL`, treeID)
-	return err == nil && tag.RowsAffected() > 0, err
-}
-
-func (r agentClaims) ForTrees(ctx context.Context, treeIDs []int64) (map[int64]store.TreeAgentRun, error) {
-	out := map[int64]store.TreeAgentRun{}
-	if len(treeIDs) == 0 {
-		return out, nil
-	}
-	rows, err := r.Query(ctx, `SELECT c.tree_id,c.actor,c.claimed_at,
- (SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=c.session_id),
- (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=c.session_id)
-FROM tree_agent_claims c WHERE c.ended_at IS NULL AND c.tree_id IN (SELECT value FROM json_each($1))`, jsonArray(treeIDs))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var tree int64
-		var run store.TreeAgentRun
-		if err := rows.Scan(&tree, &run.Actor, &run.ClaimedAt, &run.Session, &run.SessionTitle); err != nil {
-			return nil, err
-		}
-		out[tree] = run
-	}
-	return out, rows.Err()
 }

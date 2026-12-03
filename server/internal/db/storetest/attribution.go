@@ -45,9 +45,6 @@ func caseAttributionAcrossWork(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "attribution")
 	first := mustTask(t, s, owner, p.ID, "source", nil)
 	next := mustTask(t, s, owner, p.ID, "dependent", []int64{first.ID})
-	if _, err := s.UpdateTask(owner, next.ID, db.TaskPatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartAuto}}); err != nil {
-		t.Fatal(err)
-	}
 	acceptTask(t, s, member, first.ID)
 	accepted, err := s.Acceptances(ctx, first.ID)
 	if err != nil || len(accepted) != 1 || accepted[0].Actor.Kind != "human" ||

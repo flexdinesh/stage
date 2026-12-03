@@ -19,7 +19,7 @@ type WorkspaceSourcesArgs struct {
 
 // WorkspaceSourcesOut is whether the connection can add workspaces and how.
 type WorkspaceSourcesOut struct {
-	Availability execution.Availability     `json:"availability"`
+	Availability execution.Availability      `json:"availability"`
 	Sources      []execution.WorkspaceSource `json:"sources"`
 }
 

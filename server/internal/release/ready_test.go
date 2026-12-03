@@ -34,10 +34,13 @@ func TestReadyRunnerMarksMembersWithoutConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClaimTask(ctx, root.ID); err != nil {
+	// A person completes the root (the tree is run by Stage, so an agent
+	// would switch it to run by agent before claiming).
+	preview, err := s.CompletionPreview(ctx, root.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReportTask(ctx, root.ID, db.ReportInput{State: db.StateDone, Summary: "done", RequestID: "r"}); err != nil {
+	if _, err := s.ChangeAcceptance(ctx, root.ID, db.AcceptanceRequest{RequestID: "r", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}, false); err != nil {
 		t.Fatal(err)
 	}
 

@@ -78,6 +78,52 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	62: {{name: "task and schedule connection optional; rows kept", seed: seedV0062Connections, check: checkV0062OptionalConnection}},
 	63: {{name: "one-shot starts noted and dropped; spawned launches kept", seed: seedV0032(v0063StartAtSeed...), check: checkV0063DropStartAt}},
 	64: {{name: "adopted tasks become ordinary tasks with recorded work", seed: seedV0063Adopted, check: checkV0064DropAdopted}},
+	65: {{name: "run by backfilled from start mode, tree claims and manual overrides", seed: seedV0065RunBy, check: checkV0065RunBy}},
+	66: {{name: "start mode and tree agent claims dropped; run by kept", seed: seedV0066DropStartMode, check: checkV0066DropStartMode}},
+}
+
+// seedV0065RunBy (0065): trees in each start mode, with an open and an
+// ended agent claim, and with members overridden to manual (unfinished,
+// archived, in a closed tree); standalone tasks with and without an
+// override.
+func seedV0065RunBy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO task_trees(id,title,start_mode,status) VALUES (11,'Auto','auto','open'),(12,'Manual','manual','open'),(13,'Claimed','auto','open'),(14,'Released claim','auto','open'),(15,'Override','auto','open'),(16,'Archived override','auto','open'),(17,'Closed override','auto','done')`,
+		`INSERT INTO tasks(id,project_id,title,prompt,connection_id,tree_id,start_mode,archived_at) VALUES (21,4,'Manual member','p',4,15,'manual',NULL),(22,4,'Archived manual member','p',4,16,'manual','2026-11-01T00:00:00Z'),(23,4,'Closed manual member','p',4,17,'manual',NULL),(24,4,'Manual standalone','p',4,NULL,'manual',NULL),(25,4,'Standalone','p',4,NULL,NULL,NULL),(26,4,'Auto member','p',4,11,'auto',NULL)`,
+		`INSERT INTO tree_agent_claims(tree_id,actor) VALUES (13,'agent')`,
+		`INSERT INTO tree_agent_claims(tree_id,actor,ended_at,end_reason) VALUES (14,'agent','2026-11-01T00:00:00Z','released')`,
+	)(t, pool)
+}
+
+// checkV0065RunBy: nothing that would not have launched before launches
+// now (ADR 0023).
+func checkV0065RunBy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM task_trees ORDER BY id`,
+		"11|stage", "12|agent", "13|agent", "14|stage", "15|agent", "16|stage", "17|stage")
+	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM tasks ORDER BY id`,
+		"6|stage", "21|agent", "22|agent", "23|agent", "24|agent", "25|stage", "26|stage")
+	if _, err := pool.Exec(`UPDATE task_trees SET run_by='manual' WHERE id=11`); err == nil {
+		t.Fatal("accepted run_by manual")
+	}
+}
+
+func seedV0066DropStartMode(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0065RunBy(t, pool)
+	seedV0032(`UPDATE task_trees SET run_by='agent' WHERE id=12`, `UPDATE tasks SET run_by='agent' WHERE id=24`)(t, pool)
+}
+
+func checkV0066DropStartMode(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.columns WHERE table_schema=current_schema() AND table_name IN ('tasks','task_trees') AND column_name='start_mode'`, "0")
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='tree_agent_claims'`, "0")
+	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM task_trees WHERE id IN (11,12) ORDER BY id`, "11|stage", "12|agent")
+	wantPGRows(t, pool, `SELECT id || '|' || run_by FROM tasks WHERE id IN (24,25) ORDER BY id`, "24|agent", "25|stage")
+	seedV0032(`INSERT INTO task_trees(id,title) VALUES(30,'New')`)(t, pool)
+	wantPGRows(t, pool, `SELECT run_by FROM task_trees WHERE id=30`, "stage")
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each

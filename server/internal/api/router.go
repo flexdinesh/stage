@@ -38,7 +38,7 @@ type Deps struct {
 	// Instance identifies the running server in GET /api/health (zero in
 	// tests).
 	Instance instance.Meta
-	// OnTreeChange is called after a tree mutation (needs, start mode,
+	// OnTreeChange is called after a tree mutation (needs, run by,
 	// membership) so the release runner reconciles now; nil = no-op. Must
 	// not block.
 	OnTreeChange func()
@@ -268,8 +268,6 @@ func NewRouter(deps Deps) http.Handler {
 	agent("POST /api/trees/{id}/tasks", s.addToTree)
 	agent("DELETE /api/trees/{id}/tasks/{taskId}", s.removeFromTree)
 	agent("POST /api/trees/{id}/start", s.startTree)
-	agent("POST /api/trees/{id}/claim", s.claimTree)
-	agent("POST /api/trees/{id}/release", s.releaseTree)
 	agent("GET /api/trees/{id}/journal", s.treeJournal)
 	agent("POST /api/trees/{id}/journal", s.treeJournal)
 	agent("GET /api/journal/{id}", s.getJournalEntry)

@@ -140,11 +140,11 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 		byID[t.ID] = t
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<stage-tree id=\"%d\">\nTree #%d %s (start mode %s, status %s).\n", d.ID, d.ID, d.Title, d.StartMode, d.Status)
-	if d.AgentRun != nil {
-		b.WriteString("Agent-run: Stage launches none of its members on its own until the tree is released.\n")
-	} else if d.StartMode == db.StartAuto {
-		fmt.Fprintf(&b, "Auto tree: Stage launches members once their needs are completed. To run members yourself, claim the tree first (claim_tree, %s tree claim %d).\n", cli, d.ID)
+	fmt.Fprintf(&b, "<stage-tree id=\"%d\">\nTree #%d %s (run by %s, status %s).\n", d.ID, d.ID, d.Title, d.RunBy, d.Status)
+	if d.RunBy == db.RunByAgent {
+		b.WriteString("Run by agent: Stage launches none of its members on its own. Members whose needs are completed read ready.\n")
+	} else {
+		fmt.Fprintf(&b, "Run by Stage: Stage launches members once their needs are completed. To run members yourself, switch the tree to run by agent first (update_tree {id: %[2]d, runBy: \"agent\"}, %[1]s tree edit %[2]d --run-by agent).\n", cli, d.ID)
 	}
 	b.WriteString("Order: members on the same level may run in parallel; a member may start once every task it needs is completed in Stage. Claim a member before working it (claim_task), report it when done (report_task).\n")
 	for level, ids := range d.Levels {

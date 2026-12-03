@@ -35,7 +35,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Ready",
     short: "ready",
     tone: "idle",
-    empty: "Nothing ready. Tree tasks whose needs are completed in manual mode, and tree roots, wait here for Start.",
+    empty: "Nothing ready. Members of trees run by agent whose needs are completed, and tree roots, wait here for Start.",
   },
   failed: {
     title: "Failed / interrupted",

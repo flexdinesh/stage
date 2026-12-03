@@ -17,7 +17,7 @@ import (
 )
 
 // An agent finishes and reopens its own task: report_task completes it,
-// attributed to the agent and its session, and releases the auto
+// attributed to the agent and its session, and releases the
 // dependent; reopen_task needs no revision. It reads its own session's
 // requests, whether its caller comes from its environment or the HTTP MCP
 // header; it has no tool to answer or message one (ADR 0021, see
@@ -31,8 +31,7 @@ func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	if err != nil || worker.ExternalSessionID == nil {
 		t.Fatalf("worker: %+v %v", worker, err)
 	}
-	auto := db.StartAuto
-	dependent, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "dependent", Prompt: "y", Needs: []int64{worker.ID}, StartMode: &auto})
+	dependent, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, ConnectionID: dbtest.T3Connection, WorkspaceID: workspace, Title: "dependent", Prompt: "y", Needs: []int64{worker.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}

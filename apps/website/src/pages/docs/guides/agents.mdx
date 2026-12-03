@@ -88,11 +88,11 @@ stage task done 41 --summary "Schema migrated"
 ### Build a tree
 
 ```sh
-stage tree new --title "Auth" 41 43:41 42:43           # 43 needs 41, 42 needs 43
-stage task add --title "Docs" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --needs 42 --start-mode manual
+stage tree new --title "Auth" 41 43:41 42:43           # 43 needs 41, 42 needs 43; run by Stage
+stage task add --title "Docs" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --needs 42
 ```
 
-`ID:NEED,NEED` lists what each task needs. `--needs` adds a new task to the tree of the tasks it needs.
+`ID:NEED,NEED` lists what each task needs. `--needs` adds a new task to the tree of the tasks it needs. Add `--run-by agent` to `tree new` (or `stage tree edit ID --run-by agent` later) when you or another agent will run the members: Stage then launches none of them, and members whose needs are completed read ready.
 
 ### Write journal notes
 
@@ -107,12 +107,12 @@ Progress goes on the task, shared conclusions on the tree. Categories are option
 
 ```sh
 stage tree show 7 --brief          # order, prompts, accepted results
-stage tree claim 7                 # Stage launches none of its members meanwhile
+stage tree edit 7 --run-by agent   # Stage launches none of its members
 stage task claim 42                # prints the task's brief
 stage task done 42 --summary "Added cookie sessions" --branch auth --pr https://github.com/acme/app/pull/12
 ```
 
-`task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. Release the tree with `stage tree release 7`.
+`task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. `stage tree edit 7 --run-by stage` hands the tree back to Stage.
 
 ### Wait for a task
 

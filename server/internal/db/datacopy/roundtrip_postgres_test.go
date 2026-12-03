@@ -83,7 +83,7 @@ var seedSQL = []string{
 	`DELETE FROM project_events WHERE id = 9`,
 	`INSERT INTO project_merge_dismissals (project_id, other_id) VALUES (1, 2)`,
 	`INSERT INTO schedules (id, project_id, title, prompt, cron, tz, next_run_at, connection_id, origin_session_id, execution_config, binding_id, workspace_pin) VALUES (1, 1, 'Nightly', 'p', '0 0 * * *', 'UTC', '2026-11-07T00:00:00.000000Z', 1, 1, '{"model":"x","options":[]}', 2, '{"root":"/old/w2","externalId":"ext-1-secondary"}')`,
-	`INSERT INTO task_trees (id, title, status, closed_at, recorded_work, membership_revision) VALUES (1, 'Tree', 'done', '2026-11-08T00:00:00.000000Z', 1, 2)`,
+	`INSERT INTO task_trees (id, title, run_by, status, closed_at, recorded_work, membership_revision) VALUES (1, 'Tree', 'agent', 'done', '2026-11-08T00:00:00.000000Z', 1, 2)`,
 	`INSERT INTO tasks (id, project_id, title, prompt, state, launch_attempt, launched_at, finished_at, schedule_id, tree_id, connection_id, session_id, execution_config, recorded_work, acceptance_revision, acceptance_id, binding_id) VALUES (1, 1, 'First', 'do it', 'done', 1, '2026-11-09T00:00:00.000001Z', '2026-11-09T01:00:00.999999Z', 1, 1, 1, 1, '{"permission":"full-access","options":[{"id":"worktree","value":true},{"id":"branch","value":"b"}]}', 1, 1, 1, 1)`,
 	`INSERT INTO tasks (id, project_id, title, prompt, tree_id, workspace_pin, launch_attempt) VALUES (2, 1, 'needle %_\ "quoted"', 'prompt with
 newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
@@ -102,7 +102,6 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO task_launch_claims (task_id, attempt) VALUES (1, 1)`,
 	`INSERT INTO agent_claims (id, task_id, launch_attempt, session_id, actor, via_tree, took_over, claimed_at, reported_at, ended_at, end_reason, report_request_id, report_digest) VALUES
 	  (1, 1, 1, 1, 'agent', 1, 1, '2026-11-09T00:00:00.000000Z', '2026-11-09T01:00:00.000000Z', '2026-11-09T01:00:00.000000Z', 'reported', 'report-1', 'digest'), (2, 2, 0, NULL, 'user', 0, 0, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:00:00.000001Z', NULL, NULL, NULL, NULL)`,
-	`INSERT INTO tree_agent_claims (id, tree_id, session_id, actor, claimed_at, ended_at, end_reason) VALUES (1, 1, 1, 'agent', '2026-11-09T00:00:00.000000Z', '2026-11-09T02:00:00.000000Z', 'released')`,
 	`INSERT INTO task_launch_destinations (task_id, attempt, connection_id, external_project_id, workspace, binding_id, binding_revision) VALUES
 	  (1, 1, 1, 'ext-1', '/w', 1, 1), (2, 1, 1, 'unbound', '/unbound', NULL, 0)`,
 	`INSERT INTO task_launch_inputs (task_id, attempt, source_task_id, acceptance_id) VALUES (1, 1, 1, 1)`,

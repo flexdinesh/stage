@@ -205,15 +205,15 @@ func (c *cmd) oneID() (int64, error) {
 
 // waitFlags are the tree, needs and start flags of task add.
 type waitFlags struct {
-	needs     string
-	tree      int64
-	startMode string
+	needs string
+	tree  int64
+	runBy string
 }
 
 func (w *waitFlags) register(c *cmd) {
 	c.fs.StringVar(&w.needs, "needs", "", "task ids this task runs after (comma-separated; joins their tree): eligible once all needs are completed in Stage")
 	c.fs.Int64Var(&w.tree, "tree", 0, "join this tree (a parallel root unless --needs)")
-	c.fs.StringVar(&w.startMode, "start-mode", "", "inherit (default)|auto|manual; set shared policy on the tree, override only for a task exception")
+	c.fs.StringVar(&w.runBy, "run-by", "", "stage (default)|agent; standalone tasks only (a tree member follows its tree: tree edit --run-by)")
 	removeWorkspaceFlags(c, "base-task")
 	removeStartFlags(c)
 }
@@ -323,7 +323,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			ConfigArgs: cfg, Start: start, Claim: claim, InitialNote: initialNote,
 			WaitArgs: agenttools.WaitArgs{
 				TreeID: int64Flag(c, "tree", wf.tree), Needs: needs,
-				StartMode: wf.startMode,
+				RunBy: wf.runBy,
 			},
 		}
 		if claim {
@@ -343,10 +343,10 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return printTask(res)
 	case "edit", "update":
 		var f configFlags
-		var startMode string
+		var runBy string
 		f.register(c)
 		removeStartFlags(c)
-		c.fs.StringVar(&startMode, "start-mode", "", "auto|manual|inherit")
+		c.fs.StringVar(&runBy, "run-by", "", "stage|agent; standalone backlog task only")
 		removeWorkspaceFlags(c, "base-task")
 		if err := c.parse(rest); err != nil {
 			return err
@@ -361,7 +361,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		}
 		a := agenttools.UpdateTaskArgs{
 			UpdateArgs: u,
-			StartMode:  strFlag(c, "start-mode", startMode),
+			RunBy:      strFlag(c, "run-by", runBy),
 		}
 		res, err := o().UpdateTask(ctx, a)
 		if err != nil {

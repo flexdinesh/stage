@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 64; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 64 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0064 `drop_adopted`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 66; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 66 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0066 `drop_start_mode`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -215,7 +215,8 @@ current attempt that is open or ended by a report (`end_reason`
 `reported`), so a released claim or a later launch attempt ends its
 effect. `actor` is `agent` or `user` (a person's "Finished elsewhere");
 `session_id` is the caller session (`session_identities`, null when none
-was named); `via_tree` records a claim made while the tree was claimed;
+was named); `via_tree` records a claim made while the task's tree was run
+by agent;
 `took_over` a claim made from a Stage-launched running or needs-input
 session. A report on a `done` task with no open claim inserts a claim for
 the current attempt and ends it in the same `Write`
@@ -228,11 +229,21 @@ and acceptance, so a retry with the same key replays and different content
 is refused. A release ends it (`released`) with no request. Rows cascade
 with their task.
 
-`tree_agent_claims` records tree claims: a partial unique index allows one
-open claim per tree; `end_reason` is `released`. While a claim is open the
-release runner's launchable query and the automatic launch claim skip the
-tree's members, and readiness treats them as manual (`treeClaimedSQL` in
-each adapter). Rows cascade with their tree.
+## Run by
+
+`task_trees.run_by` and `tasks.run_by` (text, `stage` or `agent`, default
+`stage`) record who runs a tree or task ([ADR 0023](adr/0023-run-by.md)).
+A member's effective value is its tree's (`COALESCE(tr.run_by, t.run_by)`,
+`runBySQL` in each adapter); `tasks.run_by` applies while the task is
+standalone. `SetMembership` copies the tree's value into `tasks.run_by`
+when a task leaves its tree. The release runner's launchable query and the
+automatic launch claim take members of trees run by `stage` that name a
+harness connection; readiness and readiness episodes (`ready_at`) take
+released members of trees run by `agent`, and those with no connection
+([ADR 0019](adr/0019-tasks-without-a-connection.md)). Migration 0065 added
+and backfilled both columns; 0066 dropped
+`tasks.start_mode`, `task_trees.start_mode` and `tree_agent_claims`, which
+held tree claims until then.
 
 ## Journal events
 
@@ -247,7 +258,7 @@ migration 0026 (#399).
 | Task edit (`UpdateTask`) | `task_edited` and timeline event in the edit transaction. A start-time edit records the source of a later scheduled launch. |
 | Successful harness action on a linked session (`RecordSessionAction`, `RecordTaskOperation`) | `session_action`, `session_response` or `task_stopped` on the task and its tree. Session responses retain the request ID. Dispatch occurs outside the database transaction. |
 | Note (`insertNote`) | protects its task and tree; the tree's `updated_at` becomes the note's time |
-| Tree created, config, status (`insertTree`, `updateTree`, `setTreeStatus`, `archiveDissolved`) | `tree_created` (title), `tree_config_changed` (`Title: a -> b; start mode: x -> y`, only when either changed), `tree_status_changed` (`old -> new`, only on a change) |
+| Tree created, config, status (`insertTree`, `updateTree`, `setTreeStatus`, `archiveDissolved`) | `tree_created` (title), `tree_config_changed` (`Title: a -> b; run by: x -> y`, only when either changed; rows before 0066 name the start mode), `tree_status_changed` (`old -> new`, only on a change) |
 | Membership (`setMembership`, `detachMembers`) | `task_moved` (task title, from and to tree) in the old and the new tree; both trees' membership revision + 1, `updated_at` now, recorded work carried over; an emptied old tree is archived (closed now), with its status event |
 | Needs (`addNeed`, `keepNeeds`, `inheritNeeds`, `dropNeeds`, `detachMembers`) | `needs_changed` (`Added` or `Removed need #N`) in the dependent's tree, by task then need; none for a standalone task |
 | Acceptance (`insertAcceptance`) | `task_acceptances.source_session_id` = the task's session |
@@ -669,7 +680,8 @@ and paging. (Thread search was removed with API v3.)
   the default; no backfill; copies carry it.
   Paired migration 0059 `agent_claims` adds `agent_claims` and
   `tree_agent_claims` ([Agent-run tasks](#agent-run-tasks)). New tables,
-  no backfill; copies carry both with their id sequences.
+  no backfill; copies carry both with their id sequences
+  (`tree_agent_claims` dropped by 0066).
   0060 `handoff_always_on` (API v9, contract, [ADR
   0017](adr/0017-handoff-always-on.md)): handoff is always on. Each task
   saved with `handoff` off that has needs and can still start (backlog,
@@ -716,6 +728,19 @@ and paging. (Thread search was removed with API v3.)
   acceptance and read as ordinary tasks (empty prompt). No claims are
   fabricated. Roll forward only. Tests: the step-wise scenarios on both
   engines (a done tree member and a backlog task; column gone).
+  Paired migration 0065 `run_by` (API v9, expand, [ADR
+  0023](adr/0023-run-by.md)) adds `task_trees.run_by` and `tasks.run_by`
+  (text, default `stage`, checked `stage` or `agent`) and backfills them in
+  SQL, as 0035 and 0060 converted data: a tree becomes `agent` when its
+  `start_mode` was `manual`, it had an open `tree_agent_claims` row, or it
+  is open with a member overridden to `manual` that is neither completed
+  nor archived (so nothing launches after the upgrade that would not have
+  launched before); a task's own becomes `agent` when its `start_mode` was
+  `manual`. Paired migration 0066 `drop_start_mode` contracts: it drops
+  `tasks.start_mode`, `task_trees.start_mode` and `tree_agent_claims`.
+  `agent_claims.via_tree` stays. Tree journal rows naming a start mode stay
+  as history. Tests: the step-wise scenarios on both engines (the backfill
+  rules; columns and table gone).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

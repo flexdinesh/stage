@@ -289,7 +289,7 @@ type CreateTask struct {
 	InitialNote     *string           `json:"initialNote,omitempty"`
 	TreeID          *int64            `json:"treeId,omitempty"`
 	Needs           []int64           `json:"needs,omitempty"`
-	StartMode       *db.StartMode     `json:"startMode,omitempty"`
+	RunBy           *db.RunBy         `json:"runBy,omitempty"`
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
 	// Claim: create and claim it for the caller (CreateClaimedTask).
 	Claim bool `json:"claim,omitempty"`
@@ -641,9 +641,9 @@ type TreeQuery struct {
 
 // NewTree is the POST /api/trees body.
 type NewTree struct {
-	Title     string          `json:"title"`
-	StartMode *db.StartMode   `json:"startMode,omitempty"`
-	Tasks     []db.TreeMember `json:"tasks"`
+	Title string          `json:"title"`
+	RunBy *db.RunBy       `json:"runBy,omitempty"`
+	Tasks []db.TreeMember `json:"tasks"`
 }
 
 // TreeStart is POST /api/trees/:id/start: the members started and the ones
@@ -701,7 +701,7 @@ func (c *Client) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error)
 	return out, err
 }
 
-// UpdateTree patches a tree (title, startMode, status).
+// UpdateTree patches a tree (title, runBy, status).
 func (c *Client) UpdateTree(ctx context.Context, id int64, p Patch) (TreeDetail, error) {
 	var out TreeDetail
 	err := c.do(ctx, http.MethodPatch, treePath(id, ""), p, &out)

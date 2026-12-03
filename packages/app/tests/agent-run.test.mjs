@@ -9,7 +9,6 @@ import {
   isAgentRun,
   sessionUnfollowed,
   taskPickupText,
-  treeAgentRunMeta,
   treePickupText,
 } from "../src/lib/agentRun.ts";
 
@@ -25,7 +24,7 @@ test("Copy for agent names the task or tree, its link, and the claim, work, repo
   assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
   assert.equal(
     treePickupText(link, 4),
-    "Pick up Stage tree #4 (http://localhost:7380/trees/4): claim the tree, run ready tasks in dependency order, and report each task when done.",
+    "Pick up Stage tree #4 (http://localhost:7380/trees/4): set it to run by agent, then claim ready tasks in dependency order and report each one when done.",
   );
   // Links come from the host (a desktop deep link, a served origin).
   assert.match(taskPickupText((p) => `stage:/${p}`, 3), /\(stage:\/\/tasks\/3\)/);
@@ -42,12 +41,6 @@ test("the meta line reads who, which session and when it last reported; the user
   assert.equal(agentRunMeta(run({ actor: "user", sessionTitle: "Fix login" }), NOW), "you · Fix login · reported 12m ago");
   assert.equal(actorLabel("agent"), "agent");
   assert.equal(actorLabel("user"), "you");
-});
-
-test("a claimed tree's strip names the session, the claim time and that Stage holds its launches", () => {
-  const claimedAt = new Date(2026, 10, 20, 14, 5).toISOString();
-  assert.equal(treeAgentRunMeta({ sessionTitle: null, claimedAt }), "no session · since 14:05 · Stage won't launch members");
-  assert.equal(treeAgentRunMeta({ sessionTitle: "Plan", claimedAt }), "Plan · since 14:05 · Stage won't launch members");
 });
 
 test("finished elsewhere is offered for open work that is agent-run, stuck or ended", () => {

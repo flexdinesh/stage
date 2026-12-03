@@ -82,8 +82,8 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if req.WorkspaceID.V == "" && (req.ConnectionID != nil || !req.Paused) {
 		return db.DestinationRequired()
 	}
-	if req.TreeID != nil || req.Needs != nil || req.StartMode != nil || req.Start {
-		return db.Invalid("treeId, needs, startMode and start are not schedule fields")
+	if req.TreeID != nil || req.Needs != nil || req.RunBy != nil || req.Start {
+		return db.Invalid("treeId, needs, runBy and start are not schedule fields")
 	}
 	if err := s.chooseConnection(r, &req.taskConfigReq); err != nil {
 		return err

@@ -16,16 +16,16 @@ A task becomes eligible to start when you have completed every task it needs, in
 - Needs change only while a task is in the backlog.
 - Two tasks that need the same member run in parallel once it is completed.
 
-## Start mode
+## Run by
 
-Each tree has a start mode, and its tasks inherit it. A task can override it.
+You choose who runs a tree when you plan it: Stage or an agent. Every task in the tree follows it; a task outside a tree has its own setting.
 
-| Mode | When a task's needs are completed |
+| Run by | When a task's needs are completed |
 |---|---|
-| Auto (default for new trees) | Stage launches it |
-| Manual | It becomes **ready** and you get a `ready` notification with Start |
+| Stage (default) | Stage launches it |
+| Agent | It becomes **ready** and you get a `ready` notification. An agent claims it through the CLI, MCP or HTTP, or you press Start |
 
-Ready tasks, and backlog roots, list in the Ready groups of the Dashboard and Tasks. Stage never launches a root by itself: start it, or use **Start ready** on the tree. In an auto tree, a task added after its needs are already completed launches at once.
+Switch it with **Run by** on the tree header. Ready tasks, and backlog roots, list in the Ready groups of the Dashboard and Tasks. Stage never launches a root by itself: start it, or use **Start ready** on the tree. In a tree run by Stage, a task added after its needs are already completed launches at once.
 
 ## Handoff
 
@@ -56,7 +56,7 @@ Done and archive need every member stopped first.
 - From task detail: the Tree panel, or **Add to tree** (a new tree or an active one).
 - From an agent in a harness session: it creates and claims its own task, then adds dependents with needs on it ([Sessions](/docs/concepts/sessions)).
 
-The Trees page lists trees by their next step. The tree view shows members in level order as a list or a top-down graph, with a side panel for activity or the selected task's needs and start mode.
+The Trees page lists trees by their next step. The tree view shows members in level order as a list or a top-down graph, with a side panel for activity or the selected task's needs.
 
 ## Next steps
 

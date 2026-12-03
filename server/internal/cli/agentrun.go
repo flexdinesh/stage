@@ -162,41 +162,6 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 	return usagef("task %s: unknown", v)
 }
 
-// runTreeAgentRun handles tree claim and release.
-func runTreeAgentRun(ctx context.Context, c *cmd, v string, rest []string) error {
-	caller := c.sessionFlags("caller")
-	if err := c.parse(rest); err != nil {
-		return err
-	}
-	id, err := c.oneID()
-	if err != nil {
-		return err
-	}
-	ref, err := caller()
-	if err != nil {
-		return err
-	}
-	a := agenttools.TreeClaimArgs{CallerArgs: agenttools.CallerArgs{CallerSession: ref}, ID: id}
-	if v == "claim" {
-		res, err := c.ops().ClaimTree(ctx, a)
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) {
-			success(w, "Claimed tree %d: Stage launches none of its members until you release it", id)
-			fmt.Fprintln(w, res.Brief)
-		})
-	}
-	res, err := c.ops().ReleaseTree(ctx, a)
-	if err != nil {
-		return err
-	}
-	return c.out(res, func(w io.Writer) {
-		success(w, "Released tree %d: automatic starts resume", id)
-		printTree(w, res)
-	})
-}
-
 // printTreeBrief prints a tree and, when requested, its agent brief.
 func printTreeBrief(w io.Writer, t client.TreeBrief) {
 	printTree(w, t.TreeDetail)

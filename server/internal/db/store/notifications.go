@@ -19,7 +19,7 @@ const (
 	EventNeedsInput NotificationEvent = "needs_input"
 	// EventFailed: a task's or untracked session's run failed.
 	EventFailed NotificationEvent = "failed"
-	// EventReady: a manual tree member whose needs are all completed.
+	// EventReady: a member of a tree run by agent whose needs are all completed.
 	EventReady NotificationEvent = "ready"
 	// EventCompleted: a task was accepted by inference or by an agent
 	// (never a user's own completion).

@@ -4,6 +4,10 @@ Accepted on 2026-12-03. This ADR amends decision 12 of
 [ADR 0007](0007-harness-boundary.md) ("No default harness"): `connectionId`
 is no longer required to save a task or schedule. It builds on
 [ADR 0016](0016-agent-run-tasks.md): claiming already needs no connection.
+
+**Amended on 2026-12-04 by [ADR 0023](0023-run-by.md):** start mode is
+replaced by run by. An auto tree below reads a tree run by Stage; a
+connection-less member reads ready whoever runs its tree.
 [Current contract](../api.md#tasks)
 
 ## Context

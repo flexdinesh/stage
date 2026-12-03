@@ -20,14 +20,14 @@ import (
 // An agent finishes its own Stage-launched task by report, through its
 // worker gateway: a report on the done task (finished by its session, or
 // reported for review) completes it, attributed to the agent, and releases
-// the auto dependent. The agent reopens its own task too.
+// the dependent. The agent reopens its own task too.
 func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 	e := gatewayEnv(t)
 	ctx := t.Context()
 	j := e.join("laptop")
 	p := e.project("/w/agent-report")
 	worker := e.task(p.ID, "worker", map[string]any{"start": true})
-	dependent := e.task(p.ID, "dependent", map[string]any{"needs": []int64{worker.ID}, "startMode": "auto"})
+	dependent := e.task(p.ID, "dependent", map[string]any{"needs": []int64{worker.ID}})
 	st, err := e.store.GetTask(ctx, worker.ID)
 	if err != nil || st.Session == nil {
 		t.Fatalf("worker session: %v", err)

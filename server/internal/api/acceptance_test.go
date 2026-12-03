@@ -34,7 +34,7 @@ func TestAcceptanceAloneReleasesAndFreezesEvidence(t *testing.T) {
 	ctx := context.Background()
 	p := e.project("/w/acceptance")
 	a := e.task(p.ID, "source", map[string]any{"start": true})
-	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}})
 	_ = e.fake.SetReply(*a.ExternalSessionID, t3.Reply{Text: "accepted reply", ItemID: "reply-1"})
 	for _, status := range []t3.ThreadStatus{t3.StatusCompleted, t3.StatusIdle} {
 		_ = e.fake.SetStatus(*a.ExternalSessionID, status)
@@ -114,7 +114,7 @@ func TestAcceptanceDoesNotReopenClosedTree(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/closed-acceptance")
 	a := e.task(p.ID, "source", nil)
-	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}})
 	e.must("PATCH", fmt.Sprintf("/api/trees/%d", *b.TreeID), map[string]any{"status": "done"}, 200, nil)
 	e.complete(a.ID)
 	e.reopen(a.ID)
@@ -142,11 +142,11 @@ func TestManualReadinessReopenAndMissingEvidence(t *testing.T) {
 	p := e.project("/w/manual")
 	a := e.task(p.ID, "no execution", nil)
 	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}})
-	e.must("PATCH", treePath(*b.TreeID), map[string]any{"startMode": "manual"}, 200, nil)
+	e.must("PATCH", treePath(*b.TreeID), map[string]any{"runBy": "agent"}, 200, nil)
 	e.complete(a.ID)
 	_ = e.runner.Reconcile(ctx)
 	if got := e.getTask(b.ID); readinessOf(got) != "ready" || got.LaunchAttempt != 0 {
-		t.Fatal("manual completion must only become ready")
+		t.Fatal("completion in a tree run by agent must only become ready")
 	}
 	e.reopen(a.ID)
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 409, nil)
@@ -272,7 +272,7 @@ func TestHarnessSettleInfersCompletionOncePerExecution(t *testing.T) {
 	e.autoComplete(1, true)
 	p := e.project("/w/infer")
 	a := e.task(p.ID, "source", map[string]any{"start": true})
-	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}, "startMode": "auto"})
+	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}})
 	thread := *a.ExternalSessionID
 	_ = e.fake.Settle(thread)
 	e.poll()
