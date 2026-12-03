@@ -43,7 +43,9 @@
   [execution](../execution.md#claude-code-adapter).
 - **Amended** 2026-11-28 by #541 ([ADR 0013](0013-tree-steering.md)):
   decision 18's "only the user sends" no longer holds for sends Stage
-  makes to a tree's steerer.
+  makes to a tree's steerer. *Moot since 2026-12-03
+  ([ADR 0018](0018-remove-tree-steering.md)): tree steering is removed.
+  Agent sends under [ADR 0011](0011-agent-operation-parity.md) remain.*
 - **Sources:** probes of the local `claude` CLI on Linux x86_64 with a
   claude.ai (Max) login, 2026-11-25, in scratch directories with haiku
   prompts. The CLI auto-updated from 2.1.331 to 2.1.332 two minutes in;

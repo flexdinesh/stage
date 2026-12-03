@@ -165,8 +165,8 @@ func TestAnswerRecordsCallerCause(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/first-answer-cause")
 	a := e.task(p.ID, "target", map[string]any{"start": true})
-	steerer := e.task(p.ID, "steerer", map[string]any{"start": true})
-	caller := db.SessionRef{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: *steerer.ExternalSessionID}
+	agent := e.task(p.ID, "agent", map[string]any{"start": true})
+	caller := db.SessionRef{ConnectionID: e.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: *agent.ExternalSessionID}
 	headers := map[string]string{buildinfo.APIVersionHeader: apiVersion, agentctx.CallerHeader: fmt.Sprintf("%d:%s", caller.ConnectionID, caller.ExternalSessionID)}
 	rev := e.needsInput(a.ID)
 	e.endT3Turn(a.ExternalSessionID)

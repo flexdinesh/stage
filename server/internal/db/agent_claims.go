@@ -55,8 +55,7 @@ func actorLabel(actor string) string {
 
 // ClaimTask makes task id agent-run (running, no launch). An open claim is
 // returned as is. Refused for adopted, completed, launching or finished
-// (done) tasks, a task whose needs lack acceptance, an active steerer, and
-// a member of an auto tree that is not agent-claimed (Stage would launch
+// (done) tasks, a task whose needs lack acceptance, and a member of an auto tree that is not agent-claimed (Stage would launch
 // its dependents itself).
 func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 	var r ClaimResult
@@ -113,11 +112,6 @@ func claimable(ctx context.Context, tx store.Tx, t Task, guardAuto bool) (bool, 
 	}
 	if !slices.Contains(claimFrom, t.State) {
 		return false, Conflict("task is %s; cannot claim", t.State)
-	}
-	if _, err := tx.Steering().ActiveByTask(ctx, t.ID); err == nil {
-		return false, Conflict("Task #%d steers a tree. End steering before claiming it.", t.ID)
-	} else if !errors.Is(err, ErrNotFound) {
-		return false, err
 	}
 	if t.State == StateBacklog {
 		needs, err := tx.Acceptances().UnacceptedNeeds(ctx, t.ID)
@@ -447,8 +441,7 @@ func (s *Store) TouchAgentClaim(ctx context.Context, id int64) error {
 }
 
 // ClaimTree makes tree id agent-run: Stage launches none of its members on
-// its own until released. Idempotent; refused for a tree that is not open
-// or has an active steerer.
+// its own until released. Idempotent; refused for a tree that is not open.
 func (s *Store) ClaimTree(ctx context.Context, id int64) (TreeDetail, bool, error) {
 	created := false
 	caller := CallerRef(ctx)
@@ -467,11 +460,6 @@ func (s *Store) ClaimTree(ctx context.Context, id int64) (TreeDetail, bool, erro
 		ac := tx.AgentClaims()
 		open, err := ac.TreeOpen(ctx, id)
 		if err != nil || open {
-			return err
-		}
-		if s, err := tx.Steering().Active(ctx, id); err == nil {
-			return Conflict("Tree %d has a steerer (#%d). End steering before claiming the tree.", id, s.TaskID)
-		} else if !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		var sessionID *int64

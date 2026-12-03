@@ -22,13 +22,8 @@ type Tree struct {
 	// Deletable: no recorded work, including from members that left.
 	Deletable         bool      `json:"deletable"`
 	JournalActivityAt time.Time `json:"-"`
-	// Steerer: the tree's active steerer (nil: none; ADR 0013).
-	Steerer *TreeSteerer `json:"steerer"`
 	// AgentRun: the tree's open agent claim (nil: none; ADR 0016).
 	AgentRun *TreeAgentRun `json:"agentRun"`
-	// SteeringHoldSeconds: how long a member's needs_input notification
-	// waits for the steerer (0: off; ADR 0013).
-	SteeringHoldSeconds int64 `json:"steeringHoldSeconds"`
 }
 
 // TreeEdge: TaskID needs NeedID.
@@ -99,10 +94,6 @@ type Trees interface {
 	Config(ctx context.Context, id int64) (string, StartMode, error)
 	// Update sets the title and start mode when set, and updated_at.
 	Update(ctx context.Context, id int64, title Optional[string], mode Optional[StartMode]) error
-	// SteeringHold is the tree's steering_hold_seconds.
-	SteeringHold(ctx context.Context, id int64) (int64, error)
-	// SetSteeringHold sets it.
-	SetSteeringHold(ctx context.Context, id, seconds int64) error
 	SetStatus(ctx context.Context, id int64, status TreeStatus) error
 	// MarkRecordedWork protects the tree from deletion and, with touched,
 	// sets its updated_at.

@@ -5,7 +5,7 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLinkPair } from "../components/StageLinks.tsx";
-import { HandoffRecord, SteeringBriefRecord } from "../components/Handoff.tsx";
+import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
@@ -19,11 +19,8 @@ import { OpeningPrompt, PromptPanel } from "../components/PromptPanel.tsx";
 import { TaskStateBadge, taskStateLabel } from "../components/StateBadge.tsx";
 import { ImageStrip } from "../components/Images.tsx";
 import { NoTreePanel, TreeBar, TreePanel } from "../components/trees/TreePanel.tsx";
-import { SteeringPanel } from "../components/SteeringPanel.tsx";
 import { SessionDraftProvider } from "../components/session/SessionDraft.tsx";
 import { usePhoneActionBar } from "../components/session/PhoneActionBar.tsx";
-import { heldAlert } from "../lib/steering.ts";
-import { useNow } from "../lib/now.ts";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
   Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Marker, Meta, PageHeader,
@@ -83,8 +80,6 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const archived = task.archivedAt !== null;
   const retired = isRetired(task);
   const waiting = task.state === "needs_input";
-  const held = waiting ? task.hold : null;
-  const now = useNow(15_000, held !== null);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
 
   return (
@@ -128,7 +123,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       <div className="flex flex-col gap-3.5">
         {waiting ? (
           <Alert tone="need" actions={currentSession ? undefined : <AnswerLink taskId={task.id} />}>
-            {held === null ? `${harness} needs input.` : heldAlert(held, now)}
+            {harness} needs input.
           </Alert>
         ) : null}
         <TabNav
@@ -371,7 +366,6 @@ export function TaskRoute() {
                 {task.currentHandoffs.map((h) => (
                   <HandoffRecord key={`${h.attempt}:${h.sourceTaskId ?? h.session?.externalSessionId}`} handoff={h} />
                 ))}
-                {task.currentSteering === null ? null : <SteeringBriefRecord steering={task.currentSteering} />}
               </PromptPanel>
             )}
             {task.acceptances.map((acceptance) => <AcceptedResult key={acceptance.id} acceptance={acceptance} current={acceptance.id === task.acceptanceId} harness={task.harness} />)}
@@ -380,8 +374,7 @@ export function TaskRoute() {
           </div>
           <div className="flex min-w-0 flex-col gap-3.5">
             <StatePanel task={task} className="max-lg:hidden" />
-            {task.steering === null ? null : <SteeringPanel task={task} steering={task.steering} />}
-            {task.tree !== null ? <TreePanel task={task} tree={task.tree} /> : task.steering?.active === true ? null : <NoTreePanel task={task} />}
+            {task.tree === null ? <NoTreePanel task={task} /> : <TreePanel task={task} tree={task.tree} />}
             <ConfigPanel task={task} />
           </div>
         </div>

@@ -7,6 +7,7 @@ package storetest
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -69,4 +70,17 @@ func race(n int, fn func(i int) error) []error {
 	close(start)
 	wg.Wait()
 	return errs
+}
+
+// conflictCode is err's ConflictError or InvalidError code ("" for others).
+func conflictCode(err error) string {
+	var c *db.ConflictError
+	if errors.As(err, &c) {
+		return c.Code
+	}
+	var i *db.InvalidError
+	if errors.As(err, &i) {
+		return i.Code
+	}
+	return ""
 }

@@ -6,8 +6,6 @@ import { closedLabel, nextActionText, rollupLabel, treeClosed, treeMetaParts, tr
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
-import { IconSteer } from "../icons.tsx";
-import { steererPhase } from "../../lib/steering.ts";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { Button, Chip, DisclosureButton, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, toneClass } from "../ui.tsx";
 
@@ -136,12 +134,6 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </Chip>
           )}
           {chip === null ? null : <Chip {...(tree.closedAt === null ? {} : { title: dateTime(tree.closedAt) })}>{chip}</Chip>}
-          {tree.steerer === null ? null : (
-            <Chip title={`Steered by #${tree.steerer.taskId} ${tree.steerer.title}`}>
-              <IconSteer />
-              {steererPhase(tree.steerer.state) === "stopped" ? "steerer stopped" : "steered"}
-            </Chip>
-          )}
         </div>
         <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere]">
           <span className="min-w-0">{treeProjectLabel(tree)}</span>

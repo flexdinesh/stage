@@ -37,16 +37,16 @@ export const treePickupText = (link: StageLink, id: number) =>
 /** States a report may take over without an open claim: a session that never reported back, or one that ended. */
 const TAKEOVER: readonly TaskState[] = ["running", "needs_input", "failed", "interrupted", "cancelled"];
 
-type FinishTask = Pick<Task, "agentRun" | "acceptanceId" | "state" | "adopted" | "treeStatus" | "steering">;
+type FinishTask = Pick<Task, "agentRun" | "acceptanceId" | "state" | "adopted" | "treeStatus">;
 
 /**
  * "Finished elsewhere" is offered: open work that is agent-run, or whose session is stuck or ended. Never for an
- * adopted session, a steerer, or a member of a closed tree (the server refuses those takeovers).
+ * adopted session or a member of a closed tree (the server refuses those takeovers).
  */
 export function canFinishElsewhere(t: FinishTask): boolean {
   if (t.acceptanceId !== null) return false;
   if (isAgentRun(t)) return true;
-  return TAKEOVER.includes(t.state) && !t.adopted && t.steering?.active !== true && (t.treeStatus === null || t.treeStatus === "open");
+  return TAKEOVER.includes(t.state) && !t.adopted && (t.treeStatus === null || t.treeStatus === "open");
 }
 
 /** The form's fields. A blank PR link is omitted. */

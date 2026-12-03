@@ -33,9 +33,6 @@ type Deps struct {
 	Store  *db.Store
 	Engine *engine.Engine
 	Push   *notify.Notifier
-	// Holds releases held notifications; escalate_to_user goes through it
-	// (nil: escalate is 503).
-	Holds  *notify.Holds
 	Logger *slog.Logger
 	// Inbox wakes GET /api/notifications/stream (nil = a private hub).
 	Inbox *notify.Hub
@@ -258,7 +255,6 @@ func NewRouter(deps Deps) http.Handler {
 	agent("GET /api/tasks/{id}/sessions/{attempt}", s.getTaskSession)
 	agent("POST /api/tasks/{id}/requests/{rid}", s.respondRequest)
 	agent("POST /api/tasks/{id}/messages", s.sendMessage)
-	agent("POST /api/tasks/{id}/escalate", s.escalateTask)
 	agent("POST /api/tasks/{id}/duplicate", s.duplicateTask)
 	agent("POST /api/tasks/{id}/archive", s.archiveTask)
 	agent("POST /api/tasks/{id}/unarchive", s.unarchiveTask)
@@ -277,9 +273,6 @@ func NewRouter(deps Deps) http.Handler {
 	agent("POST /api/trees/{id}/start", s.startTree)
 	agent("POST /api/trees/{id}/claim", s.claimTree)
 	agent("POST /api/trees/{id}/release", s.releaseTree)
-	agent("POST /api/trees/{id}/steerer", s.setSteerer)
-	agent("DELETE /api/trees/{id}/steerer", s.endSteering)
-	agent("GET /api/trees/{id}/steering/events", s.steeringEvents)
 	agent("GET /api/trees/{id}/journal", s.treeJournal)
 	agent("POST /api/trees/{id}/journal", s.treeJournal)
 	agent("GET /api/journal/{id}", s.getJournalEntry)
@@ -461,10 +454,7 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var forbidden actionForbidden
 	var self selfForbidden
 	var answered *db.AlreadyAnsweredError
-	var notSteerer *db.NotSteererError
 	switch {
-	case errors.As(err, &notSteerer):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": notSteerer.Msg, "code": "not_steerer"})
 	case errors.As(err, &answered):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": answered.Error(), "code": "already_answered", "state": answered.State, "stateRevision": answered.StateRevision,

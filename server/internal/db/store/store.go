@@ -53,8 +53,6 @@ type Tx interface {
 	Acceptances() Acceptances
 	Schedules() Schedules
 	Trees() Trees
-	Steering() Steering
-	Holds() Holds
 	AgentClaims() AgentClaims
 }
 

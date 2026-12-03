@@ -86,7 +86,7 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 | Agent-run | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree` |
 | Acceptance | `get_completion_preview`, `complete_task`, `reopen_task` |
 | Interaction | `list_requests`, `respond_request`, `send_message` |
-| Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree`, `set_tree_steerer`, `end_tree_steering`, `get_steering_events`, `escalate_to_user` |
+| Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
 | Schedules | `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule`, `preview_schedule` |
 | Snippets | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |
 | Sessions | `adopt_session`, `read_ref` |
@@ -126,7 +126,7 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 
 ## Context and destination
 
-- `get_context` returns your session, cwd, resolved Stage project, owning task and current tree, and `steeringTreeId`, the tree your task steers ([Steer a tree](/docs/guides/steering)). It includes `workspaceId` when the task has a pin or saved workspace. A named external session may have no tracked task.
+- `get_context` returns your session, cwd, resolved Stage project, owning task and current tree. It includes `workspaceId` when the task has a pin or saved workspace. A named external session may have no tracked task.
 - `list_projects` returns logical project summaries and available destinations. Choose a destination and pass its `connectionId` and `workspaceId` when creating an immediate or timed task or a schedule. An untimed backlog task can use a project for planning and omit the workspace. Caller context can supply the planning project or connection.
 - `list_models` takes `connectionId` and optional `workspaceId`. Use the same pair to load workspace-specific options and send the advertised values in `executionConfig`.
 - `list_actions` and `run_action` target one connection, task or project. A project target also requires `onConnectionId` and `workspaceId`. The action must allow the caller.
@@ -141,7 +141,7 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 |---|---|
 | `read_journal` | previews of 600 runes, notes by default (events or all are opt-in); exactly one of `taskId` or `treeId`; `filterTaskId` filters a tree read; follow `nextCursor` (pages of 20 by default, 100 max). A stale tree cursor requires restarting pagination. |
 | `get_journal_entry` | one entry in full |
-| `append_note` | up to 16 KiB; exactly one of `taskId` or `treeId`; `requestId` required. A tree note takes the current `sourceTaskId`: a member, or the tree's active steerer. |
+| `append_note` | up to 16 KiB; exactly one of `taskId` or `treeId`; `requestId` required. A tree note takes the current `sourceTaskId`: a member. |
 
 - Categories are optional: `finding`, `decision`, `blocker`, `outcome`.
 - Retry a write with the same `requestId` and identical content.
@@ -168,10 +168,6 @@ Trees are the only way to express dependencies. A task's needs are tasks in the 
 | `startMode` on a task | `inherit` (default), or `auto`/`manual` as a per-task exception |
 | `start_tree` | start every ready member |
 | `status` on `update_tree` | `done`, `archived` or `open` (reopen) |
-| `set_tree_steerer`, `end_tree_steering` | give a tree one steerer (a standalone task Stage creates and launches; never a member; its harness must offer send), replace it or stop it |
-| `get_steering_events` | the tree's steering feed after a cursor: member state changes, answers, readiness, membership, acceptances, blocker and decision notes, tree status; each says who caused it and whether it was the steerer itself |
-| `steeringHoldSeconds` on `update_tree` | how long a member's needs-input notification waits for the steerer to answer (0 off, at most 3600, default 300) |
-| `escalate_to_user` | the steerer hands a member's wait to the user now, with a reason the notification shows; only the tree's active steerer may |
 
 - New trees default to auto. Roots never start on their own; other members launch only once their needs are completed.
 - `start_task` on a blocked task returns a conflict naming the prerequisites that need completion.
@@ -184,7 +180,7 @@ When a task with needs starts, its launch prompt gets one block per accepted nee
 
 - The reply cap per need is `min(4000, max(1000, 8000 / needs))` Unicode characters.
 - Handoff uses the saved accepted snapshot in Stage, without a live source-harness read. Missing replies remain missing; storage errors block launch.
-- `get_task` returns `currentHandoffs` (one per need), and `currentSteering` (`{attempt, brief}`, the steering brief a steerer's launch appended, or null). `stage task show` prints the current attempt's handoff records and a `steering brief` line.
+- `get_task` returns `currentHandoffs` (one per need). `stage task show` prints the current attempt's handoff records.
 
 A dependent's worktree starts where its own launch options say, never from a need's branch: the handoff names the branch each need reported, and the agent works from there.
 
@@ -197,7 +193,7 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 | `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member with needs in an auto tree needs the tree claimed first (`tree_claim_required`). Also takes over a Stage-launched task that is running or needs input |
 | `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Without a claim it takes over a running, needs-input, failed, interrupted or cancelled task |
 | `release_task` | `taskId`. Hands the task back to backlog |
-| `claim_tree` | `id`. Stage launches none of the tree's members on its own until `release_tree`; members whose needs are completed read ready. Returns the tree and its brief. Refused while the tree has a steerer |
+| `claim_tree` | `id`. Stage launches none of the tree's members on its own until `release_tree`; members whose needs are completed read ready. Returns the tree and its brief |
 | `release_tree` | `id`. Automatic starts resume; member claims stay |
 
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.

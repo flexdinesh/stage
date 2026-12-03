@@ -177,8 +177,6 @@ type TreePatch struct {
 	StartMode Optional[StartMode] `json:"startMode"`
 	// Status is applied by SetTreeStatus (UpdateTree ignores it).
 	Status Optional[TreeStatus] `json:"status"`
-	// SteeringHoldSeconds: 0 (off) to MaxSteeringHold (ADR 0013).
-	SteeringHoldSeconds Optional[int64] `json:"steeringHoldSeconds"`
 }
 
 // TreeLevels groups ids into levels: a task's level is the longest need path
@@ -286,13 +284,6 @@ func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 		if err != nil {
 			return TreeDetail{}, fmt.Errorf("tree: %w", err)
 		}
-		steerers, err := tx.Steering().ActiveForTrees(ctx, []int64{id})
-		if err != nil {
-			return TreeDetail{}, err
-		}
-		if st, ok := steerers[id]; ok {
-			tree.Steerer = &st
-		}
 		runs, err := tx.AgentClaims().ForTrees(ctx, []int64{id})
 		if err != nil {
 			return TreeDetail{}, err
@@ -350,10 +341,6 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 		if err != nil {
 			return nil, err
 		}
-		steerers, err := tx.Steering().ActiveForTrees(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
 		runs, err := tx.AgentClaims().ForTrees(ctx, ids)
 		if err != nil {
 			return nil, err
@@ -363,9 +350,6 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 			byTree[*m.TreeID] = append(byTree[*m.TreeID], m)
 		}
 		for i, t := range trees {
-			if st, ok := steerers[t.ID]; ok {
-				t.Steerer = &st
-			}
 			if run, ok := runs[t.ID]; ok {
 				t.AgentRun = &run
 			}
@@ -439,14 +423,6 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 		}
 		if p.StartMode.Set {
 			if err := treeOpen(ctx, tx, id); err != nil {
-				return err
-			}
-		}
-		if hold := p.SteeringHoldSeconds; hold.Set {
-			if hold.Null || hold.V < 0 || hold.V > MaxSteeringHold {
-				return Invalid("steeringHoldSeconds must be 0 to %d", MaxSteeringHold)
-			}
-			if err := setSteeringHold(ctx, tx, id, hold.V); err != nil {
 				return err
 			}
 		}
@@ -541,11 +517,6 @@ func (s *Store) DeleteTree(ctx context.Context, id int64) error {
 		}
 		if started != nil {
 			return Conflict("#%d has started: archive the tree instead", *started)
-		}
-		if _, err := tx.Steering().Active(ctx, id); err == nil {
-			return Conflict("tree %d has an active steerer: stop steering first", id)
-		} else if !errors.Is(err, ErrNotFound) {
-			return err
 		}
 		if err := tr.DeleteMembers(ctx, id); err != nil {
 			return err
@@ -690,18 +661,7 @@ func releaseAttribution(ctx context.Context, tx store.Tx, id int64) (context.Con
 		return ctx, err
 	}
 	cause.TaskID, cause.AcceptanceID = a.TaskID, a.ID
-	ctx = AutomatedWork(ctx, "system", cause, a.Attribution)
-	// The readiness steering event inherits the acceptance's caller.
-	if c := a.Attribution.Cause; c != nil && c.Session != nil {
-		caller := CallerSession{Ref: *c.Session}
-		owner, err := tx.Tasks().BySession(ctx, *c.Session)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return ctx, err
-		}
-		caller.TaskID = owner.ID
-		ctx = withSteeringCause(ctx, caller)
-	}
-	return ctx, nil
+	return AutomatedWork(ctx, "system", cause, a.Attribution), nil
 }
 
 func treeExists(ctx context.Context, tx store.Tx, id int64) error {

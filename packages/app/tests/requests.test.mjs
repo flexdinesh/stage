@@ -135,7 +135,7 @@ test("a 409 already_answered is a lost guarded answer, shown as a status; other 
   assert.equal(alreadyAnswered(new ApiError(404, "no longer pending")), false);
   assert.equal(alreadyAnswered(new Error("network")), false);
   assert.equal(respondFailure(new ApiError(409, "Already answered", "already_answered")), "error");
-  assert.equal(ALREADY_ANSWERED, "Already answered, by the steerer or in the harness.");
+  assert.equal(ALREADY_ANSWERED, "Already answered, in Stage or in the harness.");
 });
 
 test("copy and anchor", () => {

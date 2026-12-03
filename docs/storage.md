@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 59; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 59 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0059 `agent_claims`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 61; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 61 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0061 `drop_tree_steering`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -193,60 +193,17 @@ subscriptions. Database copy preserves receipts, filters, VAPID keys, and
 personal subscriptions. It skips session-bound subscriptions together
 with the transient credentials.
 
-## Tree steering
+## Tree steering (removed)
 
-`tree_steerers` binds a steerer task to a tree ([ADR 0013](adr/0013-tree-steering.md)):
-partial unique indexes allow one active binding (`ended_at` null) per tree
-and per task; `(tree_id, request_id)` makes the set request replayable
-(`request_digest` compares content). An ended binding keeps its row with
-`end_reason` (`replaced`, `stopped`, `tree_finished`, `task_removed`); a
-deleted steerer task nulls `task_id` and its active binding ends first
-(`task_removed`), and so does archiving it. The delivery dispatcher
-(`internal/steering`) writes `delivered_through` (the last event id a
-digest covered; a bind sets it to its own `steering_started` event, which
-the launch brief covers), `last_delivered_at` and `last_error`.
-`finish_event_id` is the binding's one `tree_finished` event;
-`final_state_revision` is the steerer task's state revision before the
-final digest went out (recorded with the binding's `tree_finished` end, in
-the same write as the delivery); `completion` is the one auto-complete
-decision after it (`completed` or `skipped`).
-
-`steering_events` is the durable outbox. A member change enqueues its event
-in the same `Write` as the change, only while a binding is active, so it
-commits and rolls back with it. The caller session and its owning task
-(`caused_by_*`) record who made the change. On Postgres, an insert takes a
-per-tree transaction advisory lock and rechecks the active binding before
-it allocates the id, so ids commit in order per tree and a cursor
-(`after`) never skips a lower id committed later; a binding ended
-meanwhile gets no event. SQLite's single writer gives both by construction.
-`tree_finished` is enqueued once per binding, with no cause, when the last
-member gets acceptance (or leaves, with every remaining member accepted)
-or the tree is marked done or archived, in the same write. A committed
-`Write` that inserted an event calls the Store's `OnSteeringEvent` hook
-(the dispatcher's kick).
-
-`steering_launch_context(task_id, attempt, brief)` freezes the steering
-brief an active steerer's launch attempt appended, like
-`journal_launch_context`: the first brief stored for an attempt wins and a
-same-attempt retry reads it back; a new attempt stores its own. The
-playbook it carries is the snippet named `steering-playbook`, created on
-first composition (`INSERT … ON CONFLICT (name) DO NOTHING`, then read
-back, so concurrent launches agree) rather than seeded by a migration, so
-data copies and baselines carry no default row.
-
-`notification_holds` holds a member's `needs_input` notification while its
-tree's steerer can answer (`task_trees.steering_hold_seconds`, 0 off, at most
-3600, default 300; docs/api.md "Notification rules"). A partial unique index
-allows one `held` row per task; `state_revision` is the wait it holds,
-`steerer_id` the binding (cascades with it and with the task). The
-notification row is inserted only at release (the inbox cursor is
-id-ordered), in the same `Write` that moves the hold to `escalated` or
-`released` and sets `notification_id`. A real state transition and a
-guarded answer at the held revision cancel it in their own `Write`
-(`addTaskEventType`, `RecordTaskAnswer`). `reason`: an escalation's text
-(null on expiry), a release code (`steerer_ended`, `steerer_inactive`,
-`left_tree`, `unanswerable`) or a cancel code (`answered`, `state_changed`).
-`notifications.note` carries the released notification's note.
+Tree steering ([ADR 0013](adr/0013-tree-steering.md)) is removed
+([ADR 0018](adr/0018-remove-tree-steering.md)). Paired migration 0061
+`drop_tree_steering` drops its tables (`tree_steerers`, `steering_events`,
+`steering_launch_context`, `notification_holds`), its columns
+(`task_trees.steering_hold_seconds`, `notifications.note`) and the snippet
+named `steering-playbook`. Tree journal rows of type `steering_started`,
+`steering_replaced`, `steering_ended` and `steering_hold_changed` stay as
+plain history; nothing writes them now. `tasks.state_revision` and
+`answered_revision` (0051) stay for first answer wins.
 
 ## Agent-run tasks
 
@@ -292,8 +249,6 @@ migration 0026 (#399).
 | Needs (`addNeed`, `keepNeeds`, `inheritNeeds`, `dropNeeds`, `detachMembers`) | `needs_changed` (`Added` or `Removed need #N`) in the dependent's tree, by task then need; none for a standalone task |
 | Acceptance (`insertAcceptance`) | `task_acceptances.source_session_id` = the task's session |
 | Handoff (`recordHandoff`) | source session: the evidence's session, else none (a bare legacy thread id names no connection, #420) |
-| Steering binding (`bindSteerer`, `endSteerer`) | `steering_started` (or `steering_replaced`, naming the old steerer) on the tree; `steering_ended` with its reason, except a replacement; a `steering_started` or `steering_ended` steering event |
-| Steering events (`enqueueSteering`, from `addTaskEventType`, `insertNote`, `setMembership`, `changeTreeStatus`, `recordAcceptance`) | one `steering_events` row per member transition, answer, readiness, membership change, acceptance, blocker or decision note and tree status change, while the tree has an active steerer, plus one `tree_finished` per binding (`steerTreeFinished`) ([Tree steering](#tree-steering)) |
 
 - **Attribution:** new work records the admitted actor and known cause with
   each event in the same transaction. Existing creator IDs retain their
@@ -398,8 +353,6 @@ records through the released cursor. The main requests a resample.
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
-| Steering binding | `SetTreeSteerer`, `EndTreeSteering` | one active steerer per tree, a task steers at most one tree; idempotent `requestId` | tree row lock, then the replaced steerer task's; partial unique indexes as a backstop (a loser is 409 `steerer_exists`) | `ConcurrentSteererBind` |
-| Steering event ids | `enqueueSteering` | a per-tree cursor never skips an event committed later | per-tree transaction advisory lock at insert (class `0x53746572`, tree id), then the active binding rechecked | `ConcurrentSteeringCursor` |
 | Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, adoption, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
 
 Adoption refreshes the verified live workspace inventory under the identity
@@ -672,21 +625,24 @@ and paging. (Thread search was removed with API v3.)
   Paired migration 0051 `task_state_revision` adds
   `tasks.state_revision` (integer, default 0) and nullable
   `tasks.answered_revision` for first answer wins
-  ([ADR 0013](adr/0013-tree-steering.md#first-answer-wins)). Every real
+  ([ADR 0013](adr/0013-tree-steering.md#first-answer-wins), now
+  [ADR 0018](adr/0018-remove-tree-steering.md#first-answer-wins)). Every real
   state transition bumps `state_revision` in its journal write
   (`addTaskEventType`, from != to); a guarded send or respond sets
   `answered_revision` in the same write as its event. Existing rows start
   at 0 and unanswered; copies carry both unchanged.
   Paired migration 0052 `tree_steering` adds `tree_steerers` and
-  `steering_events` ([Tree steering](#tree-steering)). New tables, no
+  `steering_events` ([Tree steering](#tree-steering-removed); dropped by 0061). New tables, no
   backfill; copies carry both with their id sequences.
   Paired migration 0054 `notification_holds` adds `notification_holds`,
   `task_trees.steering_hold_seconds` (integer, default 300, checked 0 to
-  3600) and nullable `notifications.note` ([Tree steering](#tree-steering)).
+  3600) and nullable `notifications.note` ([Tree steering](#tree-steering-removed);
+  dropped by 0061).
   Existing trees take the default; no backfill; copies carry them.
   Paired migration 0055 `steering_finish` adds nullable
   `tree_steerers.finish_event_id`, `final_state_revision` and `completion`
-  (`completed` or `skipped`) for tree finish ([Tree steering](#tree-steering)).
+  (`completed` or `skipped`) for tree finish ([Tree steering](#tree-steering-removed);
+  dropped with the table by 0061).
   Existing bindings start null (unfinished, undecided); copies carry them.
   Paired migration 0056 `notification_subjects` widens the
   `notifications.event` check to `needs_input`, `failed`, `ready`,
@@ -725,6 +681,13 @@ and paging. (Thread search was removed with API v3.)
   column, so one migration stops its reads and drops it, as 0034 did.
   Tests: the step-wise scenarios on both engines (each state, archived,
   without needs, handoff on; column gone).
+  Paired migration 0061 `drop_tree_steering` contracts tree steering
+  ([ADR 0018](adr/0018-remove-tree-steering.md)): it drops
+  `notification_holds`, `steering_events`, `steering_launch_context` and
+  `tree_steerers`, the columns `task_trees.steering_hold_seconds` and
+  `notifications.note`, and deletes the snippet named `steering-playbook`.
+  Historical `steering_*` tree journal rows stay. Roll forward only; the
+  dropped data is gone.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1215,7 +1178,7 @@ by Go decode) and is `jsonb`.
 | `execution_observations.observation` | Queried: `json_extract` in execution, acceptance, notifications, push, tasks | `jsonb` |
 | `tasks`/`schedules.execution_config`, `harness_connections.new_task_config`, `notification_preferences.notify_events` | Queried (decoded) | `jsonb` |
 | `harness_settings.settings`, `harness_secrets.value` | JSON objects and opaque values compared by value | `jsonb` |
-| `steering_events.payload` | Queried (decoded by readers of the feed) | `jsonb` |
+| `steering_events.payload` | Dropped with its table (0061) | none |
 | `execution_attempts.intent`, `checkpoint`, `observed_session` | Queried (decoded; the checkpoint is opaque adapter state) | `jsonb` |
 | `tasks`/`schedules.model_options`, `threads.pull_requests`, `threads.recent_runs`, `question_responses.answers` | Dropped (see Columns) | none |
 | `tasks.workspace`, `schedules.workspace` | Dropped (0034, #420; moved into `execution_config` options by 0033) | none |

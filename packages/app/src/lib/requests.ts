@@ -105,11 +105,11 @@ export function requestSummary(r: Pick<SessionRequest, "title" | "preview">): st
 export const respondFailure = (error: unknown): "expired" | "error" => (error instanceof ApiError && error.status === 404 ? "expired" : "error");
 
 /**
- * A guarded answer lost (409 `already_answered`): the task moved on, or the steerer or the harness answered it first. Shown as a status,
+ * A guarded answer lost (409 `already_answered`): the task moved on, or it was answered in Stage or in the harness first. Shown as a status,
  * not an error; the draft stays and the task refetches.
  */
 export const alreadyAnswered = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.code === "already_answered";
-export const ALREADY_ANSWERED = "Already answered, by the steerer or in the harness.";
+export const ALREADY_ANSWERED = "Already answered, in Stage or in the harness.";
 
 /** Copy for answered or expired requests; `harness` is its display name. */
 export const answeredText = (harness: string) => `Answered · waiting for ${harness}`;

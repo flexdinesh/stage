@@ -1,5 +1,9 @@
 # ADR 0013: Tree steering
 
+**Superseded on 2026-12-03 by [ADR 0018](0018-remove-tree-steering.md).**
+Stage no longer has tree steering. First answer wins survives under ADR
+0018; the rest of this ADR is history.
+
 Accepted on 2026-11-28. Planned in Stage task #479 (tree #216); later
 tree tasks ship it. Tree #216's prompts call this "ADR 0012"; that number
 went to [harness workspace add](0012-harness-workspace-add.md) first, so

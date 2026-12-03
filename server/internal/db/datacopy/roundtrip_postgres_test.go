@@ -83,17 +83,12 @@ var seedSQL = []string{
 	`DELETE FROM project_events WHERE id = 9`,
 	`INSERT INTO project_merge_dismissals (project_id, other_id) VALUES (1, 2)`,
 	`INSERT INTO schedules (id, project_id, title, prompt, cron, tz, next_run_at, connection_id, origin_session_id, execution_config, binding_id, workspace_pin) VALUES (1, 1, 'Nightly', 'p', '0 0 * * *', 'UTC', '2026-11-07T00:00:00.000000Z', 1, 1, '{"model":"x","options":[]}', 2, '{"root":"/old/w2","externalId":"ext-1-secondary"}')`,
-	`INSERT INTO task_trees (id, title, status, closed_at, recorded_work, membership_revision, steering_hold_seconds) VALUES (1, 'Tree', 'done', '2026-11-08T00:00:00.000000Z', 1, 2, 120)`,
+	`INSERT INTO task_trees (id, title, status, closed_at, recorded_work, membership_revision) VALUES (1, 'Tree', 'done', '2026-11-08T00:00:00.000000Z', 1, 2)`,
 	`INSERT INTO tasks (id, project_id, title, prompt, state, launch_attempt, launched_at, finished_at, schedule_id, tree_id, start_at, start_tz, connection_id, session_id, execution_config, recorded_work, acceptance_revision, acceptance_id, binding_id) VALUES (1, 1, 'First', 'do it', 'done', 1, '2026-11-09T00:00:00.000001Z', '2026-11-09T01:00:00.999999Z', 1, 1, '2026-11-09T00:00:00.000000Z', 'UTC', 1, 1, '{"permission":"full-access","options":[{"id":"worktree","value":true},{"id":"branch","value":"b"}]}', 1, 1, 1, 1)`,
 	`INSERT INTO tasks (id, project_id, title, prompt, tree_id, workspace_pin, launch_attempt) VALUES (2, 1, 'needle %_\ "quoted"', 'prompt with
 newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO task_needs (task_id, need_id) VALUES (2, 1)`,
-	`INSERT INTO tasks (id, project_id, title, prompt, connection_id) VALUES (3, 1, 'Steer: Tree', 'steer it', 1)`,
 	`INSERT INTO task_sessions(task_id, attempt, session_id, recorded_at) VALUES(1, 1, 1, '2026-11-09T00:00:00.000001Z')`,
-	`INSERT INTO tree_steerers (id, tree_id, task_id, request_id, request_digest, created_at, ended_at, end_reason, delivered_through, last_delivered_at, last_error, attribution, finish_event_id, final_state_revision, completion) VALUES
-	  (1, 1, 3, 'steer-1', 'abc', '2026-11-09T00:00:00.000000Z', '2026-11-09T02:00:00.000000Z', 'tree_finished', 2, '2026-11-09T01:00:00.000000Z', 'busy', '{ "actor": { "kind": "agent" } }', 1, 4, 'completed')`,
-	`INSERT INTO steering_events (id, tree_id, steerer_id, kind, task_id, payload, caused_by_connection_id, caused_by_external_session_id, caused_by_task_id, created_at) VALUES
-	  (1, 1, 1, 'member_done', 1, '{"reply":"done ✓","n":1.50}', 1, 'sess-1', 3, '2026-11-09T01:00:00.000000Z')`,
 	`INSERT INTO task_events (task_id, from_state, to_state, detail, at) VALUES (1, NULL, 'backlog', 'created', '2026-11-09T00:00:00.000000Z'), (1, 'backlog', 'done', '', '2026-11-09T01:00:00.000000Z')`,
 	`INSERT INTO task_acceptances (id, task_id, provenance, evidence, note, source_session_id) VALUES (1, 1, 'user', '` + legacyEvidence + `', 'n', 1)`,
 	`INSERT INTO acceptance_requests (task_id, request_id, input, result) VALUES (1, 'r1', '{"b":2, "a":1}', '{"ok": true, "n": 10}')`,
@@ -104,7 +99,6 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO journal_entries (kind, tree_id, text, event_type, to_tree_id) VALUES ('event', 1, 'moved', 'task_moved', 1)`,
 	`UPDATE journal_entries SET attribution = '{ "actor": { "kind": "human", "userId": 2 } }' WHERE kind = 'note'`,
 	`INSERT INTO journal_launch_context (task_id, attempt, instructions) VALUES (1, 1, 'context')`,
-	`INSERT INTO steering_launch_context (task_id, attempt, brief, created_at) VALUES (1, 1, 'brief', '2026-01-01T00:00:00.000000Z')`,
 	`INSERT INTO task_launch_claims (task_id, attempt) VALUES (1, 1)`,
 	`INSERT INTO agent_claims (id, task_id, launch_attempt, session_id, actor, via_tree, took_over, claimed_at, reported_at, ended_at, end_reason, report_request_id, report_digest) VALUES
 	  (1, 1, 1, 1, 'agent', 1, 1, '2026-11-09T00:00:00.000000Z', '2026-11-09T01:00:00.000000Z', '2026-11-09T01:00:00.000000Z', 'reported', 'report-1', 'digest'), (2, 2, 0, NULL, 'user', 0, 0, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:00:00.000001Z', NULL, NULL, NULL, NULL)`,
@@ -116,9 +110,7 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO task_attachments (task_id, name, mime_type, size_bytes, data) VALUES (1, 'a.png', 'image/png', 4, X'89504E47')`,
 	`INSERT INTO task_attachments (schedule_id, name, mime_type, size_bytes, data) VALUES (1, 'b.gif', 'image/gif', 3, X'00FF00')`,
 	`INSERT INTO schedule_runs (schedule_id, fire_at, outcome, task_id) VALUES (1, '2026-11-07T00:00:00.000000Z', 'started', 1)`,
-	`INSERT INTO notifications (event, task_id, title, project_title, url, session_id, note) VALUES ('done', 1, 'Done', 'Proj', '/tasks/1', 1, 'Steerer: why ✓')`,
-	`INSERT INTO notification_holds (id, task_id, state_revision, steerer_id, held_at, hold_until, state, notification_id, reason, attribution) VALUES
-	  (1, 2, 3, 1, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:05:00.000001Z', 'escalated', 1, 'why', '{ "actor": { "kind": "agent" } }')`,
+	`INSERT INTO notifications (event, task_id, title, project_title, url, session_id) VALUES ('done', 1, 'Done', 'Proj', '/tasks/1', 1)`,
 	`INSERT INTO notification_recipients (notification_id, user_id, read_at) VALUES (1, 1, '2026-11-06T01:00:00.000000Z')`,
 	`UPDATE notification_preferences SET notify_events = '["done", "failed"]' WHERE user_id = 1`,
 	`INSERT INTO push_subscriptions (endpoint, p256dh, auth, auth_session_id, binding)
@@ -409,7 +401,7 @@ func TestRoundTrip(t *testing.T) {
 	if evidence != legacyEvidence {
 		t.Fatalf("evidence bytes changed: %q", evidence)
 	}
-	for table, want := range map[string]int64{"snippets": 4, "project_events": 10, "users": 3, "machines": 3, "harness_connections": 4, "tasks": 4, "push_subscriptions": 2} {
+	for table, want := range map[string]int64{"snippets": 4, "project_events": 10, "users": 3, "machines": 3, "harness_connections": 4, "tasks": 3, "push_subscriptions": 2} {
 		var id int64
 		q := `INSERT INTO ` + table + ` DEFAULT VALUES RETURNING id`
 		switch table {

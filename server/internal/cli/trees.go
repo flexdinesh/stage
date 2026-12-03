@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 )
@@ -129,10 +128,9 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Removed task %d from tree %d", res.TaskID, res.TreeID) })
 	case "edit", "update":
-		var title, mode, hold string
+		var title, mode string
 		c.fs.StringVar(&title, "title", "", "tree title")
 		c.fs.StringVar(&mode, "start-mode", "", "auto|manual")
-		c.fs.StringVar(&hold, "hold", "", "steering hold: a duration like 5m, at most 1h (0 or off: no hold)")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -141,13 +139,6 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		a := agenttools.UpdateTreeArgs{ID: id, Title: strFlag(c, "title", title), StartMode: strFlag(c, "start-mode", mode)}
-		if c.set("hold") {
-			seconds, err := holdSeconds(hold)
-			if err != nil {
-				return err
-			}
-			a.SteeringHoldSeconds = &seconds
-		}
 		res, err := c.ops().UpdateTree(ctx, a)
 		if err != nil {
 			return err
@@ -201,71 +192,6 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Deleted tree %d and its tasks", id) })
-	case "steer":
-		var a agenttools.SetTreeSteererArgs
-		var f configFlags
-		c.fs.StringVar(&f.prompt, "prompt", "", "the steerer's prompt (- = stdin)")
-		c.fs.StringVar(&f.promptFile, "prompt-file", "", "read the prompt from a file")
-		c.fs.StringVar(&a.Title, "title", "", "steerer task title (default Steer: <tree title>)")
-		c.fs.Int64Var(&a.ConnectionID, "connection", 0, "destination connection ID (its harness must offer send)")
-		c.fs.StringVar(&a.WorkspaceID, "workspace-id", "", "exact workspace ID from projects ls")
-		c.fs.StringVar(&a.WorkspaceID, "workspace", "", "same as --workspace-id")
-		c.fs.BoolVar(&a.Replace, "replace", false, "replace the current steerer (ends it and stops its session)")
-		c.fs.StringVar(&a.RequestID, "request-id", "", "idempotency key (default: a new one)")
-		f.configInputFlag(c)
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		if f.clearConfig {
-			return usagef("--execution-config null only clears a task's configuration on edit")
-		}
-		a.ExecutionConfig = f.executionConfig
-		if a.Prompt, _, err = f.readPrompt(c); err != nil {
-			return err
-		}
-		if strings.TrimSpace(a.Prompt) == "" {
-			return usagef("--prompt is required")
-		}
-		a.TreeID = id
-		res, err := c.ops().SetTreeSteerer(ctx, a)
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) { printSteerer(w, res) })
-	case "unsteer":
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		res, err := c.ops().EndTreeSteering(ctx, agenttools.TreeSteeringArgs{TreeID: id})
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) { printSteerer(w, res) })
-	case "steering-events":
-		var a agenttools.SteeringEventsArgs
-		c.fs.Int64Var(&a.After, "after", 0, "events after this event id")
-		c.fs.IntVar(&a.Limit, "limit", 0, "at most this many (1-200, default 50)")
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		a.TreeID = id
-		res, err := c.ops().GetSteeringEvents(ctx, a)
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) { printSteeringEvents(w, res) })
 	case "dissolve":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -281,17 +207,4 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		return c.out(res, func(w io.Writer) { success(w, "Dissolved tree %d: its tasks are standalone, the tree is archived", id) })
 	}
 	return usagef("tree %s: unknown", v)
-}
-
-// holdSeconds parses tree edit --hold: a whole-second Go duration, or 0/off.
-func holdSeconds(v string) (int64, error) {
-	v = strings.TrimSpace(v)
-	if v == "0" || v == "off" {
-		return 0, nil
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil || d < 0 || d%time.Second != 0 {
-		return 0, usagef("tree edit: --hold wants a whole-second duration like 5m, or 0/off; got %q", v)
-	}
-	return int64(d / time.Second), nil
 }
