@@ -549,7 +549,9 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 	} {
 		restricted.send(t, gw.HTTP, "http://stage", 403, nil)
 	}
-	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 400, nil)
+	// Only people answer a session's requests; agents still list them (ADR 0020).
+	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 403, nil)
+	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", 200, nil)
 	(transportRequest{method: "GET", path: api.GatewayPrefix + "/api/projects"}).send(t, gw.HTTP, "http://stage", 404, nil)
 	(transportRequest{method: "GET", path: "/api/me"}).send(t, gw.HTTP, "http://stage", 403, nil)
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, nil)
