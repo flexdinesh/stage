@@ -161,6 +161,13 @@
   display: block;
 }
 
+/* A stacked harness mark tucked 2px under the one before (HarnessMarks): its covered 3px masked off, a 1px gap that
+   reads on any ground. */
+.mark-tucked {
+  -webkit-mask-image: linear-gradient(to right, transparent 3px, #000 3px);
+  mask-image: linear-gradient(to right, transparent 3px, #000 3px);
+}
+
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
