@@ -210,7 +210,8 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 		fmt.Fprintln(env.Stdout)
 	}
 	report := setupCheck(ctx, env, c.url, credentialFile, chosen)
-	if err := c.out(report, func(w io.Writer) { printSetupReport(w, report) }); err != nil {
+	human := func(w io.Writer) { printSetupReport(w, report, env.Home, env.cliName(), check) }
+	if err := c.out(report, human); err != nil {
 		return err
 	}
 	if check && report.Problems > 0 {
@@ -226,10 +227,14 @@ type setupReport struct {
 	Caller   checkLine    `json:"caller"`
 	Agents   []agentCheck `json:"agents"`
 	Problems int          `json:"problems"`
+	// setupFixes: running setup fixes a problem (a skill or Stage block).
+	setupFixes bool
+	// mcpOptional names the agents setup --mcp could register with.
+	mcpOptional []string
 }
 
-// checkLine is one checked item: ok, note (fine, but worth knowing) or
-// problem.
+// checkLine is one checked item: info (nothing to do), ok, note (fine, but
+// worth knowing) or problem.
 type checkLine struct {
 	Status string `json:"status"`
 	Detail string `json:"detail"`
@@ -242,6 +247,7 @@ type agentCheck struct {
 	MCP          checkLine `json:"mcp"`
 }
 
+func info(format string, a ...any) checkLine { return checkLine{"info", fmt.Sprintf(format, a...)} }
 func ok(format string, a ...any) checkLine   { return checkLine{"ok", fmt.Sprintf(format, a...)} }
 func note(format string, a ...any) checkLine { return checkLine{"note", fmt.Sprintf(format, a...)} }
 func problem(format string, a ...any) checkLine {
@@ -257,18 +263,18 @@ func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents
 	case path != "" && !sameFile(path, env.Executable):
 		r.CLI = note("%s on PATH is %s, not this binary (%s)", cli, path, env.Executable)
 	default:
-		r.CLI = ok("%s on PATH (%s)", cli, env.Executable)
+		r.CLI = ok("%s", env.Executable)
 	}
 
 	res := client.ResolveAgent(url, env.Getenv)
 	h, err := client.New(res.URL).Health(ctx)
 	switch {
 	case err != nil:
-		r.Server = problem("%s (%s): %v", res.URL, res.Source, err)
+		r.Server = problem("stage not reachable at %s (%s): %v", res.URL, res.Source, err)
 	case h.APIVersion != 0 && h.APIVersion != buildinfo.APIVersion:
-		r.Server = problem("%s: server API %d, this CLI %d: update one of them", res.URL, h.APIVersion, buildinfo.APIVersion)
+		r.Server = problem("stage at %s: server API %d, this CLI %d: update one of them", res.URL, h.APIVersion, buildinfo.APIVersion)
 	default:
-		r.Server = ok("%s (%s), Stage %s", res.URL, res.Source, h.Version)
+		r.Server = ok("stage %s at %s (%s)", h.Version, res.URL, res.Source)
 	}
 
 	if err == nil {
@@ -281,10 +287,10 @@ func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents
 		case cx.CallerWarning != "":
 			r.Caller = problem("%s", cx.CallerWarning)
 		default:
-			r.Caller = note("no agent session here (expected outside an agent; agents get it from their harness)")
+			r.Caller = info("none here (agents get it from their harness)")
 		}
 	} else {
-		r.Caller = note("not checked: no server")
+		r.Caller = info("not checked: no server")
 	}
 
 	skill := agenttools.Skill(cli)
@@ -302,6 +308,12 @@ func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents
 		ac.Instructions = instructionsCheck(env, a)
 		ac.MCP = mcpCheck(env, a)
 		r.Agents = append(r.Agents, ac)
+		if ac.Skill.Status == "problem" || ac.Instructions.Status == "problem" {
+			r.setupFixes = true
+		}
+		if a.mcp && ac.MCP.Status != "ok" {
+			r.mcpOptional = append(r.mcpOptional, a.label)
+		}
 	}
 	for _, l := range r.lines() {
 		if l.Status == "problem" {
@@ -347,23 +359,23 @@ func (r setupReport) lines() []checkLine {
 
 func instructionsCheck(env Env, a agentTarget) checkLine {
 	if a.instructions == "" {
-		return note("none (the skill is enough)")
+		return info("not needed (%s loads the skill)", a.label)
 	}
 	path := filepath.Join(env.Home, a.instructions)
 	cur, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(cur), blockBegin) {
-		return note("no Stage pointer in %s (optional)", path)
+		return info("none in %s (optional)", path)
 	}
 	if upsertBlock(string(cur), env.cliName()) != string(cur) {
 		return problem("old Stage block in %s: run %s setup to shrink it", path, env.cliName())
 	}
-	return ok("pointer in %s", path)
+	return ok("%s", path)
 }
 
 // mcpCheck reads the agent's MCP config for a server named mcpName.
 func mcpCheck(env Env, a agentTarget) checkLine {
 	if !a.mcp {
-		return note("not managed by %s setup", env.cliName())
+		return info("not set by %s setup (optional)", env.cliName())
 	}
 	path := filepath.Join(env.Home, a.mcpConfig)
 	b, err := os.ReadFile(path)
@@ -381,9 +393,9 @@ func mcpCheck(env Env, a agentTarget) checkLine {
 		}
 	}
 	if registered {
-		return ok("MCP server %s registered", mcpName)
+		return ok("registered as %s", mcpName)
 	}
-	return note("MCP not registered (optional: %s setup --mcp)", env.cliName())
+	return info("not registered (optional)")
 }
 
 func which(env Env, name string) (string, error) {
@@ -402,30 +414,83 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
-func printSetupReport(w io.Writer, r setupReport) {
-	row := func(label string, l checkLine) {
-		t := toneOK
-		switch l.Status {
-		case "note":
-			t = toneWarn
-		case "problem":
-			t = toneBad
-		}
-		fmt.Fprintf(w, "%s %s %s\n", t.glyph(), dim(fmt.Sprintf("%-13s", label)), l.Detail)
+// checkRank orders statuses by severity: info < ok < note < problem.
+func checkRank(status string) int {
+	switch status {
+	case "ok":
+		return 1
+	case "note":
+		return 2
+	case "problem":
+		return 3
 	}
+	return 0
+}
+
+// groupTone is a group heading's tone: its worst line (info counts as ok).
+func groupTone(lines ...checkLine) tone {
+	worst := 0
+	for _, l := range lines {
+		worst = max(worst, checkRank(l.Status))
+	}
+	switch worst {
+	case 2:
+		return toneWarn
+	case 3:
+		return toneBad
+	}
+	return toneOK
+}
+
+// printSetupReport prints the server group, then one group per agent: a
+// heading with the group's worst glyph and a dim-labeled row per item.
+// Paths under home print as ~/; check adds `setup` to the next steps.
+func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) {
+	tilde := func(s string) string {
+		if home == "" || home == "/" {
+			return s
+		}
+		return strings.ReplaceAll(s, strings.TrimSuffix(home, "/")+"/", "~/")
+	}
+	row := func(label string, l checkLine) {
+		d := tilde(l.Detail)
+		switch l.Status {
+		case "info":
+			d = dim(d)
+		case "note":
+			d = toneWarn.paint(d)
+		case "problem":
+			d = toneBad.paint(d)
+		}
+		kv(w, label, "%s", d)
+	}
+	line(w, groupTone(r.Server, r.CLI, r.Caller), "%s", tilde(r.Server.Detail))
 	row("cli", r.CLI)
-	row("server", r.Server)
 	row("caller", r.Caller)
 	for _, a := range r.Agents {
-		row(a.Agent, a.Skill)
-		row("", a.Instructions)
-		row("", a.MCP)
+		fmt.Fprintln(w)
+		line(w, groupTone(a.Skill, a.Instructions, a.MCP), "%s", a.Agent)
+		row("skill", a.Skill)
+		row("pointer", a.Instructions)
+		row("mcp", a.MCP)
 	}
+	var steps []step
 	if len(r.Agents) == 0 {
-		row("agents", note("none found (Claude Code, Codex, OpenCode)"))
+		fmt.Fprintln(w)
+		warn(w, "No agents found (Claude Code, Codex, OpenCode)")
+		steps = append(steps, step{cli + " setup --claude|--codex|--opencode", "pick agents"})
 	}
 	if r.Problems > 0 {
 		fmt.Fprintln(w)
 		line(w, toneBad, "%d problem(s)", r.Problems)
+	}
+	if check && r.setupFixes {
+		steps = append(steps, step{cli + " setup", "install the skill and pointer"})
+	}
+	if len(r.mcpOptional) > 0 {
+		steps = append(steps, step{cli + " setup --mcp", "optional: stdio MCP for " + strings.Join(r.mcpOptional, ", ")})
+	}
+	if len(steps) > 0 {
+		nextSteps(w, steps...)
 	}
 }
