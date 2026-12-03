@@ -1584,6 +1584,33 @@ to run on that machine.
   reason: "Denied in Stage."), or for a question `allow` with `updatedInput` =
   the tool input plus `answers` (`{<question>: <labels joined by ", ">}`).
   A late answer on a hook Claude already settled is ignored by Claude.
+- **Claude Desktop** ([ADR 0005](adr/0005-claude-code-harness.md)
+  decision 19). Where `claude --desktop --resume <uuid>` works (macOS or
+  x64 Windows, `authMethod` `claude.ai`, Claude Code 2.1.285 or later, and
+  the adapter's state folder, `<StateDir>/desktop`), the adapter declares
+  the launch option `continueIn` (choice "Continue in": `cli` "Claude Code
+  CLI", the default, or `desktop` "Claude Desktop") and the user session
+  action `openDesktop` ("Open in Claude Desktop", no confirm); elsewhere
+  neither exists and `ValidateConfig` rejects `desktop`. The CLI can't start
+  a Desktop session with a prompt, so a `desktop` launch is the usual
+  background launch plus a `pending-<uuid>` marker (also after Correlate).
+  When an observation (Observe or a hook push) shows a pending session's
+  turn over, the adapter hands it off once, in the background: a live
+  process is stopped (`claude stop`, as Send does: Claude doesn't move a
+  session still running in the background), then `claude --desktop
+  --resume <uuid>` runs in its folder; success needs exit 0 and "Opening
+  session" in the output. Success leaves `open-<uuid>`, failure
+  `failed-<uuid>` with the reason, never retried. The observation carries
+  the fact `continueIn` ("Continue in": "Claude Desktop after this turn",
+  "Claude Desktop", or a warning "Couldn't open in Claude Desktop:
+  <reason>"), and `openDesktop` is unavailable while a background turn runs
+  ("Running. Open it in Claude Desktop when the turn ends."), waits on a
+  prompt, or a terminal or other app runs the session. The action runs the
+  same handoff on any Claude session and records `open-<uuid>`; on an open
+  session it reopens it. Once open, **Links** `command` is `claude
+  --desktop --resume <uuid>`, and send, steer and queue are `Busy` ("This
+  session continues in Claude Desktop; reply there."); Stage keeps
+  observing the session list and transcript.
 - **Health** is `claude auth status --json`, reused for 30 seconds:
   unavailable when logged out or when Claude reports another config
   directory than the connection's.

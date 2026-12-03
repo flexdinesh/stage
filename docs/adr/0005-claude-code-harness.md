@@ -280,6 +280,26 @@ them. 2, 3, 13 and 14 come from the evidence.
     sends (the route refuses agent callers), and Stage records "Follow-up
     sent from Stage" on the task's timeline, not the text: the transcript
     is the record.
+19. **Claude Desktop handoff.** `claude --desktop` takes no prompt or
+    other flag: it only opens an existing session in Claude Desktop
+    (`--resume <uuid>`), on macOS and x64 Windows with a claude.ai login,
+    from Claude Code 2.1.285, and never a session still running in the
+    background. `claude://code/new?q=&folder=` only prefills Desktop's
+    prompt (the user confirms the folder and sends) with no model, effort,
+    permission, worktree or title, and Stage could not learn the session
+    until it was sent. So the launch option `continueIn` (`cli` default,
+    `desktop`) keeps the background launch and hands the session off with
+    `claude --desktop --resume <uuid>` when its first turn ends, after
+    stopping its live process. The adapter owns the handoff record (marker
+    files in its state folder: pending, open, failed). A failed handoff
+    stays in the CLI with the reason and is not retried. A handed-off
+    session is followed read-only: send, steer and queue are Busy, and the
+    resume command and the user action "Open in Claude Desktop" reopen it
+    there. Where handoff can't work the option and action are not declared.
+    The documented behavior is not yet verified against a real Mac
+    (`claude agents` listing after handoff, exit codes, a launchd service
+    opening Desktop); revisit the success check and the stop-first step
+    with that evidence.
 
 ## Evidence
 

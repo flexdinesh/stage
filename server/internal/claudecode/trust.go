@@ -123,8 +123,12 @@ func (a *Adapter) AddWorkspace(ctx context.Context, r execution.WorkspaceAddRequ
 	return a.trust(ctx, in.Path, r.Confirmed)
 }
 
-// Act runs the project action trust on its listed folder.
+// Act runs the project action trust on its listed folder, and the session
+// action that opens a session in Claude Desktop (desktop.go).
 func (a *Adapter) Act(ctx context.Context, r execution.ActionRequest) (execution.ActionResult, error) {
+	if r.Target == execution.TargetSession && r.ID == ActionOpenDesktop {
+		return a.actOpenDesktop(ctx, r)
+	}
 	if r.Target != execution.TargetProject || r.ID != ActionTrust || r.Project == nil {
 		return execution.ActionResult{}, fmt.Errorf("%w: Claude Code has no %s action %q", execution.ErrNotFound, r.Target, r.ID)
 	}

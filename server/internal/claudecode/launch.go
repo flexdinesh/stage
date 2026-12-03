@@ -161,6 +161,9 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, _ execution.C
 		return execution.Observation{}, fmt.Errorf("claude --bg printed no session id: %s", excerpt(res.Stdout))
 	}
 	o, err := a.awaitListed(ctx, short)
+	if err == nil {
+		a.markDesktop(in, o.Session.ExternalSessionID)
+	}
 	if err == nil && a.hooks != nil && settings == a.hooks.SettingsPath() {
 		if err := a.hooks.markDeliveryHooks(o.Session.ExternalSessionID); err != nil {
 			a.log.Warn("claude: record session hook version", "session", o.Session.ExternalSessionID, "err", err)
@@ -276,5 +279,6 @@ func (a *Adapter) Correlate(ctx context.Context, in execution.Intent) (execution
 	if err != nil {
 		return execution.Observation{}, err
 	}
+	a.markDesktop(in, s.id)
 	return a.observation(s)
 }

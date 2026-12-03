@@ -115,6 +115,7 @@ func (a *Adapter) settle(ctx context.Context, n Nudge) (execution.Observation, b
 		if err != nil {
 			continue
 		}
+		a.continueInDesktop(s)
 		o, err := a.observation(s)
 		if err != nil {
 			continue

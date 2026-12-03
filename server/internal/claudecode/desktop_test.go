@@ -1,0 +1,351 @@
+package claudecode_test
+
+import (
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/flexdinesh/stage/server/internal/claudecode"
+	"github.com/flexdinesh/stage/server/internal/claudecode/claudetest"
+	"github.com/flexdinesh/stage/server/internal/claudecode/claudetest/fakestate"
+	"github.com/flexdinesh/stage/server/internal/execution"
+)
+
+// desktopOptions are the fake's adapter options on a Mac with a state
+// folder: Claude Desktop handoff is supported (claude.ai login, 2.1.332).
+func desktopOptions(f *claudetest.Fake) claudecode.Options {
+	o := f.Options(conn)
+	o.StateDir = filepath.Join(f.Home, "stage-claude")
+	o.Platform = "darwin/arm64"
+	return o
+}
+
+func desktopIntent(f *claudetest.Fake, req string) execution.Intent {
+	in := intent(f, req)
+	in.Config.Options = append(in.Config.Options, execution.ModelOption{ID: "continueIn", Value: execution.StringValue("desktop")})
+	return in
+}
+
+// desktopCalls are the fake's `--desktop` calls.
+func desktopCalls(f *claudetest.Fake) []fakestate.Call {
+	var out []fakestate.Call
+	for _, c := range f.Read().Calls {
+		if len(c.Args) > 0 && c.Args[0] == "--desktop" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func continueFact(o execution.Observation) (execution.Fact, bool) {
+	i := slices.IndexFunc(o.Facts, func(f execution.Fact) bool { return f.ID == "continueIn" })
+	if i < 0 {
+		return execution.Fact{}, false
+	}
+	return o.Facts[i], true
+}
+
+func openState(o execution.Observation) (execution.ActionState, bool) {
+	i := slices.IndexFunc(o.Actions, func(s execution.ActionState) bool { return s.ID == claudecode.ActionOpenDesktop })
+	if i < 0 {
+		return execution.ActionState{}, false
+	}
+	return o.Actions[i], true
+}
+
+// waitFor polls cond until it holds or 5 seconds pass.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func observe(t *testing.T, a *claudecode.Adapter, ref execution.SessionRef) execution.Observation {
+	t.Helper()
+	o, err := a.Observe(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// The Continue in option and the Open in Claude Desktop action exist only
+// where Claude Desktop handoff works: macOS or x64 Windows, a claude.ai
+// login, Claude Code 2.1.285 or later, and a state folder.
+func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
+	cases := []struct {
+		name     string
+		platform string
+		method   string
+		version  string
+		noState  bool
+		want     bool
+	}{
+		{name: "mac", platform: "darwin/arm64", want: true},
+		{name: "x64 windows", platform: "windows/amd64", want: true},
+		{name: "linux", platform: "linux/amd64"},
+		{name: "arm windows", platform: "windows/arm64"},
+		{name: "api key login", platform: "darwin/arm64", method: "api_key"},
+		{name: "old claude", platform: "darwin/arm64", version: "2.1.284"},
+		{name: "no state folder", platform: "darwin/arm64", noState: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := claudetest.New(t)
+			f.Update(func(s *fakestate.State) {
+				s.AuthMethod = c.method
+				if c.version != "" {
+					s.Version = c.version
+				}
+			})
+			o := desktopOptions(f)
+			o.Platform = c.platform
+			if c.noState {
+				o.StateDir = ""
+			}
+			caps, err := claudecode.New(o).Features(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(caps.Options, func(o execution.Option) bool { return o.ID == "continueIn" })
+			j := slices.IndexFunc(caps.Actions, func(a execution.Action) bool { return a.ID == claudecode.ActionOpenDesktop })
+			if (i >= 0) != c.want || (j >= 0) != c.want {
+				t.Fatalf("option at %d, action at %d, want declared %v", i, j, c.want)
+			}
+			if !c.want {
+				return
+			}
+			opt, act := caps.Options[i], caps.Actions[j]
+			if opt.Label != "Continue in" || opt.Default == nil || opt.Default.Str != "cli" || opt.ValueLabels["cli"] != "Claude Code CLI" || opt.ValueLabels["desktop"] != "Claude Desktop" {
+				t.Fatalf("option %+v", opt)
+			}
+			if act.Label != "Open in Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) {
+				t.Fatalf("action %+v", act)
+			}
+		})
+	}
+}
+
+// A machine without Claude Desktop handoff rejects a launch that asks to
+// continue there; nothing runs.
+func TestDesktopLaunchRejectedWhereUnsupported(t *testing.T) {
+	f := claudetest.New(t)
+	o := desktopOptions(f)
+	o.Platform = "linux/amd64"
+	_, err := claudecode.New(o).Launch(t.Context(), desktopIntent(f, "req-linux"), execution.Checkpoint{}, nil)
+	var rejected *execution.Rejected
+	if !errors.As(err, &rejected) {
+		t.Fatalf("launch: %v", err)
+	}
+	if n := len(f.Launches()); n != 0 {
+		t.Fatalf("%d launches ran", n)
+	}
+}
+
+// A launch that continues in Claude Desktop starts as a background session
+// with the usual flags, reads "after this turn" while it runs, and is
+// handed off once its turn ends: the live process stopped first, then
+// `claude --desktop --resume <uuid>` in its folder, exactly once. Then it
+// reads Claude Desktop, resumes there, and takes no message from Stage.
+func TestDesktopLaunchHandsOffAfterFirstTurn(t *testing.T) {
+	f := claudetest.New(t)
+	a := claudecode.New(desktopOptions(f))
+	o, err := a.Launch(t.Context(), desktopIntent(f, "req-desktop"), execution.Checkpoint{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, id := o.Session, o.Session.ExternalSessionID
+	if args := f.Launches()[0].Args; args[0] != "--bg" || slices.Contains(args, "--desktop") {
+		t.Fatalf("launch %q", args)
+	}
+
+	running := observe(t, a, ref)
+	if fact, ok := continueFact(running); !ok || fact.Value != "Claude Desktop after this turn" || fact.Label != "Continue in" {
+		t.Fatalf("running facts %+v", running.Facts)
+	}
+	if st, ok := openState(running); !ok || st.Available || st.Reason != "Running. Open it in Claude Desktop when the turn ends." {
+		t.Fatalf("running action state %+v", running.Actions)
+	}
+	if n := len(desktopCalls(f)); n != 0 {
+		t.Fatalf("handed off mid-turn: %d calls", n)
+	}
+
+	f.Reply(id, "Done.", true)
+	f.SetState(id, "done", "idle", "")
+	short := f.Session(id).ID
+	observe(t, a, ref)
+	waitFor(t, "the handoff", func() bool {
+		got := observe(t, a, ref)
+		fact, ok := continueFact(got)
+		return ok && fact.Value == "Claude Desktop"
+	})
+	calls := f.Read().Calls
+	stopAt := slices.IndexFunc(calls, func(c fakestate.Call) bool { return slices.Equal(c.Args, []string{"stop", short}) })
+	openAt := slices.IndexFunc(calls, func(c fakestate.Call) bool { return len(c.Args) > 0 && c.Args[0] == "--desktop" })
+	if stopAt < 0 || openAt < stopAt {
+		t.Fatalf("stop at %d, desktop at %d", stopAt, openAt)
+	}
+	if want := []string{"--desktop", "--resume", id}; !slices.Equal(calls[openAt].Args, want) || calls[openAt].Dir != f.Workspace {
+		t.Fatalf("desktop %q in %s", calls[openAt].Args, calls[openAt].Dir)
+	}
+	if got := f.Read().Desktop; !slices.Equal(got, []string{id}) {
+		t.Fatalf("opened in Desktop: %v", got)
+	}
+
+	handed := observe(t, a, ref)
+	if handed.Links.Command != "claude --desktop --resume "+id {
+		t.Fatalf("links %+v", handed.Links)
+	}
+	if _, ok := openState(handed); ok {
+		t.Fatalf("reopen blocked: %+v", handed.Actions)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(desktopCalls(f)); n != 1 {
+		t.Fatalf("%d desktop calls", n)
+	}
+	for _, d := range []execution.Delivery{"", execution.DeliverySteer, execution.DeliveryQueue} {
+		var busy *execution.Busy
+		if err := a.Send(t.Context(), ref, execution.Message{Text: "more", Delivery: d}); !errors.As(err, &busy) || busy.Reason != "This session continues in Claude Desktop; reply there." {
+			t.Fatalf("send %q after handoff: %v", d, err)
+		}
+	}
+	if n := len(resumes(f)); n != 0 {
+		t.Fatalf("%d resumes after handoff", n)
+	}
+
+	// A restarted Stage still knows the session moved.
+	again := claudecode.New(desktopOptions(f))
+	if got := observe(t, again, ref); got.Links.Command != "claude --desktop --resume "+id {
+		t.Fatalf("after restart links %+v", got.Links)
+	}
+}
+
+// A handoff that fails keeps the session in the CLI with the reason as a
+// warning, is not retried, and leaves Send working.
+func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
+	f := claudetest.New(t)
+	f.Update(func(s *fakestate.State) { s.DesktopMissing = true })
+	a := claudecode.New(desktopOptions(f))
+	o, err := a.Launch(t.Context(), desktopIntent(f, "req-missing"), execution.Checkpoint{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, id := o.Session, o.Session.ExternalSessionID
+	f.Reply(id, "Done.", true)
+	f.SetState(id, "done", "idle", "")
+	observe(t, a, ref)
+	var fact execution.Fact
+	waitFor(t, "the failed handoff", func() bool {
+		var ok bool
+		fact, ok = continueFact(observe(t, a, ref))
+		return ok && fact.Tone == execution.ToneWarn
+	})
+	if !strings.HasPrefix(fact.Value, "Couldn't open in Claude Desktop: ") || !strings.Contains(fact.Value, "isn't installed") {
+		t.Fatalf("fact %+v", fact)
+	}
+	got := observe(t, a, ref)
+	if !strings.HasPrefix(got.Links.Command, "claude attach ") {
+		t.Fatalf("links %+v", got.Links)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(desktopCalls(f)); n != 1 {
+		t.Fatalf("retried: %d desktop calls", n)
+	}
+	if err := a.Send(t.Context(), ref, execution.Message{Text: "carry on"}); err != nil {
+		t.Fatalf("send after failed handoff: %v", err)
+	}
+}
+
+// Open in Claude Desktop works on any Claude session once its turn ends:
+// disabled with a reason while it runs or waits, then it opens the session
+// there, and opening again just reopens it.
+func TestOpenDesktopAction(t *testing.T) {
+	f := claudetest.New(t)
+	a := claudecode.New(desktopOptions(f))
+	o, err := a.Launch(t.Context(), intent(f, "req-open"), execution.Checkpoint{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, id := o.Session, o.Session.ExternalSessionID
+	if _, ok := continueFact(observe(t, a, ref)); ok {
+		t.Fatal("a CLI launch reads a handoff")
+	}
+	act := func() (execution.ActionResult, error) {
+		return a.Act(t.Context(), execution.ActionRequest{ID: claudecode.ActionOpenDesktop, Target: execution.TargetSession, Session: &ref})
+	}
+	var busy *execution.Busy
+	if _, err := act(); !errors.As(err, &busy) || busy.Reason != "Running. Open it in Claude Desktop when the turn ends." {
+		t.Fatalf("act while running: %v", err)
+	}
+	f.SetState(id, "blocked", "waiting", "permission prompt")
+	if st, ok := openState(observe(t, a, ref)); !ok || st.Reason != "Waiting on a permission prompt or question. Answer it first." {
+		t.Fatalf("waiting action state %+v", st)
+	}
+	if n := len(desktopCalls(f)); n != 0 {
+		t.Fatalf("%d desktop calls while busy", n)
+	}
+
+	f.Reply(id, "Done.", true)
+	f.SetState(id, "done", "idle", "")
+	res, err := act()
+	if err != nil || res.Message != "Opened in Claude Desktop. Reply there; Stage keeps following it." {
+		t.Fatalf("act: %+v %v", res, err)
+	}
+	if fact, ok := continueFact(observe(t, a, ref)); !ok || fact.Value != "Claude Desktop" {
+		t.Fatalf("facts after open: %+v", fact)
+	}
+	if _, err := act(); err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if got := f.Read().Desktop; !slices.Equal(got, []string{id, id}) {
+		t.Fatalf("opened in Desktop: %v", got)
+	}
+}
+
+// A refused open reports Claude's reason and changes nothing.
+func TestOpenDesktopActionFailure(t *testing.T) {
+	f := claudetest.New(t)
+	a := claudecode.New(desktopOptions(f))
+	o, err := a.Launch(t.Context(), intent(f, "req-refused"), execution.Checkpoint{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, id := o.Session, o.Session.ExternalSessionID
+	f.Reply(id, "Done.", true)
+	f.SetState(id, "done", "idle", "")
+	f.Update(func(s *fakestate.State) { s.DesktopFail = "Couldn't open Claude Desktop" })
+	_, err = a.Act(t.Context(), execution.ActionRequest{ID: claudecode.ActionOpenDesktop, Target: execution.TargetSession, Session: &ref})
+	if err == nil || !strings.Contains(err.Error(), "Couldn't open Claude Desktop") {
+		t.Fatalf("act: %v", err)
+	}
+	if _, ok := continueFact(observe(t, a, ref)); ok {
+		t.Fatal("a refused open recorded a handoff")
+	}
+}
+
+// An uncertain launch found by its marker still continues in Claude
+// Desktop.
+func TestDesktopCorrelateMarksHandoff(t *testing.T) {
+	f := claudetest.New(t)
+	f.Update(func(s *fakestate.State) { s.Launch = fakestate.CrashAfterCreate })
+	a := claudecode.New(desktopOptions(f))
+	in := desktopIntent(f, "req-crash")
+	if _, err := a.Launch(t.Context(), in, execution.Checkpoint{}, nil); err == nil {
+		t.Fatal("crashed launch succeeded")
+	}
+	o, err := a.Correlate(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fact, ok := continueFact(o); !ok || fact.Value != "Claude Desktop after this turn" {
+		t.Fatalf("facts %+v", o.Facts)
+	}
+}
