@@ -135,6 +135,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				warn(w, "Report already recorded for task %d", id)
 			case res.AcceptanceID != nil:
 				success(w, "Reported task %d done and completed it", id)
+			case v == "done" && res.Task.AcceptanceID != nil:
+				warn(w, "Task %d already completed; summary recorded as a note", id)
 			case v == "done":
 				success(w, "Reported task %d done; it waits for review", id)
 			default:

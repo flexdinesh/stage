@@ -254,6 +254,10 @@ func (s *Store) InferCompletion(ctx context.Context, id int64, o execution.Obser
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
 		inferred = false
+		// Serializes with a report completing the same task.
+		if err := tx.Tasks().Lock(ctx, id); err != nil {
+			return err
+		}
 		ac := tx.Acceptances()
 		eligible, err := ac.InferenceEligible(ctx, id, o.Session, o.ExecutionID)
 		if errors.Is(err, ErrNotFound) {

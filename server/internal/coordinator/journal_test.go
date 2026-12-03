@@ -27,6 +27,8 @@ func TestJournalInstructionsNameEveryInterface(t *testing.T) {
 		"Whether Stage or an agent runs this task's tree, and this message's delivery path, only decide when and how this session started.",
 		"The user watches this session and answers in it",
 		"including asking the user when they call for it. Don't treat this launch as unattended.",
+		"When you finish, report it from this session: stage task done",
+		"Stage keeps following this session. If the work continues in another session or app, report it from there; Stage then stops following this session.",
 	}
 	cases := []struct {
 		name, publicURL string

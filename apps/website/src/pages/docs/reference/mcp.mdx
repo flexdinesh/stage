@@ -187,12 +187,12 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 | Tool | Details |
 |---|---|
 | `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member of a tree run by Stage is refused (`tree_run_by_stage`): set the tree to run by agent first with `update_tree`. Also takes over a Stage-launched task that is running or needs input |
-| `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Works on your own task. Without a claim it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
+| `report_task` | `taskId`, `state` (`done` or `failed`), `requestId`; `summary` (done) or `reason` (failed); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Works on your own task: from the session Stage launched for it, Stage keeps following that session. Without a claim, from any other session, it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `release_task` | `taskId`. Hands the task back to backlog |
 
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.
 - `append_note` on a claimed task keeps the claim fresh. Claims never expire.
-- Reporting on a task Stage launched takes its session over: Stage stops following that session for the attempt. Every launch tells its session to report if it finishes or continues the task elsewhere.
+- The session Stage launched for a task reports it from that session: Stage records the result and keeps following the session, so a later turn there moves the task as usual. Reporting it from any other session, or with no caller session, takes the launched session over: Stage stops following it for the attempt. Every launch tells its session to report from there when it finishes, and from the other session or app when the work continues there.
 - Retry a report with the same `requestId` and identical content; different content with the same key is refused.
 - CLI: `stage task claim|done|fail|release`, `stage tree edit ID --run-by agent`, `stage tree show --brief` ([CLI](/docs/reference/cli#run-tasks-yourself)).
 

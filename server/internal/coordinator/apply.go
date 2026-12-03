@@ -103,6 +103,11 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if task.AgentRun != nil {
 		return nil, false, nil
 	}
+	// The session reported the task itself during this execution: the
+	// report decided it. A later execution moves the task as usual.
+	if held, err := tx.SelfReportHolds(ctx, task.ID, task.LaunchAttempt, o.ExecutionID); err != nil || held {
+		return nil, false, err
+	}
 	// Idle never overwrites a known state, but it may carry a closure (a
 	// Claude session removed with its state): inference reads the stored
 	// task state, so only a task Stage recorded done can complete.

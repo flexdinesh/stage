@@ -232,9 +232,10 @@ func (in ReportInput) completes() bool {
 	return in.State == StateDone && (in.Complete == nil || *in.Complete)
 }
 
-// ReportTask records a report on task id. Without an open claim it takes a
-// running, needs-input, failed, interrupted, cancelled or done task over
-// first.
+// ReportTask records a report on task id. Without an open claim, a report
+// from the task's own current session is a self-report (selfReport): no
+// takeover. Any other report takes a running, needs-input, failed,
+// interrupted, cancelled or done task over first.
 // done records the summary (and references) and, unless complete is
 // false, completes the task with them as its accepted result; failed
 // records the reason. The claim ends either way. requestId replays exactly.
@@ -268,7 +269,14 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 			return err
 		}
 		claim, err := ac.Open(ctx, id)
-		if errors.Is(err, ErrNotFound) {
+		self := false
+		if errors.Is(err, ErrNotFound) && selfReport(t, caller) {
+			// The task's own session reports: record it without a takeover.
+			self = true
+			if claim, err = s.selfReportTx(ctx, tx, t, in, *caller); err != nil {
+				return err
+			}
+		} else if errors.Is(err, ErrNotFound) {
 			if !slices.Contains(reportFrom, t.State) {
 				if t.State == StateBacklog {
 					return Conflict("Task #%d has not run. Claim it first (claim_task, stage task claim %d).", id, id)
@@ -305,6 +313,17 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if _, err := appendNote(ctx, tx, JournalOwner{TaskID: &id}, AppendNoteInput{Text: note, Category: category, RequestID: "report:" + in.RequestID, SourceSession: caller}); err != nil {
 			return err
 		}
+		requestID := in.RequestID
+		if self && t.AcceptanceID != nil {
+			// A self-report on work already completed (inferred from its
+			// session, or by a person): the note keeps the summary; the
+			// acceptance stays.
+			from := t.State
+			if err := addTaskEvent(ctx, tx, id, &from, t.State, detail+"; already completed"); err != nil {
+				return err
+			}
+			return ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest)
+		}
 		res, err := s.transitionTx(ctx, tx, Transition{TaskID: id, From: []TaskState{t.State}, To: in.State, Detail: detail, LastError: lastError})
 		if err != nil {
 			return err
@@ -318,14 +337,13 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 				return err
 			}
 		}
-		requestID := in.RequestID
 		if err := ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest); err != nil {
 			return err
 		}
 		if !in.completes() {
 			return nil
 		}
-		acceptanceID, err := s.acceptReport(ctx, tx, id, in, caller, by)
+		acceptanceID, err := s.acceptReport(ctx, tx, id, in, caller, by, self)
 		if err != nil {
 			return err
 		}
@@ -343,11 +361,60 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 	return r, err
 }
 
+// selfReport: caller is t's current session and no claim covers t's
+// attempt (an attempt taken over stays taken over), so a report records
+// the outcome and Stage keeps following that session (ADR 0016
+// "Self-report"). An explicit claim from it still takes the session over.
+func selfReport(t Task, caller *SessionRef) bool {
+	return caller != nil && t.Session != nil && *caller == *t.Session && t.AgentRun == nil
+}
+
+// selfReportTx records t's self-report claim, already ended by the caller:
+// it keeps the request for replay and the session's current execution,
+// whose later observations change nothing. Report gates apply; a done
+// report on completed work is allowed (it changes no acceptance).
+func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in ReportInput, caller SessionRef) (store.AgentClaim, error) {
+	viaTree := false
+	late := t.AcceptanceID != nil && in.State == StateDone
+	if !late {
+		if !slices.Contains(reportFrom, t.State) {
+			if t.State == StateBacklog {
+				return store.AgentClaim{}, Conflict("Task #%d has not run. Claim it first (claim_task, stage task claim %d).", t.ID, t.ID)
+			}
+			return store.AgentClaim{}, Conflict("task is %s; nothing to report on", t.State)
+		}
+		var err error
+		if viaTree, err = claimable(ctx, tx, t, true); err != nil {
+			return store.AgentClaim{}, err
+		}
+	}
+	sessionID, err := ensureSession(ctx, tx, caller)
+	if err != nil {
+		return store.AgentClaim{}, err
+	}
+	var execution *string
+	if t.SessionIdentityID != nil {
+		o, err := tx.Observations().Get(ctx, *t.SessionIdentityID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return store.AgentClaim{}, err
+		}
+		if err == nil && o.ExecutionID != "" {
+			execution = &o.ExecutionID
+		}
+	}
+	ac := tx.AgentClaims()
+	if _, err := ac.Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: &sessionID,
+		Actor: claimActor(ctx), ViaTree: viaTree, SelfReport: true, ExecutionID: execution}); err != nil {
+		return store.AgentClaim{}, err
+	}
+	return ac.Open(ctx, t.ID)
+}
+
 // acceptReport completes task id with the report as its accepted result:
 // the summary as the reply and the reported references over observed ones.
-// A session that still reads active does not block it: the agent's report
-// decides an agent-run task.
-func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, caller *SessionRef, by string) (int64, error) {
+// A session that still reads active does not block it: the report decides.
+// A self-report keeps its session's link and run; a takeover drops them.
+func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, caller *SessionRef, by string, self bool) (int64, error) {
 	p, err := completionPreview(ctx, tx, id)
 	if err != nil {
 		return 0, err
@@ -363,9 +430,12 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	summary := in.Summary
 	reporter := by
 	e.Reply, e.ReplyTruncated, e.ReportedBy = &summary, false, &reporter
-	e.ReplyRunID, e.ReplyItemID, e.RunID, e.ReplyAt = nil, nil, nil, nil
+	e.ReplyRunID, e.ReplyItemID, e.ReplyAt = nil, nil, nil
 	e.ExecutionState = StateDone
-	if caller != nil {
+	if !self {
+		e.RunID = nil
+	}
+	if caller != nil && !self {
 		session := *caller
 		e.Session, e.ExternalSessionID, e.SessionLink = &session, &session.ExternalSessionID, nil
 	}
@@ -429,6 +499,19 @@ func (s *Store) ReleaseTask(ctx context.Context, id int64) (Task, *TransitionRes
 	}
 	t, err := s.GetTask(ctx, id)
 	return t, change, err
+}
+
+// SelfReportHolds reports whether observations of executionID on task id's
+// launch attempt are held: the task's own session self-reported during that
+// execution, so its later samples change neither state nor acceptance.
+func (s *Store) SelfReportHolds(ctx context.Context, id int64, attempt int, executionID string) (bool, error) {
+	if executionID == "" {
+		return false, nil
+	}
+	return read(ctx, s, func(tx store.Tx) (bool, error) {
+		held, err := tx.AgentClaims().SelfReportExecution(ctx, id, attempt)
+		return held != nil && *held == executionID, err
+	})
 }
 
 // TouchAgentClaim marks a report on task id's open claim (a note from an

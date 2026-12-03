@@ -34,6 +34,11 @@ claims. [Tree claim](#tree-claim), the [auto tree gate](#task-claim) and
 the tree claim rows below (struck through) no longer apply: an agent sets
 the tree to run by agent instead, and `claim_task` refuses every backlog
 member of a tree run by Stage (`tree_run_by_stage`). MCP lists 65 tools.
+
+**Amended on 2026-12-04 by [Self-report](#self-report):** a report from
+the task's own current session no longer takes that session over. Stage
+records the outcome and keeps following the session; only observations of
+the execution it reported in are held. It narrows [Takeover](#takeover).
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -114,8 +119,12 @@ caller session is valid, which is how a person reports.
 
 ### Takeover
 
-- Claiming or reporting on a Stage-launched task that is running or needs
-  input takes its session over (`tookOver`).
+*Narrowed by [Self-report](#self-report):* a report from the task's own
+current session is not a takeover.
+
+- Claiming a Stage-launched task that is running or needs input, or
+  reporting on it from another session or with no caller session, takes
+  its session over (`tookOver`).
 - Once an attempt has an agent claim, open or ended by a report, Stage
   still stores that session's observations, but they no longer change the
   task's state or infer its completion, and a session that last read
@@ -123,8 +132,10 @@ caller session is valid, which is how a person reports.
   attempt that the claim does not cover. A released claim no longer
   covers the attempt; the task is then in backlog, which observations do
   not move.
-- Every launch's journal block tells the session to report the task if it
-  finishes or continues it in another session or app.
+- Every launch's journal block tells the session to report the task from
+  there when it finishes (Stage keeps following it, see
+  [Self-report](#self-report)), and from the other session or app when the
+  work continues there (Stage then stops following it).
 
 ### Tree claim
 
@@ -255,6 +266,48 @@ decides `agentRun`. MCP now lists 71 tools.
 Out of scope: whether a report completes the task or waits for review
 (a review policy).
 
+## Self-report
+
+Amendment, 2026-12-04. Any report on a Stage-launched task took its
+session over, so the session that simply finished and reported its own
+task stopped being followed: a follow-up turn there no longer moved the
+task, and its activity no longer counted. Takeover is right when the work
+moved elsewhere, wrong when the same session reported.
+
+- **What a self-report is.** A report whose caller session is the task's
+  current session, with no open claim and no claim on the current attempt
+  (an attempt taken over stays taken over). Any other caller, or none,
+  keeps the takeover. `claim_task` from the task's own session still takes
+  it over: an explicit claim says Stage watches no session for it.
+- **Recorded, not claimed.** The report gates, note, transition, review
+  rule and completion are a report's. Stage stores an ended claim row with
+  `self_report` for `requestId` replay; it never reads as `agentRun`, so
+  the task stays Stage-observed: session, link, usage and activity stay,
+  and an accepted result keeps the observed session link and run.
+- **Hold the reporting execution.** The row keeps the session's
+  `executionId` from its stored observation. Observations of that
+  execution are stored only: the rest of the reporting turn neither moves
+  the task back to running nor infers a completion that a
+  `complete: false` report left for review. A new execution, such as a
+  follow-up turn after done, moves the task as usual and may infer
+  completion. Best effort: a stale stored observation holds nothing.
+- **No double completion.** `InferCompletion` locks the task row as the
+  report does, and inference needs an uncompleted task. A `done`
+  self-report on a completed task (inferred from the session's closure,
+  or by a person) appends its summary as a note and the event `reported
+  done by agent|you; already completed`, changes no acceptance and
+  returns `acceptanceId: null`; `failed` is still 409.
+
+Storage: paired migration 0067 `self_reports` adds
+`agent_claims.self_report` and `agent_claims.execution_id`, expand only,
+no backfill. The API version stays 9.
+
+Considered and dropped: exposing `agentRun.selfReport` (an agent-run task
+is one Stage does not follow; a self-reported one is still followed), and
+letting every observation after the report move the task (the reporting
+turn's tail flickered the task back to running, notified done twice and
+could infer a completion the report left for review).
+
 ## Out of scope
 
 - Leases, heartbeats or expiry of claims.
@@ -274,5 +327,7 @@ Out of scope: whether a report completes the task or waits for review
   the app shows ~~both~~ it. *A tree run by agent replaces the tree claim
   (ADR 0023); the tree header shows and switches it.*
 - Takeover is one way for an attempt: the original session may keep
-  running in its harness, unobserved by Stage.
+  running in its harness, unobserved by Stage. A self-report needs the
+  caller session; a report without one (bare HTTP) falls back to a
+  takeover.
 - MCP now lists 77 tools (73 after ADR 0018, 71 after One way to finish, 65 after ADR 0023).

@@ -2,19 +2,21 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
 // agentRunSQL is Task JSON's agentRun (taskSelect alias t): the latest claim
 // for the task's current attempt when it is open or closed by a report
-// (a released latest claim reads as none).
+// (a released latest claim reads as none). Self-reports are not claims on
+// the work: they never read as agentRun.
 const agentRunSQL = `(SELECT json_object('active',json(CASE WHEN c.ended_at IS NULL THEN 'true' ELSE 'false' END),'actor',c.actor,
  'claimedAt',c.claimed_at,'reportedAt',c.reported_at,'endedAt',c.ended_at,'endReason',c.end_reason,
  'session',json((SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=c.session_id)),
  'sessionTitle',(SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=c.session_id),
  'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END))
- FROM (SELECT * FROM agent_claims l WHERE l.task_id=t.id AND l.launch_attempt=t.launch_attempt ORDER BY l.id DESC LIMIT 1) c WHERE c.ended_at IS NULL OR c.end_reason='reported')`
+ FROM (SELECT * FROM agent_claims l WHERE l.task_id=t.id AND l.launch_attempt=t.launch_attempt AND l.self_report=0 ORDER BY l.id DESC LIMIT 1) c WHERE c.ended_at IS NULL OR c.end_reason='reported')`
 
 type agentClaims struct{ *runner }
 
@@ -43,14 +45,23 @@ func (r agentClaims) ForAttempt(ctx context.Context, taskID int64, attempt int) 
 	return scanAgentClaim(r.QueryRow(ctx, `SELECT `+agentClaimColumns+` FROM agent_claims WHERE task_id=$1 AND launch_attempt=$2 ORDER BY id DESC LIMIT 1`, taskID, attempt))
 }
 
+func (r agentClaims) SelfReportExecution(ctx context.Context, taskID int64, attempt int) (*string, error) {
+	var execution *string
+	err := r.QueryRow(ctx, `SELECT execution_id FROM agent_claims WHERE task_id=$1 AND launch_attempt=$2 AND self_report ORDER BY id DESC LIMIT 1`, taskID, attempt).Scan(&execution)
+	if err = notFound(err); errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	return execution, err
+}
+
 func (r agentClaims) ByReport(ctx context.Context, taskID int64, requestID string) (store.AgentClaim, error) {
 	return scanAgentClaim(r.QueryRow(ctx, `SELECT `+agentClaimColumns+` FROM agent_claims WHERE task_id=$1 AND report_request_id=$2 ORDER BY id DESC LIMIT 1`, taskID, requestID))
 }
 
 func (r agentClaims) Insert(ctx context.Context, c store.NewAgentClaim) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,claimed_at,reported_at)
-VALUES($1,$2,$3,$4,$5,$6,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,self_report,execution_id,claimed_at,reported_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver, c.SelfReport, c.ExecutionID).Scan(&id)
 	return id, err
 }
 
