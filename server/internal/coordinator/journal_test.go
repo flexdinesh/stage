@@ -89,6 +89,17 @@ func TestJournalInstructionsNameInstalledCLI(t *testing.T) {
 	}
 }
 
+// A task whose review is required at launch says a done report leaves it
+// done (ADR 0026); an optional one says nothing about review.
+func TestJournalInstructionsReview(t *testing.T) {
+	for _, review := range []db.Review{db.ReviewOptional, db.ReviewRequired} {
+		got := journalInstructions(db.Task{ID: 1, ConnectionID: new(int64(1)), Harness: new("opencode"), EffectiveReview: review}, opencode.Descriptor.Attribution, httpAPI("", false, nil), "stage")
+		if strings.Contains(got, "Review required") != (review == db.ReviewRequired) || strings.Contains(got, "%!") {
+			t.Errorf("review %s:\n%s", review, got)
+		}
+	}
+}
+
 // A task planned with a title only launches with its title as the prompt
 // (ADR 0019).
 func TestLaunchPromptFallsBackToTitle(t *testing.T) {

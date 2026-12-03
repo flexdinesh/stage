@@ -183,6 +183,9 @@ func printTask(w io.Writer, t client.Task) {
 	} else {
 		fmt.Fprintf(w, "  run by   %s\n", t.RunBy)
 	}
+	if t.EffectiveReview == db.ReviewRequired {
+		fmt.Fprintln(w, "  review   required: a done report waits for a person to complete it")
+	}
 	if s := waitsOn(t.Needs); s != "-" {
 		fmt.Fprintf(w, "  waits on %s\n", s)
 	}
@@ -349,6 +352,9 @@ func printAnyTree(w io.Writer, v any) {
 // title, needs and readiness.
 func printTree(w io.Writer, t client.TreeDetail) {
 	fmt.Fprintf(w, "tree %d  %s  (run by %s)  %d tasks, %d levels\n", t.ID, t.Title, t.RunBy, len(t.Tasks), len(t.Levels))
+	if t.Review == db.ReviewRequired {
+		fmt.Fprintln(w, "review required: members' done reports wait for a person to complete them")
+	}
 	byID := make(map[int64]client.Task, len(t.Tasks))
 	for _, m := range t.Tasks {
 		byID[m.ID] = m

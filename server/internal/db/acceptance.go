@@ -241,7 +241,8 @@ func recordAcceptance(ctx context.Context, tx store.Tx, id, revision int64, acce
 }
 
 // InferCompletion completes a done task whose session was closed in its
-// harness, when the task's connection allows it. closure is the harness
+// harness, when the task's connection allows it and its review is optional
+// (review required leaves it done for a person, ADR 0026). closure is the harness
 // descriptor's entry for o's signal (provenance and event text). It decides
 // once per execution: an earlier inference or a user reopen for
 // o.ExecutionID suppresses it. Reports whether it completed the task.

@@ -15,12 +15,13 @@ import (
 
 // TreeRow is a compact tree for lists.
 type TreeRow struct {
-	ID       int64    `json:"id"`
-	Title    string   `json:"title"`
-	RunBy    db.RunBy `json:"runBy"`
-	Tasks    int      `json:"tasks"`
-	Levels   int      `json:"levels"`
-	Projects []string `json:"projects"`
+	ID       int64     `json:"id"`
+	Title    string    `json:"title"`
+	RunBy    db.RunBy  `json:"runBy"`
+	Review   db.Review `json:"review"`
+	Tasks    int       `json:"tasks"`
+	Levels   int       `json:"levels"`
+	Projects []string  `json:"projects"`
 	// States counts members by state (blocked and ready split backlog);
 	// zero counts are left out.
 	States      map[string]int `json:"states"`
@@ -41,7 +42,7 @@ func treeRow(t db.TreeSummary) TreeRow {
 		}
 	}
 	return TreeRow{
-		ID: t.ID, Title: t.Title, RunBy: t.RunBy, Tasks: c.Total, Levels: t.Levels,
+		ID: t.ID, Title: t.Title, RunBy: t.RunBy, Review: t.Review, Tasks: c.Total, Levels: t.Levels,
 		Projects: t.Projects, States: states, CompletedAt: t.CompletedAt, Status: t.Status,
 	}
 }
@@ -111,9 +112,10 @@ type TreeTaskArgs struct {
 
 // CreateTreeArgs is create_tree.
 type CreateTreeArgs struct {
-	Title string         `json:"title" jsonschema:"tree title"`
-	RunBy string         `json:"runBy,omitempty" jsonschema:"stage (default: roots wait for a start, other members launch once their needs are completed) | agent (you or another agent run the members: Stage launches none on its own; members whose needs are completed read ready)"`
-	Tasks []TreeTaskArgs `json:"tasks" jsonschema:"existing tasks to put in the tree, with the needs between them"`
+	Title  string         `json:"title" jsonschema:"tree title"`
+	RunBy  string         `json:"runBy,omitempty" jsonschema:"stage (default: roots wait for a start, other members launch once their needs are completed) | agent (you or another agent run the members: Stage launches none on its own; members whose needs are completed read ready)"`
+	Review string         `json:"review,omitempty" jsonschema:"optional (default: an agent's done report completes a member) | required (a done report leaves members done for a person to review and complete)"`
+	Tasks  []TreeTaskArgs `json:"tasks" jsonschema:"existing tasks to put in the tree, with the needs between them"`
 }
 
 func (o *Ops) CreateTree(ctx context.Context, a CreateTreeArgs) (client.TreeDetail, error) {
@@ -121,11 +123,24 @@ func (o *Ops) CreateTree(ctx context.Context, a CreateTreeArgs) (client.TreeDeta
 	if err != nil {
 		return client.TreeDetail{}, err
 	}
-	in := client.NewTree{Title: a.Title, RunBy: by, Tasks: make([]db.TreeMember, len(a.Tasks))}
+	rv, err := treeReview(a.Review)
+	if err != nil {
+		return client.TreeDetail{}, err
+	}
+	in := client.NewTree{Title: a.Title, RunBy: by, Review: rv, Tasks: make([]db.TreeMember, len(a.Tasks))}
 	for i, t := range a.Tasks {
 		in.Tasks[i] = db.TreeMember{TaskID: t.ID, Needs: t.Needs}
 	}
 	return o.Client.CreateTree(ctx, in)
+}
+
+// treeReview parses a tree review (optional | required; "" = omitted).
+func treeReview(s string) (*db.Review, error) {
+	r, err := review(s)
+	if err != nil || r.inherit {
+		return nil, fmt.Errorf("invalid review %q (want optional|required)", s)
+	}
+	return r.review, nil
 }
 
 // UpdateTreeArgs is update_tree.
@@ -133,6 +148,7 @@ type UpdateTreeArgs struct {
 	ID     int64   `json:"id" jsonschema:"tree id"`
 	Title  *string `json:"title,omitempty"`
 	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent (switch to agent before claiming members to run them yourself; back to stage resumes automatic starts)"`
+	Review *string `json:"review,omitempty" jsonschema:"optional | required (members' done reports wait for a person's review); inherited by members without their own"`
 	Status *string `json:"status,omitempty" jsonschema:"done (mark done: remaining tasks never start) | archived | open (reopen or unarchive); not while a member is launching, running or needs input"`
 }
 
@@ -150,6 +166,16 @@ func (o *Ops) UpdateTree(ctx context.Context, a UpdateTreeArgs) (client.TreeDeta
 			return client.TreeDetail{}, errors.New("runBy must be stage or agent")
 		}
 		p["runBy"] = *by
+	}
+	if a.Review != nil {
+		rv, err := treeReview(*a.Review)
+		if err != nil {
+			return client.TreeDetail{}, err
+		}
+		if rv == nil {
+			return client.TreeDetail{}, errors.New("review must be optional or required")
+		}
+		p["review"] = *rv
 	}
 	if a.Status != nil {
 		st := db.TreeStatus(*a.Status)

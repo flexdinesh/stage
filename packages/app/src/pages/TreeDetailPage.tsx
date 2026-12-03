@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { useInvalidateWork, useTree } from "../api/queries.ts";
-import type { RunBy, TreeDetail, TreeStatus } from "../api/types.ts";
+import type { Review, RunBy, TreeDetail, TreeStatus } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { IconBack, IconPlus } from "../components/icons.tsx";
@@ -19,9 +19,16 @@ import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
 import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PickerButton, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
+import { REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
 import { RUN_BY_OPTIONS, closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
 import { CopyLinkPair, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
+
+// Beside its Review label, phone cells shorten so the header row wraps less.
+const REVIEW_OPTIONS: { value: Review; label: string; short: string }[] = [
+  { value: "optional", label: REVIEW_LABELS.optional, short: "Optional" },
+  { value: "required", label: REVIEW_LABELS.required, short: "Required" },
+];
 
 type TreeTab = "tasks" | "notes" | "activity";
 
@@ -202,6 +209,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
   const runBy = useMutation({ mutationFn: (next: RunBy) => api.updateTree(tree.id, { runBy: next }), onSettled: invalidate });
+  const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
   const status = useMutation({ mutationFn: (next: TreeStatus) => api.updateTree(tree.id, { status: next }), onSettled: invalidate });
   const leave = async () => {
     await navigate("/trees");
@@ -225,6 +233,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       treeTitle: tree.title,
       needs: selected === null ? [] : [selected.id],
       runBy: tree.runBy,
+      review: tree.review,
     });
   };
 
@@ -280,6 +289,10 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
                 <span className="label-caps text-muted" aria-hidden="true">Run by</span>
                 <Segmented label="Run by" options={RUN_BY_OPTIONS} value={tree.runBy} onChange={(m) => m !== tree.runBy && runBy.mutate(m)} />
               </span>
+              <span className="inline-flex items-center gap-2" title={REVIEW_MEANING[tree.review]}>
+                <span className="label-caps text-muted" aria-hidden="true">Review</span>
+                <Segmented label="Review" options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />
+              </span>
               <TreeMenu tree={tree} onPick={onMenu} />
               <Button onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
                 <IconPlus size={14} />
@@ -318,7 +331,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             be undone.
           </ConfirmInline>
         ) : null}
-        <ErrorText error={runBy.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
+        <ErrorText error={runBy.error ?? review.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
         {startFailures.length === 0 ? null : (
           <Alert tone="bad">
             {startFailures.map((f) => (

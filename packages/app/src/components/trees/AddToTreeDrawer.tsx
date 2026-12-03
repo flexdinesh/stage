@@ -1,10 +1,16 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useInvalidateWork, useTree, useTrees } from "../../api/queries.ts";
-import type { RunBy, Task } from "../../api/types.ts";
+import type { Review, RunBy, Task } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
+import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
 import { RUN_BY_OPTIONS, joinSummary, runByCaption, treeMeta } from "../../lib/trees.ts";
 import { Button, Drawer, ErrorText, Field, FieldGroup, Input, Meta, Muted, QueryState, Radio, Segmented, cx, Combobox, rowButtonClass } from "../ui.tsx";
+
+const REVIEW_OPTIONS: { value: Review; label: string; short: string }[] = [
+  { value: "optional", label: REVIEW_LABELS.optional, short: "Optional" },
+  { value: "required", label: REVIEW_LABELS.required, short: "Required" },
+];
 
 /** "new" or an active tree's id. */
 type TreeChoice = "new" | number;
@@ -21,8 +27,9 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
   const list = trees.data?.trees ?? [];
   const [picked, setPicked] = useState<TreeChoice>("new");
   const [title, setTitle] = useState(task.title);
-  // A new tree starts with the task's own run by.
+  // A new tree starts with the task's own run by and review.
   const [runBy, setRunBy] = useState<RunBy>(task.runBy);
+  const [review, setReview] = useState<Review>(task.effectiveReview);
   const [after, setAfter] = useState<number | null>(null);
   const detail = useTree(typeof picked === "number" ? picked : 0, typeof picked === "number");
   const canNeed = task.state === "backlog";
@@ -35,7 +42,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
 
   const add = useMutation({
     mutationFn: async (choice: TreeChoice) => {
-      if (choice === "new") await api.createTree({ title: title.trim(), runBy, tasks: [{ taskId: task.id }] });
+      if (choice === "new") await api.createTree({ title: title.trim(), runBy, review, tasks: [{ taskId: task.id }] });
       else await api.addToTree(choice, task.id, afterTask === null ? undefined : [afterTask.id]);
     },
     onSuccess: async () => {
@@ -93,6 +100,11 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
             <FieldGroup start label="Run by" hint={runByCaption({ runBy, needs: [0] })}>
               <div>
                 <Segmented label="Run by" options={RUN_BY_OPTIONS} value={runBy} onChange={setRunBy} />
+              </div>
+            </FieldGroup>
+            <FieldGroup start label="Review" hint={REVIEW_MEANING[review]}>
+              <div>
+                <Segmented label="Review" options={REVIEW_OPTIONS} value={review} onChange={setReview} />
               </div>
             </FieldGroup>
           </>

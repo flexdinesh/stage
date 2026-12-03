@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedStartModes, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../src/lib/taskForm.ts";
+import { blockedStartModes, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../src/lib/taskForm.ts";
 import { setOption } from "../src/lib/options.ts";
 
 const config = { model: "m", options: [], permission: "", mode: "" };
@@ -11,6 +11,8 @@ const task = {
   bindingId: null,
   attachments: [],
   runBy: "stage",
+  review: null,
+  treeId: null,
 };
 const update = (patch) => ({
   before: task,
@@ -18,11 +20,12 @@ const update = (patch) => ({
   template,
   attachmentIds: [],
   runBy: null,
+  review: null,
   ...patch,
 });
 
 test("taskCreateBody: start now, or join a tree with needs; runBy only for a standalone agent-run task", () => {
-  const base = { notes: "n", attachmentIds: [], startNow: true, tree: undefined, runBy: "stage" };
+  const base = { notes: "n", attachmentIds: [], startNow: true, tree: undefined, runBy: "stage", review: "inherit" };
   assert.deepEqual(taskCreateBody(template, base), { ...template, initialNote: "n", start: true });
   assert.deepEqual(taskCreateBody(template, { ...base, attachmentIds: [4] }), { ...template, initialNote: "n", attachmentIds: [4], start: true });
   assert.deepEqual(taskCreateBody(template, { ...base, startNow: false, tree: { treeId: 9, needs: [5] }, runBy: "agent" }), {
@@ -71,7 +74,7 @@ test("a connection change sends reset options without altering unrelated task fi
 });
 
 test("task and schedule payloads pin the exact workspace and backlog can explicitly clear it", () => {
-  const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage" };
+  const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage", review: "inherit" };
   const scheduleState = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC", runBy: "stage" };
   const pin = { ...template, workspaceId: "ws_unbound" };
   assert.equal(taskCreateBody(pin, taskState).workspaceId, pin.workspaceId);
@@ -151,7 +154,7 @@ test("task workspace display keeps the recorded path or pathless external identi
 
 test("no harness yet: a task and a schedule send connectionId null, never 0, and no workspace or config", () => {
   const none = { projectId: 1, title: "T", prompt: "", connectionId: null };
-  const taskState = { notes: "", attachmentIds: [], timed: null, startNow: false, tree: undefined, treeStart: "inherit" };
+  const taskState = { notes: "", attachmentIds: [], timed: null, startNow: false, tree: undefined, treeStart: "inherit", review: "inherit" };
   const created = taskCreateBody(none, taskState);
   assert.equal(created.connectionId, null);
   assert.equal("workspaceId" in created, false);
@@ -202,7 +205,7 @@ test("the workspace line reads status, then the launch check, then the path, the
 
 test("task creation sends explicit Off and omits the option after choosing Harness default", () => {
   const boolean = { id: "fast", kind: "boolean", values: [true, false], default: false };
-  const state = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage" };
+  const state = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage", review: "inherit" };
   const off = setOption([], [boolean], "fast", false);
   const defaults = setOption(off, [boolean], "fast", undefined);
   const payload = (options) => JSON.parse(JSON.stringify(taskCreateBody({
@@ -215,6 +218,42 @@ test("task creation sends explicit Off and omits the option after choosing Harne
 test("taskUpdateBody: runBy only when editable and changed", () => {
   assert.deepEqual(taskUpdateBody(update({ runBy: "stage" })), {});
   assert.deepEqual(taskUpdateBody(update({ runBy: "agent" })), { runBy: "agent" });
+});
+
+test("taskCreateBody: review only when not inherited, in or outside a tree (a member may override, unlike runBy)", () => {
+  const base = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage", review: "inherit" };
+  assert.equal("review" in taskCreateBody(template, base), false);
+  assert.equal(taskCreateBody(template, { ...base, review: "required" }).review, "required");
+  const tree = { treeId: 9, needs: [] };
+  assert.equal("review" in taskCreateBody(template, { ...base, tree }), false);
+  assert.equal(taskCreateBody(template, { ...base, tree, review: "optional" }).review, "optional");
+  assert.equal("runBy" in taskCreateBody(template, { ...base, tree, runBy: "agent", review: "required" }), false);
+});
+
+test("reviewChoice: the task's own policy, else inherit; outside a tree optional is the inherited default", () => {
+  assert.equal(reviewChoice(null, true), "inherit");
+  assert.equal(reviewChoice(null, false), "inherit");
+  assert.equal(reviewChoice("optional", true), "optional");
+  assert.equal(reviewChoice("optional", false), "inherit");
+  assert.equal(reviewChoice("required", false), "required");
+  assert.equal(reviewChoice("required", true), "required");
+});
+
+test("taskUpdateBody: review only when edited and changed, in any state; inherit sends null", () => {
+  assert.deepEqual(taskUpdateBody(update({ review: "inherit" })), {});
+  assert.deepEqual(taskUpdateBody(update({ review: "required" })), { review: "required" });
+  // Past backlog only the title and review change.
+  assert.deepEqual(taskUpdateBody(update({ full: false, review: "required" })), { title: "T", review: "required" });
+  assert.deepEqual(taskUpdateBody(update({ full: false, review: null })), { title: "T" });
+  const required = { ...task, review: "required" };
+  assert.deepEqual(taskUpdateBody(update({ before: required, review: "required" })), {});
+  assert.deepEqual(taskUpdateBody(update({ before: required, review: "inherit" })), { review: null });
+  // A standalone task saved as explicit optional opens as inherit (its default): an untouched save sends nothing.
+  assert.deepEqual(taskUpdateBody(update({ before: { ...task, review: "optional" }, review: "inherit" })), {});
+  // A member saved as explicit optional keeps it until inherit is picked.
+  const member = { ...task, treeId: 2, review: "optional" };
+  assert.deepEqual(taskUpdateBody(update({ before: member, review: "optional" })), {});
+  assert.deepEqual(taskUpdateBody(update({ before: member, review: "inherit" })), { review: null });
 });
 
 test("a harness that cannot launch leaves a new task Backlog only", () => {

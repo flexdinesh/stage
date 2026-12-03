@@ -150,10 +150,10 @@ You claimed task #%[1]d in Stage. Stage launches and watches no session for it: 
 - Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). %[4]s
 - Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
 - Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
-- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review.
+- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). %[5]s
 - Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
 - Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
-</stage-agent-run>`, t.ID, cli, held, fresh)
+</stage-agent-run>`, t.ID, cli, held, fresh, reportOutcome(t))
 	return b.String(), nil
 }
 
@@ -226,6 +226,15 @@ func humanDuration(d time.Duration) string {
 	return out
 }
 
+// reportOutcome says what a done report does to task t under its review
+// policy (ADR 0026).
+func reportOutcome(t db.Task) string {
+	if t.EffectiveReview == db.ReviewRequired {
+		return "Review required: it records your summary and leaves the task done for a person to review and complete in Stage."
+	}
+	return "It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review."
+}
+
 func idList(ids []int64) string {
 	if len(ids) == 0 {
 		return "none"
@@ -251,7 +260,10 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 		byID[t.ID] = t
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<stage-tree id=\"%d\">\nTree #%d %s (run by %s, status %s).\n", d.ID, d.ID, d.Title, d.RunBy, d.Status)
+	fmt.Fprintf(&b, "<stage-tree id=\"%d\">\nTree #%d %s (run by %s, review %s, status %s).\n", d.ID, d.ID, d.Title, d.RunBy, d.Review, d.Status)
+	if d.Review == db.ReviewRequired {
+		b.WriteString("Review required: a done report leaves a member done for a person to review and complete; dependents wait for that completion.\n")
+	}
 	if d.RunBy == db.RunByAgent {
 		b.WriteString("Run by agent: Stage launches none of its members on its own. Members whose needs are completed read ready.\n")
 	} else {

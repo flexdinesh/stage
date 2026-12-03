@@ -116,7 +116,9 @@ func (r acceptances) InferenceEligible(ctx context.Context, id int64, ref store.
 	var eligible bool
 	err := r.QueryRow(ctx, `SELECT t.state='done' AND t.acceptance_id IS NULL AND c.auto_complete=1
  AND NOT EXISTS(SELECT 1 FROM completion_inferences WHERE task_id=t.id AND execution_id=$4)
+ AND `+effectiveReviewSQL+`='optional'
  FROM tasks t JOIN harness_connections c ON c.id=t.connection_id JOIN session_identities si ON si.id=t.session_id
+ LEFT JOIN task_trees tr ON tr.id=t.tree_id
  WHERE t.id=$1 AND si.connection_id=$2 AND si.external_id=$3`, id, ref.ConnectionID, ref.ExternalSessionID, executionID).Scan(&eligible)
 	return eligible, notFound(err)
 }

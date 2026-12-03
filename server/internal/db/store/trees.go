@@ -7,9 +7,11 @@ import (
 
 // Tree is a DAG of tasks (docs/api.md "Trees").
 type Tree struct {
-	ID     int64      `json:"id"`
-	Title  string     `json:"title"`
-	RunBy  RunBy      `json:"runBy"`
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	RunBy RunBy  `json:"runBy"`
+	// Review: the members' review policy unless a task sets its own.
+	Review Review     `json:"review"`
 	Status TreeStatus `json:"status"`
 	// ClosedAt: when it was marked done or archived (nil while open).
 	ClosedAt  *time.Time `json:"closedAt"`
@@ -74,7 +76,7 @@ type Trees interface {
 	// Take locks in the order of docs/storage.md "Transactions and locking":
 	// machine, connection, tree, task, schedule.
 	Lock(ctx context.Context, ids ...int64) error
-	Insert(ctx context.Context, title string, runBy RunBy, createdBy int64, sourceMachine *int64) (int64, error)
+	Insert(ctx context.Context, title string, runBy RunBy, review Review, createdBy int64, sourceMachine *int64) (int64, error)
 	Get(ctx context.Context, id int64) (Tree, error)
 	// List orders by creation, newest first (created_at DESC, id DESC).
 	List(ctx context.Context, f TreeFilter) ([]Tree, error)
@@ -87,10 +89,10 @@ type Trees interface {
 	Edges(ctx context.Context, trees []int64) ([]TreeEdge, error)
 	// Events are the members' newest task events, newest first.
 	Events(ctx context.Context, id int64, limit int) ([]TaskEvent, error)
-	// Config is the tree's title and run-by (ErrNotFound).
-	Config(ctx context.Context, id int64) (string, RunBy, error)
-	// Update sets the title and run-by when set, and updated_at.
-	Update(ctx context.Context, id int64, title Optional[string], runBy Optional[RunBy]) error
+	// Config is the tree's title, run-by and review (ErrNotFound).
+	Config(ctx context.Context, id int64) (string, RunBy, Review, error)
+	// Update sets the title, run-by and review when set, and updated_at.
+	Update(ctx context.Context, id int64, title Optional[string], runBy Optional[RunBy], review Optional[Review]) error
 	SetStatus(ctx context.Context, id int64, status TreeStatus) error
 	// MarkRecordedWork protects the tree from deletion and, with touched,
 	// sets its updated_at.

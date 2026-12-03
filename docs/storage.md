@@ -290,6 +290,15 @@ outcome `ready`, which `PendingLaunches` (only `started` runs) never
 launches. `PendingTask` also counts a spawned task run by agent that is
 `backlog`, unaccepted and not archived.
 
+## Review policy
+
+`task_trees.review` (`optional|required`, default `optional`) and nullable
+`tasks.review` (null inherits the tree's). Adapters read a task's effective
+review as `COALESCE(t.review, tr.review, 'optional')` (`effectiveReviewSQL`)
+in the task select and in `InferenceEligible`, which skips a task whose
+review is required. `ReportTask` reads it from the locked task inside the
+report's `Write` ([ADR 0026](adr/0026-review-policy.md)).
+
 ## Journal events
 
 Rows derived from a change are written by Go in `internal/db`
@@ -814,6 +823,13 @@ and paging. (Thread search was removed with API v3.)
   stay shared; new claims are exclusive unless asked otherwise. Expand
   only, no backfill; copies carry it. Tests: the step-wise scenarios on
   both engines.
+  Paired migration 0071 `review_policy` (expand, [ADR
+  0026](adr/0026-review-policy.md)) adds `task_trees.review` (text, not
+  null, default `optional`, checked `optional` or `required`) and nullable
+  `tasks.review` (same check; null inherits the tree's). Existing trees
+  take `optional` and tasks inherit, today's behavior; no backfill. Tests:
+  the step-wise scenarios on both engines (defaults, checks) and the
+  `Review*` contract cases.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

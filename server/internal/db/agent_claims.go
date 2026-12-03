@@ -46,6 +46,13 @@ func claimActor(ctx context.Context) string {
 	return store.ClaimByUser
 }
 
+// agentReport: a report comes from an agent when its actor is one or it
+// names a caller session (a CLI or HTTP report from a harness session in
+// personal mode). A person reports with no caller session (ADR 0016, 0020).
+func agentReport(ctx context.Context, caller *SessionRef) bool {
+	return claimActor(ctx) == store.ClaimByAgent || caller != nil
+}
+
 func actorLabel(actor string) string {
 	if actor == store.ClaimByAgent {
 		return "agent"
@@ -287,7 +294,14 @@ type ReportResult struct {
 	AcceptanceID *int64
 	// Question is the question a needs_input report asked (nil otherwise).
 	Question *AgentQuestion
+	// ReviewRequired: a done report that would have completed the task
+	// left it done because its review policy is required (ADR 0026).
+	ReviewRequired bool
 }
+
+// ReviewRequiredMessage tells a reporting agent its done report did not
+// complete the task.
+const ReviewRequiredMessage = "Review required: the task stays done until a person reviews and completes it in Stage."
 
 const reportMaxBytes = 16 * 1024
 
@@ -340,10 +354,11 @@ func (in ReportInput) completes() bool {
 // takeover. Any other report takes a running, needs-input, failed,
 // interrupted, cancelled or done task over first.
 // done records the summary (and references) and, unless complete is
-// false, completes the task with them as its accepted result; failed
-// records the reason. The claim ends either way, withdrawing a pending
-// question. needs_input asks the user a question and keeps the claim open
-// (askTx). requestId replays exactly.
+// false or an agent reports on a task whose review is required (ADR 0026),
+// completes the task with them as its accepted result; failed records the
+// reason. The claim ends either way, withdrawing a pending question.
+// needs_input asks the user a question and keeps the claim open (askTx).
+// requestId replays exactly.
 func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (ReportResult, error) {
 	var r ReportResult
 	if err := in.validate(); err != nil {
@@ -433,9 +448,15 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if err := tx.AgentQuestions().Close(ctx, id, store.QuestionReported); err != nil {
 			return err
 		}
+		// Review required holds an agent's report at done; a person's
+		// report (no caller session) is the review.
+		held := in.completes() && agentReport(ctx, caller) && t.EffectiveReview == ReviewRequired
 		note := in.Summary
 		category := "outcome"
 		detail := "reported done by " + by
+		if held {
+			detail += "; review required"
+		}
 		var lastError *string
 		if in.State == StateFailed {
 			note, category, detail = in.Reason, "blocker", "reported failed by "+by+": "+in.Reason
@@ -472,6 +493,10 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if err := ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest); err != nil {
 			return err
 		}
+		if held {
+			r.ReviewRequired = true
+			return nil
+		}
 		if !in.completes() {
 			return nil
 		}
@@ -487,8 +512,10 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 	}
 	r.Task, err = s.GetTask(ctx, id)
 	if err == nil && r.Replayed && in.completes() {
-		// An exact replay returns the acceptance the report made.
+		// An exact replay returns the acceptance the report made, or that
+		// review held it.
 		r.AcceptanceID = r.Task.AcceptanceID
+		r.ReviewRequired = r.AcceptanceID == nil && agentReport(ctx, caller)
 	}
 	return r, err
 }

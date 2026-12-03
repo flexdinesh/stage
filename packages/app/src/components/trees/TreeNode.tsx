@@ -1,10 +1,10 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
-import { canStart, statusChips } from "../../lib/tasks.ts";
+import { canStart, heldForReview, statusChips } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState } from "../../lib/trees.ts";
-import { statusChipView } from "../StateBadge.tsx";
+import { ReviewRequiredMark, statusChipView } from "../StateBadge.tsx";
 import { AppButton, Button, Chip, IdTag, InlineError, Meta, TextButton, TextLink, cx, errorText, needEdgeClass } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
@@ -224,6 +224,7 @@ export function TreeNode({
         title={`${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`}
       >
         {when.text}
+        {heldForReview(task) ? <ReviewRequiredMark className="block" /> : null}
       </span>
       <span className="order-6 ml-auto flex justify-end @3xl/tree:order-none @3xl/tree:ml-0 @3xl/tree:pr-3 @3xl/tree:pl-2">
         <NodeAction task={task} pending={pending} />

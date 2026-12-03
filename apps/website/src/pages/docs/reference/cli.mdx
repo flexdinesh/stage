@@ -40,7 +40,7 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `stage next [--project P\|--all] [--tree ID] [--limit N]` | ready work: unclaimed backlog tasks run by agent whose needs are completed, oldest ready first, in this session's project unless scoped. With no project to go on it asks for `--project`, `--all` or `--tree` |
 | `stage next --claim [--shared] [scope]` | claim the first ready task and print its brief. Two agents never take the same task. Prints a message and exits 0 when nothing is ready |
 | `stage task claim ID [--shared]` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). The claim holds the task for your session: another session's claim is refused with who holds it, unless both claims are `--shared`. A backlog member of a tree run by Stage is refused: run `stage tree edit TREE --run-by agent` first |
-| `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--no-complete] [--request-id KEY]` | report it done; completes it with the summary as its accepted result and releases dependents, unless `--no-complete` |
+| `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--no-complete] [--request-id KEY]` | report it done; completes it with the summary as its accepted result and releases dependents, unless `--no-complete` or the task's review is required (then it stays done for you to complete) |
 | `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
 | `stage task ask ID --question TEXT\|- [--option O]... [--wait] [--timeout 1h] [--request-id KEY]` | ask the user: the task needs input until they answer in Stage, the claim stays open; `--wait` waits and prints the answer (exit 3 on timeout). One question at a time |
 | `stage task release ID` | hand it back unfinished (back to backlog). Anyone may release a claim, for example a stale one that was abandoned |
@@ -60,6 +60,7 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `--needs ID,..` | wait for completion of those tasks (joins their tree, or starts one) |
 | `--tree ID` | join a tree (a parallel root unless `--needs`) |
 | `--run-by stage\|agent` | who runs a standalone task; a tree member follows its tree |
+| `--review optional\|required\|inherit` | whether an agent's done report completes the task or leaves it for your review; `inherit` (default) follows the tree (`task edit --review` works in any state) |
 | `--start` | launch now |
 | `--claim [--shared]` | create it and claim it for yourself: running, no launch; prints its brief. Not with `--start` |
 | `--initial-note TEXT` | first journal note |
@@ -79,10 +80,10 @@ or `projects split`.
 |---|---|
 | `stage tree ls [--status active\|done\|archived\|all] [--all] [--project P]` | list trees; active by default |
 | `stage tree show ID [--brief]` | levels, states, needs, readiness; `--brief` adds the plan for running it yourself (order, prompts, accepted results) |
-| `stage tree new --title T [--run-by stage\|agent] ID[:NEED,..]...` | build a tree from existing tasks |
+| `stage tree new --title T [--run-by stage\|agent] [--review optional\|required] ID[:NEED,..]...` | build a tree from existing tasks |
 | `stage tree add TREE_ID TASK_ID [--needs ID,..]` | add a task (a task in another tree moves) |
 | `stage tree rm TASK_ID` | take a task out of its tree (dependents take its needs) |
-| `stage tree edit ID [--title T] [--run-by stage\|agent]` | rename, or set who runs its members (agent: Stage launches none on its own) |
+| `stage tree edit ID [--title T] [--run-by stage\|agent] [--review optional\|required]` | rename, or set who runs its members (agent: Stage launches none on its own) or their review |
 | `stage tree next ID` | the tree's ready members with their briefs, for an agent running the tree |
 | `stage tree start ID` | start every ready member |
 | `stage tree done\|archive ID [--undo]` | mark done or archive (`--undo` reopens) |

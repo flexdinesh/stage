@@ -51,6 +51,11 @@ keeps the shared claim below. Reports and release stay open to anyone. A
 claim with no note or report for `STAGE_CLAIM_STALE_AFTER` (default 2h)
 reads stale; nothing expires it. Agents find and take ready work with
 `list_ready` and `claim_next`. MCP lists 67 tools.
+
+**Amended on 2026-12-04 by [ADR 0026](0026-review-policy.md):** a done
+report completes the task only when its review policy is optional; with
+review required an agent's report leaves it done for a person, and so does
+inferred completion.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -275,8 +280,8 @@ its work could neither complete it nor report it once it read done
 No schema change: claims allow several per attempt, and the latest one
 decides `agentRun`. MCP now lists 71 tools.
 
-Out of scope: whether a report completes the task or waits for review
-(a review policy).
+Whether a report completes the task or waits for review is the review
+policy of [ADR 0026](0026-review-policy.md).
 
 ## Self-report
 

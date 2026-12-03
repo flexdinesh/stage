@@ -1,4 +1,4 @@
-import type { Task, TaskState, UpdateTaskRequest } from "../api/types.ts";
+import type { Review, Task, TaskState, UpdateTaskRequest } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { isRetired } from "./harnesses.ts";
 
@@ -20,6 +20,19 @@ export const canStop = (t: Task) => !isRetired(t) && t.externalSessionId !== nul
 export const isFullyEditable = (t: Task) => t.state === "backlog";
 /** Accepted: satisfies dependents until explicitly reopened. */
 export const isFinal = (t: Task) => t.acceptanceId !== null;
+
+/** The review policy in the UI's words. */
+export const REVIEW_LABELS: Record<Review, string> = { optional: "Agent may complete", required: "Review required" };
+
+/** What a review policy does, as a caption under its control. */
+export const REVIEW_MEANING: Record<Review, string> = {
+  optional: "An agent reporting done completes the task.",
+  required: "A done task waits for you to complete it.",
+};
+
+/** A finished run its review policy holds for a person: done, not completed, review required. */
+export const heldForReview = (t: Pick<Task, "state" | "acceptanceId" | "effectiveReview">) =>
+  t.state === "done" && t.acceptanceId === null && t.effectiveReview === "required";
 
 /** One status chip: acceptance ("completed", "to review"), readiness, or an execution state. */
 export type StatusChip = TaskState | "completed" | "to_review" | "ready" | "blocked";

@@ -22,6 +22,13 @@ export type TaskState = (typeof TASK_STATES)[number];
 export const RUN_BY = ["stage", "agent"] as const;
 export type RunBy = (typeof RUN_BY)[number];
 
+/**
+ * Whether an agent's done report (or an inferred completion) completes the task (optional), or leaves it done for a
+ * person to complete (required). A person's own completion counts either way.
+ */
+export const REVIEWS = ["optional", "required"] as const;
+export type Review = (typeof REVIEWS)[number];
+
 /** A backlog tree member: blocked (a need is incomplete) or ready (every need completed in a tree run by agent, or no needs). */
 export type Readiness = "blocked" | "ready";
 
@@ -703,6 +710,10 @@ export interface Task {
   treeTitle: string | null;
   /** Who runs it: its tree's for a member, else its own. */
   runBy: RunBy;
+  /** The task's own review policy; null inherits the tree's. */
+  review: Review | null;
+  /** review, else the tree's, else optional. */
+  effectiveReview: Review;
   /** Backlog tree members only; null otherwise. */
   readiness: Readiness | null;
   /** Tasks (same tree) this one needs, by id. */
@@ -811,6 +822,9 @@ export interface ReportTaskResponse {
   replayed: boolean;
   /** The question a needs_input report asked; null otherwise. */
   question: AgentQuestion | null;
+  /** A done report left the task for a person to complete (its review is required). */
+  reviewRequired: boolean;
+  message?: string;
 }
 
 export interface WorkAttribution {
@@ -1028,6 +1042,7 @@ export interface Tree {
   title: string;
   /** Who runs its members; they follow it. */
   runBy: RunBy;
+  review: Review;
   status: TreeStatus;
   /** When it was marked done or archived; null while open. */
   closedAt: string | null;
@@ -1104,12 +1119,14 @@ export interface TreeMemberRequest {
 export interface CreateTreeRequest {
   title: string;
   runBy?: RunBy;
+  review?: Review;
   tasks: TreeMemberRequest[];
 }
 
 export interface UpdateTreeRequest {
   title?: string;
   runBy?: RunBy;
+  review?: Review;
   status?: TreeStatus;
 }
 
@@ -1245,6 +1262,8 @@ export interface CreateTaskRequest {
   needs?: number[];
   /** A standalone task's own; a task joining a tree (treeId, needs) follows the tree. Omitted: stage. */
   runBy?: RunBy;
+  /** Omitted inherits the tree's (optional outside a tree). */
+  review?: Review;
   /** Staged uploads to attach (max 8). */
   attachmentIds?: number[];
   start?: boolean;
@@ -1265,6 +1284,8 @@ export interface UpdateTaskRequest {
   prompt?: string;
   /** Backlog, standalone only (a member follows its tree). */
   runBy?: RunBy;
+  /** Any state: null inherits the tree's. */
+  review?: Review | null;
   /** Backlog only: the exact image set (task's own ids + staged uploads). */
   attachmentIds?: number[];
 }

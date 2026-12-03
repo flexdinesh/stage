@@ -28,6 +28,10 @@ type TaskReport struct {
 	Replayed     bool   `json:"replayed"`
 	// Question: what a needs_input report asked (nil otherwise).
 	Question *db.AgentQuestion `json:"question"`
+	// ReviewRequired: the done report left the task done for a person to
+	// review (ADR 0026); Message says so.
+	ReviewRequired bool   `json:"reviewRequired"`
+	Message        string `json:"message,omitempty"`
 }
 
 // TreeBrief is a tree with the agent brief (GET ?brief=1).

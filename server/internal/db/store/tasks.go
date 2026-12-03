@@ -25,6 +25,21 @@ var RunByValues = []string{string(RunByStage), string(RunByAgent)}
 
 func (m RunBy) Valid() bool { return slices.Contains(RunByValues, string(m)) }
 
+// Review is a tree's or task's review policy (ADR 0026): optional (an
+// agent's done report, or an inferred completion, completes the task) or
+// required (it stops at done for a person to complete).
+type Review string
+
+const (
+	ReviewOptional Review = "optional"
+	ReviewRequired Review = "required"
+)
+
+// Reviews are the valid review policies.
+var Reviews = []string{string(ReviewOptional), string(ReviewRequired)}
+
+func (r Review) Valid() bool { return slices.Contains(Reviews, string(r)) }
+
 // TreeStatus is a tree's lifecycle (docs/api.md "Done, archive and delete"):
 // open, done (marked done by hand) or archived. A tree that is not open
 // releases nothing, rejects structural changes and its members leave the
@@ -111,6 +126,10 @@ type Task struct {
 	TreeTitle         *string `json:"treeTitle"`
 	// RunBy is who runs the task: its tree's for a member, else its own.
 	RunBy RunBy `json:"runBy"`
+	// Review is the task's own review policy (nil = inherit the tree's);
+	// EffectiveReview applies the tree's (optional outside a tree).
+	Review          *Review `json:"review"`
+	EffectiveReview Review  `json:"effectiveReview"`
 	// Readiness: blocked | ready for a backlog tree member, ready for a
 	// standalone backlog task run by agent, else nil.
 	Readiness          *Readiness `json:"readiness"`
@@ -331,6 +350,7 @@ type TaskInsert struct {
 	Prompt          string
 	ScheduleID      *int64
 	RunBy           RunBy // "" = stage
+	Review          *Review
 	ConnectionID    *int64
 	OriginSessionID *int64
 	ExecutionConfig *execution.Config
@@ -359,6 +379,7 @@ type TaskUpdate struct {
 	Title           Optional[string]
 	Prompt          Optional[string]
 	RunBy           Optional[RunBy]
+	Review          Optional[Review]
 }
 
 // TaskLaunchState is a task's state and launch identity.

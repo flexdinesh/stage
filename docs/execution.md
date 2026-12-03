@@ -329,7 +329,9 @@ tasks without needs. They identify the task and tree at launch, the connection, 
 agent transport and caller hint. They ask the agent to refresh task and tree
 context, read relevant notes and journal progress and outcomes, and to
 report the task (`report_task`, `stage task done|fail`) if they finish it
-or continue it in another session or app. Retries reuse the instruction
+or continue it in another session or app. A task whose review is required
+at launch adds that a done report leaves it done for a person
+([ADR 0026](adr/0026-review-policy.md)). Retries reuse the instruction
 block. [Handoff API](api.md#handoff)
 
 ## Observation
@@ -439,8 +441,10 @@ OpenCode `archived`, or T3 `settled`. A descriptor maps a declared
 signal to acceptance provenance, a journal event and the toggle and result
 copy. With no declared closure, the connection has no auto-complete option.
 
-Inference requires per-connection `autoComplete` and a successful execution
-recorded as `done`. An idle observation can still carry a closure, in which
+Inference requires per-connection `autoComplete`, a task review of
+`optional` ([ADR 0026](adr/0026-review-policy.md): review required leaves
+the task done for a person) and a successful execution recorded as
+`done`. An idle observation can still carry a closure, in which
 case inference checks the stored task state. Stage infers completion once
 per execution. Acceptance snapshots are durable and release dependencies.
 [Inferred completion](api.md#user-acceptance-api-v4)
@@ -504,6 +508,17 @@ session it claims the current attempt without a state change, so later
 observations of that session no longer move the task; from the task's own
 session it is a [self-report](#self-report). Agents have no preview or complete;
 people complete in the app.
+
+Review policy ([ADR 0026](adr/0026-review-policy.md)) decides whether a
+report or an inferred completion finishes work without a person. A tree
+has `review` (`optional` by default, or `required`); a task inherits it or
+sets its own, and a standalone task is `optional` unless set. With review
+required, an agent's done report (an agent principal, or any report that
+names a caller session) records its note and event and ends the claim but
+leaves the task done, and the response says `reviewRequired`; inferred
+completion skips the task. A person completes it in the app, or reports
+it there ("Finished elsewhere"), which is the review. The setting changes
+in any state; it decides at the report or the inference.
 [Agent-run tasks API](api.md#agent-run-tasks)
 
 ### Self-report

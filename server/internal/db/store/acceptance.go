@@ -130,8 +130,8 @@ type Acceptances interface {
 	// ResetDependentsReady clears ready_at on the task's backlog dependents.
 	ResetDependentsReady(ctx context.Context, taskID int64) error
 	// InferenceEligible: a done, uncompleted task of ref on an auto-complete
-	// connection with no inference for executionID (ErrNotFound: no such
-	// task session).
+	// connection, whose effective review is optional (ADR 0026), with no
+	// inference for executionID (ErrNotFound: no such task session).
 	InferenceEligible(ctx context.Context, taskID int64, ref SessionRef, executionID string) (bool, error)
 	RecordInference(ctx context.Context, taskID int64, executionID, signal string, acceptanceID int64) error
 	ClaimState(ctx context.Context, taskID int64, attempt int) (ClaimState, error)
