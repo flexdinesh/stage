@@ -175,28 +175,6 @@ func TestHandoffMissingReplyIsExplicit(t *testing.T) {
 	}
 }
 
-func TestHandoffFromAdoptedSession(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/session")
-	s := runningSession(t, e, p.T3ProjectID, "Planner")
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needsSession": e.t3Session(s)})
-	planner := b.Needs[0]
-	_ = e.fake.SetReply(s, t3.Reply{Text: "Plan ready."})
-	e.acceptSession(s)
-	got := e.handoffTask(b.ID)
-	h := got.one(t)
-	if got.State != "running" || h == nil || h.Status != "sent" || h.SourceTaskID == nil || *h.SourceTaskID != planner ||
-		h.Session == nil || *h.Session != (db.SessionRef{ConnectionID: 1, ExternalSessionID: s}) || h.SourceTitle != "Planner" {
-		t.Fatalf("session handoff %+v / %+v", got, h)
-	}
-	if !strings.Contains(h.Text, fmt.Sprintf(`"Planner" (task #%d)`, planner)) || !strings.Contains(h.Text, "Plan ready.") {
-		t.Fatalf("block:\n%s", h.Text)
-	}
-	if !e.hasEvent(b.ID, fmt.Sprintf("handoff from #%d appended", planner)) {
-		t.Fatal("missing event")
-	}
-}
-
 // Fan-in: one block per finished need, by id, each capped at replyCap(n).
 func TestHandoffFanInPerNeed(t *testing.T) {
 	e := newEnv(t)

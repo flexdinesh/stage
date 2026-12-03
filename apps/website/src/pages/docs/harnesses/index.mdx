@@ -30,13 +30,12 @@ Stage supports four harnesses. A task picks one through its connection; a [tree]
 | | <Harness slug="claude-code" link /> | <Harness slug="codex" link /> | <Harness slug="opencode" link /> | <Harness slug="t3-code" link /> |
 |---|---|---|---|---|
 | Answer in Stage | Questions and approvals for sessions Stage starts with its hooks | Command, file-change and permission approvals on tracked active threads (Codex 0.172+) | Permissions and supported forms | Questions |
-| Answer in the harness | Sessions you track, prompts open across a Stage restart | Questions and MCP prompts | Forms with conditional or external fields | Permission requests |
+| Answer in the harness | Prompts open across a Stage restart | Questions and MCP prompts | Forms with conditional or external fields | Permission requests |
 | Message from Stage | Send between turns. Steer and Queue during a turn with Stage's launch hooks | Send and Steer. Queue waits until Codex's queue API leaves experimental | Send, Steer, Queue and manage pending messages with a compatible V2 service | Send, Steer, Queue and manage pending messages when paired T3 advertises the tools |
 | Open the session | **Copy resume command**: `claude attach <id>` | **Copy resume command**: `cd <dir> && codex resume <id>` | **Open in OpenCode**: the configured web client | **Open in T3**: the Browser URL, or the T3 app on desktop |
-| Track session takes | A session UUID, the 8-character ID `claude agents` shows, or a `claude attach` or `--resume` command | A thread id or a `codex resume <id>` command | A session ID or an OpenCode web-client session URL | A T3 web or `t3code://` link, or a thread ID |
 | Auto-complete when | You remove the finished session (`claude rm`) | You archive the thread in Codex | You archive the session in OpenCode | You settle the thread in T3 |
 
-Sessions T3 starts on Claude Code or Codex belong to T3: track them through T3. Auto-complete is on by default and set per connection ([Auto-complete](/docs/concepts/connections#auto-complete)).
+Auto-complete is on by default and set per connection ([Auto-complete](/docs/concepts/connections#auto-complete)).
 
 ## One per machine
 

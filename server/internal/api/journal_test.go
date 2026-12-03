@@ -218,16 +218,6 @@ func TestInitialNoteAndRemovedTaskNotes(t *testing.T) {
 	if page := e.journal(taskPath(duplicate.ID, "/journal")); len(page.Entries) != 0 {
 		t.Fatalf("duplicate copied notes %+v", page)
 	}
-	thread := runningSession(t, e, p.T3ProjectID, "external")
-	e.must("POST", "/api/connections/1/sessions/"+thread+"/adopt", map[string]any{"notes": "removed"}, 400, nil)
-	var adopted task
-	e.must("POST", "/api/connections/1/sessions/"+thread+"/adopt", map[string]any{"initialNote": "adopted context"}, 201, &adopted)
-	if page := e.journal(taskPath(adopted.ID, "/journal")); len(page.Entries) != 1 || page.Entries[0].Text != "adopted context" {
-		t.Fatalf("adopt note %+v", page)
-	}
-	if len(e.fake.Sent) != 0 {
-		t.Fatal("adoption sent retroactive instructions")
-	}
 	e.must("POST", taskPath(a.ID, "/archive"), nil, 200, nil)
 	e.note(taskPath(a.ID, "/journal"), "archived update", "", "archived")
 	var closed closeTask

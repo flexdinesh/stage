@@ -28,7 +28,6 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | `stage task requests ID` | what the task's session waits on (you answer it in Stage or the harness) |
 | `stage task activity ID [--attempt N] [--limit N]` | read recent activity from the current session or an earlier attempt |
 | `stage task queue ID` | list native queued messages |
-| `stage task opening-prompt ID [--full]` | an adopted task's opening prompt |
 
 Agents read sessions and never answer, message or reorder one. Finish a task with `task done` (below), your own included.
 
@@ -56,10 +55,10 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `--prompt-file PATH`, `--prompt -` | read the prompt from a file or stdin |
 | `--image PATH...` | attach local images (PNG, JPEG, GIF, WebP, up to 8) |
 | `--needs ID,..` | wait for completion of those tasks (joins their tree, or starts one) |
-| `--after-me` | adopt the calling session as a task and make it the first need |
 | `--tree ID` | join a tree (a parallel root unless `--needs`) |
 | `--start-mode auto\|manual\|inherit` | per-task exception to the tree's start mode; `inherit` clears it |
 | `--start` | launch now |
+| `--claim` | create it and claim it for yourself: running, no launch; prints its brief. Not with `--start` |
 | `--initial-note TEXT` | first journal note |
 | `--origin-connection ID --origin-session ID` | on `task ls`: tasks a session created |
 
@@ -113,7 +112,6 @@ Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI ge
 
 | Command | Does |
 |---|---|
-| `stage sessions adopt [--target-connection ID --target-session ID] [--title T] [--initial-note TEXT] [--tree ID] [--project ID \| --new-project TITLE]` | track a session as a task (default: your own session) |
 | `stage show REF` | what a Stage link, a harness session link, `#ID` or a scoped session path names; `--target-connection ID --target-session ID` names a session by id |
 | `stage context` | your session, cwd, resolved project, owning task and tree |
 | `stage projects ls [--json]` | logical projects, connections and exact workspace selectors |
@@ -263,7 +261,7 @@ the retired file from the integration's secret storage.
 
 ## Caller context
 
-Commands that create tasks, write notes, adopt sessions or show context know the calling session:
+Commands that create or claim tasks, write notes or show context know the calling session:
 
 1. `--caller-connection ID --caller-session ID`
 2. `STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>`
@@ -284,7 +282,8 @@ Set `WORKSPACE_ID` to a workspace selector listed on connection 2.
 ```sh
 stage projects ls --json
 stage task add --title "Fix flaky test" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --execution-config '{"model":"m","options":[{"id":"effort","value":"high"}]}'  # backlog
-stage task add --title "Deploy" --prompt-file deploy.md --connection 2 --workspace-id "$WORKSPACE_ID" --after-me             # eligible after user completion of this session's task
+stage task add --title "Migrate" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --claim                         # this session runs it; prints its id (41) and brief
+stage task add --title "Deploy" --prompt-file deploy.md --connection 2 --workspace-id "$WORKSPACE_ID" --needs 41             # eligible once 41 is completed (stage task done 41)
 echo "..." | stage task add --title "Refactor" --prompt - --connection 2 --workspace-id "$WORKSPACE_ID" --execution-config '{"options":[{"id":"worktree","value":true},{"id":"baseRef","value":"origin/main"}]}' --start
 stage task ls --state backlog --json
 stage task wait 42 --until done --timeout 30m                          # exit 3 on timeout

@@ -111,12 +111,9 @@ type Task struct {
 	StartMode          *StartMode `json:"startMode"`
 	EffectiveStartMode *StartMode `json:"effectiveStartMode"`
 	// Readiness: blocked | ready for a backlog tree member, else nil.
-	Readiness  *Readiness `json:"readiness"`
-	Needs      []int64    `json:"needs"`      // tasks this one needs (same tree), by id
-	Dependents []int64    `json:"dependents"` // tasks that need this one, by id
-	// Adopted: the task tracks an existing harness session (prompt ""); it is never
-	// started, restarted or duplicated by stage.
-	Adopted            bool       `json:"adopted"`
+	Readiness          *Readiness `json:"readiness"`
+	Needs              []int64    `json:"needs"`      // tasks this one needs (same tree), by id
+	Dependents         []int64    `json:"dependents"` // tasks that need this one, by id
 	ReadyAt            *time.Time `json:"readyAt"`    // a manual task's needs all accepted (ready notification episode)
 	ScheduleID         *int64     `json:"scheduleId"` // recurring schedule that spawned the task
 	ScheduleTitle      *string    `json:"scheduleTitle"`
@@ -134,7 +131,7 @@ type Task struct {
 	// task it spawned).
 	CreatedBy int64 `json:"createdBy"`
 	// SourceMachineID: the machine whose agent gateway forwarded the create
-	// or adoption (nil: not through a gateway, or spawned by a schedule).
+	// or claim (nil: not through a gateway, or spawned by a schedule).
 	SourceMachineID *int64    `json:"sourceMachineId"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 	// StateSince: when the task entered its current state (latest task event
@@ -287,12 +284,11 @@ type Transition struct {
 	To          TaskState
 	Detail      string
 
-	BeginAttempt  bool // launch start: attempt+1 and a new launch_request_id, clear session/error/finished/start/ready_at
-	LaunchCheck   *LaunchCheck
-	Session       *SessionRef // set the session (+ launched_at)
-	ObservedStart *time.Time  // first native execution of an adopted backlog session
-	ObservedAt    *time.Time  // observation time for the event and first finish
-	LastError     *string     // set last_error
+	BeginAttempt bool // launch start: attempt+1 and a new launch_request_id, clear session/error/finished/start/ready_at
+	LaunchCheck  *LaunchCheck
+	Session      *SessionRef // set the session (+ launched_at)
+	ObservedAt   *time.Time  // observation time for the event and first finish
+	LastError    *string     // set last_error
 }
 
 // LaunchCheck is the destination and configuration validated by the coordinator.
@@ -330,26 +326,10 @@ type TaskInsert struct {
 	SourceMachineID *int64
 }
 
-// AdoptedInsert is an adopted session's task columns (launch attempt 1).
-type AdoptedInsert struct {
-	ProjectID       int64
-	Title           string
-	State           TaskState
-	ConnectionID    int64
-	SessionID       int64
-	ExecutionConfig execution.Config
-	LaunchAttempt   int
-	LaunchedAt      *time.Time
-	FinishedAt      *time.Time
-	CreatedBy       int64
-	SourceMachineID *int64
-}
-
 // TaskEditState is what an edit checks before updating a task.
 type TaskEditState struct {
 	State           TaskState
 	ExecutionConfig *execution.Config
-	Adopted         bool
 	ConnectionID    *int64
 	ProjectID       int64
 	BindingID       *int64
@@ -412,7 +392,6 @@ type Tasks interface {
 	// no such task).
 	ProjectBySession(ctx context.Context, sessionID int64) (*int64, error)
 	Insert(ctx context.Context, in TaskInsert) (int64, error)
-	InsertAdopted(ctx context.Context, in AdoptedInsert) (int64, error)
 	EditState(ctx context.Context, id int64) (TaskEditState, error)
 	// Update sets u's columns and updated_at.
 	Update(ctx context.Context, id int64, u TaskUpdate) error
@@ -454,8 +433,8 @@ type TaskJournalState struct {
 	TreeID, SessionID *int64
 	Title             string
 	LaunchAttempt     int
-	// Adopted: an adopted session; RecordedWork: deletion is blocked.
-	Adopted, RecordedWork bool
+	// RecordedWork: deletion is blocked.
+	RecordedWork bool
 }
 
 // Attempts is the launch attempt repository: attempts, claims, pinned

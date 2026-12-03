@@ -12,7 +12,7 @@ import { HarnessMark } from "./HarnessMark.tsx";
 import { ReplacedChip } from "./HarnessName.tsx";
 import { cx } from "./ui.tsx";
 
-type RunTask = Pick<Task, "harness" | "connectionId" | "connectionActive" | "connectionLabel" | "executionConfig" | "adopted">;
+type RunTask = Pick<Task, "harness" | "connectionId" | "connectionActive" | "connectionLabel" | "executionConfig">;
 
 /** Keeps a separator on the line of the value it introduces. */
 const NBSP = " ";
@@ -45,7 +45,7 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
     <RunLine
       harness={task.harness}
       connection={shared && task.connectionLabel !== "" ? task.connectionLabel : null}
-      run={runSummary(config, caps.data, task.adopted)}
+      run={runSummary(config, caps.data)}
       className={className}
       trailing={<ReplacedChip task={task} />}
     />

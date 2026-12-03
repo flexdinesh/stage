@@ -52,7 +52,7 @@ export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "adopted" | "needs" | "effectiveStartMode" | "agentRun">;
+type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "effectiveStartMode" | "agentRun">;
 
 /** The task's State move. `accepted` holds the tree members with current acceptance (the server clears a completed task's readiness). */
 export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove {
@@ -69,7 +69,7 @@ export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove
 
 /** Readiness once acceptance clears, as the server computes it (`readinessSQL`). */
 function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["readiness"] {
-  if (t.treeId === null || t.state !== "backlog" || t.adopted || (t.treeStatus !== null && t.treeStatus !== "open")) return null;
+  if (t.treeId === null || t.state !== "backlog" || (t.treeStatus !== null && t.treeStatus !== "open")) return null;
   if (t.needs.some((id) => !accepted.has(id))) return "blocked";
   return t.effectiveStartMode === "manual" || t.needs.length === 0 ? "ready" : null;
 }

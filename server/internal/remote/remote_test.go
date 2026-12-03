@@ -26,6 +26,8 @@ type probe struct {
 	launchFn func(ctx context.Context, in execution.Intent, cp execution.Checkpoint, save execution.SaveCheckpoint) (execution.Observation, error)
 	effects  int
 	got      execution.Intent
+	// legacy are operations an older worker declares that Stage removed.
+	legacy []execution.Op
 }
 
 func (p *probe) Health(context.Context) execution.Health {
@@ -37,6 +39,9 @@ func (p *probe) Features(context.Context) (execution.Capabilities, error) {
 		ops[op] = execution.Availability{Reason: "probe lacks " + string(op)}
 	}
 	ops[execution.OpLaunch] = execution.Availability{Available: true}
+	for _, op := range p.legacy {
+		ops[op] = execution.Availability{Available: true}
+	}
 	cli := execution.StringValue("cli")
 	continueIn := execution.Option{
 		ID: "continueIn", Kind: execution.OptionChoice, Label: "Continue in",
@@ -61,9 +66,6 @@ func (p *probe) Launch(ctx context.Context, in execution.Intent, cp execution.Ch
 func (p *probe) Stop(context.Context, execution.SessionRef) error { return nil }
 func (p *probe) Attention(context.Context) ([]execution.SessionRef, error) {
 	return nil, execution.ErrUnavailable
-}
-func (p *probe) Opening(context.Context, execution.SessionRef, bool) (*execution.Reply, error) {
-	return nil, execution.ErrNoReply
 }
 func (p *probe) ResolveLink(_ context.Context, link string) (execution.SessionRef, error) {
 	return execution.SessionRef{ConnectionID: 5, ExternalSessionID: strings.TrimPrefix(link, "probe:")}, nil
@@ -206,9 +208,6 @@ func TestProxyTraitsAndErrors(t *testing.T) {
 	if _, err := a.Observe(t.Context(), execution.SessionRef{ConnectionID: 5, ExternalSessionID: "gone"}); !errors.Is(err, execution.ErrNotFound) {
 		t.Fatal("not found lost", err)
 	}
-	if _, err := a.Opening(t.Context(), execution.SessionRef{ConnectionID: 5, ExternalSessionID: "s1"}, true); !errors.Is(err, execution.ErrNoReply) {
-		t.Fatal("no reply lost", err)
-	}
 	if _, err := a.Attention(t.Context()); !errors.Is(err, execution.ErrUnavailable) {
 		t.Fatal("unavailable lost", err)
 	}
@@ -242,6 +241,25 @@ func TestProxyTraitsAndErrors(t *testing.T) {
 	var rejected *execution.Rejected
 	if _, err := a.Launch(t.Context(), execution.Intent{ConnectionID: 5}, execution.Checkpoint{}, nil); errors.As(err, &rejected) || !errors.Is(err, execution.ErrUnavailable) {
 		t.Fatal("offline launch must be unavailable, never rejected", err)
+	}
+}
+
+// An older worker still declares adopt, opening and sessionSearch (removed by
+// ADR 0020); Stage drops them and keeps the operations it knows.
+func TestOlderWorkerRemovedOperationsAreDropped(t *testing.T) {
+	legacy := []execution.Op{"adopt", "opening", "sessionSearch"}
+	rig := remotetest.New(t, 2, map[int64]execution.Adapter{5: &probe{legacy: legacy}})
+	got, err := rig.Adapter(5).Features(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range legacy {
+		if _, declared := got.Operations[op]; declared {
+			t.Fatalf("removed operation %q kept: %+v", op, got.Operations)
+		}
+	}
+	if !got.Operations[execution.OpLaunch].Available {
+		t.Fatalf("launch lost: %+v", got.Operations)
 	}
 }
 

@@ -164,9 +164,6 @@ func printTask(w io.Writer, t client.Task) {
 	if t.Readiness != nil {
 		fmt.Fprintf(w, "  readiness %s\n", *t.Readiness)
 	}
-	if t.Adopted {
-		fmt.Fprintln(w, "  adopted  tracks an existing session (stage never starts it)")
-	}
 	if t.OriginSession != nil {
 		fmt.Fprintf(w, "  created by connection %d session %s %s\n", t.OriginSession.ConnectionID, t.OriginSession.ExternalSessionID, orDash(t.OriginSessionTitle))
 	}

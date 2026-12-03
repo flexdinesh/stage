@@ -132,9 +132,7 @@ const SAMPLE_CAPS: Capabilities = {
   operations: {
     launch: { available: true },
     stop: { available: true },
-    adopt: { available: true },
     reply: { available: true },
-    opening: { available: false, reason: "Codex does not keep a session's first prompt apart from its history." },
     attention: { available: true },
     images: { available: true },
     respond: { available: false, reason: "Approvals are answered in the Codex terminal." },

@@ -12,60 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
-// ---- explicit session lookup and adoption ----
-
-// adoptSession: POST /api/connections/{connectionId}/sessions/{id}/adopt {title?, initialNote?,
-// treeId?} makes the session a task ("Track as task"): 201 new, 200 when a
-// task already owns it.
-func (s *server) adoptSession(w http.ResponseWriter, r *http.Request) error {
-	ref, err := requestSession(r)
-	if err != nil {
-		return err
-	}
-	var req struct {
-		CallerSession   *db.SessionRef `json:"callerSession"`
-		ProjectID       *int64         `json:"projectId"`
-		NewProjectTitle string         `json:"newProjectTitle"`
-		Title           *string        `json:"title"`
-		InitialNote     *string        `json:"initialNote"`
-		TreeID          *int64         `json:"treeId"`
-	}
-	if err := decodeStrict(r, &req); err != nil {
-		return err
-	}
-	if req.ProjectID != nil && strings.TrimSpace(req.NewProjectTitle) != "" {
-		return db.Invalid("choose an existing project or a new project title")
-	}
-	ctx := r.Context()
-	if req.ProjectID != nil {
-		id, err := s.projectID(ctx, *req.ProjectID)
-		if err != nil {
-			return err
-		}
-		req.ProjectID = &id
-	}
-	workspace, err := s.prepareAdoption(ctx, ref)
-	if err != nil {
-		return err
-	}
-	task, created, err := s.Store.AdoptSession(ctx, db.AdoptInput{
-		ProjectID: req.ProjectID, NewProjectTitle: req.NewProjectTitle, Workspace: workspace,
-		Session: ref, CallerSession: req.CallerSession, Title: req.Title, InitialNote: req.InitialNote, TreeID: req.TreeID,
-		TrackUnbound: humanTracking(r), RequireLive: true,
-	})
-	if err != nil {
-		return err
-	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-	if created || req.TreeID != nil {
-		s.treeChanged()
-	}
-	writeJSON(w, status, s.task(task))
-	return nil
-}
+// ---- explicit session lookup ----
 
 func requestSession(r *http.Request) (db.SessionRef, error) {
 	id, err := strconv.ParseInt(r.PathValue("connectionId"), 10, 64)
@@ -76,14 +23,27 @@ func requestSession(r *http.Request) (db.SessionRef, error) {
 	return ref, nil
 }
 
-func humanTracking(r *http.Request) bool {
+// humanCaller: a person (not an agent tool) is asking. People also see a
+// session workspace's historical project and live previews of sessions
+// Stage has not observed.
+func humanCaller(r *http.Request) bool {
 	actor, _ := principal.From(r.Context())
 	return actor.IsHuman() || actor.Kind == principal.Personal && r.Header.Get(principal.ToolTransportHeader) != "mcp"
 }
 
+// humanSurface refuses an agent tool call on a person's surface (folder
+// browsing) with 403 principal_forbidden.
+func humanSurface(w http.ResponseWriter, r *http.Request, msg string) bool {
+	if !humanCaller(r) {
+		accessError(w, http.StatusForbidden, "principal_forbidden", msg)
+		return false
+	}
+	return true
+}
+
 // A session's directory can be a worktree. Use it to disambiguate native
 // roots only when the adapter reported an exact match.
-func adoptionWorkspace(o execution.Observation, ps []execution.WorkspaceInfo) (execution.WorkspaceInfo, error) {
+func sessionWorkspaceRoot(o execution.Observation, ps []execution.WorkspaceInfo) (execution.WorkspaceInfo, error) {
 	var matches, exact []execution.WorkspaceInfo
 	for _, p := range ps {
 		if p.ID == o.Project {
@@ -101,89 +61,46 @@ func adoptionWorkspace(o execution.Observation, ps []execution.WorkspaceInfo) (e
 	}
 	if len(matches) == 0 || matches[0].DeletedAt != nil || matches[0].ArchivedAt != nil ||
 		matches[0].Evidence != nil && matches[0].Evidence.Gone {
-		return execution.WorkspaceInfo{}, db.Conflict("session workspace is unavailable; restore it in its harness before adoption")
+		return execution.WorkspaceInfo{}, db.Conflict("session workspace is unavailable; restore it in its harness")
 	}
 	return matches[0], nil
 }
 
-func (s *server) prepareAdoption(ctx context.Context, ref db.SessionRef) (*db.AdoptionWorkspace, error) {
-	_, err := s.Store.TaskBySession(ctx, ref)
-	if err == nil {
-		return nil, nil
-	}
-	if !errors.Is(err, db.ErrNotFound) {
-		return nil, err
-	}
-	if _, err := s.Store.TaskSessionOwner(ctx, ref); !errors.Is(err, db.ErrNotFound) {
-		return nil, err
-	}
-	_, workspace, err := s.verifyAdoption(ctx, ref, execution.SessionReadConfirm, true)
-	return workspace, err
-}
-
-func (s *server) verifyAdoption(ctx context.Context, ref db.SessionRef, mode execution.SessionReadMode, checkOperation bool) (execution.Observation, *db.AdoptionWorkspace, error) {
+// sessionWorkspace reads a session no task owns on its active connection
+// and resolves the workspace it runs in.
+func (s *server) sessionWorkspace(ctx context.Context, ref db.SessionRef, mode execution.SessionReadMode) (execution.Observation, db.ProjectBinding, error) {
 	var o execution.Observation
+	var b db.ProjectBinding
 	c, err := s.Store.GetHarnessConnection(ctx, ref.ConnectionID)
 	if err != nil {
-		return o, nil, err
+		return o, b, err
 	}
-	active, identity, err := s.Store.ActiveConnectionIdentity(ctx, c.MachineID, c.Harness)
+	active, _, err := s.Store.ActiveConnectionIdentity(ctx, c.MachineID, c.Harness)
 	if err != nil {
-		return o, nil, err
+		return o, b, err
 	}
 	if active != ref.ConnectionID {
-		return o, nil, db.ConnectionRetired()
-	}
-	if checkOperation {
-		if err := s.adoptionAvailable(ctx, ref.ConnectionID); err != nil {
-			return o, nil, err
-		}
+		return o, b, db.ConnectionRetired()
 	}
 	// Inventory refreshes an adapter's roster when its polling observations
 	// can be cached, including on older workers.
 	inventory, inventoryErr := s.Engine.Discovery.Inventory(ctx, ref.ConnectionID)
 	o, err = s.Engine.Coordinator.ReadScopedSession(execution.WithSessionReadMode(ctx, mode), ref)
 	if err != nil {
-		return o, nil, err
-	}
-	if err := db.CheckAdoptableSession(o); err != nil {
-		return o, nil, err
+		return o, b, err
 	}
 	if inventoryErr != nil {
-		return o, nil, &db.HarnessError{Err: inventoryErr}
+		return o, b, &db.HarnessError{Err: inventoryErr}
 	}
-	p, err := adoptionWorkspace(o, inventory)
+	p, err := sessionWorkspaceRoot(o, inventory)
 	if err != nil {
-		return o, nil, err
+		return o, b, err
 	}
-	return o, &db.AdoptionWorkspace{
-		Binding:            db.ProjectBinding{ConnectionID: ref.ConnectionID, ExternalProjectID: p.ID, Workspace: p.WorkspaceRoot},
-		Inventory:          inventory,
-		Observation:        o,
-		ConnectionIdentity: &identity,
-	}, nil
+	return o, db.ProjectBinding{ConnectionID: ref.ConnectionID, ExternalProjectID: p.ID, Workspace: p.WorkspaceRoot}, nil
 }
 
-func (s *server) adoptionAvailable(ctx context.Context, connection int64) error {
-	a, err := s.Engine.Connections.Catalog(connection)
-	if err != nil {
-		return err
-	}
-	f, err := a.Features(ctx)
-	if err != nil {
-		return &db.HarnessError{Err: err}
-	}
-	if op := f.Operations[execution.OpAdopt]; !op.Available {
-		reason := op.Reason
-		if reason == "" {
-			reason = "This connection does not support tracking sessions."
-		}
-		return &db.ConflictError{Code: "operation_unavailable", Msg: reason}
-	}
-	return nil
-}
-
-// Resolve an owner entirely from Stage. Observe only an explicitly named unowned session.
+// Resolve an owner entirely from Stage: the task the session runs, else the
+// task it claimed. Observe only an explicitly named unowned session.
 func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
 	ref, err := requestSession(r)
 	if err != nil {
@@ -200,6 +117,10 @@ func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
 		Links             execution.Links `json:"links"`
 	}{Session: ref}
 	t, err := s.Store.TaskBySession(ctx, ref)
+	if errors.Is(err, db.ErrNotFound) {
+		// A session that claimed work (create-and-claim) has it as its task.
+		t, err = s.Store.TaskByClaimSession(ctx, ref)
+	}
 	if err == nil {
 		p, e := s.Store.GetProject(ctx, t.ProjectID)
 		if e != nil {
@@ -220,21 +141,20 @@ func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
 		if !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
-		human := humanTracking(r)
-		o, workspace, e := s.verifyAdoption(ctx, ref, execution.SessionReadPreview, human)
+		o, binding, e := s.sessionWorkspace(ctx, ref, execution.SessionReadPreview)
 		out.Title = o.Title
 		out.Links = o.Links
 		if e != nil {
 			var conflict *db.ConflictError
-			if !errors.As(e, &conflict) || o.Session != ref && conflict.Code != "operation_unavailable" {
+			if !errors.As(e, &conflict) || o.Session != ref {
 				return e
 			}
 			out.UnavailableReason = conflict.Msg
 			writeJSON(w, 200, out)
 			return nil
 		}
-		out.Workspace = workspace.Binding.Workspace
-		p, e := s.Store.AdoptionPreviewProject(ctx, workspace.Binding, human)
+		out.Workspace = binding.Workspace
+		p, e := s.Store.SessionProjectPreview(ctx, binding, humanCaller(r))
 		if e == nil {
 			out.Project = &p
 		} else if !errors.Is(e, db.ErrNotFound) {

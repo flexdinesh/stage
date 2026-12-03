@@ -43,9 +43,9 @@ func (s *Service) RenameSessionLater(ctx context.Context, id int64) {
 func (s *Service) WaitRenames() { s.renames.wg.Wait() }
 
 // RenameSession gives the session Stage launched for task id the task's
-// current title, when its harness offers sessionRename. Adopted sessions
-// keep their harness names, and a declared-unavailable operation is
-// skipped. Any other failure appends a system note to the task's journal.
+// current title, when its harness offers sessionRename. A
+// declared-unavailable operation is skipped. Any other failure appends a
+// system note to the task's journal.
 // Renames of one task run in order, each with the title current when it
 // runs, so the last edit wins.
 func (s *Service) RenameSession(ctx context.Context, id int64) {
@@ -57,7 +57,7 @@ func (s *Service) RenameSession(ctx context.Context, id int64) {
 		s.log.Warn("rename session: read task", "task", id, "err", err)
 		return
 	}
-	if t.Adopted || t.Session == nil || strings.TrimSpace(t.Title) == "" {
+	if t.Session == nil || strings.TrimSpace(t.Title) == "" {
 		return
 	}
 	ref := *t.Session

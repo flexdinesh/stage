@@ -11,7 +11,6 @@ import type {
   JournalOwner,
   JournalPage,
   JournalQuery,
-  AdoptSessionRequest,
   CreateTreeRequest,
   StartTreeResponse,
   TreeDetail,
@@ -19,7 +18,7 @@ import type {
   TreeListQuery,
   UpdateTreeRequest,
   Attachment,
-  SessionRef, SessionPreview, SessionSearchPage,
+  SessionRef,
   Badge,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -65,7 +64,6 @@ import type {
   TaskListQuery,
   Snippet,
   SnippetList,
-  OpeningPromptResponse,
   UnreadNotificationTags,
   UpdateTaskRequest,
   UpdateSnippetRequest,
@@ -369,15 +367,6 @@ export function createApi(transport: Transport) {
     },
     deleteAttachment: (id: number) => apiSend(`/attachments/${id}`, del),
 
-    searchSessions: (connectionId: number, q: string, cursor?: string, signal?: AbortSignal) =>
-      apiFetch<SessionSearchPage>(`/connections/${connectionId}/sessions${toQuery({ q, cursor })}`, { signal }),
-    sessionContext: (ref: SessionRef, signal?: AbortSignal) =>
-      apiFetch<SessionPreview>(`/connections/${ref.connectionId}/sessions/${encodeURIComponent(ref.externalSessionId)}/context`, { signal }),
-    /** Tracks a top-level session as a task (201 new, 200 when a task already owns it). */
-    adoptSession: (ref: SessionRef, body: AdoptSessionRequest = {}, signal?: AbortSignal) =>
-      apiFetch<Task>(`/connections/${ref.connectionId}/sessions/${encodeURIComponent(ref.externalSessionId)}/adopt`, { ...post(body), signal }),
-    openingPrompt: (taskId: number, full = false) =>
-      apiFetch<OpeningPromptResponse>(`/tasks/${taskId}/opening-prompt${full ? "?full=true" : ""}`),
     resolveRef: (ref: string, connectionId?: number, cached?: boolean, signal?: AbortSignal) => apiFetch<{ kind: string; taskId: number | null; attempt?: number; session: SessionRef | null; links: ExecutionLinks; state?: TaskState; sessionTitle?: string }>(`/refs/resolve${toQuery({ ref, connectionId, cached })}`, { signal }),
 
     snippets: () => apiFetch<SnippetList>("/snippets"),

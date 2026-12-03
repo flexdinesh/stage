@@ -579,7 +579,6 @@ type TaskRow struct {
 	Readiness  *db.Readiness  `json:"readiness,omitempty"`
 	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | done | archived)
 	Archived   bool           `json:"archived,omitempty"`
-	Adopted    bool           `json:"adopted,omitempty"` // tracks an existing session
 	ScheduleID *int64         `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
 	// line (get_task has the full finalReply).
@@ -593,7 +592,7 @@ func taskRow(t client.Task) TaskRow {
 		WorkspaceID:  t.WorkspaceID,
 		ID:           t.ID, Title: t.Title, State: t.State, ProjectID: t.ProjectID, Project: t.ProjectTitle,
 		ExternalSessionID: t.ExternalSessionID, TreeID: t.TreeID, Needs: t.Needs, Readiness: t.Readiness, TreeStatus: t.TreeStatus,
-		Archived: t.ArchivedAt != nil, Adopted: t.Adopted,
+		Archived:   t.ArchivedAt != nil,
 		ScheduleID: t.ScheduleID, LastWordPreview: t.LastWordPreview,
 		UpdatedAt: t.UpdatedAt,
 	}
@@ -695,19 +694,7 @@ func (o *Ops) GetTask(ctx context.Context, a IDArgs) (client.TaskDetail, error) 
 type WaitArgs struct {
 	TreeID    *int64  `json:"treeId,omitempty" jsonschema:"join this tree as a parallel root unless needs are given (default: the needs' tree, else a new tree when there are needs)"`
 	Needs     []int64 `json:"needs,omitempty" jsonschema:"task ids this task runs after (same tree): it starts once all of them are completed; tasks sharing a need run in parallel"`
-	AfterMe   bool    `json:"afterMe,omitempty" jsonschema:"also need your own session: it is adopted as a task in the tree and this task waits for its user completion in Stage (needs your session id)"`
 	StartMode string  `json:"startMode,omitempty" jsonschema:"inherit (default; omit unless the user asks). In an auto tree the task launches once its needs are completed, at once if they already are: expected, not a reason for manual. auto or manual (reads ready) only for a user-requested per-task exception, preserved when the tree mode changes"`
-}
-
-// needsSession resolves afterMe to the caller's session id.
-func needsSession(w WaitArgs, c agentctx.Caller) (*db.SessionRef, error) {
-	if !w.AfterMe {
-		return nil, nil
-	}
-	if c.Session == nil {
-		return nil, errors.New("afterMe needs your session id: pass callerSession or use per-call harness context")
-	}
-	return c.Session, nil
 }
 
 // CreateTaskArgs is create_task.
@@ -716,7 +703,8 @@ type CreateTaskArgs struct {
 	ConfigArgs
 	WaitArgs
 	CallerArgs
-	Start bool `json:"start,omitempty" jsonschema:"start now (not with needs or afterMe); default: save to backlog"`
+	Start bool `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
+	Claim bool `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
 }
 
 func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, error) {
@@ -724,24 +712,57 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 	if err != nil {
 		return client.Task{}, err
 	}
-	session, err := needsSession(a.WaitArgs, c)
+	if a.Claim {
+		return client.Task{}, errors.New("claim: use CreateClaimedTask")
+	}
+	in, err := o.createTask(ctx, a, c)
 	if err != nil {
 		return client.Task{}, err
 	}
+	return o.Client.CreateTask(ctx, in)
+}
+
+// CreateClaimedTask is create_task with claim: the task is created and
+// claimed for the caller in one call (ADR 0020).
+func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.TaskClaim, error) {
+	if a.Start {
+		return client.TaskClaim{}, db.Invalid("a claimed task cannot also start: the caller runs it")
+	}
+	c, err := o.caller(ctx, a.CallerArgs)
+	if err != nil {
+		return client.TaskClaim{}, err
+	}
+	in, err := o.createTask(ctx, a, c)
+	if err != nil {
+		return client.TaskClaim{}, err
+	}
+	return o.Client.CreateClaimedTask(ctx, in, c.Session)
+}
+
+// CreateTaskTool is the create_task tool: a claim returns the claim result
+// ({task, brief, created}), otherwise the task.
+func (o *Ops) CreateTaskTool(ctx context.Context, a CreateTaskArgs) (any, error) {
+	if a.Claim {
+		return o.CreateClaimedTask(ctx, a)
+	}
+	return o.CreateTask(ctx, a)
+}
+
+func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Caller) (client.CreateTask, error) {
 	mode, err := startMode(a.StartMode)
 	if err != nil {
-		return client.Task{}, err
+		return client.CreateTask{}, err
 	}
 	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, a.Start)
 	if err != nil {
-		return client.Task{}, err
+		return client.CreateTask{}, err
 	}
-	return o.Client.CreateTask(ctx, client.CreateTask{
+	return client.CreateTask{
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
-		TreeID: a.TreeID, Needs: a.Needs, NeedsSession: session, StartMode: mode.mode, OriginSession: c.Session,
+		TreeID: a.TreeID, Needs: a.Needs, StartMode: mode.mode, OriginSession: c.Session,
 		Start: a.Start,
-	})
+	}, nil
 }
 
 // UpdateArgs are editable config fields (nil = unchanged). Outside backlog

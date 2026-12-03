@@ -315,7 +315,7 @@ func (s *Server) Trust(path, level string) {
 	s.projects[path]["trust_level"] = level
 }
 
-// AddThread adds a persisted thread (another client's: adoption tests).
+// AddThread adds a persisted thread another client started.
 func (s *Server) AddThread(th Thread) *Thread {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -795,25 +795,16 @@ func (s *Server) handle(method string, raw json.RawMessage) (any, *rpcError) {
 			}
 			return cmp.Compare(a.ID, b.ID)
 		})
-		if cursor := str("cursor"); cursor != "" {
-			i := slices.IndexFunc(threads, func(th *Thread) bool { return cursor == "after/"+th.ID })
-			if i < 0 {
-				return nil, invalid("invalid cursor")
-			}
-			threads = threads[i+1:]
-		}
 		var limit int
 		_ = json.Unmarshal(p["limit"], &limit)
-		var next any
 		if limit > 0 && limit < len(threads) {
 			threads = threads[:limit]
-			next = "after/" + threads[len(threads)-1].ID
 		}
 		out := make([]any, 0, len(threads))
 		for _, th := range threads {
 			out = append(out, wireThread(th, false))
 		}
-		return map[string]any{"data": out, "nextCursor": next, "backwardsCursor": nil}, nil
+		return map[string]any{"data": out, "nextCursor": nil, "backwardsCursor": nil}, nil
 	case "thread/loaded/list":
 		ids := []string{}
 		for id, th := range s.threads {

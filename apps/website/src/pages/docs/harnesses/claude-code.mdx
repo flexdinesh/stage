@@ -1,6 +1,6 @@
 ---
 title: Claude Code
-description: Run Stage tasks as Claude Code background sessions, answer their approvals and questions and send follow-ups in Stage or in Claude, and track sessions you started yourself.
+description: Run Stage tasks as Claude Code background sessions, answer their approvals and questions and and send follow-ups in Stage or in Claude.
 showAskAi: false
 ---
 
@@ -63,7 +63,7 @@ When a session Stage started stops for a permission prompt or a question, the ta
 
 A task row or inbox row with one permission prompt shows it on one line with **Allow** and **Deny**; anything else offers **Answer**, which opens Requests on the Session tab. Claude keeps its own prompt open the whole time: whichever answer comes first wins, and an answer Claude already got shows "Already answered in Claude Code or expired".
 
-Only you answer a prompt; an agent calling Stage can read it but not answer. Sessions you track and sessions started before this version have no requests in Stage; answer them in Claude.
+Only you answer a prompt; an agent calling Stage can read it but not answer. Sessions started before this version have no requests in Stage; answer them in Claude.
 
 ### Message Claude in Stage
 
@@ -83,25 +83,13 @@ claude attach 1a2b3c4d
 
 Once Claude no longer lists the background session, the command resumes it in its folder instead: `cd <folder> && claude --resume <session id>`. For a session on a worker the button reads **Copy resume command for** the machine: run it there.
 
-Local Claude Code sessions waiting for input that Stage does not track appear in the inbox as silent rows and never notify; a row offers Copy resume command or "Answer in Claude Code", and Track fills in Track session for you to confirm.
+Local Claude Code sessions waiting for input that Stage does not track appear in the inbox as silent rows and never notify; a row offers Copy resume command or "Answer in Claude Code".
 
 ### Continue in Claude Desktop
 
 On a Mac or an x64 Windows computer signed in to Claude with a claude.ai subscription (Claude Code 2.1.285 or later), a task's Harness options add **Continue in**: **Claude Code CLI**, the default, or **Claude Desktop**. Pin Claude Desktop as the connection's default to use it for every task. Stage starts the session in the background as usual and moves it to Claude Desktop when its first turn ends. If that fails, for example when Claude Desktop isn't installed, the session stays in the CLI and task detail shows why.
 
 Task detail also offers **Open in Claude Desktop** for any Claude session once its turn ends. A session in Claude Desktop is answered there: Stage keeps following its progress and reply, and its resume command (`claude --desktop --resume <session id>`) opens it in Claude Desktop again. The session opens on the computer that runs Claude Code.
-
-## Track a session you started
-
-A Claude session you started yourself can become a Stage task. Use **Track session**, pick Claude Code and paste one of:
-
-- the session UUID,
-- the 8-character ID `claude agents` shows,
-- a `claude attach` or `claude --resume` command.
-
-Preview it, then confirm. Stage never starts the session; it follows it and copies its resume command like any other.
-
-A Claude session that T3 started belongs to T3. Stage refuses it: "This Claude Code session was started by T3. Track it through T3."
 
 ## Auto-complete
 
@@ -115,7 +103,7 @@ Remove a finished session with `claude rm`: with **Complete tasks when removed i
 
 The status button at the bottom of the sidebar includes Claude Code. In Settings > Connections its row shows the config folder and version (`~/.claude · 2.1.332`), or why it is not connected. **Manage** opens the card: the command Stage runs, the version, the config folder, the login, whether sessions keep running when Stage restarts, how updates arrive, and where approvals are answered. **Check connection** runs the checks again.
 
-Sessions Stage starts tell it right away when a turn ends, a permission prompt opens or the session stops: each launch passes Claude a hook settings file (`--settings`), and the card's **Updates** line reads "instant". Stage still checks every few seconds, so sessions you track, or hooks your Claude settings block (`allowedHttpHookUrls`, `disableAllHooks`), still update, a little later.
+Sessions Stage starts tell it right away when a turn ends, a permission prompt opens or the session stops: each launch passes Claude a hook settings file (`--settings`), and the card's **Updates** line reads "instant". Stage still checks every few seconds, so sessions whose hooks your Claude settings block (`allowedHttpHookUrls`, `disableAllHooks`) still update, a little later.
 
 ```sh
 stage harness claude

@@ -153,7 +153,7 @@ func TestLiveClaude(t *testing.T) {
 		return awaitState(ref, want, "")
 	}
 
-	// Root: a reply, found again by its marker; the first prompt opens it.
+	// Root: a reply, found again by its marker.
 	in, o := launch("live-root", plain, "root", "", "Without using any tools, reply with exactly: stage live ok")
 	done := await(o.Session, "done")
 	if done.Reply == nil || !strings.Contains(done.Reply.Text, "stage live ok") || done.Project != plain {
@@ -162,9 +162,6 @@ func TestLiveClaude(t *testing.T) {
 	pushed(o.Session, "done")
 	if c, err := a.Correlate(ctx, in); err != nil || c.Session != o.Session {
 		t.Fatalf("correlate %+v %v", c, err)
-	}
-	if op, err := a.Opening(ctx, o.Session, false); err != nil || !strings.Contains(op.Text, "stage live ok") {
-		t.Fatalf("opening %+v %v", op, err)
 	}
 	if after := daemonPIDs(); len(daemonBefore) == 0 && cli.Scope && len(after) > 0 {
 		self, _ := os.ReadFile("/proc/self/cgroup")

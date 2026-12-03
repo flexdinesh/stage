@@ -453,9 +453,6 @@ func TestObserveStatesAndReply(t *testing.T) {
 	if _, err := a.Observe(t.Context(), execution.SessionRef{ConnectionID: conn, ExternalSessionID: "not-a-uuid"}); !errors.Is(err, execution.ErrNotFound) {
 		t.Fatalf("malformed: %v", err)
 	}
-	if op, err := a.Opening(t.Context(), ref, false); err != nil || !strings.HasPrefix(op.Text, "- do it") {
-		t.Fatalf("opening %+v %v", op, err)
-	}
 	f.Update(func(s *fakestate.State) { s.FailAgents = true })
 	if _, err := a.Observe(t.Context(), ref); err == nil || errors.Is(err, execution.ErrNotFound) {
 		t.Fatalf("an unreadable list must stay uncertain: %v", err)
@@ -668,7 +665,7 @@ func TestInteractiveLinks(t *testing.T) {
 }
 
 // A session reports the client that started it raw (its origin), for the
-// coordinator to refuse a wrapped one; a terminal session can be adopted
+// coordinator to refuse a wrapped one; a terminal session's link resolves
 // by UUID or short id.
 func TestSessionOriginAndLinksResolve(t *testing.T) {
 	f := claudetest.New(t)

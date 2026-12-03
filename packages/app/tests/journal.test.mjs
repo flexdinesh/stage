@@ -81,15 +81,13 @@ test("entry links retain the immutable ID and use the task even after moving tre
   for (const value of [null, "", "0", "-1", "1.5", "1e3", "9007199254740992", "bad"]) assert.equal(journalEntryId(value), null);
 });
 
-test("task creation and adoption use initialNote; schedules retain notes", async () => {
+test("task creation uses initialNote; schedules retain notes", async () => {
   const bodies = [];
   const { api } = fakeApi(async (_path, init) => { bodies.push(JSON.parse(init.body)); return Response.json({}); });
   await api.createTask({ projectId: 1, title: "Task", prompt: "Work", initialNote: "Initial context" });
-  await api.adoptSession({ connectionId: 1, externalSessionId: "thread-1" }, { initialNote: "Tracked context" });
   await api.createSchedule({ projectId: 1, title: "Schedule", prompt: "Work", cron: "0 9 * * *", tz: "UTC", notes: "Template context" });
   assert.equal(bodies[0].initialNote, "Initial context");
   assert.equal(bodies[0].notes, undefined);
-  assert.deepEqual(bodies[1], { initialNote: "Tracked context" });
-  assert.equal(bodies[2].notes, "Template context");
-  assert.equal(bodies[2].initialNote, undefined);
+  assert.equal(bodies[1].notes, "Template context");
+  assert.equal(bodies[1].initialNote, undefined);
 });

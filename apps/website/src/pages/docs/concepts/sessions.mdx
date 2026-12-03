@@ -25,20 +25,13 @@ Claude Code requests without an active Stage hook, Codex questions and MCP promp
 
 ## Review attempts
 
-The Session header lists recorded attempts newest first. Open an earlier attempt to inspect its read-only state, last reply and recent activity where available. **Last word** shows the latest cached assistant reply for the selected attempt, including while the harness is offline. **Recent activity** reads a bounded feed with plan steps and changed files when available. Open the harness for the full conversation. The Task tab holds the opening prompt, acceptance and journal.
+The Session header lists recorded attempts newest first. Open an earlier attempt to inspect its read-only state, last reply and recent activity where available. **Last word** shows the latest cached assistant reply for the selected attempt, including while the harness is offline. **Recent activity** reads a bounded feed with plan steps and changed files when available. Open the harness for the full conversation. The Task tab holds the prompt, acceptance and journal.
 
-## Tracking an existing session
+## Work in a session Stage did not start
 
-You can adopt a session started directly in a harness as a task, so it shows in Stage and can be a node in a [tree](/docs/concepts/trees).
+A session you started directly in a harness becomes Stage work by claiming a task. An agent in that session creates a task and claims it in one step (`create_task` with `claim: true`, CLI `stage task add ... --claim`), or claims an existing one. The task is running and Stage launches nothing; its status is what the agent reports. To queue work that runs after it, the agent creates the next task with needs on its claimed task ([Let agents manage work](/docs/guides/agents)).
 
-- Use **Track session** on the Dashboard, Tasks or Trees, or **Add session** in a tree.
-- Choose the harness and paste the session link or id. Preview its title, project and state, then confirm with an optional title and initial note. The field's hint says what the harness accepts: for Claude Code, a session UUID, the 8-character ID `claude agents` shows, or a pasted `claude attach` or `--resume` command; for Codex, a thread id or a `codex resume <id>` command. [Harnesses](/docs/harnesses#sessions)
-- Stage refuses a session another harness runs and tracks. A Claude Code session or Codex thread that T3 started is refused: track it through T3.
-- Stage never starts the session. Its prompt is read from the harness, and Stop still works.
-- A session already tracked returns its existing task. Subagent and archived sessions cannot be tracked.
-- Tracking never completes the task, even for a finished session. You complete it, or the connection's auto-complete may on a later poll.
-
-Agents can do the same for their own session, for example to queue work that runs after it ([Let agents manage work](/docs/guides/agents)).
+Tasks that earlier versions adopted from sessions stay as ordinary history: tasks with recorded work.
 
 ## Linking an older launch
 
@@ -58,4 +51,4 @@ A reference is context only. It never creates a dependency: use [trees](/docs/co
 
 - [Tasks](/docs/concepts/tasks): the states a session drives.
 - [MCP reference](/docs/reference/mcp): `read_ref` and session tools.
-- [CLI reference](/docs/reference/cli): `stage show` and `stage sessions adopt`.
+- [CLI reference](/docs/reference/cli): `stage show` and `stage task add --claim`.

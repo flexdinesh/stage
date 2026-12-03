@@ -131,7 +131,7 @@ func addTaskEventType(ctx context.Context, tx store.Tx, taskID int64, from *Task
 		Attempt: &attempt, EventType: kind, Text: text, At: &at, Attribution: attribution}); err != nil {
 		return err
 	}
-	if !st.RecordedWork && (st.LaunchAttempt > 0 || st.SessionID != nil || st.Adopted || slices.Contains(workStates, to)) {
+	if !st.RecordedWork && (st.LaunchAttempt > 0 || st.SessionID != nil || slices.Contains(workStates, to)) {
 		if err := tx.Tasks().MarkRecordedWork(ctx, taskID); err != nil {
 			return err
 		}

@@ -111,6 +111,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	61: {{"steering tables, hold, note and playbook dropped; other snippets kept", seedV0061Steering, checkV0061DropTreeSteering}},
 	62: {{"task and schedule connection optional; rows, search and ids kept", seedV0062Connections, checkV0062OptionalConnection}},
 	63: {{"one-shot starts noted and dropped; spawned launches kept", seedV0063StartAt, checkV0063DropStartAt}},
+	64: {{"adopted tasks become ordinary tasks with recorded work", seedV0063Adopted, checkV0064DropAdopted}},
 }
 
 func seedV0061Steering(t *testing.T, pool *sqlite.DB) {
@@ -161,6 +162,22 @@ func checkV0062OptionalConnection(t *testing.T, pool *sqlite.DB) {
 		t.Fatal("accepted an unknown connection")
 	}
 	wantRows(t, pool, `SELECT count(*) FROM pragma_foreign_key_check`, "0")
+}
+
+func seedV0063Adopted(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO task_trees(id,title) VALUES(9,'Tree')`)
+	mustExec(t, pool, `INSERT INTO session_identities(id,connection_id,external_id) VALUES(31,4,'adopted-done'),(32,4,'adopted-waiting')`)
+	mustExec(t, pool, `INSERT INTO tasks(id,project_id,title,prompt,connection_id,state,adopted,session_id,launch_attempt,tree_id)
+	 VALUES(11,4,'Adopted done','',4,'done',1,31,1,9),(12,4,'Adopted waiting','',4,'backlog',1,32,0,NULL)`)
+}
+
+func checkV0064DropAdopted(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,title,prompt,state,session_id,launch_attempt,COALESCE(tree_id,0),recorded_work FROM tasks ORDER BY id`,
+		"6|Existing task|prompt|backlog|NULL|0|0|0", "11|Adopted done||done|31|1|9|1", "12|Adopted waiting||backlog|32|0|0|1")
+	wantRows(t, pool, `SELECT count(*) FROM pragma_table_info('tasks') WHERE name='adopted'`, "0")
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {

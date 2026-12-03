@@ -194,8 +194,24 @@ func TestTaskCommands(t *testing.T) {
 	}
 	h.caller = agentctx.Caller{Session: t3Session(out.ThreadID), Cwd: "/elsewhere"}
 
+	// Create and claim the caller's own task, then run work after it with --needs.
+	code, stdout, stderr := h.run("", "task", "add", "--project", "1", "--title", "Mine", "--prompt", "track me", "--claim", "--start", "--json")
+	if code != 1 || !strings.Contains(stderr, "a claimed task cannot also start") {
+		t.Fatalf("claim with start: %d %s", code, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "add", "--project", "1", "--title", "Mine", "--prompt", "track me", "--claim")
+	if code != 0 || !strings.Contains(stdout, "Created and claimed task") || !strings.Contains(stdout, "track me") {
+		t.Fatalf("add --claim: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, _ = h.run("", "task", "ls", "--json", "--state", "running")
+	running := decode[agenttools.TasksOut](t, stdout)
+	if code != 0 || running.Total != 1 || running.Tasks[0].Title != "Mine" {
+		t.Fatalf("claimed task: %s", stdout)
+	}
+	mine := running.Tasks[0].ID
+
 	// Prompt from stdin; flags after the subcommand; session picks the project.
-	code, stdout, stderr := h.run("multi\nline prompt\n", "task", "add", "--project", "1", "--title", "From agent", "--prompt", "-", "--after-me", "--json")
+	code, stdout, stderr = h.run("multi\nline prompt\n", "task", "add", "--project", "1", "--title", "From agent", "--prompt", "-", "--needs", fmt.Sprint(mine), "--json")
 	if code != 0 {
 		t.Fatalf("add: %d %s", code, stderr)
 	}
@@ -224,7 +240,7 @@ func TestTaskCommands(t *testing.T) {
 	}
 	code, stdout, _ = h.run("", "task", "show", fmt.Sprint(tk.Needs[0]))
 	if code != 0 || !strings.Contains(stdout, out.ThreadID) || strings.Contains(stdout, "artifact") || strings.Contains(stdout, prURL) {
-		t.Fatalf("show adopted task: %d %s", code, stdout)
+		t.Fatalf("show claimed task: %d %s", code, stdout)
 	}
 	if code, _, _ = h.run("", "task", "unlink", fmt.Sprint(tk.ID)); code != 2 {
 		t.Fatalf("task unlink is gone: exit %d", code)
@@ -404,60 +420,6 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 	}
 	if code, _, _ := h.run("", "tree", "frob"); code != 2 {
 		t.Fatalf("unknown tree verb exit %d", code)
-	}
-}
-
-func TestSessionsAdoptCommand(t *testing.T) {
-	h := newHarness(t)
-	p := h.project("/w/cli-adopt")
-	launch := func(title string) string {
-		t.Helper()
-		out, err := h.fake.LaunchThread(context.Background(), t3.LaunchInput{ProjectID: p.Bindings[0].ExternalProjectID, Title: title})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := h.engine.Coordinator.RefreshScopedSession(context.Background(), execution.SessionRef{ConnectionID: h.store.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: out.ThreadID}); err != nil {
-			t.Fatal(err)
-		}
-		return out.ThreadID
-	}
-	me, other := launch("Mine"), launch("Theirs")
-	if code, _, stderr := h.run("", "sessions", "adopt"); code != 1 || !strings.Contains(stderr, "session is required") {
-		t.Fatalf("adopt without a session: %d %s", code, stderr)
-	}
-	if code, _, stderr := h.run("", "sessions", "adopt", other); code != 2 || !strings.Contains(stderr, "--target-session") {
-		t.Fatalf("bare session id: %d %s", code, stderr)
-	}
-	h.caller = agentctx.Caller{Session: t3Session(me)}
-	code, stdout, stderr := h.run("", "sessions", "adopt")
-	if code != 0 || !strings.Contains(stdout, "✓ Adopted session as a task") || !strings.Contains(stdout, "adopted  tracks an existing session") {
-		t.Fatalf("adopt own: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, _ = h.run("", "sessions", "adopt", "--json")
-	mine := decode[agenttools.AdoptOut](t, stdout)
-	if code != 0 || mine.Created || !mine.Task.Adopted || mine.Task.ExternalSessionID == nil || *mine.Task.ExternalSessionID != me {
-		t.Fatalf("adopt own again: %s", stdout)
-	}
-	code, stdout, stderr = h.run("", "tree", "new", "--title", "T", fmt.Sprint(mine.Task.ID), "--json")
-	if code != 0 {
-		t.Fatalf("tree new: %s", stderr)
-	}
-	tree := decode[client.TreeDetail](t, stdout)
-	code, stdout, stderr = h.run("", "sessions", "adopt", "--target-connection", "1", "--target-session", other, "--title", "Side", "--initial-note", "n", "--tree", fmt.Sprint(tree.ID), "--json")
-	got := decode[agenttools.AdoptOut](t, stdout)
-	if code != 0 || !got.Created || got.Task.Title != "Side" || got.Task.TreeID == nil || *got.Task.TreeID != tree.ID {
-		t.Fatalf("adopt other: %d %s %s", code, stdout, stderr)
-	}
-	code, stdout, stderr = h.run("", "task", "notes", fmt.Sprint(got.Task.ID), "--json")
-	if code != 0 {
-		t.Fatalf("adopt initial note: %s", stderr)
-	}
-	notes := decode[db.JournalPage](t, stdout)
-	if len(notes.Entries) != 1 || notes.Entries[0].Text != "n" {
-		t.Fatalf("adopt initial note %+v", notes)
-	}
-	if code, _, _ := h.run("", "sessions", "adopt", "a", "b"); code != 2 {
-		t.Fatalf("two session ids exit %d", code)
 	}
 }
 

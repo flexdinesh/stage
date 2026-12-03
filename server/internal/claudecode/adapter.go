@@ -287,9 +287,8 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	}
 	return execution.Capabilities{
 		Operations: map[execution.Op]execution.Availability{
-			execution.OpLaunch: available, execution.OpStop: available, execution.OpAdopt: available, execution.OpReply: available, execution.OpOpening: available, execution.OpImages: a.images(),
+			execution.OpLaunch: available, execution.OpStop: available, execution.OpReply: available, execution.OpImages: a.images(),
 			execution.OpAttention:       available,
-			execution.OpSessionSearch:   available,
 			execution.OpRespond:         a.hooksRunning(),
 			execution.OpSend:            available,
 			execution.OpSteer:           a.deliveryAvailability(),
@@ -688,7 +687,7 @@ func (a *Adapter) Stop(ctx context.Context, ref execution.SessionRef) error {
 // Attention is every listed session waiting for its user (ADR 0005
 // decision 9): a blocked background session, also one Claude's daemon
 // retired (attach wakes it), and a waiting terminal, IDE or SDK session.
-// Discovery surfaces, adoption tracks: the descriptor's silent attention
+// Discovery only surfaces these: the descriptor's silent attention
 // policy keeps these to a waiting row, and the coordinator leaves out a
 // session another harness wraps (its observed origin). An unreadable list
 // is an error.
@@ -705,26 +704,6 @@ func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error)
 		out = append(out, execution.SessionRef{ConnectionID: a.conn, ExternalSessionID: e.SessionID})
 	}
 	return out, nil
-}
-
-// Opening is the session's first typed prompt.
-func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bool) (*execution.Reply, error) {
-	if ref.ConnectionID != a.conn {
-		return nil, execution.ErrNotFound
-	}
-	s, err := a.read(ctx, ref.ExternalSessionID, false)
-	if err != nil {
-		return nil, err
-	}
-	if !s.hasLog || s.transcript.FirstPrompt == "" {
-		return nil, execution.ErrNoReply
-	}
-	limit := 2000
-	if full {
-		limit = 1_000_000
-	}
-	text, cut := truncate(s.transcript.FirstPrompt, limit)
-	return &execution.Reply{Text: text, Truncated: cut, UpdatedAt: s.transcript.FirstAt.UTC()}, nil
 }
 
 // links: open in Claude Desktop once handed off there, attach while Claude

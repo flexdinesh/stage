@@ -107,7 +107,6 @@ func TestInitialNoteBodies(t *testing.T) {
 	note := "initial context"
 	for _, in := range []any{
 		CreateTask{InitialNote: &note},
-		AdoptSession{InitialNote: &note},
 	} {
 		body, err := json.Marshal(in)
 		if err != nil {

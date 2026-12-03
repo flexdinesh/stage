@@ -41,7 +41,6 @@ func (f *documentHarness) Features(context.Context) (execution.Capabilities, err
 	return execution.Capabilities{
 		Operations: contractOperations("Documents", map[execution.Op]execution.Availability{
 			execution.OpLaunch:   {Available: !f.disallow, Reason: "Read-only document service"},
-			execution.OpOpening:  {Reason: "Documents have no opening prompt"},
 			execution.OpSteer:    {Reason: "Documents have no running turn."},
 			execution.OpQueue:    {Reason: "Documents do not queue messages."},
 			execution.OpActivity: {Reason: "Recent activity is in Documents."},
@@ -138,9 +137,6 @@ func (f *documentHarness) Stop(context.Context, execution.SessionRef) error {
 	return nil
 }
 func (f *documentHarness) Attention(context.Context) ([]execution.SessionRef, error) { return nil, nil }
-func (f *documentHarness) Opening(context.Context, execution.SessionRef, bool) (*execution.Reply, error) {
-	return nil, execution.ErrUnavailable
-}
 func contractSetup(t *testing.T, p placement) (*db.Store, *documentHarness, *engine.Engine, db.Task) {
 	t.Helper()
 	store, task := contractTask(t, p)

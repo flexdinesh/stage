@@ -15,7 +15,6 @@ import { IconPencil, IconPlus } from "../components/icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections, type WorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
-import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import {
   Button,
   Drawer,
@@ -280,7 +279,6 @@ export function ProjectsPage() {
           <>
             <Segmented label="Projects filter" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
             <Segmented label="Sort projects" options={SORT_OPTIONS} value={sort} onChange={changeSort} />
-            <TrackSessionButton />
             <Button onClick={() => { setMoved(null); setAdding(true); }}>
               <IconPlus /> Add workspace
             </Button>

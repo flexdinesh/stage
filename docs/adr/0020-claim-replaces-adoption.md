@@ -1,0 +1,73 @@
+# ADR 0020: Claim replaces session adoption
+
+Accepted on 2026-12-04. This ADR amends
+[ADR 0016](0016-agent-run-tasks.md) (a claim is how a session tracks its
+own work, and the adopted refusal is gone),
+[ADR 0011](0011-agent-operation-parity.md) (the opening prompt and session
+roster search rows), the session selection and tracking section of
+[ADR 0010](0010-harness-workspaces-and-logical-projects.md#session-selection-and-tracking)
+and the adopted-task prompt of [ADR 0014](0014-session-surface.md). It
+respects [ADR 0007](0007-harness-boundary.md).
+[Current contract](../api.md#agent-run-tasks)
+
+## Context
+
+A session had two ways to get its work into Stage. Adoption bound an
+existing session to a new task that Stage then observed; `afterMe` and
+`needsSession` adopted the caller session implicitly so a dependent could
+need it. A claim ([ADR 0016](0016-agent-run-tasks.md)) records that a
+caller works a task and relies on its reports.
+
+Two concepts served one goal. Adopted tasks had no prompt, so readiness,
+edits, journals, acceptance, renames, claims and duplicates each carried
+an adopted branch, and the opening-prompt read existed to show what the
+session had been asked. An adopted task could not be claimed. The Track
+session UI needed a roster search that every adapter and remote worker
+had to implement for one picker.
+
+## Decision
+
+1. **Create and claim.** `create_task` with `claim: true` (CLI
+   `task add --claim`, HTTP `POST /api/tasks` with `"claim": true`) creates
+   the task and opens the caller's claim in one transaction, then returns
+   the claim shape: 201 `{task, brief, created: true}`. The task runs
+   without a launch. The claim gates of ADR 0016 apply; a refused claim
+   creates nothing. It cannot also start or schedule a start (400). The
+   caller session is provenance only; a request naming none is valid.
+2. **Work after your own.** To run something after its own work, a session
+   creates and claims its task, then creates the dependent with `needs` on
+   it. `report_task` done releases the dependent. This replaces `afterMe`
+   (CLI `--after-me`) and `needsSession`; `needsSession` is a 400 that
+   names the replacement.
+3. **Session context.** `get_context` resolves a session's task: the task
+   it runs, else the newest open claim it holds.
+4. **Removed.** `adopt_session` (CLI `sessions adopt`, HTTP
+   `POST /api/connections/{c}/sessions/{id}/adopt`) and its preview; the
+   opening-prompt read (`get_opening_prompt`, `task opening-prompt`,
+   `GET /api/tasks/{id}/opening-prompt`); session roster search
+   (`GET /api/connections/{c}/sessions?q=`, the `sessionSearch` operation,
+   adapter search and the worker kinds); the `adopt`, `opening` and
+   `sessionSearch` operation declarations; the Track session UI (connection
+   rows, inbox waiting rows, the tree's add-session drawer, the session
+   page's Adopt as task, the tracked-session chip). Stage drops those
+   operations when an older worker still declares them. Inbox waiting rows
+   for untracked sessions stay, without Track.
+5. **History.** Migration 0063 marks every adopted task as recorded work
+   and drops `tasks.adopted`. Former adopted tasks read as ordinary tasks
+   with their session and journal; no code path refuses or special-cases
+   them. Start and Duplicate refuse a task with an empty prompt; a title
+   edit does not rename the session of a task with an empty prompt.
+6. **Wraps.** A harness that wraps another refuses its sessions without
+   offering adoption: Stage follows them through the wrapping harness.
+
+## Consequences
+
+- One way to track work: a claim. Every claimable task can be tracked,
+  and dependents use ordinary needs.
+- Stage no longer binds an existing session as an observed task. A
+  session's work is tracked by what it reports, not by observing it.
+- Adapters and workers implement no session search or opening-prompt
+  read.
+- A failed former adopted task with an empty prompt cannot be started
+  again, because the prompt is editable only in backlog. Claim and report
+  still work on it.

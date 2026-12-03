@@ -102,27 +102,6 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { printQueue(w, res.Messages) })
-	case "opening-prompt":
-		var full bool
-		c.fs.BoolVar(&full, "full", false, "untruncated")
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		id, err := c.oneID()
-		if err != nil {
-			return err
-		}
-		res, err := c.ops().GetOpeningPrompt(ctx, agenttools.OpeningPromptArgs{TaskID: id, Full: full})
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) {
-			if res.Item == nil {
-				fmt.Fprintln(w, "No opening prompt")
-				return
-			}
-			fmt.Fprintln(w, res.Item.Text)
-		})
 	}
 	return usagef("task %s: unknown", v)
 }

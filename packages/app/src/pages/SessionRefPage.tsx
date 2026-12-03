@@ -1,20 +1,17 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, Navigate, useParams } from "react-router";
 import { ApiError } from "../api/client.ts";
-import { useInvalidateWork } from "../api/queries.ts";
 import { IconBack } from "../components/icons.tsx";
-import { Button, ErrorText, PageHeader, SkeletonRows, buttonClass } from "../components/ui.tsx";
+import { ErrorText, PageHeader, SkeletonRows, buttonClass } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
 import { taskSessionPath } from "../lib/taskSession.ts";
 
 /**
  * A session link (`/connections/<c>/sessions/<id>`, or historical `/sessions/<id>`): opens the task that owns the
- * session, else says the session is not tracked here; a connection's session can be adopted as a task.
+ * session, else says the session is not tracked here.
  */
 export function SessionRefPage() {
   const api = useApi();
-  const navigate = useNavigate();
-  const invalidate = useInvalidateWork();
   const { connectionId, sessionId = "" } = useParams();
   const connection = connectionId === undefined ? null : Number(connectionId);
   const valid = sessionId !== "" && (connection === null || (Number.isSafeInteger(connection) && connection > 0));
@@ -26,13 +23,6 @@ export function SessionRefPage() {
     queryFn: () => api.resolveRef(path, undefined, true),
     enabled: valid,
     retry: false,
-  });
-  const adopt = useMutation({
-    mutationFn: (scope: number) => api.adoptSession({ connectionId: scope, externalSessionId: sessionId }),
-    onSuccess: async (task) => {
-      await invalidate();
-      await navigate(taskSessionPath(task.id), { replace: true });
-    },
   });
   if (valid && resolved.isPending) return <SkeletonRows />;
   const taskId = resolved.data?.taskId ?? null;
@@ -50,16 +40,10 @@ export function SessionRefPage() {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {connection === null || !valid || failed ? null : (
-          <Button variant="primary" busy={adopt.isPending} onClick={() => adopt.mutate(connection)}>
-            Adopt as task
-          </Button>
-        )}
         <Link to="/" className={buttonClass("secondary")}>
           <IconBack /> Back to dashboard
         </Link>
       </div>
-      <ErrorText error={adopt.error} />
     </>
   );
 }

@@ -110,7 +110,8 @@ func seedV0003Trees(t *testing.T, pool *sqlite.DB) {
 }
 
 func checkV0003Trees(t *testing.T, pool *sqlite.DB) {
-	// sess-1 became adopted task 10 (state from the session, fallback runtime mode).
+	// sess-1 became adopted task 10 (state from the session, fallback runtime
+	// mode); 0064 made it an ordinary task with no prompt.
 	wantRows(t, pool, `SELECT id,title,prompt,state,t3_thread_id,runtime_mode,provider_instance_id,launch_attempt FROM tasks WHERE adopted=1`,
 		"10|Planner||running|sess-1|full-access|codex|1")
 	wantRows(t, pool, `SELECT task_id FROM task_events WHERE detail='adopted session (migration)'`, "10")
@@ -155,12 +156,13 @@ func TestMigrationTrees(t *testing.T) {
 	s := NewStore(pool)
 	ctx := context.Background()
 
-	// sess-1 became adopted task 10 (state from the session, fallback runtime mode).
+	// sess-1 became adopted task 10 (state from the session, fallback runtime
+	// mode); 0064 made it an ordinary task with no prompt.
 	adopted, err := s.GetTask(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !adopted.Adopted || adopted.Title != "Planner" || adopted.Prompt != "" || adopted.State != StateRunning ||
+	if adopted.Title != "Planner" || adopted.Prompt != "" || adopted.State != StateRunning ||
 		adopted.ExternalSessionID == nil || *adopted.ExternalSessionID != "sess-1" || adopted.ExecutionConfig == nil ||
 		adopted.ExecutionConfig.Permission != "full-access" || adopted.ExecutionConfig.Model != `["codex","gpt"]` || adopted.LaunchAttempt != 1 {
 		t.Fatalf("adopted %+v", adopted)

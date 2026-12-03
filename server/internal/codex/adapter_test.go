@@ -108,10 +108,6 @@ func TestLaunchStartsThreadThenTurnAndObservesToDone(t *testing.T) {
 	if o, err = r.adapter.Observe(ctx, o.Session); err != nil || o.State != "done" || o.Reply == nil || o.Reply.Text != "All fixed." || o.EndedAt == nil || o.ExecutionID == "" {
 		t.Fatalf("done %+v %v", o, err)
 	}
-	opening, err := r.adapter.Opening(ctx, o.Session, false)
-	if err != nil || opening.Text != "Fix it" {
-		t.Fatal(opening, err)
-	}
 	if o.Links.Command != "cd /w/app && codex resume "+th.ID {
 		t.Fatalf("resume %q", o.Links.Command)
 	}
@@ -387,7 +383,7 @@ func TestArchiveActionArchivesTheThread(t *testing.T) {
 	}
 }
 
-func TestResolveLinkAdoptsOnlyFollowableThreads(t *testing.T) {
+func TestResolveLinkResolvesOnlyFollowableThreads(t *testing.T) {
 	r := newRig(t)
 	ctx := t.Context()
 	own := r.srv.AddThread(codextest.Thread{ID: "019a0000-0000-7000-8000-00000000aaaa", Cwd: "/w", Originator: "codex-tui"})
@@ -407,14 +403,14 @@ func TestResolveLinkAdoptsOnlyFollowableThreads(t *testing.T) {
 	}
 	for _, id := range []string{eph.ID, sub.ID} {
 		if _, err := r.adapter.ResolveLink(ctx, id); err == nil {
-			t.Fatal("adopted", id)
+			t.Fatal("resolved", id)
 		}
 	}
 	if _, err := r.adapter.ResolveLink(ctx, "019a0000-0000-7000-8000-00000000ffff"); !errors.Is(err, execution.ErrNotFound) {
 		t.Fatal("unknown thread", err)
 	}
 	if _, err := r.adapter.ResolveLink(ctx, "not a thread"); err == nil {
-		t.Fatal("garbage adopted")
+		t.Fatal("garbage resolved")
 	}
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -70,22 +71,25 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 type createTaskReq struct {
 	taskConfigReq
 	InitialNote string `json:"initialNote"`
+	// Claim: create and claim it for the caller (ADR 0020).
+	Claim bool `json:"claim"`
 }
 
 type taskConfigReq struct {
-	ConnectionID    *int64              `json:"connectionId"`
-	WorkspaceID     db.Optional[string] `json:"workspaceId"`
-	NeedsSession    *db.SessionRef      `json:"needsSession"`
-	ExecutionConfig *execution.Config   `json:"executionConfig"`
-	OriginSession   *db.SessionRef      `json:"originSession"`
-	ProjectID       *int64              `json:"projectId"`
-	Title           string              `json:"title"`
-	Prompt          string              `json:"prompt"`
-	TreeID          *int64              `json:"treeId"`
-	Needs           []int64             `json:"needs"`
-	StartMode       *db.StartMode       `json:"startMode"`
-	AttachmentIDs   []int64             `json:"attachmentIds"`
-	Start           bool                `json:"start"`
+	ConnectionID *int64              `json:"connectionId"`
+	WorkspaceID  db.Optional[string] `json:"workspaceId"`
+	// NeedsSession was removed (ADR 0020); decoded only to explain the 400.
+	NeedsSession    json.RawMessage   `json:"needsSession"`
+	ExecutionConfig *execution.Config `json:"executionConfig"`
+	OriginSession   *db.SessionRef    `json:"originSession"`
+	ProjectID       *int64            `json:"projectId"`
+	Title           string            `json:"title"`
+	Prompt          string            `json:"prompt"`
+	TreeID          *int64            `json:"treeId"`
+	Needs           []int64           `json:"needs"`
+	StartMode       *db.StartMode     `json:"startMode"`
+	AttachmentIDs   []int64           `json:"attachmentIds"`
+	Start           bool              `json:"start"`
 }
 
 // chooseConnection validates the explicit connection, if any, and resolves
@@ -113,6 +117,9 @@ func (s *server) chooseConnection(r *http.Request, req *taskConfigReq) error {
 func (req createTaskReq) validate() (db.NewTask, error) {
 	in, err := req.taskConfigReq.validate()
 	in.InitialNote = req.InitialNote
+	if err == nil && req.Claim && req.Start {
+		err = db.Invalid("a claimed task cannot also start: the caller runs it")
+	}
 	return in, err
 }
 
@@ -120,7 +127,6 @@ func (req createTaskReq) validate() (db.NewTask, error) {
 // on the harness defaults (its adapter validates it: validateSelection).
 func (req taskConfigReq) validate() (db.NewTask, error) {
 	in := db.NewTask{
-		NeedsSession:    req.NeedsSession,
 		ExecutionConfig: req.ExecutionConfig,
 		OriginSession:   req.OriginSession,
 		Title:           strings.TrimSpace(req.Title),
@@ -145,7 +151,10 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	if in.StartMode != nil && !in.StartMode.Valid() {
 		return in, db.Invalid("invalid startMode %q (want auto|manual)", *in.StartMode)
 	}
-	hasNeeds := len(in.Needs) > 0 || in.NeedsSession != nil
+	if req.NeedsSession != nil {
+		return in, db.Invalid("needsSession was removed in API v9; create and claim your own task (claim: true), then create this one with needs")
+	}
+	hasNeeds := len(in.Needs) > 0
 	if req.Start && hasNeeds {
 		return in, db.Invalid("a task with needs cannot also start now (complete its needs in Stage before starting)")
 	}
@@ -184,11 +193,14 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateTaskDestination(r.Context(), in); err != nil {
 		return err
 	}
-	if in.NeedsSession != nil {
-		in.NeedsWorkspace, err = s.prepareAdoption(r.Context(), *in.NeedsSession)
+	if req.Claim {
+		task, brief, err := s.Engine.Coordinator.CreateClaimedTask(r.Context(), in)
 		if err != nil {
 			return err
 		}
+		s.treeChanged()
+		writeJSON(w, http.StatusCreated, claimJSON{Task: s.task(task), Brief: brief, Created: true})
+		return nil
 	}
 	task, err := s.Store.CreateTask(r.Context(), in)
 	if err != nil {
@@ -312,7 +324,7 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 		s.treeChanged()
 	}
 	// A new title renames the session Stage launched, in the background.
-	if p.Title.Set && task.Title != current.Title && !task.Adopted && task.Session != nil {
+	if p.Title.Set && task.Title != current.Title && task.Session != nil {
 		s.Engine.Coordinator.RenameSessionLater(r.Context(), id)
 	}
 	writeJSON(w, http.StatusOK, s.task(task))

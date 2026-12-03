@@ -19,7 +19,7 @@ const run = (extra = {}) => ({
   active: true, actor: "agent", claimedAt: "2026-11-20T11:00:00Z", reportedAt: "2026-11-20T11:48:00Z", endedAt: null, endReason: null,
   session: null, sessionTitle: null, viaTree: false, tookOver: false, ...extra,
 });
-const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", adopted: false, treeStatus: null, ...extra });
+const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
 
 test("Copy for agent names the task or tree, its link, and the claim, work, report loop", () => {
   assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
@@ -54,10 +54,9 @@ test("finished elsewhere is offered for open work that is agent-run, stuck or en
   for (const state of ["running", "needs_input", "failed", "interrupted", "cancelled"]) assert.equal(canFinishElsewhere(task({ state })), true, state);
   for (const state of ["backlog", "launching", "done"]) assert.equal(canFinishElsewhere(task({ state })), false, state);
   assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run() })), true);
-  // Accepted work is finished; adopted sessions and closed trees cannot be taken over.
+  // Accepted work is finished; closed trees cannot be taken over.
   assert.equal(canFinishElsewhere(task({ state: "failed", acceptanceId: 3 })), false);
   assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run(), acceptanceId: 3 })), false);
-  assert.equal(canFinishElsewhere(task({ state: "running", adopted: true })), false);
   assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "done" })), false);
   assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "open" })), true);
 });

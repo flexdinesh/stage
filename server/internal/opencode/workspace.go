@@ -180,9 +180,6 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 		return execution.Capabilities{}, err
 	}
 	ops := operations()
-	if contract.search.available {
-		ops[execution.OpSessionSearch] = available
-	}
 	if contract.rename {
 		ops[execution.OpSessionRename] = available
 	}
@@ -224,7 +221,7 @@ func launchOptions() []execution.Option {
 // operations declares OpenCode's baseline capabilities.
 func operations() map[execution.Op]execution.Availability {
 	return map[execution.Op]execution.Availability{
-		execution.OpLaunch: available, execution.OpStop: available, execution.OpAdopt: available, execution.OpReply: available, execution.OpOpening: available, execution.OpAttention: available,
+		execution.OpLaunch: available, execution.OpStop: available, execution.OpReply: available, execution.OpAttention: available,
 		execution.OpSend:            {Reason: sendUnavailable},
 		execution.OpSteer:           {Reason: steerUnavailable},
 		execution.OpQueue:           {Reason: queueUnavailable},
@@ -232,7 +229,6 @@ func operations() map[execution.Op]execution.Availability {
 		execution.OpQueueEdit:       {Reason: queueEditUnavailable},
 		execution.OpQueueReorder:    {Reason: queueReorderUnavailable},
 		execution.OpActivity:        {Reason: activityUnavailable},
-		execution.OpSessionSearch:   {Reason: sessionSearchUnavailable},
 		execution.OpImages:          {Reason: "Image attachment delivery has not been verified for this adapter."},
 		execution.OpRespond:         {Reason: respondUnavailable},
 		execution.OpSessionRename:   {Reason: sessionRenameUnavailable},

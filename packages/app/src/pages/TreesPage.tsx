@@ -4,7 +4,6 @@ import { useTrees } from "../api/queries.ts";
 import type { TreeSummary } from "../api/types.ts";
 import { useScope } from "../components/Scope.tsx";
 import { GroupPanel, StatStrip, useGroupFold, type GroupMeta } from "../components/TaskGroups.tsx";
-import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import { TreeItem } from "../components/trees/TreeItem.tsx";
 import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
 import { EmptyState, PageHeader, Panel, QueryState, RowList, Segmented, buttonClass } from "../components/ui.tsx";
@@ -58,16 +57,11 @@ export function TreesPage() {
         title={scope.project === null ? "Trees" : <><span className="text-muted">{scope.project.title} / </span>Trees</>}
         name={scopedPageName("Trees", scope.project?.title ?? null)}
         meta={scope.project === null ? "Plans of dependent tasks across projects" : groupWorkspaceSummary(scope.project)}
-        actions={
-          <>
-            <TrackSessionButton />
-            {scope.project === null ? null : (
-              <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
-                Project settings
-              </Link>
-            )}
-          </>
-        }
+        actions={scope.project === null ? undefined : (
+          <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
+            Project settings
+          </Link>
+        )}
       />
       <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Segmented label="Trees to show" options={VIEWS} value={view} onChange={(v) => setParam("view", v === "open" ? null : v)} />

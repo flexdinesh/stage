@@ -29,7 +29,6 @@ func (s *Store) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 // ones only when includeStale (the poller passes it at most once a minute);
 // failed/interrupted/cancelled when touched in the last 10 minutes (e.g. a
 // follow-up restarted the session) or the mirror shows the session active.
-// An adopted backlog session is watched for its first native execution.
 func (s *Store) PollableTasks(ctx context.Context, includeStale bool) ([]Task, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().Pollable(ctx, includeStale) })
 }
@@ -59,12 +58,8 @@ type NewTask struct {
 	// the needs' tree (or a new one).
 	TreeID *int64
 	// Needs: tasks this one needs (setNeeds rules).
-	Needs []int64
-	// NeedsSession ("afterMe"): adopt this session (or take its owning
-	// task) and need it, before Needs.
-	NeedsSession   *SessionRef
-	NeedsWorkspace *AdoptionWorkspace
-	StartMode      *StartMode // nil = inherit the tree's
+	Needs     []int64
+	StartMode *StartMode // nil = inherit the tree's
 }
 
 // CreateTask inserts a backlog task (+ creation event) and places it in its
@@ -84,6 +79,49 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 		return Task{}, err
 	}
 	return s.GetTask(ctx, id)
+}
+
+// CreateClaimedTask creates a task and opens the caller's claim on it in one
+// transaction (create-and-claim, ADR 0020): the claim's rules apply to the
+// new task, and a refused claim creates nothing.
+func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask) (ClaimResult, error) {
+	var r ClaimResult
+	caller := CallerRef(ctx)
+	err := s.e.Write(ctx, func(tx store.Tx) error {
+		// Write may rerun fn (Postgres retry): start each run from scratch.
+		r = ClaimResult{}
+		if err := tx.Projects().LockIdentity(ctx); err != nil {
+			return err
+		}
+		in, err := taskCreationDestination(ctx, tx, in)
+		if err != nil {
+			return err
+		}
+		id, err := s.insertTask(ctx, tx, in, nil)
+		if err != nil {
+			return err
+		}
+		claimCtx := WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
+		t, err := tx.Tasks().Get(claimCtx, id)
+		if err != nil {
+			return err
+		}
+		viaTree, err := claimable(claimCtx, tx, t, false)
+		if err != nil {
+			return err
+		}
+		change, err := s.claimTx(claimCtx, tx, t, caller, viaTree)
+		if err != nil {
+			return err
+		}
+		r.Task.ID, r.Created, r.Change = id, true, change
+		return nil
+	})
+	if err != nil {
+		return r, err
+	}
+	r.Task, err = s.GetTask(ctx, r.Task.ID)
+	return r, err
 }
 
 func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewTask, error) {
@@ -113,8 +151,8 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 	return in, err
 }
 
-// insertTask is createTask's insert, inside tx: insert, adopt
-// NeedsSession, resolve and join the tree, set needs.
+// insertTask is createTask's insert, inside tx: insert, resolve and join
+// the tree, set needs.
 func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra func(tx store.Tx, id int64) error) (int64, error) {
 	if err := requireProject(ctx, tx, in.ProjectID); err != nil {
 		return 0, err
@@ -147,13 +185,6 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	}
 
 	needs := slices.Clone(in.Needs)
-	if in.NeedsSession != nil {
-		owner, _, err := s.adoptSession(ctx, tx, AdoptInput{Workspace: in.NeedsWorkspace, Session: *in.NeedsSession})
-		if err != nil {
-			return 0, err
-		}
-		needs = append([]int64{owner}, needs...)
-	}
 	if in.TreeID != nil || len(needs) > 0 {
 		tree, err := resolveTree(ctx, tx, in.TreeID, needs)
 		if err != nil {
@@ -236,9 +267,6 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		}
 		if e.State != StateBacklog && p.restrictedSet() {
 			return Conflict("task is %s: only the title is editable outside backlog", e.State)
-		}
-		if e.Adopted && p.restrictedSet() {
-			return Conflict("only the title is editable for an adopted session")
 		}
 		if p.AttachmentIDs.Set {
 			if err := setOwned(ctx, tx, store.OwnerTask, id, p.AttachmentIDs.V); err != nil {
@@ -334,7 +362,7 @@ func (s *Store) ArchiveTask(ctx context.Context, id int64, archived bool) (Task,
 }
 
 // DuplicateTask copies a task's config and images into a new backlog task
-// (no tree, no needs). An adopted session cannot be duplicated (Conflict).
+// (no tree, no needs).
 func (s *Store) DuplicateTask(ctx context.Context, id int64) (Task, error) {
 	return s.duplicateTask(ctx, id, nil)
 }
@@ -355,9 +383,6 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 		src, err := tx.Tasks().Get(ctx, id)
 		if err != nil {
 			return 0, err
-		}
-		if src.Adopted {
-			return 0, Conflict("task %d tracks an adopted session: it has no prompt to duplicate", id)
 		}
 		in := NewTask{
 			ProjectID: src.ProjectID, ConnectionID: connID(src.ConnectionID), BindingID: src.BindingID,

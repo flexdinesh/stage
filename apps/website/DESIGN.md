@@ -569,10 +569,6 @@ A task's handoff lives in its Prompt panel, because it is part of the message se
 
 Task run span remains in metadata. Detailed harness runs are opened in the harness.
 
-### Session adoption
-
-Track session accepts a pasted session link or ID for the chosen harness, previews metadata and requires confirmation. No global session browser. See the root DESIGN.md for current product controls.
-
 ### Image dropzone
 
 Backlog task prompts accept image drops and Add image. Preserve thumbnails, upload/error states, the 8-image limit and read-only image links on launched tasks. No conversation composer.

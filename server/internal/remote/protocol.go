@@ -30,9 +30,7 @@ const (
 	KindLaunch               = "adapter.launch"
 	KindStop                 = "adapter.stop"
 	KindAttention            = "adapter.attention"
-	KindSessionSearch        = "adapter.sessionSearch"
 	KindSessionRename        = "adapter.sessionRename"
-	KindOpening              = "adapter.opening"
 	KindResolveLink          = "adapter.resolveLink"
 	KindCorrelate            = "adapter.correlate"
 	KindEvents               = "adapter.events"
@@ -65,10 +63,9 @@ const (
 
 // Result error codes beyond workerchan's.
 const (
-	CodeUnavailable         = "unavailable" // execution.ErrUnavailable
-	CodeNotFound            = "not_found"   // execution.ErrNotFound
-	CodeNoReply             = "no_reply"    // execution.ErrNoReply
-	CodeSessionSearchCursor = "session_search_cursor"
+	CodeUnavailable = "unavailable" // execution.ErrUnavailable
+	CodeNotFound    = "not_found"   // execution.ErrNotFound
+	CodeNoReply     = "no_reply"    // execution.ErrNoReply
 	// CodeRejected: the worker's adapter certified that no execution
 	// started (execution.Rejected). Nothing else maps to it.
 	CodeRejected = "rejected"
@@ -108,12 +105,6 @@ type ObserveRequest struct {
 type WorkspaceRequest struct {
 	Project   string `json:"project"`
 	Directory string `json:"directory"`
-}
-
-// OpeningRequest is adapter.opening.
-type OpeningRequest struct {
-	Session execution.SessionRef `json:"session"`
-	Full    bool                 `json:"full"`
 }
 
 // LaunchRequest is adapter.launch. Intent.Images carry no Data: the worker
@@ -197,7 +188,6 @@ func encodeError(err error) error {
 	var invalid *execution.Invalid
 	var busy *execution.Busy
 	var re *workerchan.RemoteError
-	var searchUnsupported *execution.SessionSearchUnsupported
 	var browseUnavailable *execution.BrowseUnavailable
 	switch {
 	case errors.As(err, &re):
@@ -216,10 +206,6 @@ func encodeError(err error) error {
 		return &workerchan.RemoteError{Code: CodeNotFound, Message: err.Error()}
 	case errors.Is(err, execution.ErrNoReply):
 		return &workerchan.RemoteError{Code: CodeNoReply, Message: err.Error()}
-	case errors.Is(err, execution.ErrSessionSearchCursor):
-		return &workerchan.RemoteError{Code: CodeSessionSearchCursor, Message: err.Error()}
-	case errors.As(err, &searchUnsupported):
-		return &workerchan.RemoteError{Code: CodeUnsupported, Message: searchUnsupported.Reason}
 	case errors.As(err, &browseUnavailable):
 		return &workerchan.RemoteError{Code: CodeUnsupported, Message: browseUnavailable.Reason}
 	}
@@ -261,8 +247,6 @@ func decodeError(err error) error {
 		return fmt.Errorf("%w: %s", execution.ErrNotFound, re.Message)
 	case CodeNoReply:
 		return fmt.Errorf("%w: %s", execution.ErrNoReply, re.Message)
-	case CodeSessionSearchCursor:
-		return execution.ErrSessionSearchCursor
 	case CodeNotHosted:
 		return fmt.Errorf("%w: %s", execution.ErrUnavailable, re.Message)
 	case CodeUnsupported, workerchan.CodeOperationUnavailable, workerchan.CodeUnknownKind:

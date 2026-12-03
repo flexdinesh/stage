@@ -45,14 +45,13 @@ test("run summary: short values in launch order, a muted default model, the whol
   assert.deepEqual(runSummary(null, caps), { values: [], defaultModel: true, detail: "Model: Harness default" });
 });
 
-test("run summary: raw ids before capabilities answer, and an adopted session claims no default", () => {
+test("run summary: raw ids before capabilities answer", () => {
   const config = { model: '["anthropic","claude-opus-5-5"]', options: [{ id: "effort", value: "max" }], permission: "", mode: "" };
   assert.deepEqual(runSummary(config, undefined), {
     values: ["claude-opus-5-5", "max"],
     defaultModel: false,
     detail: "Model: claude-opus-5-5 · effort: max",
   });
-  assert.deepEqual(runSummary({ model: "", options: [], permission: "", mode: "" }, undefined, true), { values: [], defaultModel: false, detail: "" });
 });
 
 test("options are the harness-wide ones, then the model's own", () => {
@@ -125,8 +124,8 @@ test("launch parts show labelled choices and explicit boolean overrides in decla
   ], "an explicit Off survives even when Off is the harness default");
   assert.deepEqual(launchParts({ model: "", options: [], permission: "", mode: "" }, caps), []);
   assert.deepEqual(launchParts(null, caps), []);
-  assert.deepEqual(launchParts({ model: "adopted", options: null, permission: "", mode: "" }, caps), [
-    { label: "Model", value: "adopted" },
+  assert.deepEqual(launchParts({ model: "custom", options: null, permission: "", mode: "" }, caps), [
+    { label: "Model", value: "custom" },
   ]);
   assert.deepEqual(launchParts({ model: "gone", options: [], permission: "auto", mode: "" }, undefined), [
     { label: "Model", value: "gone" },

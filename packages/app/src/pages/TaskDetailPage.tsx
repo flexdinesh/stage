@@ -15,7 +15,7 @@ import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
 import { taskWorkspaceLocation } from "../lib/taskForm.ts";
 import { StateControl } from "../components/StateControl.tsx";
-import { OpeningPrompt, PromptPanel } from "../components/PromptPanel.tsx";
+import { PromptPanel } from "../components/PromptPanel.tsx";
 import { TaskStateBadge, taskStateLabel } from "../components/StateBadge.tsx";
 import { ImageStrip } from "../components/Images.tsx";
 import { NoTreePanel, TreeBar, TreePanel } from "../components/trees/TreePanel.tsx";
@@ -34,7 +34,7 @@ import { canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
-import { configParts, launchParts } from "../lib/capabilities.ts";
+import { configParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
 import { HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
@@ -104,10 +104,9 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
               ),
             })}
       />
-      {archived || task.adopted || retired ? (
+      {archived || retired ? (
         <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
           {archived ? <Chip title={`Archived ${dateTime(task.archivedAt ?? "")}`}>archived</Chip> : null}
-          {task.adopted ? <Chip title="An existing harness session tracked by Stage">tracked session</Chip> : null}
           <ReplacedChip task={task} />
         </div>
       ) : null}
@@ -301,11 +300,9 @@ export function TaskRoute() {
           ) : null}
           {startable && !retired ? <CopyForAgent kind="task" id={task.id} /> : null}
           <FinishedElsewhereButton task={task} reply={task.finalReply?.text} />
-          {task.adopted ? null : (
-            <Button onClick={() => setForm("duplicate")}>
-              Duplicate
-            </Button>
-          )}
+          <Button onClick={() => setForm("duplicate")}>
+            Duplicate
+          </Button>
           <Button onClick={() => setForm("edit")}>Edit</Button>
           {/* Archive (standalone tasks; a member closes with its tree), then Delete far right, only before it ever started. */}
           {archived ? (
@@ -345,19 +342,15 @@ export function TaskRoute() {
         <ErrorText error={actionError} />
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
-            {task.adopted && task.externalSessionId !== null ? (
-              <OpeningPrompt taskId={task.id} connectionId={task.connectionId} harness={kindName(task.harness)} live={isActive(task)} />
-            ) : (
-              <PromptPanel text={task.prompt}>
-                {pendingHandoffNote(task) === null ? null : (
-                  <p className="font-mono text-meta text-muted">{pendingHandoffNote(task)}</p>
-                )}
-                <ImageStrip attachments={task.attachments} label="Prompt images" />
-                {task.currentHandoffs.map((h) => (
-                  <HandoffRecord key={`${h.attempt}:${h.sourceTaskId ?? h.session?.externalSessionId}`} handoff={h} />
-                ))}
-              </PromptPanel>
-            )}
+            <PromptPanel text={task.prompt}>
+              {pendingHandoffNote(task) === null ? null : (
+                <p className="font-mono text-meta text-muted">{pendingHandoffNote(task)}</p>
+              )}
+              <ImageStrip attachments={task.attachments} label="Prompt images" />
+              {task.currentHandoffs.map((h) => (
+                <HandoffRecord key={`${h.attempt}:${h.sourceTaskId ?? h.session?.externalSessionId}`} handoff={h} />
+              ))}
+            </PromptPanel>
             {task.acceptances.map((acceptance) => <AcceptedResult key={acceptance.id} acceptance={acceptance} current={acceptance.id === task.acceptanceId} harness={task.harness} />)}
             <JournalPanel owner={{ taskId: task.id }} projectId={task.projectId} />
             <TimelinePanel events={task.events} />
@@ -397,8 +390,7 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
   const workspace = task.workspace;
   const creation = task.events.find((event) => event.fromState === null);
   const caps = useConnectionCapabilities(task.connectionId, true, task.workspaceId ? { workspaceId: task.workspaceId } : undefined);
-  // An adopted session's config is whatever the harness ran, so it has no "Harness default" to claim.
-  const launch = (task.adopted ? launchParts : configParts)(task.executionConfig, caps.data);
+  const launch = configParts(task.executionConfig, caps.data);
   const location = workspace == null
     ? (task.bindingId == null ? null : `Binding #${task.bindingId}`)
     : taskWorkspaceLocation(workspace);

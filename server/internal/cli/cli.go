@@ -223,9 +223,11 @@ Usage:
                                       TARGET is --connection ID, --task ID, or --project ID --on-connection ID --workspace-id ID
   stage task ls [--project P] [--state S,..] [-q TEXT] [--closed true|all] [--limit N]
   stage task show ID
-  stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--after-me] [--tree ID]
+  stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
                    [--start-mode auto|manual|inherit]
-                   [--start]
+                   [--start | --claim]
+                                      --claim: create it and claim it for yourself (prints its brief);
+                                      to run work after yours, claim your task then add the next with --needs
   stage task edit ID [config]
                    [--start-mode auto|manual|inherit]
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
@@ -245,7 +247,6 @@ Usage:
   stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
   stage task queue ID                 list native queued messages
-  stage task opening-prompt ID [--full]
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)
@@ -265,8 +266,6 @@ Usage:
   stage schedule edit ID [config] [--cron CRON] [--tz ZONE]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
-  stage sessions adopt [--target-connection ID --target-session ID] [--title T] [--initial-note TEXT]
-                       [--tree ID]   track a session as a task (default: your session)
   stage tools [NAME]                  the agent tools (MCP tools); NAME: its description and input schema
   stage call TOOL [JSON|-]            run one agent tool with JSON arguments (- reads stdin); prints
                                       its result as JSON, exactly as over MCP (exit 1 tool error)
@@ -280,7 +279,7 @@ Config: --connection ID --workspace-id ID from projects ls (optional --project P
         --execution-config JSON (models ls shows the choices,
         including launch options such as a worktree, its base ref or branch)
         --prompt-file PATH --image PATH...
-Notes: task add and sessions adopt accept --initial-note TEXT; schedules accept --notes TEXT.
+Notes: task add accepts --initial-note TEXT; schedules accept --notes TEXT.
 Trees: joining a tree without --needs makes a parallel root; --needs ID runs it after
        that task (joining its tree); tasks that need the same task run in parallel.
 Start mode: tasks inherit their tree by default (auto: roots wait for a start, other
@@ -294,11 +293,11 @@ Global: --url URL (env STAGE_URL; unix:///abs/path.sock for a socket; default: t
         socket when a server owns it, else http://127.0.0.1:7380) --json
 Shared: --human uses the saved CLI session for the selected address.
         Agents can set STAGE_AGENT_URL and, for network access, STAGE_AGENT_CREDENTIAL_FILE.
-Caller: context, creation, notes and adoption accept --caller-connection ID --caller-session ID,
+Caller: context, creation, notes, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
-References/adoption: --target-connection ID --target-session ID names a scoped session.
+References: --target-connection ID --target-session ID names a scoped session.
 Creator filter: task ls --origin-connection ID --origin-session ID.
 `
 
@@ -437,8 +436,6 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runSchedule(ctx, env, sub)
 	case "tree", "trees":
 		return runTree(ctx, env, sub)
-	case "sessions", "session":
-		return runSessions(ctx, env, sub)
 	case "mcp":
 		return runMCP(ctx, env, sub)
 	case "tools":

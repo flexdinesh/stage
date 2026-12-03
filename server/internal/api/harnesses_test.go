@@ -187,7 +187,6 @@ func TestHarnessListServesClaudeCode(t *testing.T) {
 			Sessions       harness.Sessions `json:"sessions"`
 			StateReasons   []string         `json:"stateReasons"`
 			Launch         string           `json:"launch"`
-			SessionHint    *string          `json:"sessionHint"`
 			DiscoveryHint  string           `json:"discoveryHint"`
 			Setup          harness.Setup    `json:"setup"`
 			Attribution    struct {
@@ -202,10 +201,6 @@ func TestHarnessListServesClaudeCode(t *testing.T) {
 	cc, cx := list.Harnesses[2], list.Harnesses[3]
 	if !strings.Contains(cc.DiscoveryHint, "Run Claude Code in the workspace") || !strings.Contains(cx.DiscoveryHint, "Trust the workspace folder in Codex") {
 		t.Fatalf("discovery hints: Claude Code %q, Codex %q", cc.DiscoveryHint, cx.DiscoveryHint)
-	}
-	// Claude Code names how its sessions are pasted; T3 leaves the field out.
-	if cc.SessionHint == nil || !strings.Contains(*cc.SessionHint, "claude agents") || list.Harnesses[0].SessionHint != nil {
-		t.Fatalf("sessionHint claude %v t3 %v", cc.SessionHint, list.Harnesses[0].SessionHint)
 	}
 	p := cc.Attribution.Precedence
 	if cc.Kind != claudecode.Descriptor.Kind || !cc.LocalProcesses || cc.Sessions != harness.SessionsMachine ||

@@ -173,8 +173,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	}
 	c := execution.Capabilities{
 		Operations: map[execution.Op]execution.Availability{
-			execution.OpLaunch: available, execution.OpStop: available, execution.OpAdopt: available, execution.OpReply: available, execution.OpOpening: available, execution.OpAttention: available,
-			execution.OpSessionSearch:   available,
+			execution.OpLaunch: available, execution.OpStop: available, execution.OpReply: available, execution.OpAttention: available,
 			execution.OpImages:          available,
 			execution.OpRespond:         a.client.respondAvailability(),
 			execution.OpSend:            a.client.interactionAvailability(ctx, link, "Update Codex to send from Stage.", "turn/start", "thread/resume", "thread/turns/list"),
@@ -386,7 +385,7 @@ func (a *Adapter) ResolveLink(ctx context.Context, s string) (execution.SessionR
 	case res.Thread.Ephemeral:
 		return execution.SessionRef{}, errors.New("this Codex thread is ephemeral: it keeps no history Stage can follow")
 	case res.Thread.ParentThreadID != nil && *res.Thread.ParentThreadID != "":
-		return execution.SessionRef{}, errors.New("this is a Codex subagent thread; adopt its parent thread")
+		return execution.SessionRef{}, errors.New("this is a Codex subagent thread; link its parent thread")
 	}
 	return ref, nil
 }

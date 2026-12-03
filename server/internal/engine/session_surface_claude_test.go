@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -113,42 +112,6 @@ func TestContractClaudeActivity(t *testing.T) {
 		}
 		if user, agent := out.Items[0], out.Items[1]; user.Kind != "message_user" || user.Text != prompt || agent.Kind != "message_agent" || agent.Text != reply {
 			t.Fatalf("activity items: %+v", out.Items)
-		}
-	})
-}
-
-func TestContractClaudeAdoptedWorkingSendIsBusy(t *testing.T) {
-	forPlacements(t, func(t *testing.T, p placement) {
-		ctx := t.Context()
-		f := claudetest.New(t)
-		store, svc, task, _ := claudeSetupWith(t, p, f, f.HookedAdapter(claudeConn, f.Hooks()))
-
-		res, err := f.CLI().Launch(ctx, f.Workspace, "--bg", "--", "Started outside Stage")
-		if err != nil || res.Code != 0 {
-			t.Fatalf("launch: %+v %v", res, err)
-		}
-		sessions := f.Read().Sessions
-		if len(sessions) != 1 {
-			t.Fatalf("Claude sessions: %+v", sessions)
-		}
-		ref := execution.SessionRef{ConnectionID: claudeConn, ExternalSessionID: sessions[0].SessionID}
-		if err := svc.Coordinator.RefreshScopedSession(ctx, ref); err != nil {
-			t.Fatal(err)
-		}
-		adopted, created, err := store.AdoptSession(ctx, db.AdoptInput{Session: ref, ProjectID: &task.ProjectID})
-		if err != nil || !created || adopted.State != db.StateRunning {
-			t.Fatalf("adopt: %+v %v", adopted, err)
-		}
-
-		for _, mode := range []execution.Delivery{"", execution.DeliverySteer, execution.DeliveryQueue} {
-			_, err := svc.Coordinator.Send(ctx, adopted.ID, execution.Message{Text: "follow-up", Delivery: mode}, nil)
-			var conflict *db.ConflictError
-			if !errors.As(err, &conflict) || conflict.Code != "session_busy" {
-				t.Fatalf("working adopted session, delivery %q: %v", mode, err)
-			}
-			if mode == "" && !strings.Contains(conflict.Msg, "is working") {
-				t.Fatalf("legacy send guidance: %s", conflict.Msg)
-			}
 		}
 	})
 }

@@ -36,6 +36,13 @@ func (r agentClaims) Open(ctx context.Context, taskID int64) (store.AgentClaim, 
 	return scanAgentClaim(r.QueryRow(ctx, `SELECT `+agentClaimColumns+` FROM agent_claims WHERE task_id=$1 AND ended_at IS NULL`, taskID))
 }
 
+func (r agentClaims) OpenBySession(ctx context.Context, ref store.SessionRef) (int64, error) {
+	var id int64
+	err := r.QueryRow(ctx, `SELECT c.task_id FROM agent_claims c JOIN session_identities s ON s.id=c.session_id
+WHERE s.connection_id=$1 AND s.external_id=$2 AND c.ended_at IS NULL ORDER BY c.id DESC LIMIT 1`, ref.ConnectionID, ref.ExternalSessionID).Scan(&id)
+	return id, notFound(err)
+}
+
 func (r agentClaims) ForAttempt(ctx context.Context, taskID int64, attempt int) (store.AgentClaim, error) {
 	return scanAgentClaim(r.QueryRow(ctx, `SELECT `+agentClaimColumns+` FROM agent_claims WHERE task_id=$1 AND launch_attempt=$2 ORDER BY id DESC LIMIT 1`, taskID, attempt))
 }

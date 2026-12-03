@@ -9,7 +9,6 @@ import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { IconBack, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
-import { AdoptSessionDrawer, useTrackSessionBlock } from "../components/trees/AdoptSessionDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
 import { CopyForAgent, TreeAgentRunStrip } from "../components/AgentRun.tsx";
@@ -90,12 +89,12 @@ function TreeNotFound({ id }: { id: number }) {
   );
 }
 
-type Drawer = "existing" | "session" | null;
+type Drawer = "existing" | null;
 
-type TreeAction = "rename" | "existing" | "session" | "done" | "archive" | "dissolve" | "delete";
+type TreeAction = "rename" | "existing" | "done" | "archive" | "dissolve" | "delete";
 
 /**
- * Overflow menu (popover): Rename, Add existing task, Add session, then Mark done, Archive tree, Dissolve tree and
+ * Overflow menu (popover): Rename, Add existing task, then Mark done, Archive tree, Dissolve tree and
  * Delete tree (only when no member started). Done and archive are disabled with the reason while a member is in
  * progress; a closed tree drops the structural items and the status it already has.
  */
@@ -103,14 +102,12 @@ function TreeMenu({ tree, onPick }: { tree: TreeDetail; onPick: (item: TreeActio
   const menu = useMenu();
   const closed = treeClosed(tree);
   const blocker = closeBlocker(tree.tasks);
-  const trackBlock = useTrackSessionBlock();
   return (
     <>
       <PickerButton {...menu.triggerProps}>More</PickerButton>
       <Menu menu={menu} label="Tree actions" align="right" className="w-52">
         <MenuItem onSelect={() => onPick("rename")}>Rename</MenuItem>
         {closed ? null : <MenuItem onSelect={() => onPick("existing")}>Add existing task</MenuItem>}
-        {closed ? null : <MenuItem reason={trackBlock} onSelect={() => onPick("session")}>Add session</MenuItem>}
         <MenuSeparator />
         {tree.status === "done" ? null : (
           <MenuItem reason={blocker} onSelect={() => onPick("done")}>
@@ -371,7 +368,6 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       </div>
 
       {drawer === "existing" ? <AddExistingTaskDrawer tree={tree} onClose={() => setDrawer(null)} /> : null}
-      {drawer === "session" ? <AdoptSessionDrawer tree={tree} onClose={() => setDrawer(null)} /> : null}
     </>
   );
 }

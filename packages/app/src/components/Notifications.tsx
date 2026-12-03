@@ -12,7 +12,7 @@ import {
   useSessionRequests,
   useTask,
 } from "../api/queries.ts";
-import type { Badge, Notification, NotificationEvent, NotificationGroup, NotificationPage, SessionRef, WaitingSession } from "../api/types.ts";
+import type { Badge, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
 import { folderName, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
@@ -46,7 +46,7 @@ import {
 import { useSessionAction } from "../lib/hostState.ts";
 import { SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
-import { BlockedReason, useOperationGate, useStartTask } from "./LaunchGate.tsx";
+import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { canStart } from "../lib/tasks.ts";
 
 const TOAST_MS = 8000;
@@ -361,10 +361,9 @@ function groupByDay(items: NotificationGroup[], now: Date = new Date()): Group[]
 
 /**
  * Opening reads the inbox: unread markers stay (from a snapshot) until
- * the drawer closes; anything that arrives while open is read on close. `onTrack` hands a waiting session to the
- * Track session drawer (the inbox closes first: one modal at a time).
+ * the drawer closes; anything that arrives while open is read on close.
  */
-export function NotificationsDrawer({ onClose, onTrack }: { onClose: () => void; onTrack?: (session: SessionRef) => void }) {
+export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const { notifications } = usePlatform();
   const qc = useQueryClient();
@@ -460,7 +459,7 @@ export function NotificationsDrawer({ onClose, onTrack }: { onClose: () => void;
           <div className="flex flex-col gap-2">
             {silent.length === 0 ? null : <section className="border border-line">
               <PanelHeader as="h3" title={silentTitle} meta={<span className="tabular">{silent.length}</span>} />
-              <RowList>{silent.map((session) => <Row bare key={`${session.connectionId}:${session.externalSessionId}`}><SilentWaitingRow session={session} onTrack={onTrack} /></Row>)}</RowList>
+              <RowList>{silent.map((session) => <Row bare key={`${session.connectionId}:${session.externalSessionId}`}><SilentWaitingRow session={session} /></Row>)}</RowList>
             </section>}
             {groupByDay(items).map((g) => (
               <section key={g.label} className="border border-line">
@@ -653,12 +652,11 @@ function NotificationHistory({ groupKey }: { groupKey: string }) {
 
 /**
  * Current attention only. No event timestamp, history, unread marker or read mutation. A session Stage discovered
- * is not tracked: Track hands it to the Track session drawer, where the user confirms.
+ * is not a task: the row only opens or resumes it in its harness.
  */
-function SilentWaitingRow({ session, onTrack }: { session: WaitingSession; onTrack: ((session: SessionRef) => void) | undefined }) {
+function SilentWaitingRow({ session }: { session: WaitingSession }) {
   const action = useNotificationAction()(session);
-  const { name, retired } = useHarnesses();
-  const trackBlock = useOperationGate()(session.connectionId, "adopt");
+  const { name } = useHarnesses();
   const harness = name(session.connectionId);
   const place = session.projectTitle ?? folderName(session.directory) ?? harness;
   return <div className={cx(needEdgeClass(true), "px-3 py-row")}>
@@ -669,17 +667,9 @@ function SilentWaitingRow({ session, onTrack }: { session: WaitingSession; onTra
     <div className="mt-1 flex items-center justify-between gap-2.5">
       <Meta className="min-w-0 truncate" title={session.directory ?? place}>{place}</Meta>
       <div className="flex shrink-0 items-center gap-1.5">
-        {onTrack === undefined || retired(session.connectionId) ? null : (
-          <BlockedReason reason={trackBlock?.reason}>
-            <Button small disabled={trackBlock !== null} title="Track this session as a Stage task" onClick={() => onTrack({ connectionId: session.connectionId, externalSessionId: session.externalSessionId })}>
-              Track
-            </Button>
-          </BlockedReason>
-        )}
         <RowSessionButton action={action} harness={harness} waiting connectionId={session.connectionId} />
       </div>
     </div>
-    {onTrack === undefined || trackBlock === null || retired(session.connectionId) ? null : <Hint className="mt-1 wrap-anywhere md:hidden">{trackBlock.reason}</Hint>}
     {action?.kind === "resume" ? <code title={action.command} className="mt-1 block truncate font-mono text-meta text-muted">{action.command}</code> : null}
   </div>;
 }

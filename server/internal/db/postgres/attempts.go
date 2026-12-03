@@ -4,9 +4,7 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
@@ -203,19 +201,4 @@ func (r observations) Watched(ctx context.Context, connection int64) ([]store.Se
 		refs = append(refs, ref)
 	}
 	return refs, rows.Err()
-}
-
-func (r projects) AdoptionTarget(ctx context.Context, connectionID int64, externalID string, workspace *string) (int64, bool, error) {
-	q := "SELECT project_id FROM project_bindings WHERE active AND status='available' AND connection_id=$1 AND external_project_id=$2"
-	args := []any{connectionID, externalID}
-	if workspace != nil {
-		q += " AND workspace=$3"
-		args = append(args, *workspace)
-	}
-	var id int64
-	err := r.QueryRow(ctx, "SELECT min(project_id) FROM ("+q+") s HAVING count(*)=1", args...).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	return id, err == nil, err
 }

@@ -294,6 +294,16 @@ func (s *Store) EnsureSession(ctx context.Context, ref SessionRef) (int64, error
 func (s *Store) TaskBySession(ctx context.Context, ref SessionRef) (Task, error) {
 	return read(ctx, s, func(tx store.Tx) (Task, error) { return tx.Tasks().BySession(ctx, ref) })
 }
+
+// TaskByClaimSession is the task of the newest open claim naming the
+// session (ErrNotFound: none): the work a session claimed (ADR 0020).
+func (s *Store) TaskByClaimSession(ctx context.Context, ref SessionRef) (Task, error) {
+	id, err := read(ctx, s, func(tx store.Tx) (int64, error) { return tx.AgentClaims().OpenBySession(ctx, ref) })
+	if err != nil {
+		return Task{}, err
+	}
+	return s.GetTask(ctx, id)
+}
 func (s *Store) SessionIdentity(ctx context.Context, id int64) (SessionRef, error) {
 	return read(ctx, s, func(tx store.Tx) (SessionRef, error) { return tx.Sessions().Ref(ctx, id) })
 }

@@ -82,21 +82,18 @@ func TestTitleEditRenamesLaunchedSession(t *testing.T) {
 	}
 }
 
-func TestTitleEditKeepsAdoptedSessionName(t *testing.T) {
+// A claimed task runs in its caller's session, which keeps its own name.
+func TestTitleEditKeepsClaimingSessionName(t *testing.T) {
 	e := newEnv(t)
-	p := e.project("/w/adopted")
-	s := launchSession(t, e, p.T3ProjectID, "Planner")
-	var a agentTask
-	e.must("POST", "/api/connections/1/sessions/"+s+"/adopt", map[string]any{}, 201, &a)
-	if !a.Adopted {
-		t.Fatalf("not adopted: %+v", a)
-	}
-	renameTitle(e, a.ID, "Tracked in Stage")
+	p := e.project("/w/claimed")
+	s := runningSession(t, e, p.T3ProjectID, "Planner")
+	a := e.createClaimed(s, e.taskBody(p.ID, "Mine", nil), 201)
+	renameTitle(e, a.Task.ID, "Tracked in Stage")
 	if len(e.fake.Renamed) != 0 {
-		t.Fatalf("adopted session renamed: %+v", e.fake.Renamed)
+		t.Fatalf("claiming session renamed: %+v", e.fake.Renamed)
 	}
 	if d, err := e.fake.ReadThread(t.Context(), s); err != nil || d.Title != "Planner" {
-		t.Fatalf("adopted thread title %q, %v", d.Title, err)
+		t.Fatalf("claiming thread title %q, %v", d.Title, err)
 	}
 }
 

@@ -140,7 +140,7 @@ func TestLiveCoordinatorRecovery(t *testing.T) {
 			}
 		})
 	}
-	// External native session, explicitly adopted through the same scoped store path.
+	// External native session: attention, native route and session context.
 	var external envelope[session]
 	if e = a.request(ctx, "POST", "/api/session", map[string]interface{}{"location": location{Directory: f.dir}}, &external); e != nil {
 		t.Fatal(e)
@@ -177,20 +177,7 @@ func TestLiveCoordinatorRecovery(t *testing.T) {
 	preview := httptest.NewRecorder()
 	router.ServeHTTP(preview, httptest.NewRequest("GET", path+"/context", nil))
 	if preview.Code != 200 || !strings.Contains(preview.Body.String(), observation.Links.Web) {
-		t.Fatalf("adoption preview: %d %s", preview.Code, preview.Body.String())
-	}
-	for _, status := range []int{201, 200} {
-		result := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", path+"/adopt", strings.NewReader("{}"))
-		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(result, req)
-		if result.Code != status {
-			t.Fatalf("adoption: %d %s", result.Code, result.Body.String())
-		}
-	}
-	adopted, e := store.TaskBySession(ctx, ref)
-	if e != nil || !adopted.Adopted || adopted.State != db.StateNeedsInput || adopted.AcceptanceID != nil {
-		t.Fatalf("adoption %+v %v", adopted, e)
+		t.Fatalf("session context: %d %s", preview.Code, preview.Body.String())
 	}
 	read := httptest.NewRecorder()
 	workspaceID := db.WorkspaceID(2, f.project, f.dir)
@@ -199,45 +186,22 @@ func TestLiveCoordinatorRecovery(t *testing.T) {
 	if read.Code != 200 || json.NewDecoder(read.Body).Decode(&catalog) != nil || len(catalog.Models) == 0 || len(catalog.Modes) == 0 {
 		t.Fatalf("scoped API catalog: %d %s", read.Code, read.Body.String())
 	}
+	// A launched scoped session stops through the API.
+	in := f.intent("fixture-interrupt", "root")
+	running, e := store.CreateTask(ctx, db.NewTask{ProjectID: p.ID, ConnectionID: 2, Title: in.Title, Prompt: in.Prompt, ExecutionConfig: &in.Config})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if running, e = svc.Coordinator.StartTask(ctx, running.ID); e != nil || running.Session == nil {
+		t.Fatalf("launch scoped session: %+v %v", running, e)
+	}
+	observeUntil(t, a, *running.Session, "running")
 	stop := httptest.NewRecorder()
-	router.ServeHTTP(stop, httptest.NewRequest("POST", fmt.Sprintf("/api/tasks/%d/stop", adopted.ID), nil))
+	router.ServeHTTP(stop, httptest.NewRequest("POST", fmt.Sprintf("/api/tasks/%d/stop", running.ID), nil))
 	if stop.Code != 200 {
-		t.Fatalf("stop adopted scoped session: %d %s", stop.Code, stop.Body.String())
+		t.Fatalf("stop scoped session: %d %s", stop.Code, stop.Body.String())
 	}
-
-	var idle envelope[session]
-	if e = a.request(ctx, "POST", "/api/session", map[string]any{"location": location{Directory: f.dir}}, &idle); e != nil {
-		t.Fatal(e)
-	}
-	idleRef := execution.SessionRef{ConnectionID: 2, ExternalSessionID: idle.Data.ID}
-	req := httptest.NewRequest("POST", "/api/connections/2/sessions/"+idle.Data.ID+"/adopt", strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	result := httptest.NewRecorder()
-	router.ServeHTTP(result, req)
-	if result.Code != 201 {
-		t.Fatalf("idle adoption: %d %s", result.Code, result.Body.String())
-	}
-	waiting, e := store.TaskBySession(ctx, idleRef)
-	if e != nil || waiting.State != db.StateBacklog || waiting.Session == nil || waiting.LaunchedAt != nil || waiting.FinishedAt != nil || waiting.AcceptanceID != nil {
-		t.Fatalf("idle adoption recorded work: %+v %v", waiting, e)
-	}
-	if _, e = svc.Coordinator.StartTask(ctx, waiting.ID); e == nil {
-		t.Fatal("Stage started an adopted idle session")
-	}
-	if e = a.request(ctx, "POST", "/api/session/"+idle.Data.ID+"/prompt", map[string]string{"text": "fixture-interrupt"}, nil); e != nil {
-		t.Fatal(e)
-	}
-	observeUntil(t, a, idleRef, "running")
-	if e = svc.Observe.PollActive(ctx); e != nil {
-		t.Fatal(e)
-	}
-	active, e := store.TaskBySession(ctx, idleRef)
-	if e != nil || active.ID != waiting.ID || active.State != db.StateRunning || active.LaunchedAt == nil || active.FinishedAt != nil || active.AcceptanceID != nil {
-		t.Fatalf("missed first native execution: %+v %v", active, e)
-	}
-	if e = a.Stop(ctx, idleRef); e != nil {
-		t.Fatal(e)
-	}
+	observeUntil(t, a, *running.Session, "interrupted")
 }
 
 func TestLiveNativeReplay(t *testing.T) {

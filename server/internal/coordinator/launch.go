@@ -37,9 +37,6 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		}
 		return s.resume(ctx, t, a)
 	}
-	if t.Adopted {
-		return t, db.Conflict("An adopted session cannot be launched. Open it in its harness.")
-	}
 	if t.WorkspacePin == nil {
 		return t, db.DestinationRequired()
 	}

@@ -5,7 +5,6 @@ import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleFi
 import { Navigate, useLocation } from "react-router";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
-import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import { isNotFound, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
 import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
 import { IconPencil, IconPlus } from "../components/icons.tsx";
@@ -132,7 +131,6 @@ function ProjectDetail({ id }: { id: number }) {
             }
             actions={
               <>
-                <TrackSessionButton />
                 {project.data.archivedAt === null && scheduleList.length === 0 ? (
                   <Button onClick={() => newTask(projectId, "repeat")}>New schedule</Button>
                 ) : null}

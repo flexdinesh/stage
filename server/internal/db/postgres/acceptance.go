@@ -136,7 +136,7 @@ func (r acceptances) RecordInference(ctx context.Context, id int64, executionID,
 
 func (r acceptances) ClaimState(ctx context.Context, id int64, _ int) (store.ClaimState, error) {
 	var c store.ClaimState
-	err := r.QueryRow(ctx, `SELECT t.adopted,t.acceptance_id,t.tree_id,`+effectiveModeSQL+` FROM tasks t LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE t.id=$1`, id).Scan(&c.Adopted, &c.Accepted, &c.TreeID, &c.StartMode)
+	err := r.QueryRow(ctx, `SELECT t.acceptance_id,t.tree_id,`+effectiveModeSQL+` FROM tasks t LEFT JOIN task_trees tr ON tr.id=t.tree_id WHERE t.id=$1`, id).Scan(&c.Accepted, &c.TreeID, &c.StartMode)
 	return c, err
 }
 

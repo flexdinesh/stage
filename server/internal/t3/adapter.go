@@ -76,7 +76,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	}
 	yes := execution.Availability{Available: true}
 	out := execution.Capabilities{Operations: map[execution.Op]execution.Availability{}, Models: []execution.Model{}}
-	for _, op := range []execution.Op{execution.OpLaunch, execution.OpStop, execution.OpAdopt, execution.OpOpening, execution.OpReply, execution.OpAttention, execution.OpImages, execution.OpSessionSearch, execution.OpSessionRename} {
+	for _, op := range []execution.Op{execution.OpLaunch, execution.OpStop, execution.OpReply, execution.OpAttention, execution.OpImages, execution.OpSessionRename} {
 		out.Operations[op] = yes
 	}
 	out.Operations[execution.OpWorkspaceAdd] = yes
@@ -401,21 +401,6 @@ func (a *Adapter) webThreadURL(env, id string) string {
 		return WebThreadURL(c.WebBase(), env, id)
 	}
 	return ""
-}
-func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bool) (*execution.Reply, error) {
-	r := OpeningReader{T3: a.Client}
-	it, err := r.Opening(ctx, ref.ExternalSessionID)
-	if errors.Is(err, ErrNotFound) {
-		return nil, execution.ErrNotFound
-	}
-	if err != nil || it == nil {
-		return nil, err
-	}
-	text, truncated := it.Text, it.Truncated
-	if full && truncated {
-		text, truncated, err = r.FullText(ctx, ref.ExternalSessionID, it.ItemID)
-	}
-	return &execution.Reply{ItemID: it.ItemID, Text: text, Truncated: truncated, UpdatedAt: it.UpdatedAt}, err
 }
 
 type launchCheckpoint struct {

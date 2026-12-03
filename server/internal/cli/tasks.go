@@ -208,7 +208,6 @@ type waitFlags struct {
 	needs     string
 	tree      int64
 	startMode string
-	afterMe   bool
 }
 
 func (w *waitFlags) register(c *cmd) {
@@ -216,7 +215,6 @@ func (w *waitFlags) register(c *cmd) {
 	c.fs.Int64Var(&w.tree, "tree", 0, "join this tree (a parallel root unless --needs)")
 	c.fs.StringVar(&w.startMode, "start-mode", "", "inherit (default)|auto|manual; set shared policy on the tree, override only for a task exception")
 	removeWorkspaceFlags(c, "base-task")
-	c.fs.BoolVar(&w.afterMe, "after-me", false, "also need your own session (adopted as a task)")
 	removeStartFlags(c)
 }
 
@@ -299,11 +297,12 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		var f configFlags
 		var wf waitFlags
 		var initialNote string
-		var start bool
+		var start, claim bool
 		f.register(c)
 		wf.register(c)
 		c.fs.StringVar(&initialNote, "initial-note", "", "initial journal note")
 		c.fs.BoolVar(&start, "start", false, "start now")
+		c.fs.BoolVar(&claim, "claim", false, "create it and claim it for yourself: running, no launch; prints its brief")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -319,14 +318,25 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		res, err := o().CreateTask(ctx, agenttools.CreateTaskArgs{
+		args := agenttools.CreateTaskArgs{
 			CallerArgs: agenttools.CallerArgs{CallerSession: ref},
-			ConfigArgs: cfg, Start: start, InitialNote: initialNote,
+			ConfigArgs: cfg, Start: start, Claim: claim, InitialNote: initialNote,
 			WaitArgs: agenttools.WaitArgs{
-				TreeID: int64Flag(c, "tree", wf.tree), Needs: needs, AfterMe: wf.afterMe,
+				TreeID: int64Flag(c, "tree", wf.tree), Needs: needs,
 				StartMode: wf.startMode,
 			},
-		})
+		}
+		if claim {
+			res, err := o().CreateClaimedTask(ctx, args)
+			if err != nil {
+				return err
+			}
+			return c.out(res, func(w io.Writer) {
+				success(w, "Created and claimed task %d", res.Task.ID)
+				fmt.Fprintln(w, res.Brief)
+			})
+		}
+		res, err := o().CreateTask(ctx, args)
 		if err != nil {
 			return err
 		}
@@ -463,7 +473,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return usagef("task %s was removed: report your work with `task done ID --summary TEXT`, which completes it; people complete tasks in the app", v)
 	case "respond", "send":
 		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
-	case "reopen", "requests", "activity", "queue", "opening-prompt":
+	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
 	case "claim", "done", "fail", "release":
 		return runTaskAgentRun(ctx, c, v, rest)
@@ -613,53 +623,4 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		})
 	}
 	return usagef("schedule %s: unknown", v)
-}
-
-func runSessions(ctx context.Context, env Env, args []string) error {
-	v, rest := verb(args, "ls")
-	c := newCmd(env, "sessions "+v)
-	switch v {
-	case "adopt", "track":
-		var a agenttools.AdoptSessionArgs
-		caller := c.sessionFlags("caller")
-		target := c.sessionFlags("target")
-		var projectID int64
-		c.fs.Int64Var(&projectID, "project", 0, "bind to this Stage project ID")
-		c.fs.StringVar(&a.NewProjectTitle, "new-project", "", "bind to a new project")
-		var tree int64
-		c.fs.StringVar(&a.Title, "title", "", "task title (default: the session title)")
-		c.fs.StringVar(&a.InitialNote, "initial-note", "", "initial journal note")
-		c.fs.Int64Var(&tree, "tree", 0, "also put the task in this tree")
-		if err := c.parse(rest); err != nil {
-			return err
-		}
-		if len(c.pos) > 0 {
-			return usagef("sessions adopt: unexpected argument %q (name the session with --target-connection ID --target-session ID; default: your session)", c.pos[0])
-		}
-		var err error
-		a.CallerSession, err = caller()
-		if err != nil {
-			return err
-		}
-		a.Session, err = target()
-		if err != nil {
-			return err
-		}
-		a.ProjectID = int64Flag(c, "project", projectID)
-		a.TreeID = int64Flag(c, "tree", tree)
-		res, err := c.ops().AdoptSession(ctx, a)
-		if err != nil {
-			return err
-		}
-		return c.out(res, func(w io.Writer) {
-			if res.Created {
-				success(w, "Adopted session as a task")
-			} else {
-				success(w, "Session already tracked")
-			}
-			printTask(w, res.Task)
-		})
-
-	}
-	return usagef("sessions %s: unknown", v)
 }

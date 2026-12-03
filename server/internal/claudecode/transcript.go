@@ -321,8 +321,7 @@ func parseTranscript(r io.Reader) (Transcript, error) {
 }
 
 // ReadHead reads a transcript only up to its first typed user prompt: the
-// session's cwd, entrypoint and first prompt (marker search, adoption
-// checks).
+// session's cwd, entrypoint and first prompt (marker search).
 func ReadHead(path string) (Transcript, error) {
 	f, err := os.Open(path)
 	if err != nil {

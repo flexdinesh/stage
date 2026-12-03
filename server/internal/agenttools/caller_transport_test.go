@@ -35,7 +35,7 @@ func (h *callerHarness) Health(context.Context) execution.Health {
 }
 func (h *callerHarness) Features(context.Context) (execution.Capabilities, error) {
 	return execution.Capabilities{
-		Operations: map[execution.Op]execution.Availability{execution.OpAdopt: {Available: true}},
+		Operations: map[execution.Op]execution.Availability{execution.OpLaunch: {Reason: "not exercised"}},
 		Models: []execution.Model{
 			{Choice: execution.Choice{ID: "blocked", Availability: execution.Availability{Reason: "read-only subscription"}}},
 			{Choice: execution.Choice{ID: "remote-model", Availability: execution.Availability{Available: true}},
@@ -152,9 +152,14 @@ func TestScopedCallerTransports(t *testing.T) {
 						t.Errorf("context %d: %+v %s", i, ctx, msg)
 						return
 					}
-					var got agenttools.AdoptOut
-					if msg := callMeta(t, cs, "adopt_session", tc.args, tc.meta, &got); msg != "" || got.Task.Session == nil || got.Task.Session.ConnectionID != tc.connection {
-						t.Errorf("adopt %d: %+v %s", i, got, msg)
+					args := map[string]any{"title": fmt.Sprintf("owner %d", i), "prompt": "plan", "claim": true}
+					for k, v := range tc.args {
+						args[k] = v
+					}
+					var got client.TaskClaim
+					if msg := callMeta(t, cs, "create_task", args, tc.meta, &got); msg != "" || got.Task.AgentRun == nil || got.Task.AgentRun.Session == nil ||
+						got.Task.AgentRun.Session.ConnectionID != tc.connection || got.Task.ProjectID != tc.project {
+						t.Errorf("create and claim %d: %+v %s", i, got, msg)
 						return
 					}
 					owners[i] = got.Task.ID
@@ -168,7 +173,7 @@ func TestScopedCallerTransports(t *testing.T) {
 				t.Fatal("same external ID conflated owners")
 			}
 			var task client.Task
-			args := map[string]any{"title": "mixed tree", "prompt": "report", "afterMe": true, "connectionId": 1, "needs": []int64{owners[0]}, "initialNote": "initial"}
+			args := map[string]any{"title": "mixed tree", "prompt": "report", "connectionId": 1, "needs": []int64{owners[1], owners[0]}, "initialNote": "initial"}
 			if msg := callMeta(t, cs, "create_task", args, meta, &task); msg != "" {
 				t.Fatal(msg)
 			}
@@ -177,7 +182,7 @@ func TestScopedCallerTransports(t *testing.T) {
 			}
 			var rows agenttools.TasksOut
 			mustCall(t, cs, "list_tasks", map[string]any{"originSession": ref}, &rows)
-			if rows.Total != 1 || rows.Tasks[0].ID != task.ID {
+			if rows.Total != 2 || rows.Tasks[0].ID != task.ID || rows.Tasks[1].ID != owners[1] {
 				t.Fatal(rows)
 			}
 			var page db.JournalPage
@@ -218,10 +223,9 @@ func TestScopedCallerTransports(t *testing.T) {
 			}
 			var d agenttools.RefOut
 			mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("#%d", owners[1])}, &d)
-			if d.Task == nil || d.Task.FinalReply == nil || d.Task.FinalReply.Text != "retained reply" || d.Task.Usage == nil || *d.Task.Usage != (execution.Usage{Turns: 2, OutputTokens: 40}) || d.Links.Web == "" || d.Session != nil {
+			if d.Task == nil || d.Task.ID != owners[1] || d.Task.AgentRun == nil || d.Session != nil {
 				t.Fatal(d)
 			}
-			mustCall(t, cs, "adopt_session", map[string]any{"session": ref}, nil)
 			var anon agenttools.ContextOut
 			mustCall(t, cs, "get_context", nil, &anon)
 			if anon.Session != nil || anon.CallerTaskID != nil {
@@ -372,7 +376,7 @@ func TestDestinationAndScheduleProvenance(t *testing.T) {
 	}
 }
 
-func TestAtomicScopedAdoption(t *testing.T) {
+func TestAtomicScopedCreateClaim(t *testing.T) {
 	e := harnessEnv(t, &callerHarness{})
 	p, err := e.store.InsertProject(t.Context(), db.Project{Title: "Rollback", Bindings: []db.ProjectBinding{{ConnectionID: 7, ExternalProjectID: "external", Workspace: "volume://remote/root"}}})
 	if err != nil {
@@ -380,35 +384,27 @@ func TestAtomicScopedAdoption(t *testing.T) {
 	}
 	cs := connect(t, &agenttools.Ops{Client: e.client})
 	ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: "opaque/id"}
-	if msg := call(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "afterMe": true, "needs": []int{9999}, "title": "invalid dependency", "prompt": "work"}, nil); msg == "" {
+	if msg := call(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "needs": []int{9999}, "title": "invalid dependency", "prompt": "work"}, nil); msg == "" {
 		t.Fatal("accepted invalid need")
 	}
 	var tasks agenttools.TasksOut
 	mustCall(t, cs, "list_tasks", nil, &tasks)
 	if tasks.Total != 0 {
-		t.Fatal("rolled back adoption left tasks", tasks)
+		t.Fatal("rolled back create and claim left tasks", tasks)
 	}
-	replies := make([]agenttools.AdoptOut, 2)
-	var group sync.WaitGroup
-	for i := range replies {
-		group.Go(func() {
-			if msg := call(t, cs, "adopt_session", map[string]any{"session": ref, "callerSession": db.SessionRef{ConnectionID: 1, ExternalSessionID: "different-session"}, "initialNote": "my note"}, &replies[i]); msg != "" {
-				t.Error(msg)
-			}
-		})
-	}
-	group.Wait()
-	if replies[0].Created == replies[1].Created || replies[0].Task.ID != replies[1].Task.ID {
-		t.Fatal(replies)
+	var claimed client.TaskClaim
+	mustCall(t, cs, "create_task", map[string]any{"project": fmt.Sprint(p.ID), "callerSession": ref, "claim": true, "title": "mine", "prompt": "work", "initialNote": "my note"}, &claimed)
+	if claimed.Task.AgentRun == nil || claimed.Task.AgentRun.Session == nil || *claimed.Task.AgentRun.Session != ref {
+		t.Fatal(claimed)
 	}
 	var page db.JournalPage
-	mustCall(t, cs, "read_journal", map[string]any{"taskId": replies[0].Task.ID}, &page)
-	if len(page.Entries) != 1 || page.Entries[0].SourceSession == nil || *page.Entries[0].SourceSession != (db.SessionRef{ConnectionID: 1, ExternalSessionID: "different-session"}) {
+	mustCall(t, cs, "read_journal", map[string]any{"taskId": claimed.Task.ID}, &page)
+	if len(page.Entries) != 1 || page.Entries[0].SourceSession == nil || *page.Entries[0].SourceSession != ref {
 		t.Fatal(page)
 	}
-	var scoped agenttools.RefOut
-	mustCall(t, cs, "read_ref", map[string]any{"ref": "/connections/7/sessions/opaque%2Fid"}, &scoped)
-	if scoped.SessionRef == nil || *scoped.SessionRef != ref || scoped.Task == nil || scoped.Task.ID != replies[0].Task.ID {
-		t.Fatal(scoped)
+	var cx agenttools.ContextOut
+	mustCall(t, cs, "get_context", map[string]any{"callerSession": ref}, &cx)
+	if cx.CallerTaskID == nil || *cx.CallerTaskID != claimed.Task.ID {
+		t.Fatal(cx)
 	}
 }

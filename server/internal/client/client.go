@@ -279,7 +279,6 @@ type ScheduleDetail struct {
 
 // CreateTask is the POST /api/tasks body (nil = omitted).
 type CreateTask struct {
-	NeedsSession    *db.SessionRef    `json:"needsSession,omitempty"`
 	ConnectionID    int64             `json:"connectionId,omitempty"`
 	WorkspaceID     string            `json:"workspaceId,omitempty"`
 	OriginSession   *db.SessionRef    `json:"originSession,omitempty"`
@@ -292,7 +291,9 @@ type CreateTask struct {
 	Needs           []int64           `json:"needs,omitempty"`
 	StartMode       *db.StartMode     `json:"startMode,omitempty"`
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
-	Start           bool              `json:"start,omitempty"`
+	// Claim: create and claim it for the caller (CreateClaimedTask).
+	Claim bool `json:"claim,omitempty"`
+	Start bool `json:"start,omitempty"`
 }
 
 // CreateSchedule is the POST /api/schedules body.
@@ -564,6 +565,15 @@ func (c *Client) CreateTask(ctx context.Context, in CreateTask) (Task, error) {
 	return out, err
 }
 
+// CreateClaimedTask creates a task and claims it for caller (ADR 0020):
+// the claim response with the brief.
+func (c *Client) CreateClaimedTask(ctx context.Context, in CreateTask, caller *db.SessionRef) (TaskClaim, error) {
+	in.Claim = true
+	var out TaskClaim
+	err := c.doCaller(ctx, http.MethodPost, "/api/tasks", in, caller, &out)
+	return out, err
+}
+
 // UpdateTask patches a task.
 func (c *Client) UpdateTask(ctx context.Context, id int64, p Patch) (Task, error) {
 	var out Task
@@ -644,16 +654,6 @@ type TreeStart struct {
 		TaskID int64  `json:"taskId"`
 		Error  string `json:"error"`
 	} `json:"errors"`
-}
-
-// AdoptSession is the POST /api/connections/:connectionId/sessions/:id/adopt body.
-type AdoptSession struct {
-	CallerSession   *db.SessionRef `json:"callerSession,omitempty"`
-	ProjectID       *int64         `json:"projectId,omitempty"`
-	NewProjectTitle string         `json:"newProjectTitle,omitempty"`
-	Title           *string        `json:"title,omitempty"`
-	InitialNote     *string        `json:"initialNote,omitempty"`
-	TreeID          *int64         `json:"treeId,omitempty"`
 }
 
 func treePath(id int64, action string) string {
@@ -746,12 +746,6 @@ func (c *Client) StartTree(ctx context.Context, id int64) (TreeStart, error) {
 func sessionPath(ref db.SessionRef) string {
 	return "/api/connections/" + strconv.FormatInt(ref.ConnectionID, 10) + "/sessions/" + url.PathEscape(ref.ExternalSessionID)
 }
-func (c *Client) AdoptScoped(ctx context.Context, ref db.SessionRef, in AdoptSession) (Task, bool, error) {
-	var out Task
-	status, err := c.doStatus(ctx, http.MethodPost, sessionPath(ref)+"/adopt", in, &out)
-	return out, status == http.StatusCreated, err
-}
-
 func schedulePath(id int64, action string) string {
 	p := "/api/schedules/" + strconv.FormatInt(id, 10)
 	if action != "" {

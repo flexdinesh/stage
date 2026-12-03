@@ -336,13 +336,13 @@ func TestContractClaudeT3SessionRefused(t *testing.T) {
 		f.AddInteractive(id, f.Workspace, t3.OriginEntrypoint, "from T3")
 		err = svc.Coordinator.RefreshScopedSession(t.Context(), execution.SessionRef{ConnectionID: claudeConn, ExternalSessionID: id})
 		var conflict *db.ConflictError
-		if !errors.As(err, &conflict) || conflict.Code != "session_refused" || conflict.Msg != "This Claude Code session was started by T3. Track it through T3." {
+		if !errors.As(err, &conflict) || conflict.Code != "session_refused" || conflict.Msg != "This Claude Code session was started by T3. Stage follows it through T3." {
 			t.Fatalf("%v", err)
 		}
 	})
 }
 
-// Discovery surfaces, adoption tracks: a waiting Claude session Stage did
+// Discovery surfaces only: a waiting Claude session Stage did
 // not launch shows as a silent waiting row and in the needs-input count,
 // never as an inbox event, and leaves once answered. T3's sessions stay
 // T3's.
@@ -544,7 +544,7 @@ func TestContractClaudeHooksPushWithoutPolling(t *testing.T) {
 			t.Fatalf("unowned hook moved the task %+v %v", got, err)
 		}
 		if _, err := store.TaskBySession(t.Context(), other.Session); !errors.Is(err, db.ErrNotFound) {
-			t.Fatalf("unowned session adopted: %v", err)
+			t.Fatalf("unowned session bound to a task: %v", err)
 		}
 	})
 }

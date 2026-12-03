@@ -77,8 +77,4 @@ func caseTaskSessionHistory(t *testing.T, open Factory) {
 	if _, err := s.TaskBySession(ctx, first); !errors.Is(err, db.ErrNotFound) {
 		t.Fatalf("historical session treated as current: %v", err)
 	}
-	adopted, created, err := s.AdoptSession(ctx, db.AdoptInput{Session: first})
-	if err != nil || created || adopted.ID != task.ID {
-		t.Fatalf("adopting past ref created a second owner: %+v %v %v", adopted, created, err)
-	}
 }

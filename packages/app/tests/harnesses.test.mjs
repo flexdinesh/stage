@@ -105,7 +105,7 @@ const task = (extra = {}) => ({
   connectionActive: false,
   connectionLabel: "desktop",
   acceptanceId: null,
-  adopted: false,
+  prompt: "Work",
   readiness: null,
   treeStatus: null,
   state: "failed",
@@ -245,15 +245,14 @@ test("connect-as-new-service and pairing-replaced copy", () => {
   );
 });
 
-test("session and workspace endpoints take the connection id", async () => {
+test("workspace endpoints take the connection id", async () => {
   const paths = [];
   const { api } = fakeApi(async (path) => {
     paths.push(path);
     return Response.json({ workspaces: [], task: null });
   });
-  await api.sessionContext({ connectionId: 5, externalSessionId: "a/b" });
   await api.workspaces(5);
-  assert.deepEqual(paths, ["/connections/5/sessions/a%2Fb/context", "/connections/5/workspaces"]);
+  assert.deepEqual(paths, ["/connections/5/workspaces"]);
 });
 
 test("a session row opens the host destination, else copies the resume command, else offers nothing", () => {
