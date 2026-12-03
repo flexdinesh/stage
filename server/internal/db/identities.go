@@ -304,6 +304,7 @@ func (s *Store) TaskByClaimSession(ctx context.Context, ref SessionRef) (Task, e
 	}
 	return s.GetTask(ctx, id)
 }
+
 func (s *Store) SessionIdentity(ctx context.Context, id int64) (SessionRef, error) {
 	return read(ctx, s, func(tx store.Tx) (SessionRef, error) { return tx.Sessions().Ref(ctx, id) })
 }

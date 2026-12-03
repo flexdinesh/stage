@@ -10,7 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// Create-and-claim (ADR 0017) and the session project preview get_context
+// Create-and-claim (ADR 0020) and the session project preview get_context
 // shows for a session no task owns.
 
 func init() {
@@ -43,6 +43,21 @@ func caseCreateClaimedTask(t *testing.T, open Factory) {
 	}
 	if owned, err := s.TaskByClaimSession(ctx, caller); err != nil || owned.ID != got.ID {
 		t.Fatalf("claimed task by caller session: %+v %v", owned.ID, err)
+	}
+	// No harness connection is needed: the caller runs it (ADR 0019). The
+	// session's newest open claim names its task.
+	bare, err := s.CreateClaimedTask(agent, db.NewTask{ProjectID: p.ID, Title: "no harness"})
+	if err != nil || bare.Task.State != db.StateRunning || bare.Task.ConnectionID != nil || bare.Task.AgentRun == nil || !bare.Task.AgentRun.Active {
+		t.Fatalf("create and claim without a connection: %+v %v", bare.Task, err)
+	}
+	if owned, err := s.TaskByClaimSession(ctx, caller); err != nil || owned.ID != bare.Task.ID {
+		t.Fatalf("newest open claim by caller session: %+v %v", owned.ID, err)
+	}
+	if _, _, err := s.ReleaseTask(agent, bare.Task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if owned, err := s.TaskByClaimSession(ctx, caller); err != nil || owned.ID != got.ID {
+		t.Fatalf("after release the earlier claim: %+v %v", owned.ID, err)
 	}
 	events, err := s.TaskEvents(ctx, got.ID)
 	if err != nil || len(events) != 2 || events[0].ToState != db.StateBacklog || events[1].ToState != db.StateRunning {
