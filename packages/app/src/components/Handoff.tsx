@@ -1,36 +1,9 @@
-import { useId } from "react";
 import type { Handoff, SteeringBrief } from "../api/types.ts";
 import { dateTime } from "../lib/format.ts";
 import { handoffSummary, recordedSource, steeringSummary } from "../lib/handoff.ts";
 import { browserTimeZone, wallTime } from "../lib/schedules.ts";
 import { RefText } from "./StageLinks.tsx";
-import { Checkbox, ChoiceRow, CopyButton, Hint, SubHeading } from "./ui.tsx";
-
-/** "Hand off context" checkbox row: the whole row is the label (44px phone, 32px laptop), mono hint below. */
-export function HandoffToggle({
-  checked,
-  onChange,
-  hint,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  hint: string;
-  disabled?: boolean;
-}) {
-  const hintId = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <ChoiceRow
-        control={<Checkbox checked={checked} disabled={disabled} aria-describedby={hintId} onChange={(e) => onChange(e.target.checked)} />}
-        className="has-disabled:cursor-not-allowed"
-      >
-        Hand off context
-      </ChoiceRow>
-      <Hint id={hintId}>{hint}</Hint>
-    </div>
-  );
-}
+import { CopyButton, Hint, SubHeading } from "./ui.tsx";
 
 /** The current launch attempt's handoff: a ruled section with the sent block (collapsed), or a skip line. */
 export function HandoffRecord({ handoff }: { handoff: Handoff }) {

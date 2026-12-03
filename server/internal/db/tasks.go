@@ -56,7 +56,6 @@ type NewTask struct {
 	StartAt             *time.Time
 	StartTz             *string // set with StartAt (IANA zone)
 	ScheduleID          *int64  // spawning schedule
-	Handoff             *bool   // append the needs' handoff at launch; nil = default (on)
 	// TreeID: join this tree (docs/api.md "Tree rules"); nil with Needs joins
 	// the needs' tree (or a new one).
 	TreeID *int64
@@ -140,7 +139,7 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	}
 	id, err := tx.Tasks().Insert(ctx, store.TaskInsert{
 		ProjectID: in.ProjectID, BindingID: in.BindingID, WorkspacePin: in.workspacePin, Title: in.Title, Prompt: in.Prompt,
-		StartAt: in.StartAt, StartTz: in.StartTz, ScheduleID: in.ScheduleID, Handoff: in.Handoff,
+		StartAt: in.StartAt, StartTz: in.StartTz, ScheduleID: in.ScheduleID,
 		StartMode: in.StartMode, ConnectionID: in.ConnectionID, OriginSessionID: originID, ExecutionConfig: config,
 		CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 	})
@@ -204,7 +203,6 @@ type TaskPatch struct {
 	Title               Optional[string]           `json:"title"`
 	Prompt              Optional[string]           `json:"prompt"`
 	AttachmentIDs       Optional[[]int64]          `json:"attachmentIds"` // the exact image set; null = none
-	Handoff             Optional[bool]             `json:"handoff"`       // append the needs' handoff at launch
 	StartMode           Optional[StartMode]        `json:"startMode"`     // null = inherit the tree's
 	// One-shot start: the API converts startLocal (wall time in startTz) into
 	// StartAt; StartAt and StartTz are set (or null) together.
@@ -216,7 +214,7 @@ type TaskPatch struct {
 // restrictedSet reports whether a field editable only in backlog is present.
 func (p TaskPatch) restrictedSet() bool {
 	return p.ConnectionID.Set || p.ExecutionConfig.Set || p.ProjectID.Set || p.BindingID.Set || p.WorkspaceID.Set || p.Prompt.Set || p.AttachmentIDs.Set ||
-		p.StartAt.Set || p.Handoff.Set || p.StartMode.Set
+		p.StartAt.Set || p.StartMode.Set
 }
 
 // UpdateTask applies a validated patch. Outside backlog only the title
@@ -257,7 +255,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			}
 		}
 		u := store.TaskUpdate{ConnectionID: p.ConnectionID, ExecutionConfig: p.ExecutionConfig, ProjectID: p.ProjectID,
-			Title: p.Title, Prompt: p.Prompt, Handoff: p.Handoff, StartMode: p.StartMode}
+			Title: p.Title, Prompt: p.Prompt, StartMode: p.StartMode}
 		if p.ConnectionID.Set {
 			if err := checkDestinationChange(ctx, tx, e.ConnectionID, p.ConnectionID.V, p.ExecutionConfig); err != nil {
 				return err
@@ -274,7 +272,7 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			return err
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
-			!p.Handoff.Set && !p.StartMode.Set && !p.AttachmentIDs.Set && !p.StartAt.Set {
+			!p.StartMode.Set && !p.AttachmentIDs.Set && !p.StartAt.Set {
 			return nil
 		}
 		if err := tx.Tasks().Update(ctx, id, u); err != nil {

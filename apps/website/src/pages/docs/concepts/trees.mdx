@@ -31,7 +31,7 @@ Ready tasks, and backlog roots, list in the Ready groups of the Dashboard and Ta
 
 When a task with needs starts, Stage appends one handoff block per completed need to its prompt: the cached final reply (trimmed), branch or worktree, task and journal references, and the session ID and link when available. Work carries its context forward.
 
-Handoff is on by default and set per task. It reads results saved in Stage at completion, so it works with the earlier harness offline. A missing reply stays marked as missing. Task detail shows what was appended.
+Handoff is always on, and an agent that claims a task to run it itself gets the same blocks in its brief. It reads results saved in Stage at completion, so it works with the earlier harness offline. A missing reply stays marked as missing. Task detail shows what was appended.
 
 ## Stacked work
 
@@ -56,7 +56,7 @@ Done and archive need every member stopped first.
 - From task detail: the Tree panel, or **Add to tree** (a new tree or an active one).
 - From an existing harness session: track it as a task so it can be a node ([Sessions](/docs/concepts/sessions)).
 
-The Trees page lists trees by their next step. The tree view shows members in level order as a list or a top-down graph, with a side panel for activity or the selected task's needs, start mode, base and handoff.
+The Trees page lists trees by their next step. The tree view shows members in level order as a list or a top-down graph, with a side panel for activity or the selected task's needs and start mode.
 
 ## Next steps
 

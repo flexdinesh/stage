@@ -45,9 +45,13 @@ var removedModelFields = []string{"providerInstanceId", "model", "modelOptions",
 // (ADR 0007 decisions 5 and 6).
 const removedWorkspaceField = "workspace"
 
+// removedHandoffField is the per-task handoff toggle removed in API v9
+// (ADR 0017): handoff is always on.
+const removedHandoffField = "handoff"
+
 // decodeConfig reads a task or schedule body into v (rejecting unknown
-// fields when strict). A removed model or workspace input is a 400 naming
-// its replacement.
+// fields when strict). A removed model, workspace or handoff input is a
+// 400 naming its replacement.
 func decodeConfig(r *http.Request, v any, strict bool) error {
 	body, err := rawBody(r)
 	if err != nil {
@@ -65,6 +69,9 @@ func decodeConfig(r *http.Request, v any, strict bool) error {
 		}
 		if _, ok := fields[removedWorkspaceField]; ok {
 			return db.Invalid("workspace was removed in API v8; set the harness's launch options in executionConfig.options (worktree, baseRef, branch where the connection declares them; see its capabilities)")
+		}
+		if _, ok := fields[removedHandoffField]; ok {
+			return db.Invalid("handoff was removed in API v9: handoff is always on, so every launch and claim brief carries each need's accepted result")
 		}
 	}
 	if strict {

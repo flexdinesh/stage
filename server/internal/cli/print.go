@@ -218,16 +218,8 @@ func printTaskDetail(w io.Writer, d client.TaskDetail) {
 	}
 }
 
-// printHandoff: the toggle for a task with needs, then the current
-// attempt's record per need.
+// printHandoff: the current attempt's record per need.
 func printHandoff(w io.Writer, d client.TaskDetail) {
-	if len(d.Needs) > 0 {
-		state := "on"
-		if !d.Handoff {
-			state = "off"
-		}
-		fmt.Fprintf(w, "  handoff  %s\n", state)
-	}
 	for _, h := range d.CurrentHandoffs {
 		from := h.SourceTitle
 		if h.SourceTaskID != nil {

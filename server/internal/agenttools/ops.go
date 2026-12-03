@@ -691,7 +691,6 @@ type WaitArgs struct {
 	StartMode  string  `json:"startMode,omitempty" jsonschema:"inherit (default; omit unless the user asks). In an auto tree the task launches once its needs are completed, at once if they already are: expected, not a reason for manual. auto or manual (reads ready) only for a user-requested per-task exception, preserved when the tree mode changes"`
 	StartLocal string  `json:"startLocal,omitempty" jsonschema:"one-shot start, wall time YYYY-MM-DDTHH:mm in startTz"`
 	StartTz    string  `json:"startTz,omitempty" jsonschema:"IANA zone for startLocal, e.g. America/New_York"`
-	Handoff    *bool   `json:"handoff,omitempty" jsonschema:"append each need's final reply, branch and session link to the prompt at launch (default true)"`
 }
 
 // needsSession resolves afterMe to the caller's session id.
@@ -735,7 +734,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
 		TreeID: a.TreeID, Needs: a.Needs, NeedsSession: session, StartMode: mode.mode, OriginSession: c.Session,
-		StartLocal: strPtr(a.StartLocal), StartTz: strPtr(a.StartTz), Start: a.Start, Handoff: a.Handoff,
+		StartLocal: strPtr(a.StartLocal), StartTz: strPtr(a.StartTz), Start: a.Start,
 	})
 }
 
@@ -824,7 +823,6 @@ type UpdateTaskArgs struct {
 	UpdateArgs
 	StartLocal *string `json:"startLocal,omitempty" jsonschema:"set a one-shot start (with startTz); empty string clears it"`
 	StartTz    *string `json:"startTz,omitempty"`
-	Handoff    *bool   `json:"handoff,omitempty" jsonschema:"append each need's final reply, branch and session link to the prompt at launch; backlog only"`
 	StartMode  *string `json:"startMode,omitempty" jsonschema:"auto | manual | inherit (the tree's); backlog only"`
 }
 
@@ -842,9 +840,6 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 		} else {
 			p["startLocal"], p["startTz"] = *a.StartLocal, a.StartTz
 		}
-	}
-	if a.Handoff != nil {
-		p["handoff"] = *a.Handoff
 	}
 	if a.StartMode != nil {
 		mode, err := startMode(*a.StartMode)

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handoffHint, handoffSource, handoffSummary, pendingHandoffNote, recordedSource, steeringSummary } from "../src/lib/handoff.ts";
+import { handoffSource, handoffSummary, pendingHandoffNote, recordedSource, steeringSummary } from "../src/lib/handoff.ts";
 
-const task = (extra = {}) => ({ state: "backlog", handoff: true, needs: [], ...extra });
+const task = (extra = {}) => ({ state: "backlog", needs: [], ...extra });
 
 test("handoff source lists the needs, or null without any", () => {
   assert.equal(handoffSource(task({ needs: [12] })), "#12");
@@ -10,17 +10,10 @@ test("handoff source lists the needs, or null without any", () => {
   assert.equal(handoffSource(task()), null);
 });
 
-test("hint names whose context is appended", () => {
-  assert.equal(handoffHint({ needs: [12] }), "Appends #12's accepted result and available references from Stage at launch.");
-  assert.equal(handoffHint({ needs: [3, 5] }), "Appends each need's accepted result and available references from Stage at launch.");
-  assert.equal(handoffHint({ needs: [] }), "Appends each need's accepted result and available references from Stage at launch.");
-});
-
-test("backlog note shows only for a backlog task with needs and handoff on", () => {
+test("backlog note shows for every backlog task with needs", () => {
   assert.equal(pendingHandoffNote(task({ needs: [12] })), "+ on launch: handoff from #12 (accepted result and available references)");
   assert.equal(pendingHandoffNote(task({ needs: [3, 5] })), "+ on launch: handoff from #3, #5 (accepted result and available references)");
   assert.equal(pendingHandoffNote(task()), null);
-  assert.equal(pendingHandoffNote(task({ needs: [12], handoff: false })), null);
   assert.equal(pendingHandoffNote(task({ needs: [12], state: "running" })), null);
 });
 

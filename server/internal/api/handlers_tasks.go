@@ -88,7 +88,6 @@ type taskConfigReq struct {
 	AttachmentIDs   []int64             `json:"attachmentIds"`
 	StartLocal      *string             `json:"startLocal"`
 	StartTz         *string             `json:"startTz"`
-	Handoff         *bool               `json:"handoff"`
 	Start           bool                `json:"start"`
 }
 
@@ -127,7 +126,6 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 		Needs:           req.Needs,
 		StartMode:       req.StartMode,
 		AttachmentIDs:   req.AttachmentIDs,
-		Handoff:         req.Handoff,
 	}
 	if req.ConnectionID == nil {
 		return in, db.Invalid("connectionId is required: choose a harness connection")
@@ -345,9 +343,6 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.StartMode.Set && !p.StartMode.Null && !p.StartMode.V.Valid() {
 		return db.Invalid("invalid startMode %q (want auto|manual or null)", p.StartMode.V)
-	}
-	if p.Handoff.Set && p.Handoff.Null {
-		return db.Invalid("handoff must be true or false")
 	}
 	if p.StartLocal.Set || p.StartTz.Set {
 		if p.StartLocal.Set != p.StartTz.Set || p.StartLocal.Null != p.StartTz.Null {

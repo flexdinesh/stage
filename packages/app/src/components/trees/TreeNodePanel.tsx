@@ -4,10 +4,8 @@ import { useInvalidateWork } from "../../api/queries.ts";
 import { useNewTask } from "../NewTask.tsx";
 import type { StartMode, Task, TreeDetail, UpdateTaskRequest } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
-import { handoffHint } from "../../lib/handoff.ts";
 import { needCandidates, startModeCaption, treeClosed } from "../../lib/trees.ts";
 import { StateControl } from "../StateControl.tsx";
-import { HandoffToggle } from "../Handoff.tsx";
 import { HarnessName } from "../HarnessName.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
@@ -108,8 +106,8 @@ export function TreeNodePanel({
 /**
  * A member's tree controls (tree view side panel, task detail Tree panel): needs (remove, cycle-safe add),
  * dependents (stacked New task and Existing task buttons, each captioned: a task added from here waits for this one),
- * start mode, handoff, then Remove from tree. Edits apply at once; needs, mode,
- * and handoff change only in backlog. A done or archived tree is read-only (reopen it first). Member lines select
+ * start mode, then Remove from tree. Edits apply at once; needs and mode
+ * change only in backlog. A done or archived tree is read-only (reopen it first). Member lines select
  * (`onSelect`) or open the task.
  */
 export function TreeNodeEditor({
@@ -224,7 +222,7 @@ export function TreeNodeEditor({
       </Section>
       {linking ? <AddExistingTaskDrawer tree={tree} after={task.id} onClose={() => setLinking(false)} /> : null}
 
-      {/* Start mode and handoff only shape a launch: once it has run they no longer apply. */}
+      {/* Start mode only shapes a launch: once it has run it no longer applies. */}
       {editable ? (
       <Section label="Start mode">
         <fieldset disabled={!editable || update.isPending} className="min-w-0 disabled:opacity-55">
@@ -242,17 +240,6 @@ export function TreeNodeEditor({
       </Section>
 
       ) : null}
-
-      {!editable || task.needs.length === 0 ? null : (
-        <div className={rowClass}>
-          <HandoffToggle
-            checked={task.handoff}
-            disabled={!editable || update.isPending}
-            onChange={(handoff) => update.mutate({ handoff })}
-            hint={handoffHint(task)}
-          />
-        </div>
-      )}
 
       {closed && error === null ? null : (
         <div className="flex flex-col gap-2 px-3 py-3">

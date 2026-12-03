@@ -22,7 +22,6 @@ type handoffRec struct {
 
 type handoffTask struct {
 	task
-	Handoff         bool         `json:"handoff"`
 	CurrentHandoffs []handoffRec `json:"currentHandoffs"`
 }
 
@@ -88,8 +87,8 @@ func TestHandoffAppendedForNeed(t *testing.T) {
 	p := e.project("/w/handoff")
 	a := e.task(p.ID, "Build API", map[string]any{"start": true})
 	b := e.task(p.ID, "Write docs", map[string]any{"startMode": "auto", "needs": []int64{a.ID}})
-	if got := e.handoffTask(b.ID); !got.Handoff || got.CurrentHandoffs == nil || len(got.CurrentHandoffs) != 0 {
-		t.Fatalf("task with needs: handoff must default on with no record yet: %+v", got)
+	if got := e.handoffTask(b.ID); got.CurrentHandoffs == nil || len(got.CurrentHandoffs) != 0 {
+		t.Fatalf("task with needs: no handoff record before launch: %+v", got)
 	}
 	thread := *a.ExternalSessionID
 	_ = e.fake.SetThread(thread, func(d *t3.ThreadDetail) {
@@ -159,22 +158,6 @@ func TestHandoffCapsReplyAndMarksTruncation(t *testing.T) {
 	}
 	if !strings.Contains(h.Text, "[Excerpt truncated;") {
 		t.Fatalf("missing truncation marker:\n%s", h.Text[len(h.Text)-200:])
-	}
-}
-
-func TestHandoffOffStillSendsJournalInstructions(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/off")
-	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"startMode": "auto", "needs": []int64{a.ID}, "handoff": false})
-	_ = e.fake.SetReply(*a.ExternalSessionID, t3.Reply{Text: "done"})
-	e.acceptSession(*a.ExternalSessionID)
-	got := e.handoffTask(b.ID)
-	if got.State != "running" || got.Handoff || len(got.CurrentHandoffs) != 0 {
-		t.Fatalf("handoff off: %+v", got)
-	}
-	if msg := e.lastMessage(); !strings.HasPrefix(msg, "reply OK\n\n<stage-journal>") {
-		t.Fatalf("prompt %q", msg)
 	}
 }
 
@@ -326,19 +309,32 @@ func TestHandoffReusedForSameAttempt(t *testing.T) {
 	}
 }
 
-func TestHandoffToggleRules(t *testing.T) {
+// The handoff toggle is gone (API v9, ADR 0017): create and update
+// refuse it naming the removal, and tasks carry no handoff field.
+func TestHandoffToggleRemoved(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/toggle")
 	a := e.task(p.ID, "a", nil)
-	if got := e.handoffTask(a.ID); !got.Handoff {
-		t.Fatal("handoff defaults on")
+	for _, v := range []any{false, true} {
+		var out struct {
+			Error string `json:"error"`
+		}
+		e.must("POST", "/api/tasks", e.taskBody(p.ID, "b", map[string]any{"needs": []int64{a.ID}, "handoff": v}), 400, &out)
+		if !strings.Contains(out.Error, "handoff was removed in API v9") {
+			t.Fatalf("create handoff=%v: %q", v, out.Error)
+		}
+		out.Error = ""
+		e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"handoff": v}, 400, &out)
+		if !strings.Contains(out.Error, "handoff was removed in API v9") {
+			t.Fatalf("update handoff=%v: %q", v, out.Error)
+		}
 	}
-	var out handoffTask
-	e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"handoff": false}, 200, &out)
-	if out.Handoff {
-		t.Fatal("PATCH handoff false")
+	var raw map[string]any
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", a.ID), nil, 200, &raw)
+	if _, ok := raw["handoff"]; ok {
+		t.Fatalf("task still returns handoff: %v", raw["handoff"])
 	}
-	e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"handoff": nil}, 400, nil)
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", a.ID), nil, 200, nil)
-	e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"handoff": true}, 409, nil)
+	if _, ok := raw["currentHandoffs"]; !ok {
+		t.Fatal("task detail lacks currentHandoffs")
+	}
 }

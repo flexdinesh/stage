@@ -73,6 +73,35 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	57: {{name: "current task sessions backfilled", seed: seedV0057TaskSessions, check: checkV0057TaskSessions}},
 	58: {{name: "existing machines notify; policy checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0058UpdatePolicy}},
 	59: {{name: "one open agent claim per task and per tree", seed: seedV0040SharedAccess, check: checkV0059AgentClaims}},
+	60: {{name: "handoff column dropped; startable tasks that had it off journaled", seed: seedV0060Handoff, check: checkV0060HandoffAlwaysOn}},
+}
+
+// seedV0060Handoff (0060): tasks with needs that had handoff off in each
+// state, one archived, one without needs and one with handoff on.
+func seedV0060Handoff(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO tasks(id, project_id, title, prompt, state, handoff, archived_at, connection_id) VALUES
+ (1, 4, 'Off backlog', 'p', 'backlog', false, NULL, 4),
+ (2, 4, 'Off failed', 'p', 'failed', false, NULL, 4),
+ (3, 4, 'Off done', 'p', 'done', false, NULL, 4),
+ (4, 4, 'Off archived', 'p', 'backlog', false, '2026-11-01T00:00:00.000000Z', 4),
+ (5, 4, 'Off without needs', 'p', 'backlog', false, NULL, 4),
+ (7, 4, 'On backlog', 'p', 'backlog', true, NULL, 4)`,
+		`INSERT INTO task_needs(task_id, need_id) VALUES (1, 6), (2, 6), (3, 6), (4, 6), (7, 6)`,
+	)(t, pool)
+}
+
+// checkV0060HandoffAlwaysOn: the column is gone and only the startable,
+// unarchived tasks with needs that had handoff off got a journal event.
+func checkV0060HandoffAlwaysOn(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tasks' AND column_name = 'handoff'`, "0")
+	const text = "Handoff is now always on: this task was saved with handoff off, and its next launch or claim brief carries each need's accepted result."
+	wantPGRows(t, pool, `SELECT task_id || ' ' || kind || ' ' || event_type || ' ' || text FROM journal_entries WHERE event_type = 'task_event' ORDER BY task_id`,
+		"1 event task_event "+text, "2 event task_event "+text)
+	seedV0032(`INSERT INTO tasks (id, project_id, title, prompt, connection_id) VALUES (20, 4, 'New', 'p', 4)`)(t, pool)
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {

@@ -107,6 +107,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	57: {{"current task sessions backfilled", seedV0057TaskSessions, checkV0057TaskSessions}},
 	58: {{"existing machines notify; policy checked", seedV0058Machines, checkV0058UpdatePolicy}},
 	59: {{"one open agent claim per task and per tree", seedV0040SharedAccess, checkV0059AgentClaims}},
+	60: {{"handoff column dropped; startable tasks that had it off journaled", seedV0060Handoff, checkV0060HandoffAlwaysOn}},
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {
@@ -130,6 +131,36 @@ func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {
 	mustExec(t, pool, `DELETE FROM tasks WHERE id=6`)
 	wantRows(t, pool, `SELECT count(*) FROM agent_claims`, "0")
 }
+
+// seedV0060Handoff (0060): tasks with needs that had handoff off in each
+// state, one archived, one without needs and one with handoff on.
+func seedV0060Handoff(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO tasks(id, project_id, title, prompt, state, handoff, archived_at, connection_id) VALUES
+ (1, 4, 'Off backlog', 'p', 'backlog', 0, NULL, 4),
+ (2, 4, 'Off failed', 'p', 'failed', 0, NULL, 4),
+ (3, 4, 'Off done', 'p', 'done', 0, NULL, 4),
+ (4, 4, 'Off archived', 'p', 'backlog', 0, '2026-11-01T00:00:00.000000Z', 4),
+ (5, 4, 'Off without needs', 'p', 'backlog', 0, NULL, 4),
+ (7, 4, 'On backlog', 'p', 'backlog', 1, NULL, 4)`)
+	mustExec(t, pool, `INSERT INTO task_needs(task_id, need_id) VALUES (1, 6), (2, 6), (3, 6), (4, 6), (7, 6)`)
+}
+
+// checkV0060HandoffAlwaysOn: the column is gone and only the startable,
+// unarchived tasks with needs that had handoff off got a journal event.
+func checkV0060HandoffAlwaysOn(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	if columnExists(t, pool, "tasks", "handoff") {
+		t.Fatal("tasks.handoff remains")
+	}
+	wantRows(t, pool, `SELECT task_id||' '||kind||' '||event_type||' '||text FROM journal_entries WHERE event_type = 'task_event' ORDER BY task_id`,
+		"1 event task_event "+handoffAlwaysOnJournal, "2 event task_event "+handoffAlwaysOnJournal)
+	mustExec(t, pool, `INSERT INTO tasks(id,project_id,title,prompt,connection_id) VALUES(20,4,'New','p',4)`)
+}
+
+// handoffAlwaysOnJournal is 0060's journal event text.
+const handoffAlwaysOnJournal = "Handoff is now always on: this task was saved with handoff off, and its next launch or claim brief carries each need's accepted result."
 
 func seedV0058Machines(t *testing.T, pool *sqlite.DB) {
 	t.Helper()

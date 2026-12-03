@@ -623,7 +623,9 @@ func TestCLIOverUnixSocket(t *testing.T) {
 	}
 }
 
-func TestHandoffFlags(t *testing.T) {
+// The handoff toggle is gone (always on): --handoff is an unknown flag
+// and task show prints no on/off line.
+func TestHandoffFlagRemoved(t *testing.T) {
 	h := newHarness(t)
 	p := h.project("/w/cli-handoff")
 	workspace := h.workspaceID(p)
@@ -633,28 +635,22 @@ func TestHandoffFlags(t *testing.T) {
 		t.Fatalf("add: %d %s", code, stderr)
 	}
 	a := decode[client.Task](t, stdout)
-	if !a.Handoff {
-		t.Fatalf("handoff defaults on: %+v", a)
-	}
-	code, stdout, stderr = h.run("", "task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "b", "--prompt", "y", "--needs", fmt.Sprint(a.ID), "--handoff=false", "--json")
+	code, stdout, stderr = h.run("", "task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "b", "--prompt", "y", "--needs", fmt.Sprint(a.ID), "--json")
 	if code != 0 {
 		t.Fatalf("add b: %d %s", code, stderr)
 	}
 	b := decode[client.Task](t, stdout)
-	if b.Handoff {
-		t.Fatalf("--handoff=false: %+v", b)
-	}
 	code, stdout, _ = h.run("", "task", "show", fmt.Sprint(b.ID))
-	if code != 0 || !strings.Contains(stdout, "handoff  off") {
+	if code != 0 || strings.Contains(stdout, "handoff  on") || strings.Contains(stdout, "handoff  off") {
 		t.Fatalf("show: %s", stdout)
 	}
-	code, stdout, _ = h.run("", "task", "edit", fmt.Sprint(b.ID), "--title", "b2", "--json")
-	if code != 0 || decode[client.Task](t, stdout).Handoff {
-		t.Fatalf("edit without --handoff keeps it: %s", stdout)
-	}
-	code, stdout, _ = h.run("", "task", "edit", fmt.Sprint(b.ID), "--handoff=true", "--json")
-	if code != 0 || !decode[client.Task](t, stdout).Handoff {
-		t.Fatalf("edit --handoff=true: %s", stdout)
+	for _, cmd := range [][]string{
+		{"task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "c", "--prompt", "z", "--needs", fmt.Sprint(a.ID), "--handoff=false"},
+		{"task", "edit", fmt.Sprint(b.ID), "--handoff=true"},
+	} {
+		if code, _, stderr := h.run("", cmd...); code == 0 || !strings.Contains(stderr, "handoff") {
+			t.Fatalf("%v: %d %s", cmd, code, stderr)
+		}
 	}
 }
 
