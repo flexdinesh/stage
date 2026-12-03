@@ -11,6 +11,13 @@ The bounded activity view and per-task attempt switcher are described in
 [DESIGN](../../DESIGN.md#sessions). Full transcripts and global session
 browsing stay in the harness.
 
+**Amended on 2026-12-04 by [ADR 0021](0021-agent-session-reads.md):**
+agents read requests, activity and the queue; answering, messaging and
+queue writes are a person's. The MCP and CLI write surfaces below
+(`respond_request`, `send_message`, `queued_messages` writes, `task
+respond|send`, `task queue` write flags) are removed, and the
+self-action guard no longer covers them.
+
 Task 06 revises [ADR 0006 decision 7](0006-codex-app-server-harness.md#decisions)
 for Codex approvals. The base already answers command and file-change
 approvals and `requestUserInput` questions through `thread/resume`.
@@ -73,7 +80,8 @@ shared session view and can add its own sections.
   matching operation. Adapters return `Busy` with guidance when the
   state does not fit. Timeline events omit message text.
 - HTTP, MCP and CLI have operation parity and apply the
-  `self_action_forbidden` guard.
+  `self_action_forbidden` guard. *Since ADR 0021, MCP and CLI only read;
+  the writes are human HTTP routes.*
 - The mode split ships for OpenCode in task 04 and T3 in task 05.
 
 ### D5. Native delivery

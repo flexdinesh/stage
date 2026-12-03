@@ -85,7 +85,7 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 | Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task`, `get_opening_prompt` |
 | Agent-run | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree` |
 | Acceptance | `reopen_task` (finish work with `report_task`) |
-| Interaction | `list_requests`, `respond_request`, `send_message` |
+| Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
 | Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
 | Schedules | `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule`, `preview_schedule` |
 | Snippets | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |
@@ -106,22 +106,19 @@ Tools that create tasks, write notes, adopt sessions or read context need the ca
 - `wait_task` polls the task every 3s until its state is in `until` (default `needs_input done failed interrupted cancelled`) or `timeoutSeconds` passes (default 600, max 3600). CLI `task wait` defaults to `--timeout 10m` and exits 3 on timeout.
 - `preview_schedule` returns the next three fire times of a cron in a zone.
 
-## Acceptance and interaction
+## Acceptance and session reads
 
 | Tool | Details |
 |---|---|
 | `reopen_task` | `taskId`, `requestId`, optional `revision` (the task's `acceptanceRevision`; a changed one fails). Your own task included; unclaimed dependents wait again |
 | `list_requests` | what a task's session waits on: approvals, questions, input, with options |
-| `respond_request` | `taskId`, `requestId`, and `option`, `text` or `answers`; optional `expectedStateRevision` |
-| `send_message` | `taskId`, `text`, optional `delivery` (`send`, `steer`, `queue`) and `expectedStateRevision` |
 | `get_session_activity` | `taskId`, optional `attempt` and `limit`. Bounded items, plan and changed files |
-| `queued_messages` | `taskId`, `action` (`list`, `cancel`, `steer`), and `id` for cancel or steer |
+| `queued_messages` | `taskId`. The current session's native queue |
 
 - Finish a task with `report_task`, your own included: it completes the task with your summary. There is no agent preview or complete; people review and complete in the app.
-- Stage refuses respond, send and queue writes on your own task or session (403 `self_action_forbidden`).
-- First answer wins: pass the task's `stateRevision` as `expectedStateRevision` when answering a task that needs input. If the user, another agent or the harness answered first, Stage sends nothing and returns 409 `already_answered` with the task's current state and revision.
+- Agents read any session, their own included, and never answer, message or reorder one: the user does that in Stage or the harness.
 - Leave other sessions' work to the user unless asked. An agent's completion is recorded as the agent's, with its caller session.
-- CLI: `stage task reopen|requests|respond|send|activity|queue|opening-prompt` ([CLI](/docs/reference/cli#tasks)).
+- CLI: `stage task reopen|requests|activity|queue|opening-prompt` ([CLI](/docs/reference/cli#tasks)).
 
 ## Context and destination
 

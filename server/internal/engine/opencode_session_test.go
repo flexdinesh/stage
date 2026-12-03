@@ -83,12 +83,10 @@ func TestContractOpenCodeSessionSurface(t *testing.T) {
 			}
 		}
 		check(http.MethodGet, "requests", "", true, 200, "Always allow go test *")
-		check(http.MethodPost, "requests/per_bash", `{"option":"always"}`, true, 403, "self_action_forbidden")
 		check(http.MethodPost, "requests/per_bash", `{"option":"always"}`, false, 200, "")
 		check(http.MethodPost, "requests/frm_confirm", `{"answers":{"confirm":["Yes"]}}`, false, 200, "")
 		check(http.MethodPost, "requests/per_bash", `{"option":"once"}`, false, 404, "")
 		check(http.MethodPost, "messages", `{"text":"work","delivery":"send"}`, false, 409, "Steer or queue instead.")
-		check(http.MethodPost, "messages", `{"text":"work","delivery":"steer"}`, true, 403, "self_action_forbidden")
 		check(http.MethodPost, "messages", `{"text":"work","delivery":"steer"}`, false, 200, "")
 		check(http.MethodPost, "messages", `{"text":"work","delivery":"queue"}`, false, 200, "")
 		check(http.MethodGet, "activity?limit=1", "", true, 200, `"path":"work.go"`)

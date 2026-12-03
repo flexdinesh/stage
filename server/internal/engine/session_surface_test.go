@@ -72,7 +72,6 @@ func TestContractSessionSurface(t *testing.T) {
 		foreign := execution.SessionRef{ConnectionID: session.ConnectionID, ExternalSessionID: "another-session"}
 		for _, mode := range []execution.Delivery{execution.DeliverySteer, execution.DeliveryQueue} {
 			body := fmt.Sprintf(`{"text":"private","delivery":%q}`, mode)
-			check(request(http.MethodPost, "messages", body, &session), 403, "self_action_forbidden")
 			check(request(http.MethodPost, "messages", body, &foreign), 200, "")
 		}
 		f.mu.Lock()
@@ -88,7 +87,8 @@ func TestContractSessionSurface(t *testing.T) {
 		var details []string
 		for _, ev := range events {
 			if ev.Cause != nil && ev.Cause.Kind == "session_message" {
-				if ev.Cause.Session == nil || *ev.Cause.Session != foreign || ev.Cause.TaskID != task.ID || ev.Actor.Kind != "personal" {
+				// A person's message names no caller session (ADR 0021).
+				if ev.Cause.Session != nil || ev.Cause.TaskID != task.ID || ev.Actor.Kind != "personal" {
 					t.Fatalf("delivery attribution %+v", ev)
 				}
 				details = append(details, ev.Detail)
@@ -170,7 +170,6 @@ func TestContractSessionSurface(t *testing.T) {
 			}
 		}
 		check(request(http.MethodGet, "activity?attempt=3", "", nil), 404, "not found")
-		check(request(http.MethodPost, "messages", `{"text":"private","delivery":"steer"}`, &session), 403, "self_action_forbidden")
 		f.mu.Lock()
 		f.surface = false
 		f.mu.Unlock()

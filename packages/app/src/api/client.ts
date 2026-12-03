@@ -322,12 +322,12 @@ export function createApi(transport: Transport) {
     moveQueuedMessage: (id: number, messageId: string, before: string | null) =>
       apiSend(`/tasks/${id}/queue/${encodeURIComponent(messageId)}/move`, post(before === null ? {} : { before })),
     /**
-     * Answers one request (400 the answer doesn't fit, 404 no longer pending, 403 `self_action_forbidden` from the task's own session). With
+     * Answers one request, a person only (400 the answer doesn't fit, 404 no longer pending, 403 `principal_forbidden` for an agent). With
      * `expectedStateRevision` (the task's `stateRevision`) the first answer wins: 409 `already_answered` when it moved on or was answered first.
      */
     respondRequest: (id: number, requestId: string, body: RequestResponse, expectedStateRevision?: number) =>
       apiFetch<Task>(`/tasks/${id}/requests/${encodeURIComponent(requestId)}`, post(expectedStateRevision === undefined ? body : { ...body, expectedStateRevision })),
-    /** Delivers a session message (409 `session_busy` when it can't take it now, 409 `already_answered` when a guarded reply lost, 403 `self_action_forbidden` from the task's own session). */
+    /** Delivers a session message, a person only (409 `session_busy` when it can't take it now, 409 `already_answered` when a guarded reply lost, 403 `principal_forbidden` for an agent). */
     sendMessage: (id: number, text: string, delivery?: Delivery, expectedStateRevision?: number) =>
       apiFetch<Task>(`/tasks/${id}/messages`, post({text, delivery, expectedStateRevision})),
     duplicateTask: (id: number, draft?: DuplicateTaskRequest) => apiFetch<Task>(`/tasks/${id}/duplicate`, post(draft)),

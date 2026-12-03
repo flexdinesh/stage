@@ -304,8 +304,8 @@ func TestSharedAccountsThroughHTTPSProxyAndUnix(t *testing.T) {
 	(transportRequest{method: "GET", path: "/api/me", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "GET", path: "/api/notifications/stream", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "GET", path: "/api/push/config", headers: cliHeaders}).send(t, anon, origin, 403, nil)
-	// Agents answer other sessions' requests (an empty answer is invalid).
-	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", headers: agentHeaders, body: "{}"}).send(t, anon, origin, 400, nil)
+	// Only people answer a session's requests (ADR 0021).
+	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", headers: agentHeaders, body: "{}"}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "PUT", path: "/api/harnesses/t3/settings", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	(transportRequest{method: "PUT", path: "/api/machines/1/harnesses/t3/settings", headers: agentHeaders}).send(t, anon, origin, 403, nil)
 	claims := http.Header{agentctx.CallerHeader: {"1:guessed"}, "Stage-Action-Agent": {"1"}}
@@ -549,7 +549,9 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 	} {
 		restricted.send(t, gw.HTTP, "http://stage", 403, nil)
 	}
-	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 400, nil)
+	// Only people answer a session's requests; agents still list them (ADR 0021).
+	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 403, nil)
+	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", 200, nil)
 	(transportRequest{method: "GET", path: api.GatewayPrefix + "/api/projects"}).send(t, gw.HTTP, "http://stage", 404, nil)
 	(transportRequest{method: "GET", path: "/api/me"}).send(t, gw.HTTP, "http://stage", 403, nil)
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, nil)

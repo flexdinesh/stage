@@ -133,7 +133,7 @@ func (s *Service) Respond(ctx context.Context, id int64, requestID string, r exe
 		} else if err != nil {
 			return harnessErr(err)
 		}
-		record, cancel := recordContext(ctx, db.Cause{Kind: "session_request", TaskID: id, Session: db.CallerRef(ctx), RequestID: requestID})
+		record, cancel := recordContext(ctx, db.Cause{Kind: "session_request", TaskID: id, RequestID: requestID})
 		defer cancel()
 		return s.store.RecordTaskAnswer(record, id, *t.Session, "session_response", "Answered a session request", expected)
 	})
@@ -191,7 +191,7 @@ func (s *Service) send(ctx context.Context, id int64, m execution.Message, expec
 			}
 			return harnessErr(err)
 		}
-		record, cancel := recordContext(ctx, db.Cause{Kind: "session_message", TaskID: id, Session: db.CallerRef(ctx)})
+		record, cancel := recordContext(ctx, db.Cause{Kind: "session_message", TaskID: id})
 		defer cancel()
 		if expected != nil {
 			return s.store.RecordTaskAnswer(record, id, *t.Session, "", detail, expected)
@@ -228,7 +228,7 @@ func (s *Service) answer(ctx context.Context, id int64, op execution.Op, expecte
 }
 
 // recordContext records a dispatched interaction even when the client
-// stopped waiting, attributed to cause (the caller session, the target task).
+// stopped waiting, attributed to cause (the target task).
 func recordContext(ctx context.Context, cause db.Cause) (context.Context, context.CancelFunc) {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	return db.WithWorkCause(record, cause), cancel

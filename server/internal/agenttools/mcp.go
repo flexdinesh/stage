@@ -11,7 +11,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -30,9 +29,7 @@ const guide = `Stage owns projects, tasks, trees, accepted results and journals.
 - Two ways to run work. Stage-driven: start_task, start_tree or an auto tree launches each task into a new harness session and observes it. Agent-driven: you run the work yourself, in this session, others or subagents, and Stage is your data source and status record. get_tree with brief=true ({cli} tree show ID --brief) gives the order (members on one level may run in parallel; a task may start once every need is completed), prompts and accepted results. claim_tree ({cli} tree claim ID) stops Stage launching members of that tree until release_tree. claim_task ({cli} task claim ID) marks a task running and returns its brief; then report_task: done with summary, branch, worktree, prUrl ({cli} task done ID --summary TEXT) completes it with your summary as the accepted result and releases dependents (complete=false or --no-complete leaves it for review); failed with reason ({cli} task fail ID --reason TEXT); release_task ({cli} task release ID) hands it back.
 - report_task is the one way an agent finishes a task, its own included: a claimed task, a Stage-launched one (Stage stops following the original session) or one already done for review. If you finish a Stage-launched task, or continue it in another session or app, report it ({cli} task done ID --summary TEXT). reopen_task ({cli} task reopen ID) reopens a completed task, your own included.
 - Append findings and outcomes with append_note. Provide taskId for a task note, or treeId and the current sourceTaskId for a tree conclusion. Reuse requestId only for identical retries. Leave other sessions' work to the user unless asked: when asked to complete a task another session finished (done, awaiting review), report it done with your summary.
-- Use list_requests to read pending requests and get_session_activity to read bounded recent activity, including on your own task. Pass attempt to read activity from a past session listed by get_task. Past attempts are read-only.
-- Use respond_request and send_message on other tasks' current sessions. Send starts a new turn after the previous one ends. Steer adds input to a running turn. Queue asks the harness to deliver a message as the next turn. Read the declared operation and its reason if the harness cannot take the action. Pass expectedStateRevision when answering a task that needs input so the first Stage answer wins.
-- Use queued_messages to list the current session's native queue where queueManage is available. Cancel and steer actions apply to other tasks' sessions, as do edit (queueEdit) and move (queueReorder). CLI equivalents are {cli} task requests, respond, send, activity and queue.
+- Read other sessions, including your own task's: list_requests for pending requests, get_session_activity for bounded recent activity (pass attempt for a past session listed by get_task) and queued_messages for the native queue where queueManage is available. CLI equivalents are {cli} task requests, activity and queue. You never answer, message or reorder a session: the user does that in Stage or the harness.
 - For a shared server, use the agent address in the launch instructions or the configured Stage MCP integration. Keep passwords and credentials out of prompts, notes and callerSession.
 - Use list_tasks with originSession to find work you created. Use read_ref with a Stage task, tree, schedule, project or journal entry link, a harness session link or a scoped session; get_project and get_project_group read a project or group by id. get_task returns stored results and available links. Use the native harness for the conversation.
 - create_schedule queues recurring work. Use get_task, get_tree, list_tasks or wait_task for progress. The CLI exposes the same workflows through {cli} task, tree, schedule, sessions adopt and show. Run {cli} help for flags.`
@@ -195,10 +192,6 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 		reflect.TypeFor[db.Optional[string]]():      {Types: []string{"string", "null"}},
 		reflect.TypeFor[db.Optional[int64]]():       {Types: []string{"integer", "null"}},
 		reflect.TypeFor[db.Optional[ConfigInput]](): nullableConfigSchema,
-		reflect.TypeFor[execution.Delivery](): {Type: "string", Enum: []any{
-			string(execution.DeliverySend), string(execution.DeliverySteer), string(execution.DeliveryQueue),
-		}},
-		reflect.TypeFor[QueueAction](): {Type: "string", Enum: []any{"list", "cancel", "steer", "edit", "move"}},
 	}})
 	if err != nil {
 		panic(fmt.Sprintf("MCP tool %s input schema: %v", name, err))

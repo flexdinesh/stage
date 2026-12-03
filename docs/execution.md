@@ -676,9 +676,9 @@ for a designated option. A question group takes answers keyed by question
 ID, using option labels or custom text when allowed. An input takes free
 text. A preview can describe the command, path, URL or input the request
 acts on. A request that is no longer pending returns `ErrNotFound` (404).
-A successful follow-up records a task timeline entry. Users and agents can
-send and respond, never from the task's own session
-(`self_action_forbidden`, [ADR 0011](adr/0011-agent-operation-parity.md)). Claude Code supplies both operations, with responses requiring
+A successful follow-up records a task timeline entry. Only people send,
+respond and change the queue; agents read requests, activity and the queue
+([ADR 0021](adr/0021-agent-session-reads.md)). Claude Code supplies both operations, with responses requiring
 its hook receiver. T3 supplies both for its questions and messages
 ([T3 interaction](#t3-interaction)). OpenCode supplies both for its
 permissions, the forms Stage can show and messages
@@ -742,10 +742,10 @@ yet answered (`answered_revision`), else 409 `already_answered`. It holds
 the lock through the harness call and the record, which sets
 `answered_revision` in the same write as the event, then observes the
 session after unlocking. Without the revision nothing is locked or
-required. The user and agents race only through Stage:
+required. Answers race only through Stage (people, [ADR 0021](adr/0021-agent-session-reads.md)):
 an answer typed directly in the harness cannot be prevented, and the
-loser's later send queues behind it or is `Busy`. Send and respond record
-the caller session as `Cause.Session` and the target as `Cause.TaskID`.
+loser's later send queues behind it or is `Busy`. Send, respond and queue
+writes record the target as `Cause.TaskID` and no caller session.
 
 ### Actions and facts
 

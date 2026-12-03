@@ -13,7 +13,12 @@ import (
 
 // Interaction with a task's running session (docs/api.md "Session
 // interaction"). A harness without the operation answers 409
-// operation_unavailable.
+// operation_unavailable. Agents read requests, the queue and activity;
+// only a person answers, messages or changes the queue (ADR 0021).
+
+// sessionWriteMsg is the 403 principal_forbidden an agent gets on a
+// session write (humanSurface).
+const sessionWriteMsg = "Only a person answers, messages or reorders a session, in the Stage app or the harness. Agents read requests, the queue and activity."
 
 func (s *server) taskRequests(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
@@ -43,11 +48,11 @@ func (s *server) taskQueue(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) changeTaskQueue(steer bool) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
+		if !humanSurface(w, r, sessionWriteMsg) {
+			return nil
+		}
 		id, err := pathID(r)
 		if err != nil {
-			return err
-		}
-		if _, refused, err := s.selfAction(w, r, id, "An agent cannot change its own session's queue."); err != nil || refused {
 			return err
 		}
 		change := s.Engine.Coordinator.CancelQueued
@@ -74,11 +79,11 @@ type MoveQueuedRequest struct {
 }
 
 func (s *server) editTaskQueue(w http.ResponseWriter, r *http.Request) error {
+	if !humanSurface(w, r, sessionWriteMsg) {
+		return nil
+	}
 	id, err := pathID(r)
 	if err != nil {
-		return err
-	}
-	if _, refused, err := s.selfAction(w, r, id, "An agent cannot change its own session's queue."); err != nil || refused {
 		return err
 	}
 	var in EditQueuedRequest
@@ -93,11 +98,11 @@ func (s *server) editTaskQueue(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) moveTaskQueue(w http.ResponseWriter, r *http.Request) error {
+	if !humanSurface(w, r, sessionWriteMsg) {
+		return nil
+	}
 	id, err := pathID(r)
 	if err != nil {
-		return err
-	}
-	if _, refused, err := s.selfAction(w, r, id, "An agent cannot change its own session's queue."); err != nil || refused {
 		return err
 	}
 	var in MoveQueuedRequest
@@ -138,21 +143,6 @@ func (s *server) taskActivity(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"activity": out})
 	return nil
-}
-
-// selfAction refuses (403 self_action_forbidden, true) a request whose
-// caller session (agentctx.CallerHeader, which the CLI and MCP tools send)
-// belongs to task id: an agent may answer or message other sessions, or
-// change their queues, never its own. It applies to any principal naming a
-// caller. Best effort: a request naming no caller session passes. It returns
-// the named caller session for attribution.
-func (s *server) selfAction(w http.ResponseWriter, r *http.Request, id int64, msg string) (*db.SessionRef, bool, error) {
-	ref, own, err := s.callerOwns(r, id)
-	if err != nil || !own {
-		return ref, false, err
-	}
-	writeJSON(w, http.StatusForbidden, map[string]string{"error": msg, "code": "self_action_forbidden"})
-	return ref, true, nil
 }
 
 // callerOwns reports whether the request's caller session belongs to task
@@ -211,7 +201,7 @@ func callerSession(ctx context.Context) (db.CallerSession, bool, error) {
 	return c, ok, nil
 }
 
-// selfForbidden is 403 self_action_forbidden (selfAction) as an error.
+// selfForbidden is 403 self_action_forbidden as an error.
 type selfForbidden struct{ msg string }
 
 func (e selfForbidden) Error() string { return e.msg }
@@ -230,14 +220,14 @@ func (s *server) forbidSelfSessionAction(r *http.Request, id int64) error {
 	return nil
 }
 
-// respondRequest answers a pending request of task id's session; never
-// from that session itself (selfAction).
+// respondRequest answers a pending request of task id's session; a
+// person only (humanSurface).
 func (s *server) respondRequest(w http.ResponseWriter, r *http.Request) error {
+	if !humanSurface(w, r, sessionWriteMsg) {
+		return nil
+	}
 	id, err := pathID(r)
 	if err != nil {
-		return err
-	}
-	if _, refused, err := s.selfAction(w, r, id, "An agent cannot answer its own session's request. The user answers it in Stage or in the harness."); err != nil || refused {
 		return err
 	}
 	var in struct {
@@ -255,14 +245,14 @@ func (s *server) respondRequest(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// sendMessage sends task id's session a message; never from that session
-// itself (selfAction).
+// sendMessage sends task id's session a message; a person only
+// (humanSurface).
 func (s *server) sendMessage(w http.ResponseWriter, r *http.Request) error {
+	if !humanSurface(w, r, sessionWriteMsg) {
+		return nil
+	}
 	id, err := pathID(r)
 	if err != nil {
-		return err
-	}
-	if _, refused, err := s.selfAction(w, r, id, "An agent cannot message its own session."); err != nil || refused {
 		return err
 	}
 	// The coordinator gives each call its request ID.

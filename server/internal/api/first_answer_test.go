@@ -159,9 +159,9 @@ func TestGuardedRespond(t *testing.T) {
 	}
 }
 
-// Send and respond record the caller session as the cause and keep the
-// target task in Cause.TaskID; without a caller only the target is named.
-func TestAnswerRecordsCallerCause(t *testing.T) {
+// Send and respond are a person's (ADR 0021): the cause names the target
+// task and no session, even when the request names a caller session.
+func TestAnswerRecordsTargetCause(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/first-answer-cause")
 	a := e.task(p.ID, "target", map[string]any{"start": true})
@@ -174,7 +174,7 @@ func TestAnswerRecordsCallerCause(t *testing.T) {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body)
 	}
 	cause := e.lastEvent(a.ID, "task_event").Cause
-	if cause == nil || cause.Kind != "session_message" || cause.TaskID != a.ID || cause.Session == nil || *cause.Session != caller {
+	if cause == nil || cause.Kind != "session_message" || cause.TaskID != a.ID || cause.Session != nil {
 		t.Fatalf("send cause: %+v", cause)
 	}
 
@@ -186,16 +186,7 @@ func TestAnswerRecordsCallerCause(t *testing.T) {
 		t.Fatalf("respond: %d %s", rec.Code, rec.Body)
 	}
 	cause = e.lastEvent(a.ID, "session_response").Cause
-	if cause == nil || cause.Kind != "session_request" || cause.TaskID != a.ID || cause.RequestID != rid || cause.Session == nil || *cause.Session != caller {
+	if cause == nil || cause.Kind != "session_request" || cause.TaskID != a.ID || cause.RequestID != rid || cause.Session != nil {
 		t.Fatalf("respond cause: %+v", cause)
-	}
-
-	rid, err = e.fake.AddUserInput(*a.ExternalSessionID, []t3.Question{{ID: "q", Question: "Again?", Options: []t3.QuestionOption{{Label: "Yes"}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/requests/%s", a.ID, rid), map[string]any{"answers": map[string][]string{"q": {"Yes"}}}, 200, nil)
-	if cause = e.lastEvent(a.ID, "session_response").Cause; cause == nil || cause.Session != nil || cause.TaskID != a.ID {
-		t.Fatalf("respond cause without caller: %+v", cause)
 	}
 }

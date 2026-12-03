@@ -87,51 +87,6 @@ func (c *Client) QueuedMessages(ctx context.Context, id int64) (SessionQueue, er
 	return out, err
 }
 
-func (c *Client) CancelQueued(ctx context.Context, id int64, queueID string, caller *db.SessionRef) error {
-	return c.doCaller(ctx, http.MethodDelete, taskPath(id, "queue/"+url.PathEscape(queueID)), nil, caller, nil)
-}
-
-func (c *Client) PromoteQueued(ctx context.Context, id int64, queueID string, caller *db.SessionRef) error {
-	return c.doCaller(ctx, http.MethodPost, taskPath(id, "queue/"+url.PathEscape(queueID)+"/steer"), nil, caller, nil)
-}
-
-func (c *Client) EditQueued(ctx context.Context, id int64, queueID, text string, caller *db.SessionRef) error {
-	body := map[string]string{"text": text}
-	return c.doCaller(ctx, http.MethodPatch, taskPath(id, "queue/"+url.PathEscape(queueID)), body, caller, nil)
-}
-
-// MoveQueued moves a queued message before another, or to the end when
-// before is empty.
-func (c *Client) MoveQueued(ctx context.Context, id int64, queueID, before string, caller *db.SessionRef) error {
-	body := map[string]string{"before": before}
-	return c.doCaller(ctx, http.MethodPost, taskPath(id, "queue/"+url.PathEscape(queueID)+"/move"), body, caller, nil)
-}
-
-// Respond answers a pending request of a task's session. expected
-// (expectedStateRevision, nil: unguarded) makes it a guarded answer: 409
-// already_answered when the task moved on or was answered first.
-func (c *Client) Respond(ctx context.Context, id int64, requestID string, in execution.Response, expected *int64, caller *db.SessionRef) (Task, error) {
-	var out Task
-	body := struct {
-		execution.Response
-		ExpectedStateRevision *int64 `json:"expectedStateRevision,omitempty"`
-	}{in, expected}
-	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "requests/"+url.PathEscape(requestID)), body, caller, &out)
-	return out, err
-}
-
-// SendMessage sends a task's session a message; expected as in Respond.
-func (c *Client) SendMessage(ctx context.Context, id int64, in execution.Message, expected *int64, caller *db.SessionRef) (Task, error) {
-	var out Task
-	body := struct {
-		Text                  string             `json:"text"`
-		Delivery              execution.Delivery `json:"delivery,omitempty"`
-		ExpectedStateRevision *int64             `json:"expectedStateRevision,omitempty"`
-	}{in.Text, in.Delivery, expected}
-	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "messages"), body, caller, &out)
-	return out, err
-}
-
 // doCaller is do naming the caller session (nil: none).
 func (c *Client) doCaller(ctx context.Context, method, path string, body any, caller *db.SessionRef, out any) error {
 	b, err := json.Marshal(body)
