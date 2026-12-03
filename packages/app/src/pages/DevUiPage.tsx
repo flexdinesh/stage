@@ -11,7 +11,8 @@ import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
 import { HarnessFields } from "../components/HarnessFields.tsx";
 import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
 import { LaunchMeta } from "../components/LaunchMeta.tsx";
-import { launchParts } from "../lib/capabilities.ts";
+import { launchParts, runSummary } from "../lib/capabilities.ts";
+import { RunLine } from "../components/TaskRunLine.tsx";
 import { rowRequestAction } from "../lib/requests.ts";
 import { composerDelivery } from "../lib/sessionComposer.ts";
 import { FIXTURE_ACTIVITY, FIXTURE_DELIVERY } from "../harnesses/index.ts";
@@ -560,6 +561,14 @@ export function DevUiPage() {
         </Panel>
         <Panel title="Codex session">
           <LaunchMeta parts={launchParts(SAMPLE_CONFIG, SAMPLE_CAPS)} reported={{ branch: "codex/fix-empty-state", directory: "~/src/zero/.worktrees/fix-empty-state" }} harness="Codex" />
+        </Panel>
+        <Panel title="Run line" meta="components/TaskRunLine.tsx · task rows, tree view rows">
+          <div className="flex flex-col gap-2 font-mono text-meta text-muted">
+            <RunLine harness="hosted" connection={null} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
+            <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS)} />
+            <RunLine harness="hosted" connection="worker" run={runSummary({ ...SAMPLE_CONFIG, model: "gpt-5-mini", options: [] }, SAMPLE_CAPS)} />
+            <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS, true)} />
+          </div>
         </Panel>
       </Section>
 

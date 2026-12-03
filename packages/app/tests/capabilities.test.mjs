@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OPERATION_LABELS, capabilityLines, configParts, launchParts, optionsFor, prefillConfig } from "../src/lib/capabilities.ts";
+import { OPERATION_LABELS, capabilityLines, configParts, launchParts, optionsFor, prefillConfig, runSummary } from "../src/lib/capabilities.ts";
 
 test("config parts: the launch parts, led by the harness default when no model was chosen", () => {
   const caps = {
@@ -19,6 +19,40 @@ test("config parts: the launch parts, led by the harness default when no model w
   ]);
   assert.deepEqual(configParts(null, caps), [{ label: "Model", value: "Harness default" }]);
   assert.deepEqual(configParts(undefined, undefined), [{ label: "Model", value: "Harness default" }]);
+});
+
+test("run summary: short values in launch order, a muted default model, the whole config for hover", () => {
+  const caps = {
+    models: [{ id: "m1", label: "Model One", group: "", available: true, options: [{ id: "effort", label: "Reasoning effort", values: ["low", "high"], valueLabels: { high: "High" }, default: "low" }], permissions: null }],
+    options: [{ id: "worktree", kind: "boolean", label: "Worktree", values: [true, false], default: false }],
+    permissions: [{ id: "full", label: "Full access", available: true }],
+    modes: [{ id: "plan", label: "Plan", available: true }],
+    modeLabel: "Agent",
+  };
+  const config = { model: "m1", options: [{ id: "effort", value: "high" }, { id: "worktree", value: true }], permission: "full", mode: "plan" };
+  assert.deepEqual(runSummary(config, caps), {
+    values: ["Model One", "Worktree on", "High", "Full access", "Plan"],
+    defaultModel: false,
+    detail: "Model: Model One · Worktree: On · Reasoning effort: High · Permission: Full access · Agent: Plan",
+  });
+  // A default choice is no choice; the harness's default model leads, muted, and the tooltip says so.
+  assert.deepEqual(runSummary({ model: "m1", options: [{ id: "effort", value: "low" }], permission: "", mode: "" }, caps).values, ["Model One"]);
+  assert.deepEqual(runSummary({ model: "", options: [], permission: "full", mode: "" }, caps), {
+    values: ["Full access"],
+    defaultModel: true,
+    detail: "Model: Harness default · Permission: Full access",
+  });
+  assert.deepEqual(runSummary(null, caps), { values: [], defaultModel: true, detail: "Model: Harness default" });
+});
+
+test("run summary: raw ids before capabilities answer, and an adopted session claims no default", () => {
+  const config = { model: '["anthropic","claude-opus-5-5"]', options: [{ id: "effort", value: "max" }], permission: "", mode: "" };
+  assert.deepEqual(runSummary(config, undefined), {
+    values: ["claude-opus-5-5", "max"],
+    defaultModel: false,
+    detail: "Model: claude-opus-5-5 · effort: max",
+  });
+  assert.deepEqual(runSummary({ model: "", options: [], permission: "", mode: "" }, undefined, true), { values: [], defaultModel: false, detail: "" });
 });
 
 test("options are the harness-wide ones, then the model's own", () => {
