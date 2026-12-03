@@ -77,6 +77,13 @@ export function LoadCount({ load }: { load: ProjectLoad }) {
 }
 
 /**
+ * The active row box drawn on an overlay above the row's children, so a filled control at the edge (the `…` menu's
+ * hover, rename's Save and Cancel) never paints over the box.
+ */
+const activeProjectRowClass =
+  "bg-panel after:pointer-events-none after:absolute after:inset-0 after:shadow-[inset_0_0_0_1px_var(--line-strong)]";
+
+/**
  * A scope row: the row button picks the scope and ends on its marks, then its count, at the right edge. `actions` (a
  * project's menu) lays over that end on laptop, shown on hover, keyboard focus or while open; on touch it follows the
  * row, and a spacer keeps counts aligned where there is none. `editing` replaces the row button (a rename in place).
@@ -108,7 +115,7 @@ function ProjectItem({
 }) {
   const overlay = !touch && editing === undefined && actions !== undefined && actions !== null;
   return (
-    <li className={cx("group/project relative flex items-stretch", selected ? activeRowClass : "hover:bg-panel")}>
+    <li className={cx("group/project relative flex items-stretch", selected ? activeProjectRowClass : "hover:bg-panel")}>
       {editing ?? (
         <button
           type="button"
