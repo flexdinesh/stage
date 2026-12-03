@@ -20,7 +20,8 @@ import (
 // attributed to the agent and its session, and releases the auto
 // dependent; reopen_task needs no revision. It reads its own session's
 // requests, whether its caller comes from its environment or the HTTP MCP
-// header, and has no tool to answer or message a session (ADR 0020).
+// header; it has no tool to answer or message one (ADR 0020, see
+// TestToolList).
 func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
@@ -39,12 +40,7 @@ func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	header := fmt.Sprintf("%d:%s", self.ConnectionID, self.ExternalSessionID)
 
 	envCaller := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}})
-	for name, cs := range map[string]*mcp.ClientSession{"env": envCaller, "header": mustTransport(t, e, "http", header)} {
-		for _, tool := range []string{"respond_request", "send_message"} {
-			if msg := call(t, cs, tool, map[string]any{"taskId": worker.ID}, nil); msg == "" {
-				t.Fatalf("%s: removed tool %s ran", name, tool)
-			}
-		}
+	for _, cs := range map[string]*mcp.ClientSession{"env": envCaller, "header": mustTransport(t, e, "http", header)} {
 		var requests agenttools.RequestsOut
 		mustCall(t, cs, "list_requests", map[string]any{"taskId": worker.ID}, &requests)
 	}
