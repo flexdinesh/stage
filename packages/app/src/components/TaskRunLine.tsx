@@ -1,7 +1,8 @@
 // Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark and name, the
 // connection's label when another live connection runs the same harness, then the model and each non-default choice
 // in the harness's own labels (lib/capabilities.ts runSummary). A default model reads muted; chosen values in Ink.
-// The whole launch config is the line's tooltip.
+// The whole launch config is the line's tooltip. The line is inline text, not a wrapping flex row, so a row can wrap
+// it or cut it to one line with an ellipsis (the tree list does on wide lists).
 import type { ReactNode } from "react";
 import { useConnectionCapabilities, useHarnesses } from "../api/queries.ts";
 import type { Harness, Task } from "../api/types.ts";
@@ -12,15 +13,22 @@ import { cx } from "./ui.tsx";
 
 type RunTask = Pick<Task, "harness" | "connectionId" | "connectionActive" | "connectionLabel" | "executionConfig" | "adopted">;
 
+/** Keeps a separator on the line of the value it introduces. */
+const NBSP = " ";
+
 /** One value after the harness; its separator travels with it when the line wraps. */
 function Part({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
   return (
-    <span className={cx("inline-flex min-w-0 items-center gap-1.5", muted ? "text-muted" : "text-fg")}>
-      <span aria-hidden className="text-muted">
-        ·
+    <>
+      {" "}
+      <span className={cx("break-words", muted ? "text-muted" : "text-fg")}>
+        <span aria-hidden className="text-muted">
+          ·
+        </span>
+        {NBSP}
+        {children}
       </span>
-      <span className="min-w-0 break-words">{children}</span>
-    </span>
+    </>
   );
 }
 
@@ -62,17 +70,22 @@ export function RunLine({
   const name = kindName(harness);
   const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ");
   return (
-    <span title={title} className={cx("inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5", className)}>
-      <span className="inline-flex items-center gap-[5px] text-fg">
+    <span title={title} className={cx("min-w-0", className)}>
+      <span className="inline-flex items-center gap-[5px] align-top whitespace-nowrap text-fg">
         <HarnessMark kind={harness} label={false} />
         {name}
       </span>
-      {connection === null ? null : <span className="text-muted">{connection}</span>}
+      {connection === null ? null : (
+        <>
+          {" "}
+          <span className="break-words text-muted">{connection}</span>
+        </>
+      )}
       {run.defaultModel ? <Part muted>default model</Part> : null}
       {run.values.map((v, i) => (
         <Part key={i}>{v}</Part>
       ))}
-      {trailing}
+      {trailing === undefined ? null : <> {trailing}</>}
     </span>
   );
 }

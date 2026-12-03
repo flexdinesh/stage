@@ -15,13 +15,18 @@ import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, use
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
-/** The task's status chips (see `statusChips`). `className` styles an open task's chip (a completed one ignores it). */
+/**
+ * The task's status chips (see `statusChips`). `className` styles an open task's chip (a completed one ignores it);
+ * `groupClassName` lays out two chips (side by side by default).
+ */
 export function NodeChip({
   task,
   className,
+  groupClassName,
 }: {
   task: Pick<Task, "state" | "readiness" | "acceptanceId" | "connectionId" | "workspaceId">;
   className?: string | undefined;
+  groupClassName?: string | undefined;
 }) {
   // A ready task its connection cannot launch reads backlog.
   const blocked = useLaunchGate()(task) !== null;
@@ -33,7 +38,7 @@ export function NodeChip({
       </Chip>
     );
   });
-  return chips.length === 1 ? <>{chips}</> : <span className="inline-flex flex-wrap gap-1">{chips}</span>;
+  return chips.length === 1 ? <>{chips}</> : <span className={cx("inline-flex flex-wrap gap-1", groupClassName)}>{chips}</span>;
 }
 
 /** Needs that keep a task blocked (not accepted yet), and those among them that failed. */
@@ -119,10 +124,12 @@ export function NodeAction({ task, className, review = true, secondary = false }
 }
 
 /**
- * One member as a graph list row: level (first row of a level only; laptop), state chip, `#id` and title with project
- * and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. Laptop rows sit
- * on the list's subgrid; phone rows wrap. Needs input takes the yellow edge; the selected row an inset Ink outline. The title
- * selects the row on lg+ (side panel) and opens the task below lg.
+ * One member as a graph list row: level (first row of a level only; wide list), state chips (stacked), `#id` and title
+ * with project and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. The
+ * layout follows the list's width (`@container/tree` in TreeView), not the viewport, so the side panel narrowing it
+ * never breaks a row: wide lists sit on the list's subgrid; narrow ones wrap like phone rows. Needs input takes the
+ * yellow edge; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task
+ * below lg.
  */
 export function TreeNode({
   task,
@@ -153,17 +160,22 @@ export function TreeNode({
     <li
       data-node={task.id}
       className={cx(
-        "relative flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2 last:border-b-0 md:col-span-6 md:grid md:min-h-[52px] md:grid-cols-subgrid md:gap-0 md:px-0 md:py-1.5",
+        "relative flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2 last:border-b-0 @3xl/tree:col-span-6 @3xl/tree:grid @3xl/tree:min-h-[52px] @3xl/tree:grid-cols-subgrid @3xl/tree:gap-0 @3xl/tree:px-0 @3xl/tree:py-1.5",
         endsLevel ? "border-line-strong" : "border-line",
         needEdgeClass(task.state === "needs_input"),
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
     >
-      <Meta small className="tabular max-md:hidden md:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
-      <span className="order-3 md:order-none md:px-2">
-        <NodeChip task={task} className={task.state === "backlog" ? "border-dashed" : undefined} />
+      <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
+      <span className="order-3 @3xl/tree:order-none @3xl/tree:px-2">
+        {/* Two chips stack, so they never widen the State column for every row. */}
+        <NodeChip
+          task={task}
+          className={task.state === "backlog" ? "border-dashed" : undefined}
+          groupClassName="@3xl/tree:flex-col @3xl/tree:items-start"
+        />
       </span>
-      <span className="order-1 flex min-w-0 basis-full flex-col gap-0.5 md:order-none md:basis-auto md:px-2">
+      <span className="order-1 flex min-w-0 basis-full flex-col gap-0.5 @3xl/tree:order-none @3xl/tree:basis-auto @3xl/tree:px-2">
         <span className="flex min-w-0 items-baseline gap-1.5">
           <IdTag id={task.id} />
           <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} className={cx(titleCls, "max-lg:hidden")}>
@@ -173,22 +185,29 @@ export function TreeNode({
             {task.title}
           </TextLink>
         </span>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono text-meta text-fg [overflow-wrap:anywhere]">
-          {task.projectTitle}
+        {/*
+          One line with an ellipsis on a wide list (each part keeps its tooltip), wrapped on a narrow one. A wide row's
+          height must not depend on the list's width: WebKit keeps a subgrid row's old height when the side panel
+          narrows the list, so a line that wrapped there spilled past the row.
+        */}
+        <span className="block min-w-0 font-mono text-meta text-fg [overflow-wrap:anywhere] @3xl/tree:truncate">
+          {task.projectTitle}{" "}
           <span aria-hidden className="text-muted">
             /
-          </span>
-          {/* Stays beside the project and wraps inside itself, so the project never sits alone on a line. */}
-          <TaskRunLine task={task} className="min-w-[12ch] flex-1" />
+          </span>{" "}
+          <TaskRunLine task={task} />
         </span>
-        <AgentRunLine task={task} />
+        <AgentRunLine task={task} className="@3xl/tree:*:truncate" />
       </span>
-      <Meta className="order-4 tabular md:order-none md:truncate md:px-2" {...(failed.length > 0 ? { title: `blocked by failed ${ids(failed)}` } : {})}>
+      <Meta
+        className="order-4 tabular @3xl/tree:order-none @3xl/tree:truncate @3xl/tree:px-2"
+        {...(task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed ${ids(failed)}` : ""}` })}
+      >
         {task.needs.length === 0 ? (
-          <span className="max-md:hidden">root</span>
+          <span className="@max-3xl/tree:hidden">root</span>
         ) : (
           <>
-            <span className="md:hidden">needs </span>
+            <span className="@3xl/tree:hidden">needs </span>
             {task.needs.map((id, i) => (
               <span key={id} className={cx(failed.includes(id) && "text-bad")}>
                 {i === 0 ? "" : " "}#{id}
@@ -199,14 +218,14 @@ export function TreeNode({
       </Meta>
       <span
         className={cx(
-          "order-5 font-mono text-meta tabular md:order-none md:px-2 md:text-right",
+          "order-5 font-mono text-meta tabular @3xl/tree:order-none @3xl/tree:px-2 @3xl/tree:text-right",
           task.state === "needs_input" ? "text-need-fg" : "text-fg",
         )}
         title={`${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`}
       >
         {when.text}
       </span>
-      <span className="order-6 ml-auto flex justify-end md:order-none md:ml-0 md:pr-3 md:pl-2">
+      <span className="order-6 ml-auto flex justify-end @3xl/tree:order-none @3xl/tree:ml-0 @3xl/tree:pr-3 @3xl/tree:pl-2">
         <NodeAction task={task} pending={pending} />
       </span>
     </li>

@@ -4,8 +4,12 @@ import { layoutLevels } from "../../lib/trees.ts";
 import { TreeNode } from "./TreeNode.tsx";
 import { Skeleton, SkeletonBar, cx, rowClass } from "../ui.tsx";
 
-/** Laptop columns: level, state, task, needs, in state, action (rows join the list's subgrid). */
-const COLUMNS = "md:grid md:grid-cols-[44px_auto_minmax(0,1fr)_minmax(72px,auto)_auto_auto]";
+/**
+ * Wide-list columns: level, state, task, needs (up to 8rem, then truncated), in state, action (rows join the list's
+ * subgrid). They switch on the list's own width (`@container/tree`), not the viewport: the side panel narrows the list
+ * without changing the viewport. Only the task column gives up width.
+ */
+const COLUMNS = "@3xl/tree:grid @3xl/tree:grid-cols-[44px_auto_minmax(0,1fr)_fit-content(8rem)_auto_auto]";
 
 const HEAD = ["L", "State", "Task", "Needs", "In state", ""];
 
@@ -26,33 +30,35 @@ export function TreeView({
   const byId = useMemo(() => new Map(tree.tasks.map((t) => [t.id, t])), [tree.tasks]);
 
   return (
-    <ul className={COLUMNS} aria-label="Tree tasks in level order">
-      <li aria-hidden className="col-span-6 grid-cols-subgrid border-b border-line max-md:hidden md:grid">
-        {HEAD.map((h, i) => (
-          <span key={i} className={`label-caps py-1.5 text-muted ${i === 0 ? "pl-3" : "px-2"} ${i === 4 ? "text-right" : ""}`}>
-            {h}
-          </span>
-        ))}
-      </li>
-      {levels.flatMap((band, l) =>
-        band.map((id, i) => {
-          const task = byId.get(id);
-          if (task === undefined) return null;
-          return (
-            <TreeNode
-              key={id}
-              task={task}
-              byId={byId}
-              level={l}
-              firstOfLevel={i === 0}
-              endsLevel={i === band.length - 1 && l < levels.length - 1}
-              selected={selected === id}
-              onSelect={onSelect}
-            />
-          );
-        }),
-      )}
-    </ul>
+    <div className="@container/tree">
+      <ul className={COLUMNS} aria-label="Tree tasks in level order">
+        <li aria-hidden className="col-span-6 grid-cols-subgrid border-b border-line @max-3xl/tree:hidden @3xl/tree:grid">
+          {HEAD.map((h, i) => (
+            <span key={i} className={`label-caps py-1.5 text-muted ${i === 0 ? "pl-3" : "px-2"} ${i === 4 ? "text-right" : ""}`}>
+              {h}
+            </span>
+          ))}
+        </li>
+        {levels.flatMap((band, l) =>
+          band.map((id, i) => {
+            const task = byId.get(id);
+            if (task === undefined) return null;
+            return (
+              <TreeNode
+                key={id}
+                task={task}
+                byId={byId}
+                level={l}
+                firstOfLevel={i === 0}
+                endsLevel={i === band.length - 1 && l < levels.length - 1}
+                selected={selected === id}
+                onSelect={onSelect}
+              />
+            );
+          }),
+        )}
+      </ul>
+    </div>
   );
 }
 
@@ -62,9 +68,9 @@ const SKELETON_WIDTHS = ["w-1/3", "w-1/4", "w-2/5", "w-1/3", "w-1/4"];
 /** Loading placeholder: pulsing rows. */
 export function TreeViewSkeleton() {
   return (
-    <Skeleton label="Loading tree">
+    <Skeleton label="Loading tree" className="@container/tree">
       {SKELETON_WIDTHS.map((w, i) => (
-        <div key={i} className={cx(rowClass, "flex h-[76px] items-center gap-3 md:h-[52px]")}>
+        <div key={i} className={cx(rowClass, "flex h-[76px] items-center gap-3 @3xl/tree:h-[52px]")}>
           <SkeletonBar className="h-3 w-6" />
           <SkeletonBar className="h-4 w-20" />
           <SkeletonBar className={cx("h-3.5", w)} />
