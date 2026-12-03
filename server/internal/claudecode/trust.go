@@ -70,17 +70,18 @@ func (a *Adapter) trustAvailability() execution.Availability {
 }
 
 // FeaturesForWorkspace scopes the trust action to the folder: available
-// only where Claude does not trust it. It never fails on a trust read.
+// only where Claude does not trust it. The other actions (Open in Claude
+// Desktop) stay as Features declares them. It never fails on a trust read.
 func (a *Adapter) FeaturesForWorkspace(ctx context.Context, _, directory string) (execution.Capabilities, error) {
 	caps, err := a.Features(ctx)
 	if err != nil {
 		return caps, err
 	}
-	availability := a.trustAvailability()
-	if availability.Available {
-		availability = a.folderTrust(ctx, directory)
+	i := slices.IndexFunc(caps.Actions, func(x execution.Action) bool { return x.ID == ActionTrust })
+	if i < 0 || !caps.Actions[i].Availability.Available {
+		return caps, nil
 	}
-	caps.Actions = []execution.Action{a.trustAction(availability)}
+	caps.Actions[i].Availability = a.folderTrust(ctx, directory)
 	return caps, nil
 }
 

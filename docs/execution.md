@@ -153,7 +153,10 @@ time. It is independent of session outcomes. `Features` describes models,
 options, permissions, modes and supported operations with reasons when
 unavailable. `ModeLabel` names the mode selector in the harness's words.
 A workspace-scoped catalog uses `WorkspaceFeatures` with the selected
-catalog row's native workspace ID and directory.
+catalog row's native workspace ID and directory. It may change an
+action's availability but keeps every action `Features` declares, in
+order (`execution.ScopedActions`, checked in each adapter's tests): task
+sessions read their session actions from it.
 [Capabilities API](api.md#get-apiconnectionsconnectionidcapabilities)
 
 ### Inventory
@@ -733,7 +736,8 @@ listed row its harness will not launch in (an action may fix that) or has
 archived (restoring it is one), and Stage refreshes the connection's
 inventory after one succeeds or ends uncertain (best effort). A harness
 whose project actions depend on the workspace (T3's archive state)
-declares them through `WorkspaceFeatures`. Project actions change the
+declares their availability through `WorkspaceFeatures`, keeping every
+other action. Project actions change the
 harness's project only: Stage group titles stay as they are. Stage resolves that scope, checks caller policy and schema, and
 reaches the owner through `execution.As[execution.Actor]`. The owner
 validates semantic input. `ActionRequest.confirmed` tells the owner the
@@ -1571,8 +1575,10 @@ to run on that machine.
   so there is no base ref or branch option). Permissions: `manual`,
   `acceptEdits`, `auto`, `plan`, `dontAsk`, `bypassPermissions`. Images
   and send are available. `workspaceAdd` offers the source `trust`, and the
-  project action `trust` is scoped per folder (`FeaturesForWorkspace`);
-  both are unavailable without the machine evidence the setup injects.
+  project action `trust` is scoped per folder (`FeaturesForWorkspace`
+  changes only its availability; the session action `openDesktop` stays
+  declared); both are unavailable without the machine evidence the setup
+  injects.
   Unavailable with reasons: respond without the hook receiver (no state
   folder, or it could not open).
 - **Follow-ups** ([ADR 0005](adr/0005-claude-code-harness.md) decision 18,

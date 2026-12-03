@@ -111,24 +111,35 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 			if c.noState {
 				o.StateDir = ""
 			}
-			caps, err := claudecode.New(o).Features(t.Context())
+			a := claudecode.New(o)
+			base, err := a.Features(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			i := slices.IndexFunc(caps.Options, func(o execution.Option) bool { return o.ID == "continueIn" })
-			j := slices.IndexFunc(caps.Actions, func(a execution.Action) bool { return a.ID == claudecode.ActionOpenDesktop })
-			if (i >= 0) != c.want || (j >= 0) != c.want {
-				t.Fatalf("option at %d, action at %d, want declared %v", i, j, c.want)
+			// Task sessions read the workspace-scoped declarations.
+			scoped, err := a.FeaturesForWorkspace(t.Context(), f.Home, f.Home)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if !c.want {
-				return
+			if err := execution.ScopedActions(base.Actions, scoped.Actions); err != nil {
+				t.Fatal(err)
 			}
-			opt, act := caps.Options[i], caps.Actions[j]
-			if opt.Label != "Continue in" || opt.Default == nil || opt.Default.Str != "cli" || opt.ValueLabels["cli"] != "Claude Code CLI" || opt.ValueLabels["desktop"] != "Claude Desktop" {
-				t.Fatalf("option %+v", opt)
-			}
-			if act.Label != "Open in Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) {
-				t.Fatalf("action %+v", act)
+			for name, caps := range map[string]execution.Capabilities{"Features": base, "FeaturesForWorkspace": scoped} {
+				i := slices.IndexFunc(caps.Options, func(o execution.Option) bool { return o.ID == "continueIn" })
+				j := slices.IndexFunc(caps.Actions, func(a execution.Action) bool { return a.ID == claudecode.ActionOpenDesktop })
+				if (i >= 0) != c.want || (j >= 0) != c.want {
+					t.Fatalf("%s: option at %d, action at %d, want declared %v", name, i, j, c.want)
+				}
+				if !c.want {
+					continue
+				}
+				opt, act := caps.Options[i], caps.Actions[j]
+				if opt.Label != "Continue in" || opt.Default == nil || opt.Default.Str != "cli" || opt.ValueLabels["cli"] != "Claude Code CLI" || opt.ValueLabels["desktop"] != "Claude Desktop" {
+					t.Fatalf("%s: option %+v", name, opt)
+				}
+				if act.Label != "Open in Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) || !act.Availability.Available {
+					t.Fatalf("%s: action %+v", name, act)
+				}
 			}
 		})
 	}

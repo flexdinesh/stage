@@ -430,6 +430,8 @@ type LinkResolver interface {
 
 // WorkspaceFeatures is implemented by harnesses whose configuration depends
 // on the selected checkout. Use the pinned external project and directory.
+// Scoping may change an action's availability but never drops or adds one
+// (ScopedActions): task sessions read their session actions from it.
 type WorkspaceFeatures interface {
 	FeaturesForWorkspace(ctx context.Context, projectID, directory string) (Capabilities, error)
 }

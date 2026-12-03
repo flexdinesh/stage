@@ -191,7 +191,8 @@ func TestVerifyLocationUsesPureReads(t *testing.T) {
 	if _, err := a.Workspaces(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Features(ctx); err != nil {
+	base, err := a.Features(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := scoped(requests()); got != nil {
@@ -201,6 +202,10 @@ func TestVerifyLocationUsesPureReads(t *testing.T) {
 		c, err := a.FeaturesForWorkspace(ctx, "repo", dir)
 		if err != nil || len(c.Models) != 1 || len(c.Modes) != 1 {
 			t.Fatalf("%s: %+v %v", dir, c, err)
+		}
+		// Scoping changes availability only; it keeps every declared action.
+		if err := execution.ScopedActions(base.Actions, c.Actions); err != nil {
+			t.Fatalf("%s: %v", dir, err)
 		}
 		// Only the catalog reads, after verification, carry the location.
 		got := requests()
