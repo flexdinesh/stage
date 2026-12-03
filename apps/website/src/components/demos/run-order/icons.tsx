@@ -32,9 +32,3 @@ export const IconChevronDown = ({ size = 16 }: { size?: number }) => (
     <path d="M4 6l4 4 4-4" />
   </Svg>
 )
-
-export const IconCheck = ({ size = 12 }: { size?: number }) => (
-  <Svg size={size}>
-    <path d="M3 8.5l3.5 3.5L13 4.5" />
-  </Svg>
-)

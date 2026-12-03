@@ -7,17 +7,10 @@ export function handoffSource(t: Needs): string | null {
   return t.needs.length === 0 ? null : t.needs.map((id) => `#${id}`).join(", ");
 }
 
-/** Checkbox hint: what the toggle appends, naming the need when there is one. */
-export function handoffHint(t: Needs): string {
-  const [only] = t.needs;
-  const whose = t.needs.length === 1 && only !== undefined ? `#${only}'s` : "each need's";
-  return `Appends ${whose} accepted result and available references from Stage at launch.`;
-}
-
 /** Prompt panel note for a backlog task that will append a handoff at launch; null otherwise. */
-export function pendingHandoffNote(t: Needs & Pick<Task, "state" | "handoff">): string | null {
+export function pendingHandoffNote(t: Needs & Pick<Task, "state">): string | null {
   const source = handoffSource(t);
-  if (t.state !== "backlog" || !t.handoff || source === null) return null;
+  if (t.state !== "backlog" || source === null) return null;
   return `+ on launch: handoff from ${source} (accepted result and available references)`;
 }
 

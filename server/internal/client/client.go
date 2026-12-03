@@ -294,7 +294,6 @@ type CreateTask struct {
 	TreeID          *int64            `json:"treeId,omitempty"`
 	Needs           []int64           `json:"needs,omitempty"`
 	StartMode       *db.StartMode     `json:"startMode,omitempty"`
-	Handoff         *bool             `json:"handoff,omitempty"`
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
 	StartLocal      *string           `json:"startLocal,omitempty"`
 	StartTz         *string           `json:"startTz,omitempty"`

@@ -95,7 +95,7 @@ export function TreeBar({ task, tree }: { task: Task; tree: TreeDetail }) {
 
 /**
  * Task detail side panel (top of the side column) for a tree member: its tree controls (needs, dependents, start mode,
- * base, handoff, remove). The tree itself and the way back are in the TreeBar.
+ * remove). The tree itself and the way back are in the TreeBar.
  */
 export function TreePanel({ task, tree }: { task: Task; tree: TreeDetail }) {
   return (

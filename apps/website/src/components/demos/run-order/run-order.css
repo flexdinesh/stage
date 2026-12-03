@@ -160,8 +160,8 @@
   .ro-after { padding-top: 12px; }
   .ro-sat__body::after { content: ''; display: block; height: 12px; }
 
-  /* The toggle/record slot spans the panel; the record arrives at a reading pace */
-  .ro-after .ss-states { display: grid; width: 100%; justify-items: stretch; }
+  /* The pending/record slot spans the panel; the record arrives at a reading pace */
+  .ro-after .ss-states { display: grid; width: 100%; justify-items: stretch; align-items: start; }
   .ro-after .ss-states__item { display: block; min-width: 0; transition-duration: 0.4s, 0.4s, 0s; }
 
   .ro-pick { display: flex; flex-direction: column; gap: 6px; }
@@ -306,18 +306,8 @@
   .ro-line__title { font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
   .ro-line__meta { font: 11.5px/16px var(--st-mono); color: var(--st-muted); white-space: nowrap; }
 
-  /* Hand off context: checkbox row + mono hint */
-  .ro-toggle { display: flex; flex-direction: column; gap: 2px; }
-  .ro-toggle__row { display: flex; align-items: center; gap: 12px; height: 32px; font-size: 13px; }
-  .ro-check {
-    display: grid;
-    place-items: center;
-    width: 16px;
-    height: 16px;
-    background: var(--st-accent);
-    color: var(--st-on-accent);
-  }
-  .ro-hint { font: 12px/18px var(--st-mono); color: var(--st-muted); }
+  /* Pending handoff: the Prompt panel's mono line while #13 waits */
+  .ro-pending { margin: 0; font: 12px/18px var(--st-mono); color: var(--st-muted); }
 
   /* Handoff record: hairline-ruled */
   .ro-handoff { display: flex; flex-direction: column; gap: 7px; }
@@ -330,7 +320,7 @@
     padding-top: 11px;
     border-top: 1px solid var(--st-line);
   }
-  /* Held to the label's line so the record keeps the toggle's height */
+  /* Held to the label's line so the record keeps one height */
   .ro-btn--copy.ss-button { margin-left: auto; font-size: 12px; }
   .ro-handoff__reply {
     margin: 0;
@@ -368,7 +358,7 @@
     .ro-row--filler { padding: 8px 12px; }
     .ro-row--filler .ro-row__state { display: none; }
     .ro-sat { left: 32px; width: 310px; }
-    /* Held to the label's line so the record keeps the toggle's height */
+    /* Held to the label's line so the record keeps one height */
   .ro-btn--copy.ss-button { margin-left: auto; font-size: 12px; }
   .ro-handoff__reply { white-space: normal; }
     .ro-branch__key { display: none; }

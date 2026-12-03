@@ -122,8 +122,6 @@ export function taskUpdateBody(s: {
   full: boolean;
   template: TaskTemplate;
   attachmentIds: number[];
-  /** Set when the form edits it (a task with needs), else null. */
-  handoff: boolean | null;
   /** Set when the form edits it (a tree member), else null. */
   treeStart: TreeStartChoice | null;
   timed: TimedStart;
@@ -131,7 +129,6 @@ export function taskUpdateBody(s: {
   if (!s.full) return { title: s.template.title };
   const baseline = taskEditBaseline(s.before);
   const body = taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds });
-  if (s.handoff !== null && s.handoff !== s.before.handoff) body.handoff = s.handoff;
   if (s.treeStart !== null && s.treeStart !== (s.before.startMode ?? "inherit")) body.startMode = s.treeStart === "inherit" ? null : s.treeStart;
   if (s.timed !== null) {
     const o = s.openedStart;

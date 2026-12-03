@@ -24,9 +24,6 @@ func replyCap(n int) int {
 }
 
 func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, error) {
-	if !task.Handoff {
-		return "", nil
-	}
 	sources, err := s.store.AcceptedLaunchInputs(ctx, task.ID, task.LaunchAttempt)
 	if err != nil {
 		return "", err

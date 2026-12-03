@@ -6,6 +6,8 @@ agent-run tasks. Everything else in ADR 0011 stays. It respects
 [ADR 0007](0007-harness-boundary.md) and sits beside
 [ADR 0013](0013-tree-steering.md): a tree has a steerer or an agent claim,
 never both.
+[ADR 0017](0017-handoff-always-on.md) amends [Task claim](#task-claim): the
+brief carries each accepted need's handoff for every task.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -46,7 +48,7 @@ caller session is valid, which is how a person reports.
 
 - `claim_task` opens a claim and moves the task to running without a
   launch. It returns the brief a launch would have sent: the prompt, each
-  accepted need's handoff (when handoff is on) and how to report. An open
+  accepted need's handoff (always, [ADR 0017](0017-handoff-always-on.md)) and how to report. An open
   claim is returned as is (`created: false`).
 - It claims from backlog, failed, interrupted, cancelled, running or
   needs input. It refuses adopted, completed (reopen first), launching and

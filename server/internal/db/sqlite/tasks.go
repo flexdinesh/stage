@@ -41,7 +41,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   t.adopted, t.ready_at, t.launch_attempt, t.last_error,
   t.launched_at, t.finished_at, json_extract(obs.observation,'$.startedAt'), json_extract(obs.observation,'$.endedAt'), substr(json_extract(obs.observation,'$.reply.text'),1,1000), json_extract(obs.observation,'$.reply.updatedAt'),
   t.created_at, t.updated_at,
-  t.start_at, t.start_tz, t.schedule_id, sc.title, (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=t.origin_session_id), t.handoff,
+  t.start_at, t.start_tz, t.schedule_id, sc.title, (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=t.origin_session_id),
   COALESCE((SELECT json_group_array(json_object('id', a.id, 'name', a.name, 'mimeType', a.mime_type,
     'sizeBytes', a.size_bytes) ORDER BY a.id) FROM task_attachments a WHERE a.task_id = t.id), '[]'),
   (SELECT max(e.at) FROM task_events e WHERE e.task_id = t.id AND e.to_state = t.state), json_extract(obs.observation,'$.updatedAt'),
@@ -82,7 +82,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
 		&t.UpdatedAt, &t.StartAt, &t.StartTz, &t.ScheduleID, &t.ScheduleTitle,
-		&t.OriginSessionTitle, &t.Handoff, &t.Attachments,
+		&t.OriginSessionTitle, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.TreeStatus, &t.Deletable,
 		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.Steering, &t.Hold, &t.AgentRun)
 	if err != nil {
@@ -241,10 +241,10 @@ func (r tasks) ProjectBySession(ctx context.Context, sessionID int64) (*int64, e
 func (r tasks) Insert(ctx context.Context, in store.TaskInsert) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `
-INSERT INTO tasks (project_id, title, prompt, start_at, start_tz, schedule_id, handoff, start_mode,
+INSERT INTO tasks (project_id, title, prompt, start_at, start_tz, schedule_id, start_mode,
   connection_id, origin_session_id, execution_config, created_by_user_id, source_machine_id, binding_id, workspace_pin)
-VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7, true),$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-		in.ProjectID, in.Title, in.Prompt, in.StartAt, in.StartTz, in.ScheduleID, in.Handoff, in.StartMode,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+		in.ProjectID, in.Title, in.Prompt, in.StartAt, in.StartTz, in.ScheduleID, in.StartMode,
 		in.ConnectionID, in.OriginSessionID, in.ExecutionConfig, in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin,
 	).Scan(&id)
 	return id, err
@@ -296,9 +296,6 @@ func (r tasks) Update(ctx context.Context, id int64, u store.TaskUpdate) error {
 	}
 	if u.Prompt.Set {
 		set("prompt", u.Prompt.V)
-	}
-	if u.Handoff.Set {
-		set("handoff", u.Handoff.V)
 	}
 	if u.StartMode.Set {
 		set("start_mode", u.StartMode.Ptr())

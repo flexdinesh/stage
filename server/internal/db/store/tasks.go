@@ -108,7 +108,6 @@ type Task struct {
 	ScheduleID         *int64     `json:"scheduleId"` // recurring schedule that spawned the task
 	ScheduleTitle      *string    `json:"scheduleTitle"`
 	OriginSessionTitle *string    `json:"originSessionTitle"` // the origin session's mirrored title (null when not mirrored)
-	Handoff            bool       `json:"handoff"`            // append the needs' handoff at launch (docs/api.md "Handoff")
 	LaunchAttempt      int        `json:"launchAttempt"`
 	LastError          *string    `json:"lastError"`
 	LaunchedAt         *time.Time `json:"launchedAt"`
@@ -302,7 +301,7 @@ type TransitionResult struct {
 	RequestID string
 }
 
-// TaskInsert is a new backlog task's columns (Handoff nil = on).
+// TaskInsert is a new backlog task's columns.
 type TaskInsert struct {
 	ProjectID       int64
 	BindingID       *int64
@@ -312,7 +311,6 @@ type TaskInsert struct {
 	StartAt         *time.Time
 	StartTz         *string
 	ScheduleID      *int64
-	Handoff         *bool
 	StartMode       *StartMode
 	ConnectionID    int64
 	OriginSessionID *int64
@@ -358,7 +356,6 @@ type TaskUpdate struct {
 	ProjectID       Optional[int64]
 	Title           Optional[string]
 	Prompt          Optional[string]
-	Handoff         Optional[bool]
 	StartMode       Optional[StartMode]
 }
 

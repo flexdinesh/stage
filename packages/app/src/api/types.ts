@@ -724,8 +724,6 @@ export interface Task {
   scheduleTitle: string | null;
   /** The origin session's title; null when unknown. */
   originSessionTitle: string | null;
-  /** Append one handoff block per finished need (final reply, branch and session link) to the launch prompt. */
-  handoff: boolean;
   /** Images sent with the prompt on every launch, upload order. */
   attachments: Attachment[];
   launchAttempt: number;
@@ -1323,8 +1321,6 @@ export interface CreateTaskRequest {
   needsSession?: SessionRef;
   /** Omitted inherits the tree's. */
   startMode?: StartMode;
-  /** Append each need's handoff at launch (server default true). */
-  handoff?: boolean;
   /** Staged uploads to attach (max 8). */
   attachmentIds?: number[];
   /** One-shot start, wall time "YYYY-MM-DDTHH:mm" in startTz (not with needs or start). */
@@ -1347,8 +1343,6 @@ export interface UpdateTaskRequest {
   prompt?: string;
   /** Backlog only: null inherits the tree's. */
   startMode?: StartMode | null;
-  /** Backlog only: append each need's handoff at launch. */
-  handoff?: boolean;
   /** Backlog only: the exact image set (task's own ids + staged uploads). */
   attachmentIds?: number[];
   /** Backlog only: one-shot start; both null clears. */

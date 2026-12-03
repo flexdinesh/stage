@@ -10,7 +10,6 @@ const task = {
   id: 7,
   bindingId: null,
   attachments: [],
-  handoff: true,
   startMode: null,
   startAt: null,
 };
@@ -20,7 +19,6 @@ const update = (patch) => ({
   full: true,
   template,
   attachmentIds: [],
-  handoff: null,
   treeStart: null,
   timed: null,
   ...patch,
@@ -169,9 +167,7 @@ test("task creation sends explicit Off and omits the option after choosing Harne
   assert.deepEqual(payload(defaults), []);
 });
 
-test("taskUpdateBody: handoff and tree start only when edited and changed", () => {
-  assert.deepEqual(taskUpdateBody(update({ handoff: true })), {});
-  assert.deepEqual(taskUpdateBody(update({ handoff: false })), { handoff: false });
+test("taskUpdateBody: tree start only when edited and changed", () => {
   assert.deepEqual(taskUpdateBody(update({ treeStart: "inherit" })), {});
   assert.deepEqual(taskUpdateBody(update({ treeStart: "auto" })), { startMode: "auto" });
 });

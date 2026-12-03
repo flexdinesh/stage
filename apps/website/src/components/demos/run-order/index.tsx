@@ -1,7 +1,7 @@
 'use client'
 import { Stage, Window, Bar, Roll, States, Collapse, Popover, Button, type Act } from '../../../vendor/stageshow'
 import { useSiteTheme } from '../shared/useSiteTheme'
-import { IconChainLink, IconChevronDown, IconCheck } from './icons'
+import { IconChainLink, IconChevronDown } from './icons'
 import './run-order.css'
 
 // Needs, told as stage does it: #13's Tree panel adds #12 as a need (picker,
@@ -270,22 +270,14 @@ export function Demo() {
                 </Collapse>
 
                 <Collapse open={s.armed}>
-                  {/* One slot: the checkbox row while #13 waits, the sent handoff once it launches */}
+                  {/* One slot: the pending handoff line while #13 waits, the sent handoff once it launches */}
                   <div className="ro-after">
                     <States
                       align="start"
-                      value={s.handoff ? 'record' : 'toggle'}
+                      value={s.handoff ? 'record' : 'pending'}
                       states={{
-                        toggle: (
-                          <div className="ro-toggle">
-                            <span className="ro-toggle__row">
-                              <span className="ro-check">
-                                <IconCheck />
-                              </span>
-                              <span>Hand off context</span>
-                            </span>
-                            <span className="ro-hint">Appends #12&apos;s final reply, branch and session link at launch.</span>
-                          </div>
+                        pending: (
+                          <p className="ro-pending">+ on launch: handoff from #12 (accepted result and available references)</p>
                         ),
                         record: (
                           <div className="ro-handoff">

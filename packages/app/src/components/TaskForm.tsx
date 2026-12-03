@@ -29,13 +29,11 @@ import {
   type RepeatPreset,
   type RepeatSpec,
 } from "../lib/schedules.ts";
-import { handoffHint } from "../lib/handoff.ts";
 import { isFullyEditable } from "../lib/tasks.ts";
 import { blockedStartModes, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, type TaskTemplate, type TreeStartChoice } from "../lib/taskForm.ts";
 import { operationReason } from "../lib/launch.ts";
 import { mintSteerRequestId } from "../lib/steering.ts";
 import { nextRequestKey, type RequestKey } from "../lib/workspaceAdd.ts";
-import { HandoffToggle } from "./Handoff.tsx";
 import { BlockedReason, LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
 import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
@@ -90,8 +88,6 @@ interface FormState {
   prompt: string;
   notes: string;
   mode: StartMode;
-  /** Append each need's handoff at launch (a task with needs). */
-  handoff: boolean;
   /** Tree member's own start mode; inherit follows the tree. */
   treeStart: TreeStartChoice;
   /** One-shot wall time "YYYY-MM-DDTHH:mm" in tz. */
@@ -128,7 +124,7 @@ type Template = Pick<
   | "prompt"
 >;
 
-function fromTemplate(t: Template): Omit<FormState, "mode" | "handoff" | "treeStart" | "startLocal" | "repeat" | "tz"> {
+function fromTemplate(t: Template): Omit<FormState, "mode" | "treeStart" | "startLocal" | "repeat" | "tz"> {
   return {
     projectId: String(t.projectId),
     title: t.title,
@@ -171,7 +167,7 @@ function initialState(
 ): FormState {
   const tz = browserTimeZone();
   const treeStart: TreeStartChoice = task?.startMode ?? "inherit";
-  const timing = { handoff: true, treeStart, startLocal: defaultStartLocal(tz), repeat: DEFAULT_REPEAT, tz };
+  const timing = { treeStart, startLocal: defaultStartLocal(tz), repeat: DEFAULT_REPEAT, tz };
   if (schedule !== undefined) {
     return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
@@ -183,7 +179,6 @@ function initialState(
       ...fromTemplate(task),
       ...timing,
       mode,
-      handoff: task.handoff,
       startLocal: task.startAt === null ? defaultStartLocal(startTz) : toLocalInput(task.startAt, startTz),
       tz: startTz,
     };
@@ -396,7 +391,6 @@ function TaskFormDrawer({
           full,
           template: template(),
           attachmentIds: images.ids,
-          handoff: needs.length > 0 ? s.handoff : null,
           treeStart: inTree ? s.treeStart : null,
           timed,
         });
@@ -637,9 +631,6 @@ function TaskFormDrawer({
               />
             )}
           </Field>
-        ) : null}
-        {task !== undefined && full && needs.length > 0 ? (
-          <HandoffToggle checked={s.handoff} onChange={(handoff) => set({ handoff })} hint={handoffHint(task)} />
         ) : null}
         {mode === "repeat" ? (
           <RepeatFields

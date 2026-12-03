@@ -305,8 +305,9 @@ launch or granting acceptance.
 
 ### Handoff and journal instructions
 
-Only acceptance releases dependencies. When handoff is enabled the claim
-pins each need's immutable accepted result, even if the source harness is
+Only acceptance releases dependencies. Handoff is always on
+([ADR 0017](adr/0017-handoff-always-on.md)): the launch claim pins each
+need's immutable accepted result, even if the source harness is
 offline or the source task is later reopened. The coordinator builds the
 blocks from Stage storage and records them per attempt. They include the
 accepted evidence, cached reply excerpt, journal references and any reported
@@ -315,8 +316,8 @@ run provenance. The budget per need is `min(4000, max(1000, 8000 / sources))`
 Unicode characters. Retries reuse the stored blocks. A storage error aborts
 launch preparation.
 
-Every launch adds separate journal instructions, including launches without
-handoff. They identify the task and tree at launch, the connection, the
+Every launch adds separate journal instructions, including launches of
+tasks without needs. They identify the task and tree at launch, the connection, the
 agent transport and caller hint. They ask the agent to refresh task and tree
 context, read relevant notes and journal progress and outcomes, and to
 report the task (`report_task`, `stage task done|fail`) if they finish it

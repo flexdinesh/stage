@@ -59,7 +59,7 @@ func (s *Service) publish(ctx context.Context, id int64, to db.TaskState, change
 }
 
 // ClaimBrief is what an agent working task t itself needs: the task, the
-// accepted results of its needs (unless handoff is off) and the reporting
+// accepted results of its needs (handoff is always on) and the reporting
 // contract.
 func (s *Service) ClaimBrief(ctx context.Context, t db.Task) (string, error) {
 	cli := s.CLI
@@ -80,7 +80,7 @@ func (s *Service) ClaimBrief(ctx context.Context, t db.Task) (string, error) {
 		prompt = "(no prompt)"
 	}
 	b.WriteString("Prompt:\n" + prompt + "\n</stage-task>")
-	if t.Handoff && len(t.Needs) > 0 {
+	if len(t.Needs) > 0 {
 		sources, err := s.store.NeedAcceptances(ctx, t.ID)
 		if err != nil {
 			return "", err

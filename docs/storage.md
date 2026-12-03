@@ -716,6 +716,15 @@ and paging. (Thread search was removed with API v3.)
   Paired migration 0059 `agent_claims` adds `agent_claims` and
   `tree_agent_claims` ([Agent-run tasks](#agent-run-tasks)). New tables,
   no backfill; copies carry both with their id sequences.
+  0060 `handoff_always_on` (API v9, contract, [ADR
+  0017](adr/0017-handoff-always-on.md)): handoff is always on. Each task
+  saved with `handoff` off that has needs and can still start (backlog,
+  failed, interrupted or cancelled, not archived) gets one `task_event`
+  journal entry saying its next launch or claim brief carries each need's
+  accepted result; then `tasks.handoff` is dropped. Nothing replaces the
+  column, so one migration stops its reads and drops it, as 0034 did.
+  Tests: the step-wise scenarios on both engines (each state, archived,
+  without needs, handoff on; column gone).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1149,7 +1158,8 @@ MCP or CLI. Test-only callers are noted where they are the only ones.
 | `tasks.after_thread_id`, `after_task_id`, constraint `tasks_one_wait` | None; 0003 nulled both and dropped their indexes | Dropped (0028) | None (`tasks_start_pair` stays) |
 | `tasks.launch_reuse` | Always 0 outside tests (`ReuseAttempt` is test-only, `ReusesLaunch` has no caller); 0009 moved reuse into `execution_attempts` | Dropped (0028) | Remove the reads and `ReuseAttempt` |
 | `tasks` and `schedules`: `provider_instance_id`, `model`, `model_options`, `runtime_mode`, `interaction_mode` | Primary storage for the legacy T3 model inputs: stored raw on create and update, copied by duplicate and schedule spawn, translated only on read (`LegacyModel`/`LegacyConfig` in `api/shapes.go`, `sync/service.go`) | Legacy storage: Dropped (0027, 0028) | Translate legacy inputs to `execution_config` on write; backfill `execution_config` where NULL. API inputs may stay, translated |
-| `tasks.launch_request_id`, `handoff` | Launch intents, task API | Keep | None |
+| `tasks.launch_request_id` | Launch intents | Keep | None |
+| `tasks.handoff` | Per-task handoff toggle, task API | Dropped (0060) | Handoff always on ([ADR 0017](adr/0017-handoff-always-on.md)); journal startable tasks that had it off |
 | `tasks.state_revision`, `answered_revision` | First answer wins: transition journal writes, guarded send and respond (0051) | Keep | None |
 | `tasks.settled_at` | Historical finish timestamp | Dropped (0035) | Backfill missing `finished_at` when converting state `settled` to `done` |
 | `schedules.origin_thread_id` | Insert column, never set by a caller; `COALESCE` puts it first, into a `json:"-"` field | Dropped (0028) | `origin_session_id` already backfilled (0008) |
