@@ -55,6 +55,7 @@ type Tx interface {
 	Trees() Trees
 	Steering() Steering
 	Holds() Holds
+	AgentClaims() AgentClaims
 }
 
 // Migrator applies the engine's embedded migrations (same version numbers

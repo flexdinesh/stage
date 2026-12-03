@@ -72,6 +72,33 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	56: {{name: "notification subjects keep history and extend saved filters", seed: seedV0056NotificationSubjects, check: checkV0056NotificationSubjects}},
 	57: {{name: "current task sessions backfilled", seed: seedV0057TaskSessions, check: checkV0057TaskSessions}},
 	58: {{name: "existing machines notify; policy checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0058UpdatePolicy}},
+	59: {{name: "one open agent claim per task and per tree", seed: seedV0040SharedAccess, check: checkV0059AgentClaims}},
+}
+
+func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0032(
+		`INSERT INTO task_trees(id,title) VALUES(9,'Driven')`,
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'agent')`,
+		`INSERT INTO tree_agent_claims(tree_id,actor) VALUES(9,'agent')`,
+	)(t, pool)
+	for _, q := range []string{
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'user')`,
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'robot')`,
+		`INSERT INTO tree_agent_claims(tree_id,actor) VALUES(9,'agent')`,
+		`UPDATE agent_claims SET ended_at=now(), end_reason='expired'`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted %s", q)
+		}
+	}
+	seedV0032(
+		`UPDATE agent_claims SET ended_at=now(), end_reason='reported'`,
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor,took_over) VALUES(6,1,'user',true)`,
+	)(t, pool)
+	wantPGRows(t, pool, `SELECT launch_attempt || '|' || actor || '|' || took_over || '|' || COALESCE(end_reason,'NULL') FROM agent_claims ORDER BY id`, "0|agent|false|reported", "1|user|true|NULL")
+	seedV0032(`DELETE FROM tasks WHERE id=6`)(t, pool)
+	wantPGRows(t, pool, `SELECT count(*)::text FROM agent_claims`, "0")
 }
 
 func checkV0058UpdatePolicy(t *testing.T, pool *sql.DB) {

@@ -10,6 +10,8 @@ import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useLaunchGate, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
+import { canFinishElsewhere, isAgentRun, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -45,19 +47,28 @@ export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number
 }
 
 /**
- * The node's one action: Open in T3 while it needs input > Review (a finished run to complete; off with
- * `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry (failed) > Open in T3.
- * A done or archived tree offers no Start or Retry.
+ * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
+ * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
+ * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
+ * `secondary` (side panel) adds Copy for agent beside Start and Finished elsewhere.
  */
-export function NodeAction({ task, className, review = true }: { task: Task; pending: readonly number[]; className?: string; review?: boolean }) {
+export function NodeAction({ task, className, review = true, secondary = false }: { task: Task; pending: readonly number[]; className?: string; review?: boolean; secondary?: boolean }) {
   const { kindName } = useHarnesses();
   const { start, block } = useStartTask(task);
+  const release = useReleaseTask(task);
   const cls = cx("relative z-[2]", className);
-  const error = errorText(start.error);
+  const error = errorText(start.error ?? release.error);
   const startable = canStart(task) && (task.treeStatus === null || task.treeStatus === "open");
-  const appLink = useSessionDestination()(task);
+  const destination = useSessionDestination()(task);
+  const appLink = sessionUnfollowed(task) ? null : destination;
   let action: ReactNode = null;
-  if (task.state === "needs_input") {
+  if (isAgentRun(task)) {
+    action = (
+      <Button small busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()} className={cls}>
+        Release
+      </Button>
+    );
+  } else if (task.state === "needs_input") {
     action =
       appLink === null ? null : (
         <AppButton small variant="primary" href={appLink} className={cls}>
@@ -88,10 +99,16 @@ export function NodeAction({ task, className, review = true }: { task: Task; pen
       </AppButton>
     );
   }
-  if (action === null && error === null) return null;
+  const extras = secondary && (startable || canFinishElsewhere(task)) ? (
+    <>
+      {startable ? <CopyForAgent kind="task" id={task.id} small className={cls} /> : null}
+      <FinishedElsewhereButton task={task} small className={cls} />
+    </>
+  ) : null;
+  if (action === null && extras === null && error === null) return null;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      {action}
+      {extras === null ? action : <div className="flex flex-wrap items-center gap-1.5">{action}{extras}</div>}
       {error === null ? null : (
         <InlineError truncate className="relative z-[2] w-full">
           {error}
@@ -164,6 +181,7 @@ export function TreeNode({
           {/* Stays beside the project and wraps inside itself, so the project never sits alone on a line. */}
           <TaskRunLine task={task} className="min-w-[12ch] flex-1" />
         </span>
+        <AgentRunLine task={task} />
       </span>
       <Meta className="order-4 tabular md:order-none md:truncate md:px-2" {...(failed.length > 0 ? { title: `blocked by failed ${ids(failed)}` } : {})}>
         {task.needs.length === 0 ? (

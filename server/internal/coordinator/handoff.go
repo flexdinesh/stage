@@ -78,8 +78,21 @@ func ComposeAcceptedHandoff(a db.Acceptance, maxChars int) string {
 	if e.WorktreePath != nil {
 		fmt.Fprintf(&b, "Worktree: %s\n", *e.WorktreePath)
 	}
+	if e.PRURL != nil {
+		fmt.Fprintf(&b, "Pull request: %s\n", *e.PRURL)
+	}
 	if e.Reply == nil || strings.TrimSpace(*e.Reply) == "" {
 		b.WriteString("Final reply: missing at acceptance.\n")
+	} else if e.ReportedBy != nil {
+		text := []rune(*e.Reply)
+		truncated := false
+		if len(text) > maxChars {
+			text, truncated = text[:maxChars], true
+		}
+		fmt.Fprintf(&b, "Reported summary (by %s):\n%s\n", *e.ReportedBy, string(text))
+		if truncated {
+			b.WriteString("[Summary truncated; accepted snapshot retained in Stage.]\n")
+		}
 	} else {
 		if e.ReplyRunID == nil || e.RunID == nil || *e.ReplyRunID != *e.RunID {
 			b.WriteString("Reply provenance: earlier run or unverified run; not a verified current-run final reply.\n")

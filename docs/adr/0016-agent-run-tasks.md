@@ -1,0 +1,193 @@
+# ADR 0016: Agent-run tasks
+
+Accepted on 2026-12-03. This ADR amends the self-action guard of
+[ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work) for
+agent-run tasks. Everything else in ADR 0011 stays. It respects
+[ADR 0007](0007-harness-boundary.md) and sits beside
+[ADR 0013](0013-tree-steering.md): a tree has a steerer or an agent claim,
+never both.
+[Current contract](../api.md#agent-run-tasks)
+
+## Context
+
+Stage ran work one way: Start, Start ready or an auto tree launched a
+task into a new harness session, and Stage observed that session until a
+person or agent completed the task. Agents that do the work themselves
+had no place in that loop: an agent that runs a tree with subagents, a
+task split over several sessions, a harness Stage has no connection for,
+or an app such as Claude Desktop. They could read a prompt, but Stage
+could not record that someone was on it. An auto tree launched the same
+members again, and the outcome came back only as a note and a manual
+completion.
+
+A Stage-launched session whose work continued elsewhere (another session,
+another app) left its task in running or needs input, driven by a session
+nobody used any more.
+
+## Decision
+
+### Two ways to use Stage
+
+1. **Stage launches.** Start, Start ready or an auto tree launches each
+   task into a harness connection and observes the session. Unchanged.
+2. **Stage is the data source.** An agent (any harness, any number of
+   sessions or subagents, or an app outside Stage) reads the task or tree
+   through the CLI, MCP or HTTP, claims it, does the work itself and
+   reports the outcome. Stage launches nothing and watches no session for
+   it.
+
+An agent-run task's status is what its agent reports. The claim records
+the caller session as provenance only. It is not exclusive: claiming an
+already claimed task returns the open claim, and any caller may report on
+it or release it. It is not required: a claim or report that names no
+caller session is valid, which is how a person reports.
+
+### Task claim
+
+- `claim_task` opens a claim and moves the task to running without a
+  launch. It returns the brief a launch would have sent: the prompt, each
+  accepted need's handoff (when handoff is on) and how to report. An open
+  claim is returned as is (`created: false`).
+- It claims from backlog, failed, interrupted, cancelled, running or
+  needs input. It refuses adopted, completed (reopen first), launching and
+  done tasks (review and complete instead), a task that steers a tree, a
+  backlog task whose needs lack acceptance and a member of a done or
+  archived tree.
+- **Auto tree gate.** A backlog member with needs whose effective start
+  mode is auto, in a tree without an agent claim, gets 409
+  `tree_claim_required`: Stage would launch it on its own, and its
+  dependents once it completes. Claim the tree first. Roots and members
+  that already ran (failed, interrupted, cancelled, running, needs input)
+  are claimable without it.
+- `release_task` ends the claim and returns the task to backlog, where it
+  reads ready again if its needs allow.
+- A note on the task refreshes the claim's `reportedAt`. Stage enforces no
+  lease or timeout.
+
+### Report
+
+- `report_task` records `done` with a summary (and optional branch,
+  worktree and pull request link) or `failed` with a reason, and ends the
+  claim. The summary or reason is also a task note (`outcome` or
+  `blocker`).
+- `done` completes the task by default. The summary becomes the accepted
+  result, and the reported references replace the observed ones. It runs
+  the acceptance transaction a person's completion runs (provenance
+  `user`, the caller's actor) and releases dependents. `complete: false`
+  leaves the task done for review.
+- `requestId` is required. The same key and content replay; the same key
+  with other content is 409.
+- **Implicit takeover.** With no open claim, a report on a running, needs
+  input, failed, interrupted or cancelled task claims it first. Agents and
+  people alike (the app's "Finished elsewhere" is a person's report). A
+  backlog task must be claimed first. The auto tree gate does not apply.
+
+### Takeover
+
+- Claiming or reporting on a Stage-launched task that is running or needs
+  input takes its session over (`tookOver`).
+- Once an attempt has an agent claim, open or ended by a report, Stage
+  still stores that session's observations, but they no longer change the
+  task's state or infer its completion, and a session that last read
+  active no longer blocks completing it. A later Start begins a new
+  attempt that the claim does not cover. A released claim no longer
+  covers the attempt; the task is then in backlog, which observations do
+  not move.
+- Every launch's journal block tells the session to report the task if it
+  finishes or continues it in another session or app.
+
+### Tree claim
+
+- `claim_tree` makes a tree agent-run: Stage launches none of its members
+  on its own until `release_tree`. It is idempotent and returns the tree
+  brief.
+- While claimed, a backlog member whose needs are completed reads `ready`
+  in either start mode, and gets the readiness episode and `ready`
+  notification of a manual member. A person or agent can still Start it.
+- A claimed tree refuses a steerer, and a steered tree refuses a claim.
+- Release resumes automatic starts: auto members whose needs are completed
+  launch on the next reconcile. Member claims stay open.
+- A done or archived tree cannot be claimed.
+
+### Tree brief
+
+`get_tree` with `brief` and `claim_tree` return a text plan for running
+the tree outside Stage: the start mode and status, whether Stage still
+launches members, the ordering rules (members on one level may run in
+parallel; a member may start once every need is completed in Stage), then
+each member by level with its state or readiness, needs, prompt and, once
+completed, its branch, pull request and accepted result (600 characters).
+
+### Self-completion
+
+ADR 0011 refuses complete on the caller's own task. For an agent-run
+task (a claim on its current attempt, open or reported), complete skips
+that guard: the report decides the task, so the session that worked it,
+a Stage-launched one included, completes it by report or with
+`complete_task`. Reopen, respond, send and session actions on the
+caller's own task keep the guard, and so does complete on Stage-observed
+work.
+
+### Surfaces
+
+| Operation | HTTP | MCP | CLI |
+| --- | --- | --- | --- |
+| Claim a task | `POST /api/tasks/{id}/claim` | `claim_task` | `stage task claim` |
+| Report | `POST /api/tasks/{id}/report {state, summary\|reason, branch?, worktree?, prUrl?, complete?, requestId}` | `report_task` | `stage task done\|fail` |
+| Release a task | `POST /api/tasks/{id}/release` | `release_task` | `stage task release` |
+| Claim a tree | `POST /api/trees/{id}/claim` | `claim_tree` | `stage tree claim` |
+| Release a tree | `POST /api/trees/{id}/release` | `release_tree` | `stage tree release` |
+| Tree brief | `GET /api/trees/{id}?brief=1` | `get_tree {brief: true}` | `stage tree show --brief` |
+
+Task JSON gains `agentRun`, Tree JSON gains `agentRun`, and accepted
+evidence gains `prUrl` and `reportedBy`. The changes are additive; the
+API version stays 9. The routes are agent routes, so people and agents
+call them alike.
+
+### Storage
+
+Paired migration 0059 `agent_claims` adds `agent_claims` (one open claim
+per task, bound to the launch attempt it was made in, with `took_over`
+and the report's request key and digest) and `tree_agent_claims` (one open
+claim per tree). New tables, expand only, no backfill.
+[Storage](../storage.md#agent-run-tasks)
+
+### Considered and dropped
+
+- Refusing a claim when the task's project group has no destination for
+  the caller. The caller's session grants no launch destination, and the
+  agent works wherever it is.
+- Refusing a claim from a session that already owns another task. A
+  session may run several tasks, or a whole tree.
+
+### Relationships
+
+- [ADR 0007](0007-harness-boundary.md): Stage records what the agent
+  reports (branch, worktree, pull request) and verifies none of it. No git
+  in core.
+- [ADR 0011](0011-agent-operation-parity.md): agent completion by report
+  runs the same transaction and attribution; the self-action guard no
+  longer covers complete on agent-run tasks.
+- [ADR 0013](0013-tree-steering.md): steering and a tree claim exclude
+  each other; a steerer task cannot be claimed.
+
+## Out of scope
+
+- Leases, heartbeats or expiry of claims.
+- Exclusive claims, or binding a claim to one session.
+- Verifying a reported branch, worktree or pull request.
+- Moving a taken-over session back under observation for the same
+  attempt.
+
+## Consequences and risks
+
+- An agent's report completes work and releases dependents with no person
+  in the loop, now also on its own task. Reopen, the journal event
+  ("Completed by agent from a report") and `reportedBy` keep it visible
+  and reversible.
+- A forgotten claim keeps a task running, and a forgotten tree claim
+  stops the tree's automatic starts. Anyone can release either; the app
+  shows both.
+- Takeover is one way for an attempt: the original session may keep
+  running in its harness, unobserved by Stage.
+- MCP now lists 77 tools.

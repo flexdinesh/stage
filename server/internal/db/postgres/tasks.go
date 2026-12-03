@@ -24,7 +24,7 @@ const (
 	unacceptedNeedSQL = `EXISTS (SELECT 1 FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.acceptance_id IS NULL)`
 	readinessSQL      = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.adopted OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
- WHEN t.start_at IS NULL AND (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + `) THEN 'ready'
+ WHEN t.start_at IS NULL AND (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted, and no start time
 	// (auto launches it; manual reads ready and notifies).
@@ -59,7 +59,8 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
       WHEN t.launch_attempt>0 AND b.id IS NOT NULL THEN jsonb_build_object('bindingId',b.id,'path',b.workspace,'externalId',b.external_project_id,'source',CASE WHEN t.binding_id IS NULL THEN 'primary' ELSE 'chosen' END)
  END,
  (SELECT jsonb_build_object('treeId',s.tree_id,'active',s.ended_at IS NULL,'endedAt',s.ended_at,'endReason',s.end_reason) FROM tree_steerers s WHERE s.task_id=t.id ORDER BY s.id DESC LIMIT 1),
- (SELECT jsonb_build_object('until',h.hold_until,'steererTaskId',s.task_id) FROM notification_holds h JOIN tree_steerers s ON s.id=h.steerer_id WHERE h.task_id=t.id AND h.state='held')
+ (SELECT jsonb_build_object('until',h.hold_until,'steererTaskId',s.task_id) FROM notification_holds h JOIN tree_steerers s ON s.id=h.steerer_id WHERE h.task_id=t.id AND h.state='held'),
+ ` + agentRunSQL + `
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 JOIN harness_connections hc ON hc.id = t.connection_id
@@ -86,7 +87,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.UpdatedAt, &t.StartAt, &t.StartTz, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Handoff, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.TreeStatus, &t.Deletable,
-		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.Steering, &t.Hold)
+		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.Steering, &t.Hold, &t.AgentRun)
 	if err != nil {
 		return store.Task{}, notFound(err)
 	}

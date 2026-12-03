@@ -106,6 +106,29 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	56: {{"notification subjects keep history and extend saved filters", seedV0056NotificationSubjects, checkV0056NotificationSubjects}},
 	57: {{"current task sessions backfilled", seedV0057TaskSessions, checkV0057TaskSessions}},
 	58: {{"existing machines notify; policy checked", seedV0058Machines, checkV0058UpdatePolicy}},
+	59: {{"one open agent claim per task and per tree", seedV0040SharedAccess, checkV0059AgentClaims}},
+}
+
+func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	mustExec(t, pool, `INSERT INTO task_trees(id,title) VALUES(9,'Driven')`)
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'agent')`)
+	mustExec(t, pool, `INSERT INTO tree_agent_claims(tree_id,actor) VALUES(9,'agent')`)
+	for _, q := range []string{
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'user')`,
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'robot')`,
+		`INSERT INTO tree_agent_claims(tree_id,actor) VALUES(9,'agent')`,
+		`UPDATE agent_claims SET ended_at=stage_now(), end_reason='expired'`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted %s", q)
+		}
+	}
+	mustExec(t, pool, `UPDATE agent_claims SET ended_at=stage_now(), end_reason='reported'`)
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor,took_over) VALUES(6,1,'user',1)`)
+	wantRows(t, pool, `SELECT id,launch_attempt,actor,took_over,end_reason FROM agent_claims ORDER BY id`, "1|0|agent|0|reported", "2|1|user|1|NULL")
+	mustExec(t, pool, `DELETE FROM tasks WHERE id=6`)
+	wantRows(t, pool, `SELECT count(*) FROM agent_claims`, "0")
 }
 
 func seedV0058Machines(t *testing.T, pool *sqlite.DB) {

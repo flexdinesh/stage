@@ -24,6 +24,8 @@ type Tree struct {
 	JournalActivityAt time.Time `json:"-"`
 	// Steerer: the tree's active steerer (nil: none; ADR 0013).
 	Steerer *TreeSteerer `json:"steerer"`
+	// AgentRun: the tree's open agent claim (nil: none; ADR 0016).
+	AgentRun *TreeAgentRun `json:"agentRun"`
 	// SteeringHoldSeconds: how long a member's needs_input notification
 	// waits for the steerer (0: off; ADR 0013).
 	SteeringHoldSeconds int64 `json:"steeringHoldSeconds"`

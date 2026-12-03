@@ -78,7 +78,8 @@ func completionPreview(ctx context.Context, tx store.Tx, id int64) (CompletionPr
 				e.ReplyTruncated = r.Truncated
 				e.ReplyAt = &r.UpdatedAt
 			}
-			if observed.Active {
+			// An agent-run attempt's reports decide it, not its old session.
+			if observed.Active && task.AgentRun == nil {
 				p.BlockedReason = "Stop execution in its harness before completing this task."
 			}
 		}
@@ -330,6 +331,15 @@ func checkLaunchClaim(ctx context.Context, tx store.Tx, t Transition, attempt in
 		}
 		if !eligible || c.StartMode == nil || *c.StartMode != StartAuto {
 			return Conflict("Task no longer qualifies for automatic release. Refresh its dependencies and start policy.")
+		}
+		if c.TreeID != nil {
+			claimed, err := tx.AgentClaims().TreeOpen(ctx, *c.TreeID)
+			if err != nil {
+				return err
+			}
+			if claimed {
+				return Conflict("Tree %d is agent-run: Stage starts none of its members on its own.", *c.TreeID)
+			}
 		}
 	}
 	return nil

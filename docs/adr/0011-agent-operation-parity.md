@@ -4,6 +4,9 @@ Accepted on 2026-11-27. This ADR supersedes the agent limits of
 [ADR 0009](0009-shared-access.md#principals-and-endpoint-policy) and the
 scoped-agent column of [ADR 0010](0010-harness-workspaces-and-logical-projects.md#access-and-attribution)
 for the operations below. Everything else in both stays.
+[ADR 0016](0016-agent-run-tasks.md#self-completion) amends
+[Never on its own work](#never-on-its-own-work): complete on an agent-run
+task skips the guard.
 [Current agent interface](../api.md#agent-interface)
 
 ## Context
@@ -35,6 +38,7 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 | Group membership | `POST /api/project-groups/membership` | `preview_membership`, `set_membership` | `stage call` |
 | Workspace add ([ADR 0012](0012-harness-workspace-add.md)) | `GET /api/connections/{id}/capabilities` (`workspaceSources`), `POST /api/connections/{id}/workspaces` | `list_workspace_sources`, `add_workspace` | `stage workspaces sources\|add` |
 | Snippets and attachments | `/api/snippets` CRUD, `DELETE /api/attachments/{id}` | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` | `stage call` |
+| Agent-run tasks ([ADR 0016](0016-agent-run-tasks.md)) | `POST /api/tasks/{id}/claim\|report\|release`, `POST /api/trees/{id}/claim\|release`, `GET /api/trees/{id}?brief=1` | `claim_task`, `report_task`, `release_task`, `claim_tree`, `release_tree`, `get_tree {brief}` | `stage task claim\|done\|fail\|release`, `stage tree claim\|release`, `stage tree show --brief` |
 
 Agent completion runs the same transaction as a person's: it saves the
 evidence, updates the tree and releases dependents, which launch in auto
@@ -46,7 +50,9 @@ A request whose caller session (`Stage-Caller-Session`, which the CLI and
 MCP tools send) owns the target task gets 403 `self_action_forbidden` on
 complete, reopen, respond, send and declared session actions (closing a
 session in its harness can infer completion). An agent reports its own outcome with a
-journal note; the user or another agent completes it. The guard applies to
+journal note; the user or another agent completes it. Agent-run tasks are
+the exception for complete: an agent reports and completes them, its own
+included ([ADR 0016](0016-agent-run-tasks.md#self-completion)). The guard applies to
 any principal that names a caller. It is best effort: a request naming no
 caller session passes, and a caller session no task owns passes.
 

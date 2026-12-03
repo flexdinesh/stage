@@ -25,6 +25,8 @@ import { SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
+import { AgentRunLine, RELEASE_TITLE, useReleaseTask } from "./AgentRun.tsx";
+import { isAgentRun, sessionUnfollowed } from "../lib/agentRun.ts";
 
 /** Standalone bordered task list. Inside a `Panel flush`, use `TaskRows` instead. */
 export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; emptyText?: string }) {
@@ -231,6 +233,8 @@ export function TaskRow({
   hideStart?: boolean;
 }) {
   const { start, block } = useStartTask(task);
+  const release = useReleaseTask(task);
+  const agentRun = isAgentRun(task);
   const since = task.launchedAt ?? task.createdAt;
   const showStart = !hideStart && canStart(task) && !isWaiting(task);
   // A held wait's countdown moves on its own.
@@ -239,7 +243,9 @@ export function TaskRow({
   // A closed tree's row chip already links it.
   const treeLink = showTree && task.treeId !== null && taskClosedLabel(task) === null ? task.treeId : null;
   const needsInput = task.state === "needs_input";
-  const appLink = useSessionDestination()(task);
+  const destination = useSessionDestination()(task);
+  // Stage no longer follows a session an agent run took over: no door to it from the row.
+  const appLink = sessionUnfollowed(task) ? null : destination;
   const { kindName, descriptor } = useHarnesses();
   // Completed here a moment ago: the row stays in place with a completed chip and Undo (Dashboard linger).
   const justCompleted = useCompletionLinger().lingering.has(task.id);
@@ -253,7 +259,7 @@ export function TaskRow({
   const { requests } = useSessionRequests({ taskId: task.id, connectionId: task.connectionId, needsInput });
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
-  const hasActions = justCompleted || review || showStart || session !== null || answer.action !== null;
+  const hasActions = justCompleted || review || showStart || agentRun || session !== null || answer.action !== null;
   // Full-width lines under the title start at the title column.
   const underTitle = showProject ? "md:col-span-3 md:col-start-3" : "md:col-span-3 md:col-start-2";
 
@@ -305,6 +311,7 @@ export function TaskRow({
             </TextLink>
           )}
         </div>
+        <AgentRunLine task={task} className="mt-0.5" />
         <RowRequestLine action={answer.action} className="mt-1" />
         <LastWordLine state={task.state} preview={task.lastWordPreview} className="mt-1 hidden md:block" />
       </div>
@@ -355,6 +362,11 @@ export function TaskRow({
             </Button>
           </BlockedReason>
         ) : null}
+        {agentRun ? (
+          <Button small busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()}>
+            Release
+          </Button>
+        ) : null}
         <RowRequestControls action={answer.action} taskId={task.id} busy={answer.busy} onRespond={answer.onRespond} />
         {session === null ? null : (
           <SessionActionButton action={session} name={kindName(task.harness)} small variant={session.primary ? "primary" : "secondary"} connectionId={task.connectionId} />
@@ -367,9 +379,9 @@ export function TaskRow({
           {task.lastError}
         </InlineError>
       )}
-      {start.error === null ? null : (
+      {(start.error ?? release.error) === null ? null : (
         <div className={cx("order-6 col-span-2", underTitle)}>
-          <ErrorText error={start.error} />
+          <ErrorText error={start.error ?? release.error} />
         </div>
       )}
       {answer.error === null ? null : (

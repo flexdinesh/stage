@@ -20,8 +20,12 @@ export function startsText(dependents: readonly Pick<Dependent, "taskId">[]): st
 const closureFor = (provenance: Provenance | null, harness: Pick<HarnessDescriptor, "closures"> | undefined) =>
   harness?.closures.find((c) => c.provenance === provenance);
 
-/** Accepted result line: who completed it and what stays fixed. `harness` is the task's harness descriptor (copy). */
-export function provenanceText(provenance: Provenance, harness?: Pick<HarnessDescriptor, "closures">): string {
+/**
+ * Accepted result line: who completed it and what stays fixed. `harness` is the task's harness descriptor (copy);
+ * `reportedBy` ("agent", "you") marks a result accepted from an agent-run report (ADR 0016).
+ */
+export function provenanceText(provenance: Provenance, harness?: Pick<HarnessDescriptor, "closures">, reportedBy?: string): string {
+  if (reportedBy !== undefined) return `Completed from a report by ${reportedBy}. This result stays unchanged when execution continues.`;
   switch (provenance) {
     case "historical_settlement":
       return "Migrated from historical T3 settlement. Evidence reflects the local cache at migration.";
@@ -38,7 +42,7 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
   return closureFor(provenance, harness)?.via ?? "via harness";
 }
 
-type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "startAt" | "completedAt" | "finishedAt" | "completionProvenance">;
+type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "startAt" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun">;
 
 /**
  * The one manual state change a task offers (the State picker's second option): Completed for open work, disabled
@@ -48,7 +52,7 @@ export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "adopted" | "needs" | "startAt" | "effectiveStartMode">;
+type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "adopted" | "needs" | "startAt" | "effectiveStartMode" | "agentRun">;
 
 /** The task's State move. `accepted` holds the tree members with current acceptance (the server clears a completed task's readiness). */
 export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove {
@@ -56,6 +60,7 @@ export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove
     const to = statusChips({ state: t.state, readiness: readinessWithout(t, accepted), acceptanceId: null })[0] ?? t.state;
     return { kind: "uncomplete", to, detail: "clears acceptance", disabled: false };
   }
+  if (t.agentRun?.active === true) return { kind: "complete", to: "completed", detail: "report or release first", disabled: true };
   if (isActiveState(t.state)) return { kind: "complete", to: "completed", detail: "stop execution first", disabled: true };
   const detail =
     t.state === "backlog" ? "accept without a run" : t.state === "done" ? "review, then accept" : "accept as it ended";
@@ -70,15 +75,18 @@ function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["rea
 }
 
 const isActiveState = (s: Task["state"]) => s === "launching" || s === "running" || s === "needs_input";
+/** A run that ended without finishing. */
+const isEndedState = (s: Task["state"]) => s === "failed" || s === "interrupted" || s === "cancelled";
 
 /** One line under the State picker: what the current state means. `harness` is the task's descriptor (closure copy). */
 export function stateSummary(t: StateTask, now: number = Date.now(), harness?: Pick<HarnessDescriptor, "closures">): string {
   if (t.acceptanceId !== null) {
     const via = autoCompletedMeta(t.completionProvenance, harness);
     const accepted = t.completedAt === null ? "Accepted" : `Accepted ${relativeTime(t.completedAt, now)}`;
-    const moved = statusChips(t).length > 1 ? " Execution moved on since." : "";
+    const moved = isActiveState(t.state) ? " Execution moved on since." : isEndedState(t.state) ? ` Run ended ${t.state}.` : "";
     return `${accepted}${via === null ? "" : ` ${via}`}.${moved}`;
   }
+  if (t.agentRun?.active === true) return "Agent-run. Stage watches no session; it waits for a report.";
   switch (t.state) {
     case "backlog":
       if (t.readiness === "blocked") return `Waiting on ${waitTarget(t)}.`;

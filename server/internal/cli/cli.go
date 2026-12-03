@@ -229,8 +229,15 @@ Usage:
   stage task edit ID [config] [--start-at TIME --tz ZONE | --start-at ""] [--handoff=true|false]
                    [--start-mode auto|manual|inherit]
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
-  stage task rm|start|stop|dup ID     start requires completed prerequisites;
-                                      rm only for a task that never started
+  stage task rm|start|stop|dup ID     start launches a new harness session (requires completed
+                                      prerequisites); rm only for a task that never started
+  stage task claim ID                 work a task yourself: Stage marks it running, launches nothing,
+                                      prints its brief (prompt, accepted needs, how to report)
+  stage task done ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
+                   [--no-complete] [--request-id KEY]
+                                      report a claimed (or running) task done; completes it unless --no-complete
+  stage task fail ID --reason TEXT|- [--request-id KEY]   report a claimed (or running) task failed
+  stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
   stage task wait ID [--until S,..] [--timeout 10m]      exit 3 on timeout
   stage task preview ID               completion preview: revision, evidence version, dependents
@@ -247,7 +254,10 @@ Usage:
   stage task opening-prompt ID [--full]
                                       complete, reopen, respond and send: never your own task or session
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
-  stage tree show ID                  levels, states, needs, readiness
+  stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
+                                      running it yourself (order, prompts, accepted results)
+  stage tree claim ID                 run a tree yourself: Stage launches none of its members
+  stage tree release ID               end the tree claim: automatic starts resume
   stage tree new --title T [--start-mode auto|manual] ID[:NEED,..]...
   stage tree add TREE_ID TASK_ID [--needs ID,..]   a task in another tree moves
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)

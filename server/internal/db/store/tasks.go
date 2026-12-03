@@ -61,6 +61,9 @@ type Task struct {
 	Steering *TaskSteering `json:"steering"`
 	// Hold: the task's held needs_input notification (nil: none; ADR 0013).
 	Hold *TaskHold `json:"hold"`
+	// AgentRun: the task's agent claim for its current attempt (nil: none;
+	// ADR 0016).
+	AgentRun *AgentRun `json:"agentRun"`
 	// Harness of the connection; ConnectionActive is false once its
 	// instance was replaced (ConnectionLabel names that instance).
 	Harness                 string      `json:"harness"`

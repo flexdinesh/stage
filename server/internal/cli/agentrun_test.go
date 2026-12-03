@@ -1,0 +1,95 @@
+package cli_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/flexdinesh/stage/server/internal/agentctx"
+	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/db"
+)
+
+// TestAgentRunCommands: an agent reads a tree brief, claims the tree and
+// its members, reports them done or failed and releases claims (ADR 0016).
+func TestAgentRunCommands(t *testing.T) {
+	h := newHarness(t)
+	h.project("/w/cli-agent-run")
+	h.caller = agentctx.Caller{Cwd: "/w/cli-agent-run"}
+	add := func(args ...string) client.Task {
+		t.Helper()
+		code, stdout, stderr := h.run("", append([]string{"task", "add", "--project", "1", "--connection", "1", "--json"}, args...)...)
+		if code != 0 {
+			t.Fatalf("add %v: %s", args, stderr)
+		}
+		return decode[client.Task](t, stdout)
+	}
+	a := add("--title", "a", "--prompt", "build a")
+	b := add("--title", "b", "--prompt", "build b", "--needs", fmt.Sprint(a.ID))
+	tree := fmt.Sprint(*b.TreeID)
+
+	code, stdout, stderr := h.run("", "tree", "show", tree, "--brief")
+	if code != 0 || !strings.Contains(stdout, "<stage-tree id=\""+tree+"\">") || !strings.Contains(stdout, "Level 1") || !strings.Contains(stdout, "build b") {
+		t.Fatalf("tree show --brief: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "tree", "show", tree); code != 0 || strings.Contains(stdout, "<stage-tree") {
+		t.Fatalf("tree show without --brief printed a brief: %s", stdout)
+	}
+
+	code, stdout, stderr = h.run("", "tree", "claim", tree)
+	if code != 0 || !strings.Contains(stdout, "Agent-run") {
+		t.Fatalf("tree claim: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "tree", "show", tree); code != 0 || !strings.Contains(stdout, "agent-run") {
+		t.Fatalf("tree show of a claimed tree: %s", stdout)
+	}
+
+	code, stdout, stderr = h.run("", "task", "claim", fmt.Sprint(a.ID))
+	if code != 0 || !strings.Contains(stdout, "Claimed task") || !strings.Contains(stdout, "build a") || !strings.Contains(stdout, "task done") {
+		t.Fatalf("task claim: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, _ = h.run("", "task", "claim", fmt.Sprint(a.ID), "--json")
+	if claim := decode[client.TaskClaim](t, stdout); code != 0 || claim.Created || claim.Task.State != db.StateRunning {
+		t.Fatalf("second claim: %s", stdout)
+	}
+
+	code, stdout, stderr = h.run("Built a.\n", "task", "done", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
+	report := decode[client.TaskReport](t, stdout)
+	if code != 0 || report.AcceptanceID == nil || report.Task.AcceptanceID == nil || report.Replayed {
+		t.Fatalf("task done: %d %s %s", code, stdout, stderr)
+	}
+	// The same command replays: the default request id derives from it.
+	code, stdout, _ = h.run("Built a.\n", "task", "done", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
+	if again := decode[client.TaskReport](t, stdout); code != 0 || !again.Replayed {
+		t.Fatalf("task done replay: %s", stdout)
+	}
+
+	// b's brief carries a's accepted result as its handoff.
+	code, stdout, stderr = h.run("", "task", "claim", fmt.Sprint(b.ID))
+	if code != 0 || !strings.Contains(stdout, "Built a.") {
+		t.Fatalf("claim b brief lacks the handoff: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "fail", fmt.Sprint(b.ID), "--reason", "tests fail", "--json")
+	if failed := decode[client.TaskReport](t, stdout); code != 0 || failed.Task.State != db.StateFailed || failed.AcceptanceID != nil {
+		t.Fatalf("task fail: %d %s %s", code, stdout, stderr)
+	}
+	if code, _, stderr := h.run("", "task", "fail", fmt.Sprint(b.ID)); code != 2 || !strings.Contains(stderr, "--reason") {
+		t.Fatalf("fail without --reason: %d %s", code, stderr)
+	}
+	if code, _, stderr := h.run("", "task", "done", fmt.Sprint(b.ID)); code != 2 || !strings.Contains(stderr, "--summary") {
+		t.Fatalf("done without --summary: %d %s", code, stderr)
+	}
+
+	h.run("", "task", "claim", fmt.Sprint(b.ID))
+	code, stdout, stderr = h.run("", "task", "release", fmt.Sprint(b.ID), "--json")
+	if released := decode[client.Task](t, stdout); code != 0 || released.State != db.StateBacklog || released.AgentRun != nil {
+		t.Fatalf("task release: %d %s %s", code, stdout, stderr)
+	}
+
+	if code, _, stderr := h.run("", "tree", "release", tree); code != 0 {
+		t.Fatalf("tree release: %s", stderr)
+	}
+	if code, _, stderr := h.run("", "tree", "release", tree); code != 1 || !strings.Contains(stderr, "not claimed") {
+		t.Fatalf("second tree release: %d %s", code, stderr)
+	}
+}

@@ -1,0 +1,354 @@
+package storetest
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/execution"
+)
+
+// Agent-run tasks and trees (ADR 0016).
+
+func init() {
+	register("AgentClaimReportCompletes", caseAgentClaimReportCompletes)
+	register("AgentClaimGates", caseAgentClaimGates)
+	register("AgentTreeClaimPausesAutoStarts", caseAgentTreeClaimPausesAutoStarts)
+	register("AgentReportTakesSessionOver", caseAgentReportTakesSessionOver)
+	register("AgentClaimRelease", caseAgentClaimRelease)
+	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
+	register("AgentTreeClaimExcludesSteerer", caseAgentTreeClaimExcludesSteerer)
+}
+
+// asAgent is ctx as an agent naming caller session ref (nil: none).
+func asAgent(ctx context.Context, ref *db.SessionRef) context.Context {
+	ctx = db.WithAttribution(ctx, db.Attribution{Actor: store.Actor{Kind: "agent"}})
+	if ref != nil {
+		ctx = db.WithCallerSession(ctx, db.CallerSession{Ref: *ref})
+	}
+	return ctx
+}
+
+func mustClaim(t *testing.T, s *db.Store, ctx context.Context, id int64) db.ClaimResult {
+	t.Helper()
+	r, err := s.ClaimTask(ctx, id)
+	if err != nil {
+		t.Fatalf("claim %d: %v", id, err)
+	}
+	return r
+}
+
+func done(summary, requestID string) db.ReportInput {
+	return db.ReportInput{State: db.StateDone, Summary: summary, RequestID: requestID}
+}
+
+func currentAcceptance(t *testing.T, s *db.Store, ctx context.Context, task db.Task) db.Acceptance {
+	t.Helper()
+	if task.AcceptanceID == nil {
+		t.Fatalf("task %d not completed", task.ID)
+	}
+	list, err := s.Acceptances(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list {
+		if a.ID == *task.AcceptanceID {
+			return a
+		}
+	}
+	t.Fatalf("task %d acceptance %d missing", task.ID, *task.AcceptanceID)
+	return db.Acceptance{}
+}
+
+// caseAgentClaimReportCompletes: a claim marks a task running without a
+// launch and records the caller; a done report completes it with the
+// summary and references as its accepted result; the report replays.
+func caseAgentClaimReportCompletes(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-claim")
+	task := mustTask(t, s, ctx, p.ID, "work", nil)
+	caller := session("agent-session")
+	agent := asAgent(ctx, &caller)
+
+	r := mustClaim(t, s, agent, task.ID)
+	got := r.Task
+	if !r.Created || got.State != db.StateRunning || got.LaunchAttempt != 0 || got.Session != nil {
+		t.Fatalf("claimed task: created %v state %s attempt %d session %v", r.Created, got.State, got.LaunchAttempt, got.Session)
+	}
+	run := got.AgentRun
+	if run == nil || !run.Active || run.Actor != "agent" || run.TookOver || run.Session == nil || *run.Session != caller {
+		t.Fatalf("agentRun %+v", run)
+	}
+	if again := mustClaim(t, s, agent, task.ID); again.Created {
+		t.Fatal("second claim created another claim")
+	}
+
+	pr, branch := "https://example.com/pr/1", "feat/x"
+	in := done("Shipped the thing.", "report-1")
+	in.PRURL, in.Branch = &pr, &branch
+	res, err := s.ReportTask(agent, task.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = res.Task
+	if got.State != db.StateDone || got.AcceptanceID == nil || res.AcceptanceID == nil || res.Replayed {
+		t.Fatalf("reported: state %s acceptance %v replayed %v", got.State, got.AcceptanceID, res.Replayed)
+	}
+	if got.AgentRun == nil || got.AgentRun.Active || got.AgentRun.EndReason == nil || *got.AgentRun.EndReason != "reported" {
+		t.Fatalf("agentRun after report %+v", got.AgentRun)
+	}
+	e := currentAcceptance(t, s, ctx, got).Evidence
+	if e.Reply == nil || *e.Reply != "Shipped the thing." || e.PRURL == nil || *e.PRURL != pr || e.Branch == nil || *e.Branch != branch ||
+		e.ReportedBy == nil || *e.ReportedBy != "agent" || e.Session == nil || *e.Session != caller {
+		t.Fatalf("evidence %+v", e)
+	}
+
+	replay, err := s.ReportTask(agent, task.ID, in)
+	if err != nil || !replay.Replayed || replay.AcceptanceID == nil || *replay.AcceptanceID != *res.AcceptanceID {
+		t.Fatalf("replay: %+v %v", replay, err)
+	}
+	changed := done("Something else.", "report-1")
+	if _, err := s.ReportTask(agent, task.ID, changed); err == nil || !strings.Contains(err.Error(), "requestId") {
+		t.Fatalf("replay with other content: %v", err)
+	}
+	if _, err := s.ClaimTask(agent, task.ID); err == nil {
+		t.Fatal("claimed a completed task")
+	}
+}
+
+// caseAgentClaimGates: a claim needs completed prerequisites, refuses an
+// auto tree member outside a claimed tree, and refuses finished work;
+// reports validate their content.
+func caseAgentClaimGates(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	p := mustProject(t, s, ctx, "proj-gates")
+	a := mustTask(t, s, ctx, p.ID, "a", nil)
+	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
+	if _, err := s.ClaimTask(agent, b.ID); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
+		t.Fatalf("claimed a blocked task: %v", err)
+	}
+	// A root of an auto tree: Stage never launches it on its own.
+	mustClaim(t, s, agent, a.ID)
+	if _, err := s.ReportTask(agent, a.ID, done("a done", "r-a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimTask(agent, b.ID); conflictCode(err) != "tree_claim_required" {
+		t.Fatalf("claimed an auto tree member: %v", err)
+	}
+	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{StartMode: db.Optional[db.StartMode]{Set: true, V: db.StartManual}}); err != nil {
+		t.Fatal(err)
+	}
+	mustClaim(t, s, agent, b.ID)
+
+	solo := mustTask(t, s, ctx, p.ID, "solo", nil)
+	if _, err := s.ReportTask(agent, solo.ID, done("x", "r-solo")); err == nil || !strings.Contains(err.Error(), "Claim it first") {
+		t.Fatalf("report on an unclaimed backlog task: %v", err)
+	}
+	for _, in := range []db.ReportInput{
+		{State: db.StateDone, RequestID: "r"},
+		{State: db.StateFailed, RequestID: "r"},
+		{State: db.StateDone, Summary: "x"},
+		{State: db.StateRunning, Summary: "x", RequestID: "r"},
+	} {
+		if _, err := s.ReportTask(agent, b.ID, in); err == nil {
+			t.Fatalf("accepted report %+v", in)
+		}
+	}
+	setState(t, s, ctx, solo.ID, db.StateDone)
+	if _, err := s.ClaimTask(agent, solo.ID); err == nil || !strings.Contains(err.Error(), "already finished") {
+		t.Fatalf("claimed finished work: %v", err)
+	}
+}
+
+// caseAgentTreeClaimPausesAutoStarts: while a tree is claimed Stage
+// launches none of its members (released members read ready); release
+// resumes automatic starts and keeps member claims.
+func caseAgentTreeClaimPausesAutoStarts(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	p := mustProject(t, s, ctx, "proj-tree")
+	a := mustTask(t, s, ctx, p.ID, "a", nil)
+	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
+	c := mustTask(t, s, ctx, p.ID, "c", []int64{a.ID})
+	tree := *b.TreeID
+	d, created, err := s.ClaimTree(agent, tree)
+	if err != nil || !created || d.AgentRun == nil || d.AgentRun.Actor != "agent" {
+		t.Fatalf("claim tree: %+v %v %v", d.AgentRun, created, err)
+	}
+	if _, again, err := s.ClaimTree(agent, tree); err != nil || again {
+		t.Fatalf("second tree claim: %v %v", again, err)
+	}
+	r := mustClaim(t, s, agent, a.ID)
+	if r.Task.AgentRun == nil || !r.Task.AgentRun.ViaTree {
+		t.Fatalf("member claim %+v", r.Task.AgentRun)
+	}
+	if _, err := s.ReportTask(agent, a.ID, done("a done", "r-a")); err != nil {
+		t.Fatal(err)
+	}
+	launchable, err := s.LaunchableForConnection(ctx, 0)
+	if err != nil || len(launchable) != 0 {
+		t.Fatalf("claimed tree launchable %v %v", launchable, err)
+	}
+	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" {
+		t.Fatalf("released member reads %s", readiness(got))
+	}
+	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: b.ID, From: []db.TaskState{db.StateBacklog}, To: db.StateLaunching, BeginAttempt: true, RequireAuto: true}); err == nil {
+		t.Fatal("automatic launch in a claimed tree")
+	}
+	mustClaim(t, s, agent, c.ID)
+
+	if _, err := s.ReleaseTree(agent, tree); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReleaseTree(agent, tree); err == nil {
+		t.Fatal("released an unclaimed tree")
+	}
+	launchable, err = s.LaunchableForConnection(ctx, 0)
+	if err != nil || !slices.Equal(launchable, []int64{b.ID}) {
+		t.Fatalf("after release launchable %v %v", launchable, err)
+	}
+	if got := getTask(t, s, ctx, c.ID); got.AgentRun == nil || !got.AgentRun.Active || got.State != db.StateRunning {
+		t.Fatalf("member claim after tree release %+v %s", got.AgentRun, got.State)
+	}
+}
+
+// caseAgentReportTakesSessionOver: a report on a Stage-launched task that
+// waits for input takes its session over and completes it, by a person
+// ("finished elsewhere") as by an agent.
+func caseAgentReportTakesSessionOver(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	p := mustProject(t, s, ctx, "proj-takeover")
+	task := mustTask(t, s, ctx, p.ID, "launched", nil)
+	launch(t, s, ctx, task.ID, "stale-session", db.StateNeedsInput)
+	res, err := s.ReportTask(ctx, task.ID, done("Finished in Desktop; PR merged.", "finish-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Task
+	if got.State != db.StateDone || got.AcceptanceID == nil {
+		t.Fatalf("takeover report: state %s acceptance %v", got.State, got.AcceptanceID)
+	}
+	if run := got.AgentRun; run == nil || !run.TookOver || run.Actor != "user" || run.Active {
+		t.Fatalf("agentRun %+v", run)
+	}
+	if got.Session == nil || got.Session.ExternalSessionID != "stale-session" {
+		t.Fatal("takeover dropped the launched session")
+	}
+	events, err := s.TaskEvents(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var details []string
+	for _, e := range events {
+		details = append(details, e.Detail)
+	}
+	joined := strings.Join(details, "|")
+	if !strings.Contains(joined, "taken over by you") || !strings.Contains(joined, "reported done by you") {
+		t.Fatalf("events %v", details)
+	}
+	e := currentAcceptance(t, s, ctx, got).Evidence
+	if e.ReportedBy == nil || *e.ReportedBy != "you" || e.Reply == nil || *e.Reply != "Finished in Desktop; PR merged." {
+		t.Fatalf("evidence %+v", e)
+	}
+
+	// An interrupted run accepted as finished elsewhere reads done.
+	other := mustTask(t, s, ctx, p.ID, "interrupted", nil)
+	launch(t, s, ctx, other.ID, "other-session", db.StateInterrupted)
+	res, err = s.ReportTask(ctx, other.ID, done("Done elsewhere.", "finish-2"))
+	if err != nil || res.Task.State != db.StateDone || res.Task.AcceptanceID == nil || res.Task.AgentRun.TookOver {
+		t.Fatalf("interrupted report: %+v %v", res.Task.AgentRun, err)
+	}
+}
+
+// caseAgentClaimRelease: release returns a claimed task to backlog with no
+// agentRun; a later Start is an ordinary launch.
+func caseAgentClaimRelease(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	p := mustProject(t, s, ctx, "proj-release")
+	task := mustTask(t, s, ctx, p.ID, "work", nil)
+	mustClaim(t, s, agent, task.ID)
+	got, _, err := s.ReleaseTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != db.StateBacklog || got.AgentRun != nil {
+		t.Fatalf("released: %s %+v", got.State, got.AgentRun)
+	}
+	if _, _, err := s.ReleaseTask(ctx, task.ID); err == nil {
+		t.Fatal("released an unclaimed task")
+	}
+	if err := s.TouchAgentClaim(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// caseAgentReportFailedAndReview: failed records the reason; a done report
+// with complete=false leaves the task for review.
+func caseAgentReportFailedAndReview(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	p := mustProject(t, s, ctx, "proj-failed")
+	task := mustTask(t, s, ctx, p.ID, "work", nil)
+	mustClaim(t, s, agent, task.ID)
+	res, err := s.ReportTask(agent, task.ID, db.ReportInput{State: db.StateFailed, Reason: "tests fail", RequestID: "f-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.State != db.StateFailed || res.Task.LastError == nil || *res.Task.LastError != "tests fail" || res.Task.AcceptanceID != nil {
+		t.Fatalf("failed report: %s %v", res.Task.State, res.Task.LastError)
+	}
+	mustClaim(t, s, agent, task.ID)
+	no := false
+	in := done("needs a look", "d-1")
+	in.Complete = &no
+	res, err = s.ReportTask(agent, task.ID, in)
+	if err != nil || res.Task.State != db.StateDone || res.Task.AcceptanceID != nil {
+		t.Fatalf("review report: %s %v %v", res.Task.State, res.Task.AcceptanceID, err)
+	}
+
+	// A takeover left for review completes later even though the old
+	// session last read active: the report decided the attempt.
+	stale := mustTask(t, s, ctx, p.ID, "stale", nil)
+	launch(t, s, ctx, stale.ID, "stale-active", db.StateRunning)
+	session := db.SessionRef{ConnectionID: s.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: "stale-active"}
+	if err := s.PutObservation(ctx, execution.Observation{Session: session, State: "running", Active: true, Project: "proj-failed", UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	review := done("finished elsewhere", "stale-1")
+	review.Complete = &no
+	if _, err := s.ReportTask(ctx, stale.ID, review); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.CompletionPreview(ctx, stale.ID)
+	if err != nil || preview.BlockedReason != "" {
+		t.Fatalf("completion after takeover blocked: %q %v", preview.BlockedReason, err)
+	}
+}
+
+// caseAgentTreeClaimExcludesSteerer: a tree has a steerer or an agent
+// claim, never both.
+func caseAgentTreeClaimExcludesSteerer(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	p := mustProject(t, s, ctx, "proj-steer")
+	a := mustTask(t, s, ctx, p.ID, "a", nil)
+	steered := mustTree(t, s, ctx, "Steered", db.StartAuto, db.TreeMember{TaskID: a.ID})
+	mustSteer(t, s, ctx, steered.ID, p.ID, "r1", false)
+	if _, _, err := s.ClaimTree(agent, steered.ID); err == nil || !strings.Contains(err.Error(), "steerer") {
+		t.Fatalf("claimed a steered tree: %v", err)
+	}
+	b := mustTask(t, s, ctx, p.ID, "b", nil)
+	claimed := mustTree(t, s, ctx, "Claimed", db.StartAuto, db.TreeMember{TaskID: b.ID})
+	if _, _, err := s.ClaimTree(agent, claimed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetTreeSteerer(ctx, claimed.ID, steerer(p.ID, "r2", false)); err == nil || !strings.Contains(err.Error(), "agent-run") {
+		t.Fatalf("steered a claimed tree: %v", err)
+	}
+}

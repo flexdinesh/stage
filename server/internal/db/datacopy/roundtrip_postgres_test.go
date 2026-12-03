@@ -106,6 +106,9 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO journal_launch_context (task_id, attempt, instructions) VALUES (1, 1, 'context')`,
 	`INSERT INTO steering_launch_context (task_id, attempt, brief, created_at) VALUES (1, 1, 'brief', '2026-01-01T00:00:00.000000Z')`,
 	`INSERT INTO task_launch_claims (task_id, attempt) VALUES (1, 1)`,
+	`INSERT INTO agent_claims (id, task_id, launch_attempt, session_id, actor, via_tree, took_over, claimed_at, reported_at, ended_at, end_reason, report_request_id, report_digest) VALUES
+	  (1, 1, 1, 1, 'agent', 1, 1, '2026-11-09T00:00:00.000000Z', '2026-11-09T01:00:00.000000Z', '2026-11-09T01:00:00.000000Z', 'reported', 'report-1', 'digest'), (2, 2, 0, NULL, 'user', 0, 0, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:00:00.000001Z', NULL, NULL, NULL, NULL)`,
+	`INSERT INTO tree_agent_claims (id, tree_id, session_id, actor, claimed_at, ended_at, end_reason) VALUES (1, 1, 1, 'agent', '2026-11-09T00:00:00.000000Z', '2026-11-09T02:00:00.000000Z', 'released')`,
 	`INSERT INTO task_launch_destinations (task_id, attempt, connection_id, external_project_id, workspace, binding_id, binding_revision) VALUES
 	  (1, 1, 1, 'ext-1', '/w', 1, 1), (2, 1, 1, 'unbound', '/unbound', NULL, 0)`,
 	`INSERT INTO task_launch_inputs (task_id, attempt, source_task_id, acceptance_id) VALUES (1, 1, 1, 1)`,

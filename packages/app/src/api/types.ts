@@ -750,6 +750,71 @@ export interface Task {
   steering: TaskSteering | null;
   /** Its held needs-input notification: the tree's steerer answers first; null when none is held. */
   hold: TaskHold | null;
+  /** Its latest agent run (ADR 0016); null when never claimed or released. */
+  agentRun: AgentRun | null;
+}
+
+/** Who claimed agent-run work: an agent, or the user ("you"). */
+export type AgentRunActor = "agent" | "user";
+
+/**
+ * A claimed task's run (ADR 0016): an agent (or the user) works it anywhere and reports back; Stage launches and
+ * watches no session for it while `active`.
+ */
+export interface AgentRun {
+  active: boolean;
+  actor: AgentRunActor;
+  claimedAt: string;
+  /** The last report or note; the claim's freshness. */
+  reportedAt: string;
+  endedAt: string | null;
+  endReason: "reported" | "released" | null;
+  /** The claimant's session, when it called from one. */
+  session: SessionRef | null;
+  sessionTitle: string | null;
+  /** Claimed while its tree was agent-claimed. */
+  viaTree: boolean;
+  /** Claimed from a Stage-launched session, which Stage no longer follows for this attempt. */
+  tookOver: boolean;
+}
+
+/** A tree's open agent claim: Stage launches none of its members on its own while set. */
+export interface TreeAgentRun {
+  actor: AgentRunActor;
+  claimedAt: string;
+  session: SessionRef | null;
+  sessionTitle: string | null;
+}
+
+/** POST /tasks/:id/claim. */
+export interface ClaimTaskResponse {
+  task: Task;
+  /** What to work from: the prompt, accepted needs and how to report. */
+  brief: string;
+  /** False when the task was already claimed. */
+  created: boolean;
+}
+
+/** POST /tasks/:id/report: an agent-run task's outcome (or work finished elsewhere, which takes its session over). */
+export interface ReportTaskRequest {
+  state: "done" | "failed";
+  /** Required for done. */
+  summary?: string;
+  /** Required for failed. */
+  reason?: string;
+  branch?: string;
+  worktree?: string;
+  prUrl?: string;
+  /** Done only, default true: also complete the task with the report as its accepted result. */
+  complete?: boolean;
+  /** Replays an identical report; the same id with other content is a 409. */
+  requestId: string;
+}
+
+export interface ReportTaskResponse {
+  task: Task;
+  acceptanceId: number | null;
+  replayed: boolean;
 }
 
 /** Why a steerer binding ended. */
@@ -900,6 +965,10 @@ export interface AcceptedEvidence {
   replyAt: string | null;
   observedAt: string | null;
   journalThroughId: number;
+  /** The pull request a report named. */
+  prUrl?: string;
+  /** "agent" or "you" when the reply is a report's summary rather than an observed final reply. */
+  reportedBy?: string;
 }
 /** `user`, `historical_settlement`, or a harness closure’s provenance (`HarnessDescriptor.closures`). */
 export type Provenance = string;
@@ -970,6 +1039,8 @@ export interface Tree {
   steerer: TreeSteerer | null;
   /** How long a member's needs-input notification waits for the steerer (0 off, at most 3600). */
   steeringHoldSeconds: number;
+  /** The tree's open agent claim (ADR 0016); null when none. */
+  agentRun: TreeAgentRun | null;
 }
 
 /** A tree's active steerer and its delivery progress. */

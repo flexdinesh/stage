@@ -14,7 +14,7 @@ import { Alert, Button, ConfirmInline, Drawer, ErrorText, IdTag, Meta, Muted, Te
 /**
  * The tree view's steering strip (ADR 0013), under the header: Add steerer while none; the active steerer (state, link,
  * delivery, hold) with Replace and Stop steering; a Waiting Yellow alert once the steerer stopped, since member waits
- * then go to the user. A closed tree without a steerer shows nothing.
+ * then go to the user. A closed or agent-claimed tree without a steerer shows nothing.
  */
 export function SteeringStrip({ tree }: { tree: TreeDetail }) {
   const api = useApi();
@@ -31,7 +31,8 @@ export function SteeringStrip({ tree }: { tree: TreeDetail }) {
     },
     onSettled: invalidate,
   });
-  if (steerer === null && treeClosed(tree) && warnings.length === 0) return null;
+  // A claimed tree takes no steerer (ADR 0016): its agent-run strip stands in.
+  if (steerer === null && (treeClosed(tree) || tree.agentRun !== null) && warnings.length === 0) return null;
 
   const open = (next: "add" | "replace") => {
     setWarnings([]);

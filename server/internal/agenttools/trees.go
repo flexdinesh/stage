@@ -90,8 +90,18 @@ type TreeIDArgs struct {
 	ID int64 `json:"id" jsonschema:"tree id"`
 }
 
-func (o *Ops) GetTree(ctx context.Context, a TreeIDArgs) (client.TreeDetail, error) {
-	return o.Client.Tree(ctx, a.ID)
+// GetTreeArgs is get_tree.
+type GetTreeArgs struct {
+	ID    int64 `json:"id" jsonschema:"tree id"`
+	Brief bool  `json:"brief,omitempty" jsonschema:"also return brief: a text plan for running the tree yourself (order, prompts, accepted results)"`
+}
+
+func (o *Ops) GetTree(ctx context.Context, a GetTreeArgs) (client.TreeBrief, error) {
+	if a.Brief {
+		return o.Client.TreeWithBrief(ctx, a.ID)
+	}
+	d, err := o.Client.Tree(ctx, a.ID)
+	return client.TreeBrief{TreeDetail: d}, err
 }
 
 // TreeTaskArgs is a create_tree member.

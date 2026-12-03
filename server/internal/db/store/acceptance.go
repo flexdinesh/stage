@@ -27,6 +27,11 @@ type AcceptedEvidence struct {
 	ReplyAt           *time.Time  `json:"replyAt"`
 	ObservedAt        *time.Time  `json:"observedAt"`
 	JournalThroughID  int64       `json:"journalThroughId"`
+	// PRURL: the pull request a report named (ADR 0016; omitted when none).
+	PRURL *string `json:"prUrl,omitempty"`
+	// ReportedBy: "agent" or "you" when the reply is a report's summary
+	// rather than an observed final reply (omitted otherwise).
+	ReportedBy *string `json:"reportedBy,omitempty"`
 }
 
 // UnmarshalJSON reads accepted evidence captured before API v9.

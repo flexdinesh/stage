@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  actorLabel,
+  agentRunMeta,
+  canFinishElsewhere,
+  finishedElsewhereRequest,
+  httpUrl,
+  isAgentRun,
+  sessionUnfollowed,
+  taskPickupText,
+  treeAgentRunMeta,
+  treePickupText,
+} from "../src/lib/agentRun.ts";
+
+const link = (path) => `http://localhost:7380${path}`;
+const NOW = Date.parse("2026-11-20T12:00:00Z");
+const run = (extra = {}) => ({
+  active: true, actor: "agent", claimedAt: "2026-11-20T11:00:00Z", reportedAt: "2026-11-20T11:48:00Z", endedAt: null, endReason: null,
+  session: null, sessionTitle: null, viaTree: false, tookOver: false, ...extra,
+});
+const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", adopted: false, treeStatus: null, steering: null, ...extra });
+
+test("Copy for agent names the task or tree, its link, and the claim, work, report loop", () => {
+  assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
+  assert.equal(
+    treePickupText(link, 4),
+    "Pick up Stage tree #4 (http://localhost:7380/trees/4): claim the tree, run ready tasks in dependency order, and report each task when done.",
+  );
+  // Links come from the host (a desktop deep link, a served origin).
+  assert.match(taskPickupText((p) => `stage:/${p}`, 3), /\(stage:\/\/tasks\/3\)/);
+});
+
+test("an agent run is active only while its claim is open", () => {
+  assert.equal(isAgentRun(task()), false);
+  assert.equal(isAgentRun(task({ agentRun: run() })), true);
+  assert.equal(isAgentRun(task({ agentRun: run({ active: false, endReason: "reported" }) })), false);
+});
+
+test("the meta line reads who, which session and when it last reported; the user reads you", () => {
+  assert.equal(agentRunMeta(run(), NOW), "agent · no session · reported 12m ago");
+  assert.equal(agentRunMeta(run({ actor: "user", sessionTitle: "Fix login" }), NOW), "you · Fix login · reported 12m ago");
+  assert.equal(actorLabel("agent"), "agent");
+  assert.equal(actorLabel("user"), "you");
+});
+
+test("a claimed tree's strip names the session, the claim time and that Stage holds its launches", () => {
+  const claimedAt = new Date(2026, 10, 20, 14, 5).toISOString();
+  assert.equal(treeAgentRunMeta({ sessionTitle: null, claimedAt }), "no session · since 14:05 · Stage won't launch members");
+  assert.equal(treeAgentRunMeta({ sessionTitle: "Plan", claimedAt }), "Plan · since 14:05 · Stage won't launch members");
+});
+
+test("finished elsewhere is offered for open work that is agent-run, stuck or ended", () => {
+  for (const state of ["running", "needs_input", "failed", "interrupted", "cancelled"]) assert.equal(canFinishElsewhere(task({ state })), true, state);
+  for (const state of ["backlog", "launching", "done"]) assert.equal(canFinishElsewhere(task({ state })), false, state);
+  assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run() })), true);
+  // Accepted work is finished; adopted sessions, steerers and closed trees cannot be taken over.
+  assert.equal(canFinishElsewhere(task({ state: "failed", acceptanceId: 3 })), false);
+  assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run(), acceptanceId: 3 })), false);
+  assert.equal(canFinishElsewhere(task({ state: "running", adopted: true })), false);
+  assert.equal(canFinishElsewhere(task({ state: "running", steering: { active: true } })), false);
+  assert.equal(canFinishElsewhere(task({ state: "running", steering: { active: false } })), true);
+  assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "done" })), false);
+  assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "open" })), true);
+});
+
+test("a session an open agent run took over has no door; other sessions keep theirs", () => {
+  assert.equal(sessionUnfollowed(task()), false);
+  assert.equal(sessionUnfollowed(task({ agentRun: run() })), false);
+  assert.equal(sessionUnfollowed(task({ agentRun: run({ tookOver: true }) })), true);
+  assert.equal(sessionUnfollowed(task({ agentRun: run({ tookOver: true, active: false }) })), false);
+});
+
+test("the report body trims, omits a blank PR link and keeps its id across retries of the same content", () => {
+  const first = finishedElsewhereRequest(9, { summary: "  Shipped it \n", prUrl: " ", complete: true }, null, NOW);
+  assert.equal(first.state, "done");
+  assert.equal(first.summary, "Shipped it");
+  assert.equal("prUrl" in first, false);
+  assert.equal(first.complete, true);
+  assert.match(first.requestId, /^finished-9-[0-9a-z]+-[0-9a-f]{8}$/);
+  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "", complete: true }, first, NOW + 5000), first, "same content replays");
+  const changed = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1", complete: false }, first, NOW);
+  assert.notEqual(changed.requestId, first.requestId);
+  assert.equal(changed.prUrl, "https://x/pr/1");
+  assert.equal(changed.complete, false);
+});
+
+test("only http(s) PR links become links", () => {
+  assert.equal(httpUrl("https://github.com/o/r/pull/1"), "https://github.com/o/r/pull/1");
+  assert.equal(httpUrl("HTTP://x"), "HTTP://x");
+  assert.equal(httpUrl("javascript:alert(1)"), null);
+  assert.equal(httpUrl("#42"), null);
+  assert.equal(httpUrl(undefined), null);
+});
