@@ -77,13 +77,20 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &req, true); err != nil {
 		return err
 	}
-	// A schedule names a connection and a workspace, or neither while paused
-	// (a draft, ADR 0019).
-	if req.WorkspaceID.V == "" && (req.ConnectionID != nil || !req.Paused) {
-		return db.DestinationRequired()
+	if req.TreeID != nil || req.Needs != nil || req.Start {
+		return db.Invalid("treeId, needs and start are not schedule fields")
 	}
-	if req.TreeID != nil || req.Needs != nil || req.RunBy != nil || req.Start {
-		return db.Invalid("treeId, needs, runBy and start are not schedule fields")
+	runBy := db.RunByStage
+	if req.RunBy != nil {
+		if !req.RunBy.Valid() {
+			return db.Invalid("invalid runBy %q (want stage|agent)", *req.RunBy)
+		}
+		runBy = *req.RunBy
+	}
+	// A schedule names a connection and a workspace, or neither: run by agent
+	// (ADR 0024), or paused while run by Stage (a draft, ADR 0019).
+	if req.WorkspaceID.V == "" && (req.ConnectionID != nil || !req.Paused && runBy == db.RunByStage) {
+		return db.DestinationRequired()
 	}
 	if err := s.chooseConnection(r, &req.taskConfigReq); err != nil {
 		return err
@@ -102,7 +109,7 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 		ExecutionConfig: in.ExecutionConfig, ConnectionID: in.ConnectionID,
 		ProjectID: in.ProjectID, WorkspaceID: in.WorkspaceID, Title: in.Title, Prompt: in.Prompt,
 		Notes: req.Notes, AttachmentIDs: in.AttachmentIDs,
-		Cron: req.Cron, Tz: req.Tz, Paused: req.Paused, OriginSession: in.OriginSession,
+		Cron: req.Cron, Tz: req.Tz, Paused: req.Paused, RunBy: runBy, OriginSession: in.OriginSession,
 	})
 	if err != nil {
 		return err
@@ -199,7 +206,7 @@ func (s *server) deleteSchedule(w http.ResponseWriter, r *http.Request) error {
 }
 
 // runSchedule is Run now: spawn a task and start it (launch errors land on
-// the task).
+// the task); run by agent, spawn it for an agent and notify it ready.
 func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {
@@ -209,6 +216,13 @@ func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) error {
 	task, err := s.Store.RunScheduleNow(ctx, id)
 	if err != nil {
 		return err
+	}
+	if task.RunBy == db.RunByAgent {
+		if s.Push != nil {
+			s.Push.OnReady(ctx, task.ID)
+		}
+		writeJSON(w, http.StatusCreated, s.task(task))
+		return nil
 	}
 	if _, err := s.Engine.Coordinator.StartTask(db.WithWorkCause(ctx, db.Cause{Kind: "schedule", ScheduleID: id}), task.ID); err != nil {
 		s.log.Warn("start schedule run", "schedule", id, "task", task.ID, "err", err)

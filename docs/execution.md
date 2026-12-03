@@ -547,6 +547,14 @@ the next reconcile; member claims stay open. `claim_task` refuses a backlog
 member of a tree run by Stage (`tree_run_by_stage`): the agent switches the
 tree first.
 
+Schedules have `runBy` too ([ADR 0024](adr/0024-schedule-run-by.md)).
+Run by Stage, the schedule runner of the schedule's connection fires it and
+launches the task it spawns through the coordinator. Run by agent, one
+connection-independent runner fires it: the spawned task waits in backlog,
+run by agent, for an agent to claim, and nothing launches it (a person can
+still Start it when the schedule names a connection and workspace). The
+next fire skips while that task waits, is claimed or needs input.
+
 ### Tasks without a connection
 
 A task or schedule may name no harness connection

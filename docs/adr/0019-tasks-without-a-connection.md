@@ -8,6 +8,11 @@ is no longer required to save a task or schedule. It builds on
 **Amended on 2026-12-04 by [ADR 0023](0023-run-by.md):** start mode is
 replaced by run by. An auto tree below reads a tree run by Stage; a
 connection-less member reads ready whoever runs its tree.
+
+**Amended on 2026-12-04 by [ADR 0024](0024-schedule-run-by.md):**
+decision 5 holds only for a schedule run by Stage. A schedule run by agent
+needs no connection or workspace and saves unpaused; its fires spawn tasks
+for an agent and launch nothing.
 [Current contract](../api.md#tasks)
 
 ## Context

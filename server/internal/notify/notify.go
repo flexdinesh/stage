@@ -54,7 +54,7 @@ func (e *PushError) Error() string { return e.Msg }
 type event struct {
 	task      *workevent.TaskChange
 	session   *workevent.SessionChange
-	ready     *int64 // a member of a tree run by agent whose needs are completed
+	ready     *int64 // a member of a tree run by agent whose needs are completed, or a task a schedule run by agent spawned
 	completed *completion
 	schedule  *scheduleRun
 	saved     *db.NewNotification
@@ -152,7 +152,8 @@ func (n *Notifier) OnSessionChange(_ context.Context, c workevent.SessionChange)
 }
 
 // OnReady is the release runner hook: a member of a tree run by agent whose needs are all
-// completed (the ready event).
+// completed (the ready event). A schedule run by agent notifies the task it
+// spawns the same way (fire or Run now).
 func (n *Notifier) OnReady(_ context.Context, taskID int64) {
 	n.enqueue(event{ready: &taskID})
 }
@@ -166,9 +167,15 @@ func (n *Notifier) OnCompleted(_ context.Context, taskID, acceptanceID int64) {
 }
 
 // OnScheduleRun is the schedule runner hook for a cron fire's outcome:
-// started notifies schedule_started, skipped and missed schedule_skipped.
-func (n *Notifier) OnScheduleRun(_ context.Context, scheduleID int64, outcome string) {
+// started notifies schedule_started, ready notifies ready on the spawned task
+// (work for an agent to pick up, ADR 0024), skipped and missed
+// schedule_skipped.
+func (n *Notifier) OnScheduleRun(ctx context.Context, scheduleID int64, outcome string, taskID *int64) {
 	switch outcome {
+	case db.RunReady:
+		if taskID != nil {
+			n.OnReady(ctx, *taskID)
+		}
 	case db.RunStarted, db.RunSkipped, db.RunMissed:
 		n.enqueue(event{schedule: &scheduleRun{ScheduleID: scheduleID, Outcome: outcome}})
 	}

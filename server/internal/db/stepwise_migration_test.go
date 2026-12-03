@@ -115,6 +115,43 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	65: {{"run by backfilled from start mode, tree claims and manual overrides", seedV0065RunBy, checkV0065RunBy}},
 	66: {{"start mode and tree agent claims dropped; run by kept", seedV0066DropStartMode, checkV0066DropStartMode}},
 	67: {{"existing claims are takeovers; self-reports recorded with their execution", seedV0067Claims, checkV0067SelfReports}},
+	68: {{"schedules run by stage; runs kept and accept ready", seedV0068ScheduleRunBy, checkV0068ScheduleRunBy}},
+}
+
+// seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped
+// run, one with attribution.
+func seedV0068ScheduleRunBy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	for _, q := range []string{
+		`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id) VALUES(3,4,'Nightly','p','0 2 * * *','UTC',4)`,
+		`INSERT INTO tasks(id,project_id,title,prompt,connection_id,schedule_id) VALUES(31,4,'Spawned','p',4,3)`,
+		`INSERT INTO schedule_runs(id,schedule_id,fire_at,outcome,task_id,detail,attribution) VALUES(7,3,'2026-11-01T02:00:00.000000Z','started',31,'','{"actor":{"kind":"cron"}}'),(8,3,'2026-11-02T02:00:00.000000Z','skipped',NULL,'#31 still running',NULL)`,
+	} {
+		mustExec(t, pool, q)
+	}
+}
+
+// checkV0068ScheduleRunBy: existing schedules are run by Stage; runs keep
+// their ids, attribution and sequence, and accept ready (ADR 0024).
+func checkV0068ScheduleRunBy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,run_by FROM schedules`, "3|stage")
+	wantRows(t, pool, `SELECT id,outcome,ifnull(task_id,''),detail,ifnull(attribution,'') FROM schedule_runs ORDER BY id`,
+		`7|started|31||{"actor":{"kind":"cron"}}`, "8|skipped||#31 still running|")
+	if !indexExists(t, pool, "schedule_runs_schedule_idx") {
+		t.Fatal("schedule_runs_schedule_idx missing")
+	}
+	mustExec(t, pool, `INSERT INTO schedule_runs(schedule_id,fire_at,outcome,task_id) VALUES(3,'2026-11-03T02:00:00.000000Z','ready',31)`)
+	wantRows(t, pool, `SELECT max(id) FROM schedule_runs`, "9")
+	if _, err := pool.Exec(`INSERT INTO schedule_runs(schedule_id,fire_at,outcome) VALUES(3,'2026-11-04T02:00:00.000000Z','launched')`); err == nil {
+		t.Fatal("accepted outcome launched")
+	}
+	if _, err := pool.Exec(`UPDATE schedules SET run_by='manual' WHERE id=3`); err == nil {
+		t.Fatal("accepted run_by manual")
+	}
+	mustExec(t, pool, `DELETE FROM schedules WHERE id=3`)
+	wantRows(t, pool, `SELECT count(*) FROM schedule_runs`, "0")
 }
 
 // seedV0065RunBy (0065): trees in each start mode, with an open and an

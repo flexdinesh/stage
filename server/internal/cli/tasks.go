@@ -525,6 +525,7 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&a.Cron, "cron", "", "cron")
 		c.fs.StringVar(&a.Tz, "tz", "", "zone")
 		c.fs.BoolVar(&a.Paused, "paused", false, "create paused")
+		c.fs.StringVar(&a.RunBy, "run-by", "", "stage (default: each run launches on --connection/--workspace)|agent (each run is a ready task for an agent to claim; no connection needed)")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -544,11 +545,12 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		return printSchedule(res)
 	case "edit", "update":
 		var f configFlags
-		var cron, tz, notes string
+		var cron, tz, notes, runBy string
 		f.register(c)
 		c.fs.StringVar(&notes, "notes", "", "note template for spawned tasks")
 		c.fs.StringVar(&cron, "cron", "", "cron")
 		c.fs.StringVar(&tz, "tz", "", "zone")
+		c.fs.StringVar(&runBy, "run-by", "", "stage|agent: who runs the tasks it spawns")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -560,7 +562,7 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		res, err := c.ops().UpdateSchedule(ctx, agenttools.UpdateScheduleArgs{UpdateArgs: u, Notes: strFlag(c, "notes", notes), Cron: strFlag(c, "cron", cron), Tz: strFlag(c, "tz", tz)})
+		res, err := c.ops().UpdateSchedule(ctx, agenttools.UpdateScheduleArgs{UpdateArgs: u, Notes: strFlag(c, "notes", notes), Cron: strFlag(c, "cron", cron), Tz: strFlag(c, "tz", tz), RunBy: strFlag(c, "run-by", runBy)})
 		if err != nil {
 			return err
 		}
@@ -604,7 +606,12 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { printAnyTask(w, res) })
+		return c.out(res, func(w io.Writer) {
+			if res.RunBy == db.RunByAgent && res.State == db.StateBacklog {
+				success(w, "Task #%d is ready for an agent to claim (task claim %d)", res.ID, res.ID)
+			}
+			printAnyTask(w, res)
+		})
 	case "preview":
 		var a agenttools.PreviewArgs
 		c.fs.StringVar(&a.Cron, "cron", "", "cron")

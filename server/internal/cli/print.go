@@ -329,17 +329,20 @@ func printTreeStart(w io.Writer, res client.TreeStart) {
 }
 
 func printSchedules(w io.Writer, ss []db.Schedule) {
-	table(w, "ID\tNEXT\tCRON\tTZ\tPAUSED\tPROJECT\tTITLE", func(tw io.Writer) {
+	table(w, "ID\tNEXT\tCRON\tTZ\tPAUSED\tRUN BY\tPROJECT\tTITLE", func(tw io.Writer) {
 		for _, s := range ss {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%v\t%s\t%s\n", s.ID, ts(s.NextRunAt), s.Cron, s.Tz, s.Paused, s.ProjectTitle, s.Title)
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%v\t%s\t%s\t%s\n", s.ID, ts(s.NextRunAt), s.Cron, s.Tz, s.Paused, s.RunBy, s.ProjectTitle, s.Title)
 		}
 	})
 }
 
 func printSchedule(w io.Writer, s db.Schedule) {
 	fmt.Fprintf(w, "schedule %d  %s  %s  (%s %s)  next %s\n", s.ID, s.Title, s.ProjectTitle, s.Cron, s.Tz, ts(s.NextRunAt))
+	fmt.Fprintf(w, "  run by %s\n", s.RunBy)
 	if s.ConnectionID == nil {
-		fmt.Fprintln(w, "  no harness yet")
+		if s.RunBy != db.RunByAgent {
+			fmt.Fprintln(w, "  no harness yet")
+		}
 	} else if s.WorkspaceID != "" {
 		fmt.Fprintf(w, "  connection %d  workspace %s\n", *s.ConnectionID, s.WorkspaceID)
 	}

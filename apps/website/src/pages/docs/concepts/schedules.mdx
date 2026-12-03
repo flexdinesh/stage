@@ -1,12 +1,12 @@
 ---
 title: Schedules
-description: Start a task once at a set time, or let a schedule spawn and start a new task on a repeating cron.
+description: Let a schedule spawn a new task on a repeating cron, for Stage to start or for an agent to pick up.
 showAskAi: false
 ---
 
 # Schedules
 
-Stage can start recurring work for you. In the New task drawer, pick **Repeat** under **Start** to save a schedule: a task template that spawns and starts a new task on every fire of its cron, in its own IANA time zone. A task itself has no start time: start it now or keep it in backlog.
+Stage can run recurring work for you. In the New task drawer, pick **Repeat** under **Start** to save a schedule: a task template that spawns a new task on every fire of its cron, in its own IANA time zone. A task itself has no start time: start it now or keep it in backlog.
 
 ## Repeat
 
@@ -17,18 +17,24 @@ A schedule holds a task's config (project, connection, exact workspace, prompt, 
 
 Times are evaluated in the schedule's IANA zone, so daylight saving follows the zone.
 
-Choose a connection and a workspace to pin the schedule's destination.
-Each fire uses that pair, even if the workspace moves to a different project group.
+**Each fire spawns a new task** with the schedule's config, images and note template. Spawned tasks are standalone: they join no tree and have no needs.
 
-**Each fire spawns a new task** with the schedule's config, images and note template, and starts it. Spawned tasks are standalone: they join no tree and have no needs.
+## Run by
+
+**Run by** decides what happens to each spawned task, like a tree's run by:
+
+- **Stage** (default): Stage starts the task on the schedule's harness and follows its session. Choose a connection and a workspace to pin the destination; each fire uses that pair, even if the workspace moves to a different project group. Without one the schedule saves paused.
+- **Agent**: the task waits in backlog, run by agent, for an agent to claim through the Stage CLI, MCP or HTTP and report back. Stage launches nothing, so a harness and workspace are optional; with one, you can still start a spawned task yourself. Each fire notifies **Ready to start** and the run reads **ready**.
+
+You can switch it at any time. Tasks already spawned keep theirs.
 
 ## Skipped and missed fires
 
-- A fire is **skipped** while the previous spawned task is still pending, running or needs input. A previous task that is done but not yet completed does not block.
+- A fire is **skipped** while the previous spawned task is still pending, waiting for an agent, running (an agent's claim included) or needs input. A previous task that is done but not yet completed does not block.
 - Fires missed while the server was down are **skipped**, recorded once as missed. Nothing runs late.
 - A fire with an unavailable workspace pin is skipped and recorded with a repair reason. Edit the schedule and select an exact workspace for future fires.
 
-Scheduled starts and skips do not notify. A failed launch notifies as usual.
+Skipped and missed runs notify **Run skipped**; runs Stage starts notify **Run started** if you turn it on. A run for an agent notifies **Ready to start** on its task. A failed launch notifies as usual.
 
 ## Where schedules show
 
@@ -39,7 +45,7 @@ Scheduled starts and skips do not notify. A failed launch notifies as usual.
 
 ## Actions
 
-- **Run now**: spawn and start a task immediately, even while paused or while a previous run is active.
+- **Run now**: spawn a task immediately, even while paused or while a previous run is active. Run by Stage it starts; run by agent it waits for an agent.
 - **Pause** and **Resume**: resuming continues from the next fire and never runs a missed one.
 - **Edit**: changes apply to future fires. Tasks already spawned are not changed.
 - **Delete**: spawned tasks are kept.

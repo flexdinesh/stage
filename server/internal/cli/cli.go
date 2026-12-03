@@ -260,8 +260,8 @@ Usage:
   stage tree dissolve ID              detach every task (needs go) and archive the tree
   stage schedule ls [--project P]
   stage schedule show ID
-  stage schedule add --title T [--prompt TEXT] --cron CRON --tz ZONE [config] [--paused]
-  stage schedule edit ID [config] [--cron CRON] [--tz ZONE]
+  stage schedule add --title T [--prompt TEXT] --cron CRON --tz ZONE [config] [--paused] [--run-by stage|agent]
+  stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage|agent]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
   stage tools [NAME]                  the agent tools (MCP tools); NAME: its description and input schema

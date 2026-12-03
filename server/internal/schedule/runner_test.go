@@ -82,7 +82,7 @@ func TestReconcileLaunchesSpawnedTask(t *testing.T) {
 	r := schedule.NewRunner(store, l, nil)
 	r.Now = func() time.Time { return now }
 	var runs []string // OnRun reports each recorded fire (notifications)
-	r.OnRun = func(_ context.Context, id int64, outcome string) {
+	r.OnRun = func(_ context.Context, id int64, outcome string, _ *int64) {
 		runs = append(runs, fmt.Sprintf("%d:%s", id, outcome))
 	}
 	if err := r.Reconcile(ctx); err != nil {
@@ -133,7 +133,7 @@ func TestReconcileLaunchesTaskSpawnedBeforeACrash(t *testing.T) {
 	r := schedule.NewRunner(store, l, nil)
 	r.Now = func() time.Time { return now }
 	var outcomes []string
-	r.OnRun = func(_ context.Context, _ int64, outcome string) { outcomes = append(outcomes, outcome) }
+	r.OnRun = func(_ context.Context, _ int64, outcome string, _ *int64) { outcomes = append(outcomes, outcome) }
 	if err := r.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestUnresolvedScheduleSkipsUntilReselected(t *testing.T) {
 	runner := schedule.NewRunner(store, launcher, nil)
 	runner.Now = func() time.Time { return now }
 	var outcomes []string
-	runner.OnRun = func(_ context.Context, _ int64, outcome string) { outcomes = append(outcomes, outcome) }
+	runner.OnRun = func(_ context.Context, _ int64, outcome string, _ *int64) { outcomes = append(outcomes, outcome) }
 	if err = runner.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -360,5 +360,98 @@ func TestScheduleWithMissingChosenWorkspaceSkipsOccurrence(t *testing.T) {
 	runs, err := store.ScheduleRuns(ctx, sc.ID, 1)
 	if err != nil || len(runs) != 1 || runs[0].Outcome != db.RunSkipped || !strings.Contains(runs[0].Detail, "selected workspace is unavailable") {
 		t.Fatalf("unavailable run = %+v, %v", runs, err)
+	}
+}
+
+// A schedule run by agent needs no connection: the agent runner fires it,
+// spawns a ready task run by agent and launches nothing; the next fires skip
+// while that task waits for an agent, is claimed or needs input, and spawn
+// again once it is reported (ADR 0024).
+func TestAgentRunnerSpawnsTaskForAnAgent(t *testing.T) {
+	store := db.NewStore(testDB.Reset(t))
+	ctx := t.Context()
+	p, err := store.InsertProject(ctx, db.Project{Title: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := store.CreateSchedule(ctx, db.NewSchedule{ProjectID: p.ID, Title: "triage", Prompt: "p",
+		Cron: "*/5 * * * *", Tz: "UTC", RunBy: db.RunByAgent})
+	if err != nil || sc.NextRunAt == nil || sc.ConnectionID != nil || sc.RunBy != db.RunByAgent {
+		t.Fatalf("agent schedule = %+v, %v", sc, err)
+	}
+	now := sc.NextRunAt.Add(10 * time.Second)
+	l := &fakeLauncher{store: store}
+	// Stage runners, even for every connection, leave it alone.
+	stage := schedule.NewRunner(store, l, nil)
+	stage.Now = func() time.Time { return now }
+	if err := stage.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.GetSchedule(ctx, sc.ID); got.LastTaskID != nil {
+		t.Fatal("a Stage runner fired a schedule run by agent")
+	}
+	agent := schedule.NewRunner(store, nil, nil)
+	agent.RunBy = db.RunByAgent
+	agent.Now = func() time.Time { return now }
+	var runs []string
+	agent.OnRun = func(_ context.Context, _ int64, outcome string, task *int64) {
+		id := int64(0)
+		if task != nil {
+			id = *task
+		}
+		runs = append(runs, fmt.Sprintf("%s:%d", outcome, id))
+	}
+	fire := func() {
+		t.Helper()
+		if err := agent.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		next, err := store.GetSchedule(ctx, sc.ID)
+		if err != nil || next.NextRunAt == nil {
+			t.Fatalf("schedule = %+v, %v", next, err)
+		}
+		now = next.NextRunAt.Add(10 * time.Second)
+	}
+	fire()
+	got, err := store.GetSchedule(ctx, sc.ID)
+	if err != nil || got.LastTaskID == nil {
+		t.Fatalf("agent runner did not spawn: %+v, %v", got, err)
+	}
+	spawned := *got.LastTaskID
+	if want := []string{fmt.Sprintf("%s:%d", db.RunReady, spawned)}; !slices.Equal(runs, want) {
+		t.Fatalf("runs = %v, want %v", runs, want)
+	}
+	task, err := store.GetTask(ctx, spawned)
+	if err != nil || task.State != db.StateBacklog || task.RunBy != db.RunByAgent || task.ConnectionID != nil ||
+		task.LaunchAttempt != 0 || task.TreeID != nil || task.ScheduleID == nil || *task.ScheduleID != sc.ID {
+		t.Fatalf("spawned task = %+v, %v", task, err)
+	}
+	if len(l.launches()) != 0 {
+		t.Fatalf("launched %+v", l.launches())
+	}
+
+	skipped := func(detail string) {
+		t.Helper()
+		fire()
+		rs, err := store.ScheduleRuns(ctx, sc.ID, 1)
+		if err != nil || len(rs) != 1 || rs[0].Outcome != db.RunSkipped || rs[0].Detail != fmt.Sprintf("#%d still %s", spawned, detail) {
+			t.Fatalf("run = %+v, %v; want skipped %q", rs, err, detail)
+		}
+	}
+	skipped("waiting for an agent")
+	if _, err := store.ClaimTask(ctx, spawned); err != nil {
+		t.Fatal(err)
+	}
+	skipped("running")
+	if _, err := store.ReportTask(ctx, spawned, db.ReportInput{State: db.StateDone, Summary: "triaged", RequestID: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	fire()
+	rs, err := store.ScheduleRuns(ctx, sc.ID, 1)
+	if err != nil || len(rs) != 1 || rs[0].Outcome != db.RunReady || rs[0].TaskID == nil || *rs[0].TaskID == spawned {
+		t.Fatalf("run after report = %+v, %v", rs, err)
+	}
+	if len(l.launches()) != 0 {
+		t.Fatalf("launched %+v", l.launches())
 	}
 }

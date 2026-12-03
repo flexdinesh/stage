@@ -120,7 +120,7 @@ export function ScheduleRow({
   const runBlock = scheduleDestinationBlock(s, "run") ?? undefined;
   const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
   // Healthy last runs read as plain meta; failed or fire-blocking ones get the chip (lastRun).
-  const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState);
+  const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState, s.runBy);
   const flag = view?.kind === "flag" && s.lastTaskState !== null ? { state: s.lastTaskState, skip: view.skip } : null;
   const quietWord = view?.kind === "quiet" ? view.word : null;
 
@@ -157,6 +157,7 @@ export function ScheduleRow({
           )}
           <span>{cronSummary(s.cron)}</span>
           <span>{s.tz}</span>
+          {s.runBy === "agent" ? <span title="Each run spawns a task for an agent to claim; Stage launches nothing">run by agent</span> : null}
           <NextRun schedule={s} />
           {flag !== null && flag.skip !== null && !s.paused ? (
             <span className={cx(toneClass(taskStateTone(flag.state)), "text-[var(--cf)]")}>{flag.skip}</span>
@@ -195,7 +196,7 @@ export function ScheduleRow({
             busy={run.isPending}
             disabled={runBlock !== undefined}
             onClick={() => run.mutate()}
-            {...(runBlock === undefined ? { title: "Start a run now; the regular schedule is unchanged" } : {})}
+            {...(runBlock === undefined ? { title: s.runBy === "agent" ? "Spawn a task for an agent to claim now; the regular schedule is unchanged" : "Start a run now; the regular schedule is unchanged" } : {})}
           >
             Run now
           </Button>

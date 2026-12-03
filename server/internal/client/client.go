@@ -310,6 +310,7 @@ type CreateSchedule struct {
 	Cron            string            `json:"cron"`
 	Tz              string            `json:"tz"`
 	Paused          bool              `json:"paused,omitempty"`
+	RunBy           *db.RunBy         `json:"runBy,omitempty"`
 }
 
 // Patch is a partial update body: absent keys are unchanged, nil values

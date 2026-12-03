@@ -809,6 +809,33 @@ func TestPlanningSessionTasks(t *testing.T) {
 	}
 }
 
+// TestScheduleToolsRunByAgent: create_schedule with runBy agent needs no
+// destination and stays live; run_schedule spawns a task run by agent
+// without launching it; update_schedule switches runBy (ADR 0024).
+func TestScheduleToolsRunByAgent(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/sched-agent")
+	s := e.session(p, "Owner")
+	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Session: e.t3(s)}})
+	var sc db.Schedule
+	mustCall(t, cs, "create_schedule", map[string]any{"project": "1", "title": "triage", "cron": "0 2 * * *", "tz": "UTC", "runBy": "agent"}, &sc)
+	if sc.RunBy != db.RunByAgent || sc.ConnectionID != nil || sc.Paused || sc.NextRunAt == nil {
+		t.Fatalf("schedule %+v", sc)
+	}
+	var run client.Task
+	mustCall(t, cs, "run_schedule", map[string]any{"id": sc.ID}, &run)
+	if run.RunBy != db.RunByAgent || run.State != db.StateBacklog || run.ConnectionID != nil {
+		t.Fatalf("run %+v", run)
+	}
+	mustCall(t, cs, "update_schedule", map[string]any{"id": sc.ID, "runBy": "stage", "paused": true}, &sc)
+	if sc.RunBy != db.RunByStage || !sc.Paused {
+		t.Fatalf("to stage %+v", sc)
+	}
+	if res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_schedule", Arguments: map[string]any{"id": sc.ID, "runBy": "robot"}}); err == nil && !res.IsError {
+		t.Fatal("invalid runBy accepted")
+	}
+}
+
 func TestScheduleTools(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/sched")

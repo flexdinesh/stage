@@ -15,6 +15,8 @@ type schedule struct {
 	Cron          string       `json:"cron"`
 	Tz            string       `json:"tz"`
 	Paused        bool         `json:"paused"`
+	RunBy         string       `json:"runBy"`
+	ConnectionID  *int64       `json:"connectionId"`
 	NextRunAt     *time.Time   `json:"nextRunAt"`
 	LastRunAt     *time.Time   `json:"lastRunAt"`
 	LastTaskID    *int64       `json:"lastTaskId"`
@@ -174,4 +176,51 @@ func TestSchedulesAPI(t *testing.T) {
 	if after.ScheduleID != nil || after.ScheduleTitle != nil {
 		t.Fatalf("task after schedule delete = %+v", after)
 	}
+}
+
+// TestScheduleRunByAgent: a schedule run by agent saves live without a
+// harness; Run now spawns a backlog task run by agent and launches nothing;
+// switching it to Stage needs a harness or a pause (ADR 0024).
+func TestScheduleRunByAgent(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/sched-agent")
+	body := map[string]any{"projectId": p.ID, "title": "triage", "cron": "0 2 * * *", "tz": "UTC", "runBy": "agent"}
+	var sc schedule
+	e.must("POST", "/api/schedules", body, 201, &sc)
+	if sc.RunBy != "agent" || sc.ConnectionID != nil || sc.Paused || sc.NextRunAt == nil {
+		t.Fatalf("created = %+v", sc)
+	}
+	// A connection still needs its workspace.
+	e.must("POST", "/api/schedules", map[string]any{"projectId": p.ID, "connectionId": 1, "title": "x", "cron": "0 2 * * *", "tz": "UTC", "runBy": "agent"}, 409, nil)
+	e.must("POST", "/api/schedules", map[string]any{"projectId": p.ID, "title": "x", "cron": "0 2 * * *", "tz": "UTC", "runBy": "robot"}, 400, nil)
+	var stage schedule
+	e.must("POST", "/api/schedules", e.taskBody(p.ID, "nightly", map[string]any{"cron": "0 2 * * *", "tz": "UTC"}), 201, &stage)
+	if stage.RunBy != "stage" {
+		t.Fatalf("default run by = %q", stage.RunBy)
+	}
+
+	path := fmt.Sprintf("/api/schedules/%d", sc.ID)
+	launched := len(e.fake.Launched)
+	var tk startTask
+	e.must("POST", path+"/run", nil, 201, &tk)
+	if tk.State != "backlog" || tk.RunBy != "agent" || tk.ScheduleID == nil || *tk.ScheduleID != sc.ID {
+		t.Fatalf("run now = %+v", tk)
+	}
+	if len(e.fake.Launched) != launched {
+		t.Fatalf("run now launched %d", len(e.fake.Launched)-launched)
+	}
+	var detail schedule
+	e.must("GET", path, nil, 200, &detail)
+	if len(detail.Runs) != 1 || detail.Runs[0].Outcome != "manual" || detail.Runs[0].Task == nil || detail.Runs[0].Task.RunBy != "agent" {
+		t.Fatalf("detail = %+v", detail)
+	}
+
+	e.must("PATCH", path, map[string]any{"runBy": "stage"}, 409, nil)
+	e.must("PATCH", path, map[string]any{"runBy": "robot"}, 400, nil)
+	var got schedule
+	e.must("PATCH", path, map[string]any{"runBy": "stage", "paused": true}, 200, &got)
+	if got.RunBy != "stage" || !got.Paused {
+		t.Fatalf("to stage = %+v", got)
+	}
+	e.must("POST", path+"/run", nil, 409, nil)
 }

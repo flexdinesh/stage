@@ -36,13 +36,26 @@ test("taskCreateBody: start now, or join a tree with needs; runBy only for a sta
 });
 
 test("scheduleBody carries the template, notes, images and repeat", () => {
-  assert.deepEqual(scheduleBody(template, { notes: "n", attachmentIds: [1], cron: "0 9 * * *", tz: "UTC" }), {
+  assert.deepEqual(scheduleBody(template, { notes: "n", attachmentIds: [1], cron: "0 9 * * *", tz: "UTC", runBy: "stage" }), {
     ...template,
     notes: "n",
     attachmentIds: [1],
     cron: "0 9 * * *",
     tz: "UTC",
+    runBy: "stage",
   });
+});
+
+test("a schedule run by agent needs no harness: it saves live, and an edit sends a run by switch", () => {
+  const none = { projectId: 1, title: "T", prompt: "", connectionId: null };
+  const timing = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
+  const agent = scheduleBody(none, { ...timing, runBy: "agent" });
+  assert.equal(agent.runBy, "agent");
+  assert.equal("paused" in agent, false);
+  const before = { ...agent, bindingId: null, attachments: [], paused: false };
+  assert.deepEqual(scheduleUpdateBody(before, scheduleBody(none, { ...timing, runBy: "agent" })), {});
+  // Back to Stage with no harness: it pauses in the same request.
+  assert.deepEqual(scheduleUpdateBody(before, scheduleBody(none, { ...timing, runBy: "stage" })), { runBy: "stage", paused: true });
 });
 
 test("taskUpdateBody sends only edited fields; a task past backlog sends its title", () => {
@@ -59,7 +72,7 @@ test("a connection change sends reset options without altering unrelated task fi
 
 test("task and schedule payloads pin the exact workspace and backlog can explicitly clear it", () => {
   const taskState = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage" };
-  const scheduleState = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
+  const scheduleState = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC", runBy: "stage" };
   const pin = { ...template, workspaceId: "ws_unbound" };
   assert.equal(taskCreateBody(pin, taskState).workspaceId, pin.workspaceId);
   assert.equal(scheduleBody(pin, scheduleState).workspaceId, pin.workspaceId);
@@ -81,7 +94,7 @@ test("an exact task edit sends the pin and scoped config only when choosing a re
 });
 
 test("a schedule edit preserves the saved workspace and repeat until changed", () => {
-  const timing = { notes: "n", attachmentIds: [], cron: "0 9 * * 0", tz: "UTC" };
+  const timing = { notes: "n", attachmentIds: [], cron: "0 9 * * 0", tz: "UTC", runBy: "stage" };
   const next = { projectId: 1, title: "New", prompt: "P", connectionId: 3, workspaceId: "ws_saved", executionConfig: config };
   const before = { ...scheduleBody(next, timing), title: "T", cron: "00 09 * * 7", bindingId: 42, attachments: [] };
   assert.deepEqual(scheduleUpdateBody(before, scheduleBody(next, timing)), { title: "New" });
@@ -144,7 +157,7 @@ test("no harness yet: a task and a schedule send connectionId null, never 0, and
   assert.equal("workspaceId" in created, false);
   assert.equal("executionConfig" in created, false);
   assert.equal(created.prompt, "");
-  const schedule = scheduleBody(none, { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" });
+  const schedule = scheduleBody(none, { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC", runBy: "stage" });
   assert.equal(schedule.connectionId, null);
   assert.equal(schedule.paused, true);
   assert.equal("workspaceId" in schedule, false);
@@ -157,7 +170,7 @@ test("switching a backlog task to no harness sends connectionId and workspaceId 
 });
 
 test("clearing a running schedule's harness also clears its workspace and pauses it", () => {
-  const timing = { notes: "n", attachmentIds: [], cron: "0 9 * * *", tz: "UTC" };
+  const timing = { notes: "n", attachmentIds: [], cron: "0 9 * * *", tz: "UTC", runBy: "stage" };
   const before = { ...scheduleBody(template, timing), bindingId: 42, attachments: [], paused: false };
   const none = { projectId: 1, title: "T", prompt: "P", connectionId: null };
   assert.deepEqual(scheduleUpdateBody(before, scheduleBody(none, timing)), { connectionId: null, workspaceId: null, paused: true });
@@ -169,7 +182,8 @@ test("clearing a running schedule's harness also clears its workspace and pauses
 test("the workspace line with no harness yet says what it means for a task or a schedule", () => {
   const none = { status: null, path: null, checkingLaunch: false, backlogNeedsWorkspace: true, hasConnection: false };
   assert.deepEqual(workspaceLine(none), { text: "Any agent can claim it. Choose a harness and workspace to let Stage run it.", isPath: false });
-  assert.deepEqual(workspaceLine({ ...none, repeat: true }), { text: "Saves paused. Choose a harness and workspace to resume.", isPath: false });
+  assert.deepEqual(workspaceLine({ ...none, repeat: "stage" }), { text: "Saves paused. Choose a harness and workspace to resume.", isPath: false });
+  assert.deepEqual(workspaceLine({ ...none, repeat: "agent" }), { text: "Each run waits for an agent to claim it. A harness and workspace are optional.", isPath: false });
 });
 
 test("the workspace line reads status, then the launch check, then the path, then what is missing", () => {

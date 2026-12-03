@@ -6,6 +6,11 @@ section and the auto tree gate of [ADR 0016](0016-agent-run-tasks.md),
 and amends the agent-run row of
 [ADR 0011](0011-agent-operation-parity.md#decision). Task claims, reports
 and releases stay as ADR 0016 has them.
+
+**Amended on 2026-12-04 by [ADR 0024](0024-schedule-run-by.md):**
+schedules have `runBy` too. Each fire of a schedule run by agent spawns a
+backlog task run by agent and launches nothing; spawned tasks are no
+longer always run by Stage.
 [Current contract](../api.md#tree-rules)
 
 ## Context

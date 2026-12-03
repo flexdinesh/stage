@@ -1002,6 +1002,7 @@ type CreateScheduleArgs struct {
 	Cron   string `json:"cron" jsonschema:"5-field cron (minute hour day-of-month month day-of-week) or @hourly|@daily|@weekly|@monthly"`
 	Tz     string `json:"tz" jsonschema:"IANA zone the cron is evaluated in, e.g. America/New_York"`
 	Paused bool   `json:"paused,omitempty"`
+	RunBy  string `json:"runBy,omitempty" jsonschema:"stage (default: each fire spawns and launches a task on connectionId and workspaceId) | agent (each fire spawns a task run by agent for an agent to claim and report; no connection needed)"`
 }
 
 func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (db.Schedule, error) {
@@ -1009,15 +1010,21 @@ func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (db.Sche
 	if err != nil {
 		return db.Schedule{}, err
 	}
-	// A schedule names a connection and workspace, or neither while paused.
-	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, !a.Paused || a.ConnectionID != 0)
+	by, err := runBy(a.RunBy)
+	if err != nil {
+		return db.Schedule{}, err
+	}
+	// A schedule names a connection and workspace, or neither: run by agent,
+	// or paused while run by Stage.
+	agent := by != nil && *by == db.RunByAgent
+	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, !a.Paused && !agent || a.ConnectionID != 0)
 	if err != nil {
 		return db.Schedule{}, err
 	}
 	return o.Client.CreateSchedule(ctx, client.CreateSchedule{
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		Notes: strPtr(a.Notes), AttachmentIDs: rc.attachmentIDs, OriginSession: c.Session,
-		Cron: a.Cron, Tz: a.Tz, Paused: a.Paused,
+		Cron: a.Cron, Tz: a.Tz, Paused: a.Paused, RunBy: by,
 	})
 }
 
@@ -1028,6 +1035,7 @@ type UpdateScheduleArgs struct {
 	Cron   *string `json:"cron,omitempty"`
 	Tz     *string `json:"tz,omitempty"`
 	Paused *bool   `json:"paused,omitempty" jsonschema:"true pauses, false resumes"`
+	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent; spawned tasks keep theirs. Switching to stage needs a connection and workspace, or paused: true"`
 }
 
 func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (db.Schedule, error) {
@@ -1049,6 +1057,16 @@ func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (db.Sche
 	}
 	if a.Paused != nil {
 		p["paused"] = *a.Paused
+	}
+	if a.RunBy != nil {
+		by, err := runBy(*a.RunBy)
+		if err != nil {
+			return db.Schedule{}, err
+		}
+		if by == nil {
+			return db.Schedule{}, errors.New("runBy must be stage or agent")
+		}
+		p["runBy"] = *by
 	}
 	return o.Client.UpdateSchedule(ctx, a.ID, p)
 }

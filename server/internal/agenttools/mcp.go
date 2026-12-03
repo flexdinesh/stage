@@ -32,7 +32,7 @@ const guide = `Stage owns projects, tasks, trees, accepted results and journals.
 - Read other sessions, including your own task's: list_requests for pending requests, get_session_activity for bounded recent activity (pass attempt for a past session listed by get_task) and queued_messages for the native queue where queueManage is available. CLI equivalents are {cli} task requests, activity and queue. You never answer, message or reorder a session: the user does that in Stage or the harness.
 - For a shared server, use the agent address in the launch instructions or the configured Stage MCP integration. Keep passwords and credentials out of prompts, notes and callerSession.
 - Use list_tasks with originSession to find work you created. Use read_ref with a Stage task, tree, schedule, project or journal entry link, a harness session link or a scoped session; get_project and get_project_group read a project or group by id. get_task returns stored results and available links. Use the native harness for the conversation.
-- create_schedule queues recurring work. Use get_task, get_tree, list_tasks or wait_task for progress. The CLI exposes the same workflows through {cli} task, tree, schedule and show. Run {cli} help for flags.`
+- create_schedule queues recurring work: runBy "stage" launches each run, runBy "agent" ({cli} schedule add --run-by agent) spawns each run as a ready task for an agent to claim. Use get_task, get_tree, list_tasks or wait_task for progress. The CLI exposes the same workflows through {cli} task, tree, schedule and show. Run {cli} help for flags.`
 
 // Guide is the agent workflow guidance naming cli, the CLI installed on
 // PATH (install.CLIName): MCP server instructions, `stage guide`, and the
@@ -130,10 +130,10 @@ func NewServer(o *Ops) *mcp.Server {
 
 	add(s, o, "list_schedules", "List recurring schedules (next fire first).", ro, o.ListSchedules)
 	add(s, o, "get_schedule", "Read a schedule with its recent runs.", ro, o.GetSchedule)
-	add(s, o, "create_schedule", "Create a recurring schedule using connectionId and workspaceId from list_projects. Each cron fire spawns and starts a task on that destination. Without both it is saved only paused (a draft); resume and run need a connection and workspace.", nil, o.CreateSchedule)
-	add(s, o, "update_schedule", "Edit a schedule, or pause/resume it (paused).", nil, o.UpdateSchedule)
+	add(s, o, "create_schedule", "Create a recurring schedule. runBy stage (default): each cron fire spawns and starts a task on connectionId and workspaceId from list_projects; without both it is saved only paused (a draft). runBy agent: each fire spawns a ready task run by agent for an agent to claim (claim_task) and report, launches nothing and needs no connection; the next fire skips while that task waits, is claimed or needs input.", nil, o.CreateSchedule)
+	add(s, o, "update_schedule", "Edit a schedule, switch its runBy (stage | agent), or pause/resume it (paused).", nil, o.UpdateSchedule)
 	add(s, o, "delete_schedule", "Delete a schedule (spawned tasks stay).", del, o.DeleteSchedule)
-	add(s, o, "run_schedule", "Spawn and start a schedule's task now.", nil, o.RunSchedule)
+	add(s, o, "run_schedule", "Run a schedule now: spawn its task and start it (run by Stage), or spawn it ready for an agent to claim (run by agent).", nil, o.RunSchedule)
 	add(s, o, "preview_schedule", "Next three fire times of a cron in a zone.", ro, o.PreviewSchedule)
 
 	add(s, o, "list_snippets", "List saved prompt snippets (global first): id, name, body, projectId.", ro, o.ListSnippets)

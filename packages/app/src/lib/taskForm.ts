@@ -44,6 +44,8 @@ export function suggestedTaskWorkspace(rows: readonly SelectableWorkspace[], pro
 export const NO_HARNESS_TASK_LINE = "Any agent can claim it. Choose a harness and workspace to let Stage run it.";
 /** The Workspace line of a schedule with no harness yet: it saves paused. */
 export const NO_HARNESS_SCHEDULE_LINE = "Saves paused. Choose a harness and workspace to resume.";
+/** The Workspace line of a schedule run by agent with no harness: it needs none. */
+export const NO_HARNESS_AGENT_SCHEDULE_LINE = "Each run waits for an agent to claim it. A harness and workspace are optional.";
 
 /**
  * The one line always kept under an editable Workspace field, so the form never moves: the destination status, else
@@ -56,12 +58,16 @@ export function workspaceLine(s: {
   checkingLaunch: boolean;
   backlogNeedsWorkspace: boolean;
   hasConnection: boolean;
-  repeat?: boolean;
+  /** Saving a schedule: who runs its tasks. */
+  repeat?: RunBy;
 }): { text: string; isPath: boolean } {
   if (s.status !== null) return { text: s.status, isPath: false };
   if (s.checkingLaunch) return { text: "Checking launch support…", isPath: false };
   if (s.path !== null) return { text: s.path, isPath: true };
-  if (!s.hasConnection) return { text: s.repeat === true ? NO_HARNESS_SCHEDULE_LINE : NO_HARNESS_TASK_LINE, isPath: false };
+  if (!s.hasConnection) {
+    const text = s.repeat === undefined ? NO_HARNESS_TASK_LINE : s.repeat === "agent" ? NO_HARNESS_AGENT_SCHEDULE_LINE : NO_HARNESS_SCHEDULE_LINE;
+    return { text, isPath: false };
+  }
   if (s.backlogNeedsWorkspace) return { text: "Choose a workspace before starting this backlog task.", isPath: false };
   return { text: "No workspace selected", isPath: false };
 }
@@ -71,8 +77,14 @@ export function taskWorkspaceLocation(workspace: TaskWorkspace): string {
   return workspace.path || workspace.externalId || `Binding #${workspace.bindingId}`;
 }
 
-/** A schedule with no harness yet saves paused: it cannot run until it has a destination. */
-export function scheduleBody(template: TaskTemplate, s: { notes: string; attachmentIds: number[]; cron: string; tz: string }): CreateScheduleRequest {
+/**
+ * A schedule run by Stage with no harness saves paused (a draft); run by agent it needs none and stays live. runBy is
+ * always sent, so an edit sees a switch.
+ */
+export function scheduleBody(
+  template: TaskTemplate,
+  s: { notes: string; attachmentIds: number[]; cron: string; tz: string; runBy: RunBy },
+): CreateScheduleRequest {
   const { workspaceId, ...fields } = template;
   return {
     ...fields,
@@ -81,7 +93,8 @@ export function scheduleBody(template: TaskTemplate, s: { notes: string; attachm
     attachmentIds: s.attachmentIds,
     cron: s.cron,
     tz: s.tz,
-    ...(template.connectionId === null ? { paused: true } : {}),
+    runBy: s.runBy,
+    ...(template.connectionId === null && s.runBy === "stage" ? { paused: true } : {}),
   };
 }
 
@@ -96,6 +109,7 @@ export function scheduleUpdateBody(before: Schedule, next: CreateScheduleRequest
     cron: buildCron(parseCron(before.cron)),
     tz: before.tz,
     paused: before.paused,
+    runBy: before.runBy,
   }, next);
   if (body.connectionId === null) return { ...body, workspaceId: null };
   if ((body.connectionId !== undefined || body.workspaceId !== undefined) && next.executionConfig !== undefined) {

@@ -129,7 +129,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 - Older clients should refresh the tool schemas and replace binding selectors with exact workspace selectors from `list_projects`. Select the replacement explicitly if a saved pin needs repair.
 - With shared access, MCP uses scoped agent access. Agents can create, rename and archive projects and move a workspace between groups (`preview_membership`, then `set_membership` with its `previewToken`); responses omit raw paths. Sync, raw inventory, connection settings and harness setup are human operations. Named session lookup remains available under its eligibility rules.
 - Launch options go in `executionConfig.options` like any other option: a worktree (`{"id":"worktree","value":true}`), and on T3 its `baseRef` and `branch`. `list_models` lists them with their `kind` (`choice`, `boolean` or `text`) and `dependsOn` (T3's `baseRef` and `branch` apply only with `worktree` true). Claude Code and OpenCode pick the worktree's base and branch; Codex has none. The old `workspaceType`, `baseRef`, `branch`, `base` and `baseTaskId` arguments were removed.
-- Tasks have no one-shot start time; `create_schedule` covers recurring work.
+- Tasks have no one-shot start time; `create_schedule` covers recurring work. Its `runBy` is `stage` (each run launches on `connectionId` and `workspaceId`) or `agent` (each run is a ready task run by agent for an agent to claim; no connection needed); `update_schedule` switches it.
 
 ## Journals
 

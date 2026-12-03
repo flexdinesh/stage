@@ -1,7 +1,7 @@
 // Repeat presets <-> 5-field cron, summaries, and wall-time helpers for IANA zones.
 // Pure: no React, no fetch (tests/schedules.test.mjs).
 
-import type { TaskState } from "../api/types.ts";
+import type { RunBy, TaskState } from "../api/types.ts";
 
 export const REPEAT_PRESETS = ["hourly", "daily", "weekdays", "weekly", "cron"] as const;
 export type RepeatPreset = (typeof REPEAT_PRESETS)[number];
@@ -193,12 +193,14 @@ export function wallTime(iso: string, tz: string, opts: { short?: boolean; zone?
  * How a schedule row shows its last spawned task. "quiet": a healthy or
  * finished run, plain meta text. "flag": a state chip, because the run failed
  * or keeps the next fire from spawning (`skip`, mirroring the server's skip
- * rule for launching/running/needs input; backlog is not claimed since only a
- * held or not yet launched spawned task blocks).
+ * rule for launching/running/needs input, and for a backlog task waiting for
+ * an agent on a schedule run by agent; run by Stage, backlog is not claimed
+ * since only a held or not yet launched spawned task blocks). `runBy` is the
+ * schedule's, standing in for the last task's.
  */
 export type LastRun = { kind: "quiet"; word: string } | { kind: "flag"; skip: string | null };
 
-export function lastRun(taskId: number, state: TaskState): LastRun {
+export function lastRun(taskId: number, state: TaskState, runBy: RunBy): LastRun {
   switch (state) {
     case "launching":
     case "running":
@@ -211,17 +213,23 @@ export function lastRun(taskId: number, state: TaskState): LastRun {
     case "done":
       return { kind: "quiet", word: "finished" };
     case "backlog":
-      return { kind: "quiet", word: "pending" };
+      return runBy === "agent" ? { kind: "flag", skip: `skips until #${taskId} is picked up` } : { kind: "quiet", word: "pending" };
     case "cancelled":
       return { kind: "quiet", word: state };
   }
 }
 
 /**
- * Why a schedule with no harness yet cannot resume or run (the server answers destination_required); null when it
- * names a connection, and the server checks the rest.
+ * Why a schedule run by Stage with no harness yet cannot resume or run (the server answers destination_required); null
+ * when it names a connection (the server checks the rest) or is run by agent, which needs none.
  */
-export function scheduleDestinationBlock(s: { connectionId: number | null }, action: "resume" | "run"): string | null {
-  if (s.connectionId !== null) return null;
+export function scheduleDestinationBlock(s: { connectionId: number | null; runBy: RunBy }, action: "resume" | "run"): string | null {
+  if (s.connectionId !== null || s.runBy === "agent") return null;
   return `Choose a harness and workspace in Edit before ${action === "resume" ? "resuming" : "running"}.`;
 }
+
+/** What a schedule's run by means for each run it spawns. */
+export const scheduleRunByCaption = (runBy: RunBy) =>
+  runBy === "agent"
+    ? "Each run spawns a task for an agent to claim through Stage and report back. Stage launches nothing; no harness needed."
+    : "Each run spawns a task, and Stage launches it on the harness and follows its session.";

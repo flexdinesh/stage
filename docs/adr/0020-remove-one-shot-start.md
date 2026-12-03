@@ -3,6 +3,11 @@
 Accepted on 2026-12-04. Recurring schedules stay. The schedule runner of
 [ADR 0004](0004-queue-port.md) stays a reconciler over domain rows; it no
 longer reads `tasks.start_at`.
+
+**Amended on 2026-12-04 by [ADR 0024](0024-schedule-run-by.md):**
+decision 3 covers schedules run by Stage. A fire of a schedule run by
+agent records a `ready` run, which the launch pass does not read, and
+launches nothing.
 [Current contract](../api.md#schedule-rules)
 
 ## Context
