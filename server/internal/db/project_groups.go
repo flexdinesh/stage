@@ -96,9 +96,12 @@ func (index groupingIndex) sole(key string) int64 {
 // survives evidence changes, connection retirement and manual separation.
 func organizeWorkspaces(ctx context.Context, pr store.Projects, state identityState, connection int64) error {
 	index := groupIndex(state.rows)
+	// A manual binding anchors its row. An import's binding, or one a remote or
+	// local evidence match made, is the row's fallback project.
 	bindings := make(map[int64]store.IdentityBinding)
 	for _, b := range state.bindings {
-		if b.Rule == "manual" || b.Rule == "new" {
+		switch b.Rule {
+		case "manual", "new", "remote", "local":
 			bindings[b.ID] = b
 		}
 	}
@@ -125,7 +128,7 @@ func organizeWorkspaces(ctx context.Context, pr store.Projects, state identitySt
 						index.add(workspaceGroupingKey(row), anchor.ProjectID)
 						continue
 					}
-					if anchor.Rule == "new" && fallbacks[i] == 0 {
+					if anchor.Rule != "" && fallbacks[i] == 0 {
 						fallbacks[i] = anchor.ProjectID
 					}
 				}

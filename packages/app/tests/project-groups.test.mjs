@@ -4,7 +4,7 @@ import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
   canRunProjectActions, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
-  projectDuplicateFacts, renamedTitle, requestGroupEdit,
+  renamedTitle, requestGroupEdit, sidebarProjectFacts,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 
@@ -60,8 +60,8 @@ test("copies on one connection and harness show the shortest folder that differs
   });
 });
 
-test("a copy no live connection holds is offline when nothing else differs; the live copy stays clean", () => {
-  assert.deepEqual(hintsOf([facts(1, { harnesses: [], live: false }), facts(2)]), { 1: { kind: "offline" } });
+test("a copy with no live workspace is empty when nothing else differs; the live copy stays clean", () => {
+  assert.deepEqual(hintsOf([facts(1, { harnesses: [], live: false }), facts(2)]), { 1: { kind: "empty" } });
 });
 
 test("copies alike in every way show their ids", () => {
@@ -81,15 +81,7 @@ test("three copies need a factor that sets every one apart", () => {
   ])[1], { kind: "folder", text: "src/" });
 });
 
-test("facts come from live bindings or members, else from replaced ones", () => {
-  const binding = { connectionActive: true, connectionLabel: "worker", workspace: "/src/stage", primary: false };
-  const replaced = { connectionActive: false, connectionLabel: "laptop", workspace: "/old/stage", primary: true };
-  assert.deepEqual(projectDuplicateFacts({ id: 1, title: "stage", bindings: [replaced, binding] }, ["t3"]), {
-    id: 1, title: "stage", connections: ["worker"], harnesses: ["t3"], path: "/src/stage", live: true,
-  });
-  assert.deepEqual(projectDuplicateFacts({ id: 2, title: "stage", bindings: [replaced] }, []), {
-    id: 2, title: "stage", connections: ["laptop"], harnesses: [], path: "/old/stage", live: false,
-  });
+test("facts come from live members, else from replaced ones", () => {
   const connection = { label: (id) => (id === 7 ? "worker" : "laptop"), active: (id) => id === 7 };
   assert.deepEqual(groupDuplicateFacts({ id: 3, title: "stage", members: [groupMember(4, "/old"), groupMember(7, "/new")] }, connection, ["t3"]), {
     id: 3, title: "stage", connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
@@ -100,8 +92,33 @@ test("facts come from live bindings or members, else from replaced ones", () => 
 test("a hint reads as words for accessible names", () => {
   assert.equal(duplicateHintText({ kind: "connection", text: "worker" }, []), "worker");
   assert.equal(duplicateHintText({ kind: "harness" }, ["T3 Code", "Codex"]), "T3 Code, Codex");
-  assert.equal(duplicateHintText({ kind: "offline" }, []), "offline");
+  assert.equal(duplicateHintText({ kind: "empty" }, []), "no workspace");
   assert.equal(duplicateHintText({ kind: "id", text: "#20" }, []), "#20");
+});
+
+// The reported split: the old copy keeps a live legacy binding but no workspace; the new copy holds the workspace.
+const sidebarConnection = { label: (id) => (id === 4 ? "controlbox" : ""), active: (id) => id === 4, harness: (id) => (id === 4 ? "t3" : null) };
+const splitProjects = [
+  { id: 39815, title: "stage", bindings: [{ connectionActive: true, connectionLabel: "controlbox", harness: "t3", workspace: "/home/dee/workspace/stage", primary: true }] },
+  { id: 75914, title: "stage", bindings: [] },
+];
+
+test("sidebar facts follow group workspaces, not legacy bindings", () => {
+  const groups = [
+    { id: 39815, members: [] },
+    { id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed" }] },
+  ];
+  const { kinds, hints } = sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"]);
+  assert.deepEqual(Object.fromEntries(kinds), { 39815: [], 75914: ["t3"] });
+  assert.deepEqual(Object.fromEntries(hints), { 39815: { kind: "empty" } });
+});
+
+test("sidebar facts are empty until groups load; a project missing from them has no workspace", () => {
+  const loading = sidebarProjectFacts(splitProjects, undefined, sidebarConnection, ["t3"]);
+  assert.equal(loading.kinds.size, 0);
+  assert.equal(loading.hints.size, 0);
+  const groups = [{ id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed" }] }];
+  assert.deepEqual(Object.fromEntries(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"]).hints), { 39815: { kind: "empty" } });
 });
 
 test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {

@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { useHarnesses, useProjects, useTasks, useTrees } from "../api/queries.ts";
+import { useHarnesses, useProjectGroups, useProjects, useTasks, useTrees } from "../api/queries.ts";
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
-import { duplicateHints, duplicateHintText, projectDuplicateFacts, type DuplicateHint } from "../lib/projectGroups.ts";
+import { duplicateHintText, sidebarProjectFacts, type DuplicateHint } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
-import { projectHarnesses } from "../lib/harnessSets.ts";
 import { DuplicateHintLabel } from "./DuplicateHint.tsx";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconMore } from "./icons.tsx";
@@ -207,6 +206,8 @@ function ProjectNavItem({ project, harnesses, hint, selected, load, pinned, onSe
 export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; touch?: boolean }) {
   const scope = useScope();
   const projects = useProjects();
+  const groups = useProjectGroups();
+  const harnesses = useHarnesses();
   const { loads, ready: loadsReady } = useProjectLoads();
   const navigate = useNavigate();
   const location = useLocation();
@@ -242,8 +243,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
   };
   const order = useHarnessOrder();
   const listed = [...lists.pinned, ...lists.active, ...lists.quiet];
-  const kinds = new Map(listed.map((p) => [p.id, projectHarnesses(p.bindings, order)]));
-  const hints = duplicateHints(listed.map((p) => projectDuplicateFacts(p, kinds.get(p.id) ?? [])));
+  const { kinds, hints } = sidebarProjectFacts(listed, harnesses.loaded ? groups.data?.groups : undefined, harnesses, order);
   const item = (p: (typeof lists.active)[number]) => (
     <ProjectNavItem
       key={p.id}
