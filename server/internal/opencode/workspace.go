@@ -218,7 +218,7 @@ const optionWorktree = "worktree"
 
 func launchOptions() []execution.Option {
 	off := execution.BoolValue(false)
-	return []execution.Option{{ID: optionWorktree, Kind: execution.OptionBoolean, Label: "OpenCode worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off}}
+	return []execution.Option{{ID: optionWorktree, Kind: execution.OptionBoolean, Label: "OpenCode worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off, Fixed: true}}
 }
 
 // operations declares OpenCode's baseline capabilities.

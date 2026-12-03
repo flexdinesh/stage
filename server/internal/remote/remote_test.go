@@ -37,7 +37,14 @@ func (p *probe) Features(context.Context) (execution.Capabilities, error) {
 		ops[op] = execution.Availability{Reason: "probe lacks " + string(op)}
 	}
 	ops[execution.OpLaunch] = execution.Availability{Available: true}
-	return execution.Capabilities{Operations: ops}, nil
+	cli := execution.StringValue("cli")
+	continueIn := execution.Option{
+		ID: "continueIn", Kind: execution.OptionChoice, Label: "Continue in",
+		Values: []execution.OptionValue{cli, execution.StringValue("desktop")}, Default: &cli, Fixed: true,
+		ValueNotes:        map[string]string{"desktop": "Starts in the CLI first."},
+		UnavailableValues: map[string]string{"desktop": "Not installed on the worker."},
+	}
+	return execution.Capabilities{Operations: ops, Options: []execution.Option{continueIn}}, nil
 }
 func (p *probe) Workspaces(context.Context) ([]execution.WorkspaceInfo, error) {
 	return []execution.WorkspaceInfo{{ID: "w", WorkspaceRoot: "/srv/repo/app"}}, nil
@@ -205,10 +212,16 @@ func TestProxyTraitsAndErrors(t *testing.T) {
 	if _, err := a.Attention(t.Context()); !errors.Is(err, execution.ErrUnavailable) {
 		t.Fatal("unavailable lost", err)
 	}
-	// Every operation and its reason, and a session's origin, pass through.
+	// Every operation and its reason, the worker's option declarations
+	// (a fixed default, notes, unavailable values), and a session's origin,
+	// pass through.
 	want, _ := p.Features(t.Context())
-	if got, err := a.Features(t.Context()); err != nil || !reflect.DeepEqual(got.Operations, want.Operations) || got.DeclaresOperations() != nil {
+	got, err := a.Features(t.Context())
+	if err != nil || !reflect.DeepEqual(got.Operations, want.Operations) || got.DeclaresOperations() != nil {
 		t.Fatal("operations", got.Operations, err)
+	}
+	if !reflect.DeepEqual(got.Options, want.Options) {
+		t.Fatalf("options %+v, want %+v", got.Options, want.Options)
 	}
 	if o, err := a.Observe(t.Context(), execution.SessionRef{ConnectionID: 5, ExternalSessionID: "s1"}); err != nil || o.Origin != "wrapper" {
 		t.Fatal("origin", o, err)

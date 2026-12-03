@@ -124,7 +124,7 @@ const SAMPLE_CAPS: Capabilities = {
     { id: "gpt-5-mini", label: "GPT-5 mini", available: true, group: "", permissions: null, options: null },
   ],
   options: [
-    { id: "worktree", kind: "boolean", label: "Worktree", values: [true, false], default: false },
+    { id: "worktree", kind: "boolean", label: "Worktree", values: [true, false], default: false, fixed: true },
     { id: "baseRef", kind: "text", label: "Base branch", values: [], dependsOn: { option: "worktree", value: true } },
   ],
   permissions: [choice("read-only", "Read only"), choice("workspace", "Workspace write"), choice("full", "Full access")],
@@ -147,6 +147,29 @@ const SAMPLE_CONFIG: ExecutionConfig = { model: "gpt-5", options: [{ id: "effort
 function HarnessFieldsDemo() {
   const [config, setConfig] = useState(SAMPLE_CONFIG);
   return <HarnessFields title="Harness · Codex" config={config} caps={SAMPLE_CAPS} onChange={setConfig} disabled={false} />;
+}
+
+/** A fixed choice (the adapter decides, no "Harness default"): a note on one value, or that value unavailable with why. */
+function continueInCaps(unavailable?: string): Capabilities {
+  return {
+    models: [{ id: "opus", label: "Opus", available: true, group: "", permissions: null, options: null }],
+    options: [{
+      id: "continueIn", kind: "choice", label: "Continue in", values: ["cli", "desktop"],
+      valueLabels: { cli: "Claude Code CLI", desktop: "Claude Desktop" },
+      valueNotes: { desktop: "Claude Code can't start a session in Claude Desktop. Stage starts it in the Claude Code CLI and moves it to Claude Desktop when the first turn ends." },
+      default: unavailable === undefined ? "desktop" : "cli",
+      fixed: true,
+      ...(unavailable === undefined ? {} : { unavailableValues: { desktop: unavailable } }),
+    }],
+    permissions: [],
+    modes: null,
+    operations: { launch: { available: true } },
+  };
+}
+
+function FixedOptionDemo({ title, unavailable }: { title: string; unavailable?: string }) {
+  const [config, setConfig] = useState<ExecutionConfig>({ model: "", options: [], permission: "", mode: "" });
+  return <HarnessFields title={title} config={config} caps={continueInCaps(unavailable)} onChange={setConfig} disabled={false} modelOnly />;
 }
 const BUSY_ERROR = new ApiError(409, "The turn has ended. Send a new message.", "session_busy");
 
@@ -553,6 +576,8 @@ export function DevUiPage() {
 
       <Section title="Harness" meta="read from capabilities · never by harness">
         <HarnessFieldsDemo />
+        <FixedOptionDemo title="Harness · Claude Code (Desktop ready)" />
+        <FixedOptionDemo title="Harness · Claude Code (no Desktop)" unavailable="Not installed where Claude Code runs." />
         <Panel title="Capabilities" meta="declared by Codex" flush>
           <CapabilityList operations={SAMPLE_CAPS.operations} name="Codex" />
         </Panel>

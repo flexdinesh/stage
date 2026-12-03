@@ -49,8 +49,35 @@ export function optionAccepts(o: HarnessOption, value: string | boolean): boolea
     case "text":
       return typeof value === "string" && value.trim() !== "";
     case "choice":
-      return o.values.includes(value);
+      return o.values.includes(value) && optionUnavailable(o, value) === undefined;
   }
+}
+
+/** Why the option can't take a listed value now (undefined: it can). */
+export function optionUnavailable(o: Pick<HarnessOption, "unavailableValues">, value: string | boolean): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const reason = o.unavailableValues?.[value];
+  return typeof reason === "string" ? reason : undefined;
+}
+
+/** The value a form shows as chosen: the selection, else a fixed option's default (undefined: "Harness default"). */
+export function optionShown(o: HarnessOption, selection: readonly ModelOption[]): string | boolean | undefined {
+  const picked = selection.find((v) => v.id === o.id);
+  if (picked !== undefined) return picked.value;
+  return o.fixed === true ? (o.default ?? undefined) : undefined;
+}
+
+/** The harness's note on the value a form shows, if it declares one. */
+export function optionNote(o: HarnessOption, selection: readonly ModelOption[]): string | undefined {
+  const shown = optionShown(o, selection);
+  if (typeof shown !== "string") return undefined;
+  const note = o.valueNotes?.[shown];
+  return typeof note === "string" && note !== "" ? note : undefined;
+}
+
+/** A form's pick to store: picking a fixed option's default clears it, so an omitted option follows the harness's default. */
+export function optionPick(o: HarnessOption, value: string | boolean | undefined): string | boolean | undefined {
+  return o.fixed === true && value === o.default ? undefined : value;
 }
 
 /**

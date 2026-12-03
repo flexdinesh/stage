@@ -1012,7 +1012,7 @@ interaction modes and launch options. `operations` maps every operation
 `workspaceSources`, when present, lists the sources for
 [adding a workspace](#add-a-workspace).
 An option (harness-wide in `options`, or a model's) is `{id, kind?, label?,
-values, default, dependsOn?}`: `kind` `choice` (one of `values`),
+values, default, fixed?, valueNotes?, unavailableValues?, dependsOn?}`: `kind` `choice` (one of `values`),
 `boolean` (`true` or `false`) or `text` (a non-empty string; `values`
 empty; leave it out for the harness default); an option without `kind`
 (an older harness) is `boolean` when every value is a boolean, else
@@ -1033,6 +1033,8 @@ allowed to the caller. To check availability and run an action, select its
 actual target through the routes below.
 
 Choice launch options may supply `valueLabels`, keyed by their string values. The client shows these labels and submits the original value. An omitted Boolean follows the harness default and an explicit `false` overrides it.
+
+`fixed: true` marks an option the harness has no setting for: an omitted option means `default`, so clients show the default selected and offer no "Harness default" (picking the default omits the option). `valueNotes` (keyed by a choice's string values) is a note the client shows while that value applies. `unavailableValues` (keyed the same way) lists values the option can't take now with the reason: the client lists them disabled with it, and a launch selecting one is 400 with the reason.
 
 ### Declared actions and facts
 
@@ -1550,6 +1552,7 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 - External notification groups use `session:<connectionId>:<externalSessionId>`. Push and unread tags use `session-<connectionId>:<externalSessionId>`. Previously shown notifications with a `thread-` tag stay until dismissed. Acceptance sends no notification. Migration 0035 maps old task states and notification events to `done` while preserving acceptance history.
 - MCP `get_task` describes session identity, `stop_task` interrupts a running session, and `list_tasks.states` accepts the current TaskState values. MCP and CLI handoff help names the final reply, branch and session link. `stage task show` drops its artifact lines, `stage show` uses web and native links, and the CLI journal source line uses `connection N session X` for a scoped source session.
 - Notification subjects (additive, no version bump): events `completed`, `tree_completed`, `schedule_started` and `schedule_skipped`; `Notification.treeId` and `scheduleId`; groups `tree:<id>` and `schedule:<id>` with tags `tree-<id>` and `schedule-<id>`. A task's finished run no longer notifies (`done` is for untracked sessions); acceptance by inference or an agent notifies `completed` (see "Notification rules"). Migration 0056 adds `completed`, `tree_completed` and `schedule_skipped` to saved filters.
+- Fixed launch options (additive, no version bump): options declare `fixed`, `valueNotes` and `unavailableValues`. Worktree options are fixed. Claude Code's `continueIn` is fixed, defaults to `desktop` where Claude Desktop is ready (else `cli`, with `desktop` unavailable and why), and a launch that omits it takes that default. The Claude Code setup status adds the fact `desktop` ("Claude Desktop").
 - Session rename (additive, no version bump): the `sessionRename` operation, and a task title change renames the session Stage launched where available (`PATCH /api/tasks/:id`).
 - Session surface contracts (additive, no version bump, [ADR 0014](adr/0014-session-surface.md)). Connections declare `steer`, `queue` and `activity`. Session messages accept `delivery` and the activity route returns a bounded session view. Worker kinds `adapter.deliver` and `adapter.activity` gate the new calls. MCP exposes `get_session_activity` and the `delivery` argument to `send_message`. The CLI adds `task activity` and `task send --steer | --queue`. The Task and Session tabs have distinct URLs, including a read-only route per recorded attempt.
 - Codex approvals use the existing request and response schemas and worker kinds. Tracked active threads list command, file-change and permission approvals. Permission approvals use the option IDs `turn`, `session` and `decline`. Use the options each request returns. Experimental Codex questions are answered through the resume command.

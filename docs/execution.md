@@ -240,6 +240,15 @@ a nonempty trimmed string. Omit an option to use its default. A `dependsOn`
 condition must hold for a dependent selection. `Capabilities.Valid` checks
 the declarations and `ValidateConfig` checks selections.
 
+An option the harness has no setting for (the adapter decides, such as a
+worktree flag or Claude Code's `continueIn`) is `Fixed`: it needs a
+`Default`, an omitted option means that default, and forms show it
+selected instead of "Harness default". `ValueNotes` explain a choice's
+values in the harness's words (forms show the note while the value
+applies). `UnavailableValues` lists values the option can't take now with
+the reason (never the default); `ValidateConfig` refuses them with it.
+Every worktree option is `Fixed` with default off.
+
 The adapter owns worktree creation. T3 declares `worktree`, `baseRef` and
 `branch`, with the last two applying to a worktree launch. Claude Code and
 OpenCode offer a worktree option and choose the base themselves. Codex
@@ -1644,13 +1653,25 @@ to run on that machine.
   the tool input plus `answers` (`{<question>: <labels joined by ", ">}`).
   A late answer on a hook Claude already settled is ignored by Claude.
 - **Claude Desktop** ([ADR 0005](adr/0005-claude-code-harness.md)
-  decision 19). Where `claude --desktop --resume <uuid>` works (macOS or
-  x64 Windows, `authMethod` `claude.ai`, Claude Code 2.1.285 or later, and
+  decision 19). Where Claude Desktop can exist (macOS or x64 Windows, with
   the adapter's state folder, `<StateDir>/desktop`), the adapter declares
-  the launch option `continueIn` (choice "Continue in": `cli` "Claude Code
-  CLI", the default, or `desktop` "Claude Desktop") and the user session
-  action `openDesktop` ("Open in Claude Desktop", no confirm); elsewhere
-  neither exists and `ValidateConfig` rejects `desktop`. The CLI can't start
+  the fixed launch option `continueIn` (choice "Continue in": `cli` "Claude
+  Code CLI" or `desktop` "Claude Desktop", with a note on `desktop` that
+  Claude Code can't start a Desktop session, so Stage starts it in the CLI
+  and moves it after the first turn). Desktop is the default once handoff
+  is ready: the app installed (`DesktopAppInstalled`: `Claude.app` in
+  `/Applications` or `~/Applications`; on Windows
+  `%LOCALAPPDATA%\AnthropicClaude\claude.exe` or a registered `claude://`
+  protocol), `authMethod` `claude.ai`, and Claude Code 2.1.285 or later.
+  Otherwise the default is `cli` and `desktop` is unavailable with the first
+  unmet reason ("Not installed where Claude Code runs.", "Needs a claude.ai
+  login.", "Needs Claude Code 2.1.285 or later."). An omitted option takes
+  the default on every launch path (agents, schedules, pins). The user
+  session action `openDesktop` ("Open in Claude Desktop", no confirm) is
+  declared only once ready. Elsewhere neither exists and `ValidateConfig`
+  rejects `desktop`. The checks run where the adapter runs, a worker's own
+  machine for a worker connection, and the Claude Code setup status shows
+  them as the fact "Claude Desktop" ("Available" or the reason). The CLI can't start
   a Desktop session with a prompt, so a `desktop` launch is the usual
   background launch plus a `pending-<uuid>` marker (also after Correlate).
   When an observation (Observe or a hook push) shows a pending session's

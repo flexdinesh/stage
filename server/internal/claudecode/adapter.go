@@ -61,8 +61,11 @@ type Options struct {
 	// Platform is GOOS/GOARCH for the Claude Desktop check (default this
 	// machine's); tests set it.
 	Platform string
-	Now      func() time.Time
-	Logger   *slog.Logger
+	// DesktopInstalled reports whether the Claude Desktop app is installed
+	// (default DesktopAppInstalled); tests set it.
+	DesktopInstalled func() bool
+	Now              func() time.Time
+	Logger           *slog.Logger
 }
 
 // Adapter is the Claude Code execution.Adapter for one connection.
@@ -104,11 +107,14 @@ type Adapter struct {
 	handingMu  sync.Mutex
 	handing    map[string]bool
 
-	// versionMu guards the cached `claude --version`.
-	versionMu  sync.Mutex
-	version    string
-	versionErr error
-	versionAt  time.Time
+	// versionMu guards the cached `claude --version` and app check.
+	versionMu    sync.Mutex
+	version      string
+	versionErr   error
+	versionAt    time.Time
+	appCheck     func() bool
+	appInstalled bool
+	appAt        time.Time
 }
 
 var (
@@ -155,7 +161,7 @@ func New(o Options) *Adapter {
 		conn: o.Connection, cli: o.CLI, identity: o.Identity, launchWait: o.LaunchWait, now: o.Now, log: o.Logger,
 		hooks: o.Hooks, imageRoot: o.ImageRoot, settleDelays: o.SettleDelays, alive: o.ProcessAlive,
 		inventory: o.Inventory, lockWait: o.StateLockWait,
-		desktopDir: desktopDir, platform: o.Platform, handing: map[string]bool{},
+		desktopDir: desktopDir, platform: o.Platform, handing: map[string]bool{}, appCheck: o.DesktopInstalled,
 		roster: &roster{cli: o.CLI, ttl: o.RosterTTL, now: o.Now},
 		logs:   &transcripts{now: o.Now},
 	}
@@ -260,21 +266,24 @@ const (
 )
 
 // Features is static: the catalog is Claude's aliases, not a probe. Where
-// Claude Desktop handoff works (desktopSupported) it adds the Continue in
-// option and the Open in Claude Desktop action.
+// Claude Desktop can exist it adds the Continue in option (Desktop by
+// default when ready, else unavailable with the reason), and the Open in
+// Claude Desktop action once handoff is ready.
 func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) {
 	off := execution.BoolValue(false)
 	effort := execution.Option{ID: optionEffort, Kind: execution.OptionChoice, Label: "Effort", ValueLabels: make(map[string]string, len(efforts))}
-	worktree := execution.Option{ID: optionWorktree, Kind: execution.OptionBoolean, Label: "Claude Code worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off}
+	worktree := execution.Option{ID: optionWorktree, Kind: execution.OptionBoolean, Label: "Claude Code worktree", Values: []execution.OptionValue{execution.BoolValue(true), off}, Default: &off, Fixed: true}
 	for _, e := range efforts {
 		effort.Values = append(effort.Values, execution.StringValue(e.id))
 		effort.ValueLabels[e.id] = e.label
 	}
 	options := []execution.Option{effort, worktree}
 	actions := []execution.Action{a.trustAction(a.trustAvailability())}
-	if a.desktopSupported(ctx) {
-		options = append(options, continueInOption())
-		actions = append(actions, openDesktopAction())
+	if ok, reason := a.desktopReadiness(ctx); ok {
+		options = append(options, continueInOption(reason))
+		if reason == "" {
+			actions = append(actions, openDesktopAction())
+		}
 	}
 	return execution.Capabilities{
 		Operations: map[execution.Op]execution.Availability{

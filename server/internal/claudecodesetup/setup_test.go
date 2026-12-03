@@ -349,3 +349,39 @@ func TestHookEventsPollingWithoutStateDir(t *testing.T) {
 		t.Fatal("images without a folder")
 	}
 }
+
+// The status reports Claude Desktop on the machine that runs Claude Code
+// (a worker's own when it hosts the setup): available, why not, or nothing
+// where Claude Desktop can't exist.
+func TestDesktopFact(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		platform  string
+		installed bool
+		method    string
+		want      string
+	}{
+		{name: "mac ready", platform: "darwin/arm64", installed: true, want: "Available"},
+		{name: "mac without the app", platform: "darwin/arm64", want: "Not installed where Claude Code runs."},
+		{name: "api key login", platform: "windows/amd64", installed: true, method: "api_key", want: "Needs a claude.ai login."},
+		{name: "linux", platform: "linux/amd64", installed: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.f.Update(func(s *fakestate.State) { s.AuthMethod = c.method })
+			e.opts.Platform = c.platform
+			e.opts.DesktopInstalled = func() bool { return c.installed }
+			st := e.service(t).Status(t.Context(), true)
+			i := slices.IndexFunc(st.Facts, func(f execution.Fact) bool { return f.ID == "desktop" })
+			if c.want == "" {
+				if i >= 0 {
+					t.Fatalf("fact %+v", st.Facts[i])
+				}
+				return
+			}
+			if i < 0 || st.Facts[i].Label != "Claude Desktop" || st.Facts[i].Value != c.want {
+				t.Fatalf("facts %+v", st.Facts)
+			}
+		})
+	}
+}

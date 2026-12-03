@@ -186,9 +186,30 @@ type Option struct {
 	// ValueLabels optionally names a choice's string values in the harness's words.
 	ValueLabels map[string]string `json:"valueLabels,omitempty"`
 	Default     *OptionValue      `json:"default"`
+	// Fixed: the harness has no setting of its own for the option (the
+	// adapter decides), so an omitted option means Default and forms show
+	// Default selected, never "Harness default". It needs a Default.
+	Fixed bool `json:"fixed,omitempty"`
+	// ValueNotes optionally explains a choice's string values in the
+	// harness's words; forms show the note while that value applies.
+	ValueNotes map[string]string `json:"valueNotes,omitempty"`
+	// UnavailableValues: listed string values the option can't take now,
+	// each with the reason (never the Default).
+	UnavailableValues map[string]string `json:"unavailableValues,omitempty"`
 	// DependsOn: the option applies only while another option (of the
 	// same config) has this value, e.g. baseRef only with worktree true.
 	DependsOn *OptionDependency `json:"dependsOn,omitempty"`
+}
+
+// Value is the value config c gives o: its selection, else o's Default.
+func (o Option) Value(c Config) (OptionValue, bool) {
+	if v, ok := c.Lookup(o.ID); ok {
+		return v, true
+	}
+	if o.Default != nil {
+		return *o.Default, true
+	}
+	return OptionValue{}, false
 }
 
 // OptionDependency names the option and value another option applies

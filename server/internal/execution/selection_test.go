@@ -96,13 +96,16 @@ func TestMalformedOptionDeclarations(t *testing.T) {
 	yes := BoolValue(true)
 	text := StringValue("x")
 	for name, caps := range map[string]Capabilities{
-		"unknown kind":        {Options: []Option{{ID: "a", Kind: "slider"}}},
-		"text with values":    {Options: []Option{{ID: "a", Kind: OptionText, Values: []OptionValue{text}}}},
-		"boolean with string": {Options: []Option{{ID: "a", Kind: OptionBoolean, Values: []OptionValue{text}}}},
-		"bad default":         {Options: []Option{{ID: "a", Kind: OptionBoolean, Default: &text}}},
-		"unknown dependency":  {Options: []Option{{ID: "a", Kind: OptionText, DependsOn: &OptionDependency{Option: "b", Value: yes}}}},
-		"self dependency":     {Options: []Option{{ID: "a", Kind: OptionBoolean, DependsOn: &OptionDependency{Option: "a", Value: yes}}}},
-		"dependency value":    {Options: []Option{{ID: "a", Kind: OptionBoolean}, {ID: "b", Kind: OptionText, DependsOn: &OptionDependency{Option: "a", Value: text}}}},
+		"unknown kind":          {Options: []Option{{ID: "a", Kind: "slider"}}},
+		"text with values":      {Options: []Option{{ID: "a", Kind: OptionText, Values: []OptionValue{text}}}},
+		"boolean with string":   {Options: []Option{{ID: "a", Kind: OptionBoolean, Values: []OptionValue{text}}}},
+		"bad default":           {Options: []Option{{ID: "a", Kind: OptionBoolean, Default: &text}}},
+		"unknown dependency":    {Options: []Option{{ID: "a", Kind: OptionText, DependsOn: &OptionDependency{Option: "b", Value: yes}}}},
+		"self dependency":       {Options: []Option{{ID: "a", Kind: OptionBoolean, DependsOn: &OptionDependency{Option: "a", Value: yes}}}},
+		"dependency value":      {Options: []Option{{ID: "a", Kind: OptionBoolean}, {ID: "b", Kind: OptionText, DependsOn: &OptionDependency{Option: "a", Value: text}}}},
+		"fixed without default": {Options: []Option{{ID: "a", Kind: OptionBoolean, Fixed: true}}},
+		"unlisted unavailable":  {Options: []Option{{ID: "a", Kind: OptionChoice, Values: []OptionValue{text}, UnavailableValues: map[string]string{"y": "no"}}}},
+		"unavailable default":   {Options: []Option{{ID: "a", Kind: OptionChoice, Values: []OptionValue{text}, Default: &text, UnavailableValues: map[string]string{"x": "no"}}}},
 		"other model's option": {Models: []Model{
 			{Choice: Choice{ID: "m", Availability: ok}, Options: []Option{{ID: "a", Kind: OptionBoolean}}},
 			{Choice: Choice{ID: "n", Availability: ok}, Options: []Option{{ID: "b", Kind: OptionText, DependsOn: &OptionDependency{Option: "a", Value: yes}}}},
@@ -115,6 +118,30 @@ func TestMalformedOptionDeclarations(t *testing.T) {
 	wide := Capabilities{Options: []Option{{ID: "a", Kind: OptionBoolean}}, Models: []Model{{Choice: Choice{ID: "m", Availability: ok}, Options: []Option{{ID: "b", Kind: OptionText, DependsOn: &OptionDependency{Option: "a", Value: yes}}}}}}
 	if err := wide.Valid(); err != nil {
 		t.Fatal("a model option may depend on a harness-wide one:", err)
+	}
+}
+
+// A fixed choice resolves an omitted option to its default, and refuses an
+// unavailable value with the reason.
+func TestFixedOptionDefaultsAndUnavailableValues(t *testing.T) {
+	cli, desktop := StringValue("cli"), StringValue("desktop")
+	o := Option{ID: "continueIn", Kind: OptionChoice, Values: []OptionValue{cli, desktop}, Default: &cli, Fixed: true, UnavailableValues: map[string]string{"desktop": "Not installed."}}
+	caps := Capabilities{Options: []Option{o}}
+	if err := caps.Valid(); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := o.Value(Config{}); !ok || v != cli {
+		t.Fatalf("omitted: %+v %v", v, ok)
+	}
+	if v, ok := o.Value(Config{Options: []ModelOption{{ID: "continueIn", Value: desktop}}}); !ok || v != desktop {
+		t.Fatalf("chosen: %+v %v", v, ok)
+	}
+	if err := caps.ValidateConfig(Config{Options: []ModelOption{{ID: "continueIn", Value: cli}}}); err != nil {
+		t.Fatal(err)
+	}
+	err := caps.ValidateConfig(Config{Options: []ModelOption{{ID: "continueIn", Value: desktop}}})
+	if err == nil || !strings.Contains(err.Error(), "Not installed.") {
+		t.Fatalf("unavailable value: %v", err)
 	}
 }
 

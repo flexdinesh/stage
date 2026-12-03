@@ -162,7 +162,7 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, _ execution.C
 	}
 	o, err := a.awaitListed(ctx, short)
 	if err == nil {
-		a.markDesktop(in, o.Session.ExternalSessionID)
+		a.markDesktop(ctx, in, o.Session.ExternalSessionID)
 	}
 	if err == nil && a.hooks != nil && settings == a.hooks.SettingsPath() {
 		if err := a.hooks.markDeliveryHooks(o.Session.ExternalSessionID); err != nil {
@@ -279,6 +279,6 @@ func (a *Adapter) Correlate(ctx context.Context, in execution.Intent) (execution
 	if err != nil {
 		return execution.Observation{}, err
 	}
-	a.markDesktop(in, s.id)
+	a.markDesktop(ctx, in, s.id)
 	return a.observation(s)
 }

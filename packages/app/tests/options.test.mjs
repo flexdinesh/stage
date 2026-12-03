@@ -1,6 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { incompatibleSettings, optionAccepts, optionApplies, optionKind, optionLabel, optionValue, optionValueLabel, setOption, shownOptions } from "../src/lib/options.ts";
+import {
+  incompatibleSettings,
+  optionAccepts,
+  optionApplies,
+  optionKind,
+  optionLabel,
+  optionNote,
+  optionPick,
+  optionShown,
+  optionUnavailable,
+  optionValue,
+  optionValueLabel,
+  setOption,
+  shownOptions,
+} from "../src/lib/options.ts";
 
 // A harness that declares a worktree with a base ref and branch, as T3 does; HarnessFields renders them by kind.
 const worktree = { id: "worktree", kind: "boolean", label: "New worktree", values: [true, false], default: false };
@@ -108,4 +122,53 @@ test("incompatibleSettings flags undeclared options, values an option does not t
   assert.deepEqual(incompatibleSettings(config([{ id: "effort", value: "low" }], ""), caps), ["effort"], "a model's option without its model");
   assert.deepEqual(incompatibleSettings(config([{ id: "sandbox", value: "x" }]), caps), ["sandbox"]);
   assert.deepEqual(incompatibleSettings(config([]), undefined), []);
+});
+
+// Claude Code's Continue in: the adapter decides (fixed), Desktop has a note, and it is unavailable until ready.
+const note = "Stage starts it in the Claude Code CLI first.";
+const continueIn = (def, unavailable) => ({
+  id: "continueIn",
+  kind: "choice",
+  label: "Continue in",
+  values: ["cli", "desktop"],
+  default: def,
+  fixed: true,
+  valueNotes: { desktop: note },
+  ...(unavailable === undefined ? {} : { unavailableValues: { desktop: unavailable } }),
+});
+
+test("fixed option: shows its default when omitted; an unfixed one shows Harness default", () => {
+  assert.equal(optionShown(continueIn("desktop"), []), "desktop");
+  assert.equal(optionShown(continueIn("desktop"), [{ id: "continueIn", value: "cli" }]), "cli");
+  assert.equal(optionShown({ ...worktree, fixed: true }, []), false);
+  assert.equal(optionShown(worktree, []), undefined);
+  assert.equal(optionShown(effort, []), undefined);
+});
+
+test("fixed option: picking its default clears the selection; other picks and unfixed options store", () => {
+  assert.equal(optionPick(continueIn("desktop"), "desktop"), undefined);
+  assert.equal(optionPick(continueIn("desktop"), "cli"), "cli");
+  assert.equal(optionPick({ ...worktree, fixed: true }, false), undefined);
+  assert.equal(optionPick({ ...worktree, fixed: true }, true), true);
+  assert.equal(optionPick(worktree, false), false);
+});
+
+test("note: the harness's note on the shown value only", () => {
+  assert.equal(optionNote(continueIn("desktop"), []), note);
+  assert.equal(optionNote(continueIn("desktop"), [{ id: "continueIn", value: "cli" }]), undefined);
+  assert.equal(optionNote(continueIn("cli"), []), undefined);
+  assert.equal(optionNote(continueIn("cli"), [{ id: "continueIn", value: "desktop" }]), note);
+  assert.equal(optionNote({ ...effort, valueNotes: { low: "Fast" } }, []), undefined);
+});
+
+test("unavailable value: listed with its reason, never accepted, and a saved pick is incompatible", () => {
+  const reason = "Not installed where Claude Code runs.";
+  const o = continueIn("cli", reason);
+  assert.equal(optionUnavailable(o, "desktop"), reason);
+  assert.equal(optionUnavailable(o, "cli"), undefined);
+  assert.equal(optionAccepts(o, "desktop"), false);
+  assert.equal(optionAccepts(o, "cli"), true);
+  const caps = { options: [o], models: [{ id: "m", available: true, options: null, permissions: null }] };
+  assert.deepEqual(incompatibleSettings(config([{ id: "continueIn", value: "desktop" }]), caps), ["continueIn"]);
+  assert.deepEqual(incompatibleSettings(config([]), caps), []);
 });
