@@ -84,7 +84,7 @@ func TestSendWakesFinishedSession(t *testing.T) {
 }
 
 // Claude lists a session whose agent ended its turn still waiting on
-// something (a steerer waiting for updates) as working with status idle:
+// something (waiting for updates) as working with status idle:
 // the turn is over, so it takes a message like a done one.
 func TestSendToWorkingSessionIdleAfterItsTurn(t *testing.T) {
 	f := claudetest.New(t)
@@ -96,7 +96,7 @@ func TestSendToWorkingSessionIdleAfterItsTurn(t *testing.T) {
 	ref, id := o.Session, o.Session.ExternalSessionID
 	f.Reply(id, "Waiting for Stage updates.", true)
 	f.SetState(id, "working", "idle", "")
-	if err := a.Send(t.Context(), ref, execution.Message{Text: "<stage-steering tree=1 through=9>"}); err != nil {
+	if err := a.Send(t.Context(), ref, execution.Message{Text: "update through=9"}); err != nil {
 		t.Fatal(err)
 	}
 	if rs := resumes(f); len(rs) != 1 || !transcriptHas(t, f, id, "through=9") {

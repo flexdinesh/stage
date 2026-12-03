@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"reflect"
 	"testing"
 
@@ -75,10 +74,6 @@ func TestT3SessionSurface(t *testing.T) {
 				t.Fatal(delivery, err)
 			}
 		}
-		digest := execution.Message{Text: "tree update", RequestID: "steering-1-2"}
-		if _, err := svc.Coordinator.SendRecorded(ctx, task.ID, digest, func(context.Context) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
 		for range 3 {
 			if err := fake.SetStatus(thread, t3.StatusCompleted); err != nil {
 				t.Fatal(err)
@@ -87,8 +82,8 @@ func TestT3SessionSurface(t *testing.T) {
 		if _, err := svc.Coordinator.Send(ctx, task.ID, execution.Message{Text: "follow up"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if len(fake.Sent) != 4 || fake.Sent[0].Mode != t3.SendSteer || fake.Sent[1].Mode != t3.SendQueue ||
-			fake.Sent[2].Mode != t3.SendQueue || fake.Sent[2].ClientRequestID != digest.RequestID || fake.Sent[3].Mode != t3.SendQueue {
+		if len(fake.Sent) != 3 || fake.Sent[0].Mode != t3.SendSteer || fake.Sent[1].Mode != t3.SendQueue ||
+			fake.Sent[2].Mode != t3.SendQueue {
 			t.Fatalf("T3 delivery %+v", fake.Sent)
 		}
 	})

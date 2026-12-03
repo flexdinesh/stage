@@ -21,7 +21,6 @@ func init() {
 	register("AgentReportTakesSessionOver", caseAgentReportTakesSessionOver)
 	register("AgentClaimRelease", caseAgentClaimRelease)
 	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
-	register("AgentTreeClaimExcludesSteerer", caseAgentTreeClaimExcludesSteerer)
 }
 
 // asAgent is ctx as an agent naming caller session ref (nil: none).
@@ -328,27 +327,5 @@ func caseAgentReportFailedAndReview(t *testing.T, open Factory) {
 	preview, err := s.CompletionPreview(ctx, stale.ID)
 	if err != nil || preview.BlockedReason != "" {
 		t.Fatalf("completion after takeover blocked: %q %v", preview.BlockedReason, err)
-	}
-}
-
-// caseAgentTreeClaimExcludesSteerer: a tree has a steerer or an agent
-// claim, never both.
-func caseAgentTreeClaimExcludesSteerer(t *testing.T, open Factory) {
-	s, ctx := setup(t, open)
-	agent := asAgent(ctx, nil)
-	p := mustProject(t, s, ctx, "proj-steer")
-	a := mustTask(t, s, ctx, p.ID, "a", nil)
-	steered := mustTree(t, s, ctx, "Steered", db.StartAuto, db.TreeMember{TaskID: a.ID})
-	mustSteer(t, s, ctx, steered.ID, p.ID, "r1", false)
-	if _, _, err := s.ClaimTree(agent, steered.ID); err == nil || !strings.Contains(err.Error(), "steerer") {
-		t.Fatalf("claimed a steered tree: %v", err)
-	}
-	b := mustTask(t, s, ctx, p.ID, "b", nil)
-	claimed := mustTree(t, s, ctx, "Claimed", db.StartAuto, db.TreeMember{TaskID: b.ID})
-	if _, _, err := s.ClaimTree(agent, claimed.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetTreeSteerer(ctx, claimed.ID, steerer(p.ID, "r2", false)); err == nil || !strings.Contains(err.Error(), "agent-run") {
-		t.Fatalf("steered a claimed tree: %v", err)
 	}
 }

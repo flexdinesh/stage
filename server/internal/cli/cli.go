@@ -250,7 +250,6 @@ Usage:
   stage task queue ID [--cancel QID | --steer QID | --edit QID --text T | --move QID [--before QID]]
                                       list or manage native queued messages
                                       --expect-revision: first answer wins (409 already_answered)
-  stage task escalate ID --reason TEXT   as the tree's steerer, notify the user about a member's wait now
   stage task opening-prompt ID [--full]
                                       complete, reopen, respond and send: never your own task or session
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
@@ -261,17 +260,11 @@ Usage:
   stage tree new --title T [--start-mode auto|manual] ID[:NEED,..]...
   stage tree add TREE_ID TASK_ID [--needs ID,..]   a task in another tree moves
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
-  stage tree edit ID [--title T] [--start-mode auto|manual] [--hold DURATION]
-                                      --hold: how long a member's needs-input notification waits
-                                      for the steerer (5m default, 0/off, at most 1h)
+  stage tree edit ID [--title T] [--start-mode auto|manual]
   stage tree start ID                 start every ready member
   stage tree done|archive ID [--undo] mark done / archive (--undo reopens)
   stage tree rm-tree ID               delete a tree and its tasks (none started)
   stage tree dissolve ID              detach every task (needs go) and archive the tree
-  stage tree steer ID --prompt TEXT --connection ID --workspace-id ID [--title T] [--execution-config JSON] [--replace]
-                                      create, bind and launch the tree's steerer (one per tree)
-  stage tree unsteer ID               end the tree's steerer binding and stop its session
-  stage tree steering-events ID [--after N] [--limit N]   the tree's steering feed, oldest first
   stage schedule ls [--project P]
   stage schedule show ID
   stage schedule add --title T --prompt TEXT --cron CRON --tz ZONE [config] [--paused]

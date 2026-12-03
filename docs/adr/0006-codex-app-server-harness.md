@@ -11,7 +11,10 @@
   stands, on workers too.
 - **Amended** 2026-11-28 by #545 ([ADR 0013](0013-tree-steering.md)):
   decision 7. Stage answers listed requests and sends messages, verified
-  by live gates g8, g9 and g10 against codex-cli 0.172.0.
+  by live gates g8, g9 and g10 against codex-cli 0.172.0. Respond and send
+  stay after [ADR 0018](0018-remove-tree-steering.md) removed tree
+  steering: the app and agents ([ADR 0011](0011-agent-operation-parity.md))
+  use them.
 - **Amended** by the [Session surface](0014-session-surface.md): Stage
   answers approvals, sends to idle threads, steers active turns and reads
   bounded thread activity through the declared operations.

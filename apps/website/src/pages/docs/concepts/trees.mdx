@@ -37,9 +37,9 @@ Handoff is always on, and an agent that claims a task to run it itself gets the 
 
 Stage does not start a task from the branch of a task it needs. Each task starts where its own launch options say (the project root, or a new worktree the harness makes), and the handoff names the branch each need reported, so the agent can build on unmerged changes from there.
 
-## Steering
+## Running a tree with an agent
 
-A tree can have one **steerer**: an ordinary task, never a member, whose session hears about every member change and acts on it in your place. It answers members, accepts their results and adds follow-ups, while your needs-input notifications wait for it for a short hold. You can answer first, replace it or stop it at any time, and Stage completes it when the tree finishes. [Steer a tree](/docs/guides/steering)
+An agent can run a whole tree for you. It reads the tree's brief, claims the tree so Stage launches none of its members, then claims, works and reports each member in order. Its reports complete the members and release their dependents. [Run a task itself](/docs/guides/agents#run-a-task-itself)
 
 ## Editing a tree
 
@@ -61,6 +61,6 @@ The Trees page lists trees by their next step. The tree view shows members in le
 ## Next steps
 
 - [Build your first tree](/docs/guides/first-tree): a guided example.
-- [Steer a tree](/docs/guides/steering): let an agent answer and accept members for you.
+- [Agents that queue work](/docs/guides/agents#run-a-task-itself): let an agent claim and run a tree.
 - [Journals](/docs/concepts/journals): notes shared across a tree.
 - [Tasks](/docs/concepts/tasks): how completion works.

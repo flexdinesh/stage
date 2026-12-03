@@ -66,7 +66,6 @@ Two homes, no shared or generated content between them:
 | [features.md](features.md) (Codex setup), [execution.md](execution.md#codex-adapter) (Codex adapter), [runtime.md](runtime.md#codex-connection), [api.md](api.md) (Codex setup) | `/docs/harnesses/codex` |
 | [features.md](features.md), [execution.md](execution.md#opencode-adapter) (OpenCode adapter), [api.md](api.md) (OpenCode setup) | `/docs/harnesses/opencode` |
 | [features.md](features.md) (T3 setup), [execution.md](execution.md#t3-adapter) (T3 adapter), [api.md](api.md) (T3 setup) | `/docs/harnesses/t3-code` |
-| [ADR 0013](adr/0013-tree-steering.md), [features.md](features.md) (steering), [api.md](api.md) (tree steering, steering brief and delivery, notification rules), [execution.md](execution.md) (send semantics, steering delivery) | `/docs/guides/steering` |
 | [install.md](install.md), [release.md](release.md) (assets, platforms) | `/docs/reference/install` |
 | [features.md](features.md) (harness setup), [execution.md](execution.md) (placement and adapter behavior), [api.md](api.md) (connection setup) | `/docs/reference/connections` |
 | [service.md](service.md), [runtime.md](runtime.md) (listeners, data dir), [storage.md](storage.md) (engines), `.env.example` | `/docs/reference/configuration` |

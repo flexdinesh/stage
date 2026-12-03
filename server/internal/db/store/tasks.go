@@ -57,10 +57,6 @@ type Task struct {
 	WorkspaceID     string            `json:"workspaceId,omitempty"`
 	WorkspacePin    *WorkspacePin     `json:"-"`
 	Workspace       *TaskWorkspace    `json:"workspace"`
-	// Steering: the task's latest steerer binding (nil: it never steered).
-	Steering *TaskSteering `json:"steering"`
-	// Hold: the task's held needs_input notification (nil: none; ADR 0013).
-	Hold *TaskHold `json:"hold"`
 	// AgentRun: the task's agent claim for its current attempt (nil: none;
 	// ADR 0016).
 	AgentRun *AgentRun `json:"agentRun"`
@@ -84,7 +80,7 @@ type Task struct {
 	Prompt                  string      `json:"prompt"`
 	State                   TaskState   `json:"state"`
 	// StateRevision counts real state transitions; AnsweredRevision is
-	// the revision last answered through Stage (nil: never). ADR 0013.
+	// the revision last answered through Stage (nil: never). ADR 0018.
 	StateRevision    int64  `json:"stateRevision"`
 	AnsweredRevision *int64 `json:"-"`
 	// ExternalSessionID is the session's external id (nil without a session).

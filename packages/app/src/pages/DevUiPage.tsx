@@ -233,7 +233,7 @@ function OverlayDemos() {
   const menu = useMenu();
   const popover = usePopover();
   const [drawer, setDrawer] = useState(false);
-  const [hold, setHold] = useState("5 min");
+  const [sort, setSort] = useState("Newest");
   return (
     <div className="flex flex-wrap items-start gap-3">
       <Button {...menu.triggerProps}>Menu</Button>
@@ -250,9 +250,9 @@ function OverlayDemos() {
           Delete
         </MenuItem>
         <MenuSeparator />
-        <MenuGroup label="Steerer hold">
-          {["Off", "2 min", "5 min"].map((label) => (
-            <MenuItem key={label} checked={hold === label} onSelect={() => setHold(label)}>
+        <MenuGroup label="Sort">
+          {["Newest", "Oldest", "Title"].map((label) => (
+            <MenuItem key={label} checked={sort === label} onSelect={() => setSort(label)}>
               {label}
             </MenuItem>
           ))}

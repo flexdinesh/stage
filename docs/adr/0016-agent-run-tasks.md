@@ -3,11 +3,15 @@
 Accepted on 2026-12-03. This ADR amends the self-action guard of
 [ADR 0011](0011-agent-operation-parity.md#never-on-its-own-work) for
 agent-run tasks. Everything else in ADR 0011 stays. It respects
-[ADR 0007](0007-harness-boundary.md) and sits beside
-[ADR 0013](0013-tree-steering.md): a tree has a steerer or an agent claim,
+[ADR 0007](0007-harness-boundary.md) and sat beside
+[ADR 0013](0013-tree-steering.md): a tree had a steerer or an agent claim,
 never both.
 [ADR 0017](0017-handoff-always-on.md) amends [Task claim](#task-claim): the
 brief carries each accepted need's handoff for every task.
+
+**Amended on 2026-12-03 by [ADR 0018](0018-remove-tree-steering.md):**
+tree steering is removed, so the steering exclusions below (struck
+through) no longer apply. An agent that claims a tree replaces a steerer.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -52,9 +56,9 @@ caller session is valid, which is how a person reports.
   claim is returned as is (`created: false`).
 - It claims from backlog, failed, interrupted, cancelled, running or
   needs input. It refuses adopted, completed (reopen first), launching and
-  done tasks (review and complete instead), a task that steers a tree, a
-  backlog task whose needs lack acceptance and a member of a done or
-  archived tree.
+  done tasks (review and complete instead), ~~a task that steers a
+  tree,~~ a backlog task whose needs lack acceptance and a member of a
+  done or archived tree.
 - **Auto tree gate.** A backlog member with needs whose effective start
   mode is auto, in a tree without an agent claim, gets 409
   `tree_claim_required`: Stage would launch it on its own, and its
@@ -106,7 +110,8 @@ caller session is valid, which is how a person reports.
 - While claimed, a backlog member whose needs are completed reads `ready`
   in either start mode, and gets the readiness episode and `ready`
   notification of a manual member. A person or agent can still Start it.
-- A claimed tree refuses a steerer, and a steered tree refuses a claim.
+- ~~A claimed tree refuses a steerer, and a steered tree refuses a
+  claim.~~ *Removed by ADR 0018.*
 - Release resumes automatic starts: auto members whose needs are completed
   launch on the next reconcile. Member claims stay open.
 - A done or archived tree cannot be claimed.
@@ -170,8 +175,10 @@ claim per tree). New tables, expand only, no backfill.
 - [ADR 0011](0011-agent-operation-parity.md): agent completion by report
   runs the same transaction and attribution; the self-action guard no
   longer covers complete on agent-run tasks.
-- [ADR 0013](0013-tree-steering.md): steering and a tree claim exclude
-  each other; a steerer task cannot be claimed.
+- ~~[ADR 0013](0013-tree-steering.md): steering and a tree claim exclude
+  each other; a steerer task cannot be claimed.~~ ADR 0013 is superseded by
+  [ADR 0018](0018-remove-tree-steering.md); a tree claim has no steering
+  exclusion.
 
 ## Out of scope
 
@@ -192,4 +199,4 @@ claim per tree). New tables, expand only, no backfill.
   shows both.
 - Takeover is one way for an attempt: the original session may keep
   running in its harness, unobserved by Stage.
-- MCP now lists 77 tools.
+- MCP now lists 77 tools (73 after ADR 0018).

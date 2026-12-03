@@ -99,8 +99,7 @@ type Message struct {
 	Delivery Delivery `json:"delivery,omitempty"`
 	// RequestID identifies this send so a retry delivers it once, where the
 	// harness deduplicates (T3 clientRequestId). The coordinator sets a fresh
-	// one per API call; a caller that retries (steering delivery) passes its
-	// own stable ID.
+	// one per API call unless the caller passes its own stable ID.
 	RequestID string `json:"requestId,omitempty"`
 }
 

@@ -110,9 +110,6 @@ type Notifier struct {
 	Inbox *Hub
 	// SharedAccess records workspace events even when every recipient mutes them.
 	SharedAccess bool
-	// Holds holds tree members' needs_input notifications while a steerer
-	// can answer them (nil: never held; ADR 0013).
-	Holds *Holds
 }
 
 // FallbackSubject is the VAPID subject when STAGE_PUBLIC_URL is not https.
@@ -211,17 +208,6 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 		n.sendAll(ctx, e.savedID, e.saved.Event, PayloadFor(notificationFrom(*e.saved), badge))
 		return
 	}
-	// A hold comes before the filter: release applies it (holds.go).
-	if n.Holds != nil {
-		held, err := n.Holds.hold(ctx, n.store, e.task)
-		if err != nil && ctx.Err() == nil {
-			n.log.Warn("hold notification; notifying", "err", err)
-		}
-		if held {
-			n.Holds.Kick()
-			return
-		}
-	}
 	recs, err := notificationRecords(ctx, n.store, e)
 	if err != nil {
 		n.log.Warn("build notification", "err", err)
@@ -297,15 +283,6 @@ func (n *Notifier) RecordObservation(ctx context.Context, tx *db.Store, change w
 	if !ok {
 		return nil, nil
 	}
-	if n.Holds != nil {
-		held, err := n.Holds.hold(ctx, tx, change.Task)
-		if err != nil {
-			return nil, err
-		}
-		if held {
-			return n.Holds.Kick, nil
-		}
-	}
 	if !n.SharedAccess {
 		prefs, err := tx.GetPreferences(db.WithUser(ctx, db.DefaultUser))
 		if err != nil || !slices.Contains(prefs.NotifyEvents, ev) {
@@ -363,9 +340,6 @@ func PayloadFor(n db.Notification, badge int) Payload {
 	if n.ProjectTitle != nil {
 		p.Body += " · " + *n.ProjectTitle
 	}
-	if n.Note != nil {
-		p.Body += " · " + *n.Note
-	}
 	kind, id, _ := strings.Cut(key, ":")
 	switch kind {
 	case "task":
@@ -388,7 +362,7 @@ func PayloadFor(n db.Notification, badge int) Payload {
 // notificationFrom is the row rec will be stored as (no id or timestamps).
 func notificationFrom(rec db.NewNotification) db.Notification {
 	n := db.Notification{Event: rec.Event, TaskID: rec.TaskID, TreeID: rec.TreeID, ScheduleID: rec.ScheduleID,
-		Title: rec.Title, ProjectTitle: rec.ProjectTitle, URL: rec.URL, Note: rec.Note}
+		Title: rec.Title, ProjectTitle: rec.ProjectTitle, URL: rec.URL}
 	if rec.Session != nil {
 		n.ConnectionID = rec.Session.ConnectionID
 		n.ExternalSessionID = &rec.Session.ExternalSessionID

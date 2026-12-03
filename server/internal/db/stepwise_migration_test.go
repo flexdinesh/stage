@@ -108,6 +108,32 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	58: {{"existing machines notify; policy checked", seedV0058Machines, checkV0058UpdatePolicy}},
 	59: {{"one open agent claim per task and per tree", seedV0040SharedAccess, checkV0059AgentClaims}},
 	60: {{"handoff column dropped; startable tasks that had it off journaled", seedV0060Handoff, checkV0060HandoffAlwaysOn}},
+	61: {{"steering tables, hold, note and playbook dropped; other snippets kept", seedV0061Steering, checkV0061DropTreeSteering}},
+}
+
+func seedV0061Steering(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0055Steerer(t, pool)
+	for _, q := range []string{
+		`UPDATE task_trees SET steering_hold_seconds=600 WHERE id=9`,
+		`INSERT INTO steering_events(tree_id,steerer_id,kind,task_id) VALUES(9,1,'steering_started',6)`,
+		`INSERT INTO steering_launch_context(task_id,attempt,brief) VALUES(6,1,'brief')`,
+		`INSERT INTO notifications(id,event,task_id,title,url,note) VALUES(1,'needs_input',6,'T','/tasks/6','Steerer did not answer')`,
+		`INSERT INTO notification_holds(task_id,state_revision,steerer_id,held_at,hold_until,state,notification_id) VALUES(6,1,1,stage_now(),stage_now(),'released',1)`,
+		`INSERT INTO snippets(name,body) VALUES('steering-playbook','edited'),('keep-me','body')`,
+	} {
+		mustExec(t, pool, q)
+	}
+}
+
+func checkV0061DropTreeSteering(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT count(*) FROM sqlite_master WHERE name IN ('tree_steerers','steering_events','steering_launch_context','notification_holds')`, "0")
+	wantRows(t, pool, `SELECT count(*) FROM pragma_table_info('task_trees') WHERE name='steering_hold_seconds'`, "0")
+	wantRows(t, pool, `SELECT count(*) FROM pragma_table_info('notifications') WHERE name='note'`, "0")
+	wantRows(t, pool, `SELECT id,event,task_id,title FROM notifications`, "1|needs_input|6|T")
+	wantRows(t, pool, `SELECT id,title FROM task_trees WHERE id=9`, "9|Steered")
+	wantRows(t, pool, `SELECT name FROM snippets ORDER BY name`, "keep-me")
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sqlite.DB) {

@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -40,7 +39,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/release"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/schedule"
-	"github.com/flexdinesh/stage/server/internal/steering"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/webui"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -180,14 +178,6 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	database := db.NewStore(pool)
-	// Committed steering events kick the delivery dispatcher (bound below,
-	// once it exists). Set before the store is used.
-	var steeringKick atomic.Pointer[func()]
-	database.OnSteeringEvent(func() {
-		if kick := steeringKick.Load(); kick != nil {
-			(*kick)()
-		}
-	})
 	sharedRequested := cfg.MultiUser != nil && *cfg.MultiUser
 	intent := cfg.MultiUser
 	if sharedRequested {
@@ -291,11 +281,6 @@ func Run(ctx context.Context, o Options) error {
 	eng.Discovery.OnFullSync = moved.Kick
 	notifier := notify.New(store, cfg.PublicURL, logger)
 	notifier.SharedAccess = access != nil
-	// Holds members' needs_input notifications while a steerer can answer
-	// (ADR 0013); kicked by transitions and tree or steering changes.
-	holds := notify.NewHolds(notifier)
-	holds.CanAnswer = eng.Coordinator.CanAnswer
-	notifier.Holds = holds
 	// One release and one schedule runner per active connection, on every
 	// machine; the sets follow instance switches.
 	releases := newPerConnection(store, func(id int64) *release.Runner {
@@ -312,17 +297,8 @@ func Run(ctx context.Context, o Options) error {
 		sc.OnRun = notifier.OnScheduleRun
 		return sc
 	})
-	// Steering delivery: digests to each tree's steerer, and tree finish.
-	steerer := steering.New(store, eng.Coordinator, logger)
-	// A steering event (a binding ending too) may also settle holds.
-	kickSteering := func() {
-		steerer.Kick()
-		holds.Kick()
-	}
-	steeringKick.Store(&kickSteering)
 	kickTrees := func() {
 		releases.Each(func(r *release.Runner) { r.Kick() })
-		holds.Kick()
 	}
 	// The coordinator and runners follow the machine's adapters.
 	local.OnChange(func(old, next int64) {
@@ -338,17 +314,13 @@ func Run(ctx context.Context, o Options) error {
 	// Hooks only queue work; set before RecoverLaunching emits transitions.
 	eng.Coordinator.OnTransition = func(ctx context.Context, c workevent.TaskChange) {
 		releases.Each(func(r *release.Runner) { r.OnTransition(ctx, c) })
-		steerer.OnTransition(ctx, c)
 		eng.Observe.Kick()
 		notifier.OnTransition(ctx, c)
-		holds.Kick()
 		inbox.Signal()
 	}
 	eng.Coordinator.OnObservedTransition = func(ctx context.Context, c workevent.TaskChange) {
 		releases.Each(func(r *release.Runner) { r.OnTransition(ctx, c) })
-		steerer.OnTransition(ctx, c)
 		eng.Observe.Kick()
-		holds.Kick()
 		inbox.Signal()
 	}
 	eng.Observe.RecordNotification = notifier.RecordObservation
@@ -461,12 +433,10 @@ func Run(ctx context.Context, o Options) error {
 		case scheduleSince = <-workReady:
 		}
 		wg.Go(func() { notifier.Run(systemCtx) })
-		wg.Go(func() { holds.Run(systemCtx) })
 		wg.Go(func() { pruneNotifications(systemCtx, store, logger, inbox.Signal) })
 		wg.Go(func() { eng.Run(systemCtx) })
 		wg.Go(func() { releases.Run(systemCtx) })
 		wg.Go(func() { schedules.Run(systemCtx) })
-		wg.Go(func() { steerer.Run(systemCtx) })
 		wg.Go(func() { moved.Run(systemCtx) })
 		wg.Go(func() { sweepStagedAttachments(systemCtx, store, logger) })
 	})
@@ -478,7 +448,7 @@ func Run(ctx context.Context, o Options) error {
 	// Transcript pollers and their event streams end with ctx, so Shutdown
 	// does not wait on open streams.
 	apiHandler := api.NewRouter(api.Deps{
-		Config: cfg, Store: store, Engine: eng, Push: notifier, Holds: holds, Logger: logger,
+		Config: cfg, Store: store, Engine: eng, Push: notifier, Logger: logger,
 		Inbox: inbox, Instance: meta, OnTreeChange: kickTrees,
 		Access: access, InstallationID: state.ID,
 		LiveConnectors: func() harness.Connectors {

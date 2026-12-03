@@ -12,7 +12,7 @@ func init() {
 
 // caseStateRevision: every real state transition bumps state_revision once;
 // same-state transitions and events that keep the state do not. A recorded
-// guarded answer stores its revision (ADR 0013 first answer wins).
+// guarded answer stores its revision (ADR 0018 first answer wins).
 func caseStateRevision(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-rev")

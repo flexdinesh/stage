@@ -74,6 +74,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	58: {{name: "existing machines notify; policy checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0058UpdatePolicy}},
 	59: {{name: "one open agent claim per task and per tree", seed: seedV0040SharedAccess, check: checkV0059AgentClaims}},
 	60: {{name: "handoff column dropped; startable tasks that had it off journaled", seed: seedV0060Handoff, check: checkV0060HandoffAlwaysOn}},
+	61: {{name: "steering tables, hold, note and playbook dropped; other snippets kept", seed: seedV0061Steering, check: checkV0061DropTreeSteering}},
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each
@@ -102,6 +103,28 @@ func checkV0060HandoffAlwaysOn(t *testing.T, pool *sql.DB) {
 	wantPGRows(t, pool, `SELECT task_id || ' ' || kind || ' ' || event_type || ' ' || text FROM journal_entries WHERE event_type = 'task_event' ORDER BY task_id`,
 		"1 event task_event "+text, "2 event task_event "+text)
 	seedV0032(`INSERT INTO tasks (id, project_id, title, prompt, connection_id) VALUES (20, 4, 'New', 'p', 4)`)(t, pool)
+}
+
+func seedV0061Steering(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0055Steerer(t, pool)
+	seedV0032(
+		`UPDATE task_trees SET steering_hold_seconds=600 WHERE id=9`,
+		`INSERT INTO steering_events(tree_id,steerer_id,kind,task_id) VALUES(9,1,'steering_started',6)`,
+		`INSERT INTO steering_launch_context(task_id,attempt,brief) VALUES(6,1,'brief')`,
+		`INSERT INTO notifications(id,event,task_id,title,url,note) VALUES(1,'needs_input',6,'T','/tasks/6','Steerer did not answer')`,
+		`INSERT INTO notification_holds(task_id,state_revision,steerer_id,held_at,hold_until,state,notification_id) VALUES(6,1,1,now(),now(),'released',1)`,
+		`INSERT INTO snippets(name,body) VALUES('steering-playbook','edited'),('keep-me','body')`,
+	)(t, pool)
+}
+
+func checkV0061DropTreeSteering(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('tree_steerers','steering_events','steering_launch_context','notification_holds')`, "0")
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.columns WHERE table_schema=current_schema() AND ((table_name='task_trees' AND column_name='steering_hold_seconds') OR (table_name='notifications' AND column_name='note'))`, "0")
+	wantPGRows(t, pool, `SELECT id || '|' || event || '|' || task_id || '|' || title FROM notifications`, "1|needs_input|6|T")
+	wantPGRows(t, pool, `SELECT id || '|' || title FROM task_trees WHERE id=9`, "9|Steered")
+	wantPGRows(t, pool, `SELECT name FROM snippets ORDER BY name`, "keep-me")
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {

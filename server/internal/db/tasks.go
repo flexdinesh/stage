@@ -308,13 +308,6 @@ func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 		if err := spliceOut(ctx, tx, id); err != nil {
 			return err
 		}
-		if steerer, err := tx.Steering().ActiveByTask(ctx, id); err == nil {
-			if err := endSteerer(ctx, tx, steerer, store.SteeringTaskRemoved); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, ErrNotFound) {
-			return err
-		}
 		return tx.Tasks().Delete(ctx, id)
 	})
 }
@@ -335,14 +328,6 @@ func (s *Store) ArchiveTask(ctx context.Context, id int64, archived bool) (Task,
 			return Conflict("task %d is in tree %d: archive the tree, or remove it from the tree first", id, *tree)
 		}
 		if err := noActiveTask(tx.Trees().ActiveTask(ctx, id)); err != nil {
-			return err
-		}
-		// An archived steerer stops steering (ADR 0013).
-		if steerer, err := tx.Steering().ActiveByTask(ctx, id); err == nil {
-			if err := endSteerer(ctx, tx, steerer, store.SteeringTaskRemoved); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		return tx.Tasks().SetArchived(ctx, id, true)

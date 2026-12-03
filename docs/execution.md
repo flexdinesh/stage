@@ -503,8 +503,7 @@ launchable set excludes claimed trees, and the automatic launch claim
 refuses a member of one. Released members read ready instead, with a
 readiness episode and notification. Start stays available for a person
 or an agent. Releasing the tree resumes automatic launches on the next
-reconcile; member claims stay open. A claimed tree and a steerer exclude
-each other.
+reconcile; member claims stay open.
 
 ## Extension kinds
 
@@ -711,7 +710,7 @@ Workers relay the query through `adapter.activity`, bounding the result
 before encoding it. Older workers without the channel kinds report their
 update guidance in the connection operations.
 
-First answer wins ([ADR 0013](adr/0013-tree-steering.md#first-answer-wins)):
+First answer wins ([ADR 0018](adr/0018-remove-tree-steering.md#first-answer-wins)):
 `tasks.state_revision` counts real state transitions, and a send or
 respond with `expectedStateRevision` is guarded. The coordinator takes the
 task's lock, re-reads it and requires `needs_input` at that revision, not
@@ -719,21 +718,10 @@ yet answered (`answered_revision`), else 409 `already_answered`. It holds
 the lock through the harness call and the record, which sets
 `answered_revision` in the same write as the event, then observes the
 session after unlocking. Without the revision nothing is locked or
-required. The user, the steerer and other agents race only through Stage:
+required. The user and agents race only through Stage:
 an answer typed directly in the harness cannot be prevented, and the
 loser's later send queues behind it or is `Busy`. Send and respond record
 the caller session as `Cause.Session` and the target as `Cause.TaskID`.
-
-Steering delivery ([ADR 0013](adr/0013-tree-steering.md#delivery)) sends
-as Stage itself (no caller session) through `SendRecorded`. It uses the
-declared `queue` operation during an active turn where available and `send` otherwise.
-It dispatches unguarded with `Message.RequestID` `steering-<binding>-<through>` so a
-redelivery is one message on harnesses that deduplicate (Codex, OpenCode,
-T3), and its own record (the binding's delivery and the steerer event
-"Steering update sent (through #N)") in place of "Follow-up sent from
-Stage". `Busy` leaves the update pending for the next pass; other errors
-back off. A crash between the harness call and the record sends the same
-request again (at least once). [Steering delivery](api.md#steering-delivery)
 
 ### Actions and facts
 
@@ -999,9 +987,8 @@ Update T3 reason.
   mode `steer` during an active turn. T3 decides whether it can accept
   the message at delivery time. The message's `RequestID` is T3's
   `clientRequestId`: the coordinator
-  sets a fresh `stage-send:<random>` per API call, a steering delivery
-  passes its own stable ID, and T3 returns the first send's message and run
-  for a repeat, so a send lost on a closed connection is retried once. A
+  sets a fresh `stage-send:<random>` per API call, and T3 returns the
+  first send's message and run for a repeat, so a send lost on a closed connection is retried once. A
   thread with any pending request takes no message (`*Busy`, 409
   `session_busy`: answer its questions first, or approve its permission
   request in T3). A native refusal keeps T3's message (`session_refused`).
@@ -1446,7 +1433,7 @@ to run on that machine.
   interrupted; a terminal, IDE or SDK session by `status`. A `working`
   session with `status: idle` whose transcript shows its turn over is
   done: Claude keeps `state: working` when the agent ends its turn still
-  waiting on something (a steerer "waiting for Stage updates", seen live
+  waiting on something (an agent "waiting for Stage updates", seen live
   with Claude Code 2.1.332 in #551), and nothing runs. Not listed:
   idle with its reply when the transcript exists, else not found. An
   unreadable list is an error, never a state.
@@ -1891,51 +1878,3 @@ The raw protocol gates run
 with `STAGE_CODEX_GATES=1 go test -tags codexlive -run TestLiveGate
 ./internal/codex/`. These gates use the signed-in account and delete their
 scratch threads afterwards.
-
-## Steering live check
-
-Tree steering ([ADR 0013](adr/0013-tree-steering.md)) was verified live on
-2026-11-29 (task #551) with Claude Code 2.1.332, codex-cli 0.172.0,
-OpenCode 2.3.2 and T3 from source, against an isolated dev server
-(`.scratch/dev/<branch>`) and a throwaway Git repository. Four trees, one
-per steerer harness, each held four workers (one per harness) in a Latin
-square over four roles, with a 60 s hold: R1 the steerer answers, R2 the
-user answers first and the steerer's guarded answer must get 409
-`already_answered`, R3 the steerer calls `escalate_to_user`, R4 nobody
-answers until the hold expires. Each steerer was replaced once while
-running, added one follow-up task and accepted every member. Workers ran
-cheap models, steerers mid-tier models.
-
-| Scenario | Claude Code | T3 | OpenCode | Codex |
-| --- | --- | --- | --- | --- |
-| Replace (old session stopped) | yes | yes | yes | yes |
-| R1 steerer answers | yes | yes | yes | yes, after the hold was released |
-| R2 user first, steerer 409 | yes | yes | yes | yes |
-| R3 `escalate_to_user` | yes | yes | yes | yes (#555) |
-| R4 hold expiry escalates | yes | yes | yes | yes (#555) |
-| Follow-up task added | yes | yes | yes | yes |
-| Final digest, steerer auto-completed | yes | yes | yes | yes |
-
-Gaps found and fixed with it: a Claude background session listed
-`working` with `status: idle` after its turn read running, so a Claude
-steerer never received digests ([Claude Code adapter](#claude-code-adapter),
-ADR 0005 decision 4); a Codex launch read the first turn before Codex could
-list it and reported the launch failed ([Codex adapter](#codex-adapter));
-a steerer's tree notes (`sourceTaskId` set to the steerer) were refused as
-not a member; the launch brief now says to percent-encode request IDs; and
-`stage tree steer` takes `--execution-config`. A Codex steerer read
-`interrupted` for a moment after each digest was sent, which released its
-tree's holds as `steerer_inactive`; Observe now waits that reading out
-([Codex adapter](#codex-adapter)), and a rerun (#555, one Codex-steered
-tree with Codex workers for R3 and R4) escalated both holds and
-auto-completed the steerer after the final digest. Workers
-on a harness without respond escalate at once; every harness here offers
-respond, so that path is covered by the `notify` hold tests only.
-
-To repeat it: start a dev server on a scratch data dir, connect each
-harness, add a throwaway repository as a project on each, then create the
-trees through the HTTP API acting as the user (no agent session variables
-in the environment). Tell steerers in their prompt to use only that
-server's HTTP API, since other Stage servers on the machine have colliding
-task IDs. Remove the harness sessions, worktrees, projects and trust
-entries afterwards with each harness's own tools.

@@ -55,20 +55,6 @@ func (s *Service) connectionOperation(ctx context.Context, connectionID int64, o
 	return a, nil
 }
 
-// CanAnswer reports whether connection id offers respond or send, so a
-// steerer can answer its tasks' waits (ADR 0013 notification hold).
-func (s *Service) CanAnswer(ctx context.Context, id int64) (bool, error) {
-	a, err := s.conns.Catalog(id)
-	if err != nil {
-		return false, err
-	}
-	features, err := a.Features(ctx)
-	if err != nil {
-		return false, harnessErr(err)
-	}
-	return features.Operations[execution.OpRespond].Available || features.Operations[execution.OpSend].Available, nil
-}
-
 func unavailable(op execution.Op, reason string) error {
 	if strings.TrimSpace(reason) == "" {
 		reason = "the harness reports it unavailable"
@@ -173,43 +159,10 @@ const (
 // can't take it now) is 409 session_busy. expected (expectedStateRevision)
 // guards it: first answer wins (answer).
 func (s *Service) Send(ctx context.Context, id int64, m execution.Message, expected *int64) (db.Task, error) {
-	return s.send(ctx, id, m, expected, nil)
+	return s.send(ctx, id, m, expected)
 }
 
-// SendRecorded delivers a steering digest as a new turn. Use the native
-// queue when a turn is active and the connection declares it. Older
-// adapters can still implement queueing on Send. The caller records
-// delivery in place of the ordinary message event.
-func (s *Service) SendRecorded(ctx context.Context, id int64, m execution.Message, record func(context.Context) error) (db.Task, error) {
-	t, err := s.store.GetTask(ctx, id)
-	if err != nil {
-		return t, err
-	}
-	active := t.State == db.StateRunning
-	if t.State == db.StateNeedsInput && t.Session != nil {
-		obs, err := s.store.Observation(ctx, *t.Session)
-		if err != nil && !errors.Is(err, db.ErrNotFound) {
-			return t, err
-		}
-		active = obs.Active
-	}
-	if active && t.Session != nil {
-		a, err := s.conns.Catalog(t.Session.ConnectionID)
-		if err != nil {
-			return t, err
-		}
-		features, err := a.Features(ctx)
-		if err != nil {
-			return t, harnessErr(err)
-		}
-		if features.Operations[execution.OpQueue].Available {
-			m.Delivery = execution.DeliveryQueue
-		}
-	}
-	return s.send(ctx, id, m, nil, record)
-}
-
-func (s *Service) send(ctx context.Context, id int64, m execution.Message, expected *int64, recorder func(context.Context) error) (db.Task, error) {
+func (s *Service) send(ctx context.Context, id int64, m execution.Message, expected *int64) (db.Task, error) {
 	if strings.TrimSpace(m.Text) == "" {
 		return db.Task{}, db.Invalid("message text is required")
 	}
@@ -240,9 +193,6 @@ func (s *Service) send(ctx context.Context, id int64, m execution.Message, expec
 		}
 		record, cancel := recordContext(ctx, db.Cause{Kind: "session_message", TaskID: id, Session: db.CallerRef(ctx)})
 		defer cancel()
-		if recorder != nil {
-			return recorder(record)
-		}
 		if expected != nil {
 			return s.store.RecordTaskAnswer(record, id, *t.Session, "", detail, expected)
 		}
@@ -258,7 +208,7 @@ func (s *Service) send(ctx context.Context, id int64, m execution.Message, expec
 }
 
 // answer runs dispatch on task id's session when its harness offers op.
-// With expected it is a guarded answer (ADR 0013 first answer wins): it
+// With expected it is a guarded answer (first answer wins): it
 // holds the task's lock through dispatch and its recording, and requires
 // the task in needs_input at state revision expected, not yet answered
 // there; otherwise *db.AlreadyAnsweredError (409 already_answered).
