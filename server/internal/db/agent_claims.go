@@ -171,7 +171,7 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 
 // ReportInput is an agent's (or a person's) report on an agent-run task.
 type ReportInput struct {
-	// State: done or failed.
+	// State: done, failed, or needs_input (a question for the user).
 	State    TaskState `json:"state"`
 	Summary  string    `json:"summary"`
 	Reason   string    `json:"reason"`
@@ -181,6 +181,11 @@ type ReportInput struct {
 	// Complete (done only, default true): also complete the task.
 	Complete  *bool  `json:"complete"`
 	RequestID string `json:"requestId"`
+	// Question and Options (needs_input only): what the agent asks and the
+	// answers it offers (free text is always accepted). omitempty keeps
+	// the digest of done and failed reports unchanged.
+	Question string   `json:"question,omitempty"`
+	Options  []string `json:"options,omitempty"`
 }
 
 // ReportResult is a report's outcome.
@@ -189,6 +194,8 @@ type ReportResult struct {
 	Replayed     bool
 	Change       *TransitionResult
 	AcceptanceID *int64
+	// Question is the question a needs_input report asked (nil otherwise).
+	Question *AgentQuestion
 }
 
 const reportMaxBytes = 16 * 1024
@@ -212,8 +219,13 @@ func (in ReportInput) validate() error {
 		if in.Complete != nil && *in.Complete {
 			return Invalid("a failed report cannot complete the task")
 		}
+	case StateNeedsInput:
+		return in.validateQuestion()
 	default:
-		return Invalid("state must be done or failed")
+		return Invalid("state must be done, failed or needs_input")
+	}
+	if in.Question != "" || len(in.Options) > 0 {
+		return Invalid("question and options apply to needs_input reports only")
 	}
 	for _, f := range []string{in.Summary, in.Reason} {
 		if !utf8.ValidString(f) || len(f) > reportMaxBytes {
@@ -238,7 +250,9 @@ func (in ReportInput) completes() bool {
 // interrupted, cancelled or done task over first.
 // done records the summary (and references) and, unless complete is
 // false, completes the task with them as its accepted result; failed
-// records the reason. The claim ends either way. requestId replays exactly.
+// records the reason. The claim ends either way, withdrawing a pending
+// question. needs_input asks the user a question and keeps the claim open
+// (askTx). requestId replays exactly.
 func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (ReportResult, error) {
 	var r ReportResult
 	if err := in.validate(); err != nil {
@@ -264,12 +278,29 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		} else if !errors.Is(err, ErrNotFound) {
 			return err
 		}
+		if previous, err := tx.AgentQuestions().ByRequest(ctx, id, in.RequestID); err == nil {
+			if previous.Digest != digest {
+				return Conflict("requestId already used with different content")
+			}
+			r.Replayed, r.Question = true, &previous
+			return nil
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
 		t, err := tx.Tasks().Get(ctx, id)
 		if err != nil {
 			return err
 		}
+		if in.State == StateNeedsInput && t.State == StateDone {
+			return Conflict("Task #%d already finished; report it done or failed instead of asking.", id)
+		}
 		claim, err := ac.Open(ctx, id)
 		self := false
+		if errors.Is(err, ErrNotFound) && selfReport(t, caller) && in.State == StateNeedsInput {
+			// Stage follows this session: its harness asks the user, and
+			// Stage shows that request.
+			return &ConflictError{Code: "self_session_question", Msg: fmt.Sprintf("This is the session Stage launched for task #%d: ask the user through your harness and Stage shows the request. To ask through Stage instead, claim the task first (it then stops following this session).", id)}
+		}
 		if errors.Is(err, ErrNotFound) && selfReport(t, caller) {
 			// The task's own session reports: record it without a takeover.
 			self = true
@@ -301,6 +332,15 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		}
 		actor := claimActor(ctx)
 		by := actorLabel(actor)
+		if in.State == StateNeedsInput {
+			q, change, err := s.askTx(ctx, tx, t, claim, in, digest, caller, actor)
+			r.Question, r.Change = q, change
+			return err
+		}
+		// The claim ends: a question still pending is withdrawn.
+		if err := tx.AgentQuestions().Close(ctx, id, store.QuestionReported); err != nil {
+			return err
+		}
 		note := in.Summary
 		category := "outcome"
 		detail := "reported done by " + by
@@ -478,6 +518,9 @@ func (s *Store) ReleaseTask(ctx context.Context, id int64) (Task, *TransitionRes
 			return err
 		}
 		if err := tx.AgentClaims().End(ctx, claim.ID, store.ClaimReleased, nil, nil); err != nil {
+			return err
+		}
+		if err := tx.AgentQuestions().Close(ctx, id, store.QuestionReleased); err != nil {
 			return err
 		}
 		t, err := tx.Tasks().Get(ctx, id)

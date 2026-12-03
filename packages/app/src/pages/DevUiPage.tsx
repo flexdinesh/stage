@@ -4,16 +4,17 @@ import { useState, type ReactNode } from "react";
 import { IconBell, IconClose, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
 import { RequestCard, RowRequestControls, RowRequestLine } from "../components/Requests.tsx";
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
+import { ConversationPanel } from "../components/session/AgentView.tsx";
 import { SessionComposer } from "../components/session/SessionComposer.tsx";
 import { ApiError } from "../api/client.ts";
-import type { ActionResult, Capabilities, Delivery, ExecutionConfig, HarnessAction, SessionRequest } from "../api/types.ts";
+import type { ActionResult, AgentInbox, AgentQuestion, Capabilities, Delivery, ExecutionConfig, HarnessAction, SessionRequest } from "../api/types.ts";
 import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
 import { HarnessFields } from "../components/HarnessFields.tsx";
 import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
 import { LaunchMeta } from "../components/LaunchMeta.tsx";
 import { launchParts, runSummary } from "../lib/capabilities.ts";
 import { RunLine } from "../components/TaskRunLine.tsx";
-import { rowRequestAction } from "../lib/requests.ts";
+import { AGENT_TARGET, harnessTarget, rowRequestAction } from "../lib/requests.ts";
 import { composerDelivery } from "../lib/sessionComposer.ts";
 import { FIXTURE_ACTIVITY, FIXTURE_DELIVERY } from "../harnesses/index.ts";
 import {
@@ -115,6 +116,26 @@ const SAMPLE_QUESTION: SessionRequest = {
     { id: "2", header: "Name", prompt: "What should the release be called?", options: [], custom: true },
   ],
   createdAt: "2026-11-25T07:00:00Z",
+};
+// An agent-run task's pending question, as GET /tasks/:id/requests serves it.
+const SAMPLE_AGENT_QUESTION: SessionRequest = {
+  id: "q7",
+  kind: "question",
+  title: "Agent asks",
+  questions: [{ id: "answer", prompt: "Keep the old /v1 route as a redirect, or remove it?", options: [{ label: "Redirect" }, { label: "Remove" }], custom: true }],
+  createdAt: "2026-11-25T07:00:00Z",
+};
+const agentQuestion = (id: number, question: string, extra: Partial<AgentQuestion> = {}): AgentQuestion => ({
+  id, requestId: `q${id}`, question, options: [], askedAt: "2026-11-25T06:40:00Z", askedBy: "agent",
+  answer: null, answeredAt: null, answeredBy: null, closedAt: null, closeReason: null, ...extra,
+});
+const SAMPLE_AGENT_INBOX: AgentInbox = {
+  questions: [
+    agentQuestion(5, "Which branch should the fix land on?", { answer: "release/2.4, then cherry-pick to main.", answeredAt: "2026-11-25T06:44:00Z", answeredBy: "user" }),
+    agentQuestion(6, "Run the full e2e suite before reporting?", { askedAt: "2026-11-25T06:50:00Z", options: ["Yes", "No"], closedAt: "2026-11-25T06:52:00Z", closeReason: "released" }),
+    agentQuestion(7, "Keep the old /v1 route as a redirect, or remove it?", { askedAt: "2026-11-25T07:00:00Z", options: ["Redirect", "Remove"] }),
+  ],
+  messages: [{ id: 41, text: "The flaky login test is known; skip it for now.", createdAt: "2026-11-25T06:47:00Z" }],
 };
 const noop = () => undefined;
 // A harness as its capabilities declare it: the Harness group, the capability list and the launch meta line read only this.
@@ -517,15 +538,21 @@ export function DevUiPage() {
 
       <Section title="Requests" meta="components/Requests.tsx · a session's approvals and questions">
         <Panel title="Requests" meta="3 pending" flush>
-          <RequestCard request={SAMPLE_APPROVAL} harness="Claude Code" onRespond={noop} />
-          <RequestCard request={SAMPLE_ALWAYS} harness="Claude Code" onRespond={noop} />
-          <RequestCard request={SAMPLE_QUESTION} harness="Claude Code" onRespond={noop} />
+          <RequestCard request={SAMPLE_APPROVAL} target={harnessTarget("Claude Code")} onRespond={noop} />
+          <RequestCard request={SAMPLE_ALWAYS} target={harnessTarget("Claude Code")} onRespond={noop} />
+          <RequestCard request={SAMPLE_QUESTION} target={harnessTarget("Claude Code")} onRespond={noop} />
         </Panel>
         <Panel title="Completed" flush>
-          <RequestCard request={SAMPLE_APPROVAL} harness="Claude Code" outcome="answered" onRespond={noop} />
-          <RequestCard request={{ ...SAMPLE_APPROVAL, id: "r4" }} harness="Claude Code" outcome="expired" onRespond={noop} />
-          <RequestCard request={{ ...SAMPLE_APPROVAL, id: "r5" }} harness="Claude Code" busy onRespond={noop} />
+          <RequestCard request={SAMPLE_APPROVAL} target={harnessTarget("Claude Code")} outcome="answered" onRespond={noop} />
+          <RequestCard request={{ ...SAMPLE_APPROVAL, id: "r4" }} target={harnessTarget("Claude Code")} outcome="expired" onRespond={noop} />
+          <RequestCard request={{ ...SAMPLE_APPROVAL, id: "r5" }} target={harnessTarget("Claude Code")} busy onRespond={noop} />
         </Panel>
+        <Panel title="Agent question" meta="agent-run task" flush>
+          <RequestCard request={SAMPLE_AGENT_QUESTION} target={AGENT_TARGET} onRespond={noop} />
+          <RequestCard request={{ ...SAMPLE_AGENT_QUESTION, id: "q8" }} target={AGENT_TARGET} outcome="answered" onRespond={noop} />
+          <RequestCard request={{ ...SAMPLE_AGENT_QUESTION, id: "q9" }} target={AGENT_TARGET} outcome="expired" onRespond={noop} />
+        </Panel>
+        <ConversationPanel task={{ agentInbox: SAMPLE_AGENT_INBOX }} />
         <Panel title="Row answers" flush>
           <RowList>
             <Row need className="flex flex-col gap-1">

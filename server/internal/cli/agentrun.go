@@ -8,14 +8,15 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
-// Agent-run tasks (ADR 0016): claim, done, fail and release. The caller
-// session (detected, or --caller-connection/--caller-session) goes with
-// each write.
+// Agent-run tasks (ADR 0016): claim, ask, done, fail and release. The
+// caller session (detected, or --caller-connection/--caller-session) goes
+// with each write.
 
 func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error {
 	caller := c.sessionFlags("caller")
@@ -143,6 +144,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				success(w, "Reported task %d failed", id)
 			}
 		})
+	case "ask":
+		return runTaskAsk(ctx, c, rest, callerArgs)
 	case "release":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -162,6 +165,93 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		return c.out(res, func(w io.Writer) { success(w, "Released task %d", id) })
 	}
 	return usagef("task %s: unknown", v)
+}
+
+// runTaskAsk is `task ask ID --question TEXT [--option O]... [--wait]`: a
+// needs_input report. It prints the question id; --wait blocks for the
+// answer and prints it (exit 3 on timeout, 1 when withdrawn).
+func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (agenttools.CallerArgs, error)) error {
+	var a agenttools.ReportTaskArgs
+	var options list
+	var wait bool
+	var timeout time.Duration
+	c.fs.StringVar(&a.Question, "question", "", "what to ask the user (- = stdin)")
+	c.fs.Var(&options, "option", "a suggested answer (repeatable, up to 10); the user may also type one")
+	c.fs.StringVar(&a.RequestID, "request-id", "", "idempotency key (default: derived from the task and question)")
+	c.fs.BoolVar(&wait, "wait", false, "wait for the answer and print it")
+	c.fs.DurationVar(&timeout, "timeout", time.Hour, "with --wait: give up after this long (max 1h)")
+	if err := c.parse(rest); err != nil {
+		return err
+	}
+	id, err := c.oneID()
+	if err != nil {
+		return err
+	}
+	if a.Question == "-" {
+		b, err := io.ReadAll(c.env.Stdin)
+		if err != nil {
+			return err
+		}
+		a.Question = string(b)
+	}
+	if strings.TrimSpace(a.Question) == "" {
+		return usagef("task ask: --question is required")
+	}
+	a.TaskID, a.State, a.Options = id, "needs_input", options
+	if a.RequestID == "" {
+		raw, _ := json.Marshal(a)
+		sum := sha256.Sum256(raw)
+		a.RequestID = fmt.Sprintf("ask-%d-%x", id, sum[:8])
+	}
+	if a.CallerArgs, err = callerArgs(); err != nil {
+		return err
+	}
+	ops := c.ops()
+	res, err := ops.ReportTask(ctx, a)
+	if err != nil {
+		return err
+	}
+	if res.Question == nil {
+		return fmt.Errorf("task ask: the server returned no question")
+	}
+	q := *res.Question
+	if !wait {
+		return c.out(res, func(w io.Writer) {
+			if res.Replayed {
+				warn(w, "Question %d was already asked on task %d", q.ID, id)
+			} else {
+				success(w, "Asked question %d on task %d; it needs input until the user answers", q.ID, id)
+			}
+			printQuestion(w, q)
+		})
+	}
+	out, err := ops.WaitTask(ctx, agenttools.WaitTaskArgs{ID: id, Question: q.ID, TimeoutSeconds: int(timeout.Seconds())})
+	if err != nil {
+		return err
+	}
+	if out.Question != nil {
+		q = *out.Question
+	}
+	if err := c.out(out, func(w io.Writer) {
+		switch {
+		case q.Answer != nil:
+			fmt.Fprintln(w, *q.Answer)
+		case out.TimedOut:
+			warn(w, "Timed out waiting for the answer to question %d", q.ID)
+		default:
+			warn(w, "Question %d was withdrawn; task %d is %s", q.ID, id, out.Task.State)
+		}
+	}); err != nil {
+		return err
+	}
+	switch {
+	case q.Answer != nil:
+		return nil
+	case out.TimedOut:
+		return errTimeout
+	default:
+		return fmt.Errorf("question %d was not answered", q.ID)
+	}
 }
 
 // printTreeBrief prints a tree and, when requested, its agent brief.

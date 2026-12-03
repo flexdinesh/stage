@@ -62,8 +62,24 @@ func unavailable(op execution.Op, reason string) error {
 	return &db.ConflictError{Code: "operation_unavailable", Msg: "Operation " + string(op) + " unavailable: " + reason}
 }
 
+// agentRun reports whether task id is agent-run now (an open claim).
+func (s *Service) agentRun(ctx context.Context, id int64) (bool, error) {
+	t, err := s.store.GetTask(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return t.AgentRun != nil && t.AgentRun.Active, nil
+}
+
 // Requests lists what the task's session waits on (operation respond).
+// An agent-run task's request is its agent's pending question (ADR 0016).
 func (s *Service) Requests(ctx context.Context, id int64) ([]execution.Request, error) {
+	if run, err := s.agentRun(ctx, id); err != nil || run {
+		if err != nil {
+			return nil, err
+		}
+		return s.agentRequests(ctx, id)
+	}
 	t, in, err := s.interactive(ctx, id, execution.OpRespond)
 	if err != nil {
 		return nil, err
@@ -123,6 +139,12 @@ func (s *Service) Respond(ctx context.Context, id int64, requestID string, r exe
 	}
 	if r.Option == "" && strings.TrimSpace(r.Text) == "" && len(r.Answers) == 0 {
 		return db.Task{}, db.Invalid("respond with an option, text or answers")
+	}
+	if run, err := s.agentRun(ctx, id); err != nil || run {
+		if err != nil {
+			return db.Task{}, err
+		}
+		return s.answerAgent(ctx, id, requestID, r, expected)
 	}
 	t, err := s.answer(ctx, id, execution.OpRespond, expected, func(t db.Task, in execution.Interactive) error {
 		var invalid *execution.Invalid

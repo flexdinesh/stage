@@ -22,6 +22,8 @@ type TaskReport struct {
 	Task         Task   `json:"task"`
 	AcceptanceID *int64 `json:"acceptanceId"`
 	Replayed     bool   `json:"replayed"`
+	// Question: what a needs_input report asked (nil otherwise).
+	Question *db.AgentQuestion `json:"question"`
 }
 
 // TreeBrief is a tree with the agent brief (GET ?brief=1).

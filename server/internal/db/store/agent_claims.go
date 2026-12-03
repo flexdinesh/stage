@@ -53,6 +53,7 @@ type AgentClaim struct {
 	EndReason       *string
 	ReportRequestID *string
 	ReportDigest    *string
+	ClaimedAt       time.Time
 }
 
 // NewAgentClaim is an agent_claims insert.

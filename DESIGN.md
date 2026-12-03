@@ -565,6 +565,10 @@ Keep the compact needs-input alert above both tabs, and mark the Session tab wit
 
 Approval detail preserves separate lines for the working directory and reason. The mono preview carries the command, changed paths with counts when available, or the requested permission profile. Permission actions state whether they apply to the turn or session.
 
+### Agent view
+
+`packages/app/src/components/session/AgentView.tsx`. An agent-run task's Session tab is labelled **Agent** (the needs-input alert reads "Agent needs input.") and shows the exchange with its claimant, since Stage follows no session for it. A flush **Agent** panel carries the claim line and the attempt switcher. While the agent's question pends, the Requests panel leads (`#requests`) with the same question block, its options as radios plus Other, and agent copy in the status lines ("Answered · waiting for the agent", "Already answered or withdrawn by the agent"). **Message** is a three-row field ("Message the agent"; hint "Saved to the task's notes for the agent.", Ctrl / ⌘ Enter · Send) with a primary "Send to agent"; while a question pends it is off and reads "Answer the question above."; a sent message prints `Sent · <time>` in the panel meta. **Conversation** (flush, mono count) lists questions and messages oldest first as ruled rows: a mono meta line (`agent asked`, `you answered`, `you` with relative time) over body text; options as a mono meta line; a pending question reads "Waiting for your answer", a withdrawn one "Withdrawn · the agent reported" or "Withdrawn · the claim was released". Empty: "No questions or messages yet." Rows and notifications for an agent's question take the Answer link like a session question.
+
 ### Session composer
 
 The current Session has a single multiline Message field. A running turn offers **Steer** and **Queue** when declared. An ended turn offers **Send**, including a needs-input turn once Stage knows there are no pending requests it needs to handle. When delivery is unavailable, show the reason and link to the session actions for Open or Copy resume when available.

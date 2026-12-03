@@ -2,10 +2,13 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -106,6 +109,8 @@ func (s *Service) ClaimBrief(ctx context.Context, t db.Task) (string, error) {
 <stage-agent-run task="%[1]d">
 You claimed task #%[1]d in Stage. Stage launches and watches no session for it: it relies on your reports. Work in this session, in others or through subagents as you see fit.
 - Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). Notes keep the claim fresh.
+- Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
+- Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
 - Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review.
 - Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
 - Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
@@ -202,4 +207,82 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 
 func indent(s string) string {
 	return "    " + strings.ReplaceAll(s, "\n", "\n    ")
+}
+
+// Agent questions (ADR 0016 "Agent questions") are served as session
+// requests, so the answer UI and tools are shared.
+
+// agentQuestionAnswer is the question id of an agent question request.
+const agentQuestionAnswer = "answer"
+
+// agentRequestID is an agent question's request id: "q<id>".
+func agentRequestID(id int64) string { return fmt.Sprintf("q%d", id) }
+
+// AgentRequest is question q as a session request: a question request
+// with one question offering its options and free text.
+func AgentRequest(q db.AgentQuestion) execution.Request {
+	question := execution.Question{ID: agentQuestionAnswer, Prompt: q.Question, Custom: true}
+	for _, o := range q.Options {
+		question.Options = append(question.Options, execution.QuestionOption{Label: o})
+	}
+	return execution.Request{ID: agentRequestID(q.ID), Kind: execution.RequestQuestion, Title: "Agent asks",
+		Questions: []execution.Question{question}, CreatedAt: q.AskedAt}
+}
+
+// agentRequests lists an agent-run task's pending question.
+func (s *Service) agentRequests(ctx context.Context, id int64) ([]execution.Request, error) {
+	q, err := s.store.PendingQuestion(ctx, id)
+	if errors.Is(err, db.ErrNotFound) {
+		return []execution.Request{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []execution.Request{AgentRequest(q)}, nil
+}
+
+// answerAgent answers an agent-run task's question requestID ("q<id>")
+// and publishes the move back to running.
+func (s *Service) answerAgent(ctx context.Context, id int64, requestID string, r execution.Response, expected *int64) (db.Task, error) {
+	qid, err := strconv.ParseInt(strings.TrimPrefix(requestID, "q"), 10, 64)
+	if !strings.HasPrefix(requestID, "q") || err != nil || qid <= 0 {
+		return db.Task{}, fmt.Errorf("%w: request %q is no longer pending", db.ErrNotFound, requestID)
+	}
+	answer, err := agentAnswer(r)
+	if err != nil {
+		return db.Task{}, err
+	}
+	unlock := s.lock(id)
+	defer unlock()
+	res, err := s.store.AnswerQuestion(ctx, id, qid, answer, expected)
+	if err != nil {
+		return res.Task, err
+	}
+	s.publish(ctx, id, db.StateRunning, res.Change)
+	return res.Task, nil
+}
+
+// agentAnswer is the one answer a response carries: the question's
+// answer (an option label or free text), an option label, or text.
+func agentAnswer(r execution.Response) (string, error) {
+	var answers []string
+	if len(r.Answers) > 0 {
+		for qid, values := range r.Answers {
+			if qid != agentQuestionAnswer {
+				return "", db.Invalid("unknown question %q; answer %q", qid, agentQuestionAnswer)
+			}
+			answers = values
+		}
+		if len(answers) != 1 {
+			return "", db.Invalid("answer the question with one option or text")
+		}
+		return answers[0], nil
+	}
+	if r.Option != "" && strings.TrimSpace(r.Text) != "" {
+		return "", db.Invalid("answer with an option or text, not both")
+	}
+	if r.Option != "" {
+		return r.Option, nil
+	}
+	return r.Text, nil
 }

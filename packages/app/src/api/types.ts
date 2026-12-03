@@ -781,11 +781,15 @@ export interface ClaimTaskResponse {
 
 /** POST /tasks/:id/report: an agent-run task's outcome (or work finished elsewhere, which takes its session over). */
 export interface ReportTaskRequest {
-  state: "done" | "failed";
+  state: "done" | "failed" | "needs_input";
   /** Required for done. */
   summary?: string;
   /** Required for failed. */
   reason?: string;
+  /** Required for needs_input: what the claimant asks the user. */
+  question?: string;
+  /** needs_input only: answers to pick from (a free answer is always allowed). */
+  options?: string[];
   branch?: string;
   worktree?: string;
   prUrl?: string;
@@ -799,6 +803,8 @@ export interface ReportTaskResponse {
   task: Task;
   acceptanceId: number | null;
   replayed: boolean;
+  /** The question a needs_input report asked; null otherwise. */
+  question: AgentQuestion | null;
 }
 
 export interface WorkAttribution {
@@ -900,6 +906,39 @@ export interface TaskDetail extends Task {
   /** Tasks the task's origin session created; null without an origin session. */
   /** Handoff records of the current launch attempt, one per need; empty when none. */
   currentHandoffs: Handoff[];
+  /** The open or last agent claim's questions and messages; non-null whenever `agentRun` is. */
+  agentInbox: AgentInbox | null;
+}
+
+/** An agent-run task's exchange with people since its claim opened, both lists oldest first. */
+export interface AgentInbox {
+  questions: AgentQuestion[];
+  messages: AgentMessage[];
+}
+
+/** A question the claimant asked (the task waits in needs_input until it is answered or withdrawn). */
+export interface AgentQuestion {
+  id: number;
+  /** Its id in GET /tasks/:id/requests ("q<id>"). */
+  requestId: string;
+  question: string;
+  options: string[];
+  askedAt: string;
+  askedBy: AgentRunActor;
+  answer: string | null;
+  answeredAt: string | null;
+  answeredBy: AgentRunActor | null;
+  /** Withdrawn unanswered: the claimant reported or released. */
+  closedAt: string | null;
+  closeReason: "reported" | "released" | null;
+}
+
+/** A note a person left the claimant (answers excluded). */
+export interface AgentMessage {
+  /** Its journal entry id. */
+  id: number;
+  text: string;
+  createdAt: string;
 }
 
 export interface AcceptedEvidence {
@@ -1482,6 +1521,8 @@ export interface Notification {
   readAt: string | null;
   /** Live: the task's state, or the external session's. null = unknown, and always for tree and schedule rows. */
   currentState: TaskState | null;
+  /** Live: the task has an open agent claim (its requests are the claimant's questions); false for non-task rows. */
+  agentRun: boolean;
 }
 
 export interface NotificationPage {

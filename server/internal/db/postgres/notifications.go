@@ -29,7 +29,8 @@ const notificationKeySQL = `CASE
 const notificationColumns = `COALESCE((SELECT connection_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)),0), n.id, n.event, n.task_id, n.tree_id, n.schedule_id, (SELECT external_id FROM session_identities WHERE id=COALESCE(tk.session_id,n.session_id)), n.title, n.project_title,
   n.url, n.created_at, CASE WHEN r.notification_id IS NULL THEN n.created_at ELSE r.read_at END AS read_at,
   CASE WHEN n.task_id IS NOT NULL THEN tk.state
-       WHEN o.session_id IS NOT NULL THEN o.observation->>'state' END AS current_state`
+       WHEN o.session_id IS NOT NULL THEN o.observation->>'state' END AS current_state,
+  EXISTS (SELECT 1 FROM agent_claims ac WHERE ac.task_id = n.task_id AND ac.ended_at IS NULL) AS agent_run`
 
 const notificationJoins = `
 LEFT JOIN tasks tk ON tk.id = n.task_id
@@ -84,7 +85,7 @@ LIMIT $1`, limit, beforeID, key, userID)
 func scanNotification(row rowScanner) (store.Notification, error) {
 	var n store.Notification
 	err := row.Scan(&n.ConnectionID, &n.ID, &n.Event, &n.TaskID, &n.TreeID, &n.ScheduleID, &n.ExternalSessionID, &n.Title, &n.ProjectTitle,
-		&n.URL, &n.CreatedAt, &n.ReadAt, &n.CurrentState)
+		&n.URL, &n.CreatedAt, &n.ReadAt, &n.CurrentState, &n.AgentRun)
 	return n, err
 }
 
@@ -149,7 +150,7 @@ LIMIT $1`, limit, waiting, beforeID, upToID, userID)
 	for rows.Next() {
 		var g store.NotificationGroup
 		if err := rows.Scan(&g.ConnectionID, &g.ID, &g.Event, &g.TaskID, &g.TreeID, &g.ScheduleID, &g.ExternalSessionID, &g.Title, &g.ProjectTitle,
-			&g.URL, &g.CreatedAt, &g.ReadAt, &g.CurrentState, &g.Key, &g.EventCount, &g.UnreadCount); err != nil {
+			&g.URL, &g.CreatedAt, &g.ReadAt, &g.CurrentState, &g.AgentRun, &g.Key, &g.EventCount, &g.UnreadCount); err != nil {
 			return nil, err
 		}
 		out = append(out, g)

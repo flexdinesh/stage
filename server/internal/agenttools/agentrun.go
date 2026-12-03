@@ -28,15 +28,17 @@ func (o *Ops) ClaimTask(ctx context.Context, a ClaimTaskArgs) (client.TaskClaim,
 // ReportTaskArgs is report_task.
 type ReportTaskArgs struct {
 	CallerArgs
-	TaskID    int64   `json:"taskId" jsonschema:"claimed (or running) task to report on"`
-	State     string  `json:"state" jsonschema:"done | failed"`
-	Summary   string  `json:"summary,omitempty" jsonschema:"done: required markdown outcome (up to 16 KiB); becomes the accepted result dependents receive"`
-	Reason    string  `json:"reason,omitempty" jsonschema:"failed: required reason (up to 16 KiB)"`
-	Branch    *string `json:"branch,omitempty" jsonschema:"done: branch the work is on"`
-	Worktree  *string `json:"worktree,omitempty" jsonschema:"done: worktree path"`
-	PRURL     *string `json:"prUrl,omitempty" jsonschema:"done: pull request link"`
-	Complete  *bool   `json:"complete,omitempty" jsonschema:"done: complete the task and release dependents (default true); false leaves it for review"`
-	RequestID string  `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
+	TaskID    int64    `json:"taskId" jsonschema:"claimed (or running) task to report on"`
+	State     string   `json:"state" jsonschema:"done | failed | needs_input (ask the user a question; the claim stays open)"`
+	Summary   string   `json:"summary,omitempty" jsonschema:"done: required markdown outcome (up to 16 KiB); becomes the accepted result dependents receive"`
+	Reason    string   `json:"reason,omitempty" jsonschema:"failed: required reason (up to 16 KiB)"`
+	Branch    *string  `json:"branch,omitempty" jsonschema:"done: branch the work is on"`
+	Worktree  *string  `json:"worktree,omitempty" jsonschema:"done: worktree path"`
+	PRURL     *string  `json:"prUrl,omitempty" jsonschema:"done: pull request link"`
+	Complete  *bool    `json:"complete,omitempty" jsonschema:"done: complete the task and release dependents (default true); false leaves it for review"`
+	RequestID string   `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
+	Question  string   `json:"question,omitempty" jsonschema:"needs_input: required question for the user (up to 16 KiB)"`
+	Options   []string `json:"options,omitempty" jsonschema:"needs_input: up to 10 suggested answers; the user may also type one"`
 }
 
 func (o *Ops) ReportTask(ctx context.Context, a ReportTaskArgs) (client.TaskReport, error) {
@@ -45,7 +47,8 @@ func (o *Ops) ReportTask(ctx context.Context, a ReportTaskArgs) (client.TaskRepo
 		return client.TaskReport{}, err
 	}
 	return o.Client.ReportTask(ctx, a.TaskID, db.ReportInput{State: db.TaskState(a.State), Summary: a.Summary, Reason: a.Reason,
-		Branch: a.Branch, Worktree: a.Worktree, PRURL: a.PRURL, Complete: a.Complete, RequestID: a.RequestID}, c.Session)
+		Branch: a.Branch, Worktree: a.Worktree, PRURL: a.PRURL, Complete: a.Complete, RequestID: a.RequestID,
+		Question: a.Question, Options: a.Options}, c.Session)
 }
 
 // ReleaseTaskArgs is release_task.

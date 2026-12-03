@@ -236,7 +236,7 @@ export function TaskRow({
   const confirming = review ? quick.confirm : null;
   const rowError = review ? quick.error : justCompleted ? undo.error : null;
   // A request Stage can answer leads the row; the harness's own Open / resume command steps back to secondary.
-  const { requests } = useSessionRequests({ taskId: task.id, connectionId: task.connectionId, needsInput });
+  const { requests } = useSessionRequests({ taskId: task.id, connectionId: task.connectionId, needsInput, agentRun });
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
   const hasActions = justCompleted || review || showStart || agentRun || session !== null || answer.action !== null;

@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { ApiError } from "../../api/client.ts";
 import type { Delivery } from "../../api/types.ts";
+import { harnessTarget } from "../../lib/requests.ts";
 import { deliveryLabel, deliveryReceipt, isSendKey, sendable, tooLong } from "../../lib/sessionComposer.ts";
 import { AnswerError } from "../Requests.tsx";
 import { Button, InlineError, Kbd, Panel, RelTime, Textarea } from "../ui.tsx";
@@ -80,7 +81,7 @@ export function SessionComposer({
         </div>
         {error instanceof ApiError && error.status === 409 && error.code === "session_busy"
           ? <InlineError inline><span role="status">{error.message}</span></InlineError>
-          : <AnswerError error={error} />}
+          : <AnswerError error={error} target={harnessTarget(harness)} />}
       </form>
     </Panel>
   );

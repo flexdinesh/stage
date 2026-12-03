@@ -102,6 +102,9 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO task_launch_claims (task_id, attempt) VALUES (1, 1)`,
 	`INSERT INTO agent_claims (id, task_id, launch_attempt, session_id, actor, via_tree, took_over, claimed_at, reported_at, ended_at, end_reason, report_request_id, report_digest) VALUES
 	  (1, 1, 1, 1, 'agent', 1, 1, '2026-11-09T00:00:00.000000Z', '2026-11-09T01:00:00.000000Z', '2026-11-09T01:00:00.000000Z', 'reported', 'report-1', 'digest'), (2, 2, 0, NULL, 'user', 0, 0, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:00:00.000001Z', NULL, NULL, NULL, NULL)`,
+	`INSERT INTO agent_questions (id, task_id, claim_id, request_id, digest, question, options, asked_by, asked_at, note_id, answer, answered_by, answered_at, answer_note_id, closed_at, close_reason) VALUES
+	  (1, 1, 1, 'ask-1', 'digest', 'Which?', '["A","B é"]', 'agent', '2026-11-09T00:30:00.000001Z', 1, 'A', 'user', '2026-11-09T00:40:00.000000Z', 1, NULL, NULL),
+	  (2, 2, 2, 'ask-2', 'digest', 'Why?', '[]', 'user', '2026-11-09T00:30:00.000000Z', NULL, NULL, NULL, NULL, NULL, '2026-11-09T00:50:00.000000Z', 'released')`,
 	`INSERT INTO task_launch_destinations (task_id, attempt, connection_id, external_project_id, workspace, binding_id, binding_revision) VALUES
 	  (1, 1, 1, 'ext-1', '/w', 1, 1), (2, 1, 1, 'unbound', '/unbound', NULL, 0)`,
 	`INSERT INTO task_launch_inputs (task_id, attempt, source_task_id, acceptance_id) VALUES (1, 1, 1, 1)`,

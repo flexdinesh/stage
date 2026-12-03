@@ -54,6 +54,7 @@ type Tx interface {
 	Schedules() Schedules
 	Trees() Trees
 	AgentClaims() AgentClaims
+	AgentQuestions() AgentQuestions
 }
 
 // Migrator applies the engine's embedded migrations (same version numbers

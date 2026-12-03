@@ -284,6 +284,9 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	if out.AgentInbox, err = s.Store.AgentInbox(ctx, task); err != nil {
+		return err
+	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }

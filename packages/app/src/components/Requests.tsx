@@ -8,10 +8,10 @@ import { Link } from "react-router";
 import { useRespondRequest } from "../api/queries.ts";
 import type { HarnessChoice, RequestQuestion, RequestResponse, SessionRequest } from "../api/types.ts";
 import {
-  ALREADY_ANSWERED,
   PREVIEW_LINES,
   allAnswered,
   alreadyAnswered,
+  alreadyAnsweredText,
   answeredText,
   answersResponse,
   draftOf,
@@ -26,8 +26,10 @@ import {
   requestSummary,
   respondFailure,
   rowRequestAction,
+  targetName,
   type QuestionDraft,
   type QuestionsDraft,
+  type RequestTarget,
   type RowRequestAction,
 } from "../lib/requests.ts";
 import { requestsPath } from "../lib/taskSession.ts";
@@ -61,7 +63,7 @@ function Preview({ text }: { text: string }) {
 }
 
 /** Approval: the first option proceeds (primary); the text option asks for an optional reason before it sends. */
-function ApprovalActions({ request, harness, busy, onRespond }: { request: SessionRequest; harness: string; busy: boolean; onRespond: Respond }) {
+function ApprovalActions({ request, target, busy, onRespond }: { request: SessionRequest; target: RequestTarget; busy: boolean; onRespond: Respond }) {
   const options = requestOptions(request);
   const [reasonFor, setReasonFor] = useState<HarnessChoice | null>(null);
   const [reason, setReason] = useState("");
@@ -77,7 +79,7 @@ function ApprovalActions({ request, harness, busy, onRespond }: { request: Sessi
         }}
       >
         <label htmlFor={inputId} className="label-caps">
-          Reason for {harness} (optional)
+          Reason for {targetName(target)} (optional)
         </label>
         <Input id={inputId} value={reason} autoFocus disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="Tell it what to do instead" />
         <div className="flex flex-wrap gap-2">
@@ -188,11 +190,11 @@ function QuestionsForm({ request, busy, onRespond }: { request: SessionRequest; 
  * An answer's failure under its controls: a guarded answer that lost (409 `already_answered`) reads as a mono status line, like the other
  * outcomes, since nothing went wrong and the draft stays; anything else is the bad Alert.
  */
-export function AnswerError({ error }: { error: unknown }) {
+export function AnswerError({ error, target }: { error: unknown; target: RequestTarget }) {
   if (!alreadyAnswered(error)) return <ErrorText error={error} />;
   return (
     <p className="font-mono text-meta text-muted" role="status">
-      {ALREADY_ANSWERED}
+      {alreadyAnsweredText(target)}
     </p>
   );
 }
@@ -200,15 +202,15 @@ export function AnswerError({ error }: { error: unknown }) {
 /** One request: what it asks, then its answer controls, or the outcome once answered here. */
 export function RequestCard({
   request,
-  harness,
+  target,
   outcome = null,
   busy = false,
   error = null,
   onRespond,
 }: {
   request: SessionRequest;
-  /** The harness's display name ("Claude Code"). */
-  harness: string;
+  /** Who waits on the answer: the session's harness, or an agent-run task's claimant. */
+  target: RequestTarget;
   outcome?: RequestOutcome | null;
   busy?: boolean;
   error?: unknown;
@@ -223,31 +225,31 @@ export function RequestCard({
       {request.preview === undefined || request.preview === "" ? null : <Preview text={request.preview} />}
       {outcome !== null ? (
         <p className="font-mono text-meta text-muted" role="status">
-          {outcome === "answered" ? answeredText(harness) : expiredText(harness)}
+          {outcome === "answered" ? answeredText(target) : expiredText(target)}
         </p>
       ) : request.kind === "question" ? (
         <QuestionsForm request={request} busy={busy} onRespond={onRespond} />
       ) : (
-        <ApprovalActions request={request} harness={harness} busy={busy} onRespond={onRespond} />
+        <ApprovalActions request={request} target={target} busy={busy} onRespond={onRespond} />
       )}
-      <AnswerError error={error} />
+      <AnswerError error={error} target={target} />
     </article>
   );
 }
 
 /**
- * Task detail: every pending request of the task's session, under the needs-input alert. Answered requests stay in
- * place with their outcome while the task still needs input.
+ * Task detail: every pending request of the task's session (or an agent-run task's pending question), under the
+ * needs-input alert. Answered requests stay in place with their outcome while the task still needs input.
  */
 export function RequestsPanel({
   taskId,
   requests,
-  harness,
+  target,
   stateRevision,
 }: {
   taskId: number;
   requests: readonly SessionRequest[];
-  harness: string;
+  target: RequestTarget;
   /** The task's revision these requests belong to: answers are guarded by it (first answer wins). */
   stateRevision: number;
 }) {
@@ -280,7 +282,7 @@ export function RequestsPanel({
           <RequestCard
             key={request.id}
             request={request}
-            harness={harness}
+            target={target}
             outcome={outcome}
             busy={pending}
             error={failed?.id === request.id ? failed.error : null}
