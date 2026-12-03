@@ -66,9 +66,12 @@ func (c *Client) QueuedMessages(ctx context.Context, id int64) (SessionQueue, er
 
 // doCaller is do naming the caller session (nil: none).
 func (c *Client) doCaller(ctx context.Context, method, path string, body any, caller *db.SessionRef, out any) error {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return err
+	var b []byte
+	if body != nil {
+		var err error
+		if b, err = json.Marshal(body); err != nil {
+			return err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(b))
 	if err != nil {

@@ -73,11 +73,20 @@ func (s *server) task(t db.Task) taskJSON {
 	if t.WorkspacePin != nil {
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
+	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
 	out := taskJSON{Task: t}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)
 	}
 	return out
+}
+
+// claimStaleAfter is the configured stale time of agent claims (ADR 0025).
+func (s *server) claimStaleAfter() time.Duration {
+	if s.Engine == nil || s.Engine.Coordinator == nil {
+		return 0
+	}
+	return s.Engine.Coordinator.ClaimStaleAfter
 }
 
 func configForClient(config *execution.Config) *execution.Config {

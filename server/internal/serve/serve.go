@@ -276,6 +276,7 @@ func Run(ctx context.Context, o Options) error {
 	eng.Coordinator.SharedAccess = access != nil
 	eng.Coordinator.LocalAgentURL = agentURL
 	eng.Coordinator.CLI = cliName
+	eng.Coordinator.ClaimStaleAfter = cfg.ClaimStaleAfter
 	// Retires connections whose instance moved to another machine (moved.go).
 	moved := newMovedRetirer(store, eng.Discovery.FullSyncEvery, logger)
 	eng.Discovery.OnFullSync = moved.Kick

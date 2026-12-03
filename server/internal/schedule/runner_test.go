@@ -439,7 +439,7 @@ func TestAgentRunnerSpawnsTaskForAnAgent(t *testing.T) {
 		}
 	}
 	skipped("waiting for an agent")
-	if _, err := store.ClaimTask(ctx, spawned); err != nil {
+	if _, err := store.ClaimTask(ctx, spawned, db.ClaimOptions{Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}
 	skipped("running")

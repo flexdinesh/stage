@@ -9,8 +9,8 @@ import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
-import { CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, useReleaseTask } from "../components/AgentRun.tsx";
-import { isAgentRun } from "../lib/agentRun.ts";
+import { CopyForAgent, FinishedElsewhereButton, useReleaseTask } from "../components/AgentRun.tsx";
+import { isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
 import { taskWorkspaceLocation } from "../lib/taskForm.ts";
@@ -279,7 +279,7 @@ export function TaskRoute() {
 
         <div className="flex flex-wrap items-center gap-2">
           {agentRun ? (
-            <Button busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()}>
+            <Button busy={release.isPending} title={releaseTitle(task)} onClick={() => release.mutate()}>
               Release
             </Button>
           ) : null}

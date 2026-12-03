@@ -125,7 +125,7 @@ func caseScheduleRunByAgentOverlap(t *testing.T, open Factory) {
 		}
 	}
 	skip("waiting for an agent")
-	if _, err := s.ClaimTask(ctx, id); err != nil {
+	if _, err := s.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}
 	skip("running")

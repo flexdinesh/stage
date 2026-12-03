@@ -45,6 +45,8 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { printTreeRows(w, res) })
+	case "next":
+		return runTreeNext(ctx, c, rest)
 	case "show", "get":
 		var brief bool
 		c.fs.BoolVar(&brief, "brief", false, "also print the agent brief: order, prompts and accepted results for running it yourself")

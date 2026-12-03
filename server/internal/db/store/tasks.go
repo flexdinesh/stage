@@ -43,7 +43,8 @@ var TreeStatuses = []string{string(TreeOpen), string(TreeDone), string(TreeArchi
 func (s TreeStatus) Valid() bool { return slices.Contains(TreeStatuses, string(s)) }
 
 // Readiness of a backlog tree member: blocked (a need is not accepted) or
-// ready (every need accepted, and manual or no needs).
+// ready (every need accepted, and run by agent, no needs or no harness);
+// a standalone backlog task run by agent reads ready (ADR 0025).
 type Readiness string
 
 const (
@@ -110,7 +111,8 @@ type Task struct {
 	TreeTitle         *string `json:"treeTitle"`
 	// RunBy is who runs the task: its tree's for a member, else its own.
 	RunBy RunBy `json:"runBy"`
-	// Readiness: blocked | ready for a backlog tree member, else nil.
+	// Readiness: blocked | ready for a backlog tree member, ready for a
+	// standalone backlog task run by agent, else nil.
 	Readiness          *Readiness `json:"readiness"`
 	Needs              []int64    `json:"needs"`      // tasks this one needs (same tree), by id
 	Dependents         []int64    `json:"dependents"` // tasks that need this one, by id
@@ -274,6 +276,16 @@ type TaskFilter struct {
 	// Closed: "" or "false" (open only: not archived, tree open or none),
 	// "true" (archived, or in a done or archived tree) or "all".
 	Closed string
+	// Readiness: only tasks with this readiness (ready | blocked).
+	Readiness Readiness
+}
+
+// ReadyFilter scopes ready work (ADR 0025): backlog tasks run by agent
+// whose needs are completed, with no open claim.
+type ReadyFilter struct {
+	ProjectID *int64
+	TreeID    *int64
+	Limit     int // 0: no limit
 }
 
 // Transition is a guarded task state change.
@@ -367,6 +379,9 @@ type Tasks interface {
 	Get(ctx context.Context, id int64) (Task, error)
 	// List orders by creation, newest first (created_at DESC, id DESC).
 	List(ctx context.Context, f TaskFilter) ([]Task, error)
+	// Ready is the claimable work an agent may take, oldest ready first
+	// (ready_at, else when it entered backlog, else creation; then id).
+	Ready(ctx context.Context, f ReadyFilter) ([]Task, error)
 	// Pollable: see db.Store.PollableTasks.
 	Pollable(ctx context.Context, includeStale bool) ([]Task, error)
 	BySession(ctx context.Context, ref SessionRef) (Task, error)

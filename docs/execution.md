@@ -484,8 +484,12 @@ task or tree through the CLI, MCP or HTTP, claims it, works it and reports
 freezes no launch inputs for it. The coordinator
 serializes claims, reports and releases with launches on the per-task lock
 and publishes their transitions like any other. The claim records the
-caller session as provenance; it grants no destination and is not
-exclusive. Stage records the branch, worktree and pull request an agent
+caller session and grants no destination. It is exclusive by default
+([ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)): another
+session's claim is refused with `claim_held` naming the holder, while
+reports and release stay open to anyone. A claim with no note or report
+for `STAGE_CLAIM_STALE_AFTER` (default 2h) reads stale on read; Stage never
+releases it on its own. Stage records the branch, worktree and pull request an agent
 reports and verifies none of them
 ([ADR 0007](adr/0007-harness-boundary.md)).
 
@@ -519,6 +523,21 @@ nothing held: that turn's samples then move the task as usual.
 an inferred completion of one attempt cannot both complete it; a `done`
 self-report on completed work only adds its note.
 [ADR 0016](adr/0016-agent-run-tasks.md#self-report)
+
+### Ready work
+
+Ready work is what an agent may take
+([ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)): backlog tasks
+run by agent (standalone, or members of a tree run by agent whose needs
+are completed) that read `ready`, are not closed and have no open claim,
+oldest ready first. Tasks and trees run by Stage never list. `list_ready`
+(`stage next`, `GET /api/tasks/ready`) reads it for a project, a tree or
+the caller session's project; with none it answers `project_required`.
+`claim_next` (`stage next --claim`) takes the first one: each candidate is
+claimed under its per-task lock and rechecked in the claim's transaction,
+and one another caller took is skipped, so two callers never take the
+same task. `stage tree next ID` lists a tree's ready members with their
+briefs.
 
 ### Takeover
 
@@ -566,7 +585,9 @@ chosen when planning; members follow their tree. Run by Stage, the release
 runner launches each member whose needs are completed. Run by agent, its
 launchable set excludes the tree's members and the automatic launch claim
 refuses them; released members read ready instead, with a readiness episode
-and notification, for an agent to claim. Start stays available for a person
+and notification, for an agent to claim (ready work). A standalone task's
+`runBy` launches nothing either way; run by agent, its backlog reads ready
+for agents to pull. Start stays available for a person
 or an agent. Switching a tree back to Stage resumes automatic launches on
 the next reconcile; member claims stay open. `claim_task` refuses a backlog
 member of a tree run by Stage (`tree_run_by_stage`): the agent switches the

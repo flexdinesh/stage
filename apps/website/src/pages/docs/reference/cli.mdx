@@ -14,7 +14,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 
 | Command | Does |
 |---|---|
-| `stage task ls [--project P] [--state S,..] [-q TEXT] [--closed true\|all] [--limit N]` | list tasks; open tasks by default |
+| `stage task ls [--project P] [--state S,..] [--readiness ready\|blocked] [-q TEXT] [--closed true\|all] [--limit N]` | list tasks; open tasks by default. An agent's claim shows as `(agent)`, `(agent, stale)` once it has had no note or report for 2h |
 | `stage task show ID` | a task with its final reply, available session link, launch options and handoff |
 | `stage task add --title T --prompt TEXT\|- [config]` | create a task, saved to backlog unless `--start` |
 | `stage task edit ID [config]` | edit a task; outside backlog only the title changes |
@@ -37,11 +37,13 @@ Run a task in this session, others or subagents instead of having Stage launch i
 
 | Command | Does |
 |---|---|
-| `stage task claim ID` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). A backlog member of a tree run by Stage is refused: run `stage tree edit TREE --run-by agent` first |
+| `stage next [--project P\|--all] [--tree ID] [--limit N]` | ready work: unclaimed backlog tasks run by agent whose needs are completed, oldest ready first, in this session's project unless scoped. With no project to go on it asks for `--project`, `--all` or `--tree` |
+| `stage next --claim [--shared] [scope]` | claim the first ready task and print its brief. Two agents never take the same task. Prints a message and exits 0 when nothing is ready |
+| `stage task claim ID [--shared]` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). The claim holds the task for your session: another session's claim is refused with who holds it, unless both claims are `--shared`. A backlog member of a tree run by Stage is refused: run `stage tree edit TREE --run-by agent` first |
 | `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--no-complete] [--request-id KEY]` | report it done; completes it with the summary as its accepted result and releases dependents, unless `--no-complete` |
 | `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
 | `stage task ask ID --question TEXT\|- [--option O]... [--wait] [--timeout 1h] [--request-id KEY]` | ask the user: the task needs input until they answer in Stage, the claim stays open; `--wait` waits and prints the answer (exit 3 on timeout). One question at a time |
-| `stage task release ID` | hand it back unfinished (back to backlog) |
+| `stage task release ID` | hand it back unfinished (back to backlog). Anyone may release a claim, for example a stale one that was abandoned |
 
 `done` and `fail` also work without a claim on a task that is running, needs input, failed, interrupted, cancelled or done (awaiting review): they take it over, and Stage stops following a session it launched. They are how an agent finishes a task, its own included. Without `--request-id` the CLI derives the key from the task and report, so rerunning the same command is safe.
 
@@ -59,7 +61,7 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `--tree ID` | join a tree (a parallel root unless `--needs`) |
 | `--run-by stage\|agent` | who runs a standalone task; a tree member follows its tree |
 | `--start` | launch now |
-| `--claim` | create it and claim it for yourself: running, no launch; prints its brief. Not with `--start` |
+| `--claim [--shared]` | create it and claim it for yourself: running, no launch; prints its brief. Not with `--start` |
 | `--initial-note TEXT` | first journal note |
 | `--origin-connection ID --origin-session ID` | on `task ls`: tasks a session created |
 
@@ -81,6 +83,7 @@ or `projects split`.
 | `stage tree add TREE_ID TASK_ID [--needs ID,..]` | add a task (a task in another tree moves) |
 | `stage tree rm TASK_ID` | take a task out of its tree (dependents take its needs) |
 | `stage tree edit ID [--title T] [--run-by stage\|agent]` | rename, or set who runs its members (agent: Stage launches none on its own) |
+| `stage tree next ID` | the tree's ready members with their briefs, for an agent running the tree |
 | `stage tree start ID` | start every ready member |
 | `stage tree done\|archive ID [--undo]` | mark done or archive (`--undo` reopens) |
 | `stage tree rm-tree ID` | delete a tree and its tasks (none started) |

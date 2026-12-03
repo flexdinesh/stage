@@ -11,6 +11,11 @@ and releases stay as ADR 0016 has them.
 schedules have `runBy` too. Each fire of a schedule run by agent spawns a
 backlog task run by agent and launches nothing; spawned tasks are no
 longer always run by Stage.
+
+**Amended on 2026-12-04 by [ADR 0025](0025-ready-work-and-exclusive-claims.md):**
+a standalone backlog task run by agent now reads `ready` (it still
+decides no launch), and agents pull ready work run by agent with
+`list_ready` and `claim_next`.
 [Current contract](../api.md#tree-rules)
 
 ## Context
@@ -62,7 +67,8 @@ through the CLI, MCP or HTTP, runs it and reports back).
   (`tree_config_changed`, `run by: stage -> agent`).
 - A standalone task's `runBy` is stored and shown only in this change. It
   changes no launch or readiness; pulling ready standalone work is a
-  separate task (#610).
+  separate task (#610, [ADR 0025](0025-ready-work-and-exclusive-claims.md):
+  run by agent, it reads ready).
 
 ### Claim gate
 

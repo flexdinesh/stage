@@ -36,7 +36,7 @@ func asAgent(ctx context.Context, ref *db.SessionRef) context.Context {
 
 func mustClaim(t *testing.T, s *db.Store, ctx context.Context, id int64) db.ClaimResult {
 	t.Helper()
-	r, err := s.ClaimTask(ctx, id)
+	r, err := s.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: true})
 	if err != nil {
 		t.Fatalf("claim %d: %v", id, err)
 	}
@@ -116,7 +116,7 @@ func caseAgentClaimReportCompletes(t *testing.T, open Factory) {
 	if _, err := s.ReportTask(agent, task.ID, changed); err == nil || !strings.Contains(err.Error(), "requestId") {
 		t.Fatalf("replay with other content: %v", err)
 	}
-	if _, err := s.ClaimTask(agent, task.ID); err == nil {
+	if _, err := s.ClaimTask(agent, task.ID, db.ClaimOptions{Exclusive: true}); err == nil {
 		t.Fatal("claimed a completed task")
 	}
 }
@@ -131,11 +131,11 @@ func caseAgentClaimGates(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "proj-gates")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
-	if _, err := s.ClaimTask(agent, b.ID); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
+	if _, err := s.ClaimTask(agent, b.ID, db.ClaimOptions{Exclusive: true}); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
 		t.Fatalf("claimed a blocked task: %v", err)
 	}
 	// A root of a tree run by Stage: switch the tree first.
-	_, err := s.ClaimTask(agent, a.ID)
+	_, err := s.ClaimTask(agent, a.ID, db.ClaimOptions{Exclusive: true})
 	if conflictCode(err) != "tree_run_by_stage" || !strings.Contains(err.Error(), "--run-by agent") {
 		t.Fatalf("claimed a root of a tree run by Stage: %v", err)
 	}
@@ -174,7 +174,7 @@ func caseAgentClaimGates(t *testing.T, open Factory) {
 		}
 	}
 	setState(t, s, ctx, solo.ID, db.StateDone)
-	if _, err := s.ClaimTask(agent, solo.ID); err == nil || !strings.Contains(err.Error(), "already finished. Report it") {
+	if _, err := s.ClaimTask(agent, solo.ID, db.ClaimOptions{Exclusive: true}); err == nil || !strings.Contains(err.Error(), "already finished. Report it") {
 		t.Fatalf("claimed finished work: %v", err)
 	}
 }

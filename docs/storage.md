@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 69; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 69 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0069 `agent_questions`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 70; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 70 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0070 `exclusive_claims`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -225,7 +225,12 @@ and ended in the report's `Write`, never reads as `agentRun` (the
 `agentRun` pick skips it), and keeps `execution_id`, the session's
 execution from its stored observation when it reported (null when
 unknown); observations of that execution change nothing
-(`SelfReportExecution`, the latest self-report on the attempt). A report on a `done` task with no open claim inserts a claim for
+(`SelfReportExecution`, the latest self-report on the attempt).
+`exclusive` (0070, default false) marks a claim that holds the task for
+its session ([ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)):
+another session's claim is refused while it is open. Whether a claim reads
+stale is derived from `reported_at` on read (`STAGE_CLAIM_STALE_AFTER`),
+never stored. A report on a `done` task with no open claim inserts a claim for
 the current attempt and ends it in the same `Write`
 ([ADR 0016](adr/0016-agent-run-tasks.md#one-way-to-finish)); an attempt
 may hold several ended claims, and the latest that is not a self-report
@@ -267,7 +272,11 @@ when a task leaves its tree. The release runner's launchable query and the
 automatic launch claim take members of trees run by `stage` that name a
 harness connection; readiness and readiness episodes (`ready_at`) take
 released members of trees run by `agent`, and those with no connection
-([ADR 0019](adr/0019-tasks-without-a-connection.md)). Migration 0065 added
+([ADR 0019](adr/0019-tasks-without-a-connection.md)). A standalone backlog
+task run by `agent`, not archived, reads ready with no episode; ready work
+(`Ready`, [ADR 0025](adr/0025-ready-work-and-exclusive-claims.md)) takes
+those and ready members of trees run by `agent` with no open claim, oldest
+by `ready_at`, else when the task entered its state, else `created_at`. Migration 0065 added
 and backfilled both columns; 0066 dropped
 `tasks.start_mode`, `task_trees.start_mode` and `tree_agent_claims`, which
 held tree claims until then.
@@ -799,6 +808,12 @@ and paging. (Thread search was removed with API v3.)
   `agent_questions` ([Agent-run tasks](#agent-run-tasks)). A new table, no
   backfill. Tests: the step-wise scenario (one pending per task, checks,
   cascade) and the storetest contract cases on both engines.
+  Paired migration 0070 `exclusive_claims` ([ADR
+  0025](adr/0025-ready-work-and-exclusive-claims.md)) adds
+  `agent_claims.exclusive` (boolean, default false): claims opened before it
+  stay shared; new claims are exclusive unless asked otherwise. Expand
+  only, no backfill; copies carry it. Tests: the step-wise scenarios on
+  both engines.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

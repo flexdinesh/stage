@@ -164,7 +164,9 @@ func TestTreesLifecycle(t *testing.T) {
 	if dissolved.Status != "archived" || dissolved.ClosedAt == nil {
 		t.Fatalf("dissolved tree %+v", dissolved)
 	}
-	if got = e.getTask(b.ID); got.TreeID != nil || got.Readiness != nil {
+	// It leaves with the tree's run by (agent): a standalone task run by
+	// agent reads ready for agents to pull (ADR 0025).
+	if got = e.getTask(b.ID); got.TreeID != nil || got.RunBy != "agent" || got.Readiness == nil || *got.Readiness != "ready" {
 		t.Fatalf("dissolved %+v", got)
 	}
 }

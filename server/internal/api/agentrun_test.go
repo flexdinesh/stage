@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
+	"github.com/flexdinesh/stage/server/internal/db"
 )
 
 type claimOut struct {
@@ -198,4 +199,144 @@ func TestTreeRunByAgentBrief(t *testing.T) {
 	if got := e.getTask(b.ID); got.LaunchAttempt != 1 {
 		t.Fatalf("run by Stage did not resume automatic starts: %+v", got)
 	}
+}
+
+// readyOut is GET /api/tasks/ready.
+type readyOut struct {
+	Scope struct {
+		ProjectID *int64 `json:"projectId"`
+		TreeID    *int64 `json:"treeId"`
+		Source    string `json:"source"`
+	} `json:"scope"`
+	Tasks []struct {
+		task
+		ReadySince time.Time `json:"readySince"`
+		Brief      string    `json:"brief"`
+	} `json:"tasks"`
+}
+
+func (r readyOut) ids() []int64 {
+	out := []int64{}
+	for _, t := range r.Tasks {
+		out = append(out, t.ID)
+	}
+	return out
+}
+
+// Ready work lists backlog tasks run by agent in scope, oldest first;
+// claim_next takes the first atomically and exclusively; another session's
+// claim on it is 409 claim_held naming the holder (ADR 0025).
+func TestReadyWorkAndClaimNext(t *testing.T) {
+	e := newEnv(t)
+	e.engine.Coordinator.ClaimStaleAfter = 2 * time.Hour
+	p := e.project("/w/ready")
+	other := e.project("/w/ready-other")
+	first := e.task(p.ID, "First", map[string]any{"runBy": "agent", "prompt": "Do the first thing."})
+	e.task(p.ID, "Stage runs it", nil)
+	elsewhere := e.task(other.ID, "Elsewhere", map[string]any{"runBy": "agent"})
+	a := map[string]string{agentctx.CallerHeader: "1:agent-a"}
+	b := map[string]string{agentctx.CallerHeader: "1:agent-b"}
+
+	var refused map[string]any
+	if rec := raw(t, e.h, "GET", "/api/tasks/ready", nil, nil, &refused); rec.Code != 400 || refused["code"] != "project_required" {
+		t.Fatalf("ready without scope: %d %s", rec.Code, rec.Body)
+	}
+	var ready readyOut
+	e.must("GET", fmt.Sprintf("/api/tasks/ready?project=%d&brief=1", p.ID), nil, 200, &ready)
+	if ids := ready.ids(); len(ids) != 1 || ids[0] != first.ID || ready.Scope.Source != "project" || ready.Tasks[0].ReadySince.IsZero() {
+		t.Fatalf("ready in project: %+v", ready)
+	}
+	if brief := ready.Tasks[0].Brief; !strings.Contains(brief, "Do the first thing.") || !strings.Contains(brief, fmt.Sprintf(`<stage-ready task="%d">`, first.ID)) {
+		t.Fatalf("ready brief %q", brief)
+	}
+	e.must("GET", "/api/tasks/ready?project=all", nil, 200, &ready)
+	if ids := ready.ids(); len(ids) != 2 || ids[0] != first.ID || ids[1] != elsewhere.ID || ready.Scope.Source != "all" {
+		t.Fatalf("ready everywhere: %v %+v", ids, ready.Scope)
+	}
+	for _, bad := range []string{"project=all&limit=0", "project=all&limit=101", "project=some", "project=all&brief=maybe", "project=all&tree=x"} {
+		e.must("GET", "/api/tasks/ready?"+bad, nil, 400, nil)
+	}
+	var listed struct{ Tasks []task }
+	e.must("GET", fmt.Sprintf("/api/tasks?project=%d&readiness=ready", p.ID), nil, 200, &listed)
+	if len(listed.Tasks) != 1 || listed.Tasks[0].ID != first.ID {
+		t.Fatalf("readiness=ready: %+v", listed.Tasks)
+	}
+	e.must("GET", "/api/tasks?readiness=soon", nil, 400, nil)
+
+	var next struct {
+		claimOut
+		Scope struct{ Source string } `json:"scope"`
+	}
+	if rec := raw(t, e.h, "POST", "/api/tasks/claim-next", a, map[string]any{"project": "all"}, &next); rec.Code != 201 || next.Task.ID != first.ID || !next.Created {
+		t.Fatalf("claim next: %d %s", rec.Code, rec.Body)
+	}
+	if run := next.Task.AgentRun; run == nil || !run.Exclusive || run.StaleAt == nil || run.Stale {
+		t.Fatalf("claim next agentRun %+v", run)
+	}
+	// The caller's session now holds a claim in p: its project scopes ready work.
+	if rec := raw(t, e.h, "GET", "/api/tasks/ready", a, nil, &ready); rec.Code != 200 || len(ready.Tasks) != 0 || ready.Scope.Source != "session" || ready.Scope.ProjectID == nil || *ready.Scope.ProjectID != p.ID {
+		t.Fatalf("ready in the session's project: %d %s", rec.Code, rec.Body)
+	}
+	if rec := raw(t, e.h, "POST", "/api/tasks/claim-next", b, map[string]any{"project": "all"}, &next); rec.Code != 201 || next.Task.ID != elsewhere.ID {
+		t.Fatalf("second claim next: %d %s", rec.Code, rec.Body)
+	}
+	var none map[string]any
+	if rec := raw(t, e.h, "POST", "/api/tasks/claim-next", b, map[string]any{"project": "all"}, &none); rec.Code != 200 || none["task"] != nil {
+		t.Fatalf("claim next with nothing ready: %d %s", rec.Code, rec.Body)
+	}
+
+	var held struct {
+		Code   string      `json:"code"`
+		Error  string      `json:"error"`
+		Holder db.AgentRun `json:"holder"`
+	}
+	for _, body := range []map[string]any{nil, {"exclusive": false}} {
+		if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", first.ID), b, body, &held); rec.Code != 409 || held.Code != "claim_held" ||
+			held.Holder.Session == nil || held.Holder.Session.ExternalSessionID != "agent-a" || held.Holder.StaleAt == nil || !strings.Contains(held.Error, "release_task") {
+			t.Fatalf("claim held by another session (%v): %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if strings.Contains(held.Error, "claimed by you") {
+		t.Fatalf("held error speaks to the holder: %s", held.Error)
+	}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", first.ID), a, nil, &next.claimOut); rec.Code != 200 || next.Created {
+		t.Fatalf("holder claims again: %d %s", rec.Code, rec.Body)
+	}
+	// Past the stale time the claim reads stale on the task, in detail and in lists.
+	e.engine.Coordinator.ClaimStaleAfter = time.Nanosecond
+	var detail db.Task
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", first.ID), nil, 200, &detail)
+	if detail.AgentRun == nil || !detail.AgentRun.Stale || detail.AgentRun.StaleAt == nil {
+		t.Fatalf("task detail agentRun not stale: %+v", detail.AgentRun)
+	}
+	var running struct{ Tasks []db.Task }
+	e.must("GET", fmt.Sprintf("/api/tasks?project=%d&state=running", p.ID), nil, 200, &running)
+	if len(running.Tasks) != 1 || running.Tasks[0].AgentRun == nil || !running.Tasks[0].AgentRun.Stale {
+		t.Fatalf("task list agentRun not stale: %+v", running.Tasks)
+	}
+	e.engine.Coordinator.ClaimStaleAfter = 2 * time.Hour
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/claim", first.ID), map[string]any{"exclusive": "yes"}, 400, nil)
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/release", first.ID), b, nil, nil); rec.Code != 200 {
+		t.Fatalf("release by another session: %d %s", rec.Code, rec.Body)
+	}
+
+	// Concurrent claim_next calls take different tasks.
+	second := e.task(p.ID, "Second", map[string]any{"runBy": "agent"})
+	got := make(chan int64, 2)
+	for _, who := range []string{"1:racer-c", "1:racer-d"} {
+		go func() {
+			var out claimOut
+			rec := raw(t, e.h, "POST", "/api/tasks/claim-next", map[string]string{agentctx.CallerHeader: who}, map[string]any{"project": p.ID}, &out)
+			if rec.Code != 201 {
+				got <- 0
+				return
+			}
+			got <- out.Task.ID
+		}()
+	}
+	x, y := <-got, <-got
+	if x == 0 || y == 0 || x == y || (x != first.ID && x != second.ID) || (y != first.ID && y != second.ID) {
+		t.Fatalf("concurrent claim next took %d and %d", x, y)
+	}
+	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "x", "exclusive": true}, 400, nil)
 }

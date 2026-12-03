@@ -56,7 +56,7 @@ test("autoCompletedMeta labels inferred completions only", () => {
 
 const st = (extra = {}) => ({
   state: "backlog", readiness: null, acceptanceId: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
-  treeId: null, treeStatus: null, runBy: "stage", ...extra,
+  treeId: null, treeStatus: null, runBy: "stage", archivedAt: null, ...extra,
 });
 const NONE = new Set();
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -91,6 +91,12 @@ test("stateMove derives a completed tree member's readiness the way the server d
   assert.equal(back({ ...member, needs: [3] }, new Set([3])).to, "backlog", "run by Stage with accepted needs launches; no readiness");
   assert.equal(back({ ...member, needs: [3], runBy: "agent" }, new Set([3])).to, "ready");
   assert.equal(back({ ...member, treeStatus: "done" }).to, "backlog", "a closed tree releases nothing");
+});
+
+test("stateMove derives a standalone task's readiness: run by agent reads ready for agents to pull", () => {
+  assert.equal(back({ runBy: "agent" }).to, "ready");
+  assert.equal(back({ runBy: "stage" }).to, "backlog");
+  assert.equal(back({ runBy: "agent", archivedAt: "2026-11-20T10:00:00Z" }).to, "backlog", "an archived task is not ready");
 });
 
 test("stateSummary says what the current state means", () => {

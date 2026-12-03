@@ -231,6 +231,8 @@ func NewRouter(deps Deps) http.Handler {
 
 	agent("GET /api/tasks", s.listTasks)
 	agent("POST /api/tasks", s.createTask)
+	agent("GET /api/tasks/ready", s.readyTasks)
+	agent("POST /api/tasks/claim-next", s.claimNext)
 	agent("GET /api/tasks/{id}", s.getTask)
 	h("GET /api/tasks/{id}/completion-preview", s.completionPreview)
 	h("POST /api/tasks/{id}/complete", s.completeTask)
@@ -447,7 +449,12 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var forbidden actionForbidden
 	var self selfForbidden
 	var answered *db.AlreadyAnsweredError
+	var held *db.ClaimHeldError
 	switch {
+	case errors.As(err, &held):
+		holder := db.Task{State: held.State, AgentRun: new(held.Holder)}
+		holder.MarkClaimStale(s.claimStaleAfter(), time.Now())
+		writeJSON(w, http.StatusConflict, map[string]any{"error": held.Error(), "code": "claim_held", "holder": holder.AgentRun})
 	case errors.As(err, &answered):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": answered.Error(), "code": "already_answered", "state": answered.State, "stateRevision": answered.StateRevision,

@@ -27,7 +27,7 @@ func caseCreateClaimedTask(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "proj-create-claim")
 	caller := session("planner")
 	agent := asAgent(ctx, &caller)
-	r, err := s.CreateClaimedTask(agent, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "mine", Prompt: "do it", OriginSession: &caller})
+	r, err := s.CreateClaimedTask(agent, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "mine", Prompt: "do it", OriginSession: &caller}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func caseCreateClaimedTask(t *testing.T, open Factory) {
 	}
 	// No harness connection is needed: the caller runs it (ADR 0019). The
 	// session's newest open claim names its task.
-	bare, err := s.CreateClaimedTask(agent, db.NewTask{ProjectID: p.ID, Title: "no harness"})
+	bare, err := s.CreateClaimedTask(agent, db.NewTask{ProjectID: p.ID, Title: "no harness"}, true)
 	if err != nil || bare.Task.State != db.StateRunning || bare.Task.ConnectionID != nil || bare.Task.AgentRun == nil || !bare.Task.AgentRun.Active {
 		t.Fatalf("create and claim without a connection: %+v %v", bare.Task, err)
 	}
@@ -98,14 +98,14 @@ func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 	}
 	before := count()
 	in := db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "blocked", Prompt: "p", Needs: []int64{need.ID}}
-	if _, err := s.CreateClaimedTask(agent, in); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
+	if _, err := s.CreateClaimedTask(agent, in, true); err == nil || !strings.Contains(err.Error(), "Prerequisites") {
 		t.Fatalf("created and claimed a blocked task: %v", err)
 	}
 	mustClaim(t, s, agent, need.ID)
 	if _, err := s.ReportTask(agent, need.ID, done("need done", "r-need")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateClaimedTask(agent, in); conflictCode(err) != "tree_run_by_stage" {
+	if _, err := s.CreateClaimedTask(agent, in, true); conflictCode(err) != "tree_run_by_stage" {
 		t.Fatalf("created and claimed a member of a tree run by Stage: %v", err)
 	}
 	if after := count(); after != before {
@@ -119,7 +119,7 @@ func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 		if _, err := s.UpdateTree(ctx, *tree.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.CreateClaimedTask(agent, in); err != nil {
+		if _, err := s.CreateClaimedTask(agent, in, true); err != nil {
 			t.Fatalf("tree run by agent: %v", err)
 		}
 	}

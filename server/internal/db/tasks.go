@@ -20,6 +20,14 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 
 type TaskFilter = store.TaskFilter
 
+// ReadyTasks is the work an agent may take, oldest ready first (ADR 0025).
+func (s *Store) ReadyTasks(ctx context.Context, f ReadyFilter) ([]Task, error) {
+	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().Ready(ctx, f) })
+}
+
+// ReadyFilter scopes ReadyTasks.
+type ReadyFilter = store.ReadyFilter
+
 func (s *Store) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().List(ctx, f) })
 }
@@ -87,7 +95,7 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 // CreateClaimedTask creates a task and opens the caller's claim on it in one
 // transaction (create-and-claim, ADR 0022): the claim's rules apply to the
 // new task, and a refused claim creates nothing.
-func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask) (ClaimResult, error) {
+func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask, exclusive bool) (ClaimResult, error) {
 	var r ClaimResult
 	caller := CallerRef(ctx)
 	err := s.e.Write(ctx, func(tx store.Tx) error {
@@ -113,7 +121,7 @@ func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask) (ClaimResult,
 		if err != nil {
 			return err
 		}
-		change, err := s.claimTx(claimCtx, tx, t, caller, viaTree)
+		change, err := s.claimTx(claimCtx, tx, t, caller, viaTree, exclusive)
 		if err != nil {
 			return err
 		}

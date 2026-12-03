@@ -26,6 +26,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 	}
 	switch v {
 	case "claim":
+		var shared bool
+		c.fs.BoolVar(&shared, "shared", false, "share the claim: other sessions may claim the task too (default: exclusive to your session)")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -37,7 +39,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, TaskID: id})
+		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, TaskID: id, Exclusive: new(!shared)})
 		if err != nil {
 			return err
 		}
@@ -252,6 +254,129 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 	default:
 		return fmt.Errorf("question %d was not answered", q.ID)
 	}
+}
+
+// runNext is stage next: the ready work in scope, or with --claim the next
+// ready task claimed for the caller (ADR 0025).
+func runNext(ctx context.Context, env Env, args []string) error {
+	c := newCmd(env, "next")
+	caller := c.sessionFlags("caller")
+	var scope agenttools.ReadyScopeArgs
+	var all, claim, shared bool
+	var tree int64
+	var limit int
+	c.fs.StringVar(&scope.Project, "project", "", "project id or title (default: your session's project)")
+	c.fs.BoolVar(&all, "all", false, "every project")
+	c.fs.Int64Var(&tree, "tree", 0, "only this tree's ready members")
+	c.fs.IntVar(&limit, "limit", 0, "max tasks (default 20)")
+	c.fs.BoolVar(&claim, "claim", false, "claim the next ready task for your session and print its brief")
+	c.fs.BoolVar(&shared, "shared", false, "with --claim: share the claim (default: exclusive to your session)")
+	if err := c.parse(args); err != nil {
+		return err
+	}
+	if len(c.pos) > 0 {
+		return usagef("next takes no arguments")
+	}
+	if all {
+		if scope.Project != "" {
+			return usagef("next: --project and --all exclude each other")
+		}
+		scope.Project = "all"
+	}
+	scope.TreeID = int64Flag(c, "tree", tree)
+	if shared && !claim {
+		return usagef("next: --shared applies with --claim")
+	}
+	ref, err := caller()
+	if err != nil {
+		return err
+	}
+	ca := agenttools.CallerArgs{CallerSession: ref}
+	if claim {
+		if c.set("limit") {
+			return usagef("next: --limit does not apply with --claim")
+		}
+		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, Exclusive: new(!shared)})
+		if err != nil {
+			return err
+		}
+		return c.out(res, func(w io.Writer) {
+			if res.Task == nil {
+				warn(w, "%s", res.Message)
+				return
+			}
+			success(w, "Claimed task %d", res.Task.ID)
+			fmt.Fprintln(w, res.Brief)
+		})
+	}
+	res, err := c.ops().ListReady(ctx, agenttools.ListReadyArgs{CallerArgs: ca, ReadyScopeArgs: scope, Limit: limit})
+	if err != nil {
+		return err
+	}
+	return c.out(res, func(w io.Writer) { printReady(w, res, false) })
+}
+
+// runTreeNext is stage tree next ID: the tree's ready members with briefs.
+func runTreeNext(ctx context.Context, c *cmd, rest []string) error {
+	caller := c.sessionFlags("caller")
+	if err := c.parse(rest); err != nil {
+		return err
+	}
+	id, err := c.oneID()
+	if err != nil {
+		return err
+	}
+	ref, err := caller()
+	if err != nil {
+		return err
+	}
+	res, err := c.ops().ListReady(ctx, agenttools.ListReadyArgs{CallerArgs: agenttools.CallerArgs{CallerSession: ref},
+		ReadyScopeArgs: agenttools.ReadyScopeArgs{TreeID: &id}, Limit: 100, Briefs: true})
+	if err != nil {
+		return err
+	}
+	return c.out(res, func(w io.Writer) { printReady(w, res, true) })
+}
+
+// printReady prints ready work: a row per task, then each brief.
+func printReady(w io.Writer, res agenttools.ReadyOut, briefs bool) {
+	if len(res.Tasks) == 0 {
+		warn(w, "No ready task in scope (%s).", readyScopeLabel(res.Scope))
+		return
+	}
+	table(w, "ID\tPROJECT\tTREE\tTITLE\tREADY SINCE", func(tw io.Writer) {
+		for _, t := range res.Tasks {
+			tree := "-"
+			if t.TreeID != nil {
+				tree = fmt.Sprintf("#%d", *t.TreeID)
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Project, tree, t.Title, t.ReadySince.Local().Format("2006-01-02 15:04"))
+		}
+	})
+	fmt.Fprintln(w, dim("  Scope: "+readyScopeLabel(res.Scope)+". Claim one to work it (task claim ID), or take the next: next --claim."))
+	if !briefs {
+		return
+	}
+	for _, t := range res.Tasks {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, t.Brief)
+	}
+}
+
+func readyScopeLabel(s client.ReadyScope) string {
+	parts := []string{}
+	switch {
+	case s.ProjectID != nil && s.Source == "session":
+		parts = append(parts, fmt.Sprintf("project %d (your session's)", *s.ProjectID))
+	case s.ProjectID != nil:
+		parts = append(parts, fmt.Sprintf("project %d", *s.ProjectID))
+	case s.Source == "all":
+		parts = append(parts, "every project")
+	}
+	if s.TreeID != nil {
+		parts = append(parts, fmt.Sprintf("tree %d", *s.TreeID))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // printTreeBrief prints a tree and, when requested, its agent brief.

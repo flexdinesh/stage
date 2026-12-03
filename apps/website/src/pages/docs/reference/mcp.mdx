@@ -83,7 +83,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 | Harness actions | `list_actions`, `run_action` |
 | Journals | `read_journal`, `get_journal_entry`, `append_note` |
 | Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task` |
-| Agent-run | `claim_task`, `report_task`, `release_task` |
+| Agent-run | `list_ready`, `claim_next`, `claim_task`, `report_task`, `release_task` |
 | Acceptance | `reopen_task` (finish work with `report_task`) |
 | Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
 | Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
@@ -96,7 +96,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 ### Results
 
 - Results are the REST shapes as JSON; lists are compact rows. Errors are tool errors carrying the API `error`.
-- `list_tasks` rows carry `treeId`, `needs`, `readiness` and `lastWordPreview`. Open tasks by default; `closed: true|all` adds archived tasks and members of done or archived trees.
+- `list_tasks` rows carry `treeId`, `needs`, `readiness`, `claimed`, `stale` and `lastWordPreview`; `readiness: ready|blocked` filters by readiness. Open tasks by default; `closed: true|all` adds archived tasks and members of done or archived trees.
 - `list_trees` returns active trees by default (`status` done, archived or all for others).
 - `get_task` returns the task's events, `agentInbox` (an agent-run task's questions and messages), `session`, available session links, `finalReply`, its tree and `currentHandoffs`. `stage task show` prints the final reply and the session's web or native link when available.
 - `imagePaths` reads local files (PNG, JPEG, GIF, WebP, up to 8) and uploads them; CLI and stdio only. Over any transport, `images` takes inline `{name?, mimeType, data}` (base64, up to 10 MB each). On `update_task` and `update_schedule`, `attachmentIds` is the exact set to keep (`[]` removes all); new uploads are added after it.
@@ -182,20 +182,22 @@ A dependent's worktree starts where its own launch options say, never from a nee
 
 ## Run tasks yourself
 
-Stage can launch a task into a new harness session (`start_task`), or you can run it yourself, in this session, others or subagents, with Stage as the record. Stage then launches and watches nothing for it; the task's status is what you report. Your session is recorded as provenance only: a claim is not exclusive, and anyone can report or release it.
+Stage can launch a task into a new harness session (`start_task`), or you can run it yourself, in this session, others or subagents, with Stage as the record. Stage then launches and watches nothing for it; the task's status is what you report. Your claim holds the task for your session: another session's claim is refused with `claim_held` naming the holder, unless both pass `exclusive: false`. Anyone can report or release it.
 
 | Tool | Details |
 |---|---|
-| `claim_task` | `taskId`. Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member of a tree run by Stage is refused (`tree_run_by_stage`): set the tree to run by agent first with `update_tree`. Also takes over a Stage-launched task that is running or needs input |
+| `list_ready` | optional `project` (id, title or `all`; default your session's project), `treeId`, `limit` (default 20, max 100), `briefs`. Ready work, oldest ready first: unclaimed backlog tasks run by agent whose needs are completed. Each row has `readySince` and, with `briefs`, its brief. No project to go on returns `project_required` |
+| `claim_next` | `project`, `treeId` as `list_ready`; optional `exclusive` (default true). Claims the first ready task and returns `{task, brief, created, scope}`, or `task: null` with a message when nothing is ready. Two callers never take the same task |
+| `claim_task` | `taskId`, optional `exclusive` (default true). Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member of a tree run by Stage is refused (`tree_run_by_stage`): set the tree to run by agent first with `update_tree`. Also takes over a Stage-launched task that is running or needs input |
 | `report_task` | `taskId`, `state` (`done`, `failed` or `needs_input`), `requestId`; `summary` (done), `reason` (failed) or `question` and optional `options` (needs_input, on a claimed task); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. Works on your own task: from the session Stage launched for it, Stage keeps following that session. Without a claim, from any other session, it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `release_task` | `taskId`. Hands the task back to backlog |
 
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.
 - Ask the user with `report_task` `needs_input` on a claimed task (from the session Stage launched for the task, ask through your harness: Stage shows that request): the task needs input until the user answers in Stage, and the claim stays open. One question at a time. Wait with `wait_task` and `question`, then read the answer in `get_task`'s `agentInbox`. Notes people leave for you are in `agentInbox.messages` (`wait_task` `messageAfter` returns on a new one).
-- `append_note` on a claimed task keeps the claim fresh. Claims never expire.
+- `append_note` on a claimed task keeps the claim fresh. With no note or report for 2h (`STAGE_CLAIM_STALE_AFTER`) the claim reads stale (`agentRun.stale`, `list_tasks` rows `stale`); anyone may release it, and Stage never does on its own.
 - The session Stage launched for a task reports it from that session: Stage records the result and keeps following the session, so a later turn there moves the task as usual. Reporting it from any other session, or with no caller session, takes the launched session over: Stage stops following it for the attempt. Every launch tells its session to report from there when it finishes, and from the other session or app when the work continues there.
 - Retry a report with the same `requestId` and identical content; different content with the same key is refused.
-- CLI: `stage task claim|done|fail|ask|release`, `stage tree edit ID --run-by agent`, `stage tree show --brief` ([CLI](/docs/reference/cli#run-tasks-yourself)).
+- CLI: `stage next [--claim]`, `stage task claim|done|fail|ask|release`, `stage tree edit ID --run-by agent`, `stage tree show --brief`, `stage tree next ID` ([CLI](/docs/reference/cli#run-tasks-yourself)).
 
 ## Create and claim
 

@@ -21,7 +21,7 @@ import (
 const ServiceEnvFile = "service.env"
 
 func serviceEnvKeys(env harness.EnvOptions) []string {
-	return append([]string{"STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER"}, env.Keys...)
+	return append([]string{"STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER", ClaimStaleAfterEnv}, env.Keys...)
 }
 
 // managedFixedKeys are ignored when inherited in managed mode and refused in
@@ -105,6 +105,8 @@ STAGE_LISTEN=unix
 # STAGE_PUBLIC_URL=
 # STAGE_ALLOWED_ORIGINS=
 # STAGE_MULTI_USER=1
+# Agent claims with no note or report this long read stale (default 2h).
+# STAGE_CLAIM_STALE_AFTER=2h
 # Harness connections are set up in Settings > Connections.
 `
 

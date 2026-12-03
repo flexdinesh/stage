@@ -43,6 +43,14 @@ the execution it reported in are held. It narrows [Takeover](#takeover).
 **Amended on 2026-12-04 by [Agent questions](#agent-questions):** a
 report also takes `needs_input`, a question to the user that keeps the
 claim open; people answer in Stage and leave the agent messages as notes.
+
+**Amended on 2026-12-04 by [ADR 0025](0025-ready-work-and-exclusive-claims.md):**
+a claim is exclusive by default: another session's claim on a held task
+is refused (`claim_held`, naming the holder), and `exclusive: false`
+keeps the shared claim below. Reports and release stay open to anyone. A
+claim with no note or report for `STAGE_CLAIM_STALE_AFTER` (default 2h)
+reads stale; nothing expires it. Agents find and take ready work with
+`list_ready` and `claim_next`. MCP lists 67 tools.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -355,7 +363,8 @@ Paired migration 0069 adds `agent_questions`. No new MCP tool.
 ## Out of scope
 
 - Leases, heartbeats or expiry of claims.
-- Exclusive claims, or binding a claim to one session.
+- ~~Exclusive claims, or binding a claim to one session.~~ In scope since
+  [ADR 0025](0025-ready-work-and-exclusive-claims.md).
 - Verifying a reported branch, worktree or pull request.
 - Moving a taken-over session back under observation for the same
   attempt.

@@ -38,6 +38,39 @@ type AgentRun struct {
 	// TookOver: claimed from a Stage-launched session, which Stage no
 	// longer follows for this attempt.
 	TookOver bool `json:"tookOver"`
+	// Exclusive: the claim holds the task for its session; another
+	// session's claim is refused (ADR 0025).
+	Exclusive bool `json:"exclusive"`
+	// StaleAt: when an open claim with no further note or report reads
+	// stale (ReportedAt + the configured stale time; nil when ended).
+	// Stale: StaleAt has passed. Both are derived when the task is read
+	// (MarkStale), never stored: Stage never releases a claim on its own.
+	StaleAt *time.Time `json:"staleAt"`
+	Stale   bool       `json:"stale"`
+}
+
+// MarkStale derives StaleAt and Stale for an open claim that has gone
+// after with no note or report (ADR 0025).
+func (r *AgentRun) MarkStale(after time.Duration, now time.Time) {
+	if r == nil {
+		return
+	}
+	r.StaleAt, r.Stale = nil, false
+	if !r.Active || after <= 0 {
+		return
+	}
+	at := r.ReportedAt.Add(after)
+	r.StaleAt, r.Stale = &at, !now.Before(at)
+}
+
+// MarkClaimStale marks t's open claim stale (AgentRun.MarkStale) unless t
+// waits on the user's answer to the agent's question (needs input): a
+// pending question is not a quiet agent (ADR 0025).
+func (t *Task) MarkClaimStale(after time.Duration, now time.Time) {
+	if t.State == StateNeedsInput {
+		after = 0
+	}
+	t.AgentRun.MarkStale(after, now)
 }
 
 // AgentClaim is an agent_claims row.
@@ -49,6 +82,7 @@ type AgentClaim struct {
 	Actor           string
 	ViaTree         bool
 	TookOver        bool
+	Exclusive       bool
 	Ended           bool
 	EndReason       *string
 	ReportRequestID *string
@@ -70,6 +104,7 @@ type NewAgentClaim struct {
 	// ExecutionID: a self-report's session execution when it reported
 	// (nil: unknown); observations of it change nothing.
 	ExecutionID *string
+	Exclusive   bool
 }
 
 // AgentClaims stores task claims.
@@ -89,6 +124,8 @@ type AgentClaims interface {
 	// (ErrNotFound: none).
 	ByReport(ctx context.Context, taskID int64, requestID string) (AgentClaim, error)
 	Insert(ctx context.Context, c NewAgentClaim) (int64, error)
+	// SetExclusive makes open claim id exclusive.
+	SetExclusive(ctx context.Context, id int64) error
 	// Touch sets the open claim's reported_at to now (no open claim: no-op).
 	Touch(ctx context.Context, taskID int64) error
 	// End closes claim id with reason; a report records its request.

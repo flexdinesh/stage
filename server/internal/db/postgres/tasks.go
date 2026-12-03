@@ -25,7 +25,11 @@ const (
 	// noHarnessSQL: task t names no harness connection; Stage cannot launch
 	// it, so a released member reads ready for a person or agent (ADR 0019).
 	noHarnessSQL = `t.connection_id IS NULL`
-	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
+	// readinessSQL: a backlog tree member's readiness, and a standalone
+	// backlog task run by agent reads ready (ADR 0025: agents pull it).
+	readinessSQL = `CASE WHEN t.state <> 'backlog' OR t.acceptance_id IS NOT NULL THEN NULL
+ WHEN t.tree_id IS NULL THEN CASE WHEN t.run_by = 'agent' AND t.archived_at IS NULL THEN 'ready' END
+ WHEN tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
  WHEN (tr.run_by = 'agent' OR NOT ` + hasNeedsSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
@@ -158,6 +162,9 @@ func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, erro
 	if f.CompletedFrom != nil {
 		w.add("(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id) >= " + w.arg(*f.CompletedFrom))
 	}
+	if f.Readiness != "" {
+		w.add("(" + readinessSQL + ") = " + w.arg(string(f.Readiness)))
+	}
 	switch f.Closed {
 	case "all":
 	case "true":
@@ -166,6 +173,31 @@ func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, erro
 		w.add("NOT " + closedSQL)
 	}
 	rows, err := r.Query(ctx, taskSelect+w.sql()+` ORDER BY t.created_at DESC, t.id DESC`, w.args...)
+	return collectTasks(rows, err)
+}
+
+// readySinceSQL orders ready work: when its needs were completed, else
+// when it entered backlog, else its creation.
+const readySinceSQL = `COALESCE(t.ready_at, (SELECT max(e.at) FROM task_events e WHERE e.task_id = t.id AND e.to_state = t.state), t.created_at)`
+
+func (r tasks) Ready(ctx context.Context, f store.ReadyFilter) ([]store.Task, error) {
+	var w where
+	w.add("t.state = 'backlog'")
+	w.add("(" + readinessSQL + ") = 'ready'")
+	w.add(runBySQL + " = 'agent'")
+	w.add("NOT " + closedSQL)
+	w.add("NOT EXISTS (SELECT 1 FROM agent_claims c WHERE c.task_id = t.id AND c.ended_at IS NULL)")
+	if f.ProjectID != nil {
+		w.add("t.project_id = " + w.arg(*f.ProjectID))
+	}
+	if f.TreeID != nil {
+		w.add("t.tree_id = " + w.arg(*f.TreeID))
+	}
+	q := taskSelect + w.sql() + ` ORDER BY ` + readySinceSQL + `, t.id`
+	if f.Limit > 0 {
+		q += ` LIMIT ` + w.arg(f.Limit)
+	}
+	rows, err := r.Query(ctx, q, w.args...)
 	return collectTasks(rows, err)
 }
 

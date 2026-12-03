@@ -18,6 +18,9 @@ claiming a task.
 [ADR 0023](0023-run-by.md) amends the agent-run row: tree claims are
 removed; an agent sets a tree's `runBy` to `agent` (`update_tree`)
 instead.
+[ADR 0025](0025-ready-work-and-exclusive-claims.md) amends the agent-run
+row: it adds `list_ready` and `claim_next`, and claims are exclusive by
+default.
 [Current agent interface](../api.md#agent-interface)
 
 ## Context

@@ -263,6 +263,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&a.To, "to", "", "created before (ISO date or datetime, UTC)")
 		c.fs.StringVar(&a.CompletedFrom, "completed-from", "", "completed (accepted) at or after (ISO date or datetime, UTC)")
 		c.fs.StringVar(&a.Closed, "closed", "", "false|true|all (default false: open tasks only)")
+		c.fs.StringVar(&a.Readiness, "readiness", "", "ready|blocked: backlog tasks with this readiness")
 		c.fs.IntVar(&a.Limit, "limit", 50, "max rows")
 		if err := c.parse(rest); err != nil {
 			return err
@@ -297,12 +298,13 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		var f configFlags
 		var wf waitFlags
 		var initialNote string
-		var start, claim bool
+		var start, claim, shared bool
 		f.register(c)
 		wf.register(c)
 		c.fs.StringVar(&initialNote, "initial-note", "", "initial journal note")
 		c.fs.BoolVar(&start, "start", false, "start now")
 		c.fs.BoolVar(&claim, "claim", false, "create it and claim it for yourself: running, no launch; prints its brief")
+		c.fs.BoolVar(&shared, "shared", false, "with --claim: share the claim (default: exclusive to your session)")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -326,7 +328,11 @@ func runTask(ctx context.Context, env Env, args []string) error {
 				RunBy: wf.runBy,
 			},
 		}
+		if shared && !claim {
+			return usagef("task add: --shared applies with --claim")
+		}
 		if claim {
+			args.Exclusive = new(!shared)
 			res, err := o().CreateClaimedTask(ctx, args)
 			if err != nil {
 				return err

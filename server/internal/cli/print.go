@@ -106,12 +106,23 @@ func optionValues(vs []execution.OptionValue, sep string) string {
 func printTaskRows(w io.Writer, res agenttools.TasksOut) {
 	table(w, "ID\tSTATE\tPROJECT\tTITLE\tWAITS ON", func(tw io.Writer) {
 		for _, t := range res.Tasks {
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.State, t.Project, t.Title, waitsOn(t.Needs))
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, rowState(t), t.Project, t.Title, waitsOn(t.Needs))
 		}
 	})
 	if res.Total > len(res.Tasks) {
 		fmt.Fprintf(w, "(%d of %d; --limit for more)\n", len(res.Tasks), res.Total)
 	}
+}
+
+// rowState is a row's state, marking an agent claim and a stale one.
+func rowState(t agenttools.TaskRow) string {
+	switch {
+	case t.Stale:
+		return string(t.State) + " (agent, stale)"
+	case t.Claimed:
+		return string(t.State) + " (agent)"
+	}
+	return string(t.State)
 }
 
 func waitsOn(needs []int64) string {
@@ -124,6 +135,22 @@ func waitsOn(needs []int64) string {
 func printTask(w io.Writer, t client.Task) {
 	fmt.Fprintf(w, "task %d  %s  [%s]  %s\n", t.ID, t.Title, t.State, t.ProjectTitle)
 	fmt.Fprintf(w, "  state revision %d\n", t.StateRevision)
+	if run := t.AgentRun; run != nil && run.Active {
+		who := "no session"
+		if run.Session != nil {
+			who = fmt.Sprintf("connection %d session %s", run.Session.ConnectionID, run.Session.ExternalSessionID)
+		}
+		kind := "shared"
+		if run.Exclusive {
+			kind = "exclusive"
+		}
+		line := fmt.Sprintf("  claimed by %s (%s, %s) since %s, last note or report %s", run.Actor, who, kind,
+			run.ClaimedAt.Local().Format("2006-01-02 15:04"), run.ReportedAt.Local().Format("2006-01-02 15:04"))
+		if run.Stale {
+			line += "; stale: release it if it is abandoned"
+		}
+		fmt.Fprintln(w, line)
+	}
 	model, permission, mode := "harness default", "", ""
 	switch id := t.Connection(); {
 	case id == 0:
@@ -342,7 +369,11 @@ func printTree(w io.Writer, t client.TreeDetail) {
 				}
 				state := string(m.State)
 				if m.AgentRun != nil && m.AgentRun.Active {
-					state += " (agent)"
+					if m.AgentRun.Stale {
+						state += " (agent, stale)"
+					} else {
+						state += " (agent)"
+					}
 				}
 				fmt.Fprintf(tw, "  %d\t#%d\t%s\t%s\t%s\t%s\n", lvl, m.ID, state, m.Title, needs, ready)
 			}
