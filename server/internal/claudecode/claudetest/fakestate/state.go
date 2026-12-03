@@ -53,19 +53,19 @@ type Call struct {
 
 // State is the fake's whole world.
 type State struct {
-	Version     string    `json:"version"`
-	LoggedIn    bool      `json:"loggedIn"`
-	ConfigDir   string    `json:"configDir"`
-	ProjectsDir string    `json:"projectsDir"`
-	Trusted     []string  `json:"trusted"`
-	Launch      string    `json:"launch,omitempty"`
-	HangVersion bool      `json:"hangVersion,omitempty"`
-	FailAgents  bool      `json:"failAgents,omitempty"`
+	Version     string   `json:"version"`
+	LoggedIn    bool     `json:"loggedIn"`
+	ConfigDir   string   `json:"configDir"`
+	ProjectsDir string   `json:"projectsDir"`
+	Trusted     []string `json:"trusted"`
+	Launch      string   `json:"launch,omitempty"`
+	HangVersion bool     `json:"hangVersion,omitempty"`
+	FailAgents  bool     `json:"failAgents,omitempty"`
 	// CopyOnResume: `--bg --resume` starts a copy even of an exited
 	// session (it got busy between Stage's check and the resume).
 	CopyOnResume bool `json:"copyOnResume,omitempty"`
 	// FailResume: `--bg --resume` exits 1 without waking the session.
-	FailResume bool      `json:"failResume,omitempty"`
+	FailResume bool `json:"failResume,omitempty"`
 	// MCP is the configured MCP servers `mcp get` reports, by name.
 	MCP map[string]MCPServer `json:"mcp,omitempty"`
 	// HangMCP: `mcp get` answers, then does not exit for a minute.
@@ -78,9 +78,9 @@ type State struct {
 	// Claude does when Claude Desktop isn't installed.
 	DesktopMissing bool `json:"desktopMissing,omitempty"`
 	// Desktop are the session ids opened in Claude Desktop, in order.
-	Desktop []string `json:"desktop,omitempty"`
-	Sessions   []Session `json:"sessions"`
-	Calls       []Call    `json:"calls"`
+	Desktop  []string  `json:"desktop,omitempty"`
+	Sessions []Session `json:"sessions"`
+	Calls    []Call    `json:"calls"`
 }
 
 // MCPServer is one `mcp get` answer: Status is the line after the mark

@@ -58,7 +58,6 @@ var (
 	_ execution.QueueEditor       = (*Adapter)(nil)
 	_ execution.QueueReorderer    = (*Adapter)(nil)
 	_ execution.Actor             = (*Adapter)(nil)
-	_ execution.SessionSearcher   = (*Adapter)(nil)
 	_ execution.SessionNamer      = (*Adapter)(nil)
 	_ execution.WorkspaceAdder    = (*Adapter)(nil)
 	_ execution.DirectoryBrowser  = (*Adapter)(nil)
@@ -133,9 +132,9 @@ func (a *Adapter) FeaturesForWorkspace(ctx context.Context, project, directory s
 
 var operationKinds = map[execution.Op][]string{
 	execution.OpLaunch: {KindLaunch, KindWorkspaces}, execution.OpImages: {KindLaunch},
-	execution.OpStop: {KindStop}, execution.OpAdopt: {KindObserve, KindWorkspaces}, execution.OpReply: {KindObserve},
-	execution.OpOpening: {KindOpening}, execution.OpAttention: {KindAttention},
-	execution.OpRespond: {KindRequests, KindRespond}, execution.OpSend: {KindSend},
+	execution.OpStop: {KindStop}, execution.OpReply: {KindObserve},
+	execution.OpAttention: {KindAttention},
+	execution.OpRespond:   {KindRequests, KindRespond}, execution.OpSend: {KindSend},
 	execution.OpSteer: {KindDeliver}, execution.OpQueue: {KindDeliver}, execution.OpActivity: {KindActivity},
 	execution.OpQueueManage:     {KindQueue},
 	execution.OpQueueEdit:       {KindQueueChange},
@@ -146,6 +145,13 @@ var operationKinds = map[execution.Op][]string{
 }
 
 func (a *Adapter) limitOperations(c *execution.Capabilities) {
+	// An older worker still declares operations Stage removed (adopt,
+	// opening, sessionSearch: ADR 0022); drop what Stage no longer knows.
+	for op := range c.Operations {
+		if !slices.Contains(execution.Ops, op) {
+			delete(c.Operations, op)
+		}
+	}
 	snapshot, _ := a.m.hub.Advertisement(a.m.id)
 	if snapshot == nil {
 		return
@@ -170,19 +176,6 @@ func (a *Adapter) limitOperations(c *execution.Capabilities) {
 			c.Operations[op] = execution.Availability{Reason: "Update Stage on the worker machine to use " + string(op) + "."}
 		}
 	}
-	// A worker predating session search cannot declare its availability.
-	if !slices.Contains(snapshot.ChannelKinds, KindSessionSearch) {
-		if c.Operations == nil {
-			c.Operations = make(map[execution.Op]execution.Availability)
-		}
-		c.Operations[execution.OpSessionSearch] = execution.Availability{
-			Reason: "Update Stage on the worker machine to search sessions, or enter a session link or ID.",
-		}
-	} else if c.Operations[execution.OpSessionSearch].Available && !a.Implements(execution.TraitOf[execution.SessionSearcher]()) {
-		c.Operations[execution.OpSessionSearch] = execution.Availability{
-			Reason: "This worker connection does not offer session search. Enter a session link or ID.",
-		}
-	}
 	// A worker predating session rename cannot declare it either.
 	if !slices.Contains(snapshot.ChannelKinds, KindSessionRename) {
 		if c.Operations == nil {
@@ -202,12 +195,6 @@ func (a *Adapter) limitOperations(c *execution.Capabilities) {
 
 func (a *Adapter) RenameSession(ctx context.Context, ref execution.SessionRef, title string) error {
 	return callTrait[execution.SessionNamer](ctx, a, KindSessionRename, SessionRenameRequest{Session: ref, Title: title}, nil)
-}
-
-func (a *Adapter) SearchSessions(ctx context.Context, q execution.SessionSearchQuery) (execution.SessionSearchPage, error) {
-	var page execution.SessionSearchPage
-	err := callTrait[execution.SessionSearcher](ctx, a, KindSessionSearch, q, &page)
-	return page, err
 }
 
 func (a *Adapter) Workspaces(ctx context.Context) ([]execution.WorkspaceInfo, error) {
@@ -281,12 +268,6 @@ func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error)
 	var refs []execution.SessionRef
 	err := a.call(ctx, KindAttention, nil, &refs, CallTimeout, nil)
 	return refs, err
-}
-
-func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bool) (*execution.Reply, error) {
-	var r *execution.Reply
-	err := a.call(ctx, KindOpening, OpeningRequest{Session: ref, Full: full}, &r, CallTimeout, nil)
-	return r, err
 }
 
 func (a *Adapter) ResolveLink(ctx context.Context, link string) (execution.SessionRef, error) {

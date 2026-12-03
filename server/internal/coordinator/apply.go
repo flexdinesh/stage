@@ -94,7 +94,7 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if err != nil {
 		return nil, false, err
 	}
-	if task.State == db.StateBacklog && !task.Adopted {
+	if task.State == db.StateBacklog {
 		return nil, false, nil
 	}
 	// An agent claimed this attempt (ADR 0016): its reports, not the
@@ -113,9 +113,6 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 			detail += " (" + o.StateReason + ")"
 		}
 		change := db.Transition{TaskID: task.ID, From: []db.TaskState{task.State}, To: db.TaskState(o.State), Detail: detail, ObservedAt: &eventAt}
-		if task.Adopted && task.LaunchedAt == nil {
-			change.ObservedStart = o.StartedAt
-		}
 		res, err := tx.TransitionTask(ctx, change)
 		if err != nil {
 			return nil, false, err

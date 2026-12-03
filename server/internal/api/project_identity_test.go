@@ -136,11 +136,10 @@ func TestLegacyProjectAliasResolvesRelatedAPIRequests(t *testing.T) {
 	if len(trees.Trees) != 1 || trees.Trees[0].ID != tree.ID {
 		t.Fatalf("alias tree filter: %+v", trees)
 	}
-	session := launchSession(t, e, from.T3ProjectID, "Adopt from merged workspace")
-	var adopted agentTask
-	e.must("POST", "/api/connections/1/sessions/"+session+"/adopt", map[string]any{"projectId": from.ID}, 201, &adopted)
-	if adopted.ProjectID != into.ID {
-		t.Fatalf("alias adoption: %+v", adopted)
+	session := runningSession(t, e, from.T3ProjectID, "Claim from merged workspace")
+	body := map[string]any{"projectId": from.ID, "connectionId": 1, "workspaceId": db.WorkspaceID(1, from.T3ProjectID, "/w/from"), "title": "Claimed", "prompt": "go"}
+	if claimed := e.createClaimed(session, body, 201); claimed.Task.ProjectID != into.ID {
+		t.Fatalf("alias create and claim: %+v", claimed)
 	}
 
 	var events struct{ Events []db.ProjectEvent }

@@ -18,7 +18,7 @@ translate their native protocols, options and session state.
   and facts. The boundary tests enforce where harness names can appear.
   [Harness foundation](adr/0008-harness-foundation.md)
 - **Scope every session.** A session is `{connectionId, externalSessionId}`.
-  Parents, adoption, task events and journal provenance use the connection of
+  Parents, task events and journal provenance use the connection of
   the session they describe. A bare external ID carries no connection identity.
 - **Pin exact destinations.** Select a connection and one exact workspace
   under [ADR 0010](adr/0010-harness-workspaces-and-logical-projects.md#ownership-and-exact-destinations).
@@ -185,13 +185,15 @@ for the active connection. [Workspace discovery](discovery.md)
 
 ### Sessions
 
-`Observe` returns the current snapshot for a scoped session.
-`Opening` reads its first prompt, including the item ID. `Attention` lists
-sessions the harness surfaces to Stage, such as sessions waiting on the user. Stage adds a task through explicit adoption.
+`Observe` returns the current snapshot for a scoped session. `Attention`
+lists sessions the harness surfaces to Stage, such as sessions waiting on
+the user. Stage never binds such a session to a task: a session tracks its
+own work by creating and claiming a task
+([ADR 0022](adr/0022-claim-replaces-adoption.md)).
 
-Stage records one scoped session per confirmed or linked launch attempt
-and the session attached by adoption. A newly adopted session that has
-never run uses attempt 0. Restarting clears the current pointer while the
+Stage records one scoped session per confirmed or linked launch attempt.
+A session a former adoption recorded before it ever ran keeps attempt 0
+(migration 0064 left those tasks as ordinary tasks). Restarting clears the current pointer while the
 launch is pending and preserves earlier rows. Session history reads the
 latest stored observation for each recorded ref. All task interaction
 targets the current session.
@@ -207,7 +209,7 @@ against the scoped session.
 
 Use `execution.As[T](role)` to reach a trait and check the corresponding
 operation or descriptor policy before dispatch. `execution/optional.go`
-registers `LinkResolver`, `SessionSearcher`, `SessionNamer`,
+registers `LinkResolver`, `SessionNamer`,
 `WorkspaceFeatures`, `Correlator`, `EventSource`, `Interactive`, `Actor`,
 `WorkspaceAdder` and `DirectoryBrowser`. A local adapter implements
 the Go interface. A partial adapter, such as a worker proxy, must also
@@ -219,7 +221,7 @@ are ignored. Channel negotiation also scopes each request and harness kind.
 | Error | Meaning |
 | --- | --- |
 | `Rejected` | The launch certified that no execution started. Stage returns the task to Backlog for repair. Other launch failures leave the attempt unconfirmed. |
-| `Refused` | Stage declines to track a session that a registered harness wraps. The API returns 409 `session_refused` with where to track it. |
+| `Refused` | Stage declines to track a session that a registered harness wraps. The API returns 409 `session_refused` naming the harness that follows it. |
 | `Invalid` | The answer does not fit a pending interaction request. Nothing was sent. The API returns 400 and the worker channel uses `invalid_answer`. |
 | `Busy` | The session cannot take a message now. Nothing was sent. The API returns 409 `session_busy` with the reason and the channel uses `busy`. |
 
@@ -404,7 +406,7 @@ the outbox when the worker restarts. For unowned sessions, the default
 `notify` policy (OpenCode and T3) surfaces waiting rows, and after startup
 can send an inbox event and push for transitions into `needs_input`, `done`
 or `failed`. Claude Code's `silent` policy surfaces waiting rows and the
-needs-input count. Adoption creates the tracked task.
+needs-input count. Waiting rows have no Track action.
 
 ### Ingest and transitions
 
@@ -447,9 +449,10 @@ A wrapper declares `wraps.origins` for the markers it leaves in sessions
 run through it (T3 leaves `t3-code` in Claude Code and `T3 Code` in
 Codex). Each origin has one owner in the registry. Adapters report the
 raw `Observation.origin`, including across the worker channel. Stage
-refuses tracking through the wrapped harness in adoption, preview, link
-repair and polling, and omits those sessions from attention. The reason
-directs the user to the wrapper.
+refuses tracking through the wrapped harness in preview, link repair and
+polling, and omits those sessions from attention. The reason names the
+wrapper: "This Claude Code session was started by
+T3. Stage follows it through T3."
 
 A harness that records origin can also declare an attribution origin
 variable. When resolving a caller, a wrapped harness's session variable
@@ -538,47 +541,22 @@ declared capabilities.
 ### Typed operations
 
 Use a typed operation when Stage branches on availability.
-`execution.Op` covers `launch`, `stop`, `adopt`, `reply`, `opening`,
-`attention`, `sessionSearch`, `images`, `respond`, `send`, `steer`, `queue`,
-`queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd` and `directoryBrowse`.
+`execution.Op` covers `launch`, `stop`, `reply`, `attention`, `images`,
+`respond`, `send`, `steer`, `queue`, `queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd` and `directoryBrowse`.
 Every adapter declares each operation and a reason when unavailable.
 For example, `images` gates image fields and image delivery in the API
-and MCP. The remote proxy passes the declarations through.
-
-### Session search
-
-`execution.SessionSearcher` is a separate optional role gated by the
-`sessionSearch` operation. It returns a bounded page of metadata for
-one connection's harness-listed sessions. The adapter owns the matching
-and pagination rules. Stage admits each HTTP request, scopes the cursor,
-applies the wrapper policy and looks up existing task ownership by the
-full session reference. Explicit preview and adoption revalidate the
-session through their own path.
-
-| Harness | Metadata and scope |
-| --- | --- |
-| Claude Code | Roster entries for the selected configuration, including listed completed sessions. Search matches title, directory, UUID or short ID, newest start first. Only a bounded transcript header of a listed match supplies wrapper origin. Transcript-only historical sessions stay outside the roster. |
-| Codex | App-server `thread/list` in the connected Codex home, newest creation first. Includes saved unarchived CLI, IDE, exec, app-server and unknown-source threads exposed by the daemon. Search matches name, working directory or thread ID. The roster supplies the originator for wrapper eligibility. Prompt previews, turns and attachments stay out of search results. |
-| OpenCode | The V2 service's connection-wide `GET /api/session` listing in native newest-first order. Search matches title, directory or session ID. The service must advertise a bounded, cursor-paginated `session.list` in OpenAPI. Services without that contract retain explicit session lookup. |
-| T3 | `t3_thread_list` over all projects in the selected environment, with T3's newest-first offset cursor and settled threads included. Search matches the thread title or ID and the project name, ID or root. The workspace label is the T3 project name when available. Listed subagents are ineligible and forks retain their existing eligibility. |
-
-Codex, OpenCode and T3 filter one native page at a time. A filtered page
-can be short or empty while a continuation remains. Each page reflects
-the live roster, so changes during browsing can affect later pages.
-
-On workers the operation requires both the `sessionSearcher` trait on
-the connection and the `adapter.sessionSearch` request kind. These use
-the existing worker channel negotiation. An older worker can still
-serve its other operations. [Session search API](api.md#session-search)
+and MCP. The remote proxy passes the declarations through and drops
+operations Stage no longer knows (`adopt`, `opening` and `sessionSearch`,
+removed by [ADR 0022](adr/0022-claim-replaces-adoption.md)) when an older
+worker still declares them.
 
 ### Session rename
 
 `execution.SessionNamer` is an optional role gated by the `sessionRename`
 operation: `RenameSession(ctx, ref, title)` gives a session a new name in
 its harness. Stage calls it only after a task's title changes (`PATCH
-/api/tasks/:id`, whatever the caller: UI, MCP or CLI), and only for a
-session Stage launched; an adopted session keeps the name its harness
-gave it. The coordinator runs the rename in the background with a 10 s
+/api/tasks/:id`, whatever the caller: UI, MCP or CLI), for the task's
+current session. The coordinator runs the rename in the background with a 10 s
 timeout. Renames of one task run in order, each with the title current
 when it runs, so the last edit names the session. A declared-unavailable
 operation is skipped. Any other failure (the harness or worker is
@@ -924,8 +902,7 @@ discarded on certified rejection. T3 tests cover namespace rotation and
 failed checkpoint saves.
 
 Settlement or an idle thread with a prior run reads `done` when no active
-work takes precedence. A thread that has never run stays `idle` and adopts
-as Backlog. The newest run supplies the observed state and end time, skipping
+work takes precedence. A thread that has never run stays `idle`. The newest run supplies the observed state and end time, skipping
 cancelled or rolled-back runs that never started, such as queued follow-ups.
 Settlement reports a `settled` closure and grants acceptance only through
 inferred completion. Settle in T3 and Archive in T3 relay
@@ -1213,14 +1190,9 @@ Stage polls active execution, pending permissions and forms, and the session's
 busy and idle times. A new active execution takes precedence over the previous
 outcome. Inconsistent snapshots are retried. Terminal replies use completed assistant
 text from that execution, bounded to 4,000 characters. A pasted ID or a
-matching OpenCode web-client session URL supports explicit adoption. Browsers and
+matching OpenCode web-client session URL resolves to the session. Browsers and
 desktop hosts use the configured web-client destination. User acceptance and offline
 handoff use Stage's stored evidence.
-
-Adopting an idle OpenCode session before its first execution creates an attached
-Backlog task with no start or finish time. Stage polls it and records execution
-when work begins in OpenCode. Stage start, scheduling and tree readiness apply
-only to work Stage can launch.
 
 ### OpenCode interaction
 
@@ -1375,10 +1347,10 @@ once, the question tool's form answered, and a message sent twice with one
 request ID while a turn runs, delivered once after that turn ends.
 Fault injection covers every launch checkpoint, lost HTTP responses, racing Stage
 retries, failed worktree setup, session identity collisions and server reconnect.
-The suite also checks adoption, input requests, the web-client route and offline
+The suite also checks input requests, the web-client route and offline
 acceptance. No provider account or production service is required.
 
-`STAGE_TEST_OPENCODE=/absolute/path/to/opencode mise run opencode:workflow` starts a scratch Stage server and OpenCode with a local scripted model. It verifies connection setup, model selection, native MCP task and journal provenance, explicit adoption, a clock-driven schedule and restart recovery through the public interfaces. It requires Python 3.9 or newer.
+`STAGE_TEST_OPENCODE=/absolute/path/to/opencode mise run opencode:workflow` starts a scratch Stage server and OpenCode with a local scripted model. It verifies connection setup, model selection, native MCP task and journal provenance, create-and-claim (a context preview of an external OpenCode session, a task created and claimed as that session, and the session's context naming the claimed task), a clock-driven schedule and restart recovery through the public interfaces. It requires Python 3.9 or newer.
 
 ## Claude Code adapter
 
@@ -1467,8 +1439,8 @@ to run on that machine.
   (`sessionKind: "bg"`) and ended (`turn_duration`) is `closed: archived`
   (provenance `harness_archived`; toggle "Complete tasks when removed in
   Claude Code"), so a done task completes ([inferred completion](api.md#user-acceptance-api-v4)).
-  An adopted terminal session leaving the list, `rm` mid-turn and a refused
-  `rm` are not closures. A removed session stays adoptable and linkable
+  A terminal session leaving the list, `rm` mid-turn and a refused
+  `rm` are not closures. A removed session stays linkable
   (`archived` false): it can be resumed. The project is the session's
   cwd, or its repository for a Claude worktree. The reply is the last
   assistant text of the current turn, bounded to 4,000 characters, shown
@@ -1483,11 +1455,11 @@ to run on that machine.
   a `blocked` background session (also one the daemon retired after an hour
   idle; attach wakes it) and a terminal, IDE or SDK session with status
   `waiting`. The attention loop filters out wrapped sessions by origin.
-  The `silent` policy shows waiting rows and the needs-input count. The
-  row's Track action adopts the session. A finished
+  The `silent` policy shows waiting rows and the needs-input count, with
+  no Track action. A finished
   discovered background session stays watched until `claude rm`; the
   adapter reuses a parsed transcript while its size and modification time
-  are unchanged. **Opening** is the first typed prompt. **Links**: `command`
+  are unchanged. **Links**: `command`
   is `claude attach <short>` while Claude lists the background session; none
   for a terminal, IDE or SDK session whose process runs (it is answered where
   it runs: a resume would open a second client on it); else `cd <cwd> &&
@@ -1509,7 +1481,7 @@ to run on that machine.
   Notification: needs input; UserPromptSubmit: running), and pushes the
   last observation (one session at a time, four at once, the newest hook
   wins). The local runner receives it for Stage ingest.
-  Polling covers adopted sessions, copies, sessions that wake after the
+  Polling covers sessions Stage did not launch, copies, sessions that wake after the
   listener moves, and sessions whose hooks are blocked by policy
   (`allowedHttpHookUrls`, `disableAllHooks`, `allowManagedHooksOnly`). Replacing or removing the
   adapter (connect, the command setting, disconnect) ends its
@@ -1882,10 +1854,10 @@ server's `harness_settings` row for that machine
   `thread/read` supplies the model and reasoning effort. Effective
   approval policy and sandbox come from the resumed thread when loaded.
   Unloaded and archived threads can return history without resuming.
-- **Adoption.** `ResolveLink` takes a thread id or a `codex resume` command
+- **References.** `ResolveLink` takes a thread id or a `codex resume` command
   and refuses ephemeral and subagent threads. An observation's `origin` is
   the thread's originator, raw; the coordinator refuses a thread another
-  harness wraps (T3's `T3 Code`: track it through T3).
+  harness wraps (T3's `T3 Code`: Stage follows it through T3).
 - **Attribution.** Agents read `CODEX_THREAD_ID`. Codex declares an
   `origin` (no variable): inside a Codex process a wrapping harness runs,
   the wrapper's variable names the caller.

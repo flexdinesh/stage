@@ -25,7 +25,7 @@ const SessionEnv = "CLAUDE_CODE_SESSION_ID"
 // Its config directory is a lasting identity. Claude assigns session ids, so
 // a launch is correlated by its marker. A session removed in Claude (`claude
 // rm`) after its turn ended may complete its task (the archived closure).
-// Sessions Stage discovers waiting (not launched or adopted) are silent: a
+// Sessions Stage discovers waiting (not launched) are silent: a
 // waiting row, never an inbox event or push (docs/adr/0005 decision 9).
 var Descriptor = harness.Descriptor{
 	Kind: Kind, Name: "Claude Code", Sessions: harness.SessionsMachine, LocalProcesses: true,
@@ -40,7 +40,6 @@ var Descriptor = harness.Descriptor{
 		Via:       "via Claude Code removal",
 		Event:     "Completed from Claude Code removal; accepted evidence saved in Stage.",
 	}},
-	SessionHint:   "A session UUID, the 8-character ID claude agents shows, or a pasted claude attach or --resume command.",
 	DiscoveryHint: "Run Claude Code in the workspace folder on this machine, then refresh discovery.",
 	Setup: harness.Setup{
 		Fields: []harness.Field{

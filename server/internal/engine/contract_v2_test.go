@@ -42,10 +42,7 @@ func (f fakeBase) Workspaces(context.Context) ([]execution.WorkspaceInfo, error)
 	return []execution.WorkspaceInfo{{ID: "proj", Title: "Project", WorkspaceRoot: f.workspace}}, nil
 }
 func (f fakeBase) Attention(context.Context) ([]execution.SessionRef, error) { return nil, nil }
-func (f fakeBase) Opening(context.Context, execution.SessionRef, bool) (*execution.Reply, error) {
-	return nil, execution.ErrUnavailable
-}
-func (f fakeBase) Stop(context.Context, execution.SessionRef) error { return nil }
+func (f fakeBase) Stop(context.Context, execution.SessionRef) error          { return nil }
 
 type assignedHarness struct {
 	fakeBase

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import { Link } from "react-router";
 import { useProjects, useSchedules, useHarnesses, useTasks, useTrees } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
@@ -155,16 +154,11 @@ function Dashboard() {
         title={scope.project === null ? "Dashboard" : <><span className="text-muted">{scope.project.title} / </span>Dashboard</>}
         name={scopedPageName("Dashboard", scope.project?.title ?? null)}
         {...(meta === "" ? {} : { meta })}
-        actions={
-          <>
-            <TrackSessionButton />
-            {scope.project === null ? null : (
-              <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
-                Project settings
-              </Link>
-            )}
-          </>
-        }
+        actions={scope.project === null ? undefined : (
+          <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
+            Project settings
+          </Link>
+        )}
       />
       <QueryState
         isPending={tasks.isPending || trees.isPending}

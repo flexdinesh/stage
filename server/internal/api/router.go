@@ -3,7 +3,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,14 +96,13 @@ type server struct {
 	Deps
 	log *slog.Logger
 	// mux is the /api route table (what the agent gateway route serves).
-	mux                    *http.ServeMux
-	setupMutations         sync.Map
-	sessionSearchCursorKey []byte
+	mux            *http.ServeMux
+	setupMutations sync.Map
 }
 
 // NewRouter returns the /api handler.
 func NewRouter(deps Deps) http.Handler {
-	s := &server{Deps: deps, log: deps.Logger, sessionSearchCursorKey: []byte(rand.Text())}
+	s := &server{Deps: deps, log: deps.Logger}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -237,7 +235,6 @@ func NewRouter(deps Deps) http.Handler {
 	h("GET /api/tasks/{id}/completion-preview", s.completionPreview)
 	h("POST /api/tasks/{id}/complete", s.completeTask)
 	agent("POST /api/tasks/{id}/reopen", s.reopenTask)
-	agent("GET /api/tasks/{id}/opening-prompt", s.getOpeningPrompt)
 	agent("PATCH /api/tasks/{id}", s.updateTask)
 	agent("DELETE /api/tasks/{id}", s.deleteTask)
 	agent("POST /api/tasks/{id}/start", s.startTask)
@@ -289,9 +286,7 @@ func NewRouter(deps Deps) http.Handler {
 	agent("GET /api/attachments/{id}", s.getAttachment)
 	agent("DELETE /api/attachments/{id}", s.deleteAttachment)
 
-	h("GET /api/connections/{connectionId}/sessions", s.searchSessions)
 	agent("GET /api/connections/{connectionId}/sessions/{id}/context", s.sessionContext)
-	agent("POST /api/connections/{connectionId}/sessions/{id}/adopt", s.adoptSession)
 
 	agent("GET /api/snippets", s.listSnippets)
 	agent("POST /api/snippets", s.createSnippet)

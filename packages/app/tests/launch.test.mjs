@@ -111,38 +111,38 @@ test("launchBlock leaves a replaced or unloaded connection to its own path", () 
   assert.equal(launchBlock(subject, ctx({ connection: undefined })), null);
 });
 
-test("Start, Stop and Track require their own available declaration", () => {
+test("Start, Stop and Send require their own available declaration", () => {
   const capabilities = {
     operations: { launch: { available: true }, stop: { available: false, reason: "Stop this run in its client." } },
   };
   assert.equal(operationReason("launch", capabilities), null);
   assert.equal(operationReason("stop", capabilities), "Stop this run in its client.");
-  assert.match(operationReason("adopt", capabilities), /does not support tracking sessions/);
+  assert.match(operationReason("send", capabilities), /does not support sending messages/);
   assert.match(operationReason("launch", undefined), /Checking/);
   assert.equal(operationReason("launch", capabilities, new Error("Worker unavailable.")), "Worker unavailable.");
 });
 
-test("Stop and Track check connection readiness independently of the task workspace", () => {
+test("Stop and Send check connection readiness independently of the task workspace", () => {
   const unbound = ctx({ destinations: [] });
   assert.equal(launchBlock(subject, unbound)?.kind, "unbound");
   assert.equal(connectionBlock(unbound, "stop"), null);
-  assert.equal(connectionBlock(unbound, "adopt"), null);
+  assert.equal(connectionBlock(unbound, "send"), null);
   const offline = ctx({ machine: { kind: "remote", status: "offline", label: "desk" } });
   assert.equal(connectionBlock(offline, "stop")?.reason, "desk is offline. Stop this task once it is back.");
-  assert.equal(connectionBlock(offline, "adopt")?.reason, "desk is offline. Track sessions once it is back.");
+  assert.equal(connectionBlock(offline, "send")?.reason, "desk is offline. Send messages once it is back.");
 });
 
 const member = (id, fields = {}) => ({
-  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, adopted: false, connectionActive: true, ...fields,
+  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, connectionActive: true, ...fields,
 });
 
 test("Start ready targets only launchable members of a mixed tree, in ID order", () => {
   const blocked = { kind: "operation", reason: "Read-only harness.", fix: null };
   const ready = readyTreeStarts([
-    member(5), member(3), member(4), member(2, { adopted: true }), member(1, { readiness: "blocked" }),
+    member(5), member(3), member(4), member(2, { prompt: " " }), member(1, { readiness: "blocked" }),
   ], (task) => task.id === 3 ? blocked : null);
-  assert.deepEqual(ready.tasks.map((task) => task.id), [4, 5]);
-  assert.equal(ready.readyCount, 3);
+  assert.deepEqual(ready.tasks.map((task) => task.id), [2, 4, 5], "a blank-prompt member starts with its title");
+  assert.equal(ready.readyCount, 4);
   assert.equal(ready.firstBlock, blocked);
 });
 

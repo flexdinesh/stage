@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/listen"
@@ -320,7 +318,7 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 		}
 	}
 	assertSharedWorkflowInbox(t, origin, creator, member, task.ID)
-	assertSharedWorkflowSessions(t, proxy, creator, member, creatorAccount.ID, memberAccount.ID, gateway, workerHarness.Fake, remoteProject.ID, project, target)
+	assertSharedWorkflowSessions(t, proxy, creator, creatorAccount.ID, workerHarness.Fake, remoteProject.ID, project, target)
 	assertSharedWorkflowSchedule(t, origin, creator, member, creatorAccount.ID, memberAccount.ID, target)
 }
 
@@ -361,62 +359,15 @@ func fixtureWorkflowDestination(t *testing.T, h *http.Client, base string, conne
 	return db.Destination{}
 }
 
-type workflowRoster struct {
-	Sessions []struct {
-		Session       db.SessionRef
-		Title         string
-		Workspace     string
-		Eligibility   execution.Availability
-		TrackedTaskID *int64
-	}
-}
-
-func assertSharedWorkflowSessions(t *testing.T, proxy *httptest.Server, creator, member *http.Client, creatorID, memberID int64, gateway *client.Client, fake *t3.Fake, external string, project int64, target db.Destination) {
+func assertSharedWorkflowSessions(t *testing.T, proxy *httptest.Server, creator *http.Client, creatorID int64, fake *t3.Fake, external string, project int64, target db.Destination) {
 	t.Helper()
 	origin := proxy.URL
-	connectionPath := fmt.Sprintf("/api/connections/%d/sessions", target.ConnectionID)
-	seed := func(title string) db.SessionRef {
-		t.Helper()
-		res, err := fake.LaunchThread(t.Context(), t3.LaunchInput{ProjectID: external, Title: title})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := fake.SetThread(res.ThreadID, func(thread *t3.ThreadDetail) {
-			thread.Status, thread.Settled = t3.StatusCompleted, true
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return db.SessionRef{ConnectionID: target.ConnectionID, ExternalSessionID: res.ThreadID}
-	}
-	const listedTitle = "Worker session for member B"
-	listed := seed(listedTitle)
-	rosterPath := connectionPath + "?q=" + url.QueryEscape(listedTitle)
 	var credential struct{ Token string }
 	browserPost(t, creator, origin, "/api/account/agent-credential", "", http.StatusOK, &credential)
 	agentHTTP := *proxy.Client()
 	agentHTTP.Transport = credentialTransport{agentHTTP.Transport, credential.Token}
 	c := client.New(origin)
 	c.HTTP = &agentHTTP
-	(transportRequest{method: "GET", path: rosterPath}).send(t, c.HTTP, origin, http.StatusForbidden, nil)
-	(transportRequest{method: "GET", path: rosterPath}).send(t, gateway.HTTP, "http://stage", http.StatusForbidden, nil)
-
-	var roster workflowRoster
-	(transportRequest{method: "GET", path: rosterPath}).send(t, member, origin, http.StatusOK, &roster)
-	if len(roster.Sessions) != 1 || roster.Sessions[0].Session != listed || roster.Sessions[0].Title != listedTitle ||
-		!roster.Sessions[0].Eligibility.Available || roster.Sessions[0].TrackedTaskID != nil {
-		t.Fatalf("member B's worker session search: %+v", roster)
-	}
-	var tracked client.Task
-	sessionPath := connectionPath + "/" + url.PathEscape(roster.Sessions[0].Session.ExternalSessionID)
-	browserPost(t, member, origin, sessionPath+"/adopt", "{}", http.StatusCreated, &tracked)
-	if !tracked.Adopted || tracked.CreatedBy != memberID || tracked.Session == nil || *tracked.Session != listed {
-		t.Fatalf("member B did not track the selected session: %+v", tracked)
-	}
-	roster = workflowRoster{}
-	(transportRequest{method: "GET", path: rosterPath}).send(t, creator, origin, http.StatusOK, &roster)
-	if len(roster.Sessions) != 1 || roster.Sessions[0].TrackedTaskID == nil || *roster.Sessions[0].TrackedTaskID != tracked.ID {
-		t.Fatalf("member A's tracked session search: %+v", roster)
-	}
 
 	destination := fixtureWorkflowDestination(t, c.HTTP, origin, target.ConnectionID, target.WorkspaceID)
 	in := client.CreateTask{
@@ -437,14 +388,20 @@ func assertSharedWorkflowSessions(t *testing.T, proxy *httptest.Server, creator,
 		t.Fatalf("agent did not launch on the selected worker workspace: %+v, %v", started, err)
 	}
 
-	ref := seed("Worker session for named adoption")
+	// A worker session Stage did not launch: named lookup, no task.
+	res, err := fake.LaunchThread(t.Context(), t3.LaunchInput{ProjectID: external, Title: "Worker session for named lookup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fake.SetThread(res.ThreadID, func(thread *t3.ThreadDetail) {
+		thread.Status, thread.Settled = t3.StatusCompleted, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref := db.SessionRef{ConnectionID: target.ConnectionID, ExternalSessionID: res.ThreadID}
 	preview, err := c.SessionContext(t.Context(), ref)
 	if err != nil || preview.Session != ref || preview.Task != nil {
 		t.Fatalf("named agent lookup: %+v, %v", preview, err)
-	}
-	adopted, created, err := c.AdoptScoped(t.Context(), ref, client.AdoptSession{ProjectID: &project})
-	if err != nil || !created || !adopted.Adopted || adopted.CreatedBy != creatorID || adopted.Session == nil || *adopted.Session != ref || adopted.ProjectID != project {
-		t.Fatalf("named agent adoption: %+v, %v", adopted, err)
 	}
 }
 

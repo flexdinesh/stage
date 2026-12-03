@@ -73,7 +73,7 @@ func TestContractCodexWrappedThreadRefusedAndOperationsDeclared(t *testing.T) {
 		wrapped := srv.AddThread(codextest.Thread{ID: "019a0000-0000-7000-8000-00000000bbbb", Cwd: codexDir, Originator: t3.OriginOriginator})
 		err = svc.Coordinator.RefreshScopedSession(ctx, execution.SessionRef{ConnectionID: 3, ExternalSessionID: wrapped.ID})
 		var conflict *db.ConflictError
-		if !errors.As(err, &conflict) || conflict.Code != "session_refused" || conflict.Msg != "This Codex session was started by T3. Track it through T3." {
+		if !errors.As(err, &conflict) || conflict.Code != "session_refused" || conflict.Msg != "This Codex session was started by T3. Stage follows it through T3." {
 			t.Fatalf("%v", err)
 		}
 		own := srv.AddThread(codextest.Thread{ID: "019a0000-0000-7000-8000-00000000aaaa", Cwd: codexDir, Originator: "codex-tui"})

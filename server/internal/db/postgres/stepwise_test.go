@@ -77,6 +77,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	61: {{name: "steering tables, hold, note and playbook dropped; other snippets kept", seed: seedV0061Steering, check: checkV0061DropTreeSteering}},
 	62: {{name: "task and schedule connection optional; rows kept", seed: seedV0062Connections, check: checkV0062OptionalConnection}},
 	63: {{name: "one-shot starts noted and dropped; spawned launches kept", seed: seedV0032(v0063StartAtSeed...), check: checkV0063DropStartAt}},
+	64: {{name: "adopted tasks become ordinary tasks with recorded work", seed: seedV0063Adopted, check: checkV0064DropAdopted}},
 }
 
 // seedV0060Handoff (0060): tasks with needs that had handoff off in each
@@ -153,6 +154,24 @@ WHERE table_name IN ('tasks','schedules') AND column_name='connection_id' ORDER 
 	if _, err := pool.Exec(`INSERT INTO tasks(id,project_id,title,prompt,connection_id) VALUES(8,4,'x','',999)`); err == nil {
 		t.Fatal("accepted an unknown connection")
 	}
+}
+
+func seedV0063Adopted(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO task_trees(id,title) VALUES(9,'Tree')`,
+		`INSERT INTO session_identities(id,connection_id,external_id) VALUES(31,4,'adopted-done'),(32,4,'adopted-waiting')`,
+		`INSERT INTO tasks(id,project_id,title,prompt,connection_id,state,adopted,session_id,launch_attempt,tree_id)
+		 VALUES(11,4,'Adopted done','',4,'done',true,31,1,9),(12,4,'Adopted waiting','',4,'backlog',true,32,0,NULL)`,
+	)(t, pool)
+}
+
+func checkV0064DropAdopted(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || title || '|' || prompt || '|' || state || '|' || COALESCE(session_id::text,'NULL') || '|' || launch_attempt || '|' || COALESCE(tree_id,0) || '|' || recorded_work FROM tasks ORDER BY id`,
+		"6|Existing task|prompt|backlog|NULL|0|0|false", "11|Adopted done||done|31|1|9|true", "12|Adopted waiting||backlog|32|0|0|true")
+	wantPGRows(t, pool, `SELECT count(*)::text FROM information_schema.columns WHERE table_name='tasks' AND column_name='adopted'`, "0")
 }
 
 func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {

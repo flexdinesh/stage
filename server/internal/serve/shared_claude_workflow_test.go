@@ -3,7 +3,6 @@ package serve_test
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/claudecode"
 	"github.com/flexdinesh/stage/server/internal/claudecode/claudetest"
-	"github.com/flexdinesh/stage/server/internal/claudecode/claudetest/fakestate"
 	"github.com/flexdinesh/stage/server/internal/claudecodesetup"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -33,11 +31,7 @@ func TestSharedClaudeNonRootDestinationAndForgottenHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	const listedID = "f4cd468a-8f90-4290-9c5d-e397ec6e98c7"
-	const listedTitle = "Check the nested workspace"
 	fake.AddInteractive(listedID, nested, "cli", "Inspect the subdirectory.")
-	fake.Update(func(state *fakestate.State) {
-		state.Sessions[0].Name = listedTitle
-	})
 	output := &syncBuffer{}
 	startSharedOwner(t, serve.Options{
 		Config: c, BootstrapOutput: output,
@@ -68,20 +62,11 @@ func TestSharedClaudeNonRootDestinationAndForgottenHistory(t *testing.T) {
 	}
 	destination := fixtureWorkflowDestination(t, member, origin, status.ConnectionID, row.WorkspaceID)
 
-	var roster workflowRoster
-	get(connection+"/sessions?q="+url.QueryEscape(listedTitle), http.StatusOK, &roster)
-	listed := db.SessionRef{ConnectionID: status.ConnectionID, ExternalSessionID: listedID}
-	if len(roster.Sessions) != 1 || roster.Sessions[0].Session != listed || roster.Sessions[0].Title != listedTitle || roster.Sessions[0].Workspace != nested ||
-		!roster.Sessions[0].Eligibility.Available || roster.Sessions[0].TrackedTaskID != nil {
-		t.Fatalf("nested session browse: %+v", roster)
-	}
-
-	var tracked client.Task
-	listedPath := connection + "/sessions/" + listedID
-	get(listedPath+"/context", http.StatusOK, nil)
-	browserPost(t, member, origin, listedPath+"/adopt", `{"initialNote":"Tracked from the Claude roster."}`, http.StatusCreated, &tracked)
-	if tracked.Session == nil || *tracked.Session != listed || !tracked.Adopted || tracked.CreatedBy != account.ID {
-		t.Fatalf("tracked nested session: %+v", tracked)
+	// A session Stage did not launch: named lookup only.
+	var lookup client.SessionContext
+	get(connection+"/sessions/"+listedID+"/context", http.StatusOK, &lookup)
+	if listed := (db.SessionRef{ConnectionID: status.ConnectionID, ExternalSessionID: listedID}); lookup.Session != listed || lookup.Task != nil {
+		t.Fatalf("nested session lookup: %+v", lookup)
 	}
 
 	var task client.Task
@@ -126,12 +111,6 @@ func TestSharedClaudeNonRootDestinationAndForgottenHistory(t *testing.T) {
 		history.State != db.StateDone || history.FinalReply == nil || history.FinalReply.Text != reply {
 		t.Fatalf("forgetting Claude lost historical task data: %+v", history)
 	}
-	var trackedHistory client.TaskDetail
-	get(fmt.Sprintf("/api/tasks/%d", tracked.ID), http.StatusOK, &trackedHistory)
-	if trackedHistory.ConnectionActive || trackedHistory.Session == nil || *trackedHistory.Session != listed ||
-		trackedHistory.ProjectID != tracked.ProjectID || trackedHistory.CreatedBy != account.ID || !trackedHistory.Adopted {
-		t.Fatalf("forgotten Claude connection lost tracked history: %+v", trackedHistory)
-	}
-	get(fmt.Sprintf("/api/project-groups/%d", trackedHistory.ProjectID), http.StatusOK, nil)
+	get(fmt.Sprintf("/api/project-groups/%d", history.ProjectID), http.StatusOK, nil)
 
 }

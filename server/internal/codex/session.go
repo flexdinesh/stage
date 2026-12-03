@@ -254,35 +254,6 @@ func bounded(itemID, runID, text string, limit int, at *time.Time) *execution.Re
 	return rep
 }
 
-// Opening is the thread's first user message.
-func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bool) (*execution.Reply, error) {
-	if !a.valid(ref) {
-		return nil, execution.ErrNotFound
-	}
-	var page turnsPage
-	if err := a.client.call(ctx, "thread/turns/list", map[string]any{"threadId": ref.ExternalSessionID, "limit": 1, "sortDirection": "asc", "itemsView": "full"}, &page); err != nil {
-		if notLoaded(err) {
-			return nil, execution.ErrNotFound
-		}
-		return nil, err
-	}
-	limit := 2000
-	if full {
-		limit = 1_000_000
-	}
-	for _, t := range page.Data {
-		for _, it := range t.Items {
-			if it.Type != itemUserMessage {
-				continue
-			}
-			if text := userText(it); strings.TrimSpace(text) != "" {
-				return bounded(it.ID, t.ID, text, limit, unixPtr(t.StartedAt)), nil
-			}
-		}
-	}
-	return nil, execution.ErrNoReply
-}
-
 // Act runs a declared session action: archive archives the thread in Codex.
 func (a *Adapter) Act(ctx context.Context, r execution.ActionRequest) (execution.ActionResult, error) {
 	if r.Target != execution.TargetSession || r.Session == nil {

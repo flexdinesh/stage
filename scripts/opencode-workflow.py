@@ -40,8 +40,10 @@ def until(fn, desc, timeout=50):
     raise RuntimeError(f"{desc}: {last!r}")
 
 
-def request(base, path, body=None, method=None, auth=False):
+def request(base, path, body=None, method=None, auth=False, caller=None):
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if caller:
+        headers["Stage-Caller-Session"] = caller
     if auth:
         headers["Authorization"] = "Basic " + base64.b64encode(b"opencode:fixture").decode()
     req = urllib.request.Request(
@@ -295,17 +297,28 @@ with tempfile.TemporaryDirectory(prefix="stage-workflow-") as root, contextlib.E
     external = request(
         oc,
         "/api/session",
-        {"title": "Adopted outside Stage", "location": {"directory": str(repo)}},
+        {"title": "Claimed outside Stage", "location": {"directory": str(repo)}},
         auth=True,
     )["data"]["id"]
     sref = f"/api/connections/{cid}/sessions/{external}"
-    roster = request(stage, f"/api/connections/{cid}/sessions?q={urllib.parse.quote(external)}")["sessions"]
-    candidate = next((item for item in roster if item["session"]["externalSessionId"] == external), None)
-    assert candidate and candidate["session"]["connectionId"] == cid and candidate["eligibility"]["available"], roster
     preview = request(stage, sref + "/context")
     assert preview["project"]["id"] == pid and preview["task"] is None
-    attached = request(stage, sref + "/adopt", {"initialNote": "Explicitly adopted"})
-    assert attached["state"] == "backlog" and attached["adopted"]
+    claimed = request(
+        stage,
+        "/api/tasks",
+        {
+            "projectId": pid,
+            "connectionId": cid,
+            "workspaceId": wid,
+            "title": "Claimed outside Stage",
+            "prompt": "Track this session's work",
+            "initialNote": "Created and claimed",
+            "claim": True,
+        },
+        caller=f"{cid}:{external}",
+    )
+    assert claimed["created"] and claimed["task"]["state"] == "running", claimed
+    assert request(stage, sref + "/context")["task"]["id"] == claimed["task"]["id"]
     sc = cli(
         "schedule",
         "add",
@@ -337,4 +350,4 @@ with tempfile.TemporaryDirectory(prefix="stage-workflow-") as root, contextlib.E
     assert (
         after["session"] == fired["session"] and after["acceptanceId"] is None and after["launchAttempt"] == 1
     )
-    print("OpenCode-only setup, explicit adoption, scheduled run and Stage restart passed", flush=True)
+    print("OpenCode-only setup, create and claim, scheduled run and Stage restart passed", flush=True)

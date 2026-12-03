@@ -78,6 +78,9 @@ type NewAgentClaim struct {
 type AgentClaims interface {
 	// Open is the task's open claim (ErrNotFound: none).
 	Open(ctx context.Context, taskID int64) (AgentClaim, error)
+	// OpenBySession is the task of the newest open claim that names the
+	// session (ErrNotFound: none).
+	OpenBySession(ctx context.Context, ref SessionRef) (int64, error)
 	// ForAttempt is the task's latest claim for launch attempt (ErrNotFound:
 	// none).
 	ForAttempt(ctx context.Context, taskID int64, attempt int) (AgentClaim, error)

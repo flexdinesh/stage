@@ -28,6 +28,18 @@ func (s *Service) ClaimTask(ctx context.Context, id int64) (task db.Task, brief 
 	return r.Task, brief, r.Created, err
 }
 
+// CreateClaimedTask creates a task and opens the caller's claim on it
+// (create-and-claim, ADR 0022), returning the brief a claim returns.
+func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask) (task db.Task, brief string, err error) {
+	r, err := s.store.CreateClaimedTask(ctx, in)
+	if err != nil {
+		return r.Task, "", err
+	}
+	s.publish(ctx, r.Task.ID, db.StateRunning, r.Change)
+	brief, err = s.ClaimBrief(ctx, r.Task)
+	return r.Task, brief, err
+}
+
 // ReportTask records a report on task id (taking a running session over
 // when it has no open claim).
 func (s *Service) ReportTask(ctx context.Context, id int64, in db.ReportInput) (db.ReportResult, error) {

@@ -26,29 +26,6 @@ func (c *Client) ReopenTask(ctx context.Context, id int64, in db.AcceptanceReque
 	return out, err
 }
 
-// OpeningItem is an adopted task's opening prompt.
-type OpeningItem struct {
-	execution.Reply
-	Kind      string `json:"kind"`
-	Inherited bool   `json:"inherited"`
-}
-
-// OpeningPrompt is GET /api/tasks/:id/opening-prompt (Item nil: none).
-type OpeningPrompt struct {
-	Item *OpeningItem `json:"item"`
-}
-
-// OpeningPrompt reads an adopted task's opening prompt (full: untruncated).
-func (c *Client) OpeningPrompt(ctx context.Context, id int64, full bool) (OpeningPrompt, error) {
-	q := url.Values{}
-	if full {
-		q.Set("full", "true")
-	}
-	var out OpeningPrompt
-	err := c.do(ctx, http.MethodGet, withQuery(taskPath(id, "opening-prompt"), q), nil, &out)
-	return out, err
-}
-
 // Requests lists what a task's session waits on.
 func (c *Client) Requests(ctx context.Context, id int64) ([]execution.Request, error) {
 	var out struct {

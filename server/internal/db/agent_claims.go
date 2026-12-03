@@ -56,7 +56,7 @@ func actorLabel(actor string) string {
 }
 
 // ClaimTask makes task id agent-run (running, no launch). An open claim is
-// returned as is. Refused for adopted, completed, launching or finished
+// returned as is. Refused for completed, launching or finished
 // (done) tasks, a task whose needs lack acceptance, and a member of an auto tree that is not agent-claimed (Stage would launch
 // its dependents itself).
 func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
@@ -101,9 +101,6 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 // an agent-claimed tree; a report (report) takes done work and skips the
 // auto tree gate.
 func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, error) {
-	if t.Adopted {
-		return false, Conflict("Adopted tasks continue in their harness; they cannot be claimed.")
-	}
 	if t.AcceptanceID != nil {
 		return false, Conflict("Task is completed. Reopen it before claiming it.")
 	}

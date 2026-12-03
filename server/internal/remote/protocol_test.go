@@ -42,7 +42,6 @@ func TestRPCBodiesRoundTripJSON(t *testing.T) {
 			Observations: []execution.Observation{{Session: ref, Project: "p", State: "running", CreatedAt: at, UpdatedAt: at}}, Unknown: true},
 		"SessionRequest":       SessionRequest{Session: ref},
 		"WorkspaceRequest":     WorkspaceRequest{Project: "p", Directory: "/w"},
-		"OpeningRequest":       OpeningRequest{Session: ref, Full: true},
 		"LaunchRequest":        LaunchRequest{Intent: intent, Checkpoint: execution.Checkpoint{Version: 3, Data: json.RawMessage(`{"a":1}`)}},
 		"ImageRequest":         ImageRequest{Index: 2},
 		"LinkRequest":          LinkRequest{Link: "l"},
@@ -81,7 +80,7 @@ func TestErrorsCrossTheChannel(t *testing.T) {
 		t.Fatal("rejection lost", err)
 	}
 	var refused *execution.Refused
-	if err := roundTrip(&execution.Refused{Reason: "Track it through T3."}); !errors.As(err, &refused) || refused.Reason != "Track it through T3." {
+	if err := roundTrip(&execution.Refused{Reason: "Stage follows it through T3."}); !errors.As(err, &refused) || refused.Reason != "Stage follows it through T3." {
 		t.Fatal("refusal lost", err)
 	}
 	var busy *execution.Busy

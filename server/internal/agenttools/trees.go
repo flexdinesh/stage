@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
@@ -227,47 +226,6 @@ type SetNeedsArgs struct {
 
 func (o *Ops) SetNeeds(ctx context.Context, a SetNeedsArgs) (client.Task, error) {
 	return o.Client.SetNeeds(ctx, a.TaskID, a.Needs)
-}
-
-// AdoptSessionArgs is adopt_session.
-type AdoptSessionArgs struct {
-	Session         *db.SessionRef `json:"session,omitempty" jsonschema:"target session on its connection; omitted uses caller"`
-	ProjectID       *int64         `json:"projectId,omitempty"`
-	NewProjectTitle string         `json:"newProjectTitle,omitempty"`
-	Title           string         `json:"title,omitempty" jsonschema:"task title; default: the session title"`
-	InitialNote     string         `json:"initialNote,omitempty"`
-	TreeID          *int64         `json:"treeId,omitempty" jsonschema:"also put the task in this tree (no needs)"`
-	CallerArgs
-}
-
-// AdoptOut is adopt_session: the task and whether this call created it
-// (false: a task already owned the session).
-type AdoptOut struct {
-	Task    client.Task `json:"task"`
-	Created bool        `json:"created"`
-}
-
-// AdoptSession tracks a session as a task ("Track as task") so it can be a
-// tree node. stage never starts it; follow-ups and stop work.
-func (o *Ops) AdoptSession(ctx context.Context, a AdoptSessionArgs) (AdoptOut, error) {
-	c, err := o.caller(ctx, a.CallerArgs)
-	if err != nil {
-		return AdoptOut{}, err
-	}
-	ref := a.Session
-	if ref == nil {
-		ref = c.Session
-	}
-	if ref != nil && (ref.ConnectionID <= 0 || strings.TrimSpace(ref.ExternalSessionID) == "") {
-		return AdoptOut{}, errors.New("target session requires connectionId and externalSessionId")
-	}
-	if ref == nil {
-		return AdoptOut{}, errors.New("session is required outside a harness session; pass the target session {connectionId, externalSessionId}")
-	}
-	t, created, err := o.Client.AdoptScoped(ctx, *ref, client.AdoptSession{
-		CallerSession: c.Session, ProjectID: a.ProjectID, NewProjectTitle: a.NewProjectTitle, Title: strPtr(a.Title), InitialNote: strPtr(a.InitialNote), TreeID: a.TreeID,
-	})
-	return AdoptOut{Task: t, Created: created}, err
 }
 
 func (o *Ops) StartTree(ctx context.Context, a TreeIDArgs) (client.TreeStart, error) {

@@ -8,7 +8,6 @@ import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteA
 import { useScope } from "../components/Scope.tsx";
 import { GROUP_META, GroupPanel, GroupPanelSkeleton, ScheduledRows, StatStrip, useGroupFold } from "../components/TaskGroups.tsx";
 import { CompletedRows, TaskRows, TaskRowsSkeleton } from "../components/TaskList.tsx";
-import { TrackSessionButton } from "../components/trees/AdoptSessionDrawer.tsx";
 import { Button, EmptyState, PageHeader, Panel, QueryState, Segmented, Skeleton, buttonClass } from "../components/ui.tsx";
 import {
   GROUP_KEYS,
@@ -71,7 +70,6 @@ export function TasksPage() {
         meta={scope.project === null ? "Tasks across projects" : groupWorkspaceSummary(scope.project)}
         actions={
           <>
-            <TrackSessionButton />
             {scope.project === null ? null : (
               <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
                 Project settings

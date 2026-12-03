@@ -97,7 +97,6 @@ type AcceptanceResult struct {
 
 // ClaimState is what a launch claim checks.
 type ClaimState struct {
-	Adopted   bool
 	Accepted  *int64
 	TreeID    *int64
 	StartMode *StartMode // effective

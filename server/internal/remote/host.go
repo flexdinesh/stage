@@ -165,20 +165,6 @@ func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
 			}
 			return refs, err
 		}),
-		KindSessionSearch: h.with(func(ctx context.Context, a execution.Adapter, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
-			searcher, ok := execution.As[execution.SessionSearcher](a)
-			if !ok {
-				return nil, unsupported("session search")
-			}
-			var q execution.SessionSearchQuery
-			if err := decode(env, &q); err != nil {
-				return nil, err
-			}
-			if err := q.Valid(); err != nil {
-				return nil, err
-			}
-			return searcher.SearchSessions(ctx, q)
-		}),
 		KindSessionRename: h.with(func(ctx context.Context, a execution.Adapter, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
 			namer, ok := execution.As[execution.SessionNamer](a)
 			if !ok {
@@ -189,13 +175,6 @@ func (h *Host) Handlers() map[string]workerchan.WorkerHandler {
 				return nil, err
 			}
 			return Empty{}, namer.RenameSession(ctx, r.Session, r.Title)
-		}),
-		KindOpening: h.with(func(ctx context.Context, a execution.Adapter, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
-			var r OpeningRequest
-			if err := decode(env, &r); err != nil {
-				return nil, err
-			}
-			return a.Opening(ctx, r.Session, r.Full)
 		}),
 		KindResolveLink: h.with(func(ctx context.Context, a execution.Adapter, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
 			lr, ok := execution.As[execution.LinkResolver](a)

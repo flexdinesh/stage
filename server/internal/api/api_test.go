@@ -322,7 +322,6 @@ type task struct {
 	Readiness     *string `json:"readiness"`
 	StartMode     *string `json:"startMode"`
 	EffStartMode  *string `json:"effectiveStartMode"`
-	Adopted       bool    `json:"adopted"`
 	LaunchAttempt int     `json:"launchAttempt"`
 	LastError     *string `json:"lastError"`
 	Links         links   `json:"links"`

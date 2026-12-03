@@ -43,10 +43,10 @@ function retryMeta(failed: number, retryAt: string | null, since: string | null,
 /** Why a task's connection cannot launch it right now. */
 export type LaunchBlockKind = "disconnected" | "offline" | "negotiating" | "needs_update" | "unreachable" | "unbound" | "operation";
 
-export type SessionOperation = "launch" | "stop" | "adopt" | "send";
+export type SessionOperation = "launch" | "stop" | "send";
 
-const operationTarget = { launch: "start this task", stop: "stop this task", adopt: "track sessions", send: "send messages" };
-const operationName = { launch: "starting tasks", stop: "stopping tasks", adopt: "tracking sessions", send: "sending messages" };
+const operationTarget = { launch: "start this task", stop: "stop this task", send: "send messages" };
+const operationName = { launch: "starting tasks", stop: "stopping tasks", send: "sending messages" };
 
 /** An operation is usable only when the connection has explicitly advertised it. */
 export function operationReason(op: SessionOperation, capabilities: Capabilities | undefined, error: Error | null = null): string | null {
@@ -145,7 +145,7 @@ export function launchBlock(t: LaunchTarget, c: LaunchContext): LaunchBlock | nu
 
 /** Start ready includes ready members only, even though an individual Start can also retry a task. */
 export function readyTreeStarts(tasks: readonly Task[], gate: (task: Task) => LaunchBlock | null) {
-  const ready = tasks.filter((t) => t.readiness === "ready" && !t.adopted);
+  const ready = tasks.filter((t) => t.readiness === "ready");
   const checked = ready.map((task) => ({ task, block: gate(task) }));
   return {
     tasks: checked.flatMap(({ task, block }) => block === null && canStart(task) ? [task] : []).toSorted((a, b) => a.id - b.id),

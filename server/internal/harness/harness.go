@@ -49,8 +49,7 @@ const (
 	// The default.
 	AttentionNotify AttentionPolicy = "notify"
 	// AttentionSilent: the session shows only as a silent waiting row and in
-	// the needs-input count; Stage records no event and sends no push until
-	// the user adopts it.
+	// the needs-input count; Stage records no event and sends no push.
 	AttentionSilent AttentionPolicy = "silent"
 )
 
@@ -105,10 +104,6 @@ type Descriptor struct {
 	// Attention is what an unowned session from the attention feed may
 	// produce ("" is notify).
 	Attention AttentionPolicy `json:"-"`
-	// SessionHint says what names one of the harness's sessions when a
-	// user tracks it (Track session); a host shows it as the field's hint.
-	// "": the host's generic copy.
-	SessionHint string `json:"sessionHint,omitempty"`
 	// DiscoveryHint explains how to make a workspace visible to this harness.
 	DiscoveryHint string `json:"discoveryHint,omitempty"`
 	// UnlistedRequests: the harness can wait on requests that Stage can't
@@ -122,8 +117,8 @@ type Descriptor struct {
 }
 
 // Wraps is what a harness that runs other harnesses' sessions leaves in
-// them, without naming them. Stage refuses to track such a session on the
-// wrapped harness's connection (the wrapper tracks it), and the wrapper's
+// them, without naming them. Stage refuses to follow such a session on the
+// wrapped harness's connection (the wrapper's connection follows it), and the wrapper's
 // session variable (Attribution.Env) names the caller over a wrapped
 // harness's (one with Attribution.Origin) (docs/execution.md).
 type Wraps struct {
@@ -357,7 +352,7 @@ func (r *Registry) Refusal(kind, origin string) *execution.Refused {
 	if !ok {
 		return nil
 	}
-	return &execution.Refused{Reason: fmt.Sprintf("This %s session was started by %s. Track it through %s.", r.Name(kind), w.Name, w.Name)}
+	return &execution.Refused{Reason: fmt.Sprintf("This %s session was started by %s. Stage follows it through %s.", r.Name(kind), w.Name, w.Name)}
 }
 
 // Name is a kind's display name; an unknown kind reads as itself.

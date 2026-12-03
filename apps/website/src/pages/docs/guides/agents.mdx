@@ -78,10 +78,12 @@ The task lands in the backlog. Add `--start` to launch it right away.
 ### Run it after this session
 
 ```sh
-stage task add --title "Deploy" --prompt-file deploy.md --connection 2 --workspace-id "$WORKSPACE_ID" --after-me
+stage task add --title "Migrate schema" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --claim   # prints the new task's id and brief
+stage task add --title "Deploy" --prompt-file deploy.md --connection 2 --workspace-id "$WORKSPACE_ID" --needs 41
+stage task done 41 --summary "Schema migrated"
 ```
 
-`--after-me` tracks the calling session as a task and makes it the new task's first need, so the new task waits until you complete this session's task.
+`--claim` creates a task and claims it for this session: it is running and Stage launches nothing. Give the next task `--needs` on it. Reporting it done releases the dependent.
 
 ### Build a tree
 

@@ -5,8 +5,8 @@ import { isRetired } from "./harnesses.ts";
 const STARTABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "cancelled"];
 const ACTIVE: readonly TaskState[] = ["launching", "running", "needs_input"];
 
-/** POST /tasks/:id/start allowed (never for an adopted session or a replaced connection). Blocked tasks require user completion of every need. */
-export const canStart = (t: Task) => !isRetired(t) && t.acceptanceId === null && !t.adopted && t.readiness !== "blocked" && (t.treeStatus === null || t.treeStatus === "open") && STARTABLE.includes(t.state);
+/** POST /tasks/:id/start allowed (never for a replaced connection). Blocked tasks require user completion of every need. */
+export const canStart = (t: Task) => !isRetired(t) && t.acceptanceId === null && t.readiness !== "blocked" && (t.treeStatus === null || t.treeStatus === "open") && STARTABLE.includes(t.state);
 /** Backlog tree member with a need not accepted yet: it starts when every need is completed. */
 export const isWaiting = (t: Task) => t.readiness === "blocked";
 
@@ -17,7 +17,7 @@ export const isActive = (t: Task) => ACTIVE.includes(t.state);
 /** Never for agent-run work: Stage follows no session of it (ADR 0016). */
 export const canStop = (t: Task) => !isRetired(t) && t.externalSessionId !== null && isActive(t) && t.agentRun?.active !== true;
 /** Stage edits launch settings only for work it can start. */
-export const isFullyEditable = (t: Task) => t.state === "backlog" && !t.adopted;
+export const isFullyEditable = (t: Task) => t.state === "backlog";
 /** Accepted: satisfies dependents until explicitly reopened. */
 export const isFinal = (t: Task) => t.acceptanceId !== null;
 

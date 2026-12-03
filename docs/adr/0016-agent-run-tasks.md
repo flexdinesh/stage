@@ -22,6 +22,11 @@ complete and reopen lose the self-action guard. It supersedes
 **Amended on 2026-12-04 by [ADR 0021](0021-agent-session-reads.md):**
 agents no longer respond, send or change a queue, so of the guards below
 only session actions remain.
+
+**Amended on 2026-12-04 by [ADR 0022](0022-claim-replaces-adoption.md):**
+session adoption is removed. A session tracks its own work by creating and
+claiming a task in one call (`create_task` with `claim: true`); the adopted
+refusal below (struck through) no longer applies. MCP lists 67 tools.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -65,7 +70,7 @@ caller session is valid, which is how a person reports.
   accepted need's handoff (always, [ADR 0017](0017-handoff-always-on.md)) and how to report. An open
   claim is returned as is (`created: false`).
 - It claims from backlog, failed, interrupted, cancelled, running or
-  needs input. It refuses adopted, completed (reopen first), launching and
+  needs input. It refuses ~~adopted,~~ completed (reopen first), launching and
   done tasks (review and complete instead), ~~a task that steers a
   tree,~~ a backlog task whose needs lack acceptance and a member of a
   done or archived tree.

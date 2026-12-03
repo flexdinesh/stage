@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/projectmatch"
 )
 
 type WorkspacePin = store.WorkspacePin
@@ -233,4 +234,39 @@ func workDestination(ctx context.Context, tx store.Tx, task Task) (LaunchDestina
 		return LaunchDestination{}, err
 	}
 	return d, nil
+}
+
+func historicalWorkspaceProject(ctx context.Context, pr store.Projects, b ProjectBinding, title string) (int64, error) {
+	historical, group, err := pr.WorkspaceProjectReferences(ctx, b)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return 0, err
+	}
+	if historical != nil {
+		return *historical, nil
+	}
+	state, err := loadIdentity(ctx, pr)
+	if err != nil {
+		return 0, err
+	}
+	i, ok := state.byRef[workspaceRef{b.ConnectionID, b.ExternalProjectID, b.Workspace}]
+	if !ok || !state.rows[i].Available || state.rows[i].HarnessArchived {
+		return 0, Conflict("workspace is unavailable; refresh and retry")
+	}
+	row := state.rows[i]
+	var id int64
+	if group != nil {
+		id = *group
+	} else {
+		id = projectmatch.NewResolver(state.input).StrongProject(state.input.Workspaces[i])
+	}
+	if id == 0 {
+		title := splitProjectTitle(title, store.ProjectSplitWorkspace{
+			Title: row.Title, Workspace: row.Workspace.Workspace, ExternalID: row.ExternalID,
+		}, row.ExternalID)
+		id, err = pr.Insert(ctx, title, ActingUser(ctx), ActingMachine(ctx))
+		if err != nil {
+			return 0, err
+		}
+	}
+	return id, pr.SetHistoricalWorkspaceProject(ctx, b, id)
 }

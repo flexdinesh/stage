@@ -181,10 +181,6 @@ func (a *Adapter) request(ctx context.Context, method, path string, input, out i
 			Message string `json:"message"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body)
-		if resp.StatusCode == http.StatusBadRequest && method == http.MethodGet &&
-			strings.HasPrefix(path, "/api/session?") && req.URL.Query().Has("cursor") && body.Tag == "InvalidCursorError" {
-			return execution.ErrSessionSearchCursor
-		}
 		if resp.StatusCode == http.StatusNotFound && method == http.MethodGet &&
 			strings.HasPrefix(path, "/api/location?") && body.Tag == "LocationNotFoundError" {
 			return errLocationNotFound
@@ -241,8 +237,7 @@ type operation struct {
 }
 
 type serverContract struct {
-	info   serverInfo
-	search sessionListContract
+	info serverInfo
 	// rename: PATCH /api/session/{sessionID} (session.update) takes a title.
 	rename bool
 	// archive: PATCH /api/session/{sessionID} (session.update) takes
@@ -333,7 +328,6 @@ func (a *Adapter) checkContract(ctx context.Context) (serverContract, error) {
 			}
 		}
 	}
-	contract.search = inspectSessionList(spec.Paths["/api/session"]["get"], spec.Components.Schemas)
 	update := spec.Paths["/api/session/{sessionID}"]["patch"]
 	contract.rename = sessionUpdateTakes(update, spec.Components.Schemas, "title")
 	contract.archive = sessionUpdateTakes(update, spec.Components.Schemas, "archived")

@@ -132,9 +132,7 @@ const SAMPLE_CAPS: Capabilities = {
   operations: {
     launch: { available: true },
     stop: { available: true },
-    adopt: { available: true },
     reply: { available: true },
-    opening: { available: false, reason: "Codex does not keep a session's first prompt apart from its history." },
     attention: { available: true },
     images: { available: true },
     respond: { available: false, reason: "Approvals are answered in the Codex terminal." },
@@ -592,7 +590,6 @@ export function DevUiPage() {
             <RunLine harness="hosted" connection={null} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection="worker" run={runSummary({ ...SAMPLE_CONFIG, model: "gpt-5-mini", options: [] }, SAMPLE_CAPS)} />
-            <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS, true)} />
             <RunLine harness={null} connection={null} run={runSummary(null, undefined)} />
           </div>
         </Panel>

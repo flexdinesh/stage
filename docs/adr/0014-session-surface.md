@@ -38,8 +38,9 @@ shared session view and can add its own sections.
 
 ### D1. Boundary
 
-- **Task area.** Title, prompt, images and handoffs, including the
-  opening prompt of an adopted task. Acceptance results, State picker,
+- **Task area.** Title, prompt, images and handoffs~~, including the
+  opening prompt of an adopted task~~ (adoption and the opening prompt
+  were removed by [ADR 0022](0022-claim-replaces-adoption.md)). Acceptance results, State picker,
   Tree, journal and timeline. Config holds workspace, schedule, needs,
   attempts, dates and destination. Task actions are Start/Restart, Edit,
   Duplicate, Archive and Delete.

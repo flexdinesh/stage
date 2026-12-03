@@ -56,7 +56,7 @@ test("autoCompletedMeta labels inferred completions only", () => {
 
 const st = (extra = {}) => ({
   state: "backlog", readiness: null, acceptanceId: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
-  treeId: null, treeStatus: null, adopted: false, effectiveStartMode: null, ...extra,
+  treeId: null, treeStatus: null, effectiveStartMode: null, ...extra,
 });
 const NONE = new Set();
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -91,7 +91,6 @@ test("stateMove derives a completed tree member's readiness the way the server d
   assert.equal(back({ ...member, needs: [3] }, new Set([3])).to, "backlog", "auto with accepted needs launches; no readiness");
   assert.equal(back({ ...member, needs: [3], effectiveStartMode: "manual" }, new Set([3])).to, "ready");
   assert.equal(back({ ...member, treeStatus: "done" }).to, "backlog", "a closed tree releases nothing");
-  assert.equal(back({ ...member, adopted: true }).to, "backlog");
 });
 
 test("stateSummary says what the current state means", () => {

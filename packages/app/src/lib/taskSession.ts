@@ -9,7 +9,7 @@ export function taskSessionPath(taskId: number, attempt?: number | null): string
 
 export const requestsPath = (taskId: number) => `${taskSessionPath(taskId)}#${REQUESTS_ANCHOR}`;
 
-/** Attempt zero belongs to an adopted session. Undefined selects the current session. */
+/** Attempt zero is a session Stage tracked without launching it. Undefined selects the current session. */
 export function parseAttempt(value: string | undefined): number | undefined | null {
   if (value === undefined) return undefined;
   const attempt = Number(value);

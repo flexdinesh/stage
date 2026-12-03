@@ -9,7 +9,7 @@ export interface Harnesses {
   list: readonly HarnessConnection[];
   /** Active connections only, connected or not. */
   activeList: readonly HarnessConnection[];
-  /** Active, set-up connections: the ones new work, adopted sessions and project workspaces pick from. */
+  /** Active, set-up connections: the ones new work and project workspaces pick from. */
   connectedList: readonly HarnessConnection[];
   /** Every harness kind the server knows, in its order. */
   descriptors: readonly HarnessDescriptor[];

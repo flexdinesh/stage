@@ -22,15 +22,15 @@ const (
 	// noHarnessSQL: task t names no harness connection; Stage cannot launch
 	// it, so a released member reads ready for a person or agent (ADR 0019).
 	noHarnessSQL = `t.connection_id IS NULL`
-	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.adopted=1 OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
+	readinessSQL = `CASE WHEN t.tree_id IS NULL OR t.state <> 'backlog' OR t.acceptance_id IS NOT NULL OR tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
  WHEN (` + effectiveModeSQL + ` = 'manual' OR NOT ` + hasNeedsSQL + ` OR ` + treeClaimedSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted
 	// (auto launches it; manual reads ready and notifies).
-	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.adopted = 0 AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
+	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
 	// unstartedSQL: task t has no notes or execution history (deletable).
-	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND t.adopted = 0 AND t.recorded_work = 0)`
+	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND t.recorded_work = 0)`
 )
 
 // closedSQL: task t is archived or its tree tr is not open.
@@ -41,7 +41,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   t.state, t.tree_id, tr.title, t.start_mode, ` + effectiveModeSQL + `, ` + readinessSQL + `,
   COALESCE((SELECT json_group_array(n.need_id ORDER BY n.need_id) FROM task_needs n WHERE n.task_id = t.id), '[]'),
   COALESCE((SELECT json_group_array(n.task_id ORDER BY n.task_id) FROM task_needs n WHERE n.need_id = t.id), '[]'),
-  t.adopted, t.ready_at, t.launch_attempt, t.last_error,
+  t.ready_at, t.launch_attempt, t.last_error,
   t.launched_at, t.finished_at, json_extract(obs.observation,'$.startedAt'), json_extract(obs.observation,'$.endedAt'), substr(json_extract(obs.observation,'$.reply.text'),1,1000), json_extract(obs.observation,'$.reply.updatedAt'),
   t.created_at, t.updated_at,
   t.schedule_id, sc.title, (SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=t.origin_session_id),
@@ -79,7 +79,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 	var t store.Task
 	err := row.Scan(&t.ID, &t.ProjectID, &t.ProjectTitle, &t.Title, &t.Prompt,
 		&t.State, &t.TreeID, &t.TreeTitle,
-		&t.StartMode, &t.EffectiveStartMode, &t.Readiness, &t.Needs, &t.Dependents, &t.Adopted, &t.ReadyAt,
+		&t.StartMode, &t.EffectiveStartMode, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
@@ -169,7 +169,6 @@ func (r tasks) Pollable(ctx context.Context, includeStale bool) ([]store.Task, e
 	rows, err := r.Query(ctx, taskSelect+`
 WHERE (t.session_id IS NOT NULL OR t.state='launching') AND (
   t.state IN ('launching', 'running', 'needs_input')
-  OR (t.state='backlog' AND t.adopted=1)
   OR (t.state = 'done' AND ((t.acceptance_id IS NULL AND $1) OR t.updated_at > `+nowPlusSQL("-1 hour")+`))
   OR (t.state IN ('failed', 'interrupted', 'cancelled') AND (
     t.updated_at > `+nowPlusSQL("-10 minutes")+`
@@ -220,8 +219,8 @@ func (r tasks) AddEvent(ctx context.Context, taskID int64, from *store.TaskState
 
 func (r tasks) JournalState(ctx context.Context, id int64) (store.TaskJournalState, error) {
 	var s store.TaskJournalState
-	err := r.QueryRow(ctx, `SELECT tree_id, session_id, title, launch_attempt, adopted, recorded_work FROM tasks WHERE id = $1`, id).
-		Scan(&s.TreeID, &s.SessionID, &s.Title, &s.LaunchAttempt, &s.Adopted, &s.RecordedWork)
+	err := r.QueryRow(ctx, `SELECT tree_id, session_id, title, launch_attempt, recorded_work FROM tasks WHERE id = $1`, id).
+		Scan(&s.TreeID, &s.SessionID, &s.Title, &s.LaunchAttempt, &s.RecordedWork)
 	return s, notFound(err)
 }
 
@@ -251,18 +250,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
 	return id, err
 }
 
-func (r tasks) InsertAdopted(ctx context.Context, in store.AdoptedInsert) (int64, error) {
-	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO tasks(project_id,title,prompt,state,connection_id,session_id,
-	 execution_config,adopted,launch_attempt,launched_at,finished_at,created_by_user_id,source_machine_id)
-	 VALUES($1,$2,'',$3,$4,$5,$6,1,$7,$8,$9,$10,$11) RETURNING id`, in.ProjectID, in.Title, in.State, in.ConnectionID, in.SessionID, in.ExecutionConfig, in.LaunchAttempt, in.LaunchedAt, in.FinishedAt, in.CreatedBy, in.SourceMachineID).Scan(&id)
-	return id, err
-}
-
 func (r tasks) EditState(ctx context.Context, id int64) (store.TaskEditState, error) {
 	var e store.TaskEditState
-	err := r.QueryRow(ctx, `SELECT state, execution_config, adopted, connection_id, project_id, binding_id, workspace_pin FROM tasks WHERE id = $1`, id).
-		Scan(&e.State, &e.ExecutionConfig, &e.Adopted, &e.ConnectionID, &e.ProjectID, &e.BindingID, &e.WorkspacePin)
+	err := r.QueryRow(ctx, `SELECT state, execution_config, connection_id, project_id, binding_id, workspace_pin FROM tasks WHERE id = $1`, id).
+		Scan(&e.State, &e.ExecutionConfig, &e.ConnectionID, &e.ProjectID, &e.BindingID, &e.WorkspacePin)
 	return e, notFound(err)
 }
 
@@ -364,14 +355,14 @@ UPDATE tasks SET
   launch_request_id = CASE WHEN $3 THEN 'task-' || id || '-' || $7 ELSE launch_request_id END,
   session_id = CASE WHEN $3 THEN NULL WHEN $4 IS NOT NULL THEN $4 ELSE session_id END,
   scheduled_hold = CASE WHEN $3 THEN 0 ELSE scheduled_hold END,
-  launched_at = CASE WHEN $4 IS NOT NULL THEN `+nowSQL+` ELSE COALESCE(launched_at,$8) END,
+  launched_at = CASE WHEN $4 IS NOT NULL THEN `+nowSQL+` ELSE launched_at END,
   last_error = CASE WHEN $3 THEN NULL WHEN $5 IS NOT NULL THEN $5 ELSE last_error END,
   finished_at = CASE WHEN $3 THEN NULL
-                     WHEN $6 AND finished_at IS NULL THEN COALESCE($9,`+nowSQL+`) ELSE finished_at END,
+                     WHEN $6 AND finished_at IS NULL THEN COALESCE($8,`+nowSQL+`) ELSE finished_at END,
   ready_at = CASE WHEN $3 THEN NULL ELSE ready_at END,
   updated_at = `+nowSQL+`
 WHERE id = $1 RETURNING launch_attempt, COALESCE(launch_request_id, '')`,
-		t.TaskID, string(t.To), t.BeginAttempt, sessionID, t.LastError, t.To.Finished(), newUUID(), t.ObservedStart, t.ObservedAt,
+		t.TaskID, string(t.To), t.BeginAttempt, sessionID, t.LastError, t.To.Finished(), newUUID(), t.ObservedAt,
 	).Scan(&attempt, &requestID)
 	return attempt, requestID, err
 }

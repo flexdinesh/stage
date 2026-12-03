@@ -110,7 +110,7 @@ func TestRegistryValidatesLinkSchemes(t *testing.T) {
 func TestRegistryRefusesWrappedSessions(t *testing.T) {
 	w := harness.Descriptor{Kind: "w", Name: "Wrapper", Sessions: harness.SessionsMachine, Wraps: &harness.Wraps{Origins: []string{"w-client"}}}
 	r := harness.MustRegistry(w, harness.Descriptor{Kind: "a", Name: "Agent", Sessions: harness.SessionsMachine, LocalProcesses: true, Attribution: harness.Attribution{Origin: &harness.Origin{}}})
-	if got := r.Refusal("a", "w-client"); got == nil || got.Reason != "This Agent session was started by Wrapper. Track it through Wrapper." {
+	if got := r.Refusal("a", "w-client"); got == nil || got.Reason != "This Agent session was started by Wrapper. Stage follows it through Wrapper." {
 		t.Fatalf("%+v", got)
 	}
 	for _, c := range []struct{ kind, origin string }{{"a", ""}, {"a", "cli"}, {"w", "w-client"}} {

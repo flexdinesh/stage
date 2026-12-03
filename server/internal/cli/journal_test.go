@@ -95,7 +95,6 @@ func TestJournalCommands(t *testing.T) {
 		{"task", "add", "--project", "1", "--title", "T", "--prompt", "P", "--notes", "legacy"},
 		{"task", "edit", "1", "--notes", "legacy"},
 		{"task", "edit", "1", "--initial-note", "legacy"},
-		{"sessions", "adopt", "--notes", "legacy"},
 	} {
 		code, _, _ := h.run("", args...)
 		if code == 0 {

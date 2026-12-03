@@ -50,9 +50,10 @@ func TestContractOpenCodeSessionSurface(t *testing.T) {
 		if _, err := pool.ExecContext(ctx, "INSERT INTO harness_connections(id,harness,machine_id) VALUES($1,$2,$3)", ref.ConnectionID, opencode.Kind, p.machine(t, pool)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.InsertProject(ctx, db.Project{Title: "Work", Bindings: []db.ProjectBinding{{
+		project, err := store.InsertProject(ctx, db.Project{Title: "Work", Bindings: []db.ProjectBinding{{
 			ConnectionID: ref.ConnectionID, ExternalProjectID: "proj", Workspace: "/workspace",
-		}}}); err != nil {
+		}}})
+		if err != nil {
 			t.Fatal(err)
 		}
 		obs, err := a.Observe(ctx, ref)
@@ -62,9 +63,17 @@ func TestContractOpenCodeSessionSurface(t *testing.T) {
 		if err := store.PutObservation(ctx, obs); err != nil {
 			t.Fatal(err)
 		}
-		task, created, err := store.AdoptSession(ctx, db.AdoptInput{Session: ref})
-		if err != nil || !created || task.State != db.StateNeedsInput {
-			t.Fatalf("adopted task %+v: %v", task, err)
+		// A task Stage launched into the session, waiting on its requests.
+		task, err := store.CreateTask(ctx, db.NewTask{ProjectID: project.ID, ConnectionID: ref.ConnectionID, Title: "Verify", Prompt: "Verify"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := store.EnsureSession(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.ExecContext(ctx, "UPDATE tasks SET state='needs_input',session_id=$1 WHERE id=$2", session, task.ID); err != nil {
+			t.Fatal(err)
 		}
 		reg := harness.MustRegistry(opencode.Descriptor)
 		svc := p.engine(t, store, reg, map[int64]execution.Adapter{ref.ConnectionID: a}, nil)

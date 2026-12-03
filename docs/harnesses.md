@@ -103,11 +103,11 @@ the role on the connection's machine.
 | --- | --- |
 | `Catalog` | `Health` reports reachability and instance identity. `Features` declares launch choices and operation availability for setup and task controls. |
 | `Inventory` | `Workspaces` reports harness workspace IDs, paths, availability and provenance. [Discovery](../server/internal/discovery/inventory.go) enriches local paths with read-only evidence from the file host's `machine.Ops.Inventory`. A failed read preserves the last inventory. A row the harness will not launch in sets `BlockedReason`; folder trust that depends on Git layout declares a `TrustRule` that `machine.Ops` settles. See [workspace evidence](discovery.md) and [eligibility](discovery.md#eligibility). |
-| `Sessions` | `Observe` supplies normalized snapshots, including replies when available. `Opening` reads the first prompt and `Attention` lists sessions surfaced to Stage. The observer uses these snapshots and the coordinator applies them to tracked tasks. |
+| `Sessions` | `Observe` supplies normalized snapshots, including replies when available. `Attention` lists sessions surfaced to Stage. The observer uses these snapshots and the coordinator applies them to tracked tasks. |
 | `Launcher` | `Launch` applies the frozen intent and saves durable checkpoints. `Stop` interrupts a scoped session when available. The coordinator owns dispatch and reconciliation. |
 
 Use [`execution.As[T]`](../server/internal/execution/optional.go) for
-`LinkResolver`, `SessionSearcher`, `SessionNamer`, `WorkspaceFeatures`, `WorkspaceAdder`,
+`LinkResolver`, `SessionNamer`, `WorkspaceFeatures`, `WorkspaceAdder`,
 `Correlator`, `EventSource`, `Interactive`, `ActivityReader` and `Actor`. The adapter implements the Go interface.
 A partial adapter such as a worker proxy must also advertise the trait in
 its ready snapshot. The trait says whether the interface is callable.
@@ -184,19 +184,6 @@ Implement session rename with `execution.SessionNamer` and declare
 interface; otherwise declare it unavailable with a reason. Stage calls it
 only after a task title change for a session it launched. See
 [session rename](execution.md#session-rename).
-
-Implement roster search with `execution.SessionSearcher` and declare
-`OpSessionSearch` on the owning connection. Return bounded pages of
-harness-listed metadata, including eligible completed sessions still
-listed by the harness. Supply known origin for the Stage wrapper policy.
-The Claude adapter checks only a bounded transcript prefix for origin
-on matches from the roster. Declare an unavailable reason when the
-harness or worker cannot safely enumerate. Keep collection browsing
-behind the human route, independent of Attention, the watch set and
-named lookup and adoption. Keep provider pagination and query rules in
-the adapter. Preserve a continuation when filtering leaves a short or
-empty native page. [Session search API](api.md#session-search) ·
-[Current harness scope](execution.md#session-search)
 
 ### Adding workspaces
 
@@ -280,7 +267,7 @@ degrades through declared availability.
 | --- | --- | --- |
 | Display fact | Show a harness detail such as an endpoint or extra usage information. | `execution.Fact` carries a label, value and tone in status, an observation or an action result. |
 | Scoped action | Relay a harness-specific operation such as labelling a session. | Declare the target, inputs, confirmation, caller authorization and availability. Connection setup uses the connector. Session and project actions use `execution.Actor` and capability declarations. The owner validates opaque input. |
-| Typed operation | Let Stage decide whether it can launch, stop, adopt, read a reply or opening, list attention, search for sessions, launch with images, respond, deliver messages, manage, edit or reorder the native queue, read activity, add a workspace or browse folders. | Declare each [`execution.Op`](../server/internal/execution/ops.go) with availability and a reason when unavailable. Use `WorkspaceFeatures` for a workspace-specific declaration. |
+| Typed operation | Let Stage decide whether it can launch, stop, read a reply, list attention, launch with images, respond, deliver messages, manage, edit or reorder the native queue, read activity, add a workspace or browse folders. | Declare each [`execution.Op`](../server/internal/execution/ops.go) with availability and a reason when unavailable. Use `WorkspaceFeatures` for a workspace-specific declaration. |
 | Launch option | Pass a choice, boolean or text value at launch, such as a harness worktree option. | Declare the field in capabilities and validate and translate it from `execution.Config`. Mark it `Fixed` (with a `Default`) when the harness has no setting of its own, so forms offer no "Harness default"; add `ValueNotes` or `UnavailableValues` (with reasons) where a value needs explaining or can't apply on this machine. |
 | Descriptor policy | Apply a Stage invariant such as launch recovery, attribution, identity or completion from a closure signal. | Declare it in the descriptor. Stage interprets the policy for every kind that uses it. A harness whose `respond` lists only some request kinds declares `unlistedRequests` with where to answer the rest (Codex: permission requests, MCP elicitations and secret questions; OpenCode: forms with conditions, hidden or external fields; T3: permission requests). |
 

@@ -4,14 +4,12 @@ import { fakeApi } from "./fake-transport.mjs";
 import { canStart, canStop, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
-  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", adopted: false, readiness: null, needs: [], ...extra,
+  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", readiness: null, needs: [], ...extra,
 });
 
-test("an adopted backlog session keeps its launch controls in the harness", () => {
-  const adopted = task(1, { adopted: true });
-  assert.equal(canStart(adopted), false);
-  assert.equal(isFullyEditable(adopted), false);
-  assert.equal(isFullyEditable(task(2)), true);
+test("only backlog work is fully editable", () => {
+  assert.equal(isFullyEditable(task(1)), true);
+  assert.equal(isFullyEditable(task(1, { state: "failed" })), false);
 });
 
 test("a task waits only while blocked on its needs", () => {
@@ -28,16 +26,19 @@ test("wait target lists the needs", () => {
   assert.equal(waitTarget(task(1)), "");
 });
 
-test("start is offered for startable states, blocked excluded, never for an adopted session", () => {
+test("start is offered for startable states, blocked excluded", () => {
   assert.equal(canStart(task(1)), true);
   assert.equal(canStart(task(1, { needs: [3], readiness: "blocked" })), false);
   assert.equal(canStart(task(1, { state: "failed" })), true);
   assert.equal(canStart(task(1, { state: "running" })), false);
-  assert.equal(canStart(task(1, { adopted: true })), false);
-  assert.equal(canStart(task(1, { adopted: true, state: "failed" })), false);
 });
 
-test("HTTP contract: needs, trees and adopt calls", async () => {
+test("a blank prompt does not block start: Stage sends the title", () => {
+  assert.equal(canStart(task(1, { prompt: "" })), true);
+  assert.equal(canStart(task(1, { prompt: "  \n" })), true);
+});
+
+test("HTTP contract: needs and trees calls", async () => {
   const calls = [];
   const { api } = fakeApi(async (path, options) => {
     calls.push({ path: new URL(path, "http://stage.test").pathname + new URL(path, "http://stage.test").search, method: options.method ?? "GET", body: options.body === undefined ? undefined : JSON.parse(options.body) });
@@ -56,7 +57,6 @@ test("HTTP contract: needs, trees and adopt calls", async () => {
   await api.archiveTask(7);
   await api.unarchiveTask(7);
   await api.tasks({ project: 2, closed: "true" });
-  await api.adoptSession({ connectionId: 1, externalSessionId: "a/b" }, { title: "Plan" });
   await api.claimTask(7);
   await api.reportTask(7, { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" });
   await api.releaseTask(7);
@@ -75,7 +75,6 @@ test("HTTP contract: needs, trees and adopt calls", async () => {
     { path: "/tasks/7/archive", method: "POST", body: undefined },
     { path: "/tasks/7/unarchive", method: "POST", body: undefined },
     { path: "/tasks?project=2&closed=true", method: "GET", body: undefined },
-    { path: "/connections/1/sessions/a%2Fb/adopt", method: "POST", body: { title: "Plan" } },
     { path: "/tasks/7/claim", method: "POST", body: undefined },
     { path: "/tasks/7/report", method: "POST", body: { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" } },
     { path: "/tasks/7/release", method: "POST", body: undefined },

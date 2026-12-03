@@ -401,8 +401,6 @@ export interface HarnessDescriptor {
   reason?: string;
   /** This server has connection setup for it (/harnesses/{kind}/status and friends). */
   connectable: boolean;
-  /** How its sessions are named when tracking one (the Track session field's hint); absent: the generic hint. */
-  sessionHint?: string;
   discoveryHint?: string;
 }
 /** Full sync progress and the last completed sync, when the harness reports them. */
@@ -578,9 +576,7 @@ export interface HarnessModel extends HarnessChoice {
 export type OperationId =
   | "launch"
   | "stop"
-  | "adopt"
   | "reply"
-  | "opening"
   | "attention"
   | "images"
   | "respond"
@@ -712,8 +708,6 @@ export interface Task {
   needs: number[];
   /** Tasks that need this one, by id. */
   dependents: number[];
-  /** Tracks an existing harness session (prompt ""); stage never starts, restarts or duplicates it. */
-  adopted: boolean;
   /** All of a manual task's needs completed (the ready notification episode); null otherwise. */
   readyAt: string | null;
   /** Recurring schedule that spawned this task. */
@@ -736,7 +730,7 @@ export interface Task {
   createdAt: string;
   /** User id of its creator (a schedule's creator for a task the schedule spawned). */
   createdBy: number;
-  /** Machine whose agent gateway forwarded the create or adoption; null when not through a gateway or spawned by a schedule. */
+  /** Machine whose agent gateway forwarded the create; null when not through a gateway or spawned by a schedule. */
   sourceMachineId: number | null;
   updatedAt: string;
   /** When the task entered its current state (latest event into it); null without one. */
@@ -1193,14 +1187,6 @@ export interface Activity {
   at: string;
 }
 
-export interface AdoptSessionRequest {
-  projectId?: number;
-  newProjectTitle?: string;
-  title?: string;
-  initialNote?: string;
-  treeId?: number;
-}
-
 export interface TaskList {
   tasks: Task[];
 }
@@ -1220,8 +1206,6 @@ export interface CreateTaskRequest {
   treeId?: number;
   /** Tasks this one needs (not with start). */
   needs?: number[];
-  /** Also need this session (adopted as a task first). */
-  needsSession?: SessionRef;
   /** Omitted inherits the tree's. */
   startMode?: StartMode;
   /** Staged uploads to attach (max 8). */
@@ -1400,38 +1384,6 @@ export interface TaskListQuery {
   /** Omitted: open tasks only; true: archived or in a done/archived tree; all: both. */
   closed?: "true" | "all";
 }
-
-export interface SessionPreview {
-  session: SessionRef;
-  task: Task | null;
-  project: Project | null;
-  title: string;
-  workspace?: string;
-  unavailableReason?: string;
-}
-
-export interface SessionSearchResult {
-  session: SessionRef;
-  title?: string;
-  workspace?: string;
-  startedAt?: string;
-  eligibility: { available: boolean; reason?: string };
-  trackedTaskId?: number;
-}
-
-export interface SessionSearchPage {
-  sessions: SessionSearchResult[];
-  nextCursor?: string;
-}
-
-/** The adopted task's first own user message. */
-export interface OpeningItem {
-  itemId: string;
-  text: string;
-  truncated: boolean;
-  updatedAt: string;
-}
-export interface OpeningPromptResponse { item: OpeningItem | null; }
 
 // ---- Snippets ----
 

@@ -15,9 +15,7 @@ export function prefillConfig(connection: Pick<HarnessConnection, "newTaskConfig
 export const OPERATION_LABELS: Record<OperationId, string> = {
   launch: "Start tasks",
   stop: "Stop from Stage",
-  adopt: "Track existing sessions",
   reply: "Show the final reply",
-  opening: "Show a tracked session's first prompt",
   attention: "Waiting sessions in the inbox",
   images: "Prompt images",
   respond: "Answer approvals and questions in Stage",
@@ -33,7 +31,7 @@ export const OPERATION_LABELS: Record<OperationId, string> = {
   directoryBrowse: "Browse folders for paths",
 };
 
-const OPERATIONS: readonly OperationId[] = ["launch", "stop", "adopt", "images", "respond", "send", "steer", "queue", "queueManage", "queueEdit", "queueReorder", "activity", "sessionRename"];
+const OPERATIONS: readonly OperationId[] = ["launch", "stop", "images", "respond", "send", "steer", "queue", "queueManage", "queueEdit", "queueReorder", "activity", "sessionRename"];
 
 /** One line of a connection's capability list. */
 export interface CapabilityLine {
@@ -94,7 +92,7 @@ function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchC
 
 /** A task's launch config as a list row's run line: short values, and the whole config for hover. */
 export interface RunSummary {
-  /** The model (absent for an adopted session that named none), then each non-default choice, in launch order. */
+  /** The model, then each non-default choice, in launch order. */
   values: string[];
   /** No model was chosen: the line leads with a muted "default model" (Stage does not know which model that is). */
   defaultModel: boolean;
@@ -104,11 +102,11 @@ export interface RunSummary {
 
 /**
  * The run line's content: launchParts as bare values (a boolean option keeps its label, "Worktree on"), led by the
- * default model when none was chosen. An adopted session ran whatever its harness chose, so it never claims a default.
+ * default model when none was chosen.
  */
-export function runSummary(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined, adopted = false): RunSummary {
+export function runSummary(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): RunSummary {
   const entries = launchEntries(config, caps);
-  const defaultModel = !adopted && (config == null || config.model === "");
+  const defaultModel = config == null || config.model === "";
   const values = entries.map((e) => (e.flag ? `${e.label} ${e.value.toLowerCase()}` : e.value));
   const detail = [...(defaultModel ? ["Model: Harness default"] : []), ...entries.map((e) => `${e.label}: ${e.value}`)].join(" · ");
   return { values, defaultModel, detail };

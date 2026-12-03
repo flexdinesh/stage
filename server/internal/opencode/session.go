@@ -180,21 +180,6 @@ func runID(s session) string {
 	}
 	return s.ID + "/" + strconv.FormatInt(s.Time.Busy, 10)
 }
-func (a *Adapter) Opening(ctx context.Context, ref execution.SessionRef, full bool) (*execution.Reply, error) {
-	s, e := a.readSession(ctx, ref)
-	if e != nil {
-		return nil, e
-	}
-	limit := 2000
-	if full {
-		limit = 1_000_000
-	}
-	reply, e := a.reply(ctx, s, "user", "asc", limit)
-	if e == nil && reply == nil {
-		return nil, execution.ErrNoReply
-	}
-	return reply, e
-}
 func (a *Adapter) Stop(ctx context.Context, ref execution.SessionRef) error {
 	if !a.valid(ref) {
 		return execution.ErrNotFound
