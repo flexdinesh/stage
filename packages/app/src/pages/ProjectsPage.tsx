@@ -6,8 +6,9 @@ import type { PreferenceStorage } from "../platform/index.ts";
 import { useHarnesses, useInvalidateProjects, useProjectGroups, useTasks } from "../api/queries.ts";
 import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../components/HarnessMark.tsx";
-import type { AddedWorkspace, ProjectGroup, Task } from "../api/types.ts";
+import type { AddedWorkspace, Harness, ProjectGroup, Task } from "../api/types.ts";
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
+import { DuplicateHintLabel } from "../components/DuplicateHint.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
 import { HarnessFacts } from "../components/HarnessPresentation.tsx";
 import { IconPencil, IconPlus } from "../components/icons.tsx";
@@ -38,7 +39,7 @@ import {
 } from "../components/ui.tsx";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { useSearchParam } from "../lib/params.ts";
-import { duplicateGroupTitles, isCurrentGroup } from "../lib/projectGroups.ts";
+import { duplicateHints, duplicateHintText, groupDuplicateFacts, isCurrentGroup, type DuplicateHint } from "../lib/projectGroups.ts";
 
 const FORM_ID = "new-project-form";
 
@@ -177,17 +178,19 @@ function ProjectRowsSkeleton({ title }: { title: string }) {
 }
 
 /** A project row: its title links to the project; the pencil (on hover or focus, always on touch) renames it in place. */
-function ProjectRow({ project: p, counts: c, duplicate, connections }: {
+function ProjectRow({ project: p, counts: c, kinds, hint, connections }: {
   project: ProjectGroup;
   counts: Counts | null;
-  duplicate: boolean;
+  /** Its harnesses, as marks after the title. */
+  kinds: readonly Harness[];
+  /** What tells it from same-named projects. */
+  hint: DuplicateHint | undefined;
   connections: WorkspaceConnections;
 }) {
   const [renaming, setRenaming] = useState(false);
   const pencil = useRef<HTMLButtonElement>(null);
   useFocusOnClose(renaming, () => pencil.current);
-  const harnesses = useHarnesses();
-  const kinds = groupHarnesses(p.members, (id) => (harnesses.active(id) ? harnesses.harness(id) : null), useHarnessOrder());
+  const { kindName } = useHarnesses();
   return (
     <Row className={cx(PROJECT_ROW, "group/project")}>
       {/* Phone: the field takes the pencil's column too. */}
@@ -195,12 +198,12 @@ function ProjectRow({ project: p, counts: c, duplicate, connections }: {
         {renaming ? <ProjectTitleField project={p} size="row" onDone={() => setRenaming(false)} /> : (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
-              aria-label={duplicate ? `${p.title}, project #${p.id}` : undefined}>{p.title}</TextLink>
-            {duplicate ? <Meta>#{p.id}</Meta> : null}
+              aria-label={hint === undefined ? undefined : `${p.title}, ${duplicateHintText(hint, kinds.map(kindName))}`}>{p.title}</TextLink>
+            <DuplicateHintLabel hint={hint} />
             <HarnessMarks kinds={kinds} />
           </div>
         )}
-        <GroupSummary group={p} connections={connections} disambiguate={duplicate} />
+        <GroupSummary group={p} connections={connections} disambiguate={hint !== undefined} />
       </div>
       <Meta className={cx(ROW_COUNTS, "flex flex-col tabular")}>
         <span>
@@ -247,7 +250,11 @@ export function ProjectsPage() {
   const groups = projects.data?.groups ?? [];
   const fetched = groups.filter((group) => filter === "all" || isCurrentGroup(group) === (filter === "active"));
   const list = sort === "recent" ? byRecent(fetched) : fetched;
-  const duplicates = duplicateGroupTitles(list);
+  const harnesses = useHarnesses();
+  const order = useHarnessOrder();
+  const harnessOf = (id: number) => (harnesses.active(id) ? harnesses.harness(id) : null);
+  const kinds = new Map(list.map((g) => [g.id, groupHarnesses(g.members, harnessOf, order)]));
+  const hints = duplicateHints(list.map((g) => groupDuplicateFacts(g, harnesses, kinds.get(g.id) ?? [])));
   const title = filter === "history" ? "Project history" : filter === "all" ? "All projects" : "Current projects";
   const empty = filter === "active" ? <>No projects with current workspaces. <TextLink to="/projects?archived=history">View project history</TextLink> or <TextLink to="/settings/connections">connect a harness</TextLink>.</>
     : filter === "history" ? "No empty, retired or archived projects." : "No projects yet.";
@@ -298,7 +305,7 @@ export function ProjectsPage() {
           {list.length === 0 ? <div className="p-3"><Muted>{empty}</Muted></div> : <RowList>
             {list.map((p) => (
               <ProjectRow key={p.id} project={p} counts={counts === null ? null : counts.get(p.id) ?? { total: 0, active: 0 }}
-                duplicate={duplicates.has(p.title.toLowerCase())} connections={connections} />
+                kinds={kinds.get(p.id) ?? []} hint={hints.get(p.id)} connections={connections} />
             ))}
           </RowList>}
         </Panel>

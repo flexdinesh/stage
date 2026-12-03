@@ -1,5 +1,5 @@
 import type { Api } from "../api/client.ts";
-import type { Destination, GroupEditInput, GroupWorkspace, ProjectGroup } from "../api/types.ts";
+import type { Destination, GroupEditInput, GroupWorkspace, Project, ProjectBinding, ProjectGroup } from "../api/types.ts";
 import type { HostConnection } from "../platform/index.ts";
 import { hostAccessScope } from "./host.ts";
 
@@ -36,16 +36,125 @@ export function renamedTitle(input: string, current: string): string | null {
   return next === "" || next === current ? null : next;
 }
 
-/** Lowercased titles shared by two or more of the projects, which then show their ids. */
-export function duplicateGroupTitles(groups: readonly { title: string }[]): Set<string> {
-  const seen = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const group of groups) {
-    const title = group.title.toLowerCase();
-    if (seen.has(title)) duplicates.add(title);
-    seen.add(title);
+/** What can tell a project apart from others with the same title. */
+export interface DuplicateFacts {
+  id: number;
+  title: string;
+  /** Labels of its live connections; of its replaced ones when none is live. */
+  connections: readonly string[];
+  /** The harnesses it runs on now, as its marks show them. */
+  harnesses: readonly string[];
+  /** Its primary workspace path ("" when unknown). */
+  path: string;
+  /** Whether any of its workspaces is on a live connection. */
+  live: boolean;
+}
+
+/**
+ * The one thing that tells a project from its same-named copies: its connection's label, its harness (the marks
+ * already say it, so no text), the shortest folder that differs, `offline` on a copy no live connection holds, else
+ * its id.
+ */
+export type DuplicateHint =
+  | { kind: "connection"; text: string }
+  | { kind: "harness" }
+  | { kind: "folder"; text: string }
+  | { kind: "offline" }
+  | { kind: "id"; text: string };
+
+/**
+ * Hints for projects whose title (ignoring case) is shared. Within each set of copies, the first factor that is known
+ * and different for every copy wins: connection, harness, folder, liveness, then id. Unique titles get none; with
+ * liveness, only the offline copies get one.
+ */
+export function duplicateHints(projects: readonly DuplicateFacts[]): Map<number, DuplicateHint> {
+  const byTitle = new Map<string, DuplicateFacts[]>();
+  for (const project of projects) {
+    const title = project.title.toLowerCase();
+    byTitle.set(title, [...(byTitle.get(title) ?? []), project]);
   }
-  return duplicates;
+  const hints = new Map<number, DuplicateHint>();
+  for (const copies of byTitle.values()) {
+    if (copies.length < 2) continue;
+    for (const [id, hint] of copyHints(copies)) hints.set(id, hint);
+  }
+  return hints;
+}
+
+function copyHints(copies: readonly DuplicateFacts[]): [number, DuplicateHint][] {
+  if (allDistinct(copies.map((c) => setKey(c.connections))))
+    return copies.map((c) => [c.id, { kind: "connection", text: unique(c.connections).join(", ") }]);
+  if (allDistinct(copies.map((c) => setKey(c.harnesses)))) return copies.map((c) => [c.id, { kind: "harness" }]);
+  const folders = distinctFolders(copies.map((c) => c.path));
+  if (folders !== null) return copies.map((c, i) => [c.id, { kind: "folder", text: `${folders[i] ?? ""}/` }]);
+  if (allDistinct(copies.map((c) => (c.live ? "live" : "offline"))))
+    return copies.filter((c) => !c.live).map((c) => [c.id, { kind: "offline" }]);
+  return copies.map((c) => [c.id, { kind: "id", text: `#${c.id}` }]);
+}
+
+/** Every value known ("" is unknown) and no two alike. */
+function allDistinct(values: readonly string[]): boolean {
+  return values.every((v) => v !== "") && new Set(values).size === values.length;
+}
+
+const unique = (values: readonly string[]): string[] => [...new Set(values)];
+const setKey = (values: readonly string[]): string => unique(values).toSorted().join("\n");
+
+/**
+ * The shortest tail that differs across the paths: the folder names themselves, else their parent chains one level
+ * at a time (`src`, then `work/src`). Null when no depth sets them all apart.
+ */
+function distinctFolders(paths: readonly string[]): string[] | null {
+  const parts = paths.map((path) => path.split(/[\\/]/).filter((part) => part !== ""));
+  if (parts.some((p) => p.length === 0)) return null;
+  const deepest = Math.max(...parts.map((p) => p.length));
+  for (let depth = 0; depth < deepest; depth++) {
+    const values = parts.map((p) => (depth === 0 ? (p.at(-1) ?? "") : p.slice(Math.max(0, p.length - 1 - depth), -1).join("/")));
+    if (allDistinct(values)) return values;
+  }
+  return null;
+}
+
+/** A project's facts from its bindings (the sidebar's projects); `harnesses` are its marks. */
+export function projectDuplicateFacts(
+  project: Pick<Project, "id" | "title"> & { bindings: readonly Pick<ProjectBinding, "connectionActive" | "connectionLabel" | "workspace" | "primary">[] },
+  harnesses: readonly string[],
+): DuplicateFacts {
+  const live = project.bindings.filter((b) => b.connectionActive);
+  const held = live.length > 0 ? live : project.bindings;
+  return {
+    id: project.id,
+    title: project.title,
+    connections: held.map((b) => b.connectionLabel).filter((label) => label !== ""),
+    harnesses,
+    path: (held.find((b) => b.primary) ?? held[0])?.workspace ?? "",
+    live: live.length > 0,
+  };
+}
+
+/** A project group's facts from its workspaces (the Projects page); `harnesses` are its marks. */
+export function groupDuplicateFacts(
+  group: Pick<ProjectGroup, "id" | "title" | "members">,
+  connection: { label: (id: number) => string; active: (id: number) => boolean },
+  harnesses: readonly string[],
+): DuplicateFacts {
+  const live = group.members.filter((m) => m.catalogState === "listed" && connection.active(m.connectionId));
+  const held = live.length > 0 ? live : group.members;
+  return {
+    id: group.id,
+    title: group.title,
+    connections: held.map((m) => connection.label(m.connectionId)).filter((label) => label !== ""),
+    harnesses,
+    path: held[0]?.path ?? "",
+    live: live.length > 0,
+  };
+}
+
+/** The hint as words, for an accessible name ("stage, worker"). */
+export function duplicateHintText(hint: DuplicateHint, harnessNames: readonly string[]): string {
+  if (hint.kind === "harness") return harnessNames.join(", ");
+  if (hint.kind === "offline") return "offline";
+  return hint.text;
 }
 
 /** The native bridge routes to the current server, before React can unmount the previous view. */

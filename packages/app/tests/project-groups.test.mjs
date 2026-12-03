@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
-import { canRunProjectActions, duplicateGroupTitles, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup, renamedTitle, requestGroupEdit } from "../src/lib/projectGroups.ts";
+import {
+  canRunProjectActions, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
+  projectDuplicateFacts, renamedTitle, requestGroupEdit,
+} from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
+
+const facts = (id, over = {}) => ({ id, title: "stage", connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
+const hintsOf = (projects) => Object.fromEntries(duplicateHints(projects));
+const groupMember = (connectionId, path, catalogState = "listed") => ({ connectionId, path, catalogState });
 
 test("same-title current groups remain distinct from each other and from project history", () => {
   const first = { id: 1, title: "Build", state: "current", archivedAt: null };
@@ -13,15 +20,88 @@ test("same-title current groups remain distinct from each other and from project
   const archived = { ...first, id: 5, archivedAt: "2026-11-27" };
   const current = [first, second, emptied, retired, archived].filter(isCurrentGroup);
   assert.deepEqual(current.map(({ id }) => id), [1, 2]);
-  assert.deepEqual([...duplicateGroupTitles(current)], ["build"]);
+  assert.deepEqual(hintsOf(current.map((g) => facts(g.id, { title: g.title }))), {
+    1: { kind: "id", text: "#1" },
+    2: { kind: "id", text: "#2" },
+  });
 });
 
-test("sidebar projects named alike across pinned, active and quiet lists are marked as duplicates", () => {
-  const pinned = [{ id: 14, title: "main" }];
-  const active = [{ id: 3, title: "scribbler" }];
-  const quiet = [{ id: 22, title: "Main" }, { id: 9, title: "dotfiles" }];
-  assert.deepEqual([...duplicateGroupTitles([...pinned, ...active, ...quiet])], ["main"]);
-  assert.deepEqual([...duplicateGroupTitles([...active, ...quiet])], []);
+test("a unique title gets no hint; titles differing only in case are copies", () => {
+  assert.deepEqual(hintsOf([facts(1, { title: "main" }), facts(2, { title: "Main", connections: ["worker"] }), facts(3, { title: "dotfiles" })]), {
+    1: { kind: "connection", text: "laptop" },
+    2: { kind: "connection", text: "worker" },
+  });
+});
+
+test("copies on different connections show their connection labels", () => {
+  assert.deepEqual(hintsOf([facts(1), facts(2, { connections: ["worker", "worker", "laptop"] })]), {
+    1: { kind: "connection", text: "laptop" },
+    2: { kind: "connection", text: "worker, laptop" },
+  });
+});
+
+test("copies on one connection with different harnesses rely on their marks", () => {
+  assert.deepEqual(hintsOf([facts(1), facts(2, { harnesses: ["codex"] })]), { 1: { kind: "harness" }, 2: { kind: "harness" } });
+});
+
+test("copies on one connection and harness show the shortest folder that differs", () => {
+  assert.deepEqual(hintsOf([facts(1), facts(2, { path: "/home/me/old/stage" })]), {
+    1: { kind: "folder", text: "src/" },
+    2: { kind: "folder", text: "old/" },
+  });
+  assert.deepEqual(hintsOf([facts(1, { path: "/a/stage" }), facts(2, { path: "/a/stage-old" })]), {
+    1: { kind: "folder", text: "stage/" },
+    2: { kind: "folder", text: "stage-old/" },
+  });
+  // Parents tie, so the chain grows a level.
+  assert.deepEqual(hintsOf([facts(1, { path: "/work/src/stage" }), facts(2, { path: "/play/src/stage" })]), {
+    1: { kind: "folder", text: "work/src/" },
+    2: { kind: "folder", text: "play/src/" },
+  });
+});
+
+test("a copy no live connection holds is offline when nothing else differs; the live copy stays clean", () => {
+  assert.deepEqual(hintsOf([facts(1, { harnesses: [], live: false }), facts(2)]), { 1: { kind: "offline" } });
+});
+
+test("copies alike in every way show their ids", () => {
+  assert.deepEqual(hintsOf([facts(20), facts(75923)]), { 20: { kind: "id", text: "#20" }, 75923: { kind: "id", text: "#75923" } });
+});
+
+test("three copies need a factor that sets every one apart", () => {
+  // Two share a connection, so connection loses; harnesses all differ.
+  assert.deepEqual(hintsOf([facts(1), facts(2, { harnesses: ["codex"] }), facts(3, { connections: ["worker"], harnesses: ["claude"] })]), {
+    1: { kind: "harness" }, 2: { kind: "harness" }, 3: { kind: "harness" },
+  });
+  // Unknown connection labels never count as different.
+  assert.deepEqual(hintsOf([
+    facts(1, { connections: [] }),
+    facts(2, { connections: ["worker"], path: "/home/me/old/stage" }),
+    facts(3, { connections: ["laptop"], path: "/x/stage" }),
+  ])[1], { kind: "folder", text: "src/" });
+});
+
+test("facts come from live bindings or members, else from replaced ones", () => {
+  const binding = { connectionActive: true, connectionLabel: "worker", workspace: "/src/stage", primary: false };
+  const replaced = { connectionActive: false, connectionLabel: "laptop", workspace: "/old/stage", primary: true };
+  assert.deepEqual(projectDuplicateFacts({ id: 1, title: "stage", bindings: [replaced, binding] }, ["t3"]), {
+    id: 1, title: "stage", connections: ["worker"], harnesses: ["t3"], path: "/src/stage", live: true,
+  });
+  assert.deepEqual(projectDuplicateFacts({ id: 2, title: "stage", bindings: [replaced] }, []), {
+    id: 2, title: "stage", connections: ["laptop"], harnesses: [], path: "/old/stage", live: false,
+  });
+  const connection = { label: (id) => (id === 7 ? "worker" : "laptop"), active: (id) => id === 7 };
+  assert.deepEqual(groupDuplicateFacts({ id: 3, title: "stage", members: [groupMember(4, "/old"), groupMember(7, "/new")] }, connection, ["t3"]), {
+    id: 3, title: "stage", connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
+  });
+  assert.equal(groupDuplicateFacts({ id: 4, title: "stage", members: [groupMember(7, "/gone", "retired")] }, connection, []).live, false);
+});
+
+test("a hint reads as words for accessible names", () => {
+  assert.equal(duplicateHintText({ kind: "connection", text: "worker" }, []), "worker");
+  assert.equal(duplicateHintText({ kind: "harness" }, ["T3 Code", "Codex"]), "T3 Code, Codex");
+  assert.equal(duplicateHintText({ kind: "offline" }, []), "offline");
+  assert.equal(duplicateHintText({ kind: "id", text: "#20" }, []), "#20");
 });
 
 test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {

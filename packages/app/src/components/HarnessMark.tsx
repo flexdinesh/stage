@@ -7,7 +7,7 @@ import { harnessSlots } from "../harnesses/index.ts";
 import { cx } from "./ui.tsx";
 
 /** One harness's mark, named by its title (`label` false: decorative, beside text that already names it). */
-export function HarnessMark({ kind, size = 12, label = true, className }: { kind: Harness; size?: number; label?: boolean; className?: string }) {
+export function HarnessMark({ kind, size = 12, label = true, className }: { kind: Harness; size?: number; label?: boolean; className?: string | undefined }) {
   const { kindName } = useHarnesses();
   const { Mark } = harnessSlots(kind);
   const name = kindName(kind);
@@ -25,21 +25,23 @@ export function HarnessMark({ kind, size = 12, label = true, className }: { kind
 }
 
 /**
- * The harnesses a project or tree runs on, as a row of marks with a 3px gap, in the server's harness order. Past `max`
- * the rest fold into a `+n`. Nothing for none. One label names them all ("Runs on T3 Code, Codex").
+ * The harnesses a project or tree runs on, as an overlapped stack in the server's harness order: each mark after the
+ * first tucks 2px under the one before, its covered edge masked off with a 1px gap, so the stack reads on any ground
+ * and every mark keeps its shape at 12px.
+ * Past `max` the rest fold into a `+n`. Nothing for none. One label names them all ("Runs on T3 Code, Codex").
  */
-export function HarnessMarks({ kinds, size = 12, max = 4, className }: { kinds: readonly Harness[]; size?: number; max?: number; className?: string }) {
+export function HarnessMarks({ kinds, size = 12, max = 3, className }: { kinds: readonly Harness[]; size?: number; max?: number; className?: string }) {
   const { kindName } = useHarnesses();
   if (kinds.length === 0) return null;
   const shown = kinds.slice(0, max);
   const rest = kinds.length - shown.length;
   const label = `Runs on ${kinds.map(kindName).join(", ")}`;
   return (
-    <span role="img" aria-label={label} title={label} className={cx("inline-flex shrink-0 items-center gap-[3px]", className)}>
-      {shown.map((k) => (
-        <HarnessMark key={k} kind={k} size={size} label={false} />
+    <span role="img" aria-label={label} title={label} className={cx("inline-flex shrink-0 items-center", className)}>
+      {shown.map((k, i) => (
+        <HarnessMark key={k} kind={k} size={size} label={false} className={i === 0 ? undefined : "-ml-0.5 mark-tucked"} />
       ))}
-      {rest > 0 ? <span className="font-mono text-label text-muted tabular">+{rest}</span> : null}
+      {rest > 0 ? <span className="ml-1 font-mono text-label text-muted tabular">+{rest}</span> : null}
     </span>
   );
 }

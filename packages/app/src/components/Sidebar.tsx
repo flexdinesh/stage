@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { useProjects, useTasks, useTrees } from "../api/queries.ts";
+import { useHarnesses, useProjects, useTasks, useTrees } from "../api/queries.ts";
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
-import { duplicateGroupTitles } from "../lib/projectGroups.ts";
+import { duplicateHints, duplicateHintText, projectDuplicateFacts, type DuplicateHint } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
 import { projectHarnesses } from "../lib/harnessSets.ts";
+import { DuplicateHintLabel } from "./DuplicateHint.tsx";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconMore } from "./icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
@@ -49,16 +50,10 @@ export function navRowClass(active: boolean, touch = false, fill = true): string
 
 /**
  * A row's open work as one neutral count in a fixed 2ch slot, so counts line up down the sidebar; nothing for a row with
- * none, so quiet names keep their room (`reserve`: an empty slot, so harness marks before it line up). The breakdown is
- * the tooltip and screen-reader text.
+ * none, so quiet rows end on their marks. The breakdown is the tooltip and screen-reader text.
  */
-export function LoadCount({ load, reserve = false }: { load: ProjectLoad; reserve?: boolean }) {
-  if (load.open === 0)
-    return reserve ? (
-      <span aria-hidden className="flex shrink-0 font-mono text-meta-sm">
-        <span className="min-w-[2ch]" />
-      </span>
-    ) : null;
+export function LoadCount({ load }: { load: ProjectLoad }) {
+  if (load.open === 0) return null;
   const count = capCount(load.open);
   // A capped count's "+" hangs past the two-digit slot, so "99+" keeps the column.
   const hang = count.endsWith("+");
@@ -83,12 +78,13 @@ export function LoadCount({ load, reserve = false }: { load: ProjectLoad; reserv
 }
 
 /**
- * A scope row: the row button picks the scope; `actions` (a project's menu) sits at its right edge, else a spacer
- * keeps the counts aligned. `editing` replaces the row button (a rename in place).
+ * A scope row: the row button picks the scope and ends on its marks, then its count, at the right edge. `actions` (a
+ * project's menu) lays over that end on laptop, shown on hover, keyboard focus or while open; on touch it follows the
+ * row, and a spacer keeps counts aligned where there is none. `editing` replaces the row button (a rename in place).
  */
 function ProjectItem({
   label,
-  suffix,
+  hint,
   mono = true,
   harnesses = [],
   selected,
@@ -99,8 +95,8 @@ function ProjectItem({
   touch,
 }: {
   label: string;
-  /** Muted text after the label: the id that tells same-named projects apart. */
-  suffix?: string | undefined;
+  /** What tells it from same-named projects, after the label. */
+  hint?: DuplicateHint | undefined;
   mono?: boolean;
   /** The harnesses its workspaces run on, as marks before the count. */
   harnesses?: readonly Harness[];
@@ -111,8 +107,9 @@ function ProjectItem({
   editing?: ReactNode;
   touch: boolean;
 }) {
+  const overlay = !touch && editing === undefined && actions !== undefined && actions !== null;
   return (
-    <li className={cx("group/project flex items-stretch", selected ? activeRowClass : "hover:bg-panel")}>
+    <li className={cx("group/project relative flex items-stretch", selected ? activeRowClass : "hover:bg-panel")}>
       {editing ?? (
         <button
           type="button"
@@ -120,15 +117,27 @@ function ProjectItem({
           onClick={onSelect}
           className={cx(navRowClass(selected, touch, false), "flex-1")}
         >
-          <span className={cx("min-w-0 flex-1 truncate", mono && "font-mono text-detail")}>
-            {label}
-            {suffix === undefined ? null : <span className="font-normal text-muted"> {suffix}</span>}
+          <span className={cx("flex min-w-0 flex-1 items-center gap-1.5", mono && "font-mono text-detail")}>
+            <span className="min-w-0 truncate">{label}</span>
+            <DuplicateHintLabel hint={hint} />
           </span>
-          <HarnessMarks kinds={harnesses} />
-          <LoadCount load={load} reserve={harnesses.length > 0} />
+          {/* At least the menu's width with the row's end padding, so a laid-over menu never covers the label. */}
+          <span
+            className={cx(
+              "flex shrink-0 items-center justify-end gap-2.5",
+              !touch && "min-w-[calc(var(--spacing-control-sm)-0.625rem)]",
+              overlay &&
+                "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0 group-has-[:popover-open]/project:opacity-0",
+            )}
+          >
+            <HarnessMarks kinds={harnesses} />
+            <LoadCount load={load} />
+          </span>
         </button>
       )}
-      {actions ?? <span aria-hidden className="w-control-sm shrink-0" />}
+      {overlay ? (
+        <span className="absolute inset-y-0 right-0 flex w-control-sm items-center justify-center">{actions}</span>
+      ) : (actions ?? (touch || editing !== undefined ? <span aria-hidden className="w-control-sm shrink-0" /> : null))}
     </li>
   );
 }
@@ -137,10 +146,10 @@ function ProjectItem({
  * A project in the scope picker. Its menu (on hover or focus, always on touch) opens the project page, renames it in
  * the row, or pins it to the top.
  */
-function ProjectNavItem({ project, harnesses, duplicate, selected, load, pinned, onSelect, onTogglePin, onOpen, touch }: {
+function ProjectNavItem({ project, harnesses, hint, selected, load, pinned, onSelect, onTogglePin, onOpen, touch }: {
   project: { id: number; title: string };
   harnesses: readonly Harness[];
-  duplicate: boolean;
+  hint: DuplicateHint | undefined;
   selected: boolean;
   load: ProjectLoad;
   pinned: boolean;
@@ -152,10 +161,12 @@ function ProjectNavItem({ project, harnesses, duplicate, selected, load, pinned,
   const menu = useMenu();
   const [renaming, setRenaming] = useState(false);
   useFocusOnClose(renaming, () => document.getElementById(menu.triggerId));
+  const { kindName } = useHarnesses();
+  const named = hint === undefined ? project.title : `${project.title}, ${duplicateHintText(hint, harnesses.map(kindName))}`;
   return (
     <ProjectItem
       label={project.title}
-      suffix={duplicate ? `#${project.id}` : undefined}
+      hint={hint}
       harnesses={harnesses}
       selected={selected}
       load={load}
@@ -167,15 +178,16 @@ function ProjectNavItem({ project, harnesses, duplicate, selected, load, pinned,
           <IconButton
             small
             icon={IconMore}
-            label={`Actions for ${project.title}${duplicate ? ` #${project.id}` : ""}`}
+            label={`Actions for ${named}`}
             title="Project actions"
             {...menu.triggerProps}
             className={cx(
               "self-center focus-visible:opacity-100",
-              !touch && "opacity-0 group-hover/project:opacity-100 group-has-[:popover-open]/project:opacity-100",
+              !touch &&
+                "opacity-0 transition-opacity duration-150 group-hover/project:opacity-100 group-has-[:focus-visible]/project:opacity-100 group-has-[:popover-open]/project:opacity-100",
             )}
           />
-          <Menu menu={menu} label={`${project.title} actions`} align="right" className="w-44">
+          <Menu menu={menu} label={`${named} actions`} align="right" className="w-44">
             <MenuItem onSelect={onOpen}>Open project</MenuItem>
             <MenuItem onSelect={() => setRenaming(true)}>Rename</MenuItem>
             <MenuItem onSelect={onTogglePin}>{pinned ? "Unpin" : "Pin to top"}</MenuItem>
@@ -228,14 +240,16 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
     if (!SCOPED_PATHS.includes(location.pathname)) void navigate("/");
     onPick?.();
   };
-  const duplicates = duplicateGroupTitles([...lists.pinned, ...lists.active, ...lists.quiet]);
   const order = useHarnessOrder();
+  const listed = [...lists.pinned, ...lists.active, ...lists.quiet];
+  const kinds = new Map(listed.map((p) => [p.id, projectHarnesses(p.bindings, order)]));
+  const hints = duplicateHints(listed.map((p) => projectDuplicateFacts(p, kinds.get(p.id) ?? [])));
   const item = (p: (typeof lists.active)[number]) => (
     <ProjectNavItem
       key={p.id}
       project={p}
-      harnesses={projectHarnesses(p.bindings, order)}
-      duplicate={duplicates.has(p.title.toLowerCase())}
+      harnesses={kinds.get(p.id) ?? []}
+      hint={hints.get(p.id)}
       selected={scope.projectId === p.id}
       load={loads.get(p.id) ?? EMPTY_LOAD}
       pinned={scope.pinned.includes(p.id)}
@@ -317,7 +331,7 @@ export function SideLink({ to, icon, label, count }: { to: string; icon: ReactNo
     <NavLink to={to} end={to === "/"} className={({ isActive }) => navRowClass(isActive)}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count === undefined ? null : <span className="mr-control-sm flex shrink-0">{count}</span>}
+      {count === undefined ? null : <span className="flex shrink-0">{count}</span>}
     </NavLink>
   );
 }
