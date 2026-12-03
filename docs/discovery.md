@@ -11,7 +11,10 @@ unplaced row to a single group when the normalized origin and known
 subpath match. Without that evidence, a known subpath on the same attested
 Git common directory or a canonical non-Git directory on the same
 attested host can match. An unknown Git subpath, a bare path or a label
-cannot establish membership. Multiple owners or competing move candidates
+cannot establish membership. A row that has a legacy binding from an import
+or a remote or local evidence match (and no manual anchor) falls back to
+that binding's project, so it joins the project it already belongs to
+instead of a new one. Multiple owners or competing move candidates
 give the row its own group. Evidence refresh can add members and suggest
 related projects. Existing memberships remain fixed until a person edits
 them, so fresh evidence cannot undo a separation.

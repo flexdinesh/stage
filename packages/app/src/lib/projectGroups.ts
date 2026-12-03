@@ -1,6 +1,7 @@
 import type { Api } from "../api/client.ts";
-import type { Destination, GroupEditInput, GroupWorkspace, Project, ProjectBinding, ProjectGroup } from "../api/types.ts";
+import type { Destination, GroupEditInput, GroupWorkspace, Harness, Project, ProjectGroup } from "../api/types.ts";
 import type { HostConnection } from "../platform/index.ts";
+import { groupHarnesses } from "./harnessSets.ts";
 import { hostAccessScope } from "./host.ts";
 
 export const isCurrentGroup = (group: ProjectGroup): boolean =>
@@ -52,20 +53,20 @@ export interface DuplicateFacts {
 
 /**
  * The one thing that tells a project from its same-named copies: its connection's label, its harness (the marks
- * already say it, so no text), the shortest folder that differs, `offline` on a copy no live connection holds, else
- * its id.
+ * already say it, so no text), the shortest folder that differs, `empty` on a copy with no listed workspace on a live
+ * connection, else its id.
  */
 export type DuplicateHint =
   | { kind: "connection"; text: string }
   | { kind: "harness" }
   | { kind: "folder"; text: string }
-  | { kind: "offline" }
+  | { kind: "empty" }
   | { kind: "id"; text: string };
 
 /**
  * Hints for projects whose title (ignoring case) is shared. Within each set of copies, the first factor that is known
  * and different for every copy wins: connection, harness, folder, liveness, then id. Unique titles get none; with
- * liveness, only the offline copies get one.
+ * liveness, only the empty copies get one.
  */
 export function duplicateHints(projects: readonly DuplicateFacts[]): Map<number, DuplicateHint> {
   const byTitle = new Map<string, DuplicateFacts[]>();
@@ -87,8 +88,8 @@ function copyHints(copies: readonly DuplicateFacts[]): [number, DuplicateHint][]
   if (allDistinct(copies.map((c) => setKey(c.harnesses)))) return copies.map((c) => [c.id, { kind: "harness" }]);
   const folders = distinctFolders(copies.map((c) => c.path));
   if (folders !== null) return copies.map((c, i) => [c.id, { kind: "folder", text: `${folders[i] ?? ""}/` }]);
-  if (allDistinct(copies.map((c) => (c.live ? "live" : "offline"))))
-    return copies.filter((c) => !c.live).map((c) => [c.id, { kind: "offline" }]);
+  if (allDistinct(copies.map((c) => (c.live ? "live" : "empty"))))
+    return copies.filter((c) => !c.live).map((c) => [c.id, { kind: "empty" }]);
   return copies.map((c) => [c.id, { kind: "id", text: `#${c.id}` }]);
 }
 
@@ -115,24 +116,7 @@ function distinctFolders(paths: readonly string[]): string[] | null {
   return null;
 }
 
-/** A project's facts from its bindings (the sidebar's projects); `harnesses` are its marks. */
-export function projectDuplicateFacts(
-  project: Pick<Project, "id" | "title"> & { bindings: readonly Pick<ProjectBinding, "connectionActive" | "connectionLabel" | "workspace" | "primary">[] },
-  harnesses: readonly string[],
-): DuplicateFacts {
-  const live = project.bindings.filter((b) => b.connectionActive);
-  const held = live.length > 0 ? live : project.bindings;
-  return {
-    id: project.id,
-    title: project.title,
-    connections: held.map((b) => b.connectionLabel).filter((label) => label !== ""),
-    harnesses,
-    path: (held.find((b) => b.primary) ?? held[0])?.workspace ?? "",
-    live: live.length > 0,
-  };
-}
-
-/** A project group's facts from its workspaces (the Projects page); `harnesses` are its marks. */
+/** A project group's facts from its workspaces (the Projects page and the sidebar); `harnesses` are its marks. */
 export function groupDuplicateFacts(
   group: Pick<ProjectGroup, "id" | "title" | "members">,
   connection: { label: (id: number) => string; active: (id: number) => boolean },
@@ -150,10 +134,34 @@ export function groupDuplicateFacts(
   };
 }
 
+/**
+ * The sidebar's harness marks and duplicate hints per project, from its group's workspaces as the Projects page reads
+ * them (a legacy binding is history, not liveness). None until the groups and connections load, so a row never
+ * flashes a wrong hint or mark; a project without a group counts as having no workspace.
+ */
+export function sidebarProjectFacts(
+  projects: readonly Pick<Project, "id" | "title">[],
+  groups: readonly Pick<ProjectGroup, "id" | "members">[] | undefined,
+  connection: { label: (id: number) => string; active: (id: number) => boolean; harness: (id: number) => Harness | null },
+  order: readonly Harness[],
+): { kinds: Map<number, Harness[]>; hints: Map<number, DuplicateHint> } {
+  if (groups === undefined) return { kinds: new Map(), hints: new Map() };
+  const members = new Map(groups.map((g) => [g.id, g.members]));
+  const harnessOf = (id: number) => (connection.active(id) ? connection.harness(id) : null);
+  const kinds = new Map<number, Harness[]>();
+  const facts = projects.map((p) => {
+    const group = { id: p.id, title: p.title, members: members.get(p.id) ?? [] };
+    const marks = groupHarnesses(group.members, harnessOf, order);
+    kinds.set(p.id, marks);
+    return groupDuplicateFacts(group, connection, marks);
+  });
+  return { kinds, hints: duplicateHints(facts) };
+}
+
 /** The hint as words, for an accessible name ("stage, worker"). */
 export function duplicateHintText(hint: DuplicateHint, harnessNames: readonly string[]): string {
   if (hint.kind === "harness") return harnessNames.join(", ");
-  if (hint.kind === "offline") return "offline";
+  if (hint.kind === "empty") return "no workspace";
   return hint.text;
 }
 

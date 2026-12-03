@@ -233,3 +233,45 @@ func TestImportRemoteMatchHonorsDeclines(t *testing.T) {
 		t.Fatal("laptop connection machine")
 	}
 }
+
+// A workspace whose only legacy binding came from a remote match joins that
+// binding's project when it is grouped, instead of splitting into a new
+// catalog project (as rows that migration 0048 left unplaced did).
+func TestGroupingKeepsRemoteMatchedWorkspaceInItsProject(t *testing.T) {
+	s, ctx, pool := twoMachineStore(t)
+	local := s.ActiveID(LocalMachine, "t3")
+	laptop := ws("laptop-stage", "/Users/b/code/stage", remote("github.com/o/stage", "."))
+	sync := func(conn int64, w execution.WorkspaceInfo) {
+		t.Helper()
+		if _, _, err := s.SyncWorkspaceInventory(ctx, conn, []execution.WorkspaceInfo{w}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync(local, ws("stage", "/home/a/stage", remote("github.com/o/stage", ".")))
+	p, ok := byTitle(t, s, ctx, "stage")
+	if !ok {
+		t.Fatal("local import")
+	}
+	sync(laptopT3, laptop)
+	if b, ok := bindingOn(t, s, ctx, p.ID, laptopT3); !ok || b.Rule != "remote" {
+		t.Fatalf("laptop binding %+v", b)
+	}
+	// No membership, no historical project and no other grouped row: only the remote binding names the project.
+	mustExec(t, pool, `UPDATE external_projects SET group_project_id=NULL, group_revision=0, historical_project_id=NULL`)
+	sync(laptopT3, laptop)
+	var group *int64
+	if err := pool.QueryRow(`SELECT group_project_id FROM external_projects WHERE connection_id=?`, laptopT3).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	if group == nil || *group != p.ID {
+		got := int64(0)
+		if group != nil {
+			got = *group
+		}
+		t.Fatalf("laptop workspace group %d, want project %d", got, p.ID)
+	}
+	var catalog int
+	if err := pool.QueryRow(`SELECT count(*) FROM projects WHERE catalog_group`).Scan(&catalog); err != nil || catalog != 0 {
+		t.Fatalf("catalog projects %d, %v", catalog, err)
+	}
+}

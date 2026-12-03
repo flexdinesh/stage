@@ -1,5 +1,5 @@
 // Which harnesses a project, tree or workspace group runs on, for its row of harness marks (components/HarnessMark.tsx).
-import type { GroupWorkspace, Harness, ProjectBinding } from "../api/types.ts";
+import type { GroupWorkspace, Harness } from "../api/types.ts";
 
 /**
  * Distinct kinds in `order` (the server's descriptor order); kinds it doesn't list follow, alphabetically, so a row
@@ -11,11 +11,6 @@ export function harnessSet(kinds: Iterable<Harness>, order: readonly Harness[]):
     return i === -1 ? order.length : i;
   };
   return [...new Set(kinds)].toSorted((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-}
-
-/** A project's harnesses: its bindings on live connections (a replaced connection's binding is history). */
-export function projectHarnesses(bindings: readonly Pick<ProjectBinding, "harness" | "connectionActive">[], order: readonly Harness[]): Harness[] {
-  return harnessSet(bindings.filter((b) => b.connectionActive).map((b) => b.harness), order);
 }
 
 /**
