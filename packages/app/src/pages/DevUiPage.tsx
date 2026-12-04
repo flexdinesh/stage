@@ -1,7 +1,7 @@
 // Primitives gallery (/dev/ui): every shared component in its states, for visual checks in both themes and at
 // phone width. Unlinked and lazy-loaded; not a product page.
 import { useState, type ReactNode } from "react";
-import { IconBell, IconClose, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
+import { IconArrowRight, IconBell, IconClose, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
 import { RequestCard, RowRequestControls, RowRequestLine } from "../components/Requests.tsx";
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
@@ -45,6 +45,7 @@ import {
   Input,
   KeyHints,
   Kbd,
+  linkClass,
   Marker,
   Menu,
   MenuGroup,
@@ -197,14 +198,20 @@ function FixedOptionDemo({ title, unavailable }: { title: string; unavailable?: 
 const BUSY_ERROR = new ApiError(409, "The turn has ended. Send a new message.", "session_busy");
 
 /** One composer with its own draft, as task detail holds it. */
-function ComposerDemo({ state, initial = "", unavailable = false, error, sent }: {
-  state: string; initial?: string; unavailable?: boolean; error?: unknown; sent?: Delivery;
+function ComposerDemo({ state, initial = "", unavailable = false, elsewhere, error, sent }: {
+  state: string; initial?: string; unavailable?: boolean; elsewhere?: string; error?: unknown; sent?: Delivery;
 }) {
   const [draft, setDraft] = useState(initial);
   const [receipt, setReceipt] = useState(sent === undefined ? undefined : { delivery: sent, at: FIXTURE_ACTIVITY.at });
   const operations = unavailable ? { steer: { available: false, reason: "This session cannot be steered." }, queue: { available: false, reason: "Queue messages in Hosted." } } : FIXTURE_DELIVERY;
-  const delivery = composerDelivery(state, operations, { ready: true, count: 0 }, "Hosted");
-  return <SessionComposer harness="Hosted" {...delivery} draft={draft} onDraft={setDraft} result={receipt === undefined ? { error } : { receipt }} onSend={(mode) => {
+  const refused = elsewhere === undefined ? undefined : { available: false, reason: elsewhere };
+  const session = refused === undefined ? undefined : { send: refused, steer: refused, queue: refused };
+  const delivery = composerDelivery(state, operations, { ready: true, count: 0 }, "Hosted", session);
+  const away = session === undefined ? {} : {
+    forward: <CopyButton text="hosted --app --resume 4f1c" label="Copy resume command" small />,
+    destination: <a href="#composer" className={`${linkClass("rest")} inline-flex items-center gap-1`}>Session actions <IconArrowRight size={12} /></a>,
+  };
+  return <SessionComposer harness="Hosted" {...delivery} {...away} draft={draft} onDraft={setDraft} result={receipt === undefined ? { error } : { receipt }} onSend={(mode) => {
     setReceipt({ delivery: mode, at: new Date().toISOString() });
     setDraft("");
   }} />;
@@ -587,6 +594,8 @@ export function DevUiPage() {
         <ComposerDemo state="running" initial="Also verify the empty response." />
         <ComposerDemo state="done" sent="send" />
         <ComposerDemo state="running" unavailable />
+        <ComposerDemo state="done" initial="Ship it once the checks pass." elsewhere="This session continues in Hosted App; reply there." />
+        <ComposerDemo state="running" elsewhere="Moving to Hosted App. Reply there once it opens." />
         <ComposerDemo state="running" initial="Run the live test again." error={BUSY_ERROR} />
       </Section>
 

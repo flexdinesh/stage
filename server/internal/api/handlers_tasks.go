@@ -289,6 +289,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			}
 			d, _ := s.registry().Lookup(task.HarnessKind())
 			out.Facts = d.DisplayFacts(obs.Facts)
+			out.SessionOperations = execution.SessionOperations(obs.Operations)
 			if obs.Branch != "" || obs.Directory != "" {
 				out.Reported = &reportedJSON{Branch: obs.Branch, Directory: obs.Directory}
 			}

@@ -104,7 +104,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
     ready: requests.ready,
     count: requests.requests.length,
     ...(unlisted ? { unlisted } : {}),
-  }, harness);
+  }, harness, current ? task.sessionOperations : undefined);
   const reasons = !connectionActive ? [retiredHint(harness)]
     : caps.isError && operations === undefined ? ["Message delivery is unavailable."] : delivery.reasons;
 
@@ -196,7 +196,10 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                 <SessionComposer
                   harness={harness}
                   buttons={connectionActive && requests.error === null ? delivery.buttons : []}
+                  blocked={connectionActive && requests.error === null ? delivery.blocked : []}
                   reasons={requests.error === null ? reasons : ["Pending requests could not be checked."]}
+                  notice={connectionActive && requests.error === null ? delivery.notice : []}
+                  forward={action === null ? null : <SessionActionButton action={action} name={harness} connectionId={connectionId} small />}
                   draft={draft.text}
                   onDraft={draft.setText}
                   onSend={(mode) => draft.send(queueSession, sessionMessage(draft.text, mode, task.state, task.stateRevision))}

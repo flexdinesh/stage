@@ -99,8 +99,13 @@ func (a *Adapter) Send(ctx context.Context, ref execution.SessionRef, m executio
 	if ref.ConnectionID != a.conn {
 		return execution.ErrNotFound
 	}
-	if state, _ := a.handoff(ref.ExternalSessionID); state == handoffOpen {
+	// A session in Claude Desktop, or moving there, takes no message from
+	// Stage (its observation says so; this is the backstop).
+	switch state, _ := a.handoff(ref.ExternalSessionID); {
+	case state == handoffOpen:
 		return &execution.Busy{Reason: busyDesktop}
+	case state == handoffParked || a.movingNow(ref.ExternalSessionID):
+		return &execution.Busy{Reason: busyMoving}
 	}
 	if op != execution.OpSend {
 		return a.deliverMessage(ctx, ref.ExternalSessionID, m)
@@ -110,6 +115,9 @@ func (a *Adapter) Send(ctx context.Context, ref execution.SessionRef, m executio
 	s, err := a.read(ctx, ref.ExternalSessionID, true)
 	if err != nil {
 		return err
+	}
+	if reason := a.messageBlock(s); reason != "" {
+		return &execution.Busy{Reason: reason}
 	}
 	if err := a.sendable(s); err != nil {
 		return err

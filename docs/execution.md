@@ -895,6 +895,22 @@ carries a `confirm` and the caller sent no `Stage-Action-Confirmed: 1`.
 The app shows the applied `confirm` like a declared one. A state never makes
 an unavailable action available; an older worker that omits states leaves the
 declarations as they are, and the harness still refuses an invalid request.
+A session's observation can also carry `operations`: `{op: {available,
+reason}}` for the message operations `send`, `steer` and `queue`
+(`execution.SessionOps`), when that session can't take one now although
+the connection can (it continues in another app, or is moving there).
+Stage stores it with the observation and serves it on task detail as
+`sessionOperations` (`execution.SessionOperations`: other operations
+dropped, a blank reason filled in). The composer narrows the connection's
+operations with it: a refused delivery shows disabled with the reason
+before anyone types, the draft reads only, and the session's open or
+resume button and Session actions sit beside the reason. A state never
+makes an unavailable operation available. A harness that reports none
+(an older worker, or one with nothing to say) leaves delivery as declared
+(ADR 0008 P2). The adapter's `Busy` on Send stays the backstop for a stale
+page, agents and the API; Stage doesn't refuse a message from the stored
+observation itself.
+
 A session action from the task's own session is 403
 `self_action_forbidden` ([ADR 0011](adr/0011-agent-operation-parity.md#never-on-its-own-work)):
 closing a session can infer completion.
@@ -1881,9 +1897,18 @@ to run on that machine.
   Desktop didn't open: <reason>. The session is stopped; use Open in
   Claude Desktop to try again."), and the retry, its turn now over, needs
   no confirm. Once open, **Links** `command` is `claude
-  --desktop --resume <uuid>`, and send, steer and queue are `Busy` ("This
-  session continues in Claude Desktop; reply there."); Stage keeps
-  observing the session list and transcript.
+  --desktop --resume <uuid>`, and the observation reports send, steer and
+  queue unavailable ("This session continues in Claude Desktop; reply
+  there."), so the composer reads only before anyone types; Send returns
+  the same `Busy` as the backstop. Stage keeps observing the session list
+  and transcript. While the session is moving (parked, a handoff or Move
+  now running, or pending with its first turn over so the handoff starts
+  now) the observation reports them unavailable with "Moving to Claude
+  Desktop. Reply there once it opens.", and Send, steer and queue return
+  that `Busy`: a message would race the handoff. A pending session whose
+  first turn still runs takes steer and queue as before (a queued message
+  only delays the handoff until it is delivered), and a failed handoff
+  stays in the CLI and takes messages.
 - **Health** is `claude auth status --json`, reused for 30 seconds:
   unavailable when logged out or when Claude reports another config
   directory than the connection's.

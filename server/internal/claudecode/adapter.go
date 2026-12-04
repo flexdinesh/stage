@@ -106,12 +106,14 @@ type Adapter struct {
 	beforePark func()
 
 	// desktopDir holds the Claude Desktop handoff markers ("": none);
-	// handing the sessions a handoff or park runs for (desktop.go).
+	// handing the sessions a handoff or park runs for, moving those a
+	// stop and `claude --desktop` runs for (desktop.go).
 	desktopDir  string
 	platform    string
 	parkTimeout time.Duration
 	handingMu   sync.Mutex
 	handing     map[string]bool
+	moving      map[string]bool
 
 	// versionMu guards the cached `claude --version` and machine check.
 	versionMu  sync.Mutex
@@ -170,7 +172,7 @@ func New(o Options) *Adapter {
 		conn: o.Connection, cli: o.CLI, identity: o.Identity, launchWait: o.LaunchWait, now: o.Now, log: o.Logger,
 		hooks: o.Hooks, imageRoot: o.ImageRoot, settleDelays: o.SettleDelays, alive: o.ProcessAlive,
 		inventory: o.Inventory, lockWait: o.StateLockWait,
-		desktopDir: desktopDir, platform: o.Platform, parkTimeout: o.DesktopParkTimeout, handing: map[string]bool{}, hostCheck: o.DesktopHost,
+		desktopDir: desktopDir, platform: o.Platform, parkTimeout: o.DesktopParkTimeout, handing: map[string]bool{}, moving: map[string]bool{}, hostCheck: o.DesktopHost,
 		roster: &roster{cli: o.CLI, ttl: o.RosterTTL, now: o.Now},
 		logs:   &transcripts{now: o.Now},
 	}

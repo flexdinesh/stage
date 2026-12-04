@@ -149,6 +149,13 @@ with `execution.As` after checking availability.
 | `queueReorder` | `QueueReorderer` moves a queued message before another, or to the end with an empty target. Return `ErrNotFound` once it left the queue, `Busy` when the target left, and success for its current position. | `adapter.queueChange` |
 | `activity` | `ActivityReader.Activity` reads a scoped session ref, including past attempts, and returns recent items oldest first with the plan and changed files. Use the requested limit and set `Truncated` when older items exist. | `adapter.activity` |
 
+An operation the connection offers may still not fit one session now (it
+continues in another app, say). Report that on its observation:
+`Observation.Operations` with `send`, `steer` or `queue` unavailable and
+the reason, so the composer shows it before anyone types, and keep
+returning `Busy` from `Interactive.Send` as the backstop. Leave it out
+when the session takes messages ([execution](execution.md#actions-and-facts)).
+
 Return `Invalid` if a caller supplies an unsupported delivery. Keep the
 session data in the harness and expose harness-specific activity details
 through its own UI slot. OpenCode probes the native operations in OpenAPI

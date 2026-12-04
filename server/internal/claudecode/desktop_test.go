@@ -368,6 +368,9 @@ func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
 	if n := len(desktopCalls(f)); n != 1 {
 		t.Fatalf("retried: %d desktop calls", n)
 	}
+	if got.Operations != nil {
+		t.Fatalf("failed handoff operations %+v", got.Operations)
+	}
 	if err := a.Send(t.Context(), ref, execution.Message{Text: "carry on"}); err != nil {
 		t.Fatalf("send after failed handoff: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	gosync "sync"
@@ -1646,5 +1647,57 @@ func TestTaskDetailReportsHarnessWorkspace(t *testing.T) {
 	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &cleared)
 	if cleared.Reported != nil {
 		t.Fatalf("reported neither, got %+v", *cleared.Reported)
+	}
+}
+
+// Task detail carries the current session's own message availability its
+// harness reports (message operations only, a reason on each refusal), and
+// omits it when the harness reports none.
+func TestTaskDetailSessionOperations(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.project("/w/session-ops")
+	tk := e.task(p.ID, "ops", nil)
+	type detail struct {
+		SessionOperations map[string]execution.Availability `json:"sessionOperations"`
+	}
+	var started task
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", tk.ID), nil, 200, &started)
+	e.poll()
+	var before detail
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &before)
+	if before.SessionOperations != nil {
+		t.Fatalf("unreported session operations %+v", before.SessionOperations)
+	}
+	ref := db.SessionRef{ConnectionID: 1, ExternalSessionID: *started.ExternalSessionID}
+	o, err := e.store.Observation(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Operations = map[execution.Op]execution.Availability{
+		execution.OpSend:  {Reason: "Reply in the other app."},
+		execution.OpSteer: {},
+		execution.OpStop:  {Reason: "Not a message operation."},
+	}
+	if err := e.store.PutObservation(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	var after detail
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &after)
+	want := map[string]execution.Availability{
+		"send":  {Reason: "Reply in the other app."},
+		"steer": {Reason: "The harness can't take this message for this session now."},
+	}
+	if !reflect.DeepEqual(after.SessionOperations, want) {
+		t.Fatalf("session operations %+v, want %+v", after.SessionOperations, want)
+	}
+	o.Operations = nil
+	if err := e.store.PutObservation(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	var cleared detail
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &cleared)
+	if cleared.SessionOperations != nil {
+		t.Fatalf("cleared session operations %+v", cleared.SessionOperations)
 	}
 }

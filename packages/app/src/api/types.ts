@@ -970,6 +970,11 @@ export interface TaskDetail extends Task {
   /** The current session's pushed data changes (native queue, usage); absent when its harness pushes none. */
   sessionPush?: SessionPush;
   facts?: HarnessFact[];
+  /**
+   * The current session's own availability of the message operations, which narrows the connection's (it can't take
+   * one now, e.g. it continues in another app); absent when its harness reports none.
+   */
+  sessionOperations?: Partial<Record<Delivery, { available: boolean; reason?: string }>>;
   /** Where the current session's harness says it works; absent when it reports neither. */
   reported?: { branch?: string; directory?: string };
   acceptances: Acceptance[];
