@@ -534,6 +534,31 @@ covered by the claim, so a later Start observes its own session as usual.
 A released claim no longer covers the attempt, and the task returns to
 backlog, which observations do not move.
 
+### Agent questions
+
+An agent working a claimed task asks the user with a `needs_input` report
+([ADR 0016](adr/0016-agent-run-tasks.md#agent-questions)): a question,
+optional options and a `requestId`. Under the task lock the coordinator
+stores it (one pending per task), records it as a task note, keeps the
+claim open and moves the task to `needs_input`; the transition drives the
+usual needs-input notification, push and dashboard row. The question is
+served as a session request (`Kind: "question"`, id `q<id>`, one
+question `answer` with the options and a free-text answer), so the app's
+Requests panel and `list_requests` read it with no harness behind it.
+`Requests` and `Respond` take this path first whenever the task has an
+open agent claim. An answer (a person, through the human-only respond
+route, [ADR 0021](adr/0021-agent-session-reads.md)) is stored with a
+conditional update, recorded as a task note and moves the task back to
+`running`; a revision guard keeps the first answer. A done or failed
+report, or a release, withdraws a pending question. The session Stage
+launched for a task, which Stage keeps following when it reports
+(self-report), is refused (`self_session_question`): it asks through its
+harness, whose request Stage shows, unless it claims the task first. The agent reads the
+answer and any notes people left since the claim from task detail's
+`agentInbox`; `wait_task` with `question` or `messageAfter` returns on
+them. A message is a plain task note, never a `send_message`.
+[Agent questions API](api.md#agent-questions)
+
 ### Run by
 
 A tree is run by Stage or by an agent ([ADR 0023](adr/0023-run-by.md)),

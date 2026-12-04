@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -66,6 +67,16 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 				kv(w, r.ID, "%s: %s", r.Kind, r.Title)
 				for _, o := range r.Options {
 					kv(w, "", "option %s (%s)", o.ID, o.Label)
+				}
+				for _, q := range r.Questions {
+					labels := make([]string, len(q.Options))
+					for i, o := range q.Options {
+						labels[i] = o.Label
+					}
+					kv(w, "", "question %s: %s", q.ID, q.Prompt)
+					if len(labels) > 0 {
+						kv(w, "", "  options: %s", strings.Join(labels, " | "))
+					}
 				}
 			}
 		})

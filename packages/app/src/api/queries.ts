@@ -688,14 +688,20 @@ export function useConnectionOperation(connectionId: number | null, op: Operatio
 
 /**
  * What a task's session waits on, when its connection offers operation `respond`. Read only while the task needs
- * input on an active connection; polled meanwhile. `ready`: whether the list is final for now (nothing to read, or
- * the first read answered), so a caller can tell "no requests" from "not read yet".
+ * input on an active connection; polled meanwhile. `agentRun`: an agent-run task, whose claimant's question Stage
+ * holds, so no connection gate applies. `ready`: whether the list is final for now (nothing to read, or the first read
+ * answered), so a caller can tell "no requests" from "not read yet".
  */
-export function useSessionRequests({ taskId, connectionId, needsInput }: { taskId: number | null; connectionId: number | null; needsInput: boolean }) {
+export function useSessionRequests({ taskId, connectionId, needsInput, agentRun }: {
+  taskId: number | null;
+  connectionId: number | null;
+  needsInput: boolean;
+  agentRun: boolean;
+}) {
   const api = useApi();
   const live = needsInput && taskId !== null;
-  const respond = useConnectionOperation(connectionId, "respond", live);
-  const respondable = respond.offered;
+  const respond = useConnectionOperation(connectionId, "respond", live && !agentRun);
+  const respondable = agentRun || respond.offered;
   const q = useQuery({
     queryKey: [...keys.requests, taskId],
     queryFn: () => api.taskRequests(taskId ?? 0),
@@ -703,7 +709,7 @@ export function useSessionRequests({ taskId, connectionId, needsInput }: { taskI
     refetchInterval: REQUESTS_POLL,
     retry: false,
   });
-  const ready = !live || (respond.known && (!respondable || q.isSuccess || q.isError));
+  const ready = !live || ((agentRun || respond.known) && (!respondable || q.isSuccess || q.isError));
   return { requests: live && respondable ? (q.data?.requests ?? NO_REQUESTS) : NO_REQUESTS, error: live && respondable ? q.error : null, ready };
 }
 

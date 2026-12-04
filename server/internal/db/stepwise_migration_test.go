@@ -116,6 +116,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	66: {{"start mode and tree agent claims dropped; run by kept", seedV0066DropStartMode, checkV0066DropStartMode}},
 	67: {{"existing claims are takeovers; self-reports recorded with their execution", seedV0067Claims, checkV0067SelfReports}},
 	68: {{"schedules run by stage; runs kept and accept ready", seedV0068ScheduleRunBy, checkV0068ScheduleRunBy}},
+	69: {{"one pending agent question per task; checks and cascade", seedV0040SharedAccess, checkV0069AgentQuestions}},
 }
 
 // seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped
@@ -1635,4 +1636,26 @@ func checkV0063DropStartAt(t *testing.T, pool *sqlite.DB) {
 	wantRows(t, pool, `SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH 'Needle'`, "8")
 	mustExec(t, pool, `INSERT INTO tasks(project_id,title,prompt,connection_id) VALUES(4,'new','p',4)`)
 	wantRows(t, pool, `SELECT max(id) FROM tasks`, "10")
+}
+
+func checkV0069AgentQuestions(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	mustExec(t, pool, `INSERT INTO agent_claims(id,task_id,launch_attempt,actor) VALUES(1,6,0,'agent')`)
+	mustExec(t, pool, `INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by) VALUES(6,1,'a','d','Which?','agent')`)
+	for _, q := range []string{
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by) VALUES(6,1,'b','d','Second?','agent')`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by,closed_at) VALUES(6,1,'a','d','Again?','agent',stage_now())`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by,closed_at) VALUES(6,1,'c','d','Who?','robot',stage_now())`,
+		`UPDATE agent_questions SET closed_at=stage_now(), close_reason='expired'`,
+		`UPDATE agent_questions SET answer='x', answered_by='robot', answered_at=stage_now()`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted %s", q)
+		}
+	}
+	mustExec(t, pool, `UPDATE agent_questions SET answer='Yes', answered_by='user', answered_at=stage_now()`)
+	mustExec(t, pool, `INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,options,asked_by) VALUES(6,1,'b','d','Next?','["A","B"]','user')`)
+	wantRows(t, pool, `SELECT id,request_id,options,COALESCE(answer,'null') FROM agent_questions ORDER BY id`, `1|a|[]|Yes`, `2|b|["A","B"]|null`)
+	mustExec(t, pool, `DELETE FROM tasks WHERE id=6`)
+	wantRows(t, pool, `SELECT count(*) FROM agent_questions`, "0")
 }

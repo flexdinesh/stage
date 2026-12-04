@@ -39,6 +39,10 @@ member of a tree run by Stage (`tree_run_by_stage`). MCP lists 65 tools.
 the task's own current session no longer takes that session over. Stage
 records the outcome and keeps following the session; only observations of
 the execution it reported in are held. It narrows [Takeover](#takeover).
+
+**Amended on 2026-12-04 by [Agent questions](#agent-questions):** a
+report also takes `needs_input`, a question to the user that keeps the
+claim open; people answer in Stage and leave the agent messages as notes.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -307,6 +311,46 @@ is one Stage does not follow; a self-reported one is still followed), and
 letting every observation after the report move the task (the reporting
 turn's tail flickered the task back to running, notified done twice and
 could infer a completion the report left for review).
+
+## Agent questions
+
+Accepted on 2026-12-04 (#611). An agent working a claimed task had no way
+to stop and ask the user through Stage: a launched session that needs
+input notifies and shows its request, an agent-run task could only finish.
+
+- **Ask.** `report_task` takes `state: "needs_input"` with `question`,
+  optional `options` (up to 10, unique) and `requestId`; summary, reason,
+  refs and complete are refused. It claims or takes over like any report,
+  records the question as a task note, keeps the claim open and moves the
+  task to `needs_input`, so the user gets the usual needs-input
+  notification and dashboard row. CLI: `task ask ID --question TEXT
+  [--option O]... [--wait]`. A done task refuses it.
+- **One at a time.** A task has at most one pending question
+  (`question_pending`); a retry with the same `requestId` replays.
+- **Reuse the session request shape.** The question is served as a
+  `question` request (`q<id>`, one question with the options and a free
+  answer) through the same `requests` and respond routes, so the app's
+  Requests panel, rows, notifications and `list_requests` need no second
+  shape. A new shape would duplicate the UI and the respond guard.
+- **People answer.** Per [ADR 0021](0021-agent-session-reads.md) the
+  respond route is a human route; agents read the question, they do not
+  answer it. The task's state revision keeps the first answer. The answer
+  is a task note and moves the task back to `running`.
+- **Read the answer.** `get_task` returns `agentInbox` (the claim's
+  questions and messages); `wait_task` with `question` returns once it is
+  answered or withdrawn, and with `messageAfter` on a newer message.
+- **Messages.** A person leaves a message as a task note; the inbox lists
+  notes people wrote since the claim, not the question or answer notes.
+  Messages never go through `send_message`, which stays a session action.
+- **Not from the launched session.** The session Stage launched for a
+  task, reporting as a [self-report](#self-report) would, is refused
+  (`self_session_question`): Stage keeps following it, so it asks through
+  its harness and Stage shows that request. Claiming the task first takes
+  it over, and then it may ask.
+- **Withdraw.** A done or failed report, or a release, closes a pending
+  question (`reported`, `released`).
+
+Paired migration 0069 adds `agent_questions`. No new MCP tool.
 
 ## Out of scope
 

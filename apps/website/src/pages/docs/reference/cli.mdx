@@ -22,7 +22,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | `stage task start\|stop\|dup ID` | start in a new harness session (requires completed prerequisites), stop, duplicate |
 | `stage task rm ID` | delete a task that never started and has no recorded work |
 | `stage task archive ID [--undo]` | archive a standalone task (`--undo` unarchives) |
-| `stage task wait ID [--until S,..] [--timeout 10m]` | wait for a state; exit 3 on timeout |
+| `stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after NOTE]` | wait for a state, an answer to question QID, or a message newer than NOTE; exit 3 on timeout |
 | `stage task notes ID ...` | the task's journal ([Journals](#journals)) |
 | `stage task reopen ID [--revision N] [--request-id KEY]` | reopen a completed task, your own included; `--revision` refuses it if the acceptance changed |
 | `stage task requests ID` | what the task's session waits on (you answer it in Stage or the harness) |
@@ -40,6 +40,7 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `stage task claim ID` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). A backlog member of a tree run by Stage is refused: run `stage tree edit TREE --run-by agent` first |
 | `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--no-complete] [--request-id KEY]` | report it done; completes it with the summary as its accepted result and releases dependents, unless `--no-complete` |
 | `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
+| `stage task ask ID --question TEXT\|- [--option O]... [--wait] [--timeout 1h] [--request-id KEY]` | ask the user: the task needs input until they answer in Stage, the claim stays open; `--wait` waits and prints the answer (exit 3 on timeout). One question at a time |
 | `stage task release ID` | hand it back unfinished (back to backlog) |
 
 `done` and `fail` also work without a claim on a task that is running, needs input, failed, interrupted, cancelled or done (awaiting review): they take it over, and Stage stops following a session it launched. They are how an agent finishes a task, its own included. Without `--request-id` the CLI derives the key from the task and report, so rerunning the same command is safe.

@@ -32,6 +32,9 @@ type taskDetailJSON struct {
 	// CurrentHandoffs: what the current launch attempt appended, one per
 	// need (empty when none).
 	CurrentHandoffs []db.Handoff `json:"currentHandoffs"`
+	// AgentInbox: questions and messages between the agent and the user
+	// under the agent claim agentRun shows (null without one).
+	AgentInbox *db.AgentInbox `json:"agentInbox"`
 }
 
 // sessionPushJSON tells a reader of on-demand session data when to re-read.

@@ -229,6 +229,9 @@ type TaskDetail struct {
 	Tree   *TreeDetail    `json:"tree"` // the task's tree (null outside one)
 	// CurrentHandoffs: what the current launch attempt appended, one per need.
 	CurrentHandoffs []db.Handoff `json:"currentHandoffs"`
+	// AgentInbox: the agent's questions and the user's messages under its
+	// claim (null when not agent-run).
+	AgentInbox *db.AgentInbox `json:"agentInbox"`
 }
 
 // TaskSession summarizes a recorded attempt for task detail.

@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 68; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 68 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0068 `schedule_run_by`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 69; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 69 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0069 `agent_questions`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -236,6 +236,25 @@ SHA-256 of the report body) in the same `Write` as its note, transition
 and acceptance, so a retry with the same key replays and different content
 is refused. A release ends it (`released`) with no request. Rows cascade
 with their task.
+
+`agent_questions` records what an agent asks the user on a claimed task
+([ADR 0016](adr/0016-agent-run-tasks.md#agent-questions)): `claim_id` is
+the claim it was asked under, `question` and `options` (a JSON array of
+strings, `[]` when none) what it asks, `asked_by` `agent` or `user`. A
+partial unique index allows one pending question (`answered_at` and
+`closed_at` null) per task; `(task_id, request_id)` is unique and `digest`
+(a SHA-256 of the report body) makes an ask replayable, sharing the
+report's request key space (a key used by an ask is refused for a report
+and the reverse). `note_id` and `answer_note_id` are the task notes that
+record the question and the answer (`ON DELETE SET NULL`); the answer
+sets `answer`, `answered_by` and `answered_at` with a conditional update,
+so a second answer finds none pending. A report or release of the claim
+closes a pending question (`closed_at`, `close_reason` `reported` or
+`released`) in the same `Write`. Task detail's `agentInbox` reads the
+claim's questions and, as messages, the task notes whose attribution
+actor is a person (`personal` or `human`) written since the claim's
+`claimed_at`, excluding the question and answer notes. Rows cascade with
+their task and claim.
 
 ## Run by
 
@@ -775,6 +794,11 @@ and paging. (Thread search was removed with API v3.)
   `schedule_runs_outcome_check`. Tests: the step-wise scenarios on both
   engines (runs kept, `ready` accepted, other values refused) and the
   `ScheduleRunByAgent*` contract cases.
+  Paired migration 0069 `agent_questions` (API v9, expand, [ADR
+  0016](adr/0016-agent-run-tasks.md#agent-questions)) adds
+  `agent_questions` ([Agent-run tasks](#agent-run-tasks)). A new table, no
+  backfill. Tests: the step-wise scenario (one pending per task, checks,
+  cascade) and the storetest contract cases on both engines.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

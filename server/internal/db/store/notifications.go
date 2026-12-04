@@ -68,6 +68,9 @@ type Notification struct {
 	ReadAt            *time.Time `json:"readAt"`
 	// CurrentState: the task's state or an external session's observed state. nil = unknown (deleted/unobserved).
 	CurrentState *TaskState `json:"currentState"`
+	// AgentRun: the task has an open agent claim now (ADR 0016); false for
+	// other entries.
+	AgentRun bool `json:"agentRun"`
 }
 
 // NewNotification is what the notifier records.

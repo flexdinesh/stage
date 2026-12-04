@@ -1,0 +1,46 @@
+// An agent-run task's exchange with people (the Agent view): the claimant's questions, their answers, and the
+// messages a person left it as task notes. Pure ordering, labels and the Message gate; UI in session/AgentView.tsx.
+import type { AgentInbox, AgentMessage, AgentQuestion, AgentRunActor, TaskState } from "../api/types.ts";
+
+/** One Conversation row, at the time it was asked or written. */
+export type ConversationItem =
+  | { kind: "question"; at: string; question: AgentQuestion }
+  | { kind: "message"; at: string; message: AgentMessage };
+
+/** Questions and messages interleaved oldest first; a tie keeps the question first, then the lower id. */
+export function conversation(inbox: Pick<AgentInbox, "questions" | "messages"> | null): ConversationItem[] {
+  if (inbox === null) return [];
+  const items: ConversationItem[] = [
+    ...inbox.questions.map((question): ConversationItem => ({ kind: "question", at: question.askedAt, question })),
+    ...inbox.messages.map((message): ConversationItem => ({ kind: "message", at: message.createdAt, message })),
+  ];
+  const id = (item: ConversationItem) => (item.kind === "question" ? item.question.id : item.message.id);
+  return items.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || Number(a.kind === "message") - Number(b.kind === "message") || id(a) - id(b));
+}
+
+/** Where a question stands: answered (by whom, when), withdrawn unanswered, or still waiting on the user. */
+export type QuestionStatus =
+  | { kind: "answered"; answer: string; by: AgentRunActor | null; at: string | null }
+  | { kind: "withdrawn"; at: string }
+  | { kind: "waiting" };
+
+export function questionStatus(q: Pick<AgentQuestion, "answer" | "answeredBy" | "answeredAt" | "closedAt">): QuestionStatus {
+  if (q.answer !== null) return { kind: "answered", answer: q.answer, by: q.answeredBy, at: q.answeredAt };
+  if (q.closedAt !== null) return { kind: "withdrawn", at: q.closedAt };
+  return { kind: "waiting" };
+}
+
+/** Who a Conversation line names: "agent", or "you" for the user (an unknown answerer reads "answered"). */
+export const speaker = (actor: AgentRunActor | null) => (actor === "user" ? "you" : actor === "agent" ? "agent" : null);
+
+/** Why a withdrawn question closed, as its status line's detail. */
+export const withdrawnText = (reason: AgentQuestion["closeReason"]) =>
+  reason === "reported" ? "Withdrawn · the agent reported" : reason === "released" ? "Withdrawn · the claim was released" : "Withdrawn";
+
+export const ANSWER_FIRST = "Answer the question above.";
+
+/**
+ * Why Send to agent is off: the task waits on the claimant's question (shown above the composer), which takes an
+ * answer, not a message. Null when a message can go.
+ */
+export const messageBlock = (t: { state: TaskState }): string | null => (t.state === "needs_input" ? ANSWER_FIRST : null);

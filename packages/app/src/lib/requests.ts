@@ -1,6 +1,6 @@
 // Answering what a task's session waits on (GET /tasks/:id/requests, POST /tasks/:id/requests/:rid). Any harness
 // whose connection offers operation `respond` lists requests; the harness stays authoritative, so its own client (Open
-// in / resume command) keeps answering too. Hooks: api/queries.ts useSessionRequests, useRespondRequest.
+// in / resume command) keeps answering too. An agent-run task lists its claimant's pending question the same way. Hooks: api/queries.ts useSessionRequests, useRespondRequest.
 import { ApiError } from "../api/client.ts";
 import type { HarnessChoice, RequestQuestion, RequestQuestionOption, RequestResponse, SessionRequest } from "../api/types.ts";
 
@@ -105,12 +105,26 @@ export function requestSummary(r: Pick<SessionRequest, "title" | "preview">): st
 export const respondFailure = (error: unknown): "expired" | "error" => (error instanceof ApiError && error.status === 404 ? "expired" : "error");
 
 /**
+ * Who a request waits on: a session's harness (`name` is its display name), or the claimant of an agent-run task,
+ * whose questions Stage holds.
+ */
+export type RequestTarget = { kind: "harness"; name: string } | { kind: "agent" };
+
+export const harnessTarget = (name: string): RequestTarget => ({ kind: "harness", name });
+export const AGENT_TARGET: RequestTarget = { kind: "agent" };
+
+/** The target as copy reads it: the harness's name, or "the agent". */
+export const targetName = (target: RequestTarget) => (target.kind === "agent" ? "the agent" : target.name);
+
+/**
  * A guarded answer lost (409 `already_answered`): the task moved on, or it was answered in Stage or in the harness first. Shown as a status,
  * not an error; the draft stays and the task refetches.
  */
 export const alreadyAnswered = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.code === "already_answered";
-export const ALREADY_ANSWERED = "Already answered, in Stage or in the harness.";
+export const alreadyAnsweredText = (target: RequestTarget) =>
+  target.kind === "agent" ? "Already answered, in Stage or by the agent." : "Already answered, in Stage or in the harness.";
 
-/** Copy for answered or expired requests; `harness` is its display name. */
-export const answeredText = (harness: string) => `Answered · waiting for ${harness}`;
-export const expiredText = (harness: string) => `Already answered in ${harness} or expired`;
+/** Copy for answered or expired (no longer pending) requests. */
+export const answeredText = (target: RequestTarget) => `Answered · waiting for ${targetName(target)}`;
+export const expiredText = (target: RequestTarget) =>
+  target.kind === "agent" ? "Already answered or withdrawn by the agent" : `Already answered in ${target.name} or expired`;

@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../src/api/client.ts";
 import {
-  ALREADY_ANSWERED,
+  AGENT_TARGET,
   allAnswered,
   alreadyAnswered,
+  alreadyAnsweredText,
   answeredText,
   answersResponse,
   draftOf,
   emptyDraft,
   expiredText,
   freeText,
+  harnessTarget,
   optionNote,
   optionResponse,
   pick,
@@ -19,6 +21,7 @@ import {
   requestSummary,
   respondFailure,
   rowRequestAction,
+  targetName,
 } from "../src/lib/requests.ts";
 import { requestsPath } from "../src/lib/taskSession.ts";
 
@@ -135,13 +138,23 @@ test("a 409 already_answered is a lost guarded answer, shown as a status; other 
   assert.equal(alreadyAnswered(new ApiError(404, "no longer pending")), false);
   assert.equal(alreadyAnswered(new Error("network")), false);
   assert.equal(respondFailure(new ApiError(409, "Already answered", "already_answered")), "error");
-  assert.equal(ALREADY_ANSWERED, "Already answered, in Stage or in the harness.");
+  assert.equal(alreadyAnsweredText(harnessTarget("Claude Code")), "Already answered, in Stage or in the harness.");
+  assert.equal(alreadyAnsweredText(AGENT_TARGET), "Already answered, in Stage or by the agent.");
 });
 
 test("copy and anchor", () => {
-  assert.equal(answeredText("Claude Code"), "Answered · waiting for Claude Code");
-  assert.equal(expiredText("Claude Code"), "Already answered in Claude Code or expired");
+  const harness = harnessTarget("Claude Code");
+  assert.equal(targetName(harness), "Claude Code");
+  assert.equal(answeredText(harness), "Answered · waiting for Claude Code");
+  assert.equal(expiredText(harness), "Already answered in Claude Code or expired");
   assert.equal(requestsPath(12), "/tasks/12/session#requests");
+});
+
+test("an agent-run task's question reads as waiting on the agent, never a harness", () => {
+  assert.equal(targetName(AGENT_TARGET), "the agent");
+  assert.equal(answeredText(AGENT_TARGET), "Answered · waiting for the agent");
+  // A 404: the agent reported or released before the answer landed.
+  assert.equal(expiredText(AGENT_TARGET), "Already answered or withdrawn by the agent");
 });
 
 test("an option's note hides a blank description or one repeating its label", () => {

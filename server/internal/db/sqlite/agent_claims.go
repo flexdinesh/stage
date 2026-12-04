@@ -22,11 +22,11 @@ type agentClaims struct{ *runner }
 
 func (t *tx) AgentClaims() store.AgentClaims { return agentClaims{t.r} }
 
-const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,ended_at IS NOT NULL,end_reason,report_request_id,report_digest`
+const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,ended_at IS NOT NULL,end_reason,report_request_id,report_digest,claimed_at`
 
 func scanAgentClaim(row rowScanner) (store.AgentClaim, error) {
 	var c store.AgentClaim
-	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest)
+	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest, &c.ClaimedAt)
 	return c, notFound(err)
 }
 

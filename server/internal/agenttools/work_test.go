@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -142,5 +143,63 @@ func TestQueuedMessagesTool(t *testing.T) {
 	mustCall(t, cs, "queued_messages", map[string]any{"taskId": 8}, &empty)
 	if empty.Messages == nil || len(empty.Messages) != 0 {
 		t.Fatalf("empty queue %+v", empty)
+	}
+}
+
+// An agent asks the user through report_task needs_input, reads it back
+// with list_requests, and wait_task returns on a user message (messageAfter) and
+// on the answer (question) with them (ADR 0016 "Agent questions").
+func TestAskTools(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	p := e.project("/w/ask-tools")
+	task, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, Title: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "asking-agent"}
+	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}, PollEvery: 10 * time.Millisecond})
+	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
+	var asked client.TaskReport
+	mustCall(t, cs, "report_task", map[string]any{"taskId": task.ID, "state": "needs_input", "question": "Ship today?", "options": []string{"yes", "no"}, "requestId": "ask"}, &asked)
+	if asked.Question == nil || asked.Task.State != db.StateNeedsInput {
+		t.Fatalf("report_task needs_input %+v", asked)
+	}
+	rid := fmt.Sprintf("q%d", asked.Question.ID)
+	var listed struct {
+		Requests []execution.Request `json:"requests"`
+	}
+	mustCall(t, cs, "list_requests", map[string]any{"taskId": task.ID}, &listed)
+	if len(listed.Requests) != 1 || listed.Requests[0].ID != rid || listed.Requests[0].Questions[0].Prompt != "Ship today?" {
+		t.Fatalf("list_requests %+v", listed)
+	}
+
+	note, err := e.client.AppendNote(ctx, db.JournalOwner{TaskID: &task.ID}, db.AppendNoteInput{Text: "Check the changelog first.", RequestID: "msg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waited agenttools.WaitOut
+	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "messageAfter": 0, "timeoutSeconds": 5}, &waited)
+	if !waited.Reached || len(waited.Messages) != 1 || waited.Messages[0].ID != note.ID {
+		t.Fatalf("wait_task messageAfter %+v", waited)
+	}
+	waited = agenttools.WaitOut{}
+	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "messageAfter": note.ID, "timeoutSeconds": 1}, &waited)
+	if !waited.TimedOut || len(waited.Messages) != 0 {
+		t.Fatalf("wait_task after the last message %+v", waited)
+	}
+	// The user answers in the app (a human route); the store records it here.
+	if _, err := e.store.AnswerQuestion(ctx, task.ID, asked.Question.ID, "yes", nil); err != nil {
+		t.Fatal(err)
+	}
+	waited = agenttools.WaitOut{}
+	mustCall(t, cs, "wait_task", map[string]any{"id": task.ID, "question": asked.Question.ID, "timeoutSeconds": 5}, &waited)
+	if !waited.Reached || waited.Question == nil || waited.Question.Answer == nil || *waited.Question.Answer != "yes" || waited.Task.State != db.StateRunning {
+		t.Fatalf("wait_task question %+v", waited)
+	}
+	var detail client.TaskDetail
+	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &detail)
+	if detail.AgentInbox == nil || len(detail.AgentInbox.Questions) != 1 || len(detail.AgentInbox.Messages) != 1 {
+		t.Fatalf("get_task agentInbox %+v", detail.AgentInbox)
 	}
 }

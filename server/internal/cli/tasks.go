@@ -444,8 +444,11 @@ func runTask(ctx context.Context, env Env, args []string) error {
 	case "wait":
 		var until string
 		var timeout time.Duration
+		var question, messageAfter int64
 		c.fs.StringVar(&until, "until", "", "comma-separated states (default: needs_input,done,failed,interrupted,cancelled)")
 		c.fs.DurationVar(&timeout, "timeout", 10*time.Minute, "timeout")
+		c.fs.Int64Var(&question, "question", 0, "agent-run: also return once this question is answered or withdrawn")
+		c.fs.Int64Var(&messageAfter, "message-after", 0, "agent-run: also return once the user leaves a message newer than this entry id")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -453,12 +456,20 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		res, err := o().WaitTask(ctx, agenttools.WaitTaskArgs{ID: id, Until: csv(until), TimeoutSeconds: int(timeout.Seconds())})
+		a := agenttools.WaitTaskArgs{ID: id, Until: csv(until), TimeoutSeconds: int(timeout.Seconds()), Question: question}
+		if c.set("message-after") {
+			a.MessageAfter = &messageAfter
+		}
+		res, err := o().WaitTask(ctx, a)
 		if err != nil {
 			return err
 		}
 		if err := c.out(res, func(w io.Writer) {
 			printAnyTask(w, res.Task)
+			if res.Question != nil {
+				printQuestion(w, *res.Question)
+			}
+			printMessages(w, res.Messages)
 			if res.TimedOut {
 				warn(w, "Timed out")
 			}
@@ -475,7 +486,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "done", "fail", "release":
+	case "claim", "done", "fail", "release", "ask":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return usagef("task %s: unknown", v)

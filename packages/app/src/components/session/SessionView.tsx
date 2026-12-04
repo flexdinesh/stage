@@ -8,8 +8,10 @@ import type { TaskDetail } from "../../api/types.ts";
 import { harnessSessionSlots } from "../../harnesses/index.ts";
 import { launchParts } from "../../lib/capabilities.ts";
 import { splitToolbarActions } from "../../lib/connectionSetup.ts";
+import { isAgentRun } from "../../lib/agentRun.ts";
 import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useSessionAction } from "../../lib/hostState.ts";
+import { harnessTarget } from "../../lib/requests.ts";
 import { liveActivity } from "../../lib/sessionActivity.ts";
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
@@ -31,6 +33,7 @@ import { SessionToolbarActions } from "../SessionToolbarActions.tsx";
 import { UsagePanel } from "../Usage.tsx";
 import { Alert, Button, EmptyState, ErrorText, Panel, QueryState, TextLink, linkClass } from "../ui.tsx";
 import { ActivitySection } from "./ActivitySection.tsx";
+import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
 import { usePhoneActionBar } from "./PhoneActionBar.tsx";
 import { SessionComposer } from "./SessionComposer.tsx";
@@ -51,7 +54,13 @@ export function SessionRoute() {
   return <SessionView task={task} attempt={attempt} />;
 }
 
+/** The current view of an agent-run task is its Agent view (Stage follows no session for it); past attempts stay sessions. */
 export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
+  const current = attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt);
+  return current && isAgentRun(task) ? <AgentView task={task} /> : <HarnessSessionView task={task} attempt={attempt} />;
+}
+
+function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
   const harnesses = useHarnesses();
   const resolveAction = useSessionAction();
   const draft = useSessionDraft();
@@ -78,7 +87,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const operations = caps.data?.operations;
   const scope = task.workspaceId ? { workspaceId: task.workspaceId } : undefined;
   const launchCaps = useConnectionCapabilities(task.connectionId, current, scope);
-  const requests = useSessionRequests({ taskId: waiting && recorded && connectionActive ? task.id : null, connectionId, needsInput: waiting });
+  const requests = useSessionRequests({ taskId: waiting && recorded && connectionActive ? task.id : null, connectionId, needsInput: waiting, agentRun: false });
   const active = liveActivity(current, state ?? "");
   const activityOffered = recorded && connectionActive && operations?.activity?.available === true;
   const activity = useTaskActivity(task.id, current ? undefined : attempt, active, activityOffered, current ? summary?.attempt : undefined);
@@ -177,7 +186,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
               >
                 {waiting ? (
                   <>
-                    <RequestsPanel key={task.launchAttempt} taskId={task.id} requests={requests.requests} harness={harness} stateRevision={task.stateRevision} />
+                    <RequestsPanel key={task.launchAttempt} taskId={task.id} requests={requests.requests} target={harnessTarget(harness)} stateRevision={task.stateRevision} />
                     <ErrorText error={requests.error} />
                   </>
                 ) : null}

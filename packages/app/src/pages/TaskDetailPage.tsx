@@ -79,6 +79,8 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const archived = task.archivedAt !== null;
   const retired = isRetired(task);
   const waiting = task.state === "needs_input";
+  // An agent-run task's Session tab is its Agent view: Stage follows no harness session for it.
+  const agentRun = isAgentRun(task);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
 
   return (
@@ -113,7 +115,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       <div className="flex flex-col gap-3.5">
         {waiting ? (
           <Alert tone="need" actions={currentSession ? undefined : <AnswerLink taskId={task.id} />}>
-            {task.harness === null ? "Needs input." : `${harness} needs input.`}
+            {agentRun ? "Agent needs input." : task.harness === null ? "Needs input." : `${harness} needs input.`}
           </Alert>
         ) : null}
         <TabNav
@@ -123,8 +125,8 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
             { to: taskPath(task.id), label: "Task", end: true },
             {
               to: taskSessionPath(task.id),
-              label: task.harness === null ? "Session" : `${harness} session`,
-              icon: <HarnessMark kind={task.harness} size={14} label={false} />,
+              label: agentRun ? "Agent" : task.harness === null ? "Session" : `${harness} session`,
+              icon: agentRun ? undefined : <HarnessMark kind={task.harness} size={14} label={false} />,
               marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
             },
           ]}

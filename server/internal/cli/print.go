@@ -201,6 +201,7 @@ func printTaskDetail(w io.Writer, d client.TaskDetail) {
 	}
 	printUsage(w, d.Usage)
 	printHandoff(w, d)
+	printInbox(w, d.AgentInbox)
 	fmt.Fprintf(w, "\n%s\n", strings.TrimRight(d.Prompt, "\n"))
 	if d.FinalReply != nil {
 		fmt.Fprintf(w, "\nFinal reply\n%s\n", d.FinalReply.Text)
@@ -210,6 +211,42 @@ func printTaskDetail(w io.Writer, d client.TaskDetail) {
 		for _, e := range d.Events {
 			fmt.Fprintf(w, "  %s  %s  %s\n", e.At.Local().Format("2006-01-02 15:04:05"), e.ToState, e.Detail)
 		}
+	}
+}
+
+// printInbox: an agent-run task's questions and the user's messages.
+func printInbox(w io.Writer, in *db.AgentInbox) {
+	if in == nil {
+		return
+	}
+	for _, q := range in.Questions {
+		printQuestion(w, q)
+	}
+	printMessages(w, in.Messages)
+}
+
+// printQuestion: "question 3  answered  <question>" and its answer.
+func printQuestion(w io.Writer, q db.AgentQuestion) {
+	status := "pending"
+	switch {
+	case q.Answer != nil:
+		status = "answered"
+	case q.CloseReason != nil:
+		status = "withdrawn (" + *q.CloseReason + ")"
+	}
+	fmt.Fprintf(w, "  question %d  %s  %s\n", q.ID, status, q.Question)
+	if len(q.Options) > 0 {
+		fmt.Fprintf(w, "    options: %s\n", strings.Join(q.Options, " | "))
+	}
+	if q.Answer != nil {
+		fmt.Fprintf(w, "    answer: %s\n", *q.Answer)
+	}
+}
+
+// printMessages: the user's messages for the agent, oldest first.
+func printMessages(w io.Writer, ms []db.AgentMessage) {
+	for _, m := range ms {
+		fmt.Fprintf(w, "  message %d  %s  %s\n", m.ID, m.CreatedAt.Local().Format("2006-01-02 15:04:05"), m.Text)
 	}
 }
 

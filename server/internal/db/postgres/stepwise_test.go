@@ -82,6 +82,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	66: {{name: "start mode and tree agent claims dropped; run by kept", seed: seedV0066DropStartMode, check: checkV0066DropStartMode}},
 	67: {{name: "existing claims are takeovers; self-reports recorded with their execution", seed: seedV0067Claims, check: checkV0067SelfReports}},
 	68: {{name: "schedules run by stage; runs kept and accept ready", seed: seedV0068ScheduleRunBy, check: checkV0068ScheduleRunBy}},
+	69: {{name: "one pending agent question per task; checks and cascade", seed: seedV0040SharedAccess, check: checkV0069AgentQuestions}},
 }
 
 // seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped
@@ -1288,4 +1289,30 @@ func checkV0063DropStartAt(t *testing.T, pool *sql.DB) {
 		"6|1|5|2|One-shot starts were removed: this task no longer starts at 2026-12-01 09:30 UTC. Start it manually.")
 	wantPGRows(t, pool, `SELECT concat_ws('|', id, state, launch_attempt, COALESCE(schedule_id::text, 'NULL')) FROM tasks ORDER BY id`,
 		"6|backlog|2|NULL", "7|backlog|0|1", "8|done|1|NULL")
+}
+
+func checkV0069AgentQuestions(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0032(
+		`INSERT INTO agent_claims(id,task_id,launch_attempt,actor) VALUES(1,6,0,'agent')`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by) VALUES(6,1,'a','d','Which?','agent')`,
+	)(t, pool)
+	for _, q := range []string{
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by) VALUES(6,1,'b','d','Second?','agent')`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by,closed_at) VALUES(6,1,'a','d','Again?','agent',now())`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,asked_by,closed_at) VALUES(6,1,'c','d','Who?','robot',now())`,
+		`UPDATE agent_questions SET closed_at=now(), close_reason='expired'`,
+		`UPDATE agent_questions SET answer='x', answered_by='robot', answered_at=now()`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted %s", q)
+		}
+	}
+	seedV0032(
+		`UPDATE agent_questions SET answer='Yes', answered_by='user', answered_at=now()`,
+		`INSERT INTO agent_questions(task_id,claim_id,request_id,digest,question,options,asked_by) VALUES(6,1,'b','d','Next?','["A","B"]','user')`,
+	)(t, pool)
+	wantPGRows(t, pool, `SELECT concat_ws('|', request_id, options, COALESCE(answer, 'null')) FROM agent_questions ORDER BY id`, `a|[]|Yes`, `b|["A","B"]|null`)
+	seedV0032(`DELETE FROM tasks WHERE id=6`)(t, pool)
+	wantPGRows(t, pool, `SELECT count(*)::text FROM agent_questions`, "0")
 }

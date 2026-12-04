@@ -254,11 +254,20 @@ function useNotificationAction() {
 
 /**
  * Open in <harness> or Copy resume command, primary while waiting unless Stage answers it on the row (`answered`). A
- * waiting session with neither is answered where it runs: say so instead of offering nothing.
+ * waiting session with neither is answered where it runs: say so instead of offering nothing. Nothing for an
+ * agent-run task (`agentRun`): Stage follows no session for it, and its question is answered on the task.
  */
-function RowSessionButton({ action, harness, waiting, answered = false, connectionId }: { action: SessionAction | null; harness: string; waiting: boolean; answered?: boolean; connectionId: number }) {
+function RowSessionButton({ action, harness, waiting, answered = false, agentRun = false, connectionId }: {
+  action: SessionAction | null;
+  harness: string;
+  waiting: boolean;
+  answered?: boolean;
+  agentRun?: boolean;
+  connectionId: number;
+}) {
   // No known connection (a task with no harness yet): no harness to answer in.
   const known = useHarnesses().connection(connectionId) !== undefined;
+  if (agentRun) return null;
   if (action === null) return waiting && !answered && known ? <span className="text-small text-muted">Answer in {harness}</span> : null;
   return <SessionActionButton action={action} name={harness} small variant={waiting && !answered ? "primary" : "secondary"} connectionId={connectionId} />;
 }
@@ -313,7 +322,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {startable(n) ? <StartButton taskId={n.taskId} onStarted={onDismiss} /> : null}
           <ToastView n={n} onDismiss={onDismiss} />
-          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} connectionId={n.connectionId} />
+          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} agentRun={n.agentRun} connectionId={n.connectionId} />
         </div>
       </div>
     </div>
@@ -515,7 +524,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
   const live = subject === "task" || subject === "session";
   const waiting = live && n.currentState === "needs_input";
   // The task's requests Stage can answer: one approval on the row, else Answer on the task.
-  const { requests } = useSessionRequests({ taskId: n.taskId, connectionId: n.connectionId, needsInput: waiting });
+  const { requests } = useSessionRequests({ taskId: n.taskId, connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
   const answer = useRowRequest(n.taskId, requests);
   const project = projectOf(n);
   // A ready task still in backlog reads "ready", and a completed task whose run stays done reads "completed":
@@ -584,7 +593,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {startable(n) ? <StartButton taskId={n.taskId} /> : null}
           {n.taskId === null ? null : <RowRequestControls action={answer.action} taskId={n.taskId} busy={answer.busy} onRespond={answer.onRespond} onNavigate={onNavigate} />}
-          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} connectionId={n.connectionId} />
+          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
         </div>
       </div>
       {answer.error === null ? null : (

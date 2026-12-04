@@ -240,9 +240,14 @@ Usage:
                                       report a task done, your own included; completes it unless --no-complete
                                       (claimed, running, done for review, or ended work)
   stage task fail ID --reason TEXT|- [--request-id KEY]   report a claimed, running or done task failed
+  stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [--request-id KEY]
+                                      ask the user on a claimed task: it needs input until answered;
+                                      prints the question id, or with --wait the answer (exit 3 timeout)
   stage task release ID               hand a claimed task back unfinished (back to backlog)
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
-  stage task wait ID [--until S,..] [--timeout 10m]      exit 3 on timeout
+  stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
+                                      exit 3 on timeout; --question waits for its answer and
+                                      --message-after for a new user message (agent-run)
   stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed task, your own included
   stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
