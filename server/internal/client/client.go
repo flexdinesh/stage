@@ -232,6 +232,8 @@ type TaskDetail struct {
 	// AgentInbox: the agent's questions and the user's messages under its
 	// claim (null when not agent-run).
 	AgentInbox *db.AgentInbox `json:"agentInbox"`
+	// Brief: the pickup brief, only from TaskWithBrief.
+	Brief string `json:"brief,omitempty"`
 }
 
 // TaskSession summarizes a recorded attempt for task detail.
@@ -568,6 +570,14 @@ func taskPath(id int64, action string) string {
 func (c *Client) Task(ctx context.Context, id int64) (TaskDetail, error) {
 	var out TaskDetail
 	err := c.do(ctx, http.MethodGet, taskPath(id, ""), nil, &out)
+	return out, err
+}
+
+// TaskWithBrief is GET /api/tasks/:id?brief=1: the task and its pickup
+// brief (what an agent needs to pick it up from its current state).
+func (c *Client) TaskWithBrief(ctx context.Context, id int64) (TaskDetail, error) {
+	var out TaskDetail
+	err := c.do(ctx, http.MethodGet, taskPath(id, "")+"?brief=1", nil, &out)
 	return out, err
 }
 

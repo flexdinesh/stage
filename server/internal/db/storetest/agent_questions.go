@@ -245,7 +245,8 @@ func caseAgentQuestionWithdrawn(t *testing.T, open Factory) {
 }
 
 // caseAgentInboxMessages: notes a person adds under the claim are
-// messages; agent notes, answers and notes from before the claim are not.
+// messages; the agent's own notes (question notes excluded) are notes;
+// answers and notes from before the claim are neither.
 func caseAgentInboxMessages(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-inbox")
@@ -257,7 +258,8 @@ func caseAgentInboxMessages(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	mustClaim(t, s, agent, task.ID)
-	if _, err := s.AppendNote(agent, owner, db.AppendNoteInput{Text: "Agent progress", RequestID: "progress"}); err != nil {
+	progress, err := s.AppendNote(agent, owner, db.AppendNoteInput{Text: "Agent progress", Category: "finding", RequestID: "progress"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	first, err := s.AppendNote(person, owner, db.AppendNoteInput{Text: "Use the staging DB", RequestID: "m1"})
@@ -285,6 +287,9 @@ func caseAgentInboxMessages(t *testing.T, open Factory) {
 	}
 	if len(inbox.Messages) != 2 || inbox.Messages[0].ID != first.ID || inbox.Messages[1].ID != second.ID || inbox.Messages[1].Text != "Also update docs" {
 		t.Fatalf("messages %+v", inbox.Messages)
+	}
+	if len(inbox.Notes) != 1 || inbox.Notes[0].ID != progress.ID || inbox.Notes[0].Category != "finding" || inbox.Notes[0].Text != "Agent progress" {
+		t.Fatalf("notes %+v", inbox.Notes)
 	}
 	plain := mustTask(t, s, ctx, p.ID, "plain", nil)
 	if inbox, err := s.AgentInbox(ctx, plain); err != nil || inbox != nil {

@@ -38,17 +38,22 @@ export function LastWordPanel({ reply, harness, href }: { reply: TaskSessionSnap
   );
 }
 
-/** One clamped line of the latest reply under a needs-input or done row's meta line. */
+/**
+ * One clamped line of the latest reply under a needs-input or done row's meta line. `anyState` shows it whatever the
+ * state: an agent-run row's latest note is its progress, running included.
+ */
 export function LastWordLine({
   state,
   preview,
+  anyState = false,
   className,
 }: {
   state: TaskState;
   preview: string | null;
+  anyState?: boolean;
   className?: string;
 }) {
-  if (preview === null || !PREVIEW_STATES.includes(state)) return null;
+  if (preview === null || (!anyState && !PREVIEW_STATES.includes(state))) return null;
   return (
     <p title={preview} className={cx("truncate text-small text-muted", className)}>
       {preview}

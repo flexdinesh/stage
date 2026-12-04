@@ -23,6 +23,55 @@ func init() {
 	register("AgentReportFailedAndReview", caseAgentReportFailedAndReview)
 	register("AgentReportOnDoneWork", caseAgentReportOnDoneWork)
 	register("AgentSelfReport", caseAgentSelfReport)
+	register("AgentRunLastNote", caseAgentRunLastNote)
+}
+
+// caseAgentRunLastNote: agentRun.lastNote is the newest note since the
+// claim opened, from anyone, flattened to one plain line; notes from
+// before the claim do not count, and a report's outcome note does.
+func caseAgentRunLastNote(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	agent := asAgent(ctx, nil)
+	person := asPerson(ctx)
+	p := mustProject(t, s, ctx, "proj-last-note")
+	task := mustTask(t, s, ctx, p.ID, "work", nil)
+	owner := db.JournalOwner{TaskID: &task.ID}
+	if _, err := s.AppendNote(person, owner, db.AppendNoteInput{Text: "Before the claim", RequestID: "before"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	claimed := mustClaim(t, s, agent, task.ID)
+	if claimed.Task.AgentRun == nil || claimed.Task.AgentRun.LastNote != nil {
+		t.Fatalf("fresh claim lastNote: %+v", claimed.Task.AgentRun)
+	}
+	if _, err := s.AppendNote(agent, owner, db.AppendNoteInput{Text: "## Progress\n\n- **Tests** pass\n- [docs](https://x.test) next", RequestID: "progress"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := got.AgentRun.LastNote
+	if note == nil || note.Preview != "Progress Tests pass docs next" || note.At.IsZero() {
+		t.Fatalf("lastNote after agent note: %+v", note)
+	}
+	if _, err := s.AppendNote(person, owner, db.AppendNoteInput{Text: "Use staging", RequestID: "msg"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListTasks(ctx, db.TaskFilter{ProjectID: &p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].AgentRun == nil || list[0].AgentRun.LastNote == nil || list[0].AgentRun.LastNote.Preview != "Use staging" {
+		t.Fatalf("listed lastNote: %+v", list)
+	}
+	res, err := s.ReportTask(agent, task.ID, done("Shipped it", "d-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.AgentRun == nil || res.Task.AgentRun.LastNote == nil || res.Task.AgentRun.LastNote.Preview != "Shipped it" {
+		t.Fatalf("reported lastNote: %+v", res.Task.AgentRun)
+	}
 }
 
 // asAgent is ctx as an agent naming caller session ref (nil: none).

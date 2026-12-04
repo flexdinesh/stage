@@ -17,6 +17,7 @@ import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
 import { Alert, AppButton, PageHeader, QueryState, RowList, SectionHeading, Skeleton, SkeletonBar, TextLink, buttonClass, type ChipTone } from "../components/ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
+import { useNow } from "../lib/now.ts";
 
 /** Per-device collapsed groups (`GroupFold`). */
 const FOLD_KEY = "stage-dashboard-groups";
@@ -116,14 +117,16 @@ function Dashboard() {
   const { lingering } = useCompletionLinger();
   // Completed is not listed here; any window works for the group test.
   const [since] = useState(() => new Date().toISOString());
+  // A claim turns stale between refetches: regroup each minute while any claim is open.
   const all = tasks.data?.tasks ?? [];
+  const now = useNow(60_000, all.some((t) => t.agentRun?.active === true));
   // Tree members show only through their tree's row.
   const loose = all.filter((t) => t.treeId === null);
-  const of = (key: GroupKey) => groupTasks(key, loose, since, lingering);
+  const of = (key: GroupKey) => groupTasks(key, loose, since, lingering, now);
   const completeAll = useCompleteAll(loose.filter((t) => !lingering.has(t.id) && awaitingReview(t, lingering)));
 
   const loaded = tasks.data !== undefined && trees.data !== undefined;
-  const groups = dashboardGroups(all, trees.data?.trees ?? [], since, lingering);
+  const groups = dashboardGroups(all, trees.data?.trees ?? [], since, lingering, now);
   const owed = needsYouCount(groups);
   const projectCount = projects.data?.projects.length;
   const where =
@@ -177,14 +180,14 @@ function Dashboard() {
           </>
         }
       >
-        {groups.every((g) => g.key === "running") ? (
+        {groups.every((g) => g.key === "running" || g.key === "pickup") ? (
           <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 border border-line bg-surface px-4 py-5">
             <span className="text-ok">
               <IconCheck />
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-title font-semibold">Nothing needs you{scope.project === null ? "" : ` in ${scope.project.title}`}.</p>
-              <p className="mt-0.5 text-small text-muted">Questions, finished runs to review, failures and ready starts land here.</p>
+              <p className="mt-0.5 text-small text-muted">Questions, stale claims, finished runs to review, failures and ready starts land here.</p>
             </div>
             <Link to="/tasks" className={buttonClass("secondary")}>
               Browse tasks
@@ -218,7 +221,8 @@ function Dashboard() {
                 )}
                 {list.length === 0 ? null : (
                   <div className={groupTrees.length === 0 ? undefined : "border-t border-line"}>
-                    <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showProject={!scoped} />
+                    {/* Stale lists tree members on their own: each names its tree. */}
+                    <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showProject={!scoped} showTree={key === "stale"} />
                   </div>
                 )}
               </GroupPanel>

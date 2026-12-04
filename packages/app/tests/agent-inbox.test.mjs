@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ANSWER_FIRST, conversation, messageBlock, questionStatus, speaker, withdrawnText } from "../src/lib/agentInbox.ts";
+import { ANSWER_FIRST, conversation, conversationKey, messageBlock, questionStatus, speaker, withdrawnText } from "../src/lib/agentInbox.ts";
 
 const question = (id, askedAt, extra = {}) => ({
   id, requestId: `q${id}`, question: `Question ${id}?`, options: [], askedAt, askedBy: "agent",
@@ -8,23 +8,21 @@ const question = (id, askedAt, extra = {}) => ({
 });
 const message = (id, createdAt, text = `Message ${id}`) => ({ id, text, createdAt });
 
-test("the conversation interleaves questions and messages oldest first", () => {
+test("the timeline interleaves the agent's notes, questions and messages oldest first", () => {
   const inbox = {
     questions: [question(1, "2026-12-01T10:00:00Z"), question(2, "2026-12-01T10:30:00Z")],
     messages: [message(40, "2026-12-01T10:10:00Z"), message(41, "2026-12-01T10:45:00Z")],
+    notes: [message(38, "2026-12-01T09:50:00Z", "Started"), message(44, "2026-12-01T11:00:00Z", "Done")],
   };
-  assert.deepEqual(
-    conversation(inbox).map((item) => `${item.kind}:${item.kind === "question" ? item.question.id : item.message.id}`),
-    ["question:1", "message:40", "question:2", "message:41"],
-  );
+  assert.deepEqual(conversation(inbox).map(conversationKey), ["note-38", "question-1", "message-40", "question-2", "message-41", "note-44"]);
 });
 
-test("a conversation tie keeps the question first, then the lower id; no inbox is empty", () => {
+test("a timeline tie keeps the question first, then the lower id; no inbox is empty", () => {
   const at = "2026-12-01T10:00:00Z";
-  const inbox = { questions: [question(3, at)], messages: [message(9, at), message(8, at)] };
-  assert.deepEqual(conversation(inbox).map((item) => item.kind === "question" ? `q${item.question.id}` : `m${item.message.id}`), ["q3", "m8", "m9"]);
+  const inbox = { questions: [question(3, at)], messages: [message(9, at), message(8, at)], notes: [message(7, at)] };
+  assert.deepEqual(conversation(inbox).map(conversationKey), ["question-3", "note-7", "message-8", "message-9"]);
   assert.deepEqual(conversation(null), []);
-  assert.deepEqual(conversation({ questions: [], messages: [] }), []);
+  assert.deepEqual(conversation({ questions: [], messages: [], notes: [] }), []);
 });
 
 test("a question is answered, withdrawn when the claim closed first, or waiting", () => {

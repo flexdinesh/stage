@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   actorLabel,
+  agentNotePreview,
   agentRunMeta,
+  agentRunSummary,
+  agentRunView,
   canFinishElsewhere,
+  canHandToAgent,
+  handOff,
   finishedElsewhereRequest,
   httpUrl,
   isAgentRun,
@@ -18,15 +23,16 @@ const link = (path) => `http://localhost:7380${path}`;
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const run = (extra = {}) => ({
   active: true, actor: "agent", claimedAt: "2026-11-20T11:00:00Z", reportedAt: "2026-11-20T11:48:00Z", endedAt: null, endReason: null,
-  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, ...extra,
+  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, lastNote: null, ...extra,
 });
 const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
 
-test("Copy for agent names the task or tree, its link, and the claim, work, report loop", () => {
+test("Hand to agent's pickup text names the task or tree, its link, and the claim, work, report loop", () => {
   assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
+  // The tree is run by agent before its text is offered.
   assert.equal(
     treePickupText(link, 4),
-    "Pick up Stage tree #4 (http://localhost:7380/trees/4): set it to run by agent, then claim ready tasks in dependency order and report each one when done.",
+    "Pick up Stage tree #4 (http://localhost:7380/trees/4): claim its ready tasks in dependency order and report each one when done.",
   );
   // Links come from the host (a desktop deep link, a served origin).
   assert.match(taskPickupText((p) => `stage:/${p}`, 3), /\(stage:\/\/tasks\/3\)/);
@@ -98,4 +104,45 @@ test("only http(s) PR links become links", () => {
   assert.equal(httpUrl("javascript:alert(1)"), null);
   assert.equal(httpUrl("#42"), null);
   assert.equal(httpUrl(undefined), null);
+});
+
+const open = (extra = {}) => task({ archivedAt: null, ...extra });
+
+test("Hand to agent is offered on open work an agent could take, never on agent-run, completed, archived or closed work", () => {
+  for (const state of ["backlog", "failed", "interrupted", "cancelled"]) assert.equal(canHandToAgent(open({ state })), true, state);
+  for (const state of ["launching", "running", "needs_input", "done"]) assert.equal(canHandToAgent(open({ state })), false, state);
+  assert.equal(canHandToAgent(open({ state: "failed", agentRun: run() })), false, "already agent-run");
+  assert.equal(canHandToAgent(open({ state: "failed", agentRun: run({ active: false, endReason: "reported" }) })), true, "a reported run that failed can go again");
+  assert.equal(canHandToAgent(open({ acceptanceId: 3 })), false);
+  assert.equal(canHandToAgent(open({ archivedAt: "2026-11-20T00:00:00Z" })), false);
+  assert.equal(canHandToAgent(open({ treeStatus: "done" })), false);
+  assert.equal(canHandToAgent(open({ treeStatus: "open" })), true);
+});
+
+const handTask = (extra = {}) => ({ state: "backlog", runBy: "stage", treeId: null, treeTitle: null, ...extra });
+
+test("handing off switches a backlog standalone task, asks to switch a member's tree, and claims work that ran as is", () => {
+  assert.deepEqual(handOff(handTask()), { kind: "task" });
+  assert.deepEqual(handOff(handTask({ treeId: 4, treeTitle: "Ship auth" })), { kind: "tree", treeId: 4, treeTitle: "Ship auth" });
+  assert.deepEqual(handOff(handTask({ treeId: 4 })), { kind: "tree", treeId: 4, treeTitle: "tree 4" });
+  assert.deepEqual(handOff(handTask({ runBy: "agent" })), { kind: "none" });
+  assert.deepEqual(handOff(handTask({ runBy: "agent", treeId: 4 })), { kind: "none" });
+  assert.deepEqual(handOff(handTask({ state: "failed", treeId: 4 })), { kind: "none" }, "a takeover needs no switch");
+});
+
+test("an agent-run row previews its latest note; the Agent view opens for open and reported claims", () => {
+  assert.equal(agentNotePreview(task()), null);
+  assert.equal(agentNotePreview(task({ agentRun: run() })), null);
+  assert.equal(agentNotePreview(task({ agentRun: run({ lastNote: { preview: "Tests pass; opening the PR", at: "2026-11-20T11:48:00Z" } }) })), "Tests pass; opening the PR");
+  assert.equal(agentRunView(task()), false);
+  assert.equal(agentRunView(task({ agentRun: run() })), true);
+  assert.equal(agentRunView(task({ agentRun: run({ active: false, endReason: "reported" }) })), true);
+});
+
+test("the Agent view says why there is no session, and how a reported run ended", () => {
+  assert.equal(agentRunSummary(task(), NOW), null);
+  assert.match(agentRunSummary(task({ state: "running", agentRun: run() }), NOW) ?? "", /^Stage launches and watches no session for this task/);
+  const ended = run({ active: false, endReason: "reported", endedAt: "2026-11-20T09:00:00Z", staleAt: null });
+  assert.equal(agentRunSummary(task({ state: "done", agentRun: ended }), NOW), "Reported done by agent 3h ago. Stage followed no session for this run.");
+  assert.equal(agentRunSummary(task({ state: "failed", agentRun: { ...ended, actor: "user" } }), NOW), "Reported failed by you 3h ago. Stage followed no session for this run.");
 });

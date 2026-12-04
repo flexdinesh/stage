@@ -1,21 +1,29 @@
-// An agent-run task's exchange with people (the Agent view): the claimant's questions, their answers, and the
-// messages a person left it as task notes. Pure ordering, labels and the Message gate; UI in session/AgentView.tsx.
+// An agent-run task's record under its claim (the Agent view): the claimant's notes and questions, their answers, and
+// the messages a person left it as task notes. Pure ordering, labels and the Message gate; UI in session/AgentView.tsx.
 import type { AgentInbox, AgentMessage, AgentQuestion, AgentRunActor, TaskState } from "../api/types.ts";
 
-/** One Conversation row, at the time it was asked or written. */
+/** One timeline row, at the time it was asked or written: a question, a person's message, or the agent's own note. */
 export type ConversationItem =
   | { kind: "question"; at: string; question: AgentQuestion }
-  | { kind: "message"; at: string; message: AgentMessage };
+  | { kind: "message"; at: string; message: AgentMessage }
+  | { kind: "note"; at: string; message: AgentMessage };
 
-/** Questions and messages interleaved oldest first; a tie keeps the question first, then the lower id. */
-export function conversation(inbox: Pick<AgentInbox, "questions" | "messages"> | null): ConversationItem[] {
+/** The row's stable key within the timeline. */
+export const conversationKey = (item: ConversationItem) => `${item.kind}-${item.kind === "question" ? item.question.id : item.message.id}`;
+
+/**
+ * Notes, questions and messages interleaved oldest first; a tie keeps the question first, then the lower id (journal
+ * order for notes and messages).
+ */
+export function conversation(inbox: Pick<AgentInbox, "questions" | "messages" | "notes"> | null): ConversationItem[] {
   if (inbox === null) return [];
   const items: ConversationItem[] = [
     ...inbox.questions.map((question): ConversationItem => ({ kind: "question", at: question.askedAt, question })),
     ...inbox.messages.map((message): ConversationItem => ({ kind: "message", at: message.createdAt, message })),
+    ...inbox.notes.map((message): ConversationItem => ({ kind: "note", at: message.createdAt, message })),
   ];
   const id = (item: ConversationItem) => (item.kind === "question" ? item.question.id : item.message.id);
-  return items.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || Number(a.kind === "message") - Number(b.kind === "message") || id(a) - id(b));
+  return items.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at) || Number(a.kind !== "question") - Number(b.kind !== "question") || id(a) - id(b));
 }
 
 /** Where a question stands: answered (by whom, when), withdrawn unanswered, or still waiting on the user. */

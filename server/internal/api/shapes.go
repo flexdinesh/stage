@@ -35,6 +35,9 @@ type taskDetailJSON struct {
 	// AgentInbox: questions and messages between the agent and the user
 	// under the agent claim agentRun shows (null without one).
 	AgentInbox *db.AgentInbox `json:"agentInbox"`
+	// Brief: the pickup brief (GET /api/tasks/:id?brief=1, Hand to agent);
+	// omitted otherwise.
+	Brief *string `json:"brief,omitempty"`
 }
 
 // sessionPushJSON tells a reader of on-demand session data when to re-read.

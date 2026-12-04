@@ -220,6 +220,17 @@ func readySince(t db.Task) time.Time {
 	return t.CreatedAt
 }
 
+// briefQuery reads ?brief: "", 0 or false for none, 1 or true for one.
+func briefQuery(r *http.Request) (bool, error) {
+	switch r.URL.Query().Get("brief") {
+	case "", "0", "false":
+		return false, nil
+	case "1", "true":
+		return true, nil
+	}
+	return false, db.Invalid("brief must be 1 or true")
+}
+
 // readyTasks: GET /api/tasks/ready?project=ID|all&tree=ID&limit=N&brief=1
 // lists the work an agent may take, oldest ready first (ADR 0025).
 func (s *server) readyTasks(w http.ResponseWriter, r *http.Request) error {
@@ -240,13 +251,9 @@ func (s *server) readyTasks(w http.ResponseWriter, r *http.Request) error {
 		}
 		limit = n
 	}
-	var briefs bool
-	switch v := q.Get("brief"); v {
-	case "", "0", "false":
-	case "1", "true":
-		briefs = true
-	default:
-		return db.Invalid("brief must be 1 or true")
+	briefs, err := briefQuery(r)
+	if err != nil {
+		return err
 	}
 	f, scope, err := s.readyFilter(r, project, treeID)
 	if err != nil {

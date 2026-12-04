@@ -15,7 +15,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | Command | Does |
 |---|---|
 | `stage task ls [--project P] [--state S,..] [--readiness ready\|blocked] [-q TEXT] [--closed true\|all] [--limit N]` | list tasks; open tasks by default. An agent's claim shows as `(agent)`, `(agent, stale)` once it has had no note or report for 2h |
-| `stage task show ID` | a task with its final reply, available session link, launch options and handoff |
+| `stage task show ID [--brief]` | a task with its final reply, available session link, launch options and handoff; an agent-run task's last note; `--brief` prints its pickup brief (prompt, accepted needs, how to claim it) |
 | `stage task add --title T --prompt TEXT\|- [config]` | create a task, saved to backlog unless `--start` |
 | `stage task edit ID [config]` | edit a task; outside backlog only the title changes |
 | `stage task needs ID [NEED...]` | replace a backlog task's needs (none clears them) |

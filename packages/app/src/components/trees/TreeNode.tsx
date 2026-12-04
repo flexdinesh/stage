@@ -10,8 +10,8 @@ import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
-import { canFinishElsewhere, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
-import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, useReleaseTask } from "../AgentRun.tsx";
+import { canFinishElsewhere, canHandToAgent, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { AgentRunLine, FinishedElsewhereButton, HandToAgentButton, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -55,7 +55,7 @@ export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number
  * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
  * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
  * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
- * `secondary` (side panel) adds Copy for agent beside Start and Finished elsewhere.
+ * `secondary` (side panel) adds Hand to agent beside Start and Finished elsewhere.
  */
 export function NodeAction({ task, className, review = true, secondary = false }: { task: Task; pending: readonly number[]; className?: string; review?: boolean; secondary?: boolean }) {
   const { kindName } = useHarnesses();
@@ -104,9 +104,9 @@ export function NodeAction({ task, className, review = true, secondary = false }
       </AppButton>
     );
   }
-  const extras = secondary && (startable || canFinishElsewhere(task)) ? (
+  const extras = secondary && (canHandToAgent(task) || canFinishElsewhere(task)) ? (
     <>
-      {startable ? <CopyForAgent kind="task" id={task.id} small className={cls} /> : null}
+      <HandToAgentButton task={task} small className={cls} />
       <FinishedElsewhereButton task={task} small className={cls} />
     </>
   ) : null;

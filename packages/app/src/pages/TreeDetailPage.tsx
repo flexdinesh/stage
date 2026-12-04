@@ -11,7 +11,7 @@ import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
-import { CopyForAgent } from "../components/AgentRun.tsx";
+import { HandTreeToAgentButton } from "../components/AgentRun.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
@@ -284,7 +284,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           ) : (
             <>
               <CopyLinkPair subject={linkSubject} />
-              <CopyForAgent kind="tree" id={tree.id} />
+              <HandTreeToAgentButton tree={tree} />
               <span className="inline-flex items-center gap-2" title={tree.runBy === "agent" ? "An agent runs its members: Stage launches none on its own" : "Stage launches members once their needs are completed"}>
                 <span className="label-caps text-muted" aria-hidden="true">Run by</span>
                 <Segmented label="Run by" options={RUN_BY_OPTIONS} value={tree.runBy} onChange={(m) => m !== tree.runBy && runBy.mutate(m)} />

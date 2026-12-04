@@ -785,6 +785,24 @@ export interface AgentRun {
   staleAt: string | null;
   /** `staleAt` had passed when the task was read. */
   stale: boolean;
+  /** The latest task note since the claim, from anyone, as one plain line: the row's preview. */
+  lastNote: AgentNotePreview | null;
+}
+
+/** `AgentRun.lastNote`: a note's one-line preview (at most 240 characters) and when it was written. */
+export interface AgentNotePreview {
+  preview: string;
+  at: string;
+}
+
+/** GET /tasks/:id?brief=1: the task with its pickup brief (prompt, accepted needs, how to claim it). */
+export interface TaskWithBrief extends TaskDetail {
+  brief: string;
+}
+
+/** GET /trees/:id?brief=1: the tree with its brief (ordering rules, each member). */
+export interface TreeWithBrief extends TreeDetail {
+  brief: string;
 }
 
 /** POST /tasks/:id/claim. */
@@ -933,7 +951,10 @@ export interface TaskDetail extends Task {
 /** An agent-run task's exchange with people since its claim opened, both lists oldest first. */
 export interface AgentInbox {
   questions: AgentQuestion[];
+  /** Notes a person left the agent since the claim. */
   messages: AgentMessage[];
+  /** The agent's own notes since the claim: progress, findings and its reported outcome (question notes excluded). */
+  notes: AgentMessage[];
 }
 
 /** A question the claimant asked (the task waits in needs_input until it is answered or withdrawn). */
@@ -958,6 +979,8 @@ export interface AgentMessage {
   /** Its journal entry id. */
   id: number;
   text: string;
+  /** The note's category (finding, decision, blocker, outcome), omitted when it has none. */
+  category?: NoteCategory;
   createdAt: string;
 }
 

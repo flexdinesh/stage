@@ -115,7 +115,8 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
   const of = (key: GroupKey, tasks: readonly Task[]) => groupTasks(key, tasks, since, lingering);
   const completeAll = useCompleteAll(of("done", all).filter((t) => !lingering.has(t.id) && awaitingReview(t, lingering)));
 
-  const counts: Record<GroupKey, number> = { needs: 0, done: 0, ready: 0, failed: 0, running: 0, backlog: 0, scheduled: 0, completed: 0 };
+  // Stale is a Dashboard group: here a stale claim stays under Running with its marker.
+  const counts: Record<GroupKey, number> = { needs: 0, stale: 0, done: 0, ready: 0, pickup: 0, failed: 0, running: 0, backlog: 0, scheduled: 0, completed: 0 };
   for (const k of GROUP_KEYS) counts[k] = of(k, all).length + (k === "scheduled" ? schedules.length : 0);
 
   const groups = (selected === null ? GROUP_KEYS : [selected])

@@ -601,10 +601,18 @@ type TaskRow struct {
 	// the configured stale time (ADR 0025).
 	Claimed bool `json:"claimed,omitempty"`
 	Stale   bool `json:"stale,omitempty"`
+	// LastNote: an agent-run task's newest note since the claim, one plain
+	// line (agentRun.lastNote).
+	LastNote *string `json:"lastNote,omitempty"`
 }
 
 func taskRow(t client.Task) TaskRow {
+	var lastNote *string
+	if t.AgentRun != nil && t.AgentRun.LastNote != nil {
+		lastNote = &t.AgentRun.LastNote.Preview
+	}
 	return TaskRow{
+		LastNote:     lastNote,
 		ConnectionID: t.ConnectionID,
 		WorkspaceID:  t.WorkspaceID,
 		ID:           t.ID, Title: t.Title, State: t.State, ProjectID: t.ProjectID, Project: t.ProjectTitle,
@@ -712,7 +720,16 @@ func parseTime(name, v string) (*time.Time, error) {
 	return nil, fmt.Errorf("invalid %s %q (want ISO date or datetime)", name, v)
 }
 
-func (o *Ops) GetTask(ctx context.Context, a IDArgs) (client.TaskDetail, error) {
+// GetTaskArgs is get_task.
+type GetTaskArgs struct {
+	ID    int64 `json:"id" jsonschema:"task id"`
+	Brief bool  `json:"brief,omitempty" jsonschema:"also return brief: the pickup text for working the task yourself (prompt, accepted handoffs, and how to claim or report it from its current state)"`
+}
+
+func (o *Ops) GetTask(ctx context.Context, a GetTaskArgs) (client.TaskDetail, error) {
+	if a.Brief {
+		return o.Client.TaskWithBrief(ctx, a.ID)
+	}
 	return o.Client.Task(ctx, a.ID)
 }
 

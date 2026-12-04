@@ -8,7 +8,7 @@ import type { TaskDetail } from "../../api/types.ts";
 import { harnessSessionSlots } from "../../harnesses/index.ts";
 import { launchParts } from "../../lib/capabilities.ts";
 import { splitToolbarActions } from "../../lib/connectionSetup.ts";
-import { isAgentRun } from "../../lib/agentRun.ts";
+import { agentRunView } from "../../lib/agentRun.ts";
 import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
@@ -54,10 +54,13 @@ export function SessionRoute() {
   return <SessionView task={task} attempt={attempt} />;
 }
 
-/** The current view of an agent-run task is its Agent view (Stage follows no session for it); past attempts stay sessions. */
+/**
+ * The current view of an agent-run task, its claim open or reported, is its Agent view (Stage follows no session for
+ * it); past attempts stay sessions.
+ */
 export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
   const current = attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt);
-  return current && isAgentRun(task) ? <AgentView task={task} /> : <HarnessSessionView task={task} attempt={attempt} />;
+  return current && agentRunView(task) ? <AgentView task={task} /> : <HarnessSessionView task={task} attempt={attempt} />;
 }
 
 function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {

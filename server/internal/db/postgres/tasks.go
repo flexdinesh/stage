@@ -103,6 +103,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		t.ExternalSessionID = &t.Session.ExternalSessionID
 	}
 	t.LastWordPreview = store.Preview(t.LastWordPreview)
+	t.AgentRun.FlattenLastNote()
 	t.Needs = nonNilIDs(t.Needs)
 	t.Dependents = nonNilIDs(t.Dependents)
 	return t, nil

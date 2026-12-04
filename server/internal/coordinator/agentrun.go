@@ -164,12 +164,105 @@ func (s *Service) ReadyBrief(ctx context.Context, t db.Task) (string, error) {
 	if err := s.taskBlock(ctx, &b, t); err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, `
-
-<stage-ready task="%[1]d">
-Task #%[1]d is ready and not claimed. Claim it before working it: claim_task {taskId: %[1]d} (%[2]s task claim %[1]d). The claim is exclusive to your session and returns how to report.
-</stage-ready>`, t.ID, s.cli())
+	fmt.Fprintf(&b, "\n\n<stage-ready task=\"%d\">\n%s\n</stage-ready>", t.ID, s.readyLine(t.ID))
 	return b.String(), nil
+}
+
+// readyLine tells an agent that ready task id is free and how to claim it.
+func (s *Service) readyLine(id int64) string {
+	return fmt.Sprintf("Task #%[1]d is ready and not claimed. Claim it before working it: claim_task {taskId: %[1]d} (%[2]s task claim %[1]d). The claim is exclusive to your session and returns how to report.", id, s.cli())
+}
+
+// PickupBrief is what a person hands an agent to pick task t up (the app's
+// Hand to agent, get_task with brief): the task, the accepted results of
+// its needs and what to do next given its state.
+func (s *Service) PickupBrief(ctx context.Context, t db.Task) (string, error) {
+	var b strings.Builder
+	if err := s.taskBlock(ctx, &b, t); err != nil {
+		return "", err
+	}
+	line, err := s.pickupLine(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "\n\n<stage-pickup task=\"%d\">\n%s\n</stage-pickup>", t.ID, line)
+	return b.String(), nil
+}
+
+// pickupLine is the next step for an agent picking task t up.
+func (s *Service) pickupLine(ctx context.Context, t db.Task) (string, error) {
+	cli, id := s.cli(), t.ID
+	claim := fmt.Sprintf("claim_task {taskId: %d} (%s task claim %d)", id, cli, id)
+	switch {
+	case t.AcceptanceID != nil:
+		return fmt.Sprintf("Task #%[1]d is completed in Stage. Reopen it before working it again: reopen_task {taskId: %[1]d} (%[2]s task reopen %[1]d).", id, cli), nil
+	case t.AgentRun != nil && t.AgentRun.Active:
+		who := "an agent"
+		if t.AgentRun.Actor == "user" {
+			who = "a person"
+		}
+		if t.AgentRun.SessionTitle != nil {
+			who += " in session " + strconv.Quote(*t.AgentRun.SessionTitle)
+		}
+		stale := ""
+		if t.AgentRun.Stale {
+			stale = " The claim is stale: no note or report for a while."
+		}
+		return fmt.Sprintf("Task #%[1]d is claimed by %[3]s.%[4]s Continue it only for that claim: report it when done (report_task, %[2]s task done %[1]d --summary TEXT | task fail %[1]d --reason TEXT), or hand it back (release_task {taskId: %[1]d}, %[2]s task release %[1]d) and claim it yourself.", id, cli, who, stale), nil
+	}
+	switch t.State {
+	case db.StateDone:
+		return fmt.Sprintf("Task #%[1]d already finished and waits for review. Report it to complete it: report_task {taskId: %[1]d, state: \"done\", summary, requestId} (%[2]s task done %[1]d --summary TEXT).", id, cli), nil
+	case db.StateFailed, db.StateInterrupted, db.StateCancelled:
+		return fmt.Sprintf("Task #%d is %s. Claim it to run it yourself: %s. The claim takes over its attempt and returns how to report.", id, t.State, claim), nil
+	case db.StateRunning, db.StateNeedsInput:
+		return fmt.Sprintf("Task #%[1]d is %[3]s in a session Stage launched. Claiming it takes that session over (Stage stops following it): %[4]s. If the work finished elsewhere, report it instead (report_task, %[2]s task done %[1]d --summary TEXT).", id, cli, t.State, claim), nil
+	case db.StateLaunching:
+		return fmt.Sprintf("Task #%d is launching. Wait for its session, then claim it to take it over: %s.", id, claim), nil
+	case db.StateBacklog:
+	default:
+		return fmt.Sprintf("Task #%d is %s; nothing to claim.", id, t.State), nil
+	}
+	if t.TreeStatus != nil && *t.TreeStatus != db.TreeOpen {
+		return fmt.Sprintf("Task #%d is in a %s tree; its members cannot be claimed.", id, *t.TreeStatus), nil
+	}
+	waits := ""
+	if t.Readiness != nil && *t.Readiness == db.ReadinessBlocked {
+		pending, err := s.unacceptedNeeds(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		waits = fmt.Sprintf(" It waits on needs %s: claim it once they are completed in Stage.", idList(pending))
+	}
+	if t.TreeID != nil && t.RunBy == db.RunByStage {
+		return fmt.Sprintf("Tree #%[1]d is run by Stage: Stage starts its members itself. To run this task yourself, switch the tree to run by agent first (update_tree {id: %[1]d, runBy: \"agent\"}, %[2]s tree edit %[1]d --run-by agent), then %[3]s.%[4]s", *t.TreeID, cli, claim, waits), nil
+	}
+	if waits != "" {
+		return fmt.Sprintf("Task #%d is not ready.%s Then %s.", id, waits, claim), nil
+	}
+	if t.TreeID == nil && t.RunBy == db.RunByStage {
+		return fmt.Sprintf("Task #%[1]d is run by Stage and not claimed. Claim it to run it yourself: %[3]s. To leave it for agents to pull, set it to run by agent: update_task {id: %[1]d, runBy: \"agent\"} (%[2]s task edit %[1]d --run-by agent).", id, cli, claim), nil
+	}
+	return s.readyLine(id), nil
+}
+
+// unacceptedNeeds are t's needs without a current accepted result.
+func (s *Service) unacceptedNeeds(ctx context.Context, t db.Task) ([]int64, error) {
+	accepted, err := s.store.NeedAcceptances(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	done := map[int64]bool{}
+	for _, a := range accepted {
+		done[a.TaskID] = true
+	}
+	out := []int64{}
+	for _, need := range t.Needs {
+		if !done[need] {
+			out = append(out, need)
+		}
+	}
+	return out, nil
 }
 
 // taskBlock writes task t's <stage-task> block and the accepted handoff of

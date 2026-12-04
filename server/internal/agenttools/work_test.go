@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,41 @@ func TestAskTools(t *testing.T) {
 	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &detail)
 	if detail.AgentInbox == nil || len(detail.AgentInbox.Questions) != 1 || len(detail.AgentInbox.Messages) != 1 {
 		t.Fatalf("get_task agentInbox %+v", detail.AgentInbox)
+	}
+}
+
+// get_task with brief returns the pickup brief; list_tasks rows and
+// get_task carry an agent-run task's latest note.
+func TestPickupBriefAndLastNoteTools(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	p := e.project("/w/pickup-tools")
+	task, err := e.client.CreateTask(ctx, client.CreateTask{ProjectID: p.ID, Title: "pickup", Prompt: "Port the parser."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "pickup-agent"}
+	cs := connect(t, &agenttools.Ops{Client: e.client.AsToolTransport(), Caller: agentctx.Caller{Session: self}})
+	var plain client.TaskDetail
+	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &plain)
+	if plain.Brief != "" {
+		t.Fatalf("get_task without brief carries one: %q", plain.Brief)
+	}
+	var briefed client.TaskDetail
+	mustCall(t, cs, "get_task", map[string]any{"id": task.ID, "brief": true}, &briefed)
+	if !strings.Contains(briefed.Brief, "Port the parser.") || !strings.Contains(briefed.Brief, fmt.Sprintf(`<stage-pickup task="%d">`, task.ID)) {
+		t.Fatalf("get_task brief %q", briefed.Brief)
+	}
+	mustCall(t, cs, "claim_task", map[string]any{"taskId": task.ID}, nil)
+	mustCall(t, cs, "append_note", map[string]any{"taskId": task.ID, "text": "Parser ported, tests next", "requestId": "n1"}, nil)
+	var rows agenttools.TasksOut
+	mustCall(t, cs, "list_tasks", map[string]any{"project": fmt.Sprint(p.ID)}, &rows)
+	if len(rows.Tasks) != 1 || rows.Tasks[0].LastNote == nil || *rows.Tasks[0].LastNote != "Parser ported, tests next" {
+		t.Fatalf("list_tasks lastNote %+v", rows.Tasks)
+	}
+	var detail client.TaskDetail
+	mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &detail)
+	if detail.AgentRun == nil || detail.AgentRun.LastNote == nil || detail.AgentRun.LastNote.Preview != "Parser ported, tests next" {
+		t.Fatalf("get_task lastNote %+v", detail.AgentRun)
 	}
 }
