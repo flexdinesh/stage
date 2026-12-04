@@ -387,7 +387,7 @@ func claudeEnv() map[string]string {
 	out := map[string]string{}
 	for _, kv := range os.Environ() {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "T3") || k == "PATH" || strings.HasPrefix(k, "STAGE_PROBE") {
+		if strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "T3") || k == "PATH" || strings.HasPrefix(k, "STAGE_PROBE") || k == "DISPLAY" || k == "WAYLAND_DISPLAY" {
 			out[k] = v
 		}
 	}

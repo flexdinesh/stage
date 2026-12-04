@@ -74,9 +74,9 @@ type Options struct {
 	// Platform is GOOS/GOARCH for the Claude Desktop check (default this
 	// machine's); tests set it.
 	Platform string
-	// DesktopInstalled reports whether the Claude Desktop app is installed
-	// here (default claudecode.DesktopAppInstalled); tests set it.
-	DesktopInstalled func() bool
+	// DesktopHost checks this machine for Claude Desktop handoff (default
+	// claudecode.CheckDesktopHost with Environ); tests set it.
+	DesktopHost func() claudecode.DesktopHost
 	// NewAdapter builds the adapter (nil: claudecode.New); tests shorten
 	// its timings.
 	NewAdapter func(claudecode.Options) execution.Adapter
@@ -154,9 +154,11 @@ func New(ctx context.Context, p Ports, o Options) (*Service, error) {
 	if o.Platform == "" {
 		o.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	}
-	if o.DesktopInstalled == nil {
-		platform, home := o.Platform, o.Home
-		o.DesktopInstalled = func() bool { return claudecode.DesktopAppInstalled(platform, home, os.Getenv) }
+	if o.DesktopHost == nil {
+		platform, home, environ := o.Platform, o.Home, o.Environ
+		o.DesktopHost = func() claudecode.DesktopHost {
+			return claudecode.CheckDesktopHost(context.Background(), platform, home, environ)
+		}
 	}
 	saved, err := loadSettings(ctx, p.Settings)
 	if err != nil {
@@ -207,7 +209,7 @@ func (s *Service) adapter(conn int64, bin, identity string) execution.Adapter {
 	if s.hooks != nil {
 		s.hooks.Reset()
 	}
-	return s.opts.NewAdapter(claudecode.Options{Connection: conn, CLI: s.cli(bin), Identity: identity, ImageRoot: s.imageRoot(), Hooks: s.hooks, Inventory: machine.LocalOps{}, StateDir: s.opts.StateDir, Platform: s.opts.Platform, DesktopInstalled: s.opts.DesktopInstalled, Logger: s.log})
+	return s.opts.NewAdapter(claudecode.Options{Connection: conn, CLI: s.cli(bin), Identity: identity, ImageRoot: s.imageRoot(), Hooks: s.hooks, Inventory: machine.LocalOps{}, StateDir: s.opts.StateDir, Platform: s.opts.Platform, DesktopHost: s.opts.DesktopHost, Logger: s.log})
 }
 
 // imageRoot is where launches write their images: <StateDir>/images.
@@ -305,7 +307,7 @@ func (s *Service) check(ctx context.Context, bin string) (string, string, Detail
 		return StateError, "Stage can't read Claude Code's login: " + err.Error(), d, claudecode.Auth{}
 	}
 	d.ConfigDirectory, d.LoggedIn = au.ConfigDirectory, au.LoggedIn
-	if ok, why := claudecode.DesktopReadiness(s.opts.Platform, au.AuthMethod, v, s.opts.DesktopInstalled()); ok {
+	if ok, why := claudecode.DesktopReadiness(s.opts.Platform, au.AuthMethod, v, s.opts.DesktopHost().Reason); ok {
 		d.desktop = "Available"
 		if why != "" {
 			d.desktop = why

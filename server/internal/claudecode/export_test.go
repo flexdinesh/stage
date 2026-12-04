@@ -50,3 +50,15 @@ func (a *Adapter) DesktopBlock(ctx context.Context, id string) (string, error) {
 	}
 	return a.desktopBlock(s), nil
 }
+
+// CheckDesktopHostWith is CheckDesktopHost with the machine stubbed: the
+// Docker marker file, the systemd user manager's environment and the
+// claude:// handler query (given the environment it runs with).
+func CheckDesktopHostWith(platform string, environ []string, dockerenv string, manager []string, handler func(environ []string) bool) DesktopHost {
+	return checkDesktopHost(context.Background(), platform, "", environ, hostProbe{
+		dockerenv:       dockerenv,
+		managerEnv:      func(context.Context, []string) []string { return manager },
+		schemeHandler:   func(_ context.Context, environ []string) bool { return handler(environ) },
+		windowsProtocol: func(context.Context) bool { return false },
+	})
+}

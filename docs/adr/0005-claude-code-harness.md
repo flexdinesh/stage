@@ -284,9 +284,28 @@ them. 2, 3, 13 and 14 come from the evidence.
     is the record.
 19. **Claude Desktop handoff.** `claude --desktop` takes no prompt or
     other flag: it only opens an existing session in Claude Desktop
-    (`--resume <uuid>`), on macOS and x64 Windows with a claude.ai login,
-    from Claude Code 2.1.285, and never a session still running in the
-    background. `claude://code/new?q=&folder=` only prefills Desktop's
+    (`--resume <uuid>`), with a claude.ai login, on macOS and x64 Windows
+    from Claude Code 2.1.285, Arm Windows from 2.1.334 and Linux desktops
+    (x64 and Arm) from 2.1.335, and never a session still running in the
+    background. Evidence (December 2026): the Claude Code CHANGELOG
+    (2.1.285 added `claude --desktop`, 2.1.334 Arm Windows, 2.1.335
+    Linux), the desktop docs' "Coming from the CLI?" (Linux needs a
+    graphical desktop and never works in Docker, over SSH or from a
+    background session) and the Linux beta page (Ubuntu 22.04+ and
+    Debian 12+, x86_64 and arm64), and the 2.1.336 CLI itself: on Linux it
+    requires `DISPLAY` or `WAYLAND_DISPLAY`, no `SSH_CONNECTION`,
+    `SSH_CLIENT` or `SSH_TTY`, and no `/.dockerenv`; it finds the app with
+    `xdg-mime query default x-scheme-handler/claude` from the system
+    folders (exit 0, a non-empty handler) and opens
+    `claude://resume?session=<uuid>` with `setsid xdg-open`, with no app
+    version check. Stage mirrors those checks, each with its own reason. A
+    user service starts before the graphical session exports its display to
+    the systemd user manager, so when Stage's environment has no display
+    the adapter borrows the graphical variables from
+    `systemctl --user show-environment` for the check and the handoff
+    instead of requiring a restart from the desktop session or changing the
+    unit; a stale borrowed display fails the handoff, which stays in the
+    CLI with the reason. `claude://code/new?q=&folder=` only prefills Desktop's
     prompt (the user confirms the folder and sends) with no model, effort,
     permission, worktree or title, and Stage could not learn the session
     until it was sent. So the launch option `continueIn` (`cli`,
@@ -320,10 +339,16 @@ them. 2, 3, 13 and 14 come from the evidence.
     held hook (Stage restarted, an adopted or tracked session, hooks off)
     or a terminal session: still blocked, answer first. A prompt answered
     first, in Stage or Claude, is never parked.
-    The documented behavior is not yet verified against a real Mac
-    (`claude agents` listing after handoff, exit codes, a launchd service
-    opening Desktop); revisit the success check and the stop-first step
-    with that evidence.
+    The documented behavior is not yet verified against a real Mac, Arm
+    Windows or Linux desktop (`claude agents` listing after handoff, exit
+    codes, a launchd or systemd user service opening Desktop); revisit the
+    success check, the stop-first step and the borrowed display with that
+    evidence. Known gap (Claude Code 2.1.332 to 2.1.336, observed on
+    Linux): `claude --desktop` refuses redirected stdout ("can't run
+    non-interactively") and non-terminal stdin ("doesn't take piped or
+    redirected input"), and the adapter runs it with captured output and
+    no stdin, so the handoff fails until it runs under a pseudo-terminal
+    (a follow-up).
 
 ## Evidence
 

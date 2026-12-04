@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,11 +17,13 @@ import (
 )
 
 // Claude Desktop handoff: `claude --desktop --resume <uuid>` moves a session
-// into Claude Desktop (macOS and x64 Windows, the app installed, a
-// claude.ai login, Claude Code 2.1.285 or later). The CLI can't start a Desktop session with a prompt,
-// so a launch that continues in Desktop starts as a background session and
-// is handed off when its first turn ends. Markers under the adapter's state
-// folder record each session's handoff, so it survives a Stage restart.
+// into Claude Desktop (macOS, Windows, and Linux desktops; the app
+// installed, a claude.ai login, Claude Code 2.1.285 or later, 2.1.334 on
+// Arm Windows, 2.1.335 on Linux). The CLI can't start a Desktop session
+// with a prompt, so a launch that continues in Desktop starts as a
+// background session and is handed off when its first turn ends. Markers
+// under the adapter's state folder record each session's handoff, so it
+// survives a Stage restart.
 //
 // A first turn that stops on a permission prompt or question would never
 // end, so a session waiting on a prompt whose PermissionRequest hook Stage
@@ -40,8 +43,18 @@ const (
 	ActionOpenDesktop = "openDesktop"
 )
 
-// desktopMinVersion is the first Claude Code with `--desktop --resume`.
-var desktopMinVersion = [3]int{2, 1, 285}
+// desktopMinVersion is the first Claude Code with `--desktop --resume` on
+// platform (GOOS/GOARCH): 2.1.285 on macOS and x64 Windows, 2.1.334 on Arm
+// Windows, 2.1.335 on Linux.
+func desktopMinVersion(platform string) [3]int {
+	switch {
+	case platform == "windows/arm64":
+		return [3]int{2, 1, 334}
+	case strings.HasPrefix(platform, "linux/"):
+		return [3]int{2, 1, 335}
+	}
+	return [3]int{2, 1, 285}
+}
 
 // versionTTL is how long a read `claude --version` is reused.
 const versionTTL = 5 * time.Minute
@@ -87,60 +100,249 @@ const (
 const (
 	desktopNotInstalled = "Not installed where Claude Code runs."
 	desktopNeedsLogin   = "Needs a claude.ai login."
-	desktopNeedsVersion = "Needs Claude Code 2.1.285 or later."
+	desktopNoDisplay    = "Needs a graphical desktop session where Claude Code runs."
+	desktopOverSSH      = "Not available over SSH."
+	desktopInDocker     = "Not available in Docker."
+	desktopUnsupported  = "Not available on this platform."
 	desktopNote         = "Claude Code can't start a session in Claude Desktop. Stage starts it in the Claude Code CLI and moves it to Claude Desktop when the first turn ends. If Claude first asks a question or for permission, Stage has it end the turn and restate the ask; you answer in Claude Desktop."
 )
+
+// desktopNeedsVersion is the reason for a Claude Code older than min.
+func desktopNeedsVersion(min [3]int) string {
+	return fmt.Sprintf("Needs Claude Code %d.%d.%d or later.", min[0], min[1], min[2])
+}
 
 // desktopPlatform reports whether Claude Desktop handoff exists on
 // platform (GOOS/GOARCH).
 func desktopPlatform(platform string) bool {
-	return strings.HasPrefix(platform, "darwin/") || platform == "windows/amd64"
+	switch platform {
+	case "windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64":
+		return true
+	}
+	return strings.HasPrefix(platform, "darwin/")
 }
 
 // DesktopReadiness reports whether Claude Desktop can exist on platform
 // (GOOS/GOARCH) and, where it can, the first unmet precondition for
-// handing a session to it ("": ready): the app installed, a claude.ai
-// login, Claude Code 2.1.285 or later.
-func DesktopReadiness(platform, authMethod, version string, appInstalled bool) (bool, string) {
+// handing a session to it ("": ready): the machine's (hostReason, from
+// CheckDesktopHost), a claude.ai login, the platform's minimum Claude Code.
+func DesktopReadiness(platform, authMethod, version, hostReason string) (bool, string) {
+	min := desktopMinVersion(platform)
 	switch {
 	case !desktopPlatform(platform):
 		return false, ""
-	case !appInstalled:
-		return true, desktopNotInstalled
+	case hostReason != "":
+		return true, hostReason
 	case authMethod != "claude.ai":
 		return true, desktopNeedsLogin
-	case !versionAtLeast(version, desktopMinVersion):
-		return true, desktopNeedsVersion
+	case !versionAtLeast(version, min):
+		return true, desktopNeedsVersion(min)
 	}
 	return true, ""
 }
 
-// DesktopAppInstalled reports whether the Claude Desktop app is installed
-// for the user with home and environment getenv: Claude.app in
-// /Applications or ~/Applications on macOS; on Windows its per-user
-// install (%LOCALAPPDATA%\AnthropicClaude\claude.exe) or its registered
-// claude:// protocol. Elsewhere it never is.
-func DesktopAppInstalled(platform, home string, getenv func(string) string) bool {
+// DesktopHost is what Claude Desktop handoff needs from the machine where
+// Claude Code runs.
+type DesktopHost struct {
+	// Reason is the first unmet precondition ("": none): on Linux Docker,
+	// SSH, the app not installed, no graphical session; elsewhere the app
+	// not installed.
+	Reason string
+	// Env is the graphical session's variables borrowed from the systemd
+	// user manager (Linux, when Stage's environment has no display), added
+	// to `claude --desktop`'s environment.
+	Env []string
+}
+
+// hostProbe is how CheckDesktopHost reads the machine (tests stub it).
+type hostProbe struct {
+	// dockerenv exists inside a Docker container.
+	dockerenv string
+	// managerEnv is the systemd user manager's environment (nil: none).
+	managerEnv func(ctx context.Context, environ []string) []string
+	// schemeHandler reports whether a claude:// handler is registered.
+	schemeHandler func(ctx context.Context, environ []string) bool
+	// windowsProtocol reports whether Windows has the claude:// protocol.
+	windowsProtocol func(ctx context.Context) bool
+}
+
+var machineProbe = hostProbe{dockerenv: "/.dockerenv", managerEnv: userManagerEnv, schemeHandler: claudeSchemeHandler, windowsProtocol: windowsClaudeProtocol}
+
+// CheckDesktopHost checks the machine for Claude Desktop handoff, for the
+// user with home and the environment Claude Code runs with (nil:
+// os.Environ()). macOS: Claude.app in /Applications or ~/Applications.
+// Windows: the per-user install (%LOCALAPPDATA%\AnthropicClaude\claude.exe)
+// or the registered claude:// protocol. Linux, as Claude Code decides it:
+// not in Docker (/.dockerenv), not over SSH, a claude:// handler
+// registered (`xdg-mime query default x-scheme-handler/claude`), and
+// DISPLAY or WAYLAND_DISPLAY set, borrowed with the session's other
+// graphical variables from the systemd user manager when Stage's
+// environment has neither (a user service starts before the graphical
+// session exports them). Elsewhere the app is never installed.
+func CheckDesktopHost(ctx context.Context, platform, home string, environ []string) DesktopHost {
+	return checkDesktopHost(ctx, platform, home, environ, machineProbe)
+}
+
+func checkDesktopHost(ctx context.Context, platform, home string, environ []string, p hostProbe) DesktopHost {
+	if environ == nil {
+		environ = os.Environ()
+	}
+	get := lookupEnv(environ)
 	switch {
 	case strings.HasPrefix(platform, "darwin/"):
 		for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
 			if fi, err := os.Stat(filepath.Join(dir, "Claude.app")); err == nil && fi.IsDir() {
-				return true
+				return DesktopHost{}
 			}
 		}
 	case strings.HasPrefix(platform, "windows/"):
-		if local := getenv("LOCALAPPDATA"); local != "" {
+		if local := get("LOCALAPPDATA"); local != "" {
 			if fi, err := os.Stat(filepath.Join(local, "AnthropicClaude", "claude.exe")); err == nil && !fi.IsDir() {
-				return true
+				return DesktopHost{}
 			}
 		}
-		if runtime.GOOS == "windows" {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return exec.CommandContext(ctx, "reg", "query", `HKCU\Software\Classes\claude`).Run() == nil
+		if p.windowsProtocol(ctx) {
+			return DesktopHost{}
+		}
+	case strings.HasPrefix(platform, "linux/"):
+		if _, err := os.Stat(p.dockerenv); err == nil {
+			return DesktopHost{Reason: desktopInDocker}
+		}
+		if get("SSH_CONNECTION") != "" || get("SSH_CLIENT") != "" || get("SSH_TTY") != "" {
+			return DesktopHost{Reason: desktopOverSSH}
+		}
+		display := get("DISPLAY") != "" || get("WAYLAND_DISPLAY") != ""
+		var borrowed []string
+		if !display {
+			borrowed = graphicalEnv(get, p.managerEnv(ctx, environ))
+			display = len(borrowed) > 0
+		}
+		if !p.schemeHandler(ctx, append(slices.Clone(environ), borrowed...)) {
+			return DesktopHost{Reason: desktopNotInstalled}
+		}
+		if !display {
+			return DesktopHost{Reason: desktopNoDisplay}
+		}
+		return DesktopHost{Env: borrowed}
+	}
+	return DesktopHost{Reason: desktopNotInstalled}
+}
+
+// graphicalKeys are the graphical session's variables the handoff (and
+// xdg-open behind it) reads.
+var graphicalKeys = []string{"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS"}
+
+// graphicalEnv is manager's graphical variables that get lacks, when
+// manager has a display (nil otherwise).
+func graphicalEnv(get func(string) string, manager []string) []string {
+	m := lookupEnv(manager)
+	if m("DISPLAY") == "" && m("WAYLAND_DISPLAY") == "" {
+		return nil
+	}
+	var out []string
+	for _, k := range graphicalKeys {
+		if v := m(k); v != "" && get(k) == "" {
+			out = append(out, k+"="+v)
 		}
 	}
-	return false
+	return out
+}
+
+// lookupEnv reads KEY=VALUE pairs; the last one wins.
+func lookupEnv(environ []string) func(string) string {
+	return func(key string) string {
+		value := ""
+		for _, kv := range environ {
+			if k, v, _ := strings.Cut(kv, "="); k == key {
+				value = v
+			}
+		}
+		return value
+	}
+}
+
+// systemFolders are where Claude Code looks for xdg-mime and xdg-open on
+// Linux (its own list, less /usr/local).
+var systemFolders = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin", "/snap/bin", "/run/current-system/sw/bin", "/run/current-system/profile/bin"}
+
+// systemTool is name's path in systemFolders ("": none).
+func systemTool(name string) string {
+	for _, dir := range systemFolders {
+		p := filepath.Join(dir, name)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+// systemEnv is environ with PATH set to systemFolders, as Claude Code runs
+// its desktop helpers.
+func systemEnv(environ []string) []string {
+	out := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		if k, _, _ := strings.Cut(kv, "="); k != "PATH" {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "PATH="+strings.Join(systemFolders, string(os.PathListSeparator)))
+}
+
+// claudeSchemeHandler runs `xdg-mime query default x-scheme-handler/claude`
+// as Claude Code does: registered when it exits 0 and names a handler.
+func claudeSchemeHandler(ctx context.Context, environ []string) bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	bin := systemTool("xdg-mime")
+	if bin == "" {
+		return false
+	}
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(call, bin, "query", "default", "x-scheme-handler/claude")
+	cmd.Dir, cmd.Env = "/", systemEnv(environ)
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
+// userManagerEnv is `systemctl --user show-environment` (read-only; nil
+// when there is no user manager).
+func userManagerEnv(ctx context.Context, environ []string) []string {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	bin := systemTool("systemctl")
+	if bin == "" {
+		return nil
+	}
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(call, bin, "--user", "show-environment")
+	cmd.Dir, cmd.Env = "/", systemEnv(environ)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	var env []string
+	for _, line := range strings.Split(string(out), "\n") {
+		// systemd quotes a value with special characters ($'...'); none of
+		// the graphical variables needs it.
+		if k, v, ok := strings.Cut(line, "="); ok && k != "" && !strings.HasPrefix(v, "$'") {
+			env = append(env, line)
+		}
+	}
+	return env
+}
+
+// windowsClaudeProtocol reports whether HKCU registers claude://.
+func windowsClaudeProtocol(ctx context.Context) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(call, "reg", "query", `HKCU\Software\Classes\claude`).Run() == nil
 }
 
 // desktopReadiness: whether Claude Desktop handoff can exist here (the
@@ -157,23 +359,23 @@ func (a *Adapter) desktopReadiness(ctx context.Context) (bool, string) {
 	if err != nil {
 		v = ""
 	}
-	return DesktopReadiness(a.platform, method, v, a.desktopAppInstalled())
+	return DesktopReadiness(a.platform, method, v, a.desktopHost().Reason)
 }
 
-// desktopAppInstalled reuses the app check within versionTTL.
-func (a *Adapter) desktopAppInstalled() bool {
+// desktopHost reuses the machine check within versionTTL.
+func (a *Adapter) desktopHost() DesktopHost {
 	a.versionMu.Lock()
 	defer a.versionMu.Unlock()
-	if !a.appAt.IsZero() && a.now().Sub(a.appAt) < versionTTL {
-		return a.appInstalled
+	if !a.hostAt.IsZero() && a.now().Sub(a.hostAt) < versionTTL {
+		return a.host
 	}
-	if a.appCheck != nil {
-		a.appInstalled = a.appCheck()
+	if a.hostCheck != nil {
+		a.host = a.hostCheck()
 	} else {
-		a.appInstalled = DesktopAppInstalled(a.platform, a.cli.claudeHome(), a.cli.getenv)
+		a.host = CheckDesktopHost(context.Background(), a.platform, a.cli.claudeHome(), a.cli.env())
 	}
-	a.appAt = a.now()
-	return a.appInstalled
+	a.hostAt = a.now()
+	return a.host
 }
 
 // cliVersion reuses the read version within versionTTL.
@@ -350,7 +552,7 @@ func (a *Adapter) openInDesktop(ctx context.Context, s session) error {
 	}
 	call, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	res, err := a.cli.Run(call, dir, "--desktop", "--resume", s.id)
+	res, err := a.cli.RunEnv(call, dir, a.desktopHost().Env, "--desktop", "--resume", s.id)
 	if err != nil {
 		return fmt.Errorf("claude --desktop: %w", err)
 	}
@@ -578,7 +780,7 @@ func (a *Adapter) actOpenDesktop(ctx context.Context, r execution.ActionRequest)
 	}
 	if ok, reason := a.desktopReadiness(ctx); !ok || reason != "" {
 		if reason == "" {
-			reason = "Needs macOS or x64 Windows."
+			reason = desktopUnsupported
 		}
 		return execution.ActionResult{}, fmt.Errorf("%w: Claude Desktop: %s", execution.ErrUnavailable, reason)
 	}

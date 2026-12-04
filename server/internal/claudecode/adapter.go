@@ -61,9 +61,9 @@ type Options struct {
 	// Platform is GOOS/GOARCH for the Claude Desktop check (default this
 	// machine's); tests set it.
 	Platform string
-	// DesktopInstalled reports whether the Claude Desktop app is installed
-	// (default DesktopAppInstalled); tests set it.
-	DesktopInstalled func() bool
+	// DesktopHost checks the machine for Claude Desktop handoff (default
+	// CheckDesktopHost with the CLI's environment); tests set it.
+	DesktopHost func() DesktopHost
 	// DesktopParkTimeout is how long a session parked for Claude Desktop
 	// may take to end its turn (default 2 minutes); tests shorten it.
 	DesktopParkTimeout time.Duration
@@ -113,14 +113,14 @@ type Adapter struct {
 	handingMu   sync.Mutex
 	handing     map[string]bool
 
-	// versionMu guards the cached `claude --version` and app check.
-	versionMu    sync.Mutex
-	version      string
-	versionErr   error
-	versionAt    time.Time
-	appCheck     func() bool
-	appInstalled bool
-	appAt        time.Time
+	// versionMu guards the cached `claude --version` and machine check.
+	versionMu  sync.Mutex
+	version    string
+	versionErr error
+	versionAt  time.Time
+	hostCheck  func() DesktopHost
+	host       DesktopHost
+	hostAt     time.Time
 }
 
 var (
@@ -170,7 +170,7 @@ func New(o Options) *Adapter {
 		conn: o.Connection, cli: o.CLI, identity: o.Identity, launchWait: o.LaunchWait, now: o.Now, log: o.Logger,
 		hooks: o.Hooks, imageRoot: o.ImageRoot, settleDelays: o.SettleDelays, alive: o.ProcessAlive,
 		inventory: o.Inventory, lockWait: o.StateLockWait,
-		desktopDir: desktopDir, platform: o.Platform, parkTimeout: o.DesktopParkTimeout, handing: map[string]bool{}, appCheck: o.DesktopInstalled,
+		desktopDir: desktopDir, platform: o.Platform, parkTimeout: o.DesktopParkTimeout, handing: map[string]bool{}, hostCheck: o.DesktopHost,
 		roster: &roster{cli: o.CLI, ttl: o.RosterTTL, now: o.Now},
 		logs:   &transcripts{now: o.Now},
 	}

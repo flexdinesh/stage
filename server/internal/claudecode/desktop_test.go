@@ -21,8 +21,13 @@ func desktopOptions(f *claudetest.Fake) claudecode.Options {
 	o := f.Options(conn)
 	o.StateDir = filepath.Join(f.Home, "stage-claude")
 	o.Platform = "darwin/arm64"
-	o.DesktopInstalled = func() bool { return true }
+	o.DesktopHost = hostWith("")
 	return o
+}
+
+// hostWith is a machine check that finds reason ("": ready).
+func hostWith(reason string) func() claudecode.DesktopHost {
+	return func() claudecode.DesktopHost { return claudecode.DesktopHost{Reason: reason} }
 }
 
 func desktopIntent(f *claudetest.Fake, req string) execution.Intent {
@@ -86,29 +91,38 @@ func observe(t *testing.T, a *claudecode.Adapter, ref execution.SessionRef) exec
 	return o
 }
 
-// Where Claude Desktop can exist (macOS or x64 Windows, with a state
-// folder) the Continue in option is declared, fixed (no harness setting),
-// with a note on Desktop. Desktop is its default once ready (the app, a
-// claude.ai login, Claude Code 2.1.285 or later); otherwise the CLI is, and
-// Desktop is unavailable with the reason. The Open in Claude Desktop action
-// exists only once ready.
+// Where Claude Desktop can exist (macOS, x64 or Arm Windows, x64 or Arm
+// Linux, with a state folder) the Continue in option is declared, fixed (no
+// harness setting), with a note on Desktop. Desktop is its default once
+// ready (the machine's preconditions, a claude.ai login, the platform's
+// minimum Claude Code); otherwise the CLI is, and Desktop is unavailable
+// with the reason. The Open in Claude Desktop action exists only once
+// ready.
 func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 	cases := []struct {
 		name     string
 		platform string
 		method   string
 		version  string
-		noApp    bool
+		host     string
 		noState  bool
 		declared bool
 		reason   string
 	}{
 		{name: "mac", platform: "darwin/arm64", declared: true},
 		{name: "x64 windows", platform: "windows/amd64", declared: true},
-		{name: "linux", platform: "linux/amd64"},
-		{name: "arm windows", platform: "windows/arm64"},
+		{name: "arm windows", platform: "windows/arm64", version: "2.1.334", declared: true},
+		{name: "arm windows old claude", platform: "windows/arm64", version: "2.1.333", declared: true, reason: "Needs Claude Code 2.1.334 or later."},
+		{name: "x64 linux", platform: "linux/amd64", version: "2.1.335", declared: true},
+		{name: "arm linux", platform: "linux/arm64", version: "2.1.336", declared: true},
+		{name: "linux old claude", platform: "linux/amd64", declared: true, reason: "Needs Claude Code 2.1.335 or later."},
+		{name: "linux without a display", platform: "linux/amd64", version: "2.1.335", host: "Needs a graphical desktop session where Claude Code runs.", declared: true, reason: "Needs a graphical desktop session where Claude Code runs."},
+		{name: "linux over ssh", platform: "linux/arm64", version: "2.1.335", host: "Not available over SSH.", declared: true, reason: "Not available over SSH."},
+		{name: "32-bit linux", platform: "linux/386", version: "2.1.335"},
+		{name: "32-bit windows", platform: "windows/386"},
+		{name: "freebsd", platform: "freebsd/amd64", version: "2.1.335"},
 		{name: "no state folder", platform: "darwin/arm64", noState: true},
-		{name: "no app", platform: "darwin/arm64", noApp: true, declared: true, reason: "Not installed where Claude Code runs."},
+		{name: "no app", platform: "darwin/arm64", host: "Not installed where Claude Code runs.", declared: true, reason: "Not installed where Claude Code runs."},
 		{name: "api key login", platform: "darwin/arm64", method: "api_key", declared: true, reason: "Needs a claude.ai login."},
 		{name: "old claude", platform: "darwin/arm64", version: "2.1.284", declared: true, reason: "Needs Claude Code 2.1.285 or later."},
 	}
@@ -126,8 +140,8 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 			if c.noState {
 				o.StateDir = ""
 			}
-			if c.noApp {
-				o.DesktopInstalled = func() bool { return false }
+			if c.host != "" {
+				o.DesktopHost = hostWith(c.host)
 			}
 			a := claudecode.New(o)
 			base, err := a.Features(t.Context())
@@ -151,6 +165,10 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 				j := slices.IndexFunc(caps.Actions, func(a execution.Action) bool { return a.ID == claudecode.ActionOpenDesktop })
 				if (i >= 0) != c.declared || (j >= 0) != ready {
 					t.Fatalf("%s: option at %d, action at %d, want option %v, action %v", name, i, j, c.declared, ready)
+				}
+				wantsDesktop := execution.Config{Options: []execution.ModelOption{{ID: "continueIn", Value: execution.StringValue("desktop")}}}
+				if err := caps.ValidateConfig(wantsDesktop); (err == nil) != ready {
+					t.Fatalf("%s: ValidateConfig(desktop) = %v, want accepted %v", name, err, ready)
 				}
 				if !c.declared {
 					continue
@@ -186,7 +204,7 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 func TestDesktopLaunchRejectedWhenNotReady(t *testing.T) {
 	f := claudetest.New(t)
 	o := desktopOptions(f)
-	o.DesktopInstalled = func() bool { return false }
+	o.DesktopHost = hostWith("Not installed where Claude Code runs.")
 	_, err := claudecode.New(o).Launch(t.Context(), desktopIntent(f, "req-noapp"), execution.Checkpoint{}, nil)
 	var rejected *execution.Rejected
 	if !errors.As(err, &rejected) || !strings.Contains(rejected.Reason, "Not installed where Claude Code runs.") {
@@ -229,8 +247,8 @@ func TestDesktopIsTheDefaultWhereReady(t *testing.T) {
 func TestDesktopLaunchRejectedWhereUnsupported(t *testing.T) {
 	f := claudetest.New(t)
 	o := desktopOptions(f)
-	o.Platform = "linux/amd64"
-	_, err := claudecode.New(o).Launch(t.Context(), desktopIntent(f, "req-linux"), execution.Checkpoint{}, nil)
+	o.Platform = "freebsd/amd64"
+	_, err := claudecode.New(o).Launch(t.Context(), desktopIntent(f, "req-freebsd"), execution.Checkpoint{}, nil)
 	var rejected *execution.Rejected
 	if !errors.As(err, &rejected) {
 		t.Fatalf("launch: %v", err)

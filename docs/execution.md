@@ -1774,25 +1774,42 @@ to run on that machine.
   the tool input plus `answers` (`{<question>: <labels joined by ", ">}`).
   A late answer on a hook Claude already settled is ignored by Claude.
 - **Claude Desktop** ([ADR 0005](adr/0005-claude-code-harness.md)
-  decision 19). Where Claude Desktop can exist (macOS or x64 Windows, with
-  the adapter's state folder, `<StateDir>/desktop`), the adapter declares
+  decision 19). Where Claude Desktop can exist (macOS, x64 or Arm Windows,
+  x64 or Arm Linux, with the adapter's state folder, `<StateDir>/desktop`),
+  the adapter declares
   the fixed launch option `continueIn` (choice "Continue in": `cli` "Claude
   Code CLI" or `desktop` "Claude Desktop", with a note on `desktop` that
   Claude Code can't start a Desktop session, so Stage starts it in the CLI
   and moves it after the first turn). Desktop is the default once handoff
-  is ready: the app installed (`DesktopAppInstalled`: `Claude.app` in
+  is ready: the machine check passes (`CheckDesktopHost`), `authMethod`
+  `claude.ai`, and Claude Code 2.1.285 or later (2.1.334 on Arm Windows,
+  2.1.335 on Linux). The machine check: on macOS `Claude.app` in
   `/Applications` or `~/Applications`; on Windows
   `%LOCALAPPDATA%\AnthropicClaude\claude.exe` or a registered `claude://`
-  protocol), `authMethod` `claude.ai`, and Claude Code 2.1.285 or later.
-  Otherwise the default is `cli` and `desktop` is unavailable with the first
-  unmet reason ("Not installed where Claude Code runs.", "Needs a claude.ai
-  login.", "Needs Claude Code 2.1.285 or later."). An omitted option takes
+  protocol; on Linux what Claude Code itself requires: no `/.dockerenv`, no
+  `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, a registered `claude://` handler
+  (`xdg-mime query default x-scheme-handler/claude` from the system
+  folders, exit 0 and a non-empty answer), and `DISPLAY` or
+  `WAYLAND_DISPLAY` in the CLI's environment. A user service usually starts
+  before the graphical session exports those to the systemd user manager,
+  so when the CLI's environment has neither, the adapter reads
+  `systemctl --user show-environment` (read-only) and, where the manager
+  has a display, passes its `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
+  `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP` and `DBUS_SESSION_BUS_ADDRESS`
+  (those the CLI's environment lacks) to the handler query and to
+  `claude --desktop`. The check is cached 5 minutes. Otherwise the default
+  is `cli` and `desktop` is unavailable with the first unmet reason ("Not
+  available in Docker.", "Not available over SSH.", "Not installed where
+  Claude Code runs.", "Needs a graphical desktop session where Claude Code
+  runs.", "Needs a claude.ai login.", "Needs Claude Code 2.1.335 or later."
+  with the platform's version). An omitted option takes
   the default on every launch path (agents, schedules, pins). The user
   session action `openDesktop` ("Open in Claude Desktop", no confirm) is
   declared only once ready. Elsewhere neither exists and `ValidateConfig`
   rejects `desktop`. The checks run where the adapter runs, a worker's own
   machine for a worker connection, and the Claude Code setup status shows
-  them as the fact "Claude Desktop" ("Available" or the reason). The CLI can't start
+  them as the fact "Claude Desktop" ("Available" or the reason), which
+  `stage harness claude` prints as `desktop`. The CLI can't start
   a Desktop session with a prompt, so a `desktop` launch is the usual
   background launch plus a `pending-<uuid>` marker (also after Correlate).
   When an observation (Observe or a hook push) shows a pending session's

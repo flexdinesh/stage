@@ -74,6 +74,13 @@ func printClaudeStatus(w io.Writer, st client.HarnessStatus, d claudeDetails, cl
 	} else {
 		kv(w, "scope", "%s", dim("none (a Claude daemon Stage starts may stop when Stage restarts)"))
 	}
+	// The setup status fact "Claude Desktop": "Available" or why not
+	// (absent where Claude Desktop can't exist).
+	for _, f := range st.Facts {
+		if f.ID == "desktop" {
+			kv(w, "desktop", "%s", f.Value)
+		}
+	}
 	if st.Reason != "" && !st.Connected {
 		kv(w, "error", "%s", toneBad.paint(inlineCmds(st.Reason)))
 	}

@@ -193,6 +193,11 @@ template (`STAGE_LISTEN=unix`) and never overwrites it. Apply edits with
   directories, including `~/Library/pnpm/bin` on macOS. Local workers use
   their own machine's paths. Stage passes the tool directories to the CLIs
   it launches so package-manager shims can also find their runtimes.
+- A Linux service usually starts before the graphical session exports
+  `DISPLAY`/`WAYLAND_DISPLAY` to the systemd user manager. Claude Desktop
+  handoff then reads them from `systemctl --user show-environment`
+  (read-only; [execution.md](execution.md), Claude Desktop), so the unit
+  passes no display and needs no restart after login.
 - `stage service start` validates the file before starting, so a bad file is
   an error there (exit 7) instead of a restart loop.
 

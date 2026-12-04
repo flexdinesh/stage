@@ -52,16 +52,21 @@ func (e *StartError) Unwrap() error { return e.Err }
 // exit is a Result, not an error; err is a start failure (*StartError) or
 // the context ending.
 func (c *CLI) Run(ctx context.Context, dir string, args ...string) (Result, error) {
-	return c.run(ctx, dir, false, args)
+	return c.run(ctx, dir, false, nil, args)
+}
+
+// RunEnv is Run with extra KEY=VALUE pairs after Stage's environment.
+func (c *CLI) RunEnv(ctx context.Context, dir string, extra []string, args ...string) (Result, error) {
+	return c.run(ctx, dir, false, extra, args)
 }
 
 // Launch is Run for a background launch (`--bg`): it may start Claude's
 // daemon, so it runs in its own scope when Scope is set.
 func (c *CLI) Launch(ctx context.Context, dir string, args ...string) (Result, error) {
-	return c.run(ctx, dir, c.Scope, args)
+	return c.run(ctx, dir, c.Scope, nil, args)
 }
 
-func (c *CLI) run(ctx context.Context, dir string, scope bool, args []string) (Result, error) {
+func (c *CLI) run(ctx context.Context, dir string, scope bool, extra, args []string) (Result, error) {
 	name, argv := c.Bin, args
 	if scope {
 		name = "systemd-run"
@@ -69,7 +74,7 @@ func (c *CLI) run(ctx context.Context, dir string, scope bool, args []string) (R
 	}
 	cmd := exec.CommandContext(ctx, name, argv...)
 	cmd.Dir = dir
-	cmd.Env = c.env()
+	cmd.Env = append(c.env(), extra...)
 	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
