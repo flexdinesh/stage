@@ -22,8 +22,8 @@ import { SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
-import { AgentRunLine, RELEASE_TITLE, useReleaseTask } from "./AgentRun.tsx";
-import { isAgentRun, sessionUnfollowed } from "../lib/agentRun.ts";
+import { AgentRunLine, useReleaseTask } from "./AgentRun.tsx";
+import { isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
 
 /** Standalone bordered task list. Inside a `Panel flush`, use `TaskRows` instead. */
 export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; emptyText?: string }) {
@@ -346,7 +346,7 @@ export function TaskRow({
           </BlockedReason>
         ) : null}
         {agentRun ? (
-          <Button small busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()}>
+          <Button small busy={release.isPending} title={releaseTitle(task)} onClick={() => release.mutate()}>
             Release
           </Button>
         ) : null}

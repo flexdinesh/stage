@@ -60,6 +60,12 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return db.Invalid("invalid closed %q (want false|true|all)", v)
 	}
+	switch v := db.Readiness(strings.TrimSpace(q.Get("readiness"))); v {
+	case "", db.ReadinessReady, db.ReadinessBlocked:
+		f.Readiness = v
+	default:
+		return db.Invalid("invalid readiness %q (want ready|blocked)", v)
+	}
 	ts, err := s.Store.ListTasks(r.Context(), f)
 	if err != nil {
 		return err
@@ -73,6 +79,9 @@ type createTaskReq struct {
 	InitialNote string `json:"initialNote"`
 	// Claim: create and claim it for the caller (ADR 0022).
 	Claim bool `json:"claim"`
+	// Exclusive (with claim, default true): the claim holds the task for
+	// the caller's session (ADR 0025).
+	Exclusive *bool `json:"exclusive"`
 }
 
 type taskConfigReq struct {
@@ -117,6 +126,9 @@ func (s *server) chooseConnection(r *http.Request, req *taskConfigReq) error {
 func (req createTaskReq) validate() (db.NewTask, error) {
 	in, err := req.taskConfigReq.validate()
 	in.InitialNote = req.InitialNote
+	if err == nil && req.Exclusive != nil && !req.Claim {
+		return in, db.Invalid("exclusive applies to a claim: send it with claim: true")
+	}
 	if err == nil && req.Claim && req.Start {
 		err = db.Invalid("a claimed task cannot also start: the caller runs it")
 	}
@@ -196,7 +208,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if req.Claim {
-		task, brief, err := s.Engine.Coordinator.CreateClaimedTask(r.Context(), in)
+		task, brief, err := s.Engine.Coordinator.CreateClaimedTask(r.Context(), in, exclusiveOr(req.Exclusive))
 		if err != nil {
 			return err
 		}
@@ -241,6 +253,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.loadTaskAttempt(ctx, &task)
 	task.ExecutionConfig = configForClient(task.ExecutionConfig)
+	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
 	out := taskDetailJSON{taskJSON: taskJSON{Task: task}, Events: events, CurrentHandoffs: []db.Handoff{}}
 	sessions, err := s.Store.TaskSessions(ctx, id)
 	if err != nil {

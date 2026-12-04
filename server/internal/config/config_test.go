@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -100,13 +101,32 @@ func TestLoadDataDirWithoutHome(t *testing.T) {
 // clearEnv unsets every variable Load reads besides the data dir ones.
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"STAGE_ENV", "STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER", DatabaseEnv} {
+	for _, k := range []string{"STAGE_ENV", "STAGE_LISTEN", "STAGE_PUBLIC_URL", "STAGE_ALLOWED_ORIGINS", "STAGE_MULTI_USER", ClaimStaleAfterEnv, DatabaseEnv} {
 		t.Setenv(k, "")
 	}
 	for _, k := range append(append([]string{}, testEnv.Keys...), testEnv.Removed...) {
 		t.Setenv(k, "")
 	}
 	t.Setenv("STAGE_DATA_DIR", t.TempDir())
+}
+
+// STAGE_CLAIM_STALE_AFTER sets when a quiet agent claim reads stale
+// (default 2h); anything but a positive duration is a config error.
+func TestLoadClaimStaleAfter(t *testing.T) {
+	clearEnv(t)
+	if cfg, err := Load(nil, testEnv); err != nil || cfg.ClaimStaleAfter != 2*time.Hour {
+		t.Fatalf("default stale time: %v %v", cfg.ClaimStaleAfter, err)
+	}
+	t.Setenv(ClaimStaleAfterEnv, "45m")
+	if cfg, err := Load(nil, testEnv); err != nil || cfg.ClaimStaleAfter != 45*time.Minute {
+		t.Fatalf("45m: %v %v", cfg.ClaimStaleAfter, err)
+	}
+	for _, bad := range []string{"0", "-1h", "soon"} {
+		t.Setenv(ClaimStaleAfterEnv, bad)
+		if _, err := Load(nil, testEnv); err == nil || !strings.Contains(err.Error(), ClaimStaleAfterEnv) {
+			t.Errorf("%s=%s: %v", ClaimStaleAfterEnv, bad, err)
+		}
+	}
 }
 
 func TestLoadMultiUser(t *testing.T) {

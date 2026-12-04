@@ -296,6 +296,9 @@ type CreateTask struct {
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
 	// Claim: create and claim it for the caller (CreateClaimedTask).
 	Claim bool `json:"claim,omitempty"`
+	// Exclusive (with Claim; nil = true): the claim holds the task for the
+	// caller's session (ADR 0025).
+	Exclusive *bool `json:"exclusive,omitempty"`
 	Start bool `json:"start,omitempty"`
 }
 
@@ -332,6 +335,8 @@ type TaskQuery struct {
 	// Closed: "" (open only), "true" (archived or in a done/archived tree)
 	// or "all".
 	Closed string
+	// Readiness: ready | blocked.
+	Readiness string
 }
 
 // do sends a request and decodes a 2xx response into out.
@@ -539,6 +544,9 @@ func (c *Client) Tasks(ctx context.Context, f TaskQuery) ([]Task, error) {
 	}
 	if f.Closed != "" {
 		q.Set("closed", f.Closed)
+	}
+	if f.Readiness != "" {
+		q.Set("readiness", f.Readiness)
 	}
 	var out struct {
 		Tasks []Task `json:"tasks"`

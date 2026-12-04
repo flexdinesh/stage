@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -35,6 +36,10 @@ type Config struct {
 	// (normalized scheme://host[:port]): STAGE_ALLOWED_ORIGINS plus the
 	// origin of STAGE_PUBLIC_URL. Their hosts pass the Host check.
 	AllowedOrigins []string
+	// ClaimStaleAfter: STAGE_CLAIM_STALE_AFTER (a positive Go duration,
+	// default DefaultClaimStaleAfter). An open agent claim with no note or
+	// report for this long reads stale; Stage never releases it (ADR 0025).
+	ClaimStaleAfter time.Duration
 	// RemovedEnv are the removed harness keys set in the environment
 	// (ignored; startup warns).
 	RemovedEnv []string
@@ -67,6 +72,9 @@ func LoadFrom(getenv func(string) string, listenFlags []string, env harness.EnvO
 	}
 	dev := getenv("STAGE_ENV") == "dev"
 	var err error
+	if cfg.ClaimStaleAfter, err = loadClaimStaleAfter(getenv(ClaimStaleAfterEnv)); err != nil {
+		return Config{}, err
+	}
 	if cfg.Listen, err = loadListen(getenv, listenFlags); err != nil {
 		return Config{}, err
 	}
@@ -109,6 +117,24 @@ func (c Config) WarnRemovedEnv() string {
 		return ""
 	}
 	return strings.Join(c.RemovedEnv, ", ") + " no longer read; set the connection up in Settings > Connections"
+}
+
+// ClaimStaleAfterEnv names the stale time of agent claims (ADR 0025).
+const ClaimStaleAfterEnv = "STAGE_CLAIM_STALE_AFTER"
+
+// DefaultClaimStaleAfter is the stale time when STAGE_CLAIM_STALE_AFTER is
+// unset.
+const DefaultClaimStaleAfter = 2 * time.Hour
+
+func loadClaimStaleAfter(v string) (time.Duration, error) {
+	if v == "" {
+		return DefaultClaimStaleAfter, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 2h or 45m", ClaimStaleAfterEnv)
+	}
+	return d, nil
 }
 
 func loadListen(getenv func(string) string, flags []string) ([]listen.Addr, error) {

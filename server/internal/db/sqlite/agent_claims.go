@@ -15,18 +15,18 @@ const agentRunSQL = `(SELECT json_object('active',json(CASE WHEN c.ended_at IS N
  'claimedAt',c.claimed_at,'reportedAt',c.reported_at,'endedAt',c.ended_at,'endReason',c.end_reason,
  'session',json((SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=c.session_id)),
  'sessionTitle',(SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=c.session_id),
- 'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END))
+ 'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END),'exclusive',json(CASE WHEN c.exclusive THEN 'true' ELSE 'false' END))
  FROM (SELECT * FROM agent_claims l WHERE l.task_id=t.id AND l.launch_attempt=t.launch_attempt AND l.self_report=0 ORDER BY l.id DESC LIMIT 1) c WHERE c.ended_at IS NULL OR c.end_reason='reported')`
 
 type agentClaims struct{ *runner }
 
 func (t *tx) AgentClaims() store.AgentClaims { return agentClaims{t.r} }
 
-const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,ended_at IS NOT NULL,end_reason,report_request_id,report_digest,claimed_at`
+const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,exclusive,ended_at IS NOT NULL,end_reason,report_request_id,report_digest,claimed_at`
 
 func scanAgentClaim(row rowScanner) (store.AgentClaim, error) {
 	var c store.AgentClaim
-	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest, &c.ClaimedAt)
+	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Exclusive, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest, &c.ClaimedAt)
 	return c, notFound(err)
 }
 
@@ -60,9 +60,14 @@ func (r agentClaims) ByReport(ctx context.Context, taskID int64, requestID strin
 
 func (r agentClaims) Insert(ctx context.Context, c store.NewAgentClaim) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,self_report,execution_id,claimed_at,reported_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver, c.SelfReport, c.ExecutionID).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,self_report,execution_id,exclusive,claimed_at,reported_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver, c.SelfReport, c.ExecutionID, c.Exclusive).Scan(&id)
 	return id, err
+}
+
+func (r agentClaims) SetExclusive(ctx context.Context, id int64) error {
+	_, err := r.Exec(ctx, `UPDATE agent_claims SET exclusive=$2 WHERE id=$1 AND ended_at IS NULL`, id, true)
+	return err
 }
 
 func (r agentClaims) Touch(ctx context.Context, taskID int64) error {

@@ -768,6 +768,12 @@ export interface AgentRun {
   viaTree: boolean;
   /** Claimed from a Stage-launched session, which Stage no longer follows for this attempt. */
   tookOver: boolean;
+  /** Held for its session: another session's claim is refused until it reports or releases (ADR 0025). */
+  exclusive: boolean;
+  /** When an open claim with no further note or report reads stale (null once ended). Stage never releases it. */
+  staleAt: string | null;
+  /** `staleAt` had passed when the task was read. */
+  stale: boolean;
 }
 
 /** POST /tasks/:id/claim. */

@@ -10,8 +10,8 @@ import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
-import { canFinishElsewhere, isAgentRun, sessionUnfollowed } from "../../lib/agentRun.ts";
-import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, RELEASE_TITLE, useReleaseTask } from "../AgentRun.tsx";
+import { canFinishElsewhere, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { AgentRunLine, CopyForAgent, FinishedElsewhereButton, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -69,7 +69,7 @@ export function NodeAction({ task, className, review = true, secondary = false }
   let action: ReactNode = null;
   if (isAgentRun(task)) {
     action = (
-      <Button small busy={release.isPending} title={RELEASE_TITLE} onClick={() => release.mutate()} className={cls}>
+      <Button small busy={release.isPending} title={releaseTitle(task)} onClick={() => release.mutate()} className={cls}>
         Release
       </Button>
     );

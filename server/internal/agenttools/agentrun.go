@@ -2,6 +2,11 @@ package agenttools
 
 import (
 	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flexdinesh/stage/server/internal/agentctx"
 
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -14,7 +19,8 @@ import (
 // ClaimTaskArgs is claim_task.
 type ClaimTaskArgs struct {
 	CallerArgs
-	TaskID int64 `json:"taskId" jsonschema:"task to claim and work yourself"`
+	TaskID    int64 `json:"taskId" jsonschema:"task to claim and work yourself"`
+	Exclusive *bool `json:"exclusive,omitempty" jsonschema:"hold the task for your session (default true): another session's claim is refused (409 claim_held, naming the holder) until you report or release it; false shares the claim"`
 }
 
 func (o *Ops) ClaimTask(ctx context.Context, a ClaimTaskArgs) (client.TaskClaim, error) {
@@ -22,7 +28,106 @@ func (o *Ops) ClaimTask(ctx context.Context, a ClaimTaskArgs) (client.TaskClaim,
 	if err != nil {
 		return client.TaskClaim{}, err
 	}
-	return o.Client.ClaimTask(ctx, a.TaskID, c.Session)
+	return o.Client.ClaimTask(ctx, a.TaskID, exclusive(a.Exclusive), c.Session)
+}
+
+// exclusive: claims hold their task unless the caller shares (ADR 0025).
+func exclusive(v *bool) bool { return v == nil || *v }
+
+// ReadyScopeArgs scope ready work (ADR 0025).
+type ReadyScopeArgs struct {
+	Project string `json:"project,omitempty" jsonschema:"project id or title, or all for every project; omitted = your session's project (with treeId: any project)"`
+	TreeID  *int64 `json:"treeId,omitempty" jsonschema:"only this tree's ready members"`
+}
+
+// readyProject is the REST project scope: an id, all, or "" (the caller
+// session's project).
+func (o *Ops) readyProject(ctx context.Context, project string) (string, error) {
+	switch project = strings.TrimSpace(project); project {
+	case "", "all":
+		return project, nil
+	}
+	p, _, err := agentctx.ResolveProject(ctx, o.Client, agentctx.Caller{}, project)
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(p.ID, 10), nil
+}
+
+// ListReadyArgs is list_ready.
+type ListReadyArgs struct {
+	CallerArgs
+	ReadyScopeArgs
+	Limit  int  `json:"limit,omitempty" jsonschema:"max tasks (default 20, at most 100)"`
+	Briefs bool `json:"briefs,omitempty" jsonschema:"add each task's brief: prompt, accepted results of its needs and how to claim it"`
+}
+
+// ReadyRow is a ready task: the list_tasks row, when it became ready and,
+// with briefs, its brief.
+type ReadyRow struct {
+	TaskRow
+	ReadySince time.Time `json:"readySince"`
+	Brief      string    `json:"brief,omitempty"`
+}
+
+// ReadyOut is list_ready.
+type ReadyOut struct {
+	Scope client.ReadyScope `json:"scope"`
+	Tasks []ReadyRow        `json:"tasks"`
+}
+
+func (o *Ops) ListReady(ctx context.Context, a ListReadyArgs) (ReadyOut, error) {
+	c, err := o.caller(ctx, a.CallerArgs)
+	if err != nil {
+		return ReadyOut{}, err
+	}
+	project, err := o.readyProject(ctx, a.Project)
+	if err != nil {
+		return ReadyOut{}, err
+	}
+	res, err := o.Client.ReadyTasks(ctx, client.ReadyQuery{Project: project, TreeID: a.TreeID, Limit: a.Limit, Briefs: a.Briefs}, c.Session)
+	if err != nil {
+		return ReadyOut{}, err
+	}
+	out := ReadyOut{Scope: res.Scope, Tasks: []ReadyRow{}}
+	for _, t := range res.Tasks {
+		out.Tasks = append(out.Tasks, ReadyRow{TaskRow: taskRow(t.Task), ReadySince: t.ReadySince, Brief: t.Brief})
+	}
+	return out, nil
+}
+
+// ClaimNextArgs is claim_next.
+type ClaimNextArgs struct {
+	CallerArgs
+	ReadyScopeArgs
+	Exclusive *bool `json:"exclusive,omitempty" jsonschema:"hold the task for your session (default true); false shares the claim"`
+}
+
+// ClaimNextOut is claim_next: the claim (as claim_task) and the scope it
+// used; task null with a message when nothing is ready.
+type ClaimNextOut struct {
+	client.ClaimNext
+	Message string `json:"message,omitempty"`
+}
+
+func (o *Ops) ClaimNext(ctx context.Context, a ClaimNextArgs) (ClaimNextOut, error) {
+	c, err := o.caller(ctx, a.CallerArgs)
+	if err != nil {
+		return ClaimNextOut{}, err
+	}
+	project, err := o.readyProject(ctx, a.Project)
+	if err != nil {
+		return ClaimNextOut{}, err
+	}
+	res, err := o.Client.ClaimNext(ctx, client.ClaimNextInput{Project: project, TreeID: a.TreeID, Exclusive: exclusive(a.Exclusive)}, c.Session)
+	if err != nil {
+		return ClaimNextOut{}, err
+	}
+	out := ClaimNextOut{ClaimNext: res}
+	if res.Task == nil {
+		out.Message = "No ready task in scope: nothing to claim."
+	}
+	return out, nil
 }
 
 // ReportTaskArgs is report_task.

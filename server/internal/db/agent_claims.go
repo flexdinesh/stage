@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
@@ -52,11 +53,55 @@ func actorLabel(actor string) string {
 	return "you"
 }
 
-// ClaimTask makes task id agent-run (running, no launch). An open claim is
-// returned as is. Refused for completed, launching or finished
-// (done) tasks, a task whose needs lack acceptance, and a backlog member of
-// a tree run by Stage (ADR 0023: switch the tree to run by agent first).
-func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
+// ClaimOptions shape a claim (ADR 0025).
+type ClaimOptions struct {
+	// Exclusive: the claim holds the task for the caller's session; another
+	// session's claim is refused (ClaimHeldError) until it is reported or
+	// released.
+	Exclusive bool
+	// Next: claim_next takes only ready work: a backlog task run by agent
+	// whose needs are completed, with no open claim (ErrNotReady otherwise).
+	Next bool
+}
+
+// ErrNotReady: claim_next's candidate is no longer ready to take (claimed
+// or changed since it was listed).
+var ErrNotReady = errors.New("task is not ready to take")
+
+// ClaimHeldError: the task's open claim is held by another session and
+// the claim (or this request) is exclusive (409 claim_held, ADR 0025).
+type ClaimHeldError struct {
+	TaskID int64
+	Holder AgentRun
+	// State is the task's state (a claim waiting on the user's answer never
+	// reads stale).
+	State TaskState
+}
+
+func (e *ClaimHeldError) Error() string {
+	who := "no session"
+	if e.Holder.Session != nil {
+		who = fmt.Sprintf("connection %d session %s", e.Holder.Session.ConnectionID, e.Holder.Session.ExternalSessionID)
+		if e.Holder.SessionTitle != nil && *e.Holder.SessionTitle != "" {
+			who = fmt.Sprintf("session %q, %s", *e.Holder.SessionTitle, who)
+		}
+	}
+	by := "a person"
+	if e.Holder.Actor == store.ClaimByAgent {
+		by = "an agent"
+	}
+	return fmt.Sprintf("Task #%d is claimed by %s (%s) since %s, last note or report %s. Take other work (claim_next, stage next --claim), or release it if it is abandoned (release_task {taskId: %d}, stage task release %d), then claim it.",
+		e.TaskID, by, who, e.Holder.ClaimedAt.UTC().Format(time.RFC3339), e.Holder.ReportedAt.UTC().Format(time.RFC3339), e.TaskID, e.TaskID)
+}
+
+// ClaimTask makes task id agent-run (running, no launch). The caller's own
+// open claim is returned as is (made exclusive when asked); another
+// session's open claim is returned only when neither it nor this request is
+// exclusive, else ClaimHeldError. Refused for completed, launching or
+// finished (done) tasks, a task whose needs lack acceptance, and a backlog
+// member of a tree run by Stage (ADR 0023: switch the tree to run by agent
+// first).
+func (s *Store) ClaimTask(ctx context.Context, id int64, opts ClaimOptions) (ClaimResult, error) {
 	var r ClaimResult
 	caller := CallerRef(ctx)
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
@@ -66,8 +111,11 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
 		}
-		if _, err := tx.AgentClaims().Open(ctx, id); err == nil {
-			return nil
+		if open, err := tx.AgentClaims().Open(ctx, id); err == nil {
+			if opts.Next {
+				return ErrNotReady
+			}
+			return heldOrOwn(ctx, tx, id, open, caller, opts.Exclusive)
 		} else if !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -75,11 +123,14 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 		if err != nil {
 			return err
 		}
+		if opts.Next && !ready(t) {
+			return ErrNotReady
+		}
 		viaTree, err := claimable(ctx, tx, t, false)
 		if err != nil {
 			return err
 		}
-		change, err := s.claimTx(ctx, tx, t, caller, viaTree)
+		change, err := s.claimTx(ctx, tx, t, caller, viaTree, opts.Exclusive)
 		if err != nil {
 			return err
 		}
@@ -91,6 +142,46 @@ func (s *Store) ClaimTask(ctx context.Context, id int64) (ClaimResult, error) {
 	}
 	r.Task, err = s.GetTask(ctx, id)
 	return r, err
+}
+
+// ready: t is work an agent may take (the ready list's rule, ADR 0025).
+func ready(t Task) bool {
+	return t.State == StateBacklog && t.Readiness != nil && *t.Readiness == ReadinessReady && t.RunBy == RunByAgent &&
+		t.ArchivedAt == nil && (t.TreeStatus == nil || *t.TreeStatus == TreeOpen) && t.AcceptanceID == nil
+}
+
+// heldOrOwn answers a claim on a task that already has an open claim: the
+// caller's own (same session, or neither names one) is returned, made
+// exclusive when asked; another session's is refused when either side is
+// exclusive.
+func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim, caller *SessionRef, exclusive bool) error {
+	var callerID *int64
+	if caller != nil {
+		sid, err := ensureSession(ctx, tx, *caller)
+		if err != nil {
+			return err
+		}
+		callerID = &sid
+	}
+	own := (open.SessionID == nil && callerID == nil) || (open.SessionID != nil && callerID != nil && *open.SessionID == *callerID)
+	if own {
+		if exclusive && !open.Exclusive {
+			return tx.AgentClaims().SetExclusive(ctx, open.ID)
+		}
+		return nil
+	}
+	if !open.Exclusive && !exclusive {
+		return nil
+	}
+	t, err := tx.Tasks().Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	held := &ClaimHeldError{TaskID: id, State: t.State}
+	if t.AgentRun != nil {
+		held.Holder = *t.AgentRun
+	}
+	return held
 }
 
 // claimable checks that t may be claimed and reports whether its tree is
@@ -132,7 +223,7 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 }
 
 // claimTx inserts t's claim and moves it to running.
-func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *SessionRef, viaTree bool) (*TransitionResult, error) {
+func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *SessionRef, viaTree, exclusive bool) (*TransitionResult, error) {
 	var sessionID *int64
 	if caller != nil {
 		sid, err := ensureSession(ctx, tx, *caller)
@@ -144,7 +235,7 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 	actor := claimActor(ctx)
 	tookOver := t.Session != nil && (t.State == StateRunning || t.State == StateNeedsInput)
 	if _, err := tx.AgentClaims().Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
-		Actor: actor, ViaTree: viaTree, TookOver: tookOver}); err != nil {
+		Actor: actor, ViaTree: viaTree, TookOver: tookOver, Exclusive: exclusive}); err != nil {
 		return nil, err
 	}
 	if t.State == StateDone {
@@ -318,7 +409,8 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 			if err != nil {
 				return err
 			}
-			if _, err := s.claimTx(ctx, tx, t, caller, viaTree); err != nil {
+			// The claim ends with this report: no exclusivity to hold.
+			if _, err := s.claimTx(ctx, tx, t, caller, viaTree, false); err != nil {
 				return err
 			}
 			if claim, err = ac.Open(ctx, id); err != nil {

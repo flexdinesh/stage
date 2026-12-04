@@ -29,6 +29,9 @@ type Service struct {
 	LocalAgentURL        string // owner-private endpoint for launches on the main machine
 	CLI                  string // installed CLI name (install.CLIName), named in launch journal instructions
 	LaunchAttemptTimeout time.Duration
+	// ClaimStaleAfter: an open agent claim with no note or report for this
+	// long reads stale (STAGE_CLAIM_STALE_AFTER; 0 = never, ADR 0025).
+	ClaimStaleAfter      time.Duration
 	OnTransition         func(context.Context, workevent.TaskChange)
 	OnObservedTransition func(context.Context, workevent.TaskChange) // observation inbox writes have already committed
 	OnAccepted           func()                                      // a completion was inferred (tree release may follow)

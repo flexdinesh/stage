@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -18,11 +19,13 @@ import (
 
 // ClaimTask claims task id for the caller and returns the brief a launch
 // would have sent: the prompt, each accepted need's handoff and how to
-// report. created is false when the task was already claimed.
-func (s *Service) ClaimTask(ctx context.Context, id int64) (task db.Task, brief string, created bool, err error) {
+// report. created is false when the caller already held the claim (or a
+// shared claim was returned). exclusive holds the task for the caller's
+// session (ADR 0025).
+func (s *Service) ClaimTask(ctx context.Context, id int64, exclusive bool) (task db.Task, brief string, created bool, err error) {
 	unlock := s.lock(id)
 	defer unlock()
-	r, err := s.store.ClaimTask(ctx, id)
+	r, err := s.store.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: exclusive})
 	if err != nil {
 		return r.Task, "", false, err
 	}
@@ -31,10 +34,60 @@ func (s *Service) ClaimTask(ctx context.Context, id int64) (task db.Task, brief 
 	return r.Task, brief, r.Created, err
 }
 
+// claimNextRounds bounds claim_next's relisting when every candidate was
+// taken by another caller between the list and the claim.
+const claimNextRounds = 3
+
+// claimNextBatch is how many ready tasks claim_next tries per round.
+const claimNextBatch = 25
+
+// ClaimNext claims the first ready task in f's scope (oldest ready first)
+// for the caller and returns it with its brief; ok is false when none is
+// ready. Each candidate is claimed under its task lock and rechecked in the
+// claim's transaction, so two callers never take the same task (ADR 0025).
+func (s *Service) ClaimNext(ctx context.Context, f db.ReadyFilter, exclusive bool) (task db.Task, brief string, ok bool, err error) {
+	f.Limit = claimNextBatch
+	for range claimNextRounds {
+		list, err := s.store.ReadyTasks(ctx, f)
+		if err != nil || len(list) == 0 {
+			return db.Task{}, "", false, err
+		}
+		for _, candidate := range list {
+			r, err := s.claimNext(ctx, candidate.ID, exclusive)
+			if skipNext(err) {
+				continue
+			}
+			if err != nil {
+				return db.Task{}, "", false, err
+			}
+			brief, err := s.ClaimBrief(ctx, r.Task)
+			return r.Task, brief, true, err
+		}
+	}
+	return db.Task{}, "", false, nil
+}
+
+func (s *Service) claimNext(ctx context.Context, id int64, exclusive bool) (db.ClaimResult, error) {
+	unlock := s.lock(id)
+	defer unlock()
+	r, err := s.store.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: exclusive, Next: true})
+	if err == nil {
+		s.publish(ctx, id, db.StateRunning, r.Change)
+	}
+	return r, err
+}
+
+// skipNext: claim_next's candidate went to another caller or changed since
+// it was listed (claimed, blocked, its tree closed or switched).
+func skipNext(err error) bool {
+	var conflict *db.ConflictError
+	return errors.Is(err, db.ErrNotReady) || errors.As(err, &conflict) || errors.Is(err, db.ErrNotFound)
+}
+
 // CreateClaimedTask creates a task and opens the caller's claim on it
 // (create-and-claim, ADR 0022), returning the brief a claim returns.
-func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask) (task db.Task, brief string, err error) {
-	r, err := s.store.CreateClaimedTask(ctx, in)
+func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask, exclusive bool) (task db.Task, brief string, err error) {
+	r, err := s.store.CreateClaimedTask(ctx, in, exclusive)
 	if err != nil {
 		return r.Task, "", err
 	}
@@ -77,45 +130,100 @@ func (s *Service) publish(ctx context.Context, id int64, to db.TaskState, change
 // accepted results of its needs (handoff is always on) and the reporting
 // contract.
 func (s *Service) ClaimBrief(ctx context.Context, t db.Task) (string, error) {
-	cli := s.CLI
-	if cli == "" {
-		cli = "stage"
-	}
+	cli := s.cli()
 	var b strings.Builder
-	fmt.Fprintf(&b, "<stage-task id=\"%d\">\nTask #%d: %s\n", t.ID, t.ID, t.Title)
+	if err := s.taskBlock(ctx, &b, t); err != nil {
+		return "", err
+	}
+	held := ""
+	if t.AgentRun != nil && t.AgentRun.Exclusive {
+		held = " Your claim is exclusive: another session's claim is refused until you report or release it."
+	}
+	fresh := "Notes keep the claim fresh."
+	if s.ClaimStaleAfter > 0 {
+		fresh = fmt.Sprintf("Notes keep the claim fresh; with none for %s it reads stale, and anyone may release it.", humanDuration(s.ClaimStaleAfter))
+	}
+	fmt.Fprintf(&b, `
+
+<stage-agent-run task="%[1]d">
+You claimed task #%[1]d in Stage. Stage launches and watches no session for it: it relies on your reports. Work in this session, in others or through subagents as you see fit.%[3]s
+- Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). %[4]s
+- Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
+- Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
+- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review.
+- Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
+- Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
+</stage-agent-run>`, t.ID, cli, held, fresh)
+	return b.String(), nil
+}
+
+// ReadyBrief is what an agent choosing ready task t needs before claiming
+// it: the task, the accepted results of its needs and how to claim it.
+func (s *Service) ReadyBrief(ctx context.Context, t db.Task) (string, error) {
+	var b strings.Builder
+	if err := s.taskBlock(ctx, &b, t); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, `
+
+<stage-ready task="%[1]d">
+Task #%[1]d is ready and not claimed. Claim it before working it: claim_task {taskId: %[1]d} (%[2]s task claim %[1]d). The claim is exclusive to your session and returns how to report.
+</stage-ready>`, t.ID, s.cli())
+	return b.String(), nil
+}
+
+// taskBlock writes task t's <stage-task> block and the accepted handoff of
+// each need.
+func (s *Service) taskBlock(ctx context.Context, b *strings.Builder, t db.Task) error {
+	fmt.Fprintf(b, "<stage-task id=\"%d\">\nTask #%d: %s\n", t.ID, t.ID, t.Title)
 	if t.TreeID != nil {
 		title := ""
 		if t.TreeTitle != nil {
 			title = " " + *t.TreeTitle
 		}
-		fmt.Fprintf(&b, "Tree #%d%s. Needs: %s.\n", *t.TreeID, title, idList(t.Needs))
+		fmt.Fprintf(b, "Tree #%d%s. Needs: %s.\n", *t.TreeID, title, idList(t.Needs))
 	}
 	prompt := strings.TrimSpace(t.Prompt)
 	if prompt == "" {
 		prompt = "(no prompt)"
 	}
 	b.WriteString("Prompt:\n" + prompt + "\n</stage-task>")
-	if len(t.Needs) > 0 {
-		sources, err := s.store.NeedAcceptances(ctx, t.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, source := range sources {
-			b.WriteString("\n\n" + ComposeAcceptedHandoff(source, replyCap(len(sources))))
-		}
+	if len(t.Needs) == 0 {
+		return nil
 	}
-	fmt.Fprintf(&b, `
+	sources, err := s.store.NeedAcceptances(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	for _, source := range sources {
+		b.WriteString("\n\n" + ComposeAcceptedHandoff(source, replyCap(len(sources))))
+	}
+	return nil
+}
 
-<stage-agent-run task="%[1]d">
-You claimed task #%[1]d in Stage. Stage launches and watches no session for it: it relies on your reports. Work in this session, in others or through subagents as you see fit.
-- Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). Notes keep the claim fresh.
-- Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
-- Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
-- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review.
-- Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
-- Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
-</stage-agent-run>`, t.ID, cli)
-	return b.String(), nil
+func (s *Service) cli() string {
+	if s.CLI == "" {
+		return "stage"
+	}
+	return s.CLI
+}
+
+// MarkStale derives t's agentRun stale marker from the configured stale
+// time (ADR 0025).
+func (s *Service) MarkStale(t *db.Task, now time.Time) {
+	t.MarkClaimStale(s.ClaimStaleAfter, now)
+}
+
+// humanDuration renders d as 2h, 45m or 1h30m.
+func humanDuration(d time.Duration) string {
+	out := d.String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
 }
 
 func idList(ids []int64) string {
@@ -136,10 +244,8 @@ const treeBriefReply = 600
 // needs order the work, then each member (roots first) with its state,
 // prompt and accepted result.
 func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error) {
-	cli := s.CLI
-	if cli == "" {
-		cli = "stage"
-	}
+	cli := s.cli()
+	now := time.Now()
 	byID := map[int64]db.Task{}
 	for _, t := range d.Tasks {
 		byID[t.ID] = t
@@ -152,6 +258,7 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 		fmt.Fprintf(&b, "Run by Stage: Stage launches members once their needs are completed. To run members yourself, switch the tree to run by agent first (update_tree {id: %[2]d, runBy: \"agent\"}, %[1]s tree edit %[2]d --run-by agent).\n", cli, d.ID)
 	}
 	b.WriteString("Order: members on the same level may run in parallel; a member may start once every task it needs is completed in Stage. Claim a member before working it (claim_task), report it when done (report_task).\n")
+	fmt.Fprintf(&b, "Ready members with their briefs: %[1]s tree next %[2]d (list_ready {treeId: %[2]d, briefs: true}). Take the next one: claim_next {treeId: %[2]d} (%[1]s next --tree %[2]d --claim).\n", cli, d.ID)
 	for level, ids := range d.Levels {
 		fmt.Fprintf(&b, "\nLevel %d\n", level)
 		for _, id := range ids {
@@ -166,7 +273,12 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 				state = string(*t.Readiness)
 			}
 			if t.AgentRun != nil && t.AgentRun.Active {
-				state += " (agent-run)"
+				s.MarkStale(&t, now)
+				if t.AgentRun.Stale {
+					state += " (agent-run, stale)"
+				} else {
+					state += " (agent-run)"
+				}
 			}
 			fmt.Fprintf(&b, "- #%d %s [%s] needs %s\n", t.ID, t.Title, state, idList(t.Needs))
 			if prompt := strings.TrimSpace(t.Prompt); prompt != "" && t.AcceptanceID == nil {

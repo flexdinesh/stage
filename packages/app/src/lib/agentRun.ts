@@ -10,9 +10,35 @@ export const isAgentRun = (t: Pick<Task, "agentRun">) => t.agentRun?.active === 
 /** The claimant as rows read it: "agent", or "you" for the user. */
 export const actorLabel = (actor: AgentRunActor) => (actor === "user" ? "you" : "agent");
 
+/** "agent · Fix login": who runs it and from which session. */
+export function agentRunWho(run: Pick<AgentRun, "actor" | "sessionTitle">): string {
+  return `${actorLabel(run.actor)} · ${run.sessionTitle ?? "no session"}`;
+}
+
+/** "reported 12m ago", or "stale · reported 3h ago" once the claim went quiet past its stale time. */
+export function agentRunReported(run: Pick<AgentRun, "active" | "reportedAt" | "staleAt">, now: number = Date.now()): string {
+  const reported = `reported ${relativeTime(run.reportedAt, now)}`;
+  return isStaleClaim(run, now) ? `stale · ${reported}` : reported;
+}
+
 /** "agent · Fix login · reported 12m ago": who runs it, from which session, and when it last reported. */
-export function agentRunMeta(run: Pick<AgentRun, "actor" | "sessionTitle" | "reportedAt">, now: number = Date.now()): string {
-  return `${actorLabel(run.actor)} · ${run.sessionTitle ?? "no session"} · reported ${relativeTime(run.reportedAt, now)}`;
+export function agentRunMeta(run: Pick<AgentRun, "actor" | "sessionTitle" | "active" | "reportedAt" | "staleAt">, now: number = Date.now()): string {
+  return `${agentRunWho(run)} · ${agentRunReported(run, now)}`;
+}
+
+/**
+ * An open claim with no note or report since `staleAt` (STAGE_CLAIM_STALE_AFTER, default 2h). Read live against `now`
+ * so a row turns stale without a refetch. Stage never releases it: a person or agent decides.
+ */
+export function isStaleClaim(run: Pick<AgentRun, "active" | "staleAt"> | null, now: number = Date.now()): boolean {
+  return run !== null && run.active && run.staleAt !== null && now >= Date.parse(run.staleAt);
+}
+
+/** Release's tooltip: what it does, and for a stale claim why it may be time. */
+export function releaseTitle(t: Pick<Task, "agentRun">, now: number = Date.now()): string {
+  return isStaleClaim(t.agentRun, now)
+    ? "No note or report for a while: Stage never releases a claim on its own. Release ends the claim and returns it to backlog"
+    : "Hand it back: ends the claim and returns it to backlog";
 }
 
 /** An Open in {harness} for the task's session: not while an agent run took that session over (Stage left it). */

@@ -221,11 +221,18 @@ Usage:
   stage action ls TARGET
   stage action run ACTION_ID TARGET [--input JSON|-] [--confirm]
                                       TARGET is --connection ID, --task ID, or --project ID --on-connection ID --workspace-id ID
-  stage task ls [--project P] [--state S,..] [-q TEXT] [--closed true|all] [--limit N]
+  stage next [--project P | --all] [--tree ID] [--limit N]
+                                      the work you may take, oldest ready first: backlog tasks run by
+                                      agent whose needs are completed, unclaimed (default: your
+                                      session's project)
+  stage next --claim [--shared] [--project P | --all] [--tree ID]
+                                      take the next ready task: claim it for your session in one atomic
+                                      step and print its brief
+  stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--closed true|all] [--limit N]
   stage task show ID
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
                    [--run-by stage|agent]
-                   [--start | --claim]
+                   [--start | --claim [--shared]]
                                       --claim: create it and claim it for yourself (prints its brief);
                                       to run work after yours, claim your task then add the next with --needs
   stage task edit ID [config]
@@ -233,8 +240,9 @@ Usage:
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
   stage task rm|start|stop|dup ID     start launches a new harness session (requires completed
                                       prerequisites); rm only for a task that never started
-  stage task claim ID                 work a task yourself: Stage marks it running, launches nothing,
-                                      prints its brief (prompt, accepted needs, how to report)
+  stage task claim ID [--shared]      work a task yourself: Stage marks it running, launches nothing,
+                                      prints its brief (prompt, accepted needs, how to report); the claim
+                                      is exclusive to your session (--shared lets other sessions claim it)
   stage task done ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
                    [--no-complete] [--request-id KEY]
                                       report a task done, your own included; completes it unless --no-complete
@@ -255,6 +263,7 @@ Usage:
   stage tree ls [--status active|done|archived|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)
+  stage tree next ID                  the tree's ready members with their briefs (claim one to work it)
   stage tree new --title T [--run-by stage|agent] ID[:NEED,..]...
   stage tree add TREE_ID TASK_ID [--needs ID,..]   a task in another tree moves
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
@@ -440,6 +449,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runSchedule(ctx, env, sub)
 	case "tree", "trees":
 		return runTree(ctx, env, sub)
+	case "next":
+		return runNext(ctx, env, sub)
 	case "mcp":
 		return runMCP(ctx, env, sub)
 	case "tools":

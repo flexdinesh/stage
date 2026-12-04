@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
+	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 )
@@ -166,5 +167,68 @@ func TestTaskAsk(t *testing.T) {
 	// The same ask replays; with --wait it prints the answer.
 	if code, stdout, stderr := h.run("", append(args, "--wait")...); code != 0 || strings.TrimSpace(stdout) != "eu" {
 		t.Fatalf("ask --wait replay: %d %q %s", code, stdout, stderr)
+	}
+}
+
+// TestNextCommands: stage next lists ready work and refuses a caller with
+// no scope; --claim takes the next task exclusively; another session's
+// claim is refused naming the holder; tree next prints ready briefs; task
+// ls marks the claim (ADR 0025).
+func TestNextCommands(t *testing.T) {
+	h := newHarness(t)
+	h.project("/w/cli-next")
+	add := func(args ...string) client.Task {
+		t.Helper()
+		code, stdout, stderr := h.run("", append([]string{"task", "add", "--project", "1", "--connection", "1", "--json"}, args...)...)
+		if code != 0 {
+			t.Fatalf("add %v: %s", args, stderr)
+		}
+		return decode[client.Task](t, stdout)
+	}
+	solo := add("--title", "solo", "--prompt", "pull me", "--run-by", "agent")
+	root := add("--title", "root", "--prompt", "root work")
+	member := add("--title", "member", "--prompt", "member work", "--needs", fmt.Sprint(root.ID))
+	tree := fmt.Sprint(*member.TreeID)
+
+	if code, _, stderr := h.run("", "next"); code == 0 || !strings.Contains(stderr, "project") {
+		t.Fatalf("next without scope: %d %s", code, stderr)
+	}
+	code, stdout, stderr := h.run("", "next", "--project", "1")
+	if code != 0 || !strings.Contains(stdout, "solo") || strings.Contains(stdout, "root") {
+		t.Fatalf("next --project: %d %s %s", code, stdout, stderr)
+	}
+	if code, _, stderr := h.run("", "next", "--all", "--project", "1"); code != 2 {
+		t.Fatalf("next --all --project: %d %s", code, stderr)
+	}
+	if code, _, stderr := h.run("", "next", "--all", "--shared"); code != 2 {
+		t.Fatalf("next --shared without --claim: %d %s", code, stderr)
+	}
+
+	if code, stdout, stderr := h.run("", "tree", "edit", tree, "--run-by", "agent"); code != 0 {
+		t.Fatalf("tree edit: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "tree", "next", tree)
+	if code != 0 || !strings.Contains(stdout, "root work") || !strings.Contains(stdout, fmt.Sprintf(`<stage-ready task="%d">`, root.ID)) || strings.Contains(stdout, "member work") {
+		t.Fatalf("tree next: %d %s %s", code, stdout, stderr)
+	}
+
+	h.caller = agentctx.Caller{Session: &db.SessionRef{ConnectionID: 1, ExternalSessionID: "cli-a"}}
+	code, stdout, stderr = h.run("", "next", "--all", "--claim", "--json")
+	next := decode[agenttools.ClaimNextOut](t, stdout)
+	if code != 0 || next.Task == nil || next.Task.ID != solo.ID || next.Task.AgentRun == nil || !next.Task.AgentRun.Exclusive {
+		t.Fatalf("next --claim: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "task", "ls", "--project", "1"); code != 0 || !strings.Contains(stdout, "running (agent)") {
+		t.Fatalf("task ls marks the claim: %s", stdout)
+	}
+	if code, stdout, _ := h.run("", "task", "ls", "--project", "1", "--readiness", "ready"); code != 0 || !strings.Contains(stdout, "root") || strings.Contains(stdout, "solo") {
+		t.Fatalf("task ls --readiness ready: %s", stdout)
+	}
+	h.caller = agentctx.Caller{Session: &db.SessionRef{ConnectionID: 1, ExternalSessionID: "cli-b"}}
+	if code, _, stderr := h.run("", "task", "claim", fmt.Sprint(solo.ID)); code == 0 || !strings.Contains(stderr, "session cli-a") {
+		t.Fatalf("claim held by another session: %d %s", code, stderr)
+	}
+	if code, _, stderr := h.run("", "task", "claim", fmt.Sprint(solo.ID), "--shared"); code == 0 || !strings.Contains(stderr, "release_task") {
+		t.Fatalf("shared claim on an exclusive claim: %d %s", code, stderr)
 	}
 }

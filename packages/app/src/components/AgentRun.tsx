@@ -3,11 +3,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useInvalidateWork } from "../api/queries.ts";
 import type { ReportTaskRequest, Task } from "../api/types.ts";
-import { actorLabel, agentRunMeta, canFinishElsewhere, finishedElsewhereRequest, isAgentRun, taskPickupText, treePickupText } from "../lib/agentRun.ts";
+import { actorLabel, agentRunReported, agentRunWho, canFinishElsewhere, finishedElsewhereRequest, isAgentRun, isStaleClaim, taskPickupText, treePickupText } from "../lib/agentRun.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { Button, Checkbox, ChoiceRow, CopyButton, Drawer, ErrorText, Field, Hint, Input, Textarea, cx } from "./ui.tsx";
+import { Button, Checkbox, ChoiceRow, CopyButton, Drawer, ErrorText, Field, Hint, Input, Marker, Textarea, cx } from "./ui.tsx";
 
 /** Copies a pickup prompt (link plus claim, work, report) for an agent to run the task or tree anywhere. */
 export function CopyForAgent({ kind, id, small = false, className }: { kind: "task" | "tree"; id: number; small?: boolean; className?: string }) {
@@ -33,11 +33,10 @@ export function useReleaseTask(task: Pick<Task, "id">) {
   return useMutation({ mutationFn: () => api.releaseTask(task.id), onSettled: invalidate });
 }
 
-export const RELEASE_TITLE = "Hand it back: ends the claim and returns it to backlog";
-
 /**
  * An agent-run task's mono meta line: "agent · <session> · reported 12m ago", then "Original session no longer
- * followed" when the claim took a Stage-launched session over. Nothing for other tasks.
+ * followed" when the claim took a Stage-launched session over. A claim quiet past its stale time reads
+ * "stale · reported 3h ago" in the waiting tone: someone should check on it or Release it. Nothing for other tasks.
  */
 export function AgentRunLine({ task, className }: { task: Pick<Task, "agentRun">; className?: string }) {
   const run = task.agentRun;
@@ -45,10 +44,21 @@ export function AgentRunLine({ task, className }: { task: Pick<Task, "agentRun">
   // "reported 12m ago" keeps moving between task refreshes.
   const now = useNow(30_000, active);
   if (run === null || !run.active) return null;
+  const stale = isStaleClaim(run, now);
+  const claimed = `Claimed by ${actorLabel(run.actor)} ${dateTime(run.claimedAt)}. Stage launches and watches no session for it.`;
+  const title = stale ? `${claimed} No note or report since ${dateTime(run.reportedAt)}; Stage never releases it on its own.` : claimed;
   return (
     <span className={cx("flex min-w-0 flex-col gap-0.5 font-mono text-meta text-muted", className)}>
-      <span title={`Claimed by ${actorLabel(run.actor)} ${dateTime(run.claimedAt)}. Stage launches and watches no session for it.`} className="break-words">
-        {agentRunMeta(run, now)}
+      <span title={title} className="break-words">
+        {agentRunWho(run)} ·{" "}
+        {stale ? (
+          <span className="inline-flex items-center gap-1 text-need-fg">
+            <Marker tone="need" />
+            {agentRunReported(run, now)}
+          </span>
+        ) : (
+          agentRunReported(run, now)
+        )}
       </span>
       {run.tookOver ? <span>Original session no longer followed</span> : null}
     </span>

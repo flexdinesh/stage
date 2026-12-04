@@ -2,7 +2,11 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 )
@@ -32,10 +36,94 @@ type TreeBrief struct {
 	Brief string `json:"brief,omitempty"`
 }
 
-// ClaimTask claims a task for the caller and returns its brief.
-func (c *Client) ClaimTask(ctx context.Context, id int64, caller *db.SessionRef) (TaskClaim, error) {
+// ClaimTask claims a task for the caller and returns its brief. exclusive
+// holds it for the caller's session (ADR 0025).
+func (c *Client) ClaimTask(ctx context.Context, id int64, exclusive bool, caller *db.SessionRef) (TaskClaim, error) {
 	var out TaskClaim
-	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim"), struct{}{}, caller, &out)
+	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim"), map[string]bool{"exclusive": exclusive}, caller, &out)
+	return out, err
+}
+
+// ReadyQuery scopes ready work (ADR 0025). Project is a project id, "all"
+// or "" (the caller session's project).
+type ReadyQuery struct {
+	Project string
+	TreeID  *int64
+	Limit   int
+	Briefs  bool
+}
+
+// ReadyScope is the scope the server used.
+type ReadyScope struct {
+	ProjectID *int64 `json:"projectId"`
+	TreeID    *int64 `json:"treeId"`
+	Source    string `json:"source"`
+}
+
+// ReadyTask is a ready task, with its brief when asked.
+type ReadyTask struct {
+	Task
+	ReadySince time.Time `json:"readySince"`
+	Brief      string    `json:"brief,omitempty"`
+}
+
+// ReadyTasks is GET /api/tasks/ready.
+type ReadyTasks struct {
+	Scope ReadyScope  `json:"scope"`
+	Tasks []ReadyTask `json:"tasks"`
+}
+
+// ReadyTasks lists the work the caller may take, oldest ready first.
+func (c *Client) ReadyTasks(ctx context.Context, f ReadyQuery, caller *db.SessionRef) (ReadyTasks, error) {
+	q := url.Values{}
+	if f.Project != "" {
+		q.Set("project", f.Project)
+	}
+	setID(q, "tree", f.TreeID)
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	if f.Briefs {
+		q.Set("brief", "1")
+	}
+	var out ReadyTasks
+	err := c.doCaller(ctx, http.MethodGet, withQuery("/api/tasks/ready", q), nil, caller, &out)
+	return out, err
+}
+
+// ClaimNextInput is POST /api/tasks/claim-next. Project is a project id,
+// "all" or "" (the caller session's project).
+type ClaimNextInput struct {
+	Project   string
+	TreeID    *int64
+	Exclusive bool
+}
+
+// ClaimNext is claim_next's result: Task nil when nothing is ready.
+type ClaimNext struct {
+	Task    *Task      `json:"task"`
+	Brief   string     `json:"brief"`
+	Created bool       `json:"created"`
+	Scope   ReadyScope `json:"scope"`
+}
+
+// ClaimNext claims the first ready task in scope for the caller.
+func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *db.SessionRef) (ClaimNext, error) {
+	body := map[string]any{"exclusive": in.Exclusive}
+	if in.Project == "all" {
+		body["project"] = "all"
+	} else if in.Project != "" {
+		id, err := strconv.ParseInt(in.Project, 10, 64)
+		if err != nil {
+			return ClaimNext{}, fmt.Errorf("project must be a project id or all")
+		}
+		body["project"] = id
+	}
+	if in.TreeID != nil {
+		body["treeId"] = *in.TreeID
+	}
+	var out ClaimNext
+	err := c.doCaller(ctx, http.MethodPost, "/api/tasks/claim-next", body, caller, &out)
 	return out, err
 }
 

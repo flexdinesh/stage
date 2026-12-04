@@ -1,9 +1,16 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
 // Agent-run tasks and trees (ADR 0016, docs/api.md "Agent-run tasks").
@@ -15,14 +22,24 @@ type claimJSON struct {
 	Created bool     `json:"created"`
 }
 
-// claimTask: POST /api/tasks/{id}/claim. 201 when this call claimed it, 200
-// for an existing claim.
+// claimReq is a claim's optional body.
+type claimReq struct {
+	// Exclusive (default true): hold the task for the caller's session.
+	Exclusive *bool `json:"exclusive"`
+}
+
+// claimTask: POST /api/tasks/{id}/claim [{exclusive?}]. 201 when this call
+// claimed it, 200 for an existing claim the caller may share or holds.
 func (s *server) claimTask(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {
 		return err
 	}
-	task, brief, created, err := s.Engine.Coordinator.ClaimTask(r.Context(), id)
+	var req claimReq
+	if err := decodeOptional(r, &req); err != nil {
+		return err
+	}
+	task, brief, created, err := s.Engine.Coordinator.ClaimTask(r.Context(), id, exclusiveOr(req.Exclusive))
 	if err != nil {
 		return err
 	}
@@ -32,6 +49,267 @@ func (s *server) claimTask(w http.ResponseWriter, r *http.Request) error {
 		s.treeChanged()
 	}
 	writeJSON(w, status, claimJSON{Task: s.task(task), Brief: brief, Created: created})
+	return nil
+}
+
+// exclusiveOr: claims are exclusive unless the caller asks to share
+// (ADR 0025).
+func exclusiveOr(v *bool) bool { return v == nil || *v }
+
+// decodeOptional decodes a strict JSON body when one is sent; an empty body
+// keeps v's zero value.
+func decodeOptional(r *http.Request, v any) error {
+	body, err := rawBody(r)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+	return db.DecodeStrict(body, v)
+}
+
+// readyScope is the scope a ready-work read or claim_next used: the project
+// and tree it filtered on, and where the project came from (project: the
+// request; tree: a tree alone, any project; session: the caller session's
+// project; all: every project).
+type readyScope struct {
+	ProjectID *int64 `json:"projectId"`
+	TreeID    *int64 `json:"treeId"`
+	Source    string `json:"source"`
+}
+
+// readyProject is a scope's project: an id or "all".
+type readyProject struct {
+	all bool
+	id  *int64
+}
+
+func (p *readyProject) UnmarshalJSON(b []byte) error {
+	var all string
+	if err := json.Unmarshal(b, &all); err == nil {
+		if all != "all" {
+			return db.Invalid("project must be a project id or \"all\"")
+		}
+		p.all = true
+		return nil
+	}
+	var id int64
+	if err := json.Unmarshal(b, &id); err != nil {
+		return db.Invalid("project must be a project id or \"all\"")
+	}
+	p.id = &id
+	return nil
+}
+
+func parseReadyProject(v string) (readyProject, error) {
+	v = strings.TrimSpace(v)
+	switch v {
+	case "":
+		return readyProject{}, nil
+	case "all":
+		return readyProject{all: true}, nil
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return readyProject{}, db.Invalid("project must be a project id or \"all\"")
+	}
+	return readyProject{id: &id}, nil
+}
+
+// errProjectRequired: no scope for ready work (ADR 0025).
+func errProjectRequired(why string) error {
+	msg := "No project for this caller: pass project (an id, or \"all\" for every project) or treeId (stage next --project P | --all | --tree ID)."
+	if why != "" {
+		msg += " " + why
+	}
+	return &db.InvalidError{Code: "project_required", Msg: msg}
+}
+
+// readyFilter resolves the scope of ready work: the request's project, else
+// a tree alone, else the caller session's project (as its context resolves
+// it), else 400 project_required.
+func (s *server) readyFilter(r *http.Request, project readyProject, treeID *int64) (db.ReadyFilter, readyScope, error) {
+	f := db.ReadyFilter{TreeID: treeID}
+	scope := readyScope{TreeID: treeID}
+	switch {
+	case project.all:
+		scope.Source = "all"
+	case project.id != nil:
+		id, err := s.projectID(r.Context(), *project.id)
+		if err != nil {
+			return f, scope, err
+		}
+		f.ProjectID, scope.ProjectID, scope.Source = &id, &id, "project"
+	case treeID != nil:
+		scope.Source = "tree"
+	default:
+		id, why, err := s.callerProject(r)
+		if err != nil {
+			return f, scope, err
+		}
+		if id == nil {
+			return f, scope, errProjectRequired(why)
+		}
+		f.ProjectID, scope.ProjectID, scope.Source = id, id, "session"
+	}
+	if treeID != nil {
+		if _, err := s.Store.GetTree(r.Context(), *treeID); err != nil {
+			return f, scope, err
+		}
+	}
+	return f, scope, nil
+}
+
+// callerProject is the caller session's project as its context resolves it
+// (the task it runs or claimed, else its verified workspace's project); nil
+// with the reason when there is none.
+func (s *server) callerProject(r *http.Request) (*int64, string, error) {
+	ref := db.CallerRef(r.Context())
+	if ref == nil {
+		return nil, "The request names no caller session.", nil
+	}
+	ctx := r.Context()
+	t, err := s.Store.TaskBySession(ctx, *ref)
+	if errors.Is(err, db.ErrNotFound) {
+		t, err = s.Store.TaskByClaimSession(ctx, *ref)
+	}
+	if err == nil {
+		return &t.ProjectID, "", nil
+	}
+	if !errors.Is(err, db.ErrNotFound) {
+		return nil, "", err
+	}
+	_, binding, err := s.sessionWorkspace(ctx, *ref, execution.SessionReadPreview)
+	if err != nil {
+		return nil, "Your session's project is unknown: " + err.Error() + ".", nil
+	}
+	p, err := s.Store.SessionProjectPreview(ctx, binding, humanCaller(r))
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, "No Stage project is recorded for your session's workspace.", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return &p.ID, "", nil
+}
+
+// readyLimit: ready reads return 20 tasks by default, at most 100.
+const (
+	readyLimitDefault = 20
+	readyLimitMax     = 100
+)
+
+// readyTaskJSON is a ready task: the task, when it became ready and, on
+// request, the brief to choose and claim it by.
+type readyTaskJSON struct {
+	taskJSON
+	ReadySince time.Time `json:"readySince"`
+	Brief      string    `json:"brief,omitempty"`
+}
+
+// readySince: when t became ready (its needs completed), else when it
+// entered backlog, else its creation.
+func readySince(t db.Task) time.Time {
+	switch {
+	case t.ReadyAt != nil:
+		return *t.ReadyAt
+	case t.StateSince != nil:
+		return *t.StateSince
+	}
+	return t.CreatedAt
+}
+
+// readyTasks: GET /api/tasks/ready?project=ID|all&tree=ID&limit=N&brief=1
+// lists the work an agent may take, oldest ready first (ADR 0025).
+func (s *server) readyTasks(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	project, err := parseReadyProject(q.Get("project"))
+	if err != nil {
+		return err
+	}
+	treeID, err := queryInt64(q, "tree")
+	if err != nil {
+		return err
+	}
+	limit := readyLimitDefault
+	if v := strings.TrimSpace(q.Get("limit")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > readyLimitMax {
+			return db.Invalid("limit must be 1 to %d", readyLimitMax)
+		}
+		limit = n
+	}
+	var briefs bool
+	switch v := q.Get("brief"); v {
+	case "", "0", "false":
+	case "1", "true":
+		briefs = true
+	default:
+		return db.Invalid("brief must be 1 or true")
+	}
+	f, scope, err := s.readyFilter(r, project, treeID)
+	if err != nil {
+		return err
+	}
+	f.Limit = limit
+	list, err := s.Store.ReadyTasks(r.Context(), f)
+	if err != nil {
+		return err
+	}
+	out := make([]readyTaskJSON, 0, len(list))
+	for _, t := range list {
+		row := readyTaskJSON{taskJSON: s.task(t), ReadySince: readySince(t)}
+		if briefs {
+			if row.Brief, err = s.Engine.Coordinator.ReadyBrief(r.Context(), t); err != nil {
+				return err
+			}
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"scope": scope, "tasks": out})
+	return nil
+}
+
+// claimNextReq is POST /api/tasks/claim-next.
+type claimNextReq struct {
+	Project   readyProject `json:"project"`
+	TreeID    *int64       `json:"treeId"`
+	Exclusive *bool        `json:"exclusive"`
+}
+
+// claimNextJSON is claim_next's response: the claim shape and its scope;
+// task null when nothing is ready.
+type claimNextJSON struct {
+	Task    *taskJSON  `json:"task"`
+	Brief   string     `json:"brief"`
+	Created bool       `json:"created"`
+	Scope   readyScope `json:"scope"`
+}
+
+// claimNext: POST /api/tasks/claim-next {project?, treeId?, exclusive?}
+// claims the first ready task in scope. 201 with the claim; 200 with task
+// null when none is ready.
+func (s *server) claimNext(w http.ResponseWriter, r *http.Request) error {
+	var req claimNextReq
+	if err := decodeOptional(r, &req); err != nil {
+		return err
+	}
+	f, scope, err := s.readyFilter(r, req.Project, req.TreeID)
+	if err != nil {
+		return err
+	}
+	task, brief, ok, err := s.Engine.Coordinator.ClaimNext(r.Context(), f, exclusiveOr(req.Exclusive))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		writeJSON(w, http.StatusOK, claimNextJSON{Scope: scope})
+		return nil
+	}
+	s.treeChanged()
+	shaped := s.task(task)
+	writeJSON(w, http.StatusCreated, claimNextJSON{Task: &shaped, Brief: brief, Created: true, Scope: scope})
 	return nil
 }
 

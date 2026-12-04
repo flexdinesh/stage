@@ -7,6 +7,8 @@ import {
   finishedElsewhereRequest,
   httpUrl,
   isAgentRun,
+  isStaleClaim,
+  releaseTitle,
   sessionUnfollowed,
   taskPickupText,
   treePickupText,
@@ -16,7 +18,7 @@ const link = (path) => `http://localhost:7380${path}`;
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const run = (extra = {}) => ({
   active: true, actor: "agent", claimedAt: "2026-11-20T11:00:00Z", reportedAt: "2026-11-20T11:48:00Z", endedAt: null, endReason: null,
-  session: null, sessionTitle: null, viaTree: false, tookOver: false, ...extra,
+  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, ...extra,
 });
 const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
 
@@ -41,6 +43,21 @@ test("the meta line reads who, which session and when it last reported; the user
   assert.equal(agentRunMeta(run({ actor: "user", sessionTitle: "Fix login" }), NOW), "you · Fix login · reported 12m ago");
   assert.equal(actorLabel("agent"), "agent");
   assert.equal(actorLabel("user"), "you");
+});
+
+test("a claim quiet past its stale time reads stale, live against now, and never once ended", () => {
+  const quiet = run({ reportedAt: "2026-11-20T09:00:00Z", staleAt: "2026-11-20T11:00:00Z" });
+  assert.equal(isStaleClaim(run(), NOW), false);
+  assert.equal(isStaleClaim(quiet, NOW), true);
+  // The boundary is stale: the server marks stale once staleAt has passed or is now.
+  assert.equal(isStaleClaim(run({ staleAt: "2026-11-20T12:00:00Z" }), NOW), true);
+  // Turns stale between refetches: staleAt, not the server's stale flag, decides.
+  assert.equal(isStaleClaim(run({ staleAt: "2026-11-20T12:30:00Z", stale: false }), Date.parse("2026-11-20T12:31:00Z")), true);
+  assert.equal(isStaleClaim(run({ active: false, endReason: "reported", staleAt: null }), NOW), false);
+  assert.equal(isStaleClaim(null, NOW), false);
+  assert.equal(agentRunMeta(quiet, NOW), "agent · no session · stale · reported 3h ago");
+  assert.match(releaseTitle(task({ agentRun: quiet }), NOW), /never releases a claim on its own/);
+  assert.equal(releaseTitle(task({ agentRun: run() }), NOW), "Hand it back: ends the claim and returns it to backlog");
 });
 
 test("finished elsewhere is offered for open work that is agent-run, stuck or ended", () => {

@@ -565,7 +565,8 @@ type TaskRow struct {
 	ExternalSessionID *string      `json:"externalSessionId,omitempty"`
 	TreeID            *int64       `json:"treeId,omitempty"`
 	Needs             []int64      `json:"needs,omitempty"`
-	// Readiness: blocked | ready for a backlog tree member.
+	// Readiness: blocked | ready for a backlog tree member, ready for a
+	// standalone backlog task run by agent.
 	Readiness  *db.Readiness  `json:"readiness,omitempty"`
 	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | done | archived)
 	Archived   bool           `json:"archived,omitempty"`
@@ -574,6 +575,10 @@ type TaskRow struct {
 	// line (get_task has the full finalReply).
 	LastWordPreview *string   `json:"lastWordPreview,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+	// Claimed: an open agent claim; Stale: it has had no note or report for
+	// the configured stale time (ADR 0025).
+	Claimed bool `json:"claimed,omitempty"`
+	Stale   bool `json:"stale,omitempty"`
 }
 
 func taskRow(t client.Task) TaskRow {
@@ -585,6 +590,8 @@ func taskRow(t client.Task) TaskRow {
 		Archived:   t.ArchivedAt != nil,
 		ScheduleID: t.ScheduleID, LastWordPreview: t.LastWordPreview,
 		UpdatedAt: t.UpdatedAt,
+		Claimed:   t.AgentRun != nil && t.AgentRun.Active,
+		Stale:     t.AgentRun != nil && t.AgentRun.Stale,
 	}
 }
 
@@ -599,6 +606,7 @@ type ListTasksArgs struct {
 	To            string         `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	CompletedFrom string         `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	Closed        string         `json:"closed,omitempty" jsonschema:"false (default: open tasks only) | true (archived, or in a done or archived tree) | all"`
+	Readiness     string         `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
 	Limit         int            `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
 }
 
@@ -639,6 +647,12 @@ func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) 
 		q.Closed = a.Closed
 	default:
 		return TasksOut{}, fmt.Errorf("invalid closed %q (want false|true|all)", a.Closed)
+	}
+	switch a.Readiness {
+	case "", string(db.ReadinessReady), string(db.ReadinessBlocked):
+		q.Readiness = a.Readiness
+	default:
+		return TasksOut{}, fmt.Errorf("invalid readiness %q (want ready|blocked)", a.Readiness)
 	}
 	ts, err := o.Client.Tasks(ctx, q)
 	if err != nil {
@@ -695,6 +709,7 @@ type CreateTaskArgs struct {
 	CallerArgs
 	Start bool `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
 	Claim bool `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
+	Exclusive *bool `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
 }
 
 func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, error) {
@@ -704,6 +719,9 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 	}
 	if a.Claim {
 		return client.Task{}, errors.New("claim: use CreateClaimedTask")
+	}
+	if a.Exclusive != nil {
+		return client.Task{}, db.Invalid("exclusive applies to a claim: send it with claim: true")
 	}
 	in, err := o.createTask(ctx, a, c)
 	if err != nil {
@@ -726,6 +744,7 @@ func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.T
 	if err != nil {
 		return client.TaskClaim{}, err
 	}
+	in.Exclusive = new(exclusive(a.Exclusive))
 	return o.Client.CreateClaimedTask(ctx, in, c.Session)
 }
 

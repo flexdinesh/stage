@@ -6,6 +6,9 @@ consolidation"). This ADR extends the `runBy` of
 [ADR 0019](0019-tasks-without-a-connection.md) (a schedule with no
 connection is a paused draft) and decision 3 of
 [ADR 0020](0020-remove-one-shot-start.md) (every fire's task is launched).
+[ADR 0025](0025-ready-work-and-exclusive-claims.md) amends
+[Out of scope](#out-of-scope): a spawned task run by agent reads ready and
+lists in ready work (`list_ready`, `claim_next`).
 [Current contract](../api.md#schedule-rules)
 
 ## Context
@@ -93,9 +96,10 @@ kept); Postgres replaces the check.
 
 ### Out of scope
 
-- Readiness and the Ready group for standalone tasks run by agent, and
+- ~~Readiness and the Ready group for standalone tasks run by agent, and
   pulling the next ready task (task #610). A spawned task reads as backlog
-  run by agent until then; `claim_task` already takes it.
+  run by agent until then; `claim_task` already takes it.~~ Done by
+  [ADR 0025](0025-ready-work-and-exclusive-claims.md).
 - A schedule that spawns a tree.
 
 ## Considered and dropped

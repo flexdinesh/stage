@@ -117,6 +117,23 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	67: {{"existing claims are takeovers; self-reports recorded with their execution", seedV0067Claims, checkV0067SelfReports}},
 	68: {{"schedules run by stage; runs kept and accept ready", seedV0068ScheduleRunBy, checkV0068ScheduleRunBy}},
 	69: {{"one pending agent question per task; checks and cascade", seedV0040SharedAccess, checkV0069AgentQuestions}},
+	70: {{"existing claims stay shared; new claims default shared", seedV0070ExclusiveClaims, checkV0070ExclusiveClaims}},
+}
+
+// seedV0070ExclusiveClaims (0070): an open and a reported claim.
+func seedV0070ExclusiveClaims(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor,ended_at,end_reason) VALUES(6,0,'agent',stage_now(),'reported')`)
+	mustExec(t, pool, `INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'agent')`)
+}
+
+// checkV0070ExclusiveClaims: claims opened before 0070 were shared.
+func checkV0070ExclusiveClaims(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,exclusive FROM agent_claims ORDER BY id`, "1|0", "2|0")
+	mustExec(t, pool, `UPDATE agent_claims SET exclusive=1 WHERE id=2`)
+	wantRows(t, pool, `SELECT exclusive FROM agent_claims WHERE id=2`, "1")
 }
 
 // seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped

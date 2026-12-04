@@ -83,6 +83,25 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	67: {{name: "existing claims are takeovers; self-reports recorded with their execution", seed: seedV0067Claims, check: checkV0067SelfReports}},
 	68: {{name: "schedules run by stage; runs kept and accept ready", seed: seedV0068ScheduleRunBy, check: checkV0068ScheduleRunBy}},
 	69: {{name: "one pending agent question per task; checks and cascade", seed: seedV0040SharedAccess, check: checkV0069AgentQuestions}},
+	70: {{name: "existing claims stay shared; new claims default shared", seed: seedV0070ExclusiveClaims, check: checkV0070ExclusiveClaims}},
+}
+
+// seedV0070ExclusiveClaims (0070): an open and a reported claim.
+func seedV0070ExclusiveClaims(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor,ended_at,end_reason) VALUES(6,0,'agent',now(),'reported')`,
+		`INSERT INTO agent_claims(task_id,launch_attempt,actor) VALUES(6,0,'agent')`,
+	)(t, pool)
+}
+
+// checkV0070ExclusiveClaims: claims opened before 0070 were shared.
+func checkV0070ExclusiveClaims(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT exclusive::text FROM agent_claims ORDER BY id`, "false", "false")
+	seedV0032(`UPDATE agent_claims SET exclusive=true WHERE end_reason IS NULL`)(t, pool)
+	wantPGRows(t, pool, `SELECT exclusive::text FROM agent_claims WHERE end_reason IS NULL`, "true")
 }
 
 // seedV0068ScheduleRunBy (0068): a schedule with a started and a skipped
