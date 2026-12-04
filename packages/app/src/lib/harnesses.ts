@@ -111,9 +111,10 @@ export function sessionAction(href: string | null, links: Parameters<typeof sess
 export type RowSessionAction = SessionAction & { primary: boolean };
 
 /**
- * The task row's session action: the host's destination (`destination`) when it has one, else the session's resume
- * command; primary while the task needs input. Null when there is neither, or while `hidden` (the row is confirming a
- * completion or was just completed).
+ * The task row's session action: the host's destination (`destination`) when it has one, primary while the task needs
+ * input. The resume command only while the task needs input there (`needsInput`: false when Stage answers it on the
+ * row): a terminal handoff is the next step only then, and task detail keeps it otherwise. Null when there is neither,
+ * or while `hidden` (the row is confirming a completion or was just completed).
  */
 export function rowSessionAction(
   destination: string | null,
@@ -121,7 +122,23 @@ export function rowSessionAction(
   { needsInput, hidden }: { needsInput: boolean; hidden: boolean },
 ): RowSessionAction | null {
   const action = hidden ? null : sessionAction(destination, task);
-  return action === null ? null : { ...action, primary: needsInput };
+  if (action === null || (action.kind === "resume" && !needsInput)) return null;
+  return { ...action, primary: needsInput };
+}
+
+/**
+ * A waiting session row's title: its own title, else (none, or only a prefix of its id, as a harness's short id is)
+ * where it runs: its project, its folder, else the harness name. The resume command already carries the id.
+ */
+export function sessionRowTitle(session: {
+  title: string;
+  externalSessionId: string;
+  projectTitle: string | null;
+  directory: string | null;
+}, harness: string): string {
+  const title = session.title.trim();
+  if (title !== "" && !session.externalSessionId.startsWith(title)) return title;
+  return session.projectTitle ?? folderName(session.directory) ?? harness;
 }
 
 /** The last segment of a folder path ("/src/app/" is "app"); null for none. */

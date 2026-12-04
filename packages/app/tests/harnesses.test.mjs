@@ -12,6 +12,7 @@ import {
   sessionLinks,
   resumeCommand,
   sessionAction,
+  sessionRowTitle,
   folderName,
   usageText,
 } from "../src/lib/harnesses.ts";
@@ -271,6 +272,16 @@ test("folderName is a folder path's last segment", () => {
   assert.equal(folderName(""), null);
   assert.equal(folderName(null), null);
   assert.equal(folderName(undefined), null);
+});
+
+test("sessionRowTitle: the session's own title, else where it runs (project, folder, harness)", () => {
+  const session = { title: "Fix the login flow", externalSessionId: "6f9a6b10-1c2d-4e5f-8a9b-0c1d2e3f4a5b", projectTitle: "scarcity", directory: "/src/scarcity-web" };
+  assert.equal(sessionRowTitle(session, "Claude Code"), "Fix the login flow");
+  // A short id standing in for a title (a prefix of the session id) is no title: the resume command carries the id.
+  assert.equal(sessionRowTitle({ ...session, title: "6f9a6b10" }, "Claude Code"), "scarcity");
+  assert.equal(sessionRowTitle({ ...session, title: "  " }, "Claude Code"), "scarcity");
+  assert.equal(sessionRowTitle({ ...session, title: "", projectTitle: null }, "Claude Code"), "scarcity-web");
+  assert.equal(sessionRowTitle({ ...session, title: "", projectTitle: null, directory: null }, "Claude Code"), "Claude Code");
 });
 
 test("link schemes are valid, unreserved and sorted across all descriptors", () => {

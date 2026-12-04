@@ -75,15 +75,15 @@ Ctrl or Cmd + Enter uses the first available action. The task timeline records d
 
 ### Answer in Claude
 
-Claude Code has no link to open, so Stage offers **Copy resume command** on task detail, task rows and notifications. Run it in a terminal:
+Claude Code has no link to open, so the Session tab offers **Copy resume command**. While a session waits on you in Claude, its task row, notification and toast also show the command with a copy icon. Run it in a terminal:
 
 ```sh
 claude attach 1a2b3c4d
 ```
 
-Once Claude no longer lists the background session, the command resumes it in its folder instead: `cd <folder> && claude --resume <session id>`. For a session on a worker the button reads **Copy resume command for** the machine: run it there.
+Once Claude no longer lists the background session, the command resumes it in its folder instead: `cd <folder> && claude --resume <session id>`. For a session on a worker the button reads **Copy resume command for** the machine (rows show `on <machine>`): run it there.
 
-Local Claude Code sessions waiting for input that Stage does not track appear in the inbox as silent rows and never notify; a row offers Copy resume command or "Answer in Claude Code".
+Local Claude Code sessions waiting for input that Stage does not track appear last in the inbox, folded under **Waiting in Claude Code**, and never notify; a row offers the resume command or "Answer in Claude Code".
 
 ### Continue in Claude Desktop
 
