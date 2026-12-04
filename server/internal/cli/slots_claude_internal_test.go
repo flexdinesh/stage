@@ -56,6 +56,20 @@ func TestClaudeStatusPanel(t *testing.T) {
 			},
 			deny: []string{"Next:", "error"},
 		},
+		"claude desktop needs a display": {
+			reply: `{"kind":"claude","state":"connected","connected":true,"configured":true,"fields":[],
+				"facts":[{"id":"desktop","label":"Claude Desktop","value":"Needs a graphical desktop session where Claude Code runs."}],
+				"details":{"binary":"/opt/claude","version":"2.1.335","configDirectory":"/home/u/.claude","loggedIn":true,"scope":true}}`,
+			want: []string{
+				"  scope       own systemd scope (Claude's daemon outlives a Stage restart)\n  desktop     Needs a graphical desktop session where Claude Code runs.\n",
+			},
+		},
+		"claude desktop available": {
+			reply: `{"kind":"claude","state":"connected","connected":true,"configured":true,"fields":[],
+				"facts":[{"id":"desktop","label":"Claude Desktop","value":"Available"}],
+				"details":{"binary":"/opt/claude","version":"2.1.335","configDirectory":"/home/u/.claude","loggedIn":true,"scope":true}}`,
+			want: []string{"  desktop     Available\n"},
+		},
 		"logged out": {
 			reply: `{"kind":"claude","state":"logged_out","configured":true,"reason":"Claude Code isn't logged in. Run ` + "`claude auth login`" + ` in a terminal, then connect again.",
 				"fields":[{"id":"binary","value":"","source":"default"}],

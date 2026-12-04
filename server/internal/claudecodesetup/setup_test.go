@@ -46,7 +46,11 @@ func newEnv(t *testing.T) *env {
 				return p, nil
 			}
 			return "", errors.New("not found")
-		}, CheckTimeout: 2 * time.Second},
+		}, CheckTimeout: 2 * time.Second,
+			// No Claude Desktop on the test machine, whatever it has.
+			DesktopHost: func() claudecode.DesktopHost {
+				return claudecode.DesktopHost{Reason: "Not installed where Claude Code runs."}
+			}},
 	}
 	if err := e.saveBinary(t.Context(), f.Bin); err != nil {
 		t.Fatal(err)
@@ -440,22 +444,34 @@ func TestHookEventsPollingWithoutStateDir(t *testing.T) {
 // where Claude Desktop can't exist.
 func TestDesktopFact(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		platform  string
-		installed bool
-		method    string
-		want      string
+		name     string
+		platform string
+		host     string
+		method   string
+		version  string
+		want     string
 	}{
-		{name: "mac ready", platform: "darwin/arm64", installed: true, want: "Available"},
-		{name: "mac without the app", platform: "darwin/arm64", want: "Not installed where Claude Code runs."},
-		{name: "api key login", platform: "windows/amd64", installed: true, method: "api_key", want: "Needs a claude.ai login."},
-		{name: "linux", platform: "linux/amd64", installed: true},
+		{name: "mac ready", platform: "darwin/arm64", want: "Available"},
+		{name: "mac without the app", platform: "darwin/arm64", host: "Not installed where Claude Code runs.", want: "Not installed where Claude Code runs."},
+		{name: "api key login", platform: "windows/amd64", method: "api_key", want: "Needs a claude.ai login."},
+		{name: "arm windows", platform: "windows/arm64", version: "2.1.334", want: "Available"},
+		{name: "arm windows old claude", platform: "windows/arm64", want: "Needs Claude Code 2.1.334 or later."},
+		{name: "linux ready", platform: "linux/amd64", version: "2.1.335", want: "Available"},
+		{name: "linux old claude", platform: "linux/arm64", want: "Needs Claude Code 2.1.335 or later."},
+		{name: "linux without a display", platform: "linux/amd64", version: "2.1.335", host: "Needs a graphical desktop session where Claude Code runs.", want: "Needs a graphical desktop session where Claude Code runs."},
+		{name: "linux in docker", platform: "linux/amd64", version: "2.1.335", host: "Not available in Docker.", want: "Not available in Docker."},
+		{name: "32-bit linux", platform: "linux/386", version: "2.1.335"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
-			e.f.Update(func(s *fakestate.State) { s.AuthMethod = c.method })
+			e.f.Update(func(s *fakestate.State) {
+				s.AuthMethod = c.method
+				if c.version != "" {
+					s.Version = c.version
+				}
+			})
 			e.opts.Platform = c.platform
-			e.opts.DesktopInstalled = func() bool { return c.installed }
+			e.opts.DesktopHost = func() claudecode.DesktopHost { return claudecode.DesktopHost{Reason: c.host} }
 			st := e.service(t).Status(t.Context(), true)
 			i := slices.IndexFunc(st.Facts, func(f execution.Fact) bool { return f.ID == "desktop" })
 			if c.want == "" {
