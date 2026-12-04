@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os/exec"
 
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -12,6 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 type localMachine struct {
@@ -25,7 +25,7 @@ func (m *localMachine) compose(ctx context.Context, store *db.Store, cfg config.
 		Settings: p.Settings(), Secrets: p.Secrets(), Identity: p, Install: m.Install,
 		SaveSettingsWithSecret: p.SaveSettingsWithSecret, SetLastError: p.SetLastError,
 		DataDir: cfg.DataDir, Profile: m.Profile(), Logger: logger, Getenv: cfg.Getenv,
-		LookupPath: exec.LookPath, Overrides: overrides, OnChanged: changed, CLI: cli,
+		Tools: &toolpath.Resolver{Getenv: cfg.Getenv}, Overrides: overrides, OnChanged: changed, CLI: cli,
 	}
 	for _, module := range harnesses.Modules() {
 		d := module.Descriptor

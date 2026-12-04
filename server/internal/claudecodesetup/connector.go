@@ -39,7 +39,7 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 	}
 	if action == claudecode.ActionCheck {
 		c.svc.probed.Forget() // an explicit check probes the facts again
-		return c.svc.Status(ctx, true).CheckResult(), nil
+		return c.svc.status(ctx, true, true).CheckResult(), nil
 	}
 	res, err := c.svc.Connect(ctx)
 	if err == nil {

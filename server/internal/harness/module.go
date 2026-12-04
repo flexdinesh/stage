@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 // Module composes one harness on the machine that runs it. Its settings
@@ -78,7 +79,7 @@ type WorkspaceEvidence struct {
 	Workspace         string `json:"workspace"`
 }
 
-// Ports are bound to the machine before Compose runs. Getenv and LookupPath
+// Ports are bound to the machine before Compose runs. Getenv and Tools
 // refer to that process. Overrides supply machine-local test dependencies.
 type Ports struct {
 	Settings Settings
@@ -93,10 +94,20 @@ type Ports struct {
 	Profile                Profile
 	Logger                 *slog.Logger
 	Getenv                 func(string) string
-	LookupPath             func(string) (string, error)
-	Overrides              map[string]any
-	OnChanged              func()
+	// Tools finds harness CLIs and the PATH their processes get (nil:
+	// toolpath.Process, see ToolsOrProcess).
+	Tools     toolpath.Tools
+	Overrides map[string]any
+	OnChanged func()
 	// CLI is the Stage CLI on this machine's PATH, named in fix commands
 	// ("": DefaultCLI; see CLIName).
 	CLI string
+}
+
+// ToolsOrProcess is Tools, or the process PATH plus toolpath.Dirs when unset.
+func (p Ports) ToolsOrProcess() toolpath.Tools {
+	if p.Tools != nil {
+		return p.Tools
+	}
+	return toolpath.Process()
 }

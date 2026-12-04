@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -43,6 +43,8 @@ type Options struct {
 type Setup struct {
 	o   Options
 	log *slog.Logger
+	// All local harnesses on the worker share the cached login-shell PATH.
+	tools *toolpath.Resolver
 
 	mu       sync.Mutex
 	composed map[string]*installed
@@ -69,7 +71,10 @@ func Attach(o Options) *Setup {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
-	s := &Setup{o: o, log: o.Logger.With("component", "workersetup"), composed: map[string]*installed{}}
+	s := &Setup{
+		o: o, log: o.Logger.With("component", "workersetup"),
+		tools: &toolpath.Resolver{Getenv: o.Getenv}, composed: map[string]*installed{},
+	}
 	var removed []string
 	for _, key := range harnesses.Env().Removed {
 		if o.Getenv(key) != "" {
@@ -179,7 +184,7 @@ func (s *Setup) install(ctx context.Context, mod harness.Module, input remote.Se
 		Settings: ports, Secrets: ports.Creds, Identity: ports, SetLastError: ports.SetLastError,
 		Install:   func(old, next int64, a execution.Adapter) { state.install(local, old, next, a) },
 		OnChanged: s.o.Host.Notify, Profile: local.Profile(),
-		DataDir: s.o.StateDir, Logger: s.log, Getenv: s.o.Getenv, LookupPath: exec.LookPath, Overrides: s.o.Overrides, CLI: s.o.CLI,
+		DataDir: s.o.StateDir, Logger: s.log, Getenv: s.o.Getenv, Tools: s.tools, Overrides: s.o.Overrides, CLI: s.o.CLI,
 	}
 	if offline {
 		cached := cachedPorts{input}

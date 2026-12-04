@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 // CLI runs the claude executable for Stage: in a cleaned environment, and a
@@ -29,6 +31,9 @@ type CLI struct {
 	Scope bool
 	// Home is the user's home ("" : os.UserHomeDir).
 	Home string
+	// Tools supplies the PATH claude runs with, after Environ's (nil: the
+	// process PATH plus toolpath.Dirs(Home)).
+	Tools toolpath.Tools
 }
 
 // Result is one finished run.
@@ -124,72 +129,60 @@ func (c *CLI) env() []string {
 		}
 		out = append(out, kv)
 	}
-	return append(out, "PATH="+widenPath(path, c.home()))
+	// A background session inherits the environment of the launch that
+	// started Claude's daemon, so it gets the user's PATH too.
+	return append(out, "PATH="+toolpath.Merge(filepath.Dir(c.Bin), path, c.tools().PATH(), legacyBinDir(c.home())))
+}
+
+func (c *CLI) tools() toolpath.Tools {
+	if c.Tools != nil {
+		return c.Tools
+	}
+	r := toolpath.Process()
+	r.Home = c.Home
+	return r
 }
 
 func (c *CLI) home() string {
 	if c.Home != "" {
 		return c.Home
 	}
-	h, _ := os.UserHomeDir()
-	return h
+	home, _ := os.UserHomeDir()
+	return home
 }
 
-// ToolDirs are where installers put claude and the tools its sessions run
-// when a service manager's PATH lacks them; searched after PATH.
-func ToolDirs(home string) []string {
-	var dirs []string
-	if home != "" {
-		for _, d := range []string{".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin", ".local/share/pnpm"} {
-			dirs = append(dirs, filepath.Join(home, d))
-		}
-	}
-	return append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin")
+// legacyBinDir is the original Claude Code installer's private tool directory.
+func legacyBinDir(home string) string {
+	return filepath.Join(home, ".claude", "local")
 }
 
-// widenPath appends the tool dirs missing from path: a background session
-// inherits the environment of the launch that started Claude's daemon.
-func widenPath(path, home string) string {
-	parts := filepath.SplitList(path)
-	for _, d := range ToolDirs(home) {
-		if !slices.Contains(parts, d) {
-			parts = append(parts, d)
-		}
-	}
-	return strings.Join(parts, string(os.PathListSeparator))
-}
-
-// Find resolves the claude command: bin (a name or path) when set, else
-// claude on PATH, else in the tool dirs. "" when none is executable.
+// Find resolves the configured command, or claude followed by its legacy
+// installation when no command was configured.
 func Find(bin, home string, lookPath func(string) (string, error)) string {
 	if lookPath == nil {
-		lookPath = exec.LookPath
+		r := toolpath.Process()
+		r.Home = home
+		lookPath = r.LookPath
 	}
-	if bin = strings.TrimSpace(bin); bin != "" {
-		if strings.HasPrefix(bin, "~/") && home != "" {
-			bin = filepath.Join(home, bin[2:])
-		}
-		p, err := lookPath(bin)
-		if err != nil {
-			return ""
-		}
-		if abs, err := filepath.Abs(p); err == nil {
-			return abs
-		}
+	name := strings.TrimSpace(bin)
+	if name == "" {
+		name = "claude"
+	}
+	if strings.HasPrefix(name, "~/") && home != "" {
+		name = filepath.Join(home, name[2:])
+	}
+	p, err := lookPath(name)
+	if err != nil && name == "claude" && home != "" {
+		p, err = lookPath(filepath.Join(legacyBinDir(home), name))
+	}
+	if err != nil {
+		return ""
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
 		return p
 	}
-	if p, err := lookPath("claude"); err == nil {
-		if abs, err := filepath.Abs(p); err == nil {
-			return abs
-		}
-		return p
-	}
-	for _, d := range ToolDirs(home) {
-		if p, err := lookPath(filepath.Join(d, "claude")); err == nil {
-			return p
-		}
-	}
-	return ""
+	return abs
 }
 
 var (

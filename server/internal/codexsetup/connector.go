@@ -141,8 +141,8 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 		}
 	}
 	if action == codex.ActionCheck {
-		c.svc.probed.Forget() // an explicit check probes the facts again
-		status, err := c.Status(ctx, true)
+		c.svc.recheck(ctx)
+		status, err := c.Status(ctx, false)
 		return status.CheckResult(), err
 	}
 	res, err := c.svc.Connect(ctx)

@@ -78,6 +78,11 @@ environment and executable lookup, logging, test overrides and a change
 callback. The local placement can atomically save settings with a secret
 when `SaveSettingsWithSecret` is supplied.
 
+For a local CLI, use `Ports.ToolsOrProcess()` to resolve the executable
+and build the child process's `PATH`. The server and each worker cache
+their own login-shell lookup. An explicit setup check or connect can call
+`Refresh` after a missing executable to pick up shell configuration changes.
+
 | Placement | Composition and call sites |
 | --- | --- |
 | Local | [`serve/localmachine.go`](../server/internal/serve/localmachine.go) composes the modules that the profile allows over machine-scoped store ports and installs into `machine.Local`. Connector and adapter calls are in process. [`observe.Service.Run`](../server/internal/observe/placement.go) starts the local observer. |

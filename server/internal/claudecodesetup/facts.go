@@ -15,12 +15,8 @@ import (
 // younger than harness.FactsTTL. The channel gets one result; a failed or
 // slow probe is a fact, never a status error (s.mu held; the probe itself
 // takes no Service lock).
-func (s *Service) probeExtras(ctx context.Context) <-chan harness.Probed {
-	if !s.summary().Configured {
-		return nil
-	}
-	bin := s.find()
-	if bin == "" {
+func (s *Service) probeExtras(ctx context.Context, bin string) <-chan harness.Probed {
+	if bin == "" || !s.summary().Configured {
 		return nil
 	}
 	cli, home, timeout, setup := s.cli(bin), s.opts.Home, s.opts.MCPTimeout, s.ports.CLIName()+" setup mcp --claude"

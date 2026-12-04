@@ -15,6 +15,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/t3"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 // Why auto-pair is unavailable.
@@ -46,19 +47,17 @@ type LocalCLI struct {
 	Bin string
 	// Exec runs the CLI; nil = os/exec.
 	Exec Runner
-	// LookPath resolves a command name or path to an executable; nil =
-	// exec.LookPath.
+	// Tools finds the CLI and supplies its process PATH.
+	Tools toolpath.Tools
+	// LookPath overrides the machine tool lookup in tests.
 	LookPath func(file string) (string, error)
-	// Home is the user's home for the CLI search; "" = os.UserHomeDir.
-	Home string
 }
 
-// Run runs bin with args.
-func (l *LocalCLI) Run(ctx context.Context, bin string, args []string) ([]byte, error) {
-	if l.Exec == nil {
-		return execRunner(ctx, bin, args)
+func (l *LocalCLI) tools() toolpath.Tools {
+	if l.Tools != nil {
+		return l.Tools
 	}
-	return l.Exec(ctx, bin, args)
+	return toolpath.Process()
 }
 
 // AutoPair is whether the auto-pair setup action can work.
@@ -99,45 +98,21 @@ func IsLoopbackURL(u string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// cliDirs are where installers put the t3 CLI when it is not on the
-// server's PATH (a service manager's PATH is minimal).
-func cliDirs(home string) []string {
-	var dirs []string
-	if home != "" {
-		for _, d := range []string{".local/bin", ".bun/bin", ".local/share/pnpm", ".npm-global/bin", ".volta/bin"} {
-			dirs = append(dirs, filepath.Join(home, d))
-		}
-	}
-	return append(dirs, "/usr/local/bin", "/opt/homebrew/bin")
-}
-
-// FindCLI is the t3 CLI: Bin (only it, when set), else PATH, else the
-// usual install dirs. "" when none.
+// FindCLI resolves T3_BIN when set, or t3 on the machine's PATH.
 func (l *LocalCLI) FindCLI() string {
+	name := l.Bin
+	if name == "" {
+		name = "t3"
+	}
 	look := l.LookPath
 	if look == nil {
-		look = execLookPath
+		look = l.tools().LookPath
 	}
-	if l.Bin != "" {
-		p, err := look(l.Bin)
-		if err != nil {
-			return ""
-		}
-		return p
+	path, err := look(name)
+	if err != nil {
+		return ""
 	}
-	if p, err := look("t3"); err == nil {
-		return p
-	}
-	home := l.Home
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
-	for _, d := range cliDirs(home) {
-		if p, err := look(filepath.Join(d, "t3")); err == nil {
-			return p
-		}
-	}
-	return ""
+	return path
 }
 
 // PairingArgs are the `t3` arguments that mint a pairing code for stage.
@@ -189,13 +164,13 @@ func unavailableMessage(reason, t3URL string) string {
 	return "auto-pair needs the t3 CLI, which was not found on this machine (set T3_BIN); pair with a code from `t3 pair`"
 }
 
-func execLookPath(file string) (string, error) { return exec.LookPath(file) }
-
-// execRunner runs the CLI with its own directory first on PATH (script
-// shims find their runtime next to them).
-func execRunner(ctx context.Context, bin string, args []string) ([]byte, error) {
+// Run puts the CLI directory first on PATH so script shims find sibling runtimes.
+func (l *LocalCLI) Run(ctx context.Context, bin string, args []string) ([]byte, error) {
+	if l.Exec != nil {
+		return l.Exec(ctx, bin, args)
+	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = toolpath.Env(os.Environ(), l.tools().PATH(), filepath.Dir(bin))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

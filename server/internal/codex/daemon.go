@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 // DaemonInfo is what `codex app-server daemon version` (and `start`)
@@ -48,12 +51,14 @@ var ErrNotInstalled = errors.New("codex CLI not found")
 // commandTimeout bounds one daemon command.
 const commandTimeout = 20 * time.Second
 
-// CLI runs Binary ("" = codex on PATH) with Stage's environment minus the
-// variables that would tie the daemon to another session (Environ).
+// CLI runs Binary (default "codex") with the machine's tool PATH.
+// Environ removes caller session IDs before the daemon inherits it.
 type CLI struct {
 	Binary string
 	// Env is the base environment (nil: os.Environ()).
 	Env []string
+	// Tools resolves Binary and the PATH (nil: toolpath.Process()).
+	Tools toolpath.Tools
 }
 
 // Path is the binary CLI runs.
@@ -75,7 +80,11 @@ func (c CLI) Start(ctx context.Context) (DaemonInfo, error) {
 func (c CLI) run(ctx context.Context, verb string) (DaemonInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	path, err := exec.LookPath(c.Path())
+	tools := c.Tools
+	if tools == nil {
+		tools = toolpath.Process()
+	}
+	path, err := tools.LookPath(c.Path())
 	if err != nil {
 		return DaemonInfo{}, fmt.Errorf("%w: %s", ErrNotInstalled, c.Path())
 	}
@@ -84,7 +93,7 @@ func (c CLI) run(ctx context.Context, verb string) (DaemonInfo, error) {
 	if env == nil {
 		env = os.Environ()
 	}
-	cmd.Env = Environ(env)
+	cmd.Env = toolpath.Env(Environ(env), tools.PATH(), filepath.Dir(path))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
