@@ -311,6 +311,8 @@ type task struct {
 	Prompt            string      `json:"prompt"`
 	Config            *execConfig `json:"executionConfig"`
 	State             string      `json:"state"`
+	Status            string      `json:"status"`
+	SessionActivity   *string     `json:"sessionActivity"`
 	ExternalSessionID *string     `json:"externalSessionId"`
 	Workspace         *struct {
 		BindingID int64  `json:"bindingId"`

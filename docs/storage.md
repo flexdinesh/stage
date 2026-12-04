@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 73; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 73 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0073 `run_discarded`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 74; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 74 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0074 `completion_terminal`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -864,6 +864,17 @@ and paging. (Thread search was removed with API v3.)
   any transition out of backlog. Existing tasks read null; no backfill.
   Tests: the step-wise scenarios on both engines and the `DiscardRun*`
   contract cases.
+  Paired migration 0074 `completion_terminal` (data only, [ADR
+  0030](adr/0030-one-task-status.md)) moves accepted tasks in
+  `launching`, `running` or `needs_input` to `done`, bumps
+  `state_revision`, sets a missing `finished_at` and records the system
+  task event `completed; follow-up execution no longer moves state`
+  first. No schema change. From then on `TransitionTask` refuses an
+  accepted task into an active state. The task read adds the current
+  session's observed state (derived `status` and `sessionActivity`, not
+  stored). Tests: the step-wise scenario and the
+  `ExecutionNeverAcceptsNewWork` and `AgentReportOnDoneWork` contract
+  cases on both engines.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

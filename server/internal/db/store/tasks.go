@@ -67,6 +67,67 @@ const (
 	ReadinessReady   Readiness = "ready"
 )
 
+// TaskStatus is a task's one status (ADR 0030).
+type TaskStatus string
+
+const (
+	StatusBacklog     TaskStatus = "backlog"
+	StatusReady       TaskStatus = "ready"
+	StatusBlocked     TaskStatus = "blocked"
+	StatusLaunching   TaskStatus = "launching"
+	StatusRunning     TaskStatus = "running"
+	StatusNeedsInput  TaskStatus = "needs_input"
+	StatusToReview    TaskStatus = "to_review"
+	StatusFailed      TaskStatus = "failed"
+	StatusInterrupted TaskStatus = "interrupted"
+	StatusCancelled   TaskStatus = "cancelled"
+	StatusCompleted   TaskStatus = "completed"
+)
+
+// SessionActivity is a completed task's session working on after completion
+// (ADR 0030).
+type SessionActivity string
+
+const (
+	SessionActive     SessionActivity = "active"
+	SessionNeedsInput SessionActivity = "needs_input"
+)
+
+// StatusOf is the one status of a task in state with acceptance (accepted)
+// and readiness: acceptance wins, an unaccepted done run reads to_review,
+// backlog reads its readiness.
+func StatusOf(state TaskState, accepted bool, readiness *Readiness) TaskStatus {
+	switch {
+	case accepted:
+		return StatusCompleted
+	case state == StateDone:
+		return StatusToReview
+	case state == StateBacklog && readiness != nil:
+		return TaskStatus(*readiness)
+	}
+	return TaskStatus(state)
+}
+
+// Derive fills the read-only fields computed from the stored ones: Status
+// and SessionActivity.
+func (t *Task) Derive() {
+	t.Status = StatusOf(t.State, t.AcceptanceID != nil, t.Readiness)
+	t.SessionActivity = nil
+	if t.AcceptanceID == nil || t.SessionState == nil {
+		return
+	}
+	var a SessionActivity
+	switch TaskState(*t.SessionState) {
+	case StateRunning, StateLaunching:
+		a = SessionActive
+	case StateNeedsInput:
+		a = SessionNeedsInput
+	default:
+		return
+	}
+	t.SessionActivity = &a
+}
+
 // Connection is the task's harness connection id, 0 when it names none.
 func (t Task) Connection() int64 {
 	if t.ConnectionID == nil {
@@ -116,6 +177,17 @@ type Task struct {
 	Title                   string      `json:"title"`
 	Prompt                  string      `json:"prompt"`
 	State                   TaskState   `json:"state"`
+	// Status is the task's one status (ADR 0030): completed while accepted,
+	// to_review for an unaccepted done run, readiness for backlog, else the
+	// execution state. Derived on read.
+	Status TaskStatus `json:"status"`
+	// SessionActivity: on a completed task, its session's follow-up turn
+	// (active | needs_input) as last observed; nil otherwise. Not a task
+	// state: completion is terminal. Derived on read.
+	SessionActivity *SessionActivity `json:"sessionActivity"`
+	// SessionState: the current session's last observed state (derivation
+	// input).
+	SessionState *string `json:"-"`
 	// StateRevision counts real state transitions; AnsweredRevision is
 	// the revision last answered through Stage (nil: never). ADR 0018.
 	StateRevision    int64  `json:"stateRevision"`

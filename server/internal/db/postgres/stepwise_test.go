@@ -87,10 +87,36 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	71: {{name: "trees take optional review; tasks inherit; values checked", seed: seedV0071Review, check: checkV0071ReviewPolicy}},
 	72: {{name: "claims keep no reporter; sessions attach once per session", seed: seedV0070ExclusiveClaims, check: checkV0072ClaimReporters}},
 	73: {{name: "existing tasks are not held by a discarded run", seed: seedV0040SharedAccess, check: checkV0073RunDiscarded}},
+	74: {{name: "accepted tasks in an active state end at done", seed: seedV0074CompletionTerminal, check: checkV0074CompletionTerminal}},
 }
 
 // checkV0073RunDiscarded: existing tasks read no discarded run; the column
 // takes a time.
+// seedV0074CompletionTerminal: task 6 accepted and running again (task
+// #626), 7 accepted and needing input, 8 accepted and done, 9 running and
+// not accepted.
+func seedV0074CompletionTerminal(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(
+		`INSERT INTO tasks(id, project_id, title, prompt, connection_id, state) VALUES (7, 4, 'Asked', 'p', 4, 'needs_input'), (8, 4, 'Done', 'p', 4, 'done'), (9, 4, 'Open', 'p', 4, 'running')`,
+		`UPDATE tasks SET state='running', state_revision=3 WHERE id=6`,
+		`INSERT INTO task_acceptances(id,task_id,provenance,evidence) VALUES(61,6,'user','{}'),(71,7,'user','{}'),(81,8,'user','{}')`,
+		`UPDATE tasks SET acceptance_id=id*10+1, acceptance_revision=1 WHERE id IN (6,7,8)`,
+	)(t, pool)
+}
+
+// checkV0074CompletionTerminal: accepted active tasks end at done with one
+// system event each; the rest keep their state.
+func checkV0074CompletionTerminal(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id::text||'|'||state||'|'||state_revision::text||'|'||(finished_at IS NOT NULL)::text||'|'||COALESCE(acceptance_id::text,'') FROM tasks ORDER BY id`,
+		"6|done|4|true|61", "7|done|1|true|71", "8|done|0|false|81", "9|running|0|false|")
+	wantPGRows(t, pool, `SELECT task_id::text||'|'||from_state||'|'||to_state||'|'||detail||'|'||(attribution::jsonb #>> '{actor,kind}') FROM task_events ORDER BY task_id`,
+		"6|running|done|completed; follow-up execution no longer moves state|system",
+		"7|needs_input|done|completed; follow-up execution no longer moves state|system")
+}
+
 func checkV0073RunDiscarded(t *testing.T, pool *sql.DB) {
 	t.Helper()
 	wantPGRows(t, pool, `SELECT id::text||'|'||(run_discarded_at IS NULL)::text FROM tasks ORDER BY id`, "6|true")

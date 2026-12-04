@@ -69,7 +69,8 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
        'source',CASE WHEN t.binding_id IS NULL AND b.id IS NOT NULL THEN 'primary' ELSE 'chosen' END,'externalId',t.workspace_pin->>'externalId')
       WHEN t.launch_attempt>0 AND b.id IS NOT NULL THEN jsonb_build_object('bindingId',b.id,'path',b.workspace,'externalId',b.external_project_id,'source',CASE WHEN t.binding_id IS NULL THEN 'primary' ELSE 'chosen' END)
  END,
- ` + agentRunSQL + `
+ ` + agentRunSQL + `,
+ obs.observation->>'state'
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 LEFT JOIN harness_connections hc ON hc.id = t.connection_id
@@ -96,10 +97,11 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.RunDiscardedAt, &t.TreeStatus, &t.Deletable,
-		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun)
+		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun, &t.SessionState)
 	if err != nil {
 		return store.Task{}, notFound(err)
 	}
+	t.Derive()
 	if t.Session != nil {
 		t.ExternalSessionID = &t.Session.ExternalSessionID
 	}

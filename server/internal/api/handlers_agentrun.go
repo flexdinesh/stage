@@ -335,8 +335,11 @@ type reportJSON struct {
 	ReviewRequired bool `json:"reviewRequired"`
 	// Superseded: the caller's session belongs to an earlier or discarded
 	// attempt; the report only left a note (ADR 0029). Message says so.
-	Superseded bool   `json:"superseded"`
-	Message    string `json:"message,omitempty"`
+	Superseded bool `json:"superseded"`
+	// Replaced: the task was completed already; this done report replaced
+	// its accepted result (ADR 0030).
+	Replaced bool   `json:"replaced,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 // reportTask: POST /api/tasks/{id}/report {state, summary|reason, branch?,
@@ -361,7 +364,7 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 			s.Push.OnCompleted(r.Context(), id, *result.AcceptanceID)
 		}
 	}
-	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired, Superseded: result.Superseded}
+	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired, Superseded: result.Superseded, Replaced: result.Replaced}
 	switch {
 	case result.Superseded:
 		out.Message = db.SupersededMessage

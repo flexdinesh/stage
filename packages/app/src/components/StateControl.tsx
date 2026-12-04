@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useHarnesses } from "../api/queries.ts";
 import type { Task, TreeDetail } from "../api/types.ts";
 import { stateMoves, stateSummary, type StateMove } from "../lib/completion.ts";
-import { statusChips } from "../lib/tasks.ts";
+import { statusChip } from "../lib/tasks.ts";
 import { AgentRunLine, ReportDoneDrawer } from "./AgentRun.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
 import { DiscardRunDrawer } from "./DiscardRun.tsx";
@@ -20,7 +20,7 @@ export function StateControl({ task, tree, action, reply, small = false }: { tas
   const [confirming, setConfirming] = useState<StateMove | null>(null);
   const { descriptor } = useHarnesses();
   const blocked = useReadyBlocked(task);
-  const current = statusChipView(statusChips(task, { blocked })[0] ?? task.state);
+  const current = statusChipView(statusChip(task, { blocked }));
   const moves = stateMoves(task, new Set((tree?.tasks ?? []).flatMap((t) => (t.acceptanceId === null ? [] : [t.id]))));
   const close = () => setConfirming(null);
   return (

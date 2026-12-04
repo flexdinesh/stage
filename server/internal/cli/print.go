@@ -118,11 +118,11 @@ func printTaskRows(w io.Writer, res agenttools.TasksOut) {
 func rowState(t agenttools.TaskRow) string {
 	switch {
 	case t.Stale:
-		return string(t.State) + " (agent, stale)"
+		return string(t.Status) + " (agent, stale)"
 	case t.Claimed:
-		return string(t.State) + " (agent)"
+		return string(t.Status) + " (agent)"
 	}
-	return string(t.State)
+	return string(t.Status)
 }
 
 func waitsOn(needs []int64) string {
@@ -148,7 +148,7 @@ func claimantText(session *db.SessionRef, reporter *db.Reporter) string {
 }
 
 func printTask(w io.Writer, t client.Task) {
-	fmt.Fprintf(w, "task %d  %s  [%s]  %s\n", t.ID, t.Title, t.State, t.ProjectTitle)
+	fmt.Fprintf(w, "task %d  %s  [%s]  %s\n", t.ID, t.Title, t.Status, t.ProjectTitle)
 	fmt.Fprintf(w, "  state revision %d\n", t.StateRevision)
 	if run := t.AgentRun; run != nil && run.Active {
 		who := claimantText(run.Session, run.Reporter)

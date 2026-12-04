@@ -33,8 +33,11 @@ type TaskReport struct {
 	ReviewRequired bool `json:"reviewRequired"`
 	// Superseded: the caller's session belongs to an earlier or discarded
 	// attempt; the report only left a note (ADR 0029). Message says so.
-	Superseded bool   `json:"superseded"`
-	Message    string `json:"message,omitempty"`
+	Superseded bool `json:"superseded"`
+	// Replaced: the task was completed already; this done report replaced
+	// its accepted result (ADR 0030).
+	Replaced bool   `json:"replaced,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 // TreeBrief is a tree with the agent brief (GET ?brief=1).

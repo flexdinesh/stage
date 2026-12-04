@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,9 +96,16 @@ func caseExecutionNeverAcceptsNewWork(t *testing.T, open Factory) {
 	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" {
 		t.Fatal("acceptance did not release manual readiness")
 	}
-	setState(t, s, ctx, a.ID, db.StateRunning)
+	// Completion is terminal (ADR 0030): an accepted task never reads
+	// active, and its acceptance stands.
+	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: a.ID, To: db.StateRunning}); err == nil || !strings.Contains(err.Error(), "completed") {
+		t.Fatalf("accepted task to running: %v", err)
+	}
+	if got := getTask(t, s, ctx, a.ID); got.State != db.StateCancelled || got.Status != db.StatusCompleted {
+		t.Fatalf("accepted task moved: %+v", got)
+	}
 	if got := getTask(t, s, ctx, b.ID); readiness(got) != "ready" {
-		t.Fatal("activity revoked acceptance")
+		t.Fatal("refused activity revoked acceptance")
 	}
 	reopenTask(t, s, ctx, a.ID)
 	if got := getTask(t, s, ctx, b.ID); readiness(got) != "blocked" {

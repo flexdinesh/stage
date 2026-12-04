@@ -32,6 +32,29 @@ export type Review = (typeof REVIEWS)[number];
 /** A backlog tree member: blocked (a need is incomplete) or ready (every need completed in a tree run by agent, or no needs). */
 export type Readiness = "blocked" | "ready";
 
+/**
+ * A task's one status, derived by the server: completed (current acceptance), else to_review (state done), else a
+ * backlog task's readiness (or backlog), else its execution state. Completion is terminal: a completed task is never
+ * launching, running or needs_input.
+ */
+export const TASK_STATUSES = [
+  "backlog",
+  "ready",
+  "blocked",
+  "launching",
+  "running",
+  "needs_input",
+  "to_review",
+  "failed",
+  "interrupted",
+  "cancelled",
+  "completed",
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** A completed task's current session observed running (active) or waiting (needs_input) after completion: not a task state. */
+export type SessionActivity = "active" | "needs_input";
+
 // ---- Shared ----
 
 export interface SessionRef {
@@ -693,6 +716,10 @@ export interface Task {
   connectionLabel: string;
   acceptanceId: number | null;
   acceptanceRevision: number;
+  /** The task's one status (see `TaskStatus`). */
+  status: TaskStatus;
+  /** Completed tasks only: the session went on after completion (a follow-up turn); null otherwise. */
+  sessionActivity: SessionActivity | null;
   /** Counts the task's real state transitions; a guarded answer names the one it answers (first answer wins). */
   stateRevision: number;
   completedAt: string | null;

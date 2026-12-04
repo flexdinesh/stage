@@ -28,7 +28,9 @@ import {
   toggleFold,
 } from "../src/lib/dashboard.ts";
 
-const task = (id, state, extra = {}) => ({ id, state, acceptanceId: null, completedAt: null, treeId: null, readiness: null, runBy: "stage", agentRun: null, ...extra });
+const task = (id, state, extra = {}) => ({
+  id, state, status: state === "done" ? "to_review" : state, sessionActivity: null, acceptanceId: null, completedAt: null, treeId: null, readiness: null, runBy: "stage", agentRun: null, ...extra,
+});
 const ids = (list) => list.map((t) => t.id);
 
 const SINCE = "2026-11-13T00:00:00Z";
@@ -46,6 +48,13 @@ test("each open task lists in exactly one group", () => {
   assert.deepEqual(groupsOf(task(1, "done", { acceptanceId: 1, completedAt: "2026-11-15T00:00:00Z" })), ["completed"]);
   assert.deepEqual(groupsOf(task(1, "done", { acceptanceId: 1, completedAt: "2026-11-01T00:00:00Z" })), [], "completed before the window");
   assert.deepEqual(groupsOf(task(1, "failed", { acceptanceId: 4 })), [], "completed failures ask nothing");
+});
+
+test("a completed task whose session went on lists only in Completed", () => {
+  for (const sessionActivity of ["active", "needs_input"]) {
+    const t = task(1, "done", { status: "completed", acceptanceId: 1, completedAt: "2026-11-15T00:00:00Z", sessionActivity });
+    assert.deepEqual(groupsOf(t), ["completed"], sessionActivity);
+  }
 });
 
 test("a task completed here lingers in Awaiting review, not Completed", () => {

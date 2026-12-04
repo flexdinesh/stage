@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -432,22 +433,42 @@ func caseAgentReportOnDoneWork(t *testing.T, open Factory) {
 	if reported != 2 {
 		t.Fatalf("reported events %d in %+v", reported, events)
 	}
-	// Its own session reporting completed work again: a note, no new
-	// acceptance. Failed would contradict the completion.
+	// Completion is terminal (ADR 0030): its own session reporting
+	// completed work again replaces the accepted result as a new revision;
+	// the state stays. Failed would contradict the completion.
 	completedID := *res.Task.AcceptanceID
+	revision := res.Task.AcceptanceRevision
 	res, err = s.ReportTask(own, task.ID, done("again", "done-2"))
-	if err != nil || res.AcceptanceID != nil || res.Task.AcceptanceID == nil || *res.Task.AcceptanceID != completedID {
+	if err != nil || res.AcceptanceID == nil || *res.AcceptanceID == completedID || res.Task.AcceptanceID == nil ||
+		*res.Task.AcceptanceID != *res.AcceptanceID || res.Task.AcceptanceRevision != revision+1 || res.Task.State != db.StateDone ||
+		res.Task.Status != db.StatusCompleted || res.Task.AgentRun != nil {
 		t.Fatalf("self-report on completed work: %+v %v", res, err)
 	}
-	if events, err = s.TaskEvents(ctx, task.ID); err != nil || events[len(events)-1].Detail != "reported done by agent; already completed" {
+	if a := currentAcceptance(t, s, ctx, res.Task); a.Evidence.Reply == nil || *a.Evidence.Reply != "again" {
+		t.Fatalf("replaced result %+v", a)
+	}
+	want := fmt.Sprintf("reported done by agent; result replaced (revision %d)", revision+1)
+	if events, err = s.TaskEvents(ctx, task.ID); err != nil || events[len(events)-1].Detail != want {
 		t.Fatalf("late report event %+v %v", events, err)
+	}
+	if replay, err := s.ReportTask(own, task.ID, done("again", "done-2")); err != nil || !replay.Replayed || replay.AcceptanceID == nil || *replay.AcceptanceID != *res.AcceptanceID {
+		t.Fatalf("late report replay: %+v %v", replay, err)
 	}
 	if _, err := s.ReportTask(own, task.ID, db.ReportInput{State: db.StateFailed, Reason: "late", RequestID: "fail-0"}); err == nil || !strings.Contains(err.Error(), "completed") {
 		t.Fatalf("failed report on completed work: %v", err)
 	}
+	// Another session's done report replaces it too, without a takeover:
+	// Stage keeps following the task's session.
 	other := asAgent(ctx, &db.SessionRef{ConnectionID: s.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: "elsewhere"})
-	if _, err := s.ReportTask(other, task.ID, done("again", "done-3")); err == nil || !strings.Contains(err.Error(), "completed") {
-		t.Fatalf("report from another session on completed work: %v", err)
+	previous := *res.AcceptanceID
+	res, err = s.ReportTask(other, task.ID, done("from elsewhere", "done-3"))
+	if err != nil || res.AcceptanceID == nil || *res.AcceptanceID == previous || res.Task.AgentRun != nil ||
+		res.Task.ExternalSessionID == nil || *res.Task.ExternalSessionID != "done-session" || res.Task.State != db.StateDone {
+		t.Fatalf("report from another session on completed work: %+v %v", res, err)
+	}
+	if a := currentAcceptance(t, s, ctx, res.Task); a.Evidence.Reply == nil || *a.Evidence.Reply != "from elsewhere" ||
+		a.Evidence.ExternalSessionID == nil || *a.Evidence.ExternalSessionID != "elsewhere" {
+		t.Fatalf("replaced from elsewhere %+v", a)
 	}
 
 	// Its own session reopens it without a revision, then reports it failed.

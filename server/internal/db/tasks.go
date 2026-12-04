@@ -526,6 +526,16 @@ func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (Tr
 			if err := checkLaunchClaim(ctx, tx, t, res.Attempt); err != nil {
 				return err
 			}
+		} else if t.To.Active() {
+			// Completion is terminal (ADR 0030): an accepted task never
+			// reads active.
+			current, err := tx.Acceptances().Current(ctx, t.TaskID)
+			if err != nil {
+				return err
+			}
+			if current != nil {
+				return Conflict("Task is completed. Reopen it before starting work.")
+			}
 		}
 		var sessionID *int64
 		if t.Session != nil {

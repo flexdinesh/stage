@@ -339,6 +339,9 @@ type ReportResult struct {
 	// Superseded: the caller's session belongs to an earlier or discarded
 	// attempt; the report was kept as a note and changed nothing (ADR 0029).
 	Superseded bool
+	// Replaced: a done report on completed work replaced its accepted
+	// result as a new revision (ADR 0030).
+	Replaced bool
 }
 
 // SupersededMessage tells a reporting agent its report only left a note.
@@ -523,6 +526,9 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		}
 		claim, err := ac.Open(ctx, id)
 		self := false
+		// Done reported on completed work replaces its accepted result
+		// (ADR 0030): no claim on the work, no takeover, no state change.
+		late := t.AcceptanceID != nil && in.State == StateDone
 		if errors.Is(err, ErrNotFound) && selfReport(t, caller) && in.State == StateNeedsInput {
 			// Stage follows this session: its harness asks the user, and
 			// Stage shows that request.
@@ -532,6 +538,10 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 			// The task's own session reports: record it without a takeover.
 			self = true
 			if claim, err = s.selfReportTx(ctx, tx, t, in, *caller); err != nil {
+				return err
+			}
+		} else if errors.Is(err, ErrNotFound) && late {
+			if claim, err = s.lateReportTx(ctx, tx, t, caller); err != nil {
 				return err
 			}
 		} else if errors.Is(err, ErrNotFound) {
@@ -563,7 +573,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		// Who reports: listed on the claim (a self-report is no claim on
 		// the work), and the reporter the accepted result records.
 		evidenceReporter := reporterOrNil(reporter)
-		if !self {
+		if !self && !late {
 			if err := listCaller(ctx, tx, claim, caller, reporter); err != nil {
 				return err
 			}
@@ -599,15 +609,31 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 			return err
 		}
 		requestID := in.RequestID
-		if self && t.AcceptanceID != nil {
-			// A self-report on work already completed (inferred from its
-			// session, or by a person): the note keeps the summary; the
-			// acceptance stays.
+		if late {
+			// Completion is terminal (ADR 0030): the state stays; the report
+			// replaces the accepted result as a new revision. Review
+			// required holds an agent's: the note keeps its summary.
 			from := t.State
-			if err := addTaskEvent(ctx, tx, id, &from, t.State, detail+"; already completed"); err != nil {
+			if held {
+				if err := addTaskEvent(ctx, tx, id, &from, t.State, "reported done by "+by+"; already completed; review required"); err != nil {
+					return err
+				}
+				r.ReviewRequired = true
+				return ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest)
+			}
+			replaced := fmt.Sprintf("%s; result replaced (revision %d)", detail, t.AcceptanceRevision+1)
+			if err := addTaskEvent(ctx, tx, id, &from, t.State, replaced); err != nil {
 				return err
 			}
-			return ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest)
+			if err := ac.End(ctx, claim.ID, store.ClaimReported, &requestID, &digest); err != nil {
+				return err
+			}
+			acceptanceID, err := s.acceptReport(ctx, tx, id, in, evidenceReporter, caller, by, self, true)
+			if err != nil {
+				return err
+			}
+			r.AcceptanceID, r.Replaced = &acceptanceID, true
+			return nil
 		}
 		res, err := s.transitionTx(ctx, tx, Transition{TaskID: id, From: []TaskState{t.State}, To: in.State, Detail: detail, LastError: lastError})
 		if err != nil {
@@ -632,7 +658,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if !in.completes() {
 			return nil
 		}
-		acceptanceID, err := s.acceptReport(ctx, tx, id, in, evidenceReporter, caller, by, self)
+		acceptanceID, err := s.acceptReport(ctx, tx, id, in, evidenceReporter, caller, by, self, false)
 		if err != nil {
 			return err
 		}
@@ -707,7 +733,8 @@ func selfReport(t Task, caller *SessionRef) bool {
 // selfReportTx records t's self-report claim, already ended by the caller:
 // it keeps the request for replay and the session's current execution,
 // whose later observations change nothing. Report gates apply; a done
-// report on completed work is allowed (it changes no acceptance).
+// report on completed work is allowed (it replaces the accepted result,
+// ADR 0030).
 func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in ReportInput, caller SessionRef) (store.AgentClaim, error) {
 	viaTree := false
 	late := t.AcceptanceID != nil && in.State == StateDone
@@ -745,11 +772,32 @@ func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in Report
 	return ac.Open(ctx, t.ID)
 }
 
+// lateReportTx records a done report on t's completed work (ADR 0030), ended
+// by the caller: it keeps the request for replay. It is no claim on the work
+// (stored as a self-report, so it never reads as agentRun) and takes no
+// session over.
+func (s *Store) lateReportTx(ctx context.Context, tx store.Tx, t Task, caller *SessionRef) (store.AgentClaim, error) {
+	var sessionID *int64
+	if caller != nil {
+		id, err := ensureSession(ctx, tx, *caller)
+		if err != nil {
+			return store.AgentClaim{}, err
+		}
+		sessionID = &id
+	}
+	ac := tx.AgentClaims()
+	if _, err := ac.Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
+		Actor: claimActor(ctx), SelfReport: true}); err != nil {
+		return store.AgentClaim{}, err
+	}
+	return ac.Open(ctx, t.ID)
+}
+
 // acceptReport completes task id with the report as its accepted result:
 // the summary as the reply and the reported references over observed ones.
 // A session that still reads active does not block it: the report decides.
 // A self-report keeps its session's link and run; a takeover drops them.
-func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, reporter *Reporter, caller *SessionRef, by string, self bool) (int64, error) {
+func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, reporter *Reporter, caller *SessionRef, by string, self, replace bool) (int64, error) {
 	p, err := completionPreview(ctx, tx, id)
 	if err != nil {
 		return 0, err
@@ -758,7 +806,7 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	if err != nil {
 		return 0, err
 	}
-	if current != nil {
+	if current != nil && !replace {
 		return 0, Conflict("This task is already completed. Change its state back to accept another result.")
 	}
 	e := p.Evidence
@@ -793,6 +841,9 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	detail := "Completed by " + by + " from a report; accepted evidence saved in Stage."
 	if by == "you" {
 		detail = "Completed by you: finished elsewhere; accepted evidence saved in Stage."
+	}
+	if replace {
+		detail = "Result replaced by " + by + " from a later report; accepted evidence saved in Stage."
 	}
 	return completeTx(ctx, tx, id, p.Revision+1, e, "", detail)
 }

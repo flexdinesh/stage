@@ -55,7 +55,7 @@ test("autoCompletedMeta labels inferred completions only", () => {
 });
 
 const st = (extra = {}) => ({
-  state: "backlog", readiness: null, acceptanceId: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
+  state: "backlog", readiness: null, acceptanceId: null, sessionActivity: null, needs: [], completedAt: null, finishedAt: null, completionProvenance: null,
   treeId: null, treeStatus: null, runBy: "stage", archivedAt: null, ...extra,
 });
 const NONE = new Set();
@@ -155,7 +155,10 @@ test("stateSummary says what the current state means", () => {
 test("stateSummary for completed work names when and how it was accepted", () => {
   assert.equal(accepted({ completionProvenance: "user" }), "Accepted 1h ago.");
   assert.equal(accepted({ completionProvenance: "harness_settled" }), "Accepted 1h ago via Box settle.");
-  assert.equal(accepted({ state: "running" }), "Accepted 1h ago. Execution moved on since.");
+  const continued = "Accepted 1h ago. The session continued after completion. This result stays until a new done report replaces it, or you reopen.";
+  assert.equal(accepted({ sessionActivity: "active", completionProvenance: "user" }), continued);
+  assert.equal(accepted({ sessionActivity: "needs_input", completionProvenance: "user" }), continued);
+  assert.equal(accepted({ state: "running" }), continued, "legacy: an active state on completed work");
   assert.equal(accepted({ state: "interrupted", completionProvenance: "user" }), "Accepted 1h ago. Run ended interrupted.");
   assert.equal(accepted({ state: "failed", completionProvenance: "user" }), "Accepted 1h ago. Run ended failed.");
   assert.equal(accepted({ state: "cancelled", completionProvenance: "user" }), "Accepted 1h ago. Run ended cancelled.");

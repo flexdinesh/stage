@@ -121,10 +121,35 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	71: {{"trees take optional review; tasks inherit; values checked", seedV0071Review, checkV0071ReviewPolicy}},
 	72: {{"claims keep no reporter; sessions attach once per session", seedV0070ExclusiveClaims, checkV0072ClaimReporters}},
 	73: {{"existing tasks are not held by a discarded run", seedV0040SharedAccess, checkV0073RunDiscarded}},
+	74: {{"accepted tasks in an active state end at done", seedV0074CompletionTerminal, checkV0074CompletionTerminal}},
 }
 
 // checkV0073RunDiscarded: existing tasks read no discarded run; the column
 // takes a time.
+// seedV0074CompletionTerminal: task 6 accepted and running again (task
+// #626), 7 accepted and needing input, 8 accepted and done, 9 running and
+// not accepted.
+func seedV0074CompletionTerminal(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO tasks(id, project_id, title, prompt, connection_id, state) VALUES
+ (7, 4, 'Asked', 'p', 4, 'needs_input'), (8, 4, 'Done', 'p', 4, 'done'), (9, 4, 'Open', 'p', 4, 'running')`)
+	mustExec(t, pool, `UPDATE tasks SET state='running', state_revision=3 WHERE id=6`)
+	mustExec(t, pool, `INSERT INTO task_acceptances(id,task_id,provenance,evidence) VALUES(61,6,'user','{}'),(71,7,'user','{}'),(81,8,'user','{}')`)
+	mustExec(t, pool, `UPDATE tasks SET acceptance_id=id*10+1, acceptance_revision=1 WHERE id IN (6,7,8)`)
+}
+
+// checkV0074CompletionTerminal: accepted active tasks end at done with one
+// system event each; the rest keep their state.
+func checkV0074CompletionTerminal(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id, state, state_revision, finished_at IS NOT NULL, acceptance_id FROM tasks ORDER BY id`,
+		"6|done|4|1|61", "7|done|1|1|71", "8|done|0|0|81", "9|running|0|0|NULL")
+	wantRows(t, pool, `SELECT task_id, from_state, to_state, detail, json_extract(attribution,'$.actor.kind') FROM task_events ORDER BY task_id`,
+		"6|running|done|completed; follow-up execution no longer moves state|system",
+		"7|needs_input|done|completed; follow-up execution no longer moves state|system")
+}
+
 func checkV0073RunDiscarded(t *testing.T, pool *sqlite.DB) {
 	t.Helper()
 	wantRows(t, pool, `SELECT id, run_discarded_at IS NULL FROM tasks ORDER BY id`, "6|1")

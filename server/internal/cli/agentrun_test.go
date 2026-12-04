@@ -123,7 +123,7 @@ func TestSelfReportCommands(t *testing.T) {
 		t.Fatalf("self-report: %d %s %s", code, stdout, stderr)
 	}
 	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "follow-up shipped")
-	if code != 0 || !strings.Contains(stdout, "already completed; summary recorded as a note") {
+	if code != 0 || !strings.Contains(stdout, "already completed, so this replaced its accepted result") {
 		t.Fatalf("late self-report: %d %s %s", code, stdout, stderr)
 	}
 }

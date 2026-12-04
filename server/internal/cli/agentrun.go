@@ -203,10 +203,12 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				warn(w, "Report already recorded for task %d", id)
 			case res.Superseded:
 				warn(w, "%s", res.Message)
+			case res.Replaced:
+				success(w, "Reported task %d done; it was already completed, so this replaced its accepted result", id)
 			case res.AcceptanceID != nil:
 				success(w, "Reported task %d done and completed it", id)
 			case v == "done" && res.Task.AcceptanceID != nil:
-				warn(w, "Task %d already completed; summary recorded as a note", id)
+				warn(w, "Task %d already completed and its review is required; summary recorded as a note", id)
 			case res.ReviewRequired:
 				success(w, "Reported task %d done. Review required: it stays done until a person completes it in Stage", id)
 			case v == "done":

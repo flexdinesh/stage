@@ -330,6 +330,10 @@ func Run(ctx context.Context, o Options) error {
 		eng.Observe.Kick()
 		inbox.Signal()
 	}
+	eng.Coordinator.OnFollowup = func(ctx context.Context, c workevent.TaskChange) {
+		notifier.OnTransition(ctx, c)
+		inbox.Signal()
+	}
 	eng.Observe.RecordNotification = notifier.RecordObservation
 	eng.Coordinator.OnAccepted = kickTrees
 	eng.Coordinator.OnInferred = func(ctx context.Context, taskID int64) { notifier.OnCompleted(ctx, taskID, 0) }

@@ -1,4 +1,4 @@
-import type { Review, Task, TaskState, UpdateTaskRequest } from "../api/types.ts";
+import type { Review, SessionActivity, Task, TaskState, TaskStatus, UpdateTaskRequest } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { isRetired } from "./harnesses.ts";
 
@@ -34,21 +34,29 @@ export const REVIEW_MEANING: Record<Review, string> = {
 export const heldForReview = (t: Pick<Task, "state" | "acceptanceId" | "effectiveReview">) =>
   t.state === "done" && t.acceptanceId === null && t.effectiveReview === "required";
 
-/** One status chip: acceptance ("completed", "to review"), readiness, or an execution state. */
-export type StatusChip = TaskState | "completed" | "to_review" | "ready" | "blocked";
+/** A status chip: the task's one status (see `TaskStatus`). */
+export type StatusChip = TaskStatus;
 
 /**
- * A task's status chips, acceptance first. Completed: "completed", plus the execution state only while execution is
- * active again (launching, running, needs input); an ended run (done, failed, interrupted, cancelled) or no run stays
- * unsaid. A finished run not accepted yet reads "to review"; a backlog tree member reads its readiness.
+ * A task's status chip: its server-derived `status`. A ready task its connection cannot launch (`blocked`, from
+ * launchBlock) is not ready: it reads backlog.
  */
-export function statusChips(t: Pick<Task, "state" | "readiness" | "acceptanceId">, { blocked = false }: { blocked?: boolean } = {}): StatusChip[] {
-  if (t.acceptanceId !== null) return ACTIVE.includes(t.state) ? ["completed", t.state] : ["completed"];
-  if (t.state === "done") return ["to_review"];
-  // A ready task its connection cannot launch (launchBlock) is not ready: it reads backlog.
-  if (t.state === "backlog" && t.readiness !== null) return [blocked && t.readiness === "ready" ? "backlog" : t.readiness];
-  return [t.state];
+export function statusChip(t: Pick<Task, "status">, { blocked = false }: { blocked?: boolean } = {}): StatusChip {
+  return blocked && t.status === "ready" ? "backlog" : t.status;
 }
+
+/** The status an open (not completed) task has, as the server derives it from its state and readiness. */
+export function openStatus(t: Pick<Task, "state" | "readiness">): TaskStatus {
+  if (t.state === "done") return "to_review";
+  if (t.state === "backlog") return t.readiness ?? "backlog";
+  return t.state;
+}
+
+const SESSION_ACTIVITY_META: Record<SessionActivity, string> = { active: "session active", needs_input: "session needs input" };
+
+/** Row meta for a completed task whose session went on after completion; null otherwise. */
+export const sessionActivityMeta = (t: Pick<Task, "sessionActivity">): string | null =>
+  t.sessionActivity === null ? null : SESSION_ACTIVITY_META[t.sessionActivity];
 
 // ---- Editing ----
 
