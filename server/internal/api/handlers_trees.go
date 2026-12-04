@@ -42,17 +42,18 @@ func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// createTree: POST /api/trees {title, runBy?, tasks: [{taskId, needs?}]}.
+// createTree: POST /api/trees {title, runBy?, review?, tasks: [{taskId, needs?}]}.
 func (s *server) createTree(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		Title string          `json:"title"`
-		RunBy *db.RunBy       `json:"runBy"`
-		Tasks []db.TreeMember `json:"tasks"`
+		Title  string          `json:"title"`
+		RunBy  *db.RunBy       `json:"runBy"`
+		Review *db.Review      `json:"review"`
+		Tasks  []db.TreeMember `json:"tasks"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	in := db.NewTree{Title: strings.TrimSpace(req.Title), RunBy: db.RunByStage, Tasks: req.Tasks}
+	in := db.NewTree{Title: strings.TrimSpace(req.Title), RunBy: db.RunByStage, Review: db.ReviewOptional, Tasks: req.Tasks}
 	if in.Title == "" {
 		return db.Invalid("title is required")
 	}
@@ -61,6 +62,12 @@ func (s *server) createTree(w http.ResponseWriter, r *http.Request) error {
 			return db.Invalid("invalid runBy %q (want stage|agent)", *req.RunBy)
 		}
 		in.RunBy = *req.RunBy
+	}
+	if req.Review != nil {
+		if !req.Review.Valid() {
+			return db.Invalid("invalid review %q (want optional|required)", *req.Review)
+		}
+		in.Review = *req.Review
 	}
 	tree, err := s.Store.CreateTree(r.Context(), in)
 	if err != nil {
@@ -100,7 +107,7 @@ func (s *server) writeTree(w http.ResponseWriter, r *http.Request, status int, i
 	return nil
 }
 
-// updateTree: PATCH /api/trees/{id} {title?, runBy?, status?} (status
+// updateTree: PATCH /api/trees/{id} {title?, runBy?, review?, status?} (status
 // first: open reopens, done marks done, archived archives).
 func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
@@ -116,6 +123,9 @@ func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.RunBy.Set && (p.RunBy.Null || !p.RunBy.V.Valid()) {
 		return db.Invalid("runBy must be stage or agent")
+	}
+	if p.Review.Set && (p.Review.Null || !p.Review.V.Valid()) {
+		return db.Invalid("review must be optional or required")
 	}
 	if p.Status.Set {
 		if p.Status.Null || !p.Status.V.Valid() {

@@ -77,8 +77,8 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &req, true); err != nil {
 		return err
 	}
-	if req.TreeID != nil || req.Needs != nil || req.Start {
-		return db.Invalid("treeId, needs and start are not schedule fields")
+	if req.TreeID != nil || req.Needs != nil || req.Review != nil || req.Start {
+		return db.Invalid("treeId, needs, review and start are not schedule fields")
 	}
 	runBy := db.RunByStage
 	if req.RunBy != nil {

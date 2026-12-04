@@ -1,7 +1,7 @@
 import type { NotificationEvent, TaskState } from "../api/types.ts";
 import { notificationEventLabel, notificationEventTone, type NotificationSubject } from "../lib/notification-events.ts";
-import type { StatusChip } from "../lib/tasks.ts";
-import { Chip, type ChipTone } from "./ui.tsx";
+import { REVIEW_MEANING, type StatusChip } from "../lib/tasks.ts";
+import { Chip, cx, type ChipTone } from "./ui.tsx";
 
 const TASK_TONES: Record<TaskState, ChipTone> = {
   backlog: "idle",
@@ -48,6 +48,16 @@ export const NotificationEventBadge = ({ event, subject }: { event: Notification
   <Chip tone={notificationEventTone(event)} dot>
     {notificationEventLabel(event, subject)}
   </Chip>
+);
+
+/**
+ * Beside a "to review" chip when the review policy held the run for a person (see `heldForReview`): Ink mono text, no
+ * box and no hue, so the chip keeps the state's color.
+ */
+export const ReviewRequiredMark = ({ className }: { className?: string | undefined }) => (
+  <span title={`Review required. ${REVIEW_MEANING.required}`} className={cx("font-mono text-meta text-fg", className)}>
+    review required
+  </span>
 );
 
 export const TaskStateBadge = ({ state, className }: { state: TaskState; className?: string | undefined }) => (

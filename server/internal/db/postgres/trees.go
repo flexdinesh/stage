@@ -23,18 +23,18 @@ func (t *tx) Trees() store.Trees { return trees{t.r} }
 const treeActivitySQL = `GREATEST(tr.created_at, tr.updated_at, (SELECT max(j.created_at) FROM journal_entries j WHERE j.tree_id = tr.id OR (j.kind = 'note' AND j.task_id IN (SELECT id FROM tasks WHERE tree_id = tr.id))), (SELECT max(GREATEST(m.updated_at, (o.observation->>'updatedAt')::timestamptz))
  FROM tasks m LEFT JOIN execution_observations o ON o.session_id = m.session_id WHERE m.tree_id = tr.id))`
 
-const treeColumns = `tr.id, tr.title, tr.run_by, tr.status, tr.closed_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
+const treeColumns = `tr.id, tr.title, tr.run_by, tr.review, tr.status, tr.closed_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
   (NOT tr.recorded_work AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.tree_id = tr.id AND NOT ` + unstartedSQL + `)), ` + treeActivitySQL
 
 func scanTree(row rowScanner) (store.Tree, error) {
 	var t store.Tree
-	err := row.Scan(&t.ID, &t.Title, &t.RunBy, &t.Status, &t.ClosedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
+	err := row.Scan(&t.ID, &t.Title, &t.RunBy, &t.Review, &t.Status, &t.ClosedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
 	return t, notFound(err)
 }
 
-func (r trees) Insert(ctx context.Context, title string, runBy store.RunBy, createdBy int64, sourceMachine *int64) (int64, error) {
+func (r trees) Insert(ctx context.Context, title string, runBy store.RunBy, review store.Review, createdBy int64, sourceMachine *int64) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO task_trees (title, run_by, created_by_user_id, source_machine_id) VALUES ($1, $2, $3, $4) RETURNING id`, title, runBy, createdBy, sourceMachine).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO task_trees (title, run_by, review, created_by_user_id, source_machine_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`, title, runBy, review, createdBy, sourceMachine).Scan(&id)
 	return id, err
 }
 
@@ -116,7 +116,7 @@ WHERE t.tree_id = $1 ORDER BY e.at DESC, e.id DESC LIMIT $2`, id, limit)
 	})
 }
 
-func (r trees) Update(ctx context.Context, id int64, title store.Optional[string], runBy store.Optional[store.RunBy]) error {
+func (r trees) Update(ctx context.Context, id int64, title store.Optional[string], runBy store.Optional[store.RunBy], review store.Optional[store.Review]) error {
 	var w where
 	w.arg(id)
 	sets := []string{"updated_at = " + nowSQL}
@@ -125,6 +125,9 @@ func (r trees) Update(ctx context.Context, id int64, title store.Optional[string
 	}
 	if runBy.Set {
 		sets = append(sets, "run_by = "+w.arg(runBy.V))
+	}
+	if review.Set {
+		sets = append(sets, "review = "+w.arg(review.V))
 	}
 	_, err := r.Exec(ctx, `UPDATE task_trees SET `+strings.Join(sets, ", ")+` WHERE id = $1`, w.args...)
 	return err
@@ -137,11 +140,12 @@ func (r trees) SetStatus(ctx context.Context, id int64, status store.TreeStatus)
 	return err
 }
 
-func (r trees) Config(ctx context.Context, id int64) (string, store.RunBy, error) {
+func (r trees) Config(ctx context.Context, id int64) (string, store.RunBy, store.Review, error) {
 	var title string
 	var runBy store.RunBy
-	err := r.QueryRow(ctx, `SELECT title, run_by FROM task_trees WHERE id = $1`, id).Scan(&title, &runBy)
-	return title, runBy, notFound(err)
+	var review store.Review
+	err := r.QueryRow(ctx, `SELECT title, run_by, review FROM task_trees WHERE id = $1`, id).Scan(&title, &runBy, &review)
+	return title, runBy, review, notFound(err)
 }
 
 func (r trees) MarkRecordedWork(ctx context.Context, id int64, touched *time.Time) error {

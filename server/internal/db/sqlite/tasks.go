@@ -16,9 +16,12 @@ func (t *tx) Tasks() store.Tasks { return tasks{t.r} }
 
 // SQL over taskSelect's aliases (t = task, tr = its tree).
 const (
-	runBySQL          = `COALESCE(tr.run_by, t.run_by)`
-	hasNeedsSQL       = `EXISTS (SELECT 1 FROM task_needs n WHERE n.task_id = t.id)`
-	unacceptedNeedSQL = `EXISTS (SELECT 1 FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.acceptance_id IS NULL)`
+	runBySQL = `COALESCE(tr.run_by, t.run_by)`
+	// effectiveReviewSQL: the task's review, else its tree's, else optional
+	// (ADR 0026).
+	effectiveReviewSQL = `COALESCE(t.review, tr.review, 'optional')`
+	hasNeedsSQL        = `EXISTS (SELECT 1 FROM task_needs n WHERE n.task_id = t.id)`
+	unacceptedNeedSQL  = `EXISTS (SELECT 1 FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.acceptance_id IS NULL)`
 	// noHarnessSQL: task t names no harness connection; Stage cannot launch
 	// it, so a released member reads ready for a person or agent (ADR 0019).
 	noHarnessSQL = `t.connection_id IS NULL`
@@ -42,7 +45,7 @@ const closedSQL = `(t.archived_at IS NOT NULL OR COALESCE(tr.status, 'open') <> 
 
 var taskSelect = `
 SELECT t.id, t.project_id, p.title, t.title, t.prompt,
-  t.state, t.tree_id, tr.title, ` + runBySQL + `, ` + readinessSQL + `,
+  t.state, t.tree_id, tr.title, ` + runBySQL + `, t.review, ` + effectiveReviewSQL + `, ` + readinessSQL + `,
   COALESCE((SELECT json_group_array(n.need_id ORDER BY n.need_id) FROM task_needs n WHERE n.task_id = t.id), '[]'),
   COALESCE((SELECT json_group_array(n.task_id ORDER BY n.task_id) FROM task_needs n WHERE n.need_id = t.id), '[]'),
   t.ready_at, t.launch_attempt, t.last_error,
@@ -83,7 +86,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 	var t store.Task
 	err := row.Scan(&t.ID, &t.ProjectID, &t.ProjectTitle, &t.Title, &t.Prompt,
 		&t.State, &t.TreeID, &t.TreeTitle,
-		&t.RunBy, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
+		&t.RunBy, &t.Review, &t.EffectiveReview, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
@@ -277,10 +280,10 @@ func (r tasks) Insert(ctx context.Context, in store.TaskInsert) (int64, error) {
 		runBy = store.RunByStage
 	}
 	err := r.QueryRow(ctx, `
-INSERT INTO tasks (project_id, title, prompt, schedule_id, run_by,
+INSERT INTO tasks (project_id, title, prompt, schedule_id, run_by, review,
   connection_id, origin_session_id, execution_config, created_by_user_id, source_machine_id, binding_id, workspace_pin)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, runBy,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, runBy, in.Review,
 		in.ConnectionID, in.OriginSessionID, in.ExecutionConfig, in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin,
 	).Scan(&id)
 	return id, err
@@ -321,6 +324,9 @@ func (r tasks) Update(ctx context.Context, id int64, u store.TaskUpdate) error {
 	}
 	if u.RunBy.Set {
 		set("run_by", u.RunBy.V)
+	}
+	if u.Review.Set {
+		set("review", u.Review.Ptr())
 	}
 	sets = append(sets, "updated_at = "+nowSQL)
 	_, err := r.Exec(ctx, `UPDATE tasks SET `+strings.Join(sets, ", ")+` WHERE id = $1`, w.args...)

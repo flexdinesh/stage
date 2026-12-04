@@ -84,6 +84,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	68: {{name: "schedules run by stage; runs kept and accept ready", seed: seedV0068ScheduleRunBy, check: checkV0068ScheduleRunBy}},
 	69: {{name: "one pending agent question per task; checks and cascade", seed: seedV0040SharedAccess, check: checkV0069AgentQuestions}},
 	70: {{name: "existing claims stay shared; new claims default shared", seed: seedV0070ExclusiveClaims, check: checkV0070ExclusiveClaims}},
+	71: {{name: "trees take optional review; tasks inherit; values checked", seed: seedV0071Review, check: checkV0071ReviewPolicy}},
 }
 
 // seedV0070ExclusiveClaims (0070): an open and a reported claim.
@@ -245,6 +246,25 @@ func seedV0062Connections(t *testing.T, pool *sql.DB) {
 		`UPDATE tasks SET workspace_pin='{"externalId":"x","root":"/w"}', state_revision=2 WHERE id=6`,
 		`INSERT INTO schedules(id,project_id,title,prompt,cron,tz,connection_id,workspace_pin) VALUES(3,4,'Nightly','p','0 2 * * *','UTC',4,'{"externalId":"x","root":"/w"}')`,
 	)(t, pool)
+}
+
+func seedV0071Review(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	seedV0032(`INSERT INTO task_trees(id,title) VALUES(9,'Tree')`, `UPDATE tasks SET tree_id=9 WHERE id=6`)(t, pool)
+}
+
+func checkV0071ReviewPolicy(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || review FROM task_trees`, "9|optional")
+	wantPGRows(t, pool, `SELECT id || '|' || COALESCE(review,'null') || '|' || tree_id FROM tasks`, "6|null|9")
+	for _, q := range []string{`UPDATE task_trees SET review='sometimes' WHERE id=9`, `UPDATE tasks SET review='sometimes' WHERE id=6`} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted an unknown review: %s", q)
+		}
+	}
+	seedV0032(`UPDATE task_trees SET review='required' WHERE id=9`, `UPDATE tasks SET review='optional' WHERE id=6`)(t, pool)
+	wantPGRows(t, pool, `SELECT t.review || '|' || tr.review FROM tasks t JOIN task_trees tr ON tr.id=t.tree_id`, "optional|required")
 }
 
 func checkV0062OptionalConnection(t *testing.T, pool *sql.DB) {

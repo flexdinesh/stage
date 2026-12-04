@@ -321,7 +321,7 @@ export function treeProjectLabel(tree: TreeSummary | TreeDetail): string {
   return `Project${projects.length === 1 ? "" : "s"}: ${projects.join(" · ")}`;
 }
 
-/** "7 tasks · 3 levels · 2 projects · run by Stage" for a tree list row or a tree detail. */
+/** "7 tasks · 3 levels · 2 projects · run by Stage" (then "review required" when it is) for a tree list row or a tree detail. */
 export function treeMeta(tree: TreeSummary | TreeDetail): string {
   return treeMetaParts(tree).join(" · ");
 }
@@ -337,7 +337,9 @@ export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, .
           runBy: tree.runBy,
         }
       : { tasks: tree.counts.total, levels: tree.levels, projects: tree.projects.length, runBy: tree.runBy };
-  return [plural(shape.tasks, "task"), plural(shape.levels, "level"), plural(shape.projects, "project"), `run by ${runByLabel(shape.runBy)}`];
+  const parts: [string, ...string[]] = [plural(shape.tasks, "task"), plural(shape.levels, "level"), plural(shape.projects, "project"), `run by ${runByLabel(shape.runBy)}`];
+  // Agent may complete is the default, so only the exception is said.
+  return tree.review === "required" ? [...parts, "review required"] : parts;
 }
 
 /** A member's node label: ready / blocked for backlog members with readiness, else its task state. */

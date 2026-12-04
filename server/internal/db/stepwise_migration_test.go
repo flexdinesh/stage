@@ -118,6 +118,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	68: {{"schedules run by stage; runs kept and accept ready", seedV0068ScheduleRunBy, checkV0068ScheduleRunBy}},
 	69: {{"one pending agent question per task; checks and cascade", seedV0040SharedAccess, checkV0069AgentQuestions}},
 	70: {{"existing claims stay shared; new claims default shared", seedV0070ExclusiveClaims, checkV0070ExclusiveClaims}},
+	71: {{"trees take optional review; tasks inherit; values checked", seedV0071Review, checkV0071ReviewPolicy}},
 }
 
 // seedV0070ExclusiveClaims (0070): an open and a reported claim.
@@ -170,6 +171,27 @@ func checkV0068ScheduleRunBy(t *testing.T, pool *sqlite.DB) {
 	}
 	mustExec(t, pool, `DELETE FROM schedules WHERE id=3`)
 	wantRows(t, pool, `SELECT count(*) FROM schedule_runs`, "0")
+}
+
+func seedV0071Review(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO task_trees(id,title) VALUES(9,'Tree')`)
+	mustExec(t, pool, `UPDATE tasks SET tree_id=9 WHERE id=6`)
+}
+
+func checkV0071ReviewPolicy(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,review FROM task_trees`, "9|optional")
+	wantRows(t, pool, `SELECT id,COALESCE(review,'null'),tree_id FROM tasks`, "6|null|9")
+	for _, q := range []string{`UPDATE task_trees SET review='sometimes' WHERE id=9`, `UPDATE tasks SET review='sometimes' WHERE id=6`} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Fatalf("accepted an unknown review: %s", q)
+		}
+	}
+	mustExec(t, pool, `UPDATE task_trees SET review='required' WHERE id=9`)
+	mustExec(t, pool, `UPDATE tasks SET review='optional' WHERE id=6`)
+	wantRows(t, pool, `SELECT t.review,tr.review FROM tasks t JOIN task_trees tr ON tr.id=t.tree_id`, "optional|required")
 }
 
 // seedV0065RunBy (0065): trees in each start mode, with an open and an

@@ -2,16 +2,27 @@ import { useMutation } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../../api/queries.ts";
 import { useNewTask } from "../NewTask.tsx";
-import type { Task, TreeDetail } from "../../api/types.ts";
+import type { Review, Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
 import { needCandidates, runByCaption, treeClosed } from "../../lib/trees.ts";
+import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
 import { StateControl } from "../StateControl.tsx";
 import { HarnessName } from "../HarnessName.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
-import { Button, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
+import { Button, Combobox, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
 import { NeedsPicker } from "./NeedsPicker.tsx";
 import { NodeAction, NodeChip } from "./TreeNode.tsx";
+
+/** Unlike run by, a member may override its tree's review; null inherits. */
+type ReviewChoice = "inherit" | Review;
+
+/** Review select options; Inherit names the tree's policy. */
+const reviewOptions = (tree: Review): { value: ReviewChoice; label: string }[] => [
+  { value: "inherit", label: `Inherit (tree: ${REVIEW_LABELS[tree].toLowerCase()})` },
+  { value: "optional", label: REVIEW_LABELS.optional },
+  { value: "required", label: REVIEW_LABELS.required },
+];
 
 function Section({ label, meta, children }: { label: string; meta?: ReactNode; children: ReactNode }) {
   return (
@@ -98,8 +109,8 @@ export function TreeNodePanel({
 /**
  * A member's tree controls (tree view side panel, task detail Tree panel): needs (remove, cycle-safe add),
  * dependents (stacked New task and Existing task buttons, each captioned: a task added from here waits for this one),
- * who runs it (its tree's run by, set on the tree), then Remove from tree. Edits apply at once; needs change only in
- * backlog. A done or archived tree is read-only (reopen it first). Member lines select
+ * who runs it (its tree's run by, set on the tree), review (its own or the tree's), then Remove from tree. Edits apply
+ * at once; needs change only in backlog, review in any state. A done or archived tree is read-only (reopen it first). Member lines select
  * (`onSelect`) or open the task.
  */
 export function TreeNodeEditor({
@@ -133,7 +144,14 @@ export function TreeNodeEditor({
     onSuccess: () => onRemoved?.(),
     onSettled: invalidate,
   });
-  const error = setNeeds.error ?? remove.error;
+  const setReview = useMutation({
+    mutationFn: (next: Review | null) => api.updateTask(task.id, { review: next }),
+    onSettled: invalidate,
+  });
+  const error = setNeeds.error ?? setReview.error ?? remove.error;
+
+  const review: ReviewChoice = task.review ?? "inherit";
+  const reviewChoices = reviewOptions(tree.review);
 
   return (
     <>
@@ -189,7 +207,7 @@ export function TreeNodeEditor({
                 small
                 aria-describedby={newHintId}
                 className="w-full justify-start"
-                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], runBy: tree.runBy })}
+                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], runBy: tree.runBy, review: tree.review })}
               >
                 <IconPlus size={12} />
                 New task
@@ -218,6 +236,26 @@ export function TreeNodeEditor({
           <Hint>{runByCaption(task)}</Hint>
         </Section>
       ) : null}
+
+      {/* Review decides the next done report, so it stays editable after launch. */}
+      {closed ? null : (
+        <Section label="Review">
+          <Combobox
+            small
+            aria-label="Review"
+            value={review}
+            disabled={setReview.isPending}
+            onChange={(next) => {
+              const picked = reviewChoices.find((o) => o.value === next);
+              if (picked !== undefined && picked.value !== review) setReview.mutate(picked.value === "inherit" ? null : picked.value);
+            }}
+            listLabel="Review policies"
+            className="w-full"
+            options={reviewChoices}
+          />
+          <Hint>{REVIEW_MEANING[task.effectiveReview]}</Hint>
+        </Section>
+      )}
 
       {closed && error === null ? null : (
         <div className="flex flex-col gap-2 px-3 py-3">

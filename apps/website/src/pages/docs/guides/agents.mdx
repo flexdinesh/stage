@@ -115,7 +115,7 @@ stage task claim 42                # prints the task's brief
 stage task done 42 --summary "Added cookie sessions" --branch auth --pr https://github.com/acme/app/pull/12
 ```
 
-`task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. `stage tree edit 7 --run-by stage` hands the tree back to Stage.
+`task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. On a tree or task set to Review required (`--review required`), every agent's done report leaves the task for your review: you complete it in Stage. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. `stage tree edit 7 --run-by stage` hands the tree back to Stage.
 
 A claim holds the task for your session: another session's claim is refused with who holds it (`--shared` on both sides shares it). Notes keep it fresh; with no note or report for 2h it reads stale, and anyone may release it. Stage never releases it on its own.
 
@@ -128,7 +128,7 @@ stage task wait 42 --until done --timeout 30m   # exit 3 on timeout
 :::
 
 :::note
-An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete`. Reported from the session Stage launched, Stage keeps following that session; reported from anywhere else, Stage stops following the launched session. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.
+An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete` or the task's review is required. Reported from the session Stage launched, Stage keeps following that session; reported from anywhere else, Stage stops following the launched session. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.
 :::
 
 ## Next steps

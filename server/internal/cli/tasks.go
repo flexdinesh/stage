@@ -297,7 +297,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		caller := c.sessionFlags("caller")
 		var f configFlags
 		var wf waitFlags
-		var initialNote string
+		var initialNote, review string
 		var start, claim, shared bool
 		f.register(c)
 		wf.register(c)
@@ -305,6 +305,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		c.fs.BoolVar(&start, "start", false, "start now")
 		c.fs.BoolVar(&claim, "claim", false, "create it and claim it for yourself: running, no launch; prints its brief")
 		c.fs.BoolVar(&shared, "shared", false, "with --claim: share the claim (default: exclusive to your session)")
+		c.fs.StringVar(&review, "review", "", "inherit (default: the tree's, else optional)|optional|required: required leaves an agent's done report for a person to complete")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -322,7 +323,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		}
 		args := agenttools.CreateTaskArgs{
 			CallerArgs: agenttools.CallerArgs{CallerSession: ref},
-			ConfigArgs: cfg, Start: start, Claim: claim, InitialNote: initialNote,
+			ConfigArgs: cfg, Start: start, Claim: claim, InitialNote: initialNote, Review: review,
 			WaitArgs: agenttools.WaitArgs{
 				TreeID: int64Flag(c, "tree", wf.tree), Needs: needs,
 				RunBy: wf.runBy,
@@ -349,10 +350,11 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return printTask(res)
 	case "edit", "update":
 		var f configFlags
-		var runBy string
+		var runBy, review string
 		f.register(c)
 		removeStartFlags(c)
 		c.fs.StringVar(&runBy, "run-by", "", "stage|agent; standalone backlog task only")
+		c.fs.StringVar(&review, "review", "", "optional|required|inherit (any state)")
 		removeWorkspaceFlags(c, "base-task")
 		if err := c.parse(rest); err != nil {
 			return err
@@ -368,6 +370,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		a := agenttools.UpdateTaskArgs{
 			UpdateArgs: u,
 			RunBy:      strFlag(c, "run-by", runBy),
+			Review:     strFlag(c, "review", review),
 		}
 		res, err := o().UpdateTask(ctx, a)
 		if err != nil {

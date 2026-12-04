@@ -1,5 +1,5 @@
 // Request bodies the task form (components/TaskForm.tsx) saves: a new task, a task edit, or a schedule.
-import type { CreateScheduleRequest, CreateTaskRequest, ExecutionConfig, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
+import type { CreateScheduleRequest, CreateTaskRequest, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { buildCron, parseCron } from "./schedules.ts";
 import { taskEditBaseline, taskEditChanges } from "./tasks.ts";
@@ -77,6 +77,18 @@ export function taskWorkspaceLocation(workspace: TaskWorkspace): string {
   return workspace.path || workspace.externalId || `Binding #${workspace.bindingId}`;
 }
 
+/** A task's review choice; inherit takes the tree's (optional outside a tree). */
+export type ReviewChoice = "inherit" | Review;
+
+/**
+ * The review choice a form opens with: the task's own, else inherit. Outside a tree inherit means optional, so an
+ * explicit optional reads inherit there (the standalone form offers only Agent may complete and Review required).
+ */
+export function reviewChoice(review: Review | null, inTree: boolean): ReviewChoice {
+  if (review === null || (!inTree && review === "optional")) return "inherit";
+  return review;
+}
+
 /**
  * A schedule run by Stage with no harness saves paused (a draft); run by agent it needs none and stays live. runBy is
  * always sent, so an edit sees a switch.
@@ -128,6 +140,8 @@ export function taskCreateBody(
     tree: { treeId: number; needs: number[] } | undefined;
     /** A standalone task's run by (a task joining a tree follows the tree); stage is the default and is not sent. */
     runBy: RunBy;
+    /** Unlike run by, a member may override its tree's review; inherit is not sent. */
+    review: ReviewChoice;
   },
 ): CreateTaskRequest {
   return {
@@ -138,12 +152,13 @@ export function taskCreateBody(
     ...(s.tree === undefined ? {} : { treeId: s.tree.treeId }),
     ...(s.tree === undefined || s.tree.needs.length === 0 ? {} : { needs: s.tree.needs }),
     ...(s.tree !== undefined || s.runBy === "stage" ? {} : { runBy: s.runBy }),
+    ...(s.review === "inherit" ? {} : { review: s.review }),
   };
 }
 
 /**
  * A task edit body, compared with the task and form as they opened so untouched fields never revert another
- * client's change. A task past backlog changes only its title.
+ * client's change. A task past backlog changes only its title and review.
  */
 export function taskUpdateBody(s: {
   /** The task as the form opened. */
@@ -153,10 +168,14 @@ export function taskUpdateBody(s: {
   attachmentIds: number[];
   /** Set when the form edits it (a standalone backlog task), else null. */
   runBy: RunBy | null;
+  /** Set when the form edits it, else null. Editable in any state. */
+  review: ReviewChoice | null;
 }): UpdateTaskRequest {
-  if (!s.full) return { title: s.template.title };
+  const opened = reviewChoice(s.before.review, s.before.treeId !== null);
+  const review = s.review === null || s.review === opened ? {} : { review: s.review === "inherit" ? null : s.review };
+  if (!s.full) return { title: s.template.title, ...review };
   const baseline = taskEditBaseline(s.before);
-  const body = taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds });
+  const body: UpdateTaskRequest = { ...taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds }), ...review };
   if (s.runBy !== null && s.runBy !== s.before.runBy) body.runBy = s.runBy;
   return body;
 }

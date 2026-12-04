@@ -30,7 +30,7 @@ import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
 import { useIdParam } from "../lib/params.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
+import { REVIEW_LABELS, canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { RUN_BY_OPTIONS, treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
@@ -422,6 +422,10 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
           </Detail>
         ))}
         <RunByDetail task={task} />
+        <Detail label="Review">
+          {REVIEW_LABELS[task.effectiveReview]}
+          {task.review === null && task.treeId !== null ? <span className="text-muted"> · from its tree</span> : null}
+        </Detail>
         {task.needs.length === 0 ? null : (
           <Detail label="Needs">
             <span className="flex flex-wrap gap-x-2">

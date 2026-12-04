@@ -415,6 +415,28 @@ func runBy(s string) (*db.RunBy, error) {
 	return &v, nil
 }
 
+// parsedReview is a review argument: review nil = omitted (or inherit).
+type parsedReview struct {
+	review  *db.Review
+	inherit bool
+}
+
+// review parses optional | required | inherit ("" = omitted; ADR 0026).
+func review(s string) (parsedReview, error) {
+	switch v := strings.TrimSpace(s); v {
+	case "":
+		return parsedReview{}, nil
+	case "inherit":
+		return parsedReview{inherit: true}, nil
+	default:
+		r := db.Review(v)
+		if !r.Valid() {
+			return parsedReview{}, fmt.Errorf("invalid review %q (want optional|required|inherit)", v)
+		}
+		return parsedReview{review: &r}, nil
+	}
+}
+
 // uploadImages stages local and inline images and returns their attachment
 // ids (paths first). kept counts the other images toward the limit; every
 // image is checked before any upload.
@@ -707,9 +729,10 @@ type CreateTaskArgs struct {
 	ConfigArgs
 	WaitArgs
 	CallerArgs
-	Start bool `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
-	Claim bool `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
-	Exclusive *bool `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
+	Start     bool   `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
+	Claim     bool   `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
+	Exclusive *bool  `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
+	Review    string `json:"review,omitempty" jsonschema:"inherit (default: the tree's, optional outside a tree; omit unless the user asks) | optional (an agent's done report completes it) | required (a done report leaves it done for a person to review and complete)"`
 }
 
 func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, error) {
@@ -762,6 +785,10 @@ func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Calle
 	if err != nil {
 		return client.CreateTask{}, err
 	}
+	rv, err := review(a.Review)
+	if err != nil {
+		return client.CreateTask{}, err
+	}
 	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, a.Start)
 	if err != nil {
 		return client.CreateTask{}, err
@@ -769,7 +796,7 @@ func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Calle
 	return client.CreateTask{
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
 		InitialNote: strPtr(a.InitialNote), AttachmentIDs: rc.attachmentIDs,
-		TreeID: a.TreeID, Needs: a.Needs, RunBy: by, OriginSession: c.Session,
+		TreeID: a.TreeID, Needs: a.Needs, RunBy: by, Review: rv.review, OriginSession: c.Session,
 		Start: a.Start,
 	}, nil
 }
@@ -859,7 +886,8 @@ func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]d
 // UpdateTaskArgs is update_task.
 type UpdateTaskArgs struct {
 	UpdateArgs
-	RunBy *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: update_tree)"`
+	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent; standalone backlog task only (a tree member follows its tree: update_tree)"`
+	Review *string `json:"review,omitempty" jsonschema:"optional (an agent's done report completes it) | required (it stays done for a person to review) | inherit (the tree's); any state, tree member included"`
 }
 
 func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
@@ -879,6 +907,17 @@ func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, er
 			return client.Task{}, errors.New("runBy must be stage or agent")
 		}
 		p["runBy"] = *by
+	}
+	if a.Review != nil {
+		rv, err := review(*a.Review)
+		if err != nil {
+			return client.Task{}, err
+		}
+		if rv.inherit || rv.review == nil {
+			p["review"] = nil
+		} else {
+			p["review"] = *rv.review
+		}
 	}
 	return o.Client.UpdateTask(ctx, a.ID, p)
 }

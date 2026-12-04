@@ -25,6 +25,17 @@ const (
 // RunByValues are the valid run-by values.
 var RunByValues = store.RunByValues
 
+// Review is a tree's or task's review policy (ADR 0026).
+type Review = store.Review
+
+const (
+	ReviewOptional = store.ReviewOptional
+	ReviewRequired = store.ReviewRequired
+)
+
+// Reviews are the valid review policies.
+var Reviews = store.Reviews
+
 // TreeStatus is a tree's lifecycle.
 type TreeStatus = store.TreeStatus
 
@@ -168,13 +179,16 @@ type TreeMember struct {
 type NewTree struct {
 	Title string
 	RunBy RunBy // "" = stage
-	Tasks []TreeMember
+	// Review defaults to optional.
+	Review Review
+	Tasks  []TreeMember
 }
 
 // TreePatch is a partial tree update.
 type TreePatch struct {
-	Title Optional[string] `json:"title"`
-	RunBy Optional[RunBy]  `json:"runBy"`
+	Title  Optional[string] `json:"title"`
+	RunBy  Optional[RunBy]  `json:"runBy"`
+	Review Optional[Review] `json:"review"`
 	// Status is applied by SetTreeStatus (UpdateTree ignores it).
 	Status Optional[TreeStatus] `json:"status"`
 }
@@ -242,6 +256,10 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 	if runBy == "" {
 		runBy = RunByStage
 	}
+	review := in.Review
+	if review == "" {
+		review = ReviewOptional
+	}
 	var id int64
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		var tasks []int64
@@ -252,7 +270,7 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 			return err
 		}
 		var err error
-		if id, err = insertTree(ctx, tx, in.Title, runBy); err != nil {
+		if id, err = insertTree(ctx, tx, in.Title, runBy, review); err != nil {
 			return err
 		}
 		for _, m := range in.Tasks {
@@ -398,7 +416,7 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 }
 
 // UpdateTree applies a validated patch. Run-by changes only while the tree
-// is open (Conflict).
+// is open (Conflict); review in any status.
 func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
@@ -412,7 +430,7 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 				return err
 			}
 		}
-		return updateTree(ctx, tx, id, p.Title, p.RunBy)
+		return updateTree(ctx, tx, id, p.Title, p.RunBy, p.Review)
 	})
 	if err != nil {
 		return Tree{}, err
@@ -724,7 +742,7 @@ func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (
 	case len(trees) == 1:
 		target = trees[0]
 	default:
-		if target, err = insertTree(ctx, tx, found[needs[0]].title, RunByStage); err != nil {
+		if target, err = insertTree(ctx, tx, found[needs[0]].title, RunByStage, ReviewOptional); err != nil {
 			return 0, err
 		}
 	}

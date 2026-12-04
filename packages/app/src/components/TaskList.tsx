@@ -5,7 +5,8 @@ import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import type { CompletedItem } from "../lib/completed.ts";
-import { canStart, isWaiting, waitTarget } from "../lib/tasks.ts";
+import { canStart, heldForReview, isWaiting, waitTarget } from "../lib/tasks.ts";
+import { ReviewRequiredMark } from "./StateBadge.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
 import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
@@ -273,6 +274,7 @@ export function TaskRow({
           ) : (
             <RelTime at={since} className="tabular" />
           )}
+          {heldForReview(task) ? <ReviewRequiredMark /> : null}
           {treeLink === null ? null : (
             <TextLink
               to={treeTaskPath(treeLink, task.id)}

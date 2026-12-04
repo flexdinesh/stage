@@ -66,6 +66,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		var a agenttools.CreateTreeArgs
 		c.fs.StringVar(&a.Title, "title", "", "tree title")
 		c.fs.StringVar(&a.RunBy, "run-by", "", "stage|agent (default stage): who runs its members")
+		c.fs.StringVar(&a.Review, "review", "", "optional|required (default optional): required leaves members' done reports for a person to complete")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -128,9 +129,10 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Removed task %d from tree %d", res.TaskID, res.TreeID) })
 	case "edit", "update":
-		var title, runBy string
+		var title, runBy, review string
 		c.fs.StringVar(&title, "title", "", "tree title")
 		c.fs.StringVar(&runBy, "run-by", "", "stage|agent: who runs its members")
+		c.fs.StringVar(&review, "review", "", "optional|required")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -138,7 +140,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		a := agenttools.UpdateTreeArgs{ID: id, Title: strFlag(c, "title", title), RunBy: strFlag(c, "run-by", runBy)}
+		a := agenttools.UpdateTreeArgs{ID: id, Title: strFlag(c, "title", title), RunBy: strFlag(c, "run-by", runBy), Review: strFlag(c, "review", review)}
 		res, err := c.ops().UpdateTree(ctx, a)
 		if err != nil {
 			return err

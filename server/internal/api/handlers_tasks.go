@@ -97,6 +97,7 @@ type taskConfigReq struct {
 	TreeID          *int64            `json:"treeId"`
 	Needs           []int64           `json:"needs"`
 	RunBy           *db.RunBy         `json:"runBy"`
+	Review          *db.Review        `json:"review"`
 	AttachmentIDs   []int64           `json:"attachmentIds"`
 	Start           bool              `json:"start"`
 }
@@ -145,6 +146,7 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 		Prompt:          req.Prompt,
 		TreeID:          req.TreeID,
 		Needs:           req.Needs,
+		Review:          req.Review,
 		AttachmentIDs:   req.AttachmentIDs,
 	}
 	if req.ConnectionID != nil {
@@ -167,6 +169,9 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 	}
 	if req.NeedsSession != nil {
 		return in, db.Invalid("needsSession was removed in API v9; create and claim your own task (claim: true), then create this one with needs")
+	}
+	if in.Review != nil && !in.Review.Valid() {
+		return in, db.Invalid("invalid review %q (want optional|required)", *in.Review)
 	}
 	hasNeeds := len(in.Needs) > 0
 	if req.Start && hasNeeds {
@@ -334,9 +339,15 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	if p.RunBy.Set && (p.RunBy.Null || !p.RunBy.V.Valid()) {
 		return db.Invalid("runBy must be stage or agent")
 	}
+	if p.Review.Set && !p.Review.Null && !p.Review.V.Valid() {
+		return db.Invalid("invalid review %q (want optional|required or null)", p.Review.V)
+	}
 	task, err := s.Store.UpdateTask(r.Context(), id, p)
 	if err != nil {
 		return err
+	}
+	if p.Review.Set {
+		s.treeChanged()
 	}
 	// A new title renames the session Stage launched, in the background.
 	if p.Title.Set && task.Title != current.Title && task.Session != nil {

@@ -320,6 +320,10 @@ type reportJSON struct {
 	Replayed     bool     `json:"replayed"`
 	// Question: what a needs_input report asked (null otherwise).
 	Question *db.AgentQuestion `json:"question"`
+	// ReviewRequired: the done report left the task done for a person to
+	// review (ADR 0026); Message says so.
+	ReviewRequired bool   `json:"reviewRequired"`
+	Message        string `json:"message,omitempty"`
 }
 
 // reportTask: POST /api/tasks/{id}/report {state, summary|reason, branch?,
@@ -344,7 +348,11 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 			s.Push.OnCompleted(r.Context(), id, *result.AcceptanceID)
 		}
 	}
-	writeJSON(w, http.StatusOK, reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question})
+	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired}
+	if result.ReviewRequired {
+		out.Message = db.ReviewRequiredMessage
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 

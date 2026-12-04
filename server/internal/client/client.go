@@ -293,13 +293,14 @@ type CreateTask struct {
 	TreeID          *int64            `json:"treeId,omitempty"`
 	Needs           []int64           `json:"needs,omitempty"`
 	RunBy           *db.RunBy         `json:"runBy,omitempty"`
+	Review          *db.Review        `json:"review,omitempty"`
 	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
 	// Claim: create and claim it for the caller (CreateClaimedTask).
 	Claim bool `json:"claim,omitempty"`
 	// Exclusive (with Claim; nil = true): the claim holds the task for the
 	// caller's session (ADR 0025).
 	Exclusive *bool `json:"exclusive,omitempty"`
-	Start bool `json:"start,omitempty"`
+	Start     bool  `json:"start,omitempty"`
 }
 
 // CreateSchedule is the POST /api/schedules body.
@@ -653,9 +654,10 @@ type TreeQuery struct {
 
 // NewTree is the POST /api/trees body.
 type NewTree struct {
-	Title string          `json:"title"`
-	RunBy *db.RunBy       `json:"runBy,omitempty"`
-	Tasks []db.TreeMember `json:"tasks"`
+	Title  string          `json:"title"`
+	RunBy  *db.RunBy       `json:"runBy,omitempty"`
+	Review *db.Review      `json:"review,omitempty"`
+	Tasks  []db.TreeMember `json:"tasks"`
 }
 
 // TreeStart is POST /api/trees/:id/start: the members started and the ones

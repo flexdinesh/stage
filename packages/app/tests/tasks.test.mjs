@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
-import { canStart, canStop, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
+import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
   acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", readiness: null, needs: [], ...extra,
@@ -113,4 +113,14 @@ test("a ready task its connection cannot launch reads backlog; other chips stay"
   assert.deepEqual(statusChips(task(1, { readiness: "blocked", needs: [3] }), { blocked: true }), ["blocked"]);
   assert.deepEqual(statusChips(task(1, { state: "failed" }), { blocked: true }), ["failed"]);
   assert.deepEqual(statusChips(task(1, { state: "backlog", acceptanceId: 9 }), { blocked: true }), ["completed"]);
+});
+
+test("a finished run is held for review only while uncompleted under a required policy", () => {
+  const held = { state: "done", acceptanceId: null, effectiveReview: "required" };
+  assert.equal(heldForReview(held), true);
+  assert.equal(heldForReview({ ...held, effectiveReview: "optional" }), false);
+  assert.equal(heldForReview({ ...held, acceptanceId: 4 }), false);
+  for (const state of ["backlog", "running", "needs_input", "failed", "interrupted", "cancelled"]) {
+    assert.equal(heldForReview({ ...held, state }), false, state);
+  }
 });

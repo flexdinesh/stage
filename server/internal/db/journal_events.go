@@ -174,35 +174,42 @@ func treeEvent(ctx context.Context, tx store.Tx, tree int64, event, text string)
 }
 
 // insertTree creates a tree and journals it.
-func insertTree(ctx context.Context, tx store.Tx, title string, runBy RunBy) (int64, error) {
-	id, err := tx.Trees().Insert(ctx, title, runBy, ActingUser(ctx), ActingMachine(ctx))
+func insertTree(ctx context.Context, tx store.Tx, title string, runBy RunBy, review Review) (int64, error) {
+	id, err := tx.Trees().Insert(ctx, title, runBy, review, ActingUser(ctx), ActingMachine(ctx))
 	if err != nil {
 		return 0, err
 	}
 	return id, treeEvent(ctx, tx, id, "tree_created", title)
 }
 
-// updateTree sets the tree's title and run-by when set, journaling a
-// change of either.
-func updateTree(ctx context.Context, tx store.Tx, id int64, title Optional[string], runBy Optional[RunBy]) error {
-	oldTitle, oldMode, err := tx.Trees().Config(ctx, id)
+// updateTree sets the tree's title, run-by and review when set, journaling
+// a change of any.
+func updateTree(ctx context.Context, tx store.Tx, id int64, title Optional[string], runBy Optional[RunBy], review Optional[Review]) error {
+	oldTitle, oldMode, oldReview, err := tx.Trees().Config(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := tx.Trees().Update(ctx, id, title, runBy); err != nil {
+	if err := tx.Trees().Update(ctx, id, title, runBy, review); err != nil {
 		return err
 	}
-	newTitle, newMode := oldTitle, oldMode
+	newTitle, newMode, newReview := oldTitle, oldMode, oldReview
 	if title.Set {
 		newTitle = title.V
 	}
 	if runBy.Set {
 		newMode = runBy.V
 	}
-	if newTitle == oldTitle && newMode == oldMode {
+	if review.Set {
+		newReview = review.V
+	}
+	if newTitle == oldTitle && newMode == oldMode && newReview == oldReview {
 		return nil
 	}
-	return treeEvent(ctx, tx, id, "tree_config_changed", fmt.Sprintf("Title: %s -> %s; run by: %s -> %s", oldTitle, newTitle, oldMode, newMode))
+	text := fmt.Sprintf("Title: %s -> %s; run by: %s -> %s", oldTitle, newTitle, oldMode, newMode)
+	if newReview != oldReview {
+		text += fmt.Sprintf("; review: %s -> %s", oldReview, newReview)
+	}
+	return treeEvent(ctx, tx, id, "tree_config_changed", text)
 }
 
 // setTreeStatus sets the tree's status, journaling a change.

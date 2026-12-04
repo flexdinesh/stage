@@ -63,7 +63,7 @@ func newDerivedFixture(t *testing.T, s *Store, ctx context.Context) derivedFixtu
 	}
 	f.tree = tr.ID
 	if err := s.e.Write(ctx, func(tx store.Tx) error {
-		f.empty, err = insertTree(ctx, tx, "E", RunByStage)
+		f.empty, err = insertTree(ctx, tx, "E", RunByStage, ReviewOptional)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -108,11 +108,11 @@ func TestDerivedWritesOnceAndRollBack(t *testing.T) {
 			return err
 		}},
 		{"tree created", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
-			_, err := insertTree(ctx, tx, "new", RunByAgent)
+			_, err := insertTree(ctx, tx, "new", RunByAgent, ReviewOptional)
 			return err
 		}},
 		{"tree config", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
-			return updateTree(ctx, tx, f.tree, Optional[string]{Set: true, V: "renamed"}, Optional[RunBy]{})
+			return updateTree(ctx, tx, f.tree, Optional[string]{Set: true, V: "renamed"}, Optional[RunBy]{}, Optional[Review]{})
 		}},
 		{"tree status", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
 			return setTreeStatus(ctx, tx, f.tree, TreeDone)

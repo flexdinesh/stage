@@ -4,6 +4,7 @@ import { useApi } from "../platform/context.tsx";
 import { useConnectionCapabilities, usePreferences, useInvalidateWork, useProjects, useSchedulePreview } from "../api/queries.ts";
 import {
   type ExecutionConfig,
+  type Review,
   type RunBy,
   type Schedule,
   type Task,
@@ -25,8 +26,18 @@ import {
   type RepeatPreset,
   type RepeatSpec,
 } from "../lib/schedules.ts";
-import { isFullyEditable } from "../lib/tasks.ts";
-import { blockedStartModes, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, type TaskTemplate } from "../lib/taskForm.ts";
+import { REVIEW_LABELS, isFullyEditable } from "../lib/tasks.ts";
+import {
+  blockedStartModes,
+  reviewChoice,
+  scheduleBody,
+  scheduleUpdateBody,
+  taskCreateBody,
+  taskUpdateBody,
+  taskWorkspaceLocation,
+  type ReviewChoice,
+  type TaskTemplate,
+} from "../lib/taskForm.ts";
 import { RUN_BY_OPTIONS, standaloneRunByCaption } from "../lib/trees.ts";
 import { operationReason } from "../lib/launch.ts";
 import { LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
@@ -83,6 +94,8 @@ interface FormState {
   mode: StartMode;
   /** A standalone task's run by (a tree member follows its tree), or a schedule's (who runs the tasks it spawns). */
   runBy: RunBy;
+  /** The task's own review policy; inherit follows the tree (optional outside one). */
+  review: ReviewChoice;
   repeat: RepeatSpec;
   /** IANA zone for the repeat. */
   tz: string;
@@ -99,7 +112,7 @@ type Template = Pick<
   | "prompt"
 >;
 
-function fromTemplate(t: Template): Omit<FormState, "mode" | "runBy" | "repeat" | "tz"> {
+function fromTemplate(t: Template): Omit<FormState, "mode" | "runBy" | "review" | "repeat" | "tz"> {
   return {
     projectId: String(t.projectId),
     title: t.title,
@@ -115,6 +128,26 @@ export interface TreePrefill {
   needs: number[];
   /** The tree's run by; the new task follows it. */
   runBy?: RunBy;
+  /** The tree's review policy (names what Inherit means). */
+  review?: Review;
+}
+
+const REVIEW_CAPTIONS: Record<Review, string> = {
+  optional: `${REVIEW_LABELS.optional}: done completes the task`,
+  required: `${REVIEW_LABELS.required}: you complete it once done`,
+};
+
+/**
+ * Review select options. Unlike run by, a member may override its tree's review: in a tree Inherit names the tree's
+ * policy when known; outside one inherit is optional, so it reads Agent may complete.
+ */
+function reviewOptions(inTree: boolean, inherited: Review | null): { value: ReviewChoice; label: string }[] {
+  if (!inTree) return [{ value: "inherit", label: REVIEW_CAPTIONS.optional }, { value: "required", label: REVIEW_CAPTIONS.required }];
+  return [
+    { value: "inherit", label: inherited === null ? "Inherit from tree" : `Inherit (tree: ${REVIEW_LABELS[inherited].toLowerCase()})` },
+    { value: "optional", label: REVIEW_CAPTIONS.optional },
+    { value: "required", label: REVIEW_CAPTIONS.required },
+  ];
 }
 
 
@@ -133,7 +166,8 @@ function initialState(
 ): FormState {
   const tz = browserTimeZone();
   const runBy: RunBy = task?.runBy ?? "stage";
-  const timing = { runBy, repeat: DEFAULT_REPEAT, tz };
+  const review = task === undefined ? "inherit" : reviewChoice(task.review, task.treeId !== null);
+  const timing = { runBy, review, repeat: DEFAULT_REPEAT, tz };
   if (schedule !== undefined) {
     return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, runBy: schedule.runBy, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
@@ -277,6 +311,11 @@ function TaskFormDrawer({
   const standalone = copySource === undefined && mode !== "repeat" &&
     (isNew ? defaultTree === undefined : task !== undefined && task.treeId === null && full);
   const showRunBy = standalone || (copySource === undefined && mode === "repeat");
+  // Review is editable in any state (not a launch setting); schedules and duplicates leave it at its default.
+  const editsReview = copySource === undefined && schedule === undefined && mode !== "repeat";
+  const reviewInTree = isNew ? defaultTree !== undefined : task !== undefined && task.treeId !== null;
+  const inheritedReview = isNew ? (defaultTree?.review ?? null) : task !== undefined && task.review === null ? task.effectiveReview : null;
+  const reviewChoices = reviewOptions(reviewInTree, inheritedReview);
   const { tzValid, cron, previewInput, preview, previewStale, previewError } = useRepeatTiming({ ...s, mode });
 
   function resetConfig() {
@@ -326,6 +365,7 @@ function TaskFormDrawer({
           template: template(),
           attachmentIds: images.ids,
           runBy: standalone ? s.runBy : null,
+          review: editsReview ? s.review : null,
         });
         // Nothing changed: no request, so nothing on the server is touched.
         if (Object.keys(body).length === 0) return { kind: "task", task };
@@ -337,6 +377,7 @@ function TaskFormDrawer({
         startNow: mode === "now",
         tree: defaultTree,
         runBy: standalone ? s.runBy : "stage",
+        review: s.review,
       });
       return { kind: "task", task: await api.createTask(body) };
     },
@@ -404,7 +445,7 @@ function TaskFormDrawer({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="flex flex-col gap-3.5">
         {task === undefined || full ? null : (
           <Alert tone="plain">
-            Task is <TaskStateBadge state={task.state} />; only the title can change. Add notes in its journal.
+            Task is <TaskStateBadge state={task.state} />; only the title and review can change. Add notes in its journal.
           </Alert>
         )}
         {!isNew || defaultTree === undefined ? null : (
@@ -513,12 +554,33 @@ function TaskFormDrawer({
             </div>
           </FieldGroup>
         ) : null}
-        {showRunBy ? (
-          <FieldGroup start label="Run by" hint={mode === "repeat" ? scheduleRunByCaption(s.runBy) : standaloneRunByCaption(s.runBy)}>
-            <div>
-              <Segmented label="Run by" options={RUN_BY_OPTIONS} value={s.runBy} onChange={(runBy) => set({ runBy })} />
-            </div>
-          </FieldGroup>
+        {showRunBy || editsReview ? (
+          <div className="grid gap-3.5 md:grid-cols-2">
+            {showRunBy ? (
+              <FieldGroup start label="Run by" hint={mode === "repeat" ? scheduleRunByCaption(s.runBy) : standaloneRunByCaption(s.runBy)}>
+                <div>
+                  <Segmented label="Run by" options={RUN_BY_OPTIONS} value={s.runBy} onChange={(runBy) => set({ runBy })} />
+                </div>
+              </FieldGroup>
+            ) : null}
+            {editsReview ? (
+              <Field label="Review">
+                {(id) => (
+                  <Combobox
+                    id={id}
+                    value={s.review}
+                    onChange={(next) => {
+                      const picked = reviewChoices.find((o) => o.value === next);
+                      if (picked !== undefined) set({ review: picked.value });
+                    }}
+                    listLabel="Review policies"
+                    className="w-full"
+                    options={reviewChoices}
+                  />
+                )}
+              </Field>
+            ) : null}
+          </div>
         ) : null}
         {mode === "repeat" ? (
           <RepeatFields
