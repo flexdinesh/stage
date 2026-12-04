@@ -41,9 +41,10 @@ Guards: with `STAGE_ENV=dev` the server refuses the default data dir. Launches s
 Stage Dev is the developer identity (`stage-dev`): its own app ("Stage
 Dev"), CLI (`stage-dev`), service (`stage-dev.service` /
 `io.github.flexdinesh.stage-dev`), socket, data dir and install root
-(`~/.local/lib/stage-dev`). It never shares anything with the stable
-install ([desktop.md](desktop.md#identities)), so both can be installed at
-once. It is a persistent install of one exact commit, for living on a
+(`~/.local/lib/stage-dev`). Both apps can run side by side. Look for the
+lemon tile with ink steps for Stage Dev and the ink tile with a yellow top
+step for Stage ([desktop identities](desktop.md#identities)).
+Stage Dev is a persistent install of one exact commit, for living on a
 build; day-to-day development (`mise run dev`, `mise run desktop:dev`)
 needs no install at all ([below](#stage-dev-vs-stable-vs-dev-runs)).
 
