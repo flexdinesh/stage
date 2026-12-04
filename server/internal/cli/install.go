@@ -58,7 +58,8 @@ func parseFlags(env Env, fs *flag.FlagSet, args []string) error {
 
 // runInstall is `stage install --from DIR`: scripts/install.sh,
 // scripts/install-dev.sh and `stage update` run it with the new release's
-// CLI (docs/install.md).
+// CLI (docs/install.md). After a successful install it refreshes the Stage
+// skills this CLI wrote.
 func runInstall(ctx context.Context, env Env, args []string) error {
 	fs, asJSON := installFlags("install")
 	var o install.Options
@@ -82,7 +83,18 @@ func runInstall(ctx context.Context, env Env, args []string) error {
 		return usagef("install: --from DIR is required (use scripts/install.sh to install a release)")
 	}
 	res := install.Install(ctx, env.installDeps(), o)
-	return printInstall(env, *asJSON, res)
+	return printInstall(env, *asJSON, withSkillRefresh(env, res))
+}
+
+// withSkillRefresh refreshes the Stage skills after a successful install:
+// rewrites are notes, failures warnings; the result's outcome is unchanged.
+func withSkillRefresh(env Env, r *install.Result) *install.Result {
+	if r.OK {
+		notes, warnings := refreshSkills(env)
+		r.Notes = append(r.Notes, notes...)
+		r.Warnings = append(r.Warnings, warnings...)
+	}
+	return r
 }
 
 // runUpdate is `stage update`: installs the latest stable release (or
