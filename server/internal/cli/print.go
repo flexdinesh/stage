@@ -151,6 +151,9 @@ func printTask(w io.Writer, t client.Task) {
 		}
 		fmt.Fprintln(w, line)
 	}
+	if run := t.AgentRun; run != nil && run.LastNote != nil {
+		fmt.Fprintf(w, "  last note %s (%s)\n", run.LastNote.Preview, run.LastNote.At.Local().Format("2006-01-02 15:04"))
+	}
 	model, permission, mode := "harness default", "", ""
 	switch id := t.Connection(); {
 	case id == 0:

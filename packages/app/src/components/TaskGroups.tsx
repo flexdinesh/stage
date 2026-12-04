@@ -30,12 +30,26 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     tone: "done",
     empty: "Finished runs wait here until you complete their tasks.",
   },
+  stale: {
+    title: "Stale claims",
+    stat: "Stale",
+    short: "stale",
+    tone: "need",
+    empty: "No stale claims. An agent's claim with no note or report for a while lands here; Stage never releases it on its own.",
+  },
   ready: {
-    title: "Ready",
+    title: "Ready to start",
     stat: "Ready",
     short: "ready",
     tone: "idle",
-    empty: "Nothing ready. Members of trees run by agent whose needs are completed, and tree roots, wait here for Start.",
+    empty: "Nothing ready to start. Tree roots, and members whose needs are completed but Stage cannot launch, wait here for Start.",
+  },
+  pickup: {
+    title: "Ready for pickup",
+    stat: "Pickup",
+    short: "pickup",
+    tone: "idle",
+    empty: "Nothing ready for pickup. Work run by agent waits here until an agent claims it. Hand a task or tree to an agent to add some.",
   },
   failed: {
     title: "Failed / interrupted",

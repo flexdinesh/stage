@@ -10,12 +10,14 @@ import (
 // agentRunSQL is Task JSON's agentRun (taskSelect alias t): the latest claim
 // for the task's current attempt when it is open or closed by a report
 // (a released latest claim reads as none). Self-reports are not claims on
-// the work: they never read as agentRun.
+// the work: they never read as agentRun. lastNote is the newest task note
+// since the claim opened (raw text; scanTask flattens it to a preview).
 const agentRunSQL = `(SELECT json_object('active',json(CASE WHEN c.ended_at IS NULL THEN 'true' ELSE 'false' END),'actor',c.actor,
  'claimedAt',c.claimed_at,'reportedAt',c.reported_at,'endedAt',c.ended_at,'endReason',c.end_reason,
  'session',json((SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=c.session_id)),
  'sessionTitle',(SELECT json_extract(observation,'$.title') FROM execution_observations WHERE session_id=c.session_id),
- 'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END),'exclusive',json(CASE WHEN c.exclusive THEN 'true' ELSE 'false' END))
+ 'viaTree',json(CASE WHEN c.via_tree THEN 'true' ELSE 'false' END),'tookOver',json(CASE WHEN c.took_over THEN 'true' ELSE 'false' END),'exclusive',json(CASE WHEN c.exclusive THEN 'true' ELSE 'false' END),
+ 'lastNote',json((SELECT json_object('preview',substr(j.text,1,2000),'at',j.created_at) FROM journal_entries j WHERE j.task_id=t.id AND j.kind='note' AND j.created_at>=c.claimed_at ORDER BY j.id DESC LIMIT 1)))
  FROM (SELECT * FROM agent_claims l WHERE l.task_id=t.id AND l.launch_attempt=t.launch_attempt AND l.self_report=0 ORDER BY l.id DESC LIMIT 1) c WHERE c.ended_at IS NULL OR c.end_reason='reported')`
 
 type agentClaims struct{ *runner }

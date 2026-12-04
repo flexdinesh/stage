@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -206,16 +207,23 @@ type AgentInbox struct {
 	// opened (question and answer notes excluded), oldest first; at most inboxMessages, the
 	// newest.
 	Messages []AgentMessage `json:"messages"`
+	// Notes are the other notes since the claim opened: the agent's
+	// progress, findings and reported outcome (question notes excluded),
+	// oldest first; at most inboxMessages, the newest. The app's Agent view
+	// lists them beside the questions and messages.
+	Notes []AgentMessage `json:"notes"`
 }
 
-// AgentMessage is a person's note for the agent.
+// AgentMessage is a note under the claim: a person's message, or the
+// agent's own note (Category set when it has one).
 type AgentMessage struct {
 	ID        int64     `json:"id"`
 	Text      string    `json:"text"`
+	Category  string    `json:"category,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// inboxMessages caps an inbox's messages.
+// inboxMessages caps an inbox's messages, and its notes.
 const inboxMessages = 100
 
 // personKinds are the attribution actor kinds of a person.
@@ -250,11 +258,11 @@ func (s *Store) AgentInbox(ctx context.Context, t Task) (*AgentInbox, error) {
 				}
 			}
 		}
-		inbox := &AgentInbox{Questions: questions, Messages: []AgentMessage{}}
+		inbox := &AgentInbox{Questions: questions, Messages: []AgentMessage{}, Notes: []AgentMessage{}}
 		owner := JournalOwner{TaskID: &t.ID}
 		before := int64(0)
 	page:
-		for len(inbox.Messages) < inboxMessages {
+		for len(inbox.Messages) < inboxMessages || len(inbox.Notes) < inboxMessages {
 			entries, err := tx.Journal().Read(ctx, owner, store.JournalQuery{Kind: "notes"}, before, inboxMessages)
 			if err != nil {
 				return nil, err
@@ -264,21 +272,23 @@ func (s *Store) AgentInbox(ctx context.Context, t Task) (*AgentInbox, error) {
 					break page
 				}
 				before = e.ID
-				if answers[e.ID] || !personKinds[e.Actor.Kind] {
+				if answers[e.ID] {
 					continue
 				}
-				inbox.Messages = append(inbox.Messages, AgentMessage{ID: e.ID, Text: e.Text, CreatedAt: e.CreatedAt})
-				if len(inbox.Messages) == inboxMessages {
-					break page
+				list := &inbox.Notes
+				if personKinds[e.Actor.Kind] {
+					list = &inbox.Messages
+				}
+				if len(*list) < inboxMessages {
+					*list = append(*list, AgentMessage{ID: e.ID, Text: e.Text, Category: e.Category, CreatedAt: e.CreatedAt})
 				}
 			}
 			if len(entries) < inboxMessages {
 				break
 			}
 		}
-		for i, j := 0, len(inbox.Messages)-1; i < j; i, j = i+1, j-1 {
-			inbox.Messages[i], inbox.Messages[j] = inbox.Messages[j], inbox.Messages[i]
-		}
+		slices.Reverse(inbox.Messages)
+		slices.Reverse(inbox.Notes)
 		return inbox, nil
 	})
 }

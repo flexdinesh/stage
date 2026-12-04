@@ -232,3 +232,32 @@ func TestNextCommands(t *testing.T) {
 		t.Fatalf("shared claim on an exclusive claim: %d %s", code, stderr)
 	}
 }
+
+// task show --brief prints the pickup brief; task show prints an agent-run
+// task's latest note.
+func TestTaskShowBriefAndLastNote(t *testing.T) {
+	h := newHarness(t)
+	h.project("/w/cli-pickup")
+	h.caller = agentctx.Caller{Cwd: "/w/cli-pickup"}
+	code, stdout, stderr := h.run("", "task", "add", "--project", "1", "--title", "pickup", "--prompt", "port the parser", "--json")
+	if code != 0 {
+		t.Fatalf("add: %s", stderr)
+	}
+	id := fmt.Sprint(decode[client.Task](t, stdout).ID)
+	code, stdout, stderr = h.run("", "task", "show", id, "--brief")
+	if code != 0 || !strings.Contains(stdout, `<stage-pickup task="`+id+`">`) || !strings.Contains(stdout, "port the parser") {
+		t.Fatalf("task show --brief: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "task", "show", id); code != 0 || strings.Contains(stdout, "<stage-pickup") {
+		t.Fatalf("task show without --brief printed a brief: %s", stdout)
+	}
+	if code, _, stderr := h.run("", "task", "claim", id); code != 0 {
+		t.Fatalf("claim: %s", stderr)
+	}
+	if code, _, stderr := h.run("", "task", "notes", id, "add", "--text", "Parser **ported**"); code != 0 {
+		t.Fatalf("note: %s", stderr)
+	}
+	if code, stdout, _ := h.run("", "task", "show", id); code != 0 || !strings.Contains(stdout, "  last note Parser ported (") {
+		t.Fatalf("task show lacks the last note: %s", stdout)
+	}
+}

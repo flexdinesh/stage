@@ -28,7 +28,7 @@ import {
   toggleFold,
 } from "../src/lib/dashboard.ts";
 
-const task = (id, state, extra = {}) => ({ id, state, acceptanceId: null, completedAt: null, treeId: null, readiness: null, ...extra });
+const task = (id, state, extra = {}) => ({ id, state, acceptanceId: null, completedAt: null, treeId: null, readiness: null, runBy: "stage", agentRun: null, ...extra });
 const ids = (list) => list.map((t) => t.id);
 
 const SINCE = "2026-11-13T00:00:00Z";
@@ -38,6 +38,8 @@ test("each open task lists in exactly one group", () => {
   assert.deepEqual(groupsOf(task(1, "needs_input")), ["needs"]);
   assert.deepEqual(groupsOf(task(1, "done")), ["done"]);
   assert.deepEqual(groupsOf(task(1, "backlog", { readiness: "ready" })), ["ready"]);
+  assert.deepEqual(groupsOf(task(1, "backlog", { readiness: "ready", runBy: "agent" })), ["pickup"], "ready work run by agent waits for pickup");
+  assert.deepEqual(groupsOf(task(1, "backlog", { readiness: "blocked", runBy: "agent" })), ["backlog"]);
   assert.deepEqual(groupsOf(task(1, "interrupted")), ["failed"]);
   assert.deepEqual(groupsOf(task(1, "launching")), ["running"]);
   assert.deepEqual(groupsOf(task(1, "backlog")), ["backlog"], "Scheduled lists schedules, never tasks");
@@ -52,8 +54,11 @@ test("a task completed here lingers in Awaiting review, not Completed", () => {
   assert.deepEqual(groupsOf(t), ["completed"]);
 });
 
-test("the Dashboard lists what asks for the user, then running, then ready", () => {
-  assert.deepEqual(DASHBOARD_GROUPS, ["needs", "done", "failed", "running", "ready"]);
+test("the Dashboard lists what asks for the user, then running, then ready starts, then pickup", () => {
+  assert.deepEqual(DASHBOARD_GROUPS, ["needs", "stale", "done", "failed", "running", "ready", "pickup"]);
+  assert.deepEqual(GROUP_KEYS, ["needs", "done", "ready", "pickup", "failed", "running", "backlog", "scheduled", "completed"], "the Tasks view has no Stale group");
+  assert.equal(parseGroupKey("pickup"), "pickup");
+  assert.equal(parseGroupKey("stale"), null, "Stale is the Dashboard's");
   assert.equal(parseGroupKey("running"), "running");
   assert.equal(parseGroupKey("trees"), null);
   assert.equal(parseGroupKey(null), null);
@@ -159,7 +164,7 @@ const counts = (extra = {}) => ({
   total: 0, backlog: 0, blocked: 0, ready: 0, launching: 0, running: 0, needsInput: 0, done: 0, completed: 0, failed: 0, interrupted: 0, cancelled: 0,
   ...extra,
 });
-const tree = (id, c, extra = {}) => ({ id, status: "open", completedAt: null, counts: counts(c), ...extra });
+const tree = (id, c, extra = {}) => ({ id, status: "open", completedAt: null, runBy: "stage", counts: counts(c), ...extra });
 const shape = (groups) => groups.map((g) => [g.key, ids(g.trees), ids(g.tasks)]);
 
 test("dashboard groups: tree members list only through their tree, in Dashboard order", () => {
@@ -254,4 +259,52 @@ test("dashboard groups: stable order within a group, trees oldest created first,
     tree(12, { total: 1, running: 1 }, { createdAt: day(5) }),
   ];
   assert.deepEqual(shape(dashboardGroups(tasks, trees, SINCE, new Set())), [["running", [11, 12, 10], [2, 1]]]);
+});
+
+const NOW = Date.parse("2026-11-20T12:00:00Z");
+const claim = (extra = {}) => ({
+  active: true, actor: "agent", claimedAt: "2026-11-20T08:00:00Z", reportedAt: "2026-11-20T09:00:00Z", endedAt: null, endReason: null,
+  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T11:00:00Z", stale: false, lastNote: null, ...extra,
+});
+
+test("dashboard groups: ready work run by agent waits in Ready for pickup, a tree run by agent too", () => {
+  const tasks = [task(1, "backlog", { readiness: "ready" }), task(2, "backlog", { readiness: "ready", runBy: "agent" })];
+  const trees = [tree(10, { total: 1, backlog: 1, ready: 1 }), tree(11, { total: 1, backlog: 1, ready: 1 }, { runBy: "agent" })];
+  const groups = dashboardGroups(tasks, trees, SINCE, new Set(), NOW);
+  assert.deepEqual(shape(groups), [
+    ["ready", [10], [1]],
+    ["pickup", [11], [2]],
+  ]);
+  assert.equal(needsYouCount(groups), 2, "an agent takes pickup work: it is not owed");
+  assert.deepEqual(dashboardLoad(groups), { need: 0, waiting: 2, run: 0, open: 4 });
+});
+
+test("dashboard groups: stale claims list on their own, tree members included, and leave Running", () => {
+  const tasks = [
+    task(1, "running", { agentRun: claim() }),
+    task(2, "running", { agentRun: claim({ staleAt: "2026-11-20T13:00:00Z" }) }),
+    task(3, "running", { treeId: 10, agentRun: claim() }),
+    task(4, "running", { treeId: 12, agentRun: claim() }),
+    task(5, "needs_input", { agentRun: claim({ staleAt: null }) }),
+  ];
+  const trees = [tree(10, { total: 1, running: 1 }), tree(12, { total: 1, running: 1 }, { status: "done" })];
+  const groups = dashboardGroups(tasks, trees, SINCE, new Set(), NOW);
+  assert.deepEqual(shape(groups), [
+    ["needs", [], [5]],
+    ["stale", [], [1, 3]],
+    ["running", [10], [2]],
+  ], "a closed tree's member stays off; a claim waiting on the user never reads stale");
+  assert.equal(needsYouCount(groups), 3, "needs input and two stale claims");
+  assert.deepEqual(dashboardLoad(groups), { need: 1, waiting: 2, run: 2, open: 5 });
+  // The same claims an hour earlier: none stale yet.
+  assert.deepEqual(shape(dashboardGroups(tasks, trees, SINCE, new Set(), Date.parse("2026-11-20T10:00:00Z"))), [
+    ["needs", [], [5]],
+    ["running", [10], [1, 2]],
+  ]);
+});
+
+test("an agent-run question lists in Needs input like a launched session's", () => {
+  const asked = task(1, "needs_input", { agentRun: claim({ staleAt: null }) });
+  assert.deepEqual(groupsOf(asked), ["needs"]);
+  assert.deepEqual(shape(dashboardGroups([asked, task(2, "needs_input")], [], SINCE, new Set(), NOW)), [["needs", [], [1, 2]]]);
 });

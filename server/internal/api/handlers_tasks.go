@@ -247,6 +247,10 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	brief, err := briefQuery(r)
+	if err != nil {
+		return err
+	}
 	ctx := r.Context()
 	task, err := s.Store.GetTask(ctx, id)
 	if err != nil {
@@ -304,6 +308,13 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	if out.AgentInbox, err = s.Store.AgentInbox(ctx, task); err != nil {
 		return err
+	}
+	if brief {
+		text, err := s.Engine.Coordinator.PickupBrief(ctx, task)
+		if err != nil {
+			return err
+		}
+		out.Brief = &text
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil

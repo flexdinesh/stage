@@ -1,27 +1,44 @@
 import type { HarnessConnection, Task, TreeSummary } from "../api/types.ts";
+import { isStaleClaim } from "./agentRun.ts";
 import type { ProjectLoad } from "./scope.ts";
 import type { StatusItem } from "./status.ts";
 import { byTreeGroup, treeGroup } from "./trees.ts";
 
-/** Task groups, in Tasks view order; the Dashboard lists five of them (`DASHBOARD_GROUPS`). */
-export type GroupKey = "needs" | "done" | "ready" | "failed" | "running" | "backlog" | "scheduled" | "completed";
+/**
+ * Task groups. The Tasks view lists `GROUP_KEYS` in order; the Dashboard lists `DASHBOARD_GROUPS`, which adds `stale`
+ * (open agent claims gone quiet, ADR 0025).
+ */
+export type GroupKey = "needs" | "stale" | "done" | "ready" | "pickup" | "failed" | "running" | "backlog" | "scheduled" | "completed";
 
-export const GROUP_KEYS: readonly GroupKey[] = ["needs", "done", "ready", "failed", "running", "backlog", "scheduled", "completed"];
+export const GROUP_KEYS: readonly GroupKey[] = ["needs", "done", "ready", "pickup", "failed", "running", "backlog", "scheduled", "completed"];
 
-/** The Dashboard's groups, in its order: what asks for the user, then work in motion, then ready starts. */
-export const DASHBOARD_GROUPS: readonly GroupKey[] = ["needs", "done", "failed", "running", "ready"];
+/**
+ * The Dashboard's groups, in its order: what asks for the user (questions, stale claims, review, failures), then work
+ * in motion, then ready starts, then work waiting for an agent to pick it up.
+ */
+export const DASHBOARD_GROUPS: readonly GroupKey[] = ["needs", "stale", "done", "failed", "running", "ready", "pickup"];
+
+/** Groups that ask nothing of the user: Running and Ready for pickup (an agent takes it). */
+const QUIET_GROUPS: readonly GroupKey[] = ["running", "pickup"];
 
 export const parseGroupKey = (v: string | null): GroupKey | null => GROUP_KEYS.find((k) => k === v) ?? null;
 
-type Grouped = Pick<Task, "id" | "state" | "readiness" | "acceptanceId" | "completedAt">;
+type Grouped = Pick<Task, "id" | "state" | "readiness" | "runBy" | "acceptanceId" | "completedAt" | "agentRun">;
+
+/** Ready work an agent may take (ADR 0025): ready backlog run by agent. A person can still Start it. */
+export const readyForPickup = (t: Pick<Task, "state" | "readiness" | "runBy" | "acceptanceId">) =>
+  t.acceptanceId === null && t.state === "backlog" && t.readiness === "ready" && t.runBy === "agent";
 
 /**
  * Whether a task lists in a group. Needs input and running hold every such task; the rest only work not yet completed
- * in Stage. Backlog splits into ready and the rest. Scheduled lists schedules, never tasks. Completed is the window
- * since `since`; a task completed here lingers in Awaiting review instead.
+ * in Stage. Backlog splits into ready to start, ready for pickup (run by agent) and the rest. Stale holds open claims
+ * quiet past their stale time at `now` (the Dashboard lists them instead of under Running). Scheduled lists schedules,
+ * never tasks. Completed is the window since `since`; a task completed here lingers in Awaiting review instead.
  */
-export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: ReadonlySet<number>): boolean {
+export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: ReadonlySet<number>, now: number = Date.now()): boolean {
   switch (key) {
+    case "stale":
+      return isStaleClaim(t.agentRun, now);
     case "needs":
       return t.state === "needs_input";
     case "running":
@@ -36,7 +53,9 @@ export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: Rea
     case "failed":
       return t.state === "failed" || t.state === "interrupted";
     case "ready":
-      return t.state === "backlog" && t.readiness === "ready";
+      return t.state === "backlog" && t.readiness === "ready" && t.runBy !== "agent";
+    case "pickup":
+      return readyForPickup(t);
     case "backlog":
       return t.state === "backlog" && t.readiness !== "ready";
     case "scheduled":
@@ -50,7 +69,8 @@ type Ordered = Grouped & Pick<Task, "createdAt" | "stateSince" | "readyAt">;
 function enteredGroup(key: GroupKey, t: Ordered): string {
   switch (key) {
     case "ready":
-      return t.readyAt ?? t.createdAt;
+    case "pickup":
+      return t.readyAt ?? t.stateSince ?? t.createdAt;
     case "backlog":
       return t.createdAt;
     case "completed":
@@ -70,11 +90,18 @@ export function groupOrder<T extends Ordered>(key: GroupKey, tasks: readonly T[]
 }
 
 /** The tasks listing in a group (`inGroup`), in `groupOrder`. */
-export const groupTasks = <T extends Ordered>(key: GroupKey, tasks: readonly T[], since: string, lingering: ReadonlySet<number>): T[] =>
-  groupOrder(key, tasks.filter((t) => inGroup(key, t, since, lingering)));
+export const groupTasks = <T extends Ordered>(key: GroupKey, tasks: readonly T[], since: string, lingering: ReadonlySet<number>, now: number = Date.now()): T[] =>
+  groupOrder(key, tasks.filter((t) => inGroup(key, t, since, lingering, now)));
 
 type DashboardTask = Ordered & Pick<Task, "treeId">;
-type DashboardTree = Pick<TreeSummary, "id" | "createdAt" | "status" | "counts" | "completedAt">;
+type DashboardTree = Pick<TreeSummary, "id" | "createdAt" | "status" | "counts" | "completedAt" | "runBy">;
+
+/** A tree's Dashboard group: its Trees view group, with a ready tree run by agent under Ready for pickup. */
+export function dashboardTreeGroup(tree: DashboardTree): GroupKey | null {
+  const key = treeGroup(tree);
+  if (key === "ready") return tree.runBy === "agent" ? "pickup" : "ready";
+  return key === "waiting" || key === "completed" ? null : key;
+}
 
 /** One Dashboard group: its open trees, then its tasks outside any tree. */
 export interface DashboardGroup<T extends DashboardTask, R extends DashboardTree> {
@@ -85,31 +112,37 @@ export interface DashboardGroup<T extends DashboardTask, R extends DashboardTree
 
 /**
  * The Dashboard's non-empty groups in `DASHBOARD_GROUPS` order. A tree member never lists on its own: its open tree
- * lists once, under its most pressing step as on the Trees view (`treeGroup`); waiting and completed trees, and closed
- * trees with their members, stay off. Trees list oldest created first (`byTreeGroup`), tasks in `groupOrder`.
+ * lists once, under its most pressing step (`dashboardTreeGroup`); waiting and completed trees, and closed trees with
+ * their members, stay off. The one exception is Stale: a stale claim lists on its own, a tree member's included (in an
+ * open tree), so Release is one click away; it leaves Running. Trees list oldest created first (`byTreeGroup`), tasks
+ * in `groupOrder`.
  */
 export function dashboardGroups<T extends DashboardTask, R extends DashboardTree>(
   tasks: readonly T[],
   trees: readonly R[],
   since: string,
   lingering: ReadonlySet<number>,
+  now: number = Date.now(),
 ): DashboardGroup<T, R>[] {
-  const loose = tasks.filter((t) => t.treeId === null);
   const open = byTreeGroup(trees.filter((t) => t.status === "open"));
+  const openTrees = new Set(open.map((t) => t.id));
+  const stale = groupTasks("stale", tasks.filter((t) => t.treeId === null || openTrees.has(t.treeId)), since, lingering, now);
+  const staleIds = new Set(stale.map((t) => t.id));
+  const loose = tasks.filter((t) => t.treeId === null && !staleIds.has(t.id));
   return DASHBOARD_GROUPS.map((key) => ({
     key,
-    trees: open.filter((t) => treeGroup(t) === key),
-    tasks: groupTasks(key, loose, since, lingering),
+    trees: key === "stale" ? [] : open.filter((t) => dashboardTreeGroup(t) === key),
+    tasks: key === "stale" ? stale : groupTasks(key, loose, since, lingering, now),
   })).filter((g) => g.trees.length + g.tasks.length > 0);
 }
 
 const rows = (g: Pick<DashboardGroup<DashboardTask, DashboardTree>, "trees" | "tasks">) => g.trees.length + g.tasks.length;
 
-/** Rows that ask for the user: every group but Running, a tree counting once. */
+/** Rows that ask for the user: every group but Running and Ready for pickup, a tree counting once. */
 export const needsYouCount = (groups: readonly DashboardGroup<DashboardTask, DashboardTree>[]) =>
-  groups.reduce((n, g) => n + (g.key === "running" ? 0 : rows(g)), 0);
+  groups.reduce((n, g) => n + (QUIET_GROUPS.includes(g.key) ? 0 : rows(g)), 0);
 
-/** The Dashboard's rows as a sidebar load (a tree counts once; no backlog). */
+/** The Dashboard's rows as a sidebar load (a tree counts once; no backlog). Ready for pickup counts only as open. */
 export function dashboardLoad(groups: readonly DashboardGroup<DashboardTask, DashboardTree>[]): ProjectLoad {
   const load = { need: 0, waiting: 0, run: 0, open: 0 };
   for (const g of groups) {
@@ -117,7 +150,7 @@ export function dashboardLoad(groups: readonly DashboardGroup<DashboardTask, Das
     load.open += n;
     if (g.key === "needs") load.need += n;
     else if (g.key === "running") load.run += n;
-    else load.waiting += n;
+    else if (g.key !== "pickup") load.waiting += n;
   }
   return load;
 }

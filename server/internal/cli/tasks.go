@@ -281,6 +281,8 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) { printTaskRows(w, res) })
 	case "show", "get":
+		var brief bool
+		c.fs.BoolVar(&brief, "brief", false, "also print the pickup brief: prompt, accepted handoffs and how to claim or report it from its state")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -288,11 +290,17 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		res, err := o().GetTask(ctx, agenttools.IDArgs{ID: id})
+		res, err := o().GetTask(ctx, agenttools.GetTaskArgs{ID: id, Brief: brief})
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { printTaskDetail(w, res) })
+		return c.out(res, func(w io.Writer) {
+			printTaskDetail(w, res)
+			if res.Brief != "" {
+				fmt.Fprintln(w)
+				fmt.Fprintln(w, res.Brief)
+			}
+		})
 	case "add", "create", "new":
 		caller := c.sessionFlags("caller")
 		var f configFlags

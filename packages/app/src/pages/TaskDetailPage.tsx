@@ -9,8 +9,8 @@ import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
-import { CopyForAgent, FinishedElsewhereButton, useReleaseTask } from "../components/AgentRun.tsx";
-import { isAgentRun, releaseTitle } from "../lib/agentRun.ts";
+import { FinishedElsewhereButton, HandToAgentButton, useReleaseTask } from "../components/AgentRun.tsx";
+import { agentRunView, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
 import { taskWorkspaceLocation } from "../lib/taskForm.ts";
@@ -79,8 +79,9 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const archived = task.archivedAt !== null;
   const retired = isRetired(task);
   const waiting = task.state === "needs_input";
-  // An agent-run task's Session tab is its Agent view: Stage follows no harness session for it.
+  // An agent-run task's Session tab is its Agent view, the claim open or reported: Stage follows no harness session for it.
   const agentRun = isAgentRun(task);
+  const agentView = agentRunView(task);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
 
   return (
@@ -125,8 +126,8 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
             { to: taskPath(task.id), label: "Task", end: true },
             {
               to: taskSessionPath(task.id),
-              label: agentRun ? "Agent" : task.harness === null ? "Session" : `${harness} session`,
-              icon: agentRun ? undefined : <HarnessMark kind={task.harness} size={14} label={false} />,
+              label: agentView ? "Agent" : task.harness === null ? "Session" : `${harness} session`,
+              icon: agentView ? undefined : <HarnessMark kind={task.harness} size={14} label={false} />,
               marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
             },
           ]}
@@ -300,7 +301,7 @@ export function TaskRoute() {
               {waiting ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
             </div>
           ) : null}
-          {startable && !retired ? <CopyForAgent kind="task" id={task.id} /> : null}
+          <HandToAgentButton task={task} />
           <FinishedElsewhereButton task={task} reply={task.finalReply?.text} />
           <Button onClick={() => setForm("duplicate")}>
             Duplicate

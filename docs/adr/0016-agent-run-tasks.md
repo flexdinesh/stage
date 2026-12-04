@@ -56,6 +56,12 @@ reads stale; nothing expires it. Agents find and take ready work with
 report completes the task only when its review policy is optional; with
 review required an agent's report leaves it done for a person, and so does
 inferred completion.
+
+**Amended on 2026-12-04 by [ADR 0027](0027-agent-run-work-in-the-app.md):**
+the app's "Copy for agent" becomes "Hand to agent" (run by agent where
+needed, then the pickup text or the full brief, `get_task {brief: true}`);
+`agentRun` gains `lastNote` (a row's preview), `agentInbox` gains `notes`
+(the agent's own), and the Agent tab also covers a reported claim.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context

@@ -136,6 +136,10 @@ const SAMPLE_AGENT_INBOX: AgentInbox = {
     agentQuestion(7, "Keep the old /v1 route as a redirect, or remove it?", { askedAt: "2026-11-25T07:00:00Z", options: ["Redirect", "Remove"] }),
   ],
   messages: [{ id: 41, text: "The flaky login test is known; skip it for now.", createdAt: "2026-11-25T06:47:00Z" }],
+  notes: [
+    { id: 38, text: "Reproduced: the session cookie drops on the /v2 redirect.", category: "finding", createdAt: "2026-11-25T06:42:00Z" },
+    { id: 44, text: "Fix in place on release/2.4; running the unit suite.", createdAt: "2026-11-25T06:55:00Z" },
+  ],
 };
 const noop = () => undefined;
 // A harness as its capabilities declare it: the Harness group, the capability list and the launch meta line read only this.

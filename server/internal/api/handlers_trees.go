@@ -83,12 +83,12 @@ func (s *server) getTree(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	brief := r.URL.Query().Get("brief")
-	if brief == "" || brief == "0" || brief == "false" {
-		return s.writeTree(w, r, http.StatusOK, id)
+	brief, err := briefQuery(r)
+	if err != nil {
+		return err
 	}
-	if brief != "1" && brief != "true" {
-		return db.Invalid("brief must be 1 or true")
+	if !brief {
+		return s.writeTree(w, r, http.StatusOK, id)
 	}
 	tree, err := s.Store.GetTree(r.Context(), id)
 	if err != nil {

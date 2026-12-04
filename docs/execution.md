@@ -554,6 +554,21 @@ and one another caller took is skipped, so two callers never take the
 same task. `stage tree next ID` lists a tree's ready members with their
 briefs.
 
+### In the app
+
+A person hands work to an agent with Hand to agent
+([ADR 0027](adr/0027-agent-run-work-in-the-app.md)): it sets a standalone
+backlog task to run by agent (a backlog member through its tree, after a
+confirm), then offers the pickup text or the task's pickup brief
+(`GET /api/tasks/:id?brief=1`, built by the coordinator from the claim
+brief's task block, the accepted handoffs and a claim line for the task's
+state) or the tree brief. The Dashboard reads ready work run by agent as
+Ready for pickup and open claims past their stale time as Stale claims,
+both from Task JSON (`runBy`, `readiness`, `agentRun.staleAt`), with no
+extra route. `agentRun.lastNote` (the latest note since the claim) and
+`agentInbox.notes` (the agent's own notes) are derived on read from the
+journal.
+
 ### Takeover
 
 Claiming a Stage-launched task that is running or needs input, or

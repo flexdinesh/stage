@@ -96,9 +96,9 @@ Tools that create or claim tasks, write notes or read context need the calling s
 ### Results
 
 - Results are the REST shapes as JSON; lists are compact rows. Errors are tool errors carrying the API `error`.
-- `list_tasks` rows carry `treeId`, `needs`, `readiness`, `claimed`, `stale` and `lastWordPreview`; `readiness: ready|blocked` filters by readiness. Open tasks by default; `closed: true|all` adds archived tasks and members of done or archived trees.
+- `list_tasks` rows carry `treeId`, `needs`, `readiness`, `claimed`, `stale`, `lastWordPreview` and, for an agent-run task, `lastNote` (its latest note); `readiness: ready|blocked` filters by readiness. Open tasks by default; `closed: true|all` adds archived tasks and members of done or archived trees.
 - `list_trees` returns active trees by default (`status` done, archived or all for others).
-- `get_task` returns the task's events, `agentInbox` (an agent-run task's questions and messages), `session`, available session links, `finalReply`, its tree and `currentHandoffs`. `stage task show` prints the final reply and the session's web or native link when available.
+- `get_task` returns the task's events, `agentInbox` (an agent-run task's questions, the user's messages and the agent's notes), `session`, available session links, `finalReply`, its tree and `currentHandoffs`. `stage task show` prints the final reply and the session's web or native link when available. `brief: true` (`stage task show ID --brief`) adds the task's pickup brief: its prompt, accepted needs and how to claim it.
 - `imagePaths` reads local files (PNG, JPEG, GIF, WebP, up to 8) and uploads them; CLI and stdio only. Over any transport, `images` takes inline `{name?, mimeType, data}` (base64, up to 10 MB each). On `update_task` and `update_schedule`, `attachmentIds` is the exact set to keep (`[]` removes all); new uploads are added after it.
 - `list_tasks` filters by `scheduleId`, `from`, `to` and `completedFrom`; `list_trees` by `completedFrom`; `list_schedules` by `dueWithin`; `list_projects` by `archived`.
 - `update_task` with `executionConfig: null` clears the stored config so harness defaults apply.

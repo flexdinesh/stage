@@ -229,7 +229,8 @@ Usage:
                                       take the next ready task: claim it for your session in one atomic
                                       step and print its brief
   stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--closed true|all] [--limit N]
-  stage task show ID
+  stage task show ID [--brief]        --brief adds the pickup text: prompt, accepted handoffs and how to
+                                      claim or report it from its state
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
                    [--run-by stage|agent]
                    [--start | --claim [--shared]]

@@ -6,6 +6,11 @@ consolidation"). This ADR amends [ADR 0016](0016-agent-run-tasks.md)
 out-of-scope exclusivity is now in scope), [ADR 0023](0023-run-by.md)
 (a standalone task's `runBy` now decides its readiness) and the agent-run
 row of [ADR 0011](0011-agent-operation-parity.md#decision).
+
+**Amended on 2026-12-04 by [ADR 0027](0027-agent-run-work-in-the-app.md):**
+the Dashboard lists ready work run by agent under Ready for pickup (not
+counted as needing the user) and stale claims, tree members included,
+under their own Stale claims group with Release.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context

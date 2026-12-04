@@ -340,3 +340,77 @@ func TestReadyWorkAndClaimNext(t *testing.T) {
 	}
 	e.must("POST", "/api/tasks", map[string]any{"projectId": p.ID, "title": "x", "exclusive": true}, 400, nil)
 }
+
+// pickupBrief reads GET /api/tasks/:id?brief=1's brief.
+func (e *env) pickupBrief(t *testing.T, id int64) string {
+	t.Helper()
+	var out map[string]json.RawMessage
+	e.must("GET", fmt.Sprintf("/api/tasks/%d?brief=1", id), nil, 200, &out)
+	var brief string
+	if err := json.Unmarshal(out["brief"], &brief); err != nil {
+		t.Fatalf("task %d brief: %v", id, err)
+	}
+	return brief
+}
+
+// The pickup brief (Hand to agent) carries the task and the next step its
+// state allows; a plain read carries none; agentRun.lastNote previews the
+// newest note since the claim.
+func TestTaskPickupBrief(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/pickup")
+	staged := e.task(p.ID, "Stage runs it", map[string]any{"prompt": "Tidy the logs."})
+	pulled := e.task(p.ID, "Agents pull it", map[string]any{"runBy": "agent"})
+	root := e.task(p.ID, "Root", nil)
+	member := e.task(p.ID, "Member", map[string]any{"needs": []int64{root.ID}})
+	tree := *e.getTask(member.ID).TreeID
+
+	var plain map[string]json.RawMessage
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", staged.ID), nil, 200, &plain)
+	if _, ok := plain["brief"]; ok {
+		t.Fatal("plain task read carries a brief")
+	}
+	e.must("GET", fmt.Sprintf("/api/tasks/%d?brief=maybe", staged.ID), nil, 400, nil)
+
+	cases := []struct {
+		id    int64
+		wants []string
+	}{
+		{staged.ID, []string{"Tidy the logs.", fmt.Sprintf(`<stage-pickup task="%d">`, staged.ID), "is run by Stage and not claimed", fmt.Sprintf("task edit %d --run-by agent", staged.ID)}},
+		{pulled.ID, []string{"is ready and not claimed", fmt.Sprintf("task claim %d", pulled.ID)}},
+		{member.ID, []string{fmt.Sprintf("Tree #%d is run by Stage", tree), fmt.Sprintf("tree edit %d --run-by agent", tree), fmt.Sprintf("It waits on needs #%d", root.ID)}},
+	}
+	for _, c := range cases {
+		brief := e.pickupBrief(t, c.id)
+		for _, want := range c.wants {
+			if !strings.Contains(brief, want) {
+				t.Fatalf("task %d brief lacks %q:\n%s", c.id, want, brief)
+			}
+		}
+	}
+
+	caller := map[string]string{agentctx.CallerHeader: "1:agent-pickup"}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", pulled.ID), caller, nil, nil); rec.Code != 201 {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body)
+	}
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/journal", pulled.ID), map[string]any{"text": "**Halfway** there\nnext: docs", "requestId": "n1"}, 201, nil)
+	got := e.getTask(pulled.ID)
+	if got.AgentRun == nil || got.AgentRun.LastNote == nil || got.AgentRun.LastNote.Preview != "Halfway there next: docs" || got.AgentRun.LastNote.At.IsZero() {
+		t.Fatalf("lastNote %+v", got.AgentRun)
+	}
+	if brief := e.pickupBrief(t, pulled.ID); !strings.Contains(brief, "is claimed by") || !strings.Contains(brief, fmt.Sprintf("task release %d", pulled.ID)) {
+		t.Fatalf("held brief:\n%s", brief)
+	}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", pulled.ID), caller, map[string]any{"state": "failed", "reason": "flaky", "requestId": "f1"}, nil); rec.Code != 200 {
+		t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+	}
+	if brief := e.pickupBrief(t, pulled.ID); !strings.Contains(brief, "is failed. Claim it to run it yourself") {
+		t.Fatalf("failed brief:\n%s", brief)
+	}
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", pulled.ID), caller, map[string]any{"state": "done", "summary": "Fixed.", "requestId": "d1"}, nil); rec.Code != 200 {
+		t.Fatalf("done: %d %s", rec.Code, rec.Body)
+	}
+	if brief := e.pickupBrief(t, pulled.ID); !strings.Contains(brief, "is completed in Stage. Reopen it") {
+		t.Fatalf("completed brief:\n%s", brief)
+	}
+}

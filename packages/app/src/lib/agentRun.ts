@@ -7,6 +7,9 @@ import { taskUrl, treeUrl, type StageLink } from "./refs.ts";
 /** Claimed and not reported or released yet: Stage launches, watches and stops nothing for it. */
 export const isAgentRun = (t: Pick<Task, "agentRun">) => t.agentRun?.active === true;
 
+/** Its current attempt is an agent's, open or ended by a report: the Session tab is the Agent view. */
+export const agentRunView = (t: Pick<Task, "agentRun">) => t.agentRun !== null;
+
 /** The claimant as rows read it: "agent", or "you" for the user. */
 export const actorLabel = (actor: AgentRunActor) => (actor === "user" ? "you" : "agent");
 
@@ -47,13 +50,54 @@ export const sessionUnfollowed = (t: Pick<Task, "agentRun">) => t.agentRun?.acti
 /** A reported pull request as a link target: only http(s), else shown as text. */
 export const httpUrl = (value: string | undefined): string | null => (value !== undefined && /^https?:\/\//i.test(value) ? value : null);
 
-/** What "Copy for agent" puts on the clipboard for a task: its link and the claim, work, report loop. */
+/** Hand to agent's pickup text for a task: its link and the claim, work, report loop. */
 export const taskPickupText = (link: StageLink, id: number) =>
   `Pick up Stage task #${id} (${taskUrl(link, id)}): claim it, do the work, then report done with a summary.`;
 
-/** What "Copy for agent" puts on the clipboard for a tree. */
+/** Hand to agent's pickup text for a tree (it is run by agent by the time this is copied). */
 export const treePickupText = (link: StageLink, id: number) =>
-  `Pick up Stage tree #${id} (${treeUrl(link, id)}): set it to run by agent, then claim ready tasks in dependency order and report each one when done.`;
+  `Pick up Stage tree #${id} (${treeUrl(link, id)}): claim its ready tasks in dependency order and report each one when done.`;
+
+/** States an agent can take a task from: not run yet, or a run that ended without a result. */
+const HANDABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "cancelled"];
+
+type HandTask = Pick<Task, "state" | "acceptanceId" | "archivedAt" | "treeStatus" | "agentRun">;
+
+/**
+ * Hand to agent is offered: open work an agent could claim (not run yet, or ended without a result), not archived,
+ * not in a closed tree, and not already agent-run. A blocked member is offered too: its brief says what it waits on.
+ */
+export const canHandToAgent = (t: HandTask) =>
+  t.acceptanceId === null && t.archivedAt === null && (t.treeStatus === null || t.treeStatus === "open") && !isAgentRun(t) && HANDABLE.includes(t.state);
+
+/**
+ * What handing a task to an agent changes first. Work that already ran is claimed as is (a takeover). A backlog task
+ * run by Stage becomes run by agent: a standalone task on its own (it then waits in Ready for pickup), a member only
+ * through its tree, which a person confirms, since Stage then stops launching every member.
+ */
+export type HandOff = { kind: "none" } | { kind: "task" } | { kind: "tree"; treeId: number; treeTitle: string };
+
+export function handOff(t: Pick<Task, "state" | "runBy" | "treeId" | "treeTitle">): HandOff {
+  if (t.state !== "backlog" || t.runBy === "agent") return { kind: "none" };
+  if (t.treeId === null) return { kind: "task" };
+  return { kind: "tree", treeId: t.treeId, treeTitle: t.treeTitle ?? `tree ${t.treeId}` };
+}
+
+/**
+ * The Agent view's opening line: Stage follows no session for the task, and either the agent is on it or how its run
+ * ended (the report, by whom, when). Null without an agent run.
+ */
+export function agentRunSummary(t: Pick<Task, "agentRun" | "state">, now: number = Date.now()): string | null {
+  const run = t.agentRun;
+  if (run === null) return null;
+  if (run.active) return "Stage launches and watches no session for this task: the agent works wherever it runs and reports here.";
+  const outcome = t.state === "failed" ? "failed" : "done";
+  const when = run.endedAt === null ? "" : ` ${relativeTime(run.endedAt, now)}`;
+  return `Reported ${outcome} by ${actorLabel(run.actor)}${when}. Stage followed no session for this run.`;
+}
+
+/** The preview line under an agent-run row: its latest note since the claim, null for other tasks. */
+export const agentNotePreview = (t: Pick<Task, "agentRun">): string | null => t.agentRun?.lastNote?.preview ?? null;
 
 /** States a report may take over without an open claim: a session that never reported back, or one that ended. */
 const TAKEOVER: readonly TaskState[] = ["running", "needs_input", "failed", "interrupted", "cancelled"];

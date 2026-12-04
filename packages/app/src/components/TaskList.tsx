@@ -24,7 +24,7 @@ import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.ts
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
 import { AgentRunLine, useReleaseTask } from "./AgentRun.tsx";
-import { isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
+import { agentNotePreview, isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
 
 /** Standalone bordered task list. Inside a `Panel flush`, use `TaskRows` instead. */
 export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; emptyText?: string }) {
@@ -241,6 +241,9 @@ export function TaskRow({
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
   const hasActions = justCompleted || review || showStart || agentRun || session !== null || answer.action !== null;
+  // An agent-run row previews its latest note (its progress) in place of a session reply.
+  const notes = task.agentRun !== null;
+  const preview = notes ? agentNotePreview(task) : task.lastWordPreview;
   // Full-width lines under the title start at the title column.
   const underTitle = showProject ? "md:col-span-3 md:col-start-3" : "md:col-span-3 md:col-start-2";
 
@@ -298,10 +301,10 @@ export function TaskRow({
         </div>
         <AgentRunLine task={task} className="mt-0.5" />
         <RowRequestLine action={answer.action} className="mt-1" />
-        <LastWordLine state={task.state} preview={task.lastWordPreview} className="mt-1 hidden md:block" />
+        <LastWordLine state={task.state} preview={preview} anyState={notes && task.acceptanceId === null} className="mt-1 hidden md:block" />
       </div>
 
-      <LastWordLine state={task.state} preview={task.lastWordPreview} className="order-3 col-span-2 md:hidden" />
+      <LastWordLine state={task.state} preview={preview} anyState={notes && task.acceptanceId === null} className="order-3 col-span-2 md:hidden" />
 
       <div className="hidden md:order-3 md:block">
         {chip === null ? null : (

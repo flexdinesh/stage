@@ -47,6 +47,28 @@ type AgentRun struct {
 	// (MarkStale), never stored: Stage never releases a claim on its own.
 	StaleAt *time.Time `json:"staleAt"`
 	Stale   bool       `json:"stale"`
+	// LastNote: the newest task note since the claim opened, from anyone,
+	// as one plain line (PreviewText); nil before the first note.
+	LastNote *AgentNote `json:"lastNote"`
+}
+
+// AgentNote is an agent run's latest note: its one-line preview and when
+// it was written.
+type AgentNote struct {
+	Preview string    `json:"preview"`
+	At      time.Time `json:"at"`
+}
+
+// FlattenLastNote turns the stored note text into its one-line preview;
+// a note with no previewable text reads as none.
+func (r *AgentRun) FlattenLastNote() {
+	if r == nil || r.LastNote == nil {
+		return
+	}
+	r.LastNote.Preview = PreviewText(r.LastNote.Preview)
+	if r.LastNote.Preview == "" {
+		r.LastNote = nil
+	}
 }
 
 // MarkStale derives StaleAt and Stale for an open claim that has gone
