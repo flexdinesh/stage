@@ -126,8 +126,8 @@ func TestUpdateRestartsServiceAndDesktop(t *testing.T) {
 	if got := cliVersion(t, l.CLI); got != "1.1.0" {
 		t.Fatalf("app is %s", got)
 	}
-	if got := cliVersion(t, filepath.Join(l.Prev, "bin", "stage")); got != "1.0.0" {
-		t.Fatalf("prev is %s", got)
+	if _, err := os.Lstat(l.Prev); err == nil {
+		t.Fatal("the previous version must be removed once the update succeeds")
 	}
 	if rec := e.record(); rec.Version != "1.1.0" || rec.State != StateActive {
 		t.Fatalf("record %+v", rec)
@@ -424,6 +424,9 @@ func TestFailedRestartKeepsNewWhenSchemaChanged(t *testing.T) {
 	if cliVersion(t, l.CLI) != "1.1.0" || e.record().Version != "1.1.0" || e.record().State != StateActive {
 		t.Fatal("new version not kept")
 	}
+	if _, err := os.Lstat(l.Prev); err == nil {
+		t.Fatal("the previous version must be removed: it cannot run on the migrated database")
+	}
 }
 
 func TestRefusesVersionOlderThanDatabase(t *testing.T) {
@@ -548,6 +551,9 @@ func TestLayoutDarwin(t *testing.T) {
 		l.Desktop != "/Users/u/Applications/Stage.app/Contents/MacOS/Stage" || l.Link != "/Users/u/.local/bin/stage" || l.Entry != "" {
 		t.Fatalf("layout %+v", l)
 	}
+	if l.Prev != "/Users/u/.local/lib/stage/app.prev" {
+		t.Fatalf("prev %s must stay out of ~/Applications", l.Prev)
+	}
 	l, _ = LayoutFor(p, "stage-dev", ModeDesktop, "")
 	if l.App != "/Users/u/Applications/Stage Dev.app" || l.Link != "/Users/u/.local/bin/stage-dev" {
 		t.Fatalf("dev layout %+v", l)
@@ -624,5 +630,78 @@ func TestUninstallRemovesWorkerService(t *testing.T) {
 	mustOK(t, r)
 	if !e.wsvc.uninstalled || r.WorkerService != "removed" || r.Service != "not-installed" {
 		t.Fatalf("worker service %q uninstalled %t", r.WorkerService, e.wsvc.uninstalled)
+	}
+}
+
+// darwinLayout is a macOS desktop layout in a temp home, with the install
+// root and ~/Applications created (one filesystem).
+func darwinLayout(t *testing.T) Layout {
+	t.Helper()
+	l, err := LayoutFor(Platform{GOOS: "darwin", GOARCH: "arm64", Home: t.TempDir()}, "stage", ModeDesktop, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{l.Root, filepath.Dir(l.App)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l
+}
+
+func mkApp(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// On one volume, staging and the previous version stay under the root,
+// out of ~/Applications.
+func TestDarwinStagingAndPrevUnderRoot(t *testing.T) {
+	l := darwinLayout(t)
+	if got := stagingParent(l); got != l.Staging {
+		t.Fatalf("staging parent %s, want %s", got, l.Staging)
+	}
+	if got := prevPath(l); got != l.Prev {
+		t.Fatalf("prev %s, want %s", got, l.Prev)
+	}
+}
+
+// discardPrev removes the previous version at every spot an installer
+// used: under the root, the cross-volume fallback and the legacy one
+// beside the app.
+func TestDiscardPrevRemovesEverySpot(t *testing.T) {
+	l := darwinLayout(t)
+	mkApp(t, l.App)
+	spots := []string{l.Prev, fallbackPrev(l), l.App + ".prev"}
+	for _, p := range spots {
+		mkApp(t, p)
+	}
+	d := Deps{Platform: Platform{GOOS: "darwin", Home: filepath.Dir(filepath.Dir(l.App))}}
+	res := &Result{}
+	discardPrev(context.Background(), d, l, res)
+	for _, p := range append(spots, filepath.Dir(fallbackPrev(l))) {
+		if _, err := os.Lstat(p); err == nil {
+			t.Errorf("%s left behind", p)
+		}
+	}
+	if _, err := os.Lstat(l.App); err != nil || len(res.Warnings) != 0 {
+		t.Fatalf("app %v warnings %v", err, res.Warnings)
+	}
+}
+
+// An update interrupted by an installer that kept the previous version
+// beside the app is still undone.
+func TestRecoversInterruptedSwapFromLegacyPrev(t *testing.T) {
+	l := darwinLayout(t)
+	mkApp(t, l.App+".prev")
+	rec := &Record{Identity: "stage", Mode: ModeDesktop, Version: "1.1.0", App: l.App, State: StateActivating, From: "1.0.0", To: "1.1.0"}
+	got, err := recoverActivation(Deps{}, l, rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(l.App); err != nil || got.Version != "1.0.0" || got.State != StateActive {
+		t.Fatalf("not recovered: app %v record %+v", err, got)
 	}
 }

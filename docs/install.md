@@ -38,9 +38,9 @@ member paths, unpacks only the release's `stage`, and runs
 `stage install --from <dir>`. That command:
 
 1. checks the manifest (schema, identity `stage`, channel `stable`, version, this platform), that `checksums.txt` lists exactly the manifest's artifacts with the same hashes, the archive's size and sha256, and that it is itself that release's CLI;
-2. takes the install lock, unpacks into a staging dir next to the app (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
+2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
-4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install, checks the server reports the new version, and reopens the desktop app.
+4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install, checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
 
@@ -50,10 +50,10 @@ member paths, unpacks only the release's `stage`, and runs
 
 | What | Linux | macOS |
 | --- | --- | --- |
-| Install root (record, lock, staging; the headless app) | `~/.local/lib/stage/` | same |
+| Install root (record, lock, staging, previous version; the headless app) | `~/.local/lib/stage/` | same |
 | Desktop app | `~/.local/lib/stage/app/` (`stage-desktop`, `bin/stage`, icon, `.desktop`) | `~/Applications/Stage.app` |
 | Headless app | `~/.local/lib/stage/app/bin/stage` | same |
-| Previous version (one, for rollback) | `~/.local/lib/stage/app.prev` | `~/Applications/Stage.app.prev` (headless: `app.prev`) |
+| Previous version (only while an update activates, for rollback) | `~/.local/lib/stage/app.prev` | same (`~/Applications/.stage-prev/Stage.app`, with staging beside the app, when `~/Applications` is on another volume) |
 | CLI on `PATH` | `~/.local/bin/stage` -> the app's `bin/stage` | same |
 | Desktop entry (launcher, icon, `stage://` handler) | `$XDG_DATA_HOME/applications/stage-desktop.desktop` (`Exec` and `Icon` are absolute paths into the app) | the bundle's `Info.plist` (registered with Launch Services) |
 | Install record | `~/.local/lib/stage/install.json` (0600) | same |
@@ -138,7 +138,7 @@ binary never runs against a migrated database ([runtime.md](runtime.md)).
 If the new server does not come back after an update:
 
 - **No new migrations** (the old and new versions know the same schema): the installer moves the previous version back, restarts it and exits 12 (rolled back). Nothing else to do; report the log lines it printed.
-- **New migrations:** it keeps the new version and exits 13 with the log tail and the backup path. Rolling the binaries back would not help: the old server refuses the migrated database. Look at `stage service logs`, fix the cause (often `service.env`) and run `stage service restart`. To go back to the old version: `stage service stop`, copy the backup over `<data dir>/stage.db` (and delete `stage.db-wal` and `stage.db-shm` next to it), then `stage update --version <old>` (or the install script with `--version`) and `stage service start`. Writes made after the migration are lost that way.
+- **New migrations:** it keeps the new version (removing the previous one) and exits 13 with the log tail and the backup path. Rolling the binaries back would not help: the old server refuses the migrated database. Look at `stage service logs`, fix the cause (often `service.env`) and run `stage service restart`. To go back to the old version: `stage service stop`, copy the backup over `<data dir>/stage.db` (and delete `stage.db-wal` and `stage.db-shm` next to it), then `stage update --version <old>` (or the install script with `--version`) and `stage service start`. Writes made after the migration are lost that way.
 
 An interrupted install (power loss, kill) is finished or undone by the next
 install, update or uninstall, which reads the record's `activating` state.

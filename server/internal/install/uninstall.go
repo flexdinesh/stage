@@ -117,10 +117,18 @@ func uninstall(ctx context.Context, d Deps, res *Result) error {
 	}
 	refreshDesktopDB(ctx, d, l)
 
-	for _, path := range []string{l.App, l.Prev} {
+	for _, path := range prevPaths(l) {
+		if _, err := os.Lstat(path); err == nil {
+			unregisterApp(ctx, d, l, path)
+		}
+	}
+	for _, path := range append([]string{l.App}, prevPaths(l)...) {
 		if err := os.RemoveAll(path); err != nil {
 			return permErr(err, path)
 		}
+	}
+	if !within(l.App, l.Root) {
+		_ = os.Remove(filepath.Dir(fallbackPrev(l))) // only when empty
 	}
 	if err := os.RemoveAll(l.Root); err != nil {
 		return permErr(err, l.Root)

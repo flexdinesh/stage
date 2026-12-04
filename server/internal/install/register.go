@@ -83,9 +83,19 @@ func register(ctx context.Context, d Deps, l Layout, res *Result) ([]Owned, erro
 			tryRun(ctx, d, "xdg-mime", "default", filepath.Base(l.Entry), "x-scheme-handler/"+scheme)
 		}
 	case "darwin":
-		tryRun(ctx, d, "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", l.App)
+		tryRun(ctx, d, lsregister, "-f", l.App)
 	}
 	return owned, nil
+}
+
+const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+// unregisterApp drops a bundle about to be deleted (a previous or failed
+// version) from Launch Services on macOS, so launchers stop listing it.
+func unregisterApp(ctx context.Context, d Deps, l Layout, path string) {
+	if l.Mode == ModeDesktop && d.GOOS == "darwin" {
+		tryRun(ctx, d, lsregister, "-u", path)
+	}
 }
 
 // desktopEntry rewrites MyGo's desktop entry for the installed location:

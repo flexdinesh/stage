@@ -62,7 +62,7 @@ type Layout struct {
 	Mode      string `json:"mode"`
 	Root      string `json:"root"`      // metadata, lock, staging; the headless app
 	App       string `json:"app"`       // the directory swapped on update (stable path)
-	Prev      string `json:"prev"`      // the previous version, kept for rollback
+	Prev      string `json:"prev"`      // the previous version, kept only while an update activates (rollback)
 	CLI       string `json:"cli"`       // the stage binary inside App (the service's exe)
 	Desktop   string `json:"desktop"`   // the desktop executable inside App ("" headless)
 	Link      string `json:"link"`      // the CLI entrypoint on PATH
@@ -122,7 +122,9 @@ func LayoutFor(p Platform, identity, mode, cliName string) (Layout, error) {
 	default:
 		return Layout{}, newErr(CodeUnsupported, "", "mode %q is not supported on %s", mode, p.GOOS)
 	}
-	l.Prev = l.App + ".prev"
+	// Under the root, never beside a macOS app: a bundle in ~/Applications
+	// shows up in launchers (see prevPath for another volume).
+	l.Prev = filepath.Join(root, "app.prev")
 	return l, nil
 }
 
