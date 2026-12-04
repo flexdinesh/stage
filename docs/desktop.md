@@ -395,7 +395,7 @@ Build with `mise run dist` (`TARGETS=all` for every platform) and install or ope
 | 15 | Restart the `stage-dev` service: stream reconnects, no duplicates, a new event arrives | | | |
 | 16 | Window hidden during events: no stale toast pile-up on return | | | |
 
-Task completion uses the shared app review drawer (full width on phones), with cached evidence, dependent impact and optional acceptance note. Accepted history stays available without T3. Moving a completed task back (the State picker's "Change state") preserves history and never reopens a closed tree. A completed task shows one "completed" chip; its execution chip joins only once execution moves on (running again, needs input, failed), and a finished run not completed yet reads "to review". Notifications stay live beside acceptance; API v4 separates these contracts.
+Task completion uses the shared app review drawer (full width on phones), with cached evidence, dependent impact and optional acceptance note. Accepted history stays available without T3. Moving a completed task back (the State picker's "Change state") preserves history and never reopens a closed tree. Every task shows one status chip, from the task's `status` ([ADR 0030](adr/0030-one-task-status.md)): a completed task reads "completed" even while its session takes a follow-up turn, which its row shows as neutral metadata ("session active", "session needs input"), and a finished run not completed yet reads "to review". Notifications stay live beside acceptance; API v4 separates these contracts.
 
 Project planning remains available without T3. The shared project form creates
 Stage metadata offline. Before launch, select an exact workspace on the

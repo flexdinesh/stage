@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
-import { canStart, heldForReview, statusChips } from "../../lib/tasks.ts";
+import { canStart, heldForReview, statusChip } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState } from "../../lib/trees.ts";
 import { ReviewRequiredMark, statusChipView } from "../StateBadge.tsx";
@@ -15,30 +15,17 @@ import { AgentRunLine, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
-/**
- * The task's status chips (see `statusChips`). `className` styles an open task's chip (a completed one ignores it);
- * `groupClassName` lays out two chips (side by side by default).
- */
-export function NodeChip({
-  task,
-  className,
-  groupClassName,
-}: {
-  task: Pick<Task, "state" | "readiness" | "acceptanceId" | "connectionId" | "workspaceId">;
-  className?: string | undefined;
-  groupClassName?: string | undefined;
-}) {
+/** The task's status chip (see `statusChip`). `className` styles an open task's chip (a completed one ignores it). */
+export function NodeChip({ task, className }: { task: Pick<Task, "status" | "connectionId" | "workspaceId">; className?: string | undefined }) {
   // A ready task its connection cannot launch reads backlog.
   const blocked = useReadyBlocked(task);
-  const chips = statusChips(task, { blocked }).map((c) => {
-    const { label, tone } = statusChipView(c);
-    return (
-      <Chip key={c} tone={tone} dot className={task.acceptanceId === null ? className : undefined}>
-        {label}
-      </Chip>
-    );
-  });
-  return chips.length === 1 ? <>{chips}</> : <span className={cx("inline-flex flex-wrap gap-1", groupClassName)}>{chips}</span>;
+  const chip = statusChip(task, { blocked });
+  const { label, tone } = statusChipView(chip);
+  return (
+    <Chip tone={tone} dot className={chip === "completed" ? undefined : className}>
+      {label}
+    </Chip>
+  );
 }
 
 /** Needs that keep a task blocked (not accepted yet), and those among them that failed. */
@@ -162,12 +149,7 @@ export function TreeNode({
     >
       <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
       <span className="order-3 @3xl/tree:order-none @3xl/tree:px-2">
-        {/* Two chips stack, so they never widen the State column for every row. */}
-        <NodeChip
-          task={task}
-          className={task.state === "backlog" ? "border-dashed" : undefined}
-          groupClassName="@3xl/tree:flex-col @3xl/tree:items-start"
-        />
+        <NodeChip task={task} className={task.state === "backlog" ? "border-dashed" : undefined} />
       </span>
       <span className="order-1 flex min-w-0 basis-full flex-col gap-0.5 @3xl/tree:order-none @3xl/tree:basis-auto @3xl/tree:px-2">
         <span className="flex min-w-0 items-baseline gap-1.5">

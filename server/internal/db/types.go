@@ -7,6 +7,20 @@ import (
 // TaskState values (docs/api.md TaskState).
 type TaskState = store.TaskState
 
+// TaskStatus is a task's one status; SessionActivity a completed task's
+// session working on (ADR 0030).
+type (
+	TaskStatus      = store.TaskStatus
+	SessionActivity = store.SessionActivity
+)
+
+const (
+	StatusCompleted   = store.StatusCompleted
+	StatusToReview    = store.StatusToReview
+	SessionActive     = store.SessionActive
+	SessionNeedsInput = store.SessionNeedsInput
+)
+
 const (
 	StateBacklog     = store.StateBacklog
 	StateLaunching   = store.StateLaunching

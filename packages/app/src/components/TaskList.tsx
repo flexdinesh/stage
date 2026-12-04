@@ -5,7 +5,7 @@ import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import type { CompletedItem } from "../lib/completed.ts";
-import { canStart, heldForReview, isWaiting, waitTarget } from "../lib/tasks.ts";
+import { canStart, heldForReview, isWaiting, sessionActivityMeta, waitTarget } from "../lib/tasks.ts";
 import { ReviewRequiredMark } from "./StateBadge.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
@@ -231,6 +231,8 @@ export function TaskRow({
   // Completed here a moment ago: the row stays in place with a completed chip and Undo (Dashboard linger).
   const justCompleted = useCompletionLinger().lingering.has(task.id);
   const autoMeta = autoCompletedMeta(task.completionProvenance, descriptor(task.harness));
+  // A completed task's session that went on after completion: neutral meta, never a second status.
+  const activity = sessionActivityMeta(task);
   const review = !justCompleted && task.acceptanceId === null && task.state === "done";
   const quick = useQuickComplete(task);
   const undo = useUndoComplete(task);
@@ -280,6 +282,7 @@ export function TaskRow({
           ) : (
             <RelTime at={since} className="tabular" />
           )}
+          {activity === null ? null : <span title="The session continued after completion. The accepted result stays.">{activity}</span>}
           {heldForReview(task) ? <ReviewRequiredMark /> : null}
           {treeLink === null ? null : (
             <TextLink

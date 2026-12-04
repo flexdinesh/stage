@@ -265,3 +265,43 @@ func TestObservationRunnerLocalUsesTransactionalIngest(t *testing.T) {
 		t.Fatalf("notifications = %+v, %v", notifications, err)
 	}
 }
+
+// Task #626 (ADR 0030): a completed task's session takes a follow-up turn.
+// Its samples leave the task completed and done; a newly needed input
+// still records one needs-input notification for the task, outside the
+// needs-input count.
+func TestCompletedTaskFollowupNotifiesOnly(t *testing.T) {
+	ctx := t.Context()
+	store, task, ref := observationTask(t, remotePlacement)
+	svc := engine.NewWithAdapters(store, documentHarnesses, nil, nil)
+	svc.Observe.RecordNotification = notify.New(store, "https://stage.invalid", nil).RecordObservation
+	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+	if _, err := svc.Observe.Ingest(ctx, sample(ref, db.StateDone, at)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := store.CompletionPreview(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ChangeAcceptance(ctx, task.ID, db.AcceptanceRequest{RequestID: "accept", Revision: p.Revision, EvidenceVersion: p.EvidenceVersion}, false); err != nil {
+		t.Fatal(err)
+	}
+	for i, state := range []db.TaskState{db.StateRunning, db.StateNeedsInput, db.StateNeedsInput, db.StateRunning, db.StateDone} {
+		o := sample(ref, state, at.Add(time.Duration(i+1)*time.Second))
+		o.ExecutionID = "run-2"
+		if _, err := svc.Observe.Ingest(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.GetTask(ctx, task.ID)
+		if err != nil || got.State != db.StateDone || got.Status != db.StatusCompleted {
+			t.Fatalf("after %s: state %s status %s, %v", state, got.State, got.Status, err)
+		}
+	}
+	got, err := store.ListNotifications(ctx, 10, nil)
+	if err != nil || len(got) != 1 || got[0].Event != db.EventNeedsInput || got[0].TaskID == nil || *got[0].TaskID != task.ID {
+		t.Fatalf("follow-up notifications = %+v, %v", got, err)
+	}
+	if n, err := store.NeedsInputCount(ctx); err != nil || n != 0 {
+		t.Fatalf("needs-input count %d, %v", n, err)
+	}
+}

@@ -28,7 +28,7 @@ const TASK_LABELS: Record<TaskState, string> = {
 export const taskStateLabel = (s: TaskState) => TASK_LABELS[s];
 export const taskStateTone = (s: TaskState) => TASK_TONES[s];
 
-/** Label and tone of one status chip (see `statusChips`). */
+/** Label and tone of a status chip (see `statusChip`). */
 export function statusChipView(c: StatusChip): { label: string; tone: ChipTone } {
   switch (c) {
     case "completed":

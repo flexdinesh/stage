@@ -21,6 +21,10 @@ type TaskChange struct {
 	From   db.TaskState
 	To     db.TaskState
 	Detail string
+	// Followup: a completed task's session moved to To after completion;
+	// the task's state did not change (ADR 0030). It notifies, and nothing
+	// else reacts to it.
+	Followup bool
 }
 
 // SessionChange is emitted by a harness-specific observer for a session on its connection.

@@ -97,6 +97,16 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if task.State == db.StateBacklog {
 		return nil, false, nil
 	}
+	// Completion is terminal (ADR 0030): a completed task's session may
+	// work on, but its samples change neither the task's state nor its
+	// acceptance. A follow-up turn that newly needs input still notifies.
+	if task.AcceptanceID != nil {
+		if o.State == string(db.StateNeedsInput) && previous.State != string(db.StateNeedsInput) {
+			return &workevent.TaskChange{TaskID: task.ID, From: task.State, To: db.StateNeedsInput,
+				Detail: "session needs input after completion", Followup: true, Attribution: db.WorkAttribution(ctx)}, false, nil
+		}
+		return nil, false, nil
+	}
 	// An agent claimed this attempt (ADR 0016): its reports, not the
 	// session, decide the task's state and completion. The observation is
 	// still stored for the session's history.
@@ -137,6 +147,13 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 // PublishObservation runs the after-commit hooks of an applied observation:
 // inferredTask is the task whose completion it inferred (0: none).
 func (s *Service) PublishObservation(ctx context.Context, change *workevent.TaskChange, inferredTask int64, inboxRecorded bool) {
+	if change != nil && change.Followup {
+		// Ingest already recorded its notification (inboxRecorded).
+		if !inboxRecorded && s.OnFollowup != nil {
+			s.OnFollowup(ctx, *change)
+		}
+		change = nil
+	}
 	if change != nil {
 		hook := s.OnTransition
 		if inboxRecorded && s.OnObservedTransition != nil {

@@ -617,16 +617,19 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 
 // TaskRow is a compact task for lists.
 type TaskRow struct {
-	ConnectionID      *int64       `json:"connectionId"` // null: no harness yet
-	WorkspaceID       string       `json:"workspaceId,omitempty"`
-	ID                int64        `json:"id"`
-	Title             string       `json:"title"`
-	State             db.TaskState `json:"state"`
-	ProjectID         int64        `json:"projectId"`
-	Project           string       `json:"project"`
-	ExternalSessionID *string      `json:"externalSessionId,omitempty"`
-	TreeID            *int64       `json:"treeId,omitempty"`
-	Needs             []int64      `json:"needs,omitempty"`
+	ConnectionID *int64       `json:"connectionId"` // null: no harness yet
+	WorkspaceID  string       `json:"workspaceId,omitempty"`
+	ID           int64        `json:"id"`
+	Title        string       `json:"title"`
+	State        db.TaskState `json:"state"`
+	// Status is the task's one status (ADR 0030): completed, to_review,
+	// readiness or the execution state.
+	Status            db.TaskStatus `json:"status"`
+	ProjectID         int64         `json:"projectId"`
+	Project           string        `json:"project"`
+	ExternalSessionID *string       `json:"externalSessionId,omitempty"`
+	TreeID            *int64        `json:"treeId,omitempty"`
+	Needs             []int64       `json:"needs,omitempty"`
 	// Readiness: blocked | ready for a backlog tree member, ready for a
 	// standalone backlog task run by agent.
 	Readiness  *db.Readiness  `json:"readiness,omitempty"`
@@ -655,7 +658,7 @@ func taskRow(t client.Task) TaskRow {
 		LastNote:     lastNote,
 		ConnectionID: t.ConnectionID,
 		WorkspaceID:  t.WorkspaceID,
-		ID:           t.ID, Title: t.Title, State: t.State, ProjectID: t.ProjectID, Project: t.ProjectTitle,
+		ID:           t.ID, Title: t.Title, State: t.State, Status: t.Status, ProjectID: t.ProjectID, Project: t.ProjectTitle,
 		ExternalSessionID: t.ExternalSessionID, TreeID: t.TreeID, Needs: t.Needs, Readiness: t.Readiness, TreeStatus: t.TreeStatus,
 		Archived:   t.ArchivedAt != nil,
 		ScheduleID: t.ScheduleID, LastWordPreview: t.LastWordPreview,

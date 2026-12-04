@@ -36,6 +36,7 @@ type Service struct {
 	OnObservedTransition func(context.Context, workevent.TaskChange) // observation inbox writes have already committed
 	OnAccepted           func()                                      // a completion was inferred (tree release may follow)
 	OnInferred           func(context.Context, int64)                // the task's completion was inferred (notifies completed)
+	OnFollowup           func(context.Context, workevent.TaskChange) // a completed task's session needs input again (notifies only; ADR 0030)
 }
 
 type Workspaces interface {

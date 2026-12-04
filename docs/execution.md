@@ -421,10 +421,13 @@ observation and applies the transition. The harness's `updatedAt` orders
 snapshots first. When it ties, Stage uses the sample capture time or the
 time the main received a bridge push. Bridge task events still use the
 harness timestamp. An idle observation leaves a known task state in place.
-An observation of a task whose current attempt has an agent claim is
-stored and changes nothing else ([Takeover](#takeover)), and so is one of
-the execution in which the task's own session self-reported
-([Self-report](#self-report)).
+An observation of a completed task is stored and changes nothing else:
+completion is terminal, and a follow-up turn reads as the task's
+`sessionActivity`; one that newly needs input returns a `Followup` change
+that only notifies ([ADR 0030](adr/0030-one-task-status.md)). So is an
+observation of a task whose current attempt has an agent claim
+([Takeover](#takeover)), and one of the execution in which the task's own
+session self-reported ([Self-report](#self-report)).
 
 The worker seals records with contiguous cursors and sends one batch at a
 time. The server commits each record with its durable effects or permanent
@@ -547,8 +550,10 @@ follow-up turn) moves the task as usual and may infer completion. A
 stale stored observation (the reporting turn not yet observed) leaves
 nothing held: that turn's samples then move the task as usual.
 `InferCompletion` and the report lock the task row, so a self-report and
-an inferred completion of one attempt cannot both complete it; a `done`
-self-report on completed work only adds its note.
+an inferred completion of one attempt cannot both complete it. Completion
+is terminal: a `done` report on completed work, from any caller, replaces
+the accepted result as a new revision and changes no state
+([ADR 0030](adr/0030-one-task-status.md)).
 [ADR 0016](adr/0016-agent-run-tasks.md#self-report)
 
 ### Ready work

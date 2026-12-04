@@ -217,8 +217,11 @@ func TestAcceptanceEligibilityAndStaleEvidence(t *testing.T) {
 	e.complete(a.ID)
 	_ = e.fake.SetStatus(*a.ExternalSessionID, t3.StatusRunning)
 	e.poll()
+	// Completion is terminal (ADR 0030): activity keeps the acceptance and
+	// the state; the stored observation reads as the session's activity.
 	got, err := e.store.GetTask(context.Background(), a.ID)
-	if err != nil || got.AcceptanceID == nil || got.State != db.StateRunning {
+	if err != nil || got.AcceptanceID == nil || got.State != db.StateInterrupted || got.Status != db.StatusCompleted ||
+		got.SessionActivity == nil || *got.SessionActivity != db.SessionActive {
 		t.Fatalf("activity revoked acceptance or froze observation: %+v %v", got, err)
 	}
 }

@@ -91,8 +91,8 @@ func TestReportTakesLaunchedSessionOver(t *testing.T) {
 // The session Stage launched reports its own task: no takeover. Samples of
 // the turn it reported in change nothing (no flicker, no inferred
 // completion of a report left for review); a follow-up turn moves the task
-// and may infer completion as usual. A late self-report then adds a note
-// and no second acceptance.
+// and may infer completion as usual. Once completed, the task stays
+// completed (ADR 0030): a late done report replaces its accepted result.
 func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 	e := newEnv(t)
 	e.autoComplete(1, true)
@@ -138,12 +138,38 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 	e.must("POST", path, pushBody(sample("done", "turn-2", 4, true)), 200, nil)
 	state("done", 1)
 
+	// Completion is terminal (ADR 0030): a done report on completed work
+	// replaces the accepted result; the state stays.
 	report(map[string]any{"state": "done", "summary": "Follow-up shipped.", "requestId": "self-2"}, 200, &out)
-	if out.AcceptanceID != nil || out.Task.AcceptanceID == nil {
+	if out.AcceptanceID == nil || out.Task.AcceptanceID == nil || *out.AcceptanceID != *out.Task.AcceptanceID || out.Task.Status != "completed" {
 		t.Fatalf("late self-report %+v", out)
 	}
-	state("done", 1)
+	state("done", 2)
 	report(map[string]any{"state": "failed", "reason": "late", "requestId": "self-3"}, 409, &reportOut{})
+
+	// Task #626: a completed task's session takes a follow-up turn. The
+	// task stays completed (one status), its row reads the session's
+	// activity, and the agent's done report in that turn replaces the
+	// result instead of leaving the task running.
+	e.must("POST", path, pushBody(sample("running", "turn-3", 5, false)), 200, nil)
+	state("done", 2)
+	if got := e.getTask(tk.ID); got.Status != "completed" || got.SessionActivity == nil || *got.SessionActivity != "active" {
+		t.Fatalf("follow-up turn: status %s activity %v", got.Status, got.SessionActivity)
+	}
+	e.must("POST", path, pushBody(sample("needs_input", "turn-3", 6, false)), 200, nil)
+	state("done", 2)
+	if got := e.getTask(tk.ID); got.SessionActivity == nil || *got.SessionActivity != "needs_input" {
+		t.Fatalf("follow-up question: activity %v", got.SessionActivity)
+	}
+	report(map[string]any{"state": "done", "summary": "Implemented.", "requestId": "self-4"}, 200, &out)
+	if out.AcceptanceID == nil || out.Task.State != "done" || out.Task.Status != "completed" {
+		t.Fatalf("follow-up report %+v", out)
+	}
+	state("done", 3)
+	e.must("POST", path, pushBody(sample("done", "turn-3", 7, false)), 200, nil)
+	if got := e.getTask(tk.ID); got.State != "done" || got.Status != "completed" || got.SessionActivity != nil {
+		t.Fatalf("follow-up finished: %+v", got)
+	}
 }
 
 // A tree run by agent reads with runBy and its brief; claim_task refuses a

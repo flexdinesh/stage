@@ -9,7 +9,7 @@ import { provenanceText, stateMoves } from "../lib/completion.ts";
 import { httpUrl, reporterText } from "../lib/agentRun.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
-import { isActive, statusChips, type StatusChip } from "../lib/tasks.ts";
+import { isActive, statusChip, type StatusChip } from "../lib/tasks.ts";
 import { IconArrowRight } from "./icons.tsx";
 import { ActorLabel } from "./ActorLabel.tsx";
 import { useReadyBlocked } from "./LaunchGate.tsx";
@@ -142,7 +142,7 @@ export function CompletionDrawer({ task, reopen, to, onClose }: { task: Task; re
 /** "[to review] → [completed]": the state a confirm moves the task from and to. */
 export function StateChange({ task, to: toChip }: { task: Task; to: StatusChip }) {
   const blocked = useReadyBlocked(task);
-  const from = statusChipView(statusChips(task, { blocked })[0] ?? task.state);
+  const from = statusChipView(statusChip(task, { blocked }));
   const to = statusChipView(toChip);
   return (
     <p className="flex flex-wrap items-center gap-2">

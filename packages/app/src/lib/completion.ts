@@ -1,7 +1,7 @@
 import type { CompletionPreview, HarnessDescriptor, Provenance, Task } from "../api/types.ts";
 import { canFinishElsewhere } from "./agentRun.ts";
 import { relativeTime } from "./format.ts";
-import { statusChips, waitTarget, type StatusChip } from "./tasks.ts";
+import { openStatus, waitTarget, type StatusChip } from "./tasks.ts";
 
 type Dependent = CompletionPreview["dependents"][number];
 
@@ -43,7 +43,7 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
   return closureFor(provenance, harness)?.via ?? "via harness";
 }
 
-type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun"> &
+type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "sessionActivity" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun"> &
   Partial<Pick<Task, "runDiscardedAt" | "launchAttempt">>;
 
 /**
@@ -75,7 +75,7 @@ export const canDiscardRun = (t: Pick<Task, "state" | "acceptanceId" | "agentRun
  */
 export function stateMoves(t: MoveTask, accepted: ReadonlySet<number>): StateMove[] {
   if (t.acceptanceId !== null) {
-    const to = statusChips({ state: t.state, readiness: readinessWithout(t, accepted), acceptanceId: null })[0] ?? t.state;
+    const to = openStatus({ state: t.state, readiness: readinessWithout(t, accepted) });
     return [{ kind: "uncomplete", to, detail: "clears acceptance", disabled: false }];
   }
   const report: StateMove[] = canFinishElsewhere(t) ? [{ kind: "report", to: "completed", detail: "finished elsewhere", disabled: false }] : [];
@@ -112,7 +112,13 @@ export function stateSummary(t: StateTask, now: number = Date.now(), harness?: P
   if (t.acceptanceId !== null) {
     const via = autoCompletedMeta(t.completionProvenance, harness);
     const accepted = t.completedAt === null ? "Accepted" : `Accepted ${relativeTime(t.completedAt, now)}`;
-    const moved = isActiveState(t.state) ? " Execution moved on since." : isEndedState(t.state) ? ` Run ended ${t.state}.` : "";
+    // The session went on after completion (a follow-up turn); an active state is legacy data from before completion was terminal.
+    const moved =
+      t.sessionActivity !== null || isActiveState(t.state)
+        ? " The session continued after completion. This result stays until a new done report replaces it, or you reopen."
+        : isEndedState(t.state)
+          ? ` Run ended ${t.state}.`
+          : "";
     return `${accepted}${via === null ? "" : ` ${via}`}.${moved}`;
   }
   if (t.agentRun?.active === true) return "Agent-run. Stage watches no session; it waits for a report.";

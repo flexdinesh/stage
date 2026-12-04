@@ -328,11 +328,14 @@ moved elsewhere, wrong when the same session reported.
   follow-up turn after done, moves the task as usual and may infer
   completion. Best effort: a stale stored observation holds nothing.
 - **No double completion.** `InferCompletion` locks the task row as the
-  report does, and inference needs an uncompleted task. A `done`
+  report does, and inference needs an uncompleted task. ~~A `done`
   self-report on a completed task (inferred from the session's closure,
   or by a person) appends its summary as a note and the event `reported
   done by agent|you; already completed`, changes no acceptance and
-  returns `acceptanceId: null`; `failed` is still 409.
+  returns `acceptanceId: null`~~; `failed` is still 409. *Amended by
+  [ADR 0030](0030-one-task-status.md):* completion is terminal, so a
+  follow-up turn no longer moves a completed task, and a `done` report on
+  it replaces the accepted result as a new revision.
 
 Storage: paired migration 0067 `self_reports` adds
 `agent_claims.self_report` and `agent_claims.execution_id`, expand only,

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
-import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, statusChips, waitTarget } from "../src/lib/tasks.ts";
+import { TASK_STATUSES } from "../src/api/types.ts";
+import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, openStatus, sessionActivityMeta, statusChip, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
-  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", readiness: null, needs: [], ...extra,
+  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", status: "backlog", sessionActivity: null, readiness: null, needs: [], ...extra,
 });
 
 test("only backlog work is fully editable", () => {
@@ -80,11 +81,14 @@ test("HTTP contract: needs and trees calls", async () => {
   ]);
 });
 
-test("a completed task shows one chip unless execution is active again", () => {
-  // An ended run (or none) stays unsaid: completed is the whole story.
-  for (const state of ["done", "backlog", "failed", "interrupted", "cancelled"]) assert.deepEqual(statusChips(task(1, { state, acceptanceId: 9 })), ["completed"]);
-  for (const state of ["running", "needs_input", "launching"])
-    assert.deepEqual(statusChips(task(1, { state, acceptanceId: 9 })), ["completed", state]);
+test("a task shows exactly one chip: its server-derived status", () => {
+  for (const status of TASK_STATUSES) assert.equal(statusChip(task(1, { status })), status, status);
+});
+
+test("a completed task whose session went on still shows only completed", () => {
+  for (const sessionActivity of ["active", "needs_input"]) {
+    assert.equal(statusChip(task(1, { state: "done", status: "completed", acceptanceId: 9, sessionActivity })), "completed", sessionActivity);
+  }
 });
 
 test("stop is never offered for agent-run work: Stage follows no session of it", () => {
@@ -95,24 +99,24 @@ test("stop is never offered for agent-run work: Stage follows no session of it",
   assert.equal(canStop(task(1, { ...live, agentRun: { active: false, tookOver: true } })), true);
 });
 
-test("a finished run not completed yet reads to review", () => {
-  assert.deepEqual(statusChips(task(1, { state: "done" })), ["to_review"]);
+test("a ready task its connection cannot launch reads backlog; other statuses stay", () => {
+  assert.equal(statusChip(task(1, { status: "ready" }), { blocked: true }), "backlog");
+  assert.equal(statusChip(task(1, { status: "ready" }), { blocked: false }), "ready");
+  for (const status of TASK_STATUSES.filter((s) => s !== "ready")) assert.equal(statusChip(task(1, { status }), { blocked: true }), status, status);
 });
 
-test("open tasks show readiness in backlog, else their execution state", () => {
-  assert.deepEqual(statusChips(task(1, { readiness: "ready" })), ["ready"]);
-  assert.deepEqual(statusChips(task(1, { readiness: "blocked", needs: [3] })), ["blocked"]);
-  assert.deepEqual(statusChips(task(1)), ["backlog"]);
-  assert.deepEqual(statusChips(task(1, { state: "running" })), ["running"]);
-  assert.deepEqual(statusChips(task(1, { state: "failed" })), ["failed"]);
+test("openStatus derives an open task's status as the server does", () => {
+  assert.equal(openStatus({ state: "done", readiness: null }), "to_review");
+  assert.equal(openStatus({ state: "backlog", readiness: "ready" }), "ready");
+  assert.equal(openStatus({ state: "backlog", readiness: "blocked" }), "blocked");
+  assert.equal(openStatus({ state: "backlog", readiness: null }), "backlog");
+  for (const state of ["launching", "running", "needs_input", "failed", "interrupted", "cancelled"]) assert.equal(openStatus({ state, readiness: null }), state);
 });
 
-test("a ready task its connection cannot launch reads backlog; other chips stay", () => {
-  assert.deepEqual(statusChips(task(1, { readiness: "ready" }), { blocked: true }), ["backlog"]);
-  assert.deepEqual(statusChips(task(1, { readiness: "ready" }), { blocked: false }), ["ready"]);
-  assert.deepEqual(statusChips(task(1, { readiness: "blocked", needs: [3] }), { blocked: true }), ["blocked"]);
-  assert.deepEqual(statusChips(task(1, { state: "failed" }), { blocked: true }), ["failed"]);
-  assert.deepEqual(statusChips(task(1, { state: "backlog", acceptanceId: 9 }), { blocked: true }), ["completed"]);
+test("a completed task's session activity is neutral row meta", () => {
+  assert.equal(sessionActivityMeta({ sessionActivity: "active" }), "session active");
+  assert.equal(sessionActivityMeta({ sessionActivity: "needs_input" }), "session needs input");
+  assert.equal(sessionActivityMeta({ sessionActivity: null }), null);
 });
 
 test("a finished run is held for review only while uncompleted under a required policy", () => {
