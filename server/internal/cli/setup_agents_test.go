@@ -167,4 +167,17 @@ func TestSkillNamesTheCLI(t *testing.T) {
 	if !strings.HasPrefix(s, "---\nname: stage-dev\ndescription: ") || !strings.Contains(s, "`stage-dev call NAME") || !strings.Contains(s, agenttools.Guide("stage-dev")) {
 		t.Fatalf("skill:\n%s", s)
 	}
+	// Run a tree follows the guide: Copy for agent's tree prompt leans on it for coordinator and solo runs.
+	_, run, ok := strings.Cut(s, agenttools.Guide("stage-dev"))
+	if !ok || !strings.HasPrefix(run, "\n\n## Run a tree\n") || !strings.HasSuffix(run, "\n") {
+		t.Fatalf("Run a tree section after the guide:\n%s", run)
+	}
+	for _, w := range []string{"Coordinator (your harness can start sessions or subagents)", "Solo (no way to start sessions)", "stage-dev tree show ID --brief", "stage-dev next --tree ID --claim", "attach_session"} {
+		if !strings.Contains(run, w) {
+			t.Errorf("Run a tree missing %q", w)
+		}
+	}
+	if strings.Contains(s, "{cli}") {
+		t.Error("skill still has a {cli} placeholder")
+	}
 }

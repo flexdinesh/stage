@@ -120,13 +120,16 @@ export const sessionUnfollowed = (t: Pick<Task, "agentRun">) => t.agentRun?.acti
 /** A reported pull request as a link target: only http(s), else shown as text. */
 export const httpUrl = (value: string | undefined): string | null => (value !== undefined && /^https?:\/\//i.test(value) ? value : null);
 
-/** Hand to agent's pickup text for a task: its link and the claim, work, report loop. */
+/** Copy for agent's prompt for a task: its link and the claim, work, report loop. */
 export const taskPickupText = (link: StageLink, id: number) =>
   `Pick up Stage task #${id} (${taskUrl(link, id)}): claim it, do the work, then report done with a summary.`;
 
-/** Hand to agent's pickup text for a tree (it is run by agent by the time this is copied). */
+/**
+ * Copy for agent's prompt for a tree run by agent: coordinate (a session per ready task) where the harness can start
+ * sessions, else work the tasks in order. The Stage skill's Run a tree section carries the rest.
+ */
 export const treePickupText = (link: StageLink, id: number) =>
-  `Pick up Stage tree #${id} (${treeUrl(link, id)}): claim its ready tasks in dependency order and report each one when done.`;
+  `Run Stage tree #${id} (${treeUrl(link, id)}) with the Stage skill: coordinate it, one new session per ready task, if your harness can start sessions; otherwise work its tasks yourself in order.`;
 
 /** States an agent can take a task from: not run yet, or a run that ended without a result. */
 const HANDABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "cancelled"];
@@ -134,24 +137,11 @@ const HANDABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "can
 type HandTask = Pick<Task, "state" | "acceptanceId" | "archivedAt" | "treeStatus" | "agentRun">;
 
 /**
- * Hand to agent is offered: open work an agent could claim (not run yet, or ended without a result), not archived,
+ * Copy for agent is offered: open work an agent could claim (not run yet, or ended without a result), not archived,
  * not in a closed tree, and not already agent-run. A blocked member is offered too: its brief says what it waits on.
  */
 export const canHandToAgent = (t: HandTask) =>
   t.acceptanceId === null && t.archivedAt === null && (t.treeStatus === null || t.treeStatus === "open") && !isAgentRun(t) && HANDABLE.includes(t.state);
-
-/**
- * What handing a task to an agent changes first. Work that already ran is claimed as is (a takeover). A backlog task
- * run by Stage becomes run by agent: a standalone task on its own (it then waits in Ready for pickup), a member only
- * through its tree, which a person confirms, since Stage then stops launching every member.
- */
-export type HandOff = { kind: "none" } | { kind: "task" } | { kind: "tree"; treeId: number; treeTitle: string };
-
-export function handOff(t: Pick<Task, "state" | "runBy" | "treeId" | "treeTitle">): HandOff {
-  if (t.state !== "backlog" || t.runBy === "agent") return { kind: "none" };
-  if (t.treeId === null) return { kind: "task" };
-  return { kind: "tree", treeId: t.treeId, treeTitle: t.treeTitle ?? `tree ${t.treeId}` };
-}
 
 /**
  * The Agent view's opening line: Stage follows no session for the task, and either the agent is on it or how its run

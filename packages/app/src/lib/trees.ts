@@ -445,6 +445,33 @@ export function runByCaption(t: Pick<Task, "needs" | "runBy">): string {
   return agent ? "Reads ready when its needs are completed; an agent claims it, or you start it." : "Starts on its own once every need is completed.";
 }
 
+/**
+ * Who runs it, as the tree and task pages' two choices say it: a title and the steps that path takes. `start` is the
+ * tree's first step (its roots wait for you); a standalone task has one step each.
+ */
+export const WHO_RUNS = {
+  tree: {
+    stage: { title: "Stage runs it", steps: ["you start the ready roots", "Stage launches each next task into your harness as its needs complete", "you review and accept here"] },
+    agent: { title: "My agent runs it", steps: ["Stage launches nothing", "you paste one prompt into any agent", "it coordinates: one session per task, each claims and reports back"] },
+  },
+  task: {
+    stage: { title: "Stage runs it", steps: ["Start launches it into your harness and Stage follows the session"] },
+    agent: { title: "My agent runs it", steps: ["paste one line into any agent; it claims the task and reports back"] },
+  },
+} satisfies Record<"tree" | "task", Record<RunBy, { title: string; steps: string[] }>>;
+
+/** Any member has run, been claimed or completed: the tree's who-runs-it choice folds to one line. */
+export const treeStarted = (tasks: readonly Pick<Task, "state" | "acceptanceId" | "agentRun">[]) =>
+  tasks.some((t) => t.state !== "backlog" || t.acceptanceId !== null || t.agentRun !== null);
+
+/**
+ * Members Stage launches on its next reconcile when the tree switches back to run by Stage (ADR 0023): backlog
+ * members with needs, all completed (they read ready), a harness to launch into and no open claim. Roots wait for a
+ * start whoever runs the tree, so they never count.
+ */
+export const stageLaunches = <T extends Pick<Task, "id" | "state" | "needs" | "readiness" | "connectionId" | "acceptanceId" | "agentRun">>(tasks: readonly T[]): T[] =>
+  tasks.filter((t) => t.state === "backlog" && t.needs.length > 0 && t.readiness === "ready" && t.connectionId !== null && t.acceptanceId === null && t.agentRun?.active !== true);
+
 /** What run by means for a standalone task. */
 export const standaloneRunByCaption = (runBy: RunBy) =>
   runBy === "agent" ? "An agent picks it up through Stage and reports back. You can still start it." : "You start it, and Stage launches and follows its session.";

@@ -281,7 +281,7 @@ export function createApi(transport: Transport) {
     previewLaunchLink: (id: number, link: string) => apiFetch<LaunchLinkPreview>(`/tasks/${id}/launch-link/preview`, { method: "POST", body: { link } }),
     attachLaunchLink: (id: number, link: string, preview: LaunchLinkPreview) => apiFetch<Task>(`/tasks/${id}/launch-link`, { method: "POST", body: { link, attempt: preview.attempt, revision: preview.revision, environment: preview.environment } }),
     task: (id: number) => apiFetch<TaskDetail>(`/tasks/${id}`),
-    /** The task with its pickup brief: what an agent needs to claim and run it anywhere (Hand to agent). */
+    /** The task with its pickup brief: what an agent needs to claim and run it anywhere (Full brief). */
     taskBrief: (id: number) => apiFetch<TaskWithBrief>(`/tasks/${id}?brief=1`),
     taskSession: (id: number, attempt: number) => apiFetch<TaskSessionSnapshot>(`/tasks/${id}/sessions/${attempt}`),
     completionPreview: (id: number) => apiFetch<CompletionPreview>(`/tasks/${id}/completion-preview`),
@@ -343,7 +343,7 @@ export function createApi(transport: Transport) {
     trees: (q: TreeListQuery = {}) =>
       apiFetch<TreeList>(`/trees${toQuery({ status: q.status, completedFrom: q.completedFrom, project: q.project })}`),
     tree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}`),
-    /** The tree with its brief: ordering rules and each member, for an agent running it (Hand to agent). */
+    /** The tree with its brief: ordering rules and each member, for an agent running it (Full brief). */
     treeBrief: (id: number) => apiFetch<TreeWithBrief>(`/trees/${id}?brief=1`),
     createTree: (body: CreateTreeRequest) => apiFetch<TreeDetail>("/trees", post(body)),
     updateTree: (id: number, body: UpdateTreeRequest) => apiFetch<TreeDetail>(`/trees/${id}`, patch(body)),

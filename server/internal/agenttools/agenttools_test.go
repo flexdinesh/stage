@@ -1140,6 +1140,18 @@ func TestGuideNamesEveryInterface(t *testing.T) {
 	}
 }
 
+func TestGuideSummarizesRunningATree(t *testing.T) {
+	g := agenttools.Guide("stage")
+	for _, w := range []string{"coordinate it when your harness can start sessions or subagents", "claim_next {treeId}", "Run a tree section"} {
+		if !strings.Contains(g, w) {
+			t.Errorf("guide missing %q", w)
+		}
+	}
+	if strings.Contains(g, "## Run a tree") {
+		t.Error("the full Run a tree section belongs to the skill, not the MCP instructions")
+	}
+}
+
 func TestGuideNamesInstalledCLI(t *testing.T) {
 	g := agenttools.Guide("stage-dev")
 	for _, w := range []string{"the stage-dev CLI (stage-dev help;", "stage-dev call TOOL JSON", "through stage-dev task, tree,", "Run stage-dev help"} {

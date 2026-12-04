@@ -10,7 +10,6 @@ import {
   canFinishElsewhere,
   canHandToAgent,
   claimSessionRows,
-  handOff,
   finishedElsewhereRequest,
   httpUrl,
   isAgentRun,
@@ -31,12 +30,12 @@ const run = (extra = {}) => ({
 });
 const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
 
-test("Hand to agent's pickup text names the task or tree, its link, and the claim, work, report loop", () => {
+test("Copy for agent's prompt names the task or tree and its link; a tree's defers to the Stage skill, coordinating where it can", () => {
   assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
-  // The tree is run by agent before its text is offered.
+  // Offered once the tree is run by agent: coordinate (a session per ready task) where the harness can, else solo.
   assert.equal(
     treePickupText(link, 4),
-    "Pick up Stage tree #4 (http://localhost:7380/trees/4): claim its ready tasks in dependency order and report each one when done.",
+    "Run Stage tree #4 (http://localhost:7380/trees/4) with the Stage skill: coordinate it, one new session per ready task, if your harness can start sessions; otherwise work its tasks yourself in order.",
   );
   // Links come from the host (a desktop deep link, a served origin).
   assert.match(taskPickupText((p) => `stage:/${p}`, 3), /\(stage:\/\/tasks\/3\)/);
@@ -169,16 +168,6 @@ test("Hand to agent is offered on open work an agent could take, never on agent-
   assert.equal(canHandToAgent(open({ treeStatus: "open" })), true);
 });
 
-const handTask = (extra = {}) => ({ state: "backlog", runBy: "stage", treeId: null, treeTitle: null, ...extra });
-
-test("handing off switches a backlog standalone task, asks to switch a member's tree, and claims work that ran as is", () => {
-  assert.deepEqual(handOff(handTask()), { kind: "task" });
-  assert.deepEqual(handOff(handTask({ treeId: 4, treeTitle: "Ship auth" })), { kind: "tree", treeId: 4, treeTitle: "Ship auth" });
-  assert.deepEqual(handOff(handTask({ treeId: 4 })), { kind: "tree", treeId: 4, treeTitle: "tree 4" });
-  assert.deepEqual(handOff(handTask({ runBy: "agent" })), { kind: "none" });
-  assert.deepEqual(handOff(handTask({ runBy: "agent", treeId: 4 })), { kind: "none" });
-  assert.deepEqual(handOff(handTask({ state: "failed", treeId: 4 })), { kind: "none" }, "a takeover needs no switch");
-});
 
 test("an agent-run row previews its latest note; the Agent view opens for open and reported claims", () => {
   assert.equal(agentNotePreview(task()), null);

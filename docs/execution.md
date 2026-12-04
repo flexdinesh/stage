@@ -568,10 +568,13 @@ briefs.
 
 ### In the app
 
-A person hands work to an agent with Hand to agent
-([ADR 0027](adr/0027-agent-run-work-in-the-app.md)): it sets a standalone
-backlog task to run by agent (a backlog member through its tree, after a
-confirm), then offers the pickup text or the task's pickup brief
+A person picks who runs a tree or standalone task in its Who runs it
+choice ([ADR 0027](adr/0027-agent-run-work-in-the-app.md#who-runs-it)):
+switching to agent launches nothing; switching a tree back to Stage
+confirms the members the next reconcile launches. Run by agent, Copy for
+agent copies a short prompt (a tree's tells the agent to coordinate with
+the Stage skill, one session per ready task, else work solo), and Full
+brief offers the task's pickup brief
 (`GET /api/tasks/:id?brief=1`, built by the coordinator from the claim
 brief's task block, the accepted handoffs and a claim line for the task's
 state) or the tree brief. The Dashboard reads ready work run by agent as
