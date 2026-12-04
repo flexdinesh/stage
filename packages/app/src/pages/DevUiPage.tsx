@@ -179,7 +179,7 @@ function continueInCaps(unavailable?: string): Capabilities {
     options: [{
       id: "continueIn", kind: "choice", label: "Continue in", values: ["cli", "desktop"],
       valueLabels: { cli: "Claude Code CLI", desktop: "Claude Desktop" },
-      valueNotes: { desktop: "Claude Code can't start a session in Claude Desktop. Stage starts it in the Claude Code CLI and moves it to Claude Desktop when the first turn ends." },
+      valueNotes: { desktop: "Claude Code can't start a session in Claude Desktop. Stage starts it in the Claude Code CLI and moves it to Claude Desktop when the first turn ends. If Claude first asks a question or for permission, Stage has it end the turn and restate the ask; you answer in Claude Desktop." },
       default: unavailable === undefined ? "desktop" : "cli",
       fixed: true,
       ...(unavailable === undefined ? {} : { unavailableValues: { desktop: unavailable } }),

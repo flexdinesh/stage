@@ -376,6 +376,12 @@ func (h *Hooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if versioned {
 		output, hasDelivery = h.deliveryOutput(in)
 	}
+	// A held request is open before its nudge goes out, so the read it
+	// wakes sees it (a Claude Desktop park answers it, desktop.go).
+	var held *pendingRequest
+	if !hasDelivery && in.Event == eventPermissionRequest && in.ToolName != "" {
+		held = h.add(in)
+	}
 	// Activity is polled. Tool boundaries and a Stop that continues the
 	// turn do not announce a roster state change.
 	h.accept(Nudge{Session: in.Session, Event: in.Event, NotificationType: in.NotificationType, At: h.now()}, !hasDelivery && !isToolHook(in.Event))
@@ -384,23 +390,22 @@ func (h *Hooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(output)
 		return
 	}
-	if in.Event == eventPermissionRequest && in.ToolName != "" {
-		h.hold(w, r, in)
+	if held != nil {
+		h.hold(w, r, held)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// hold keeps a PermissionRequest open until it is answered (200 with the
+// hold keeps PermissionRequest p open until it is answered (200 with the
 // decision) or released (204, no decision). Claude closing the connection
 // drops it.
-func (h *Hooks) hold(w http.ResponseWriter, r *http.Request, in hookInput) {
+func (h *Hooks) hold(w http.ResponseWriter, r *http.Request, p *pendingRequest) {
 	// The server's read and write bounds would end the request while it
 	// waits; they apply again to the answer.
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
-	p := h.add(in)
 	var body []byte
 	select {
 	case body = <-p.answer:

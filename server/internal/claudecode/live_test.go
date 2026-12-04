@@ -310,6 +310,70 @@ func TestLiveClaude(t *testing.T) {
 	await(o.Session, "interrupted")
 	pushed(o.Session, "interrupted") // SessionEnd
 
+	// A Claude Desktop park (ADR 0005 E13): denying a held permission
+	// prompt or question with the park message ends the turn (the session
+	// list leaves the prompt, the transcript's turn is over) with a reply
+	// that restates it, so the handoff would run; the tool never runs and
+	// Claude doesn't ask again. A reply that asks lists as blocked with no
+	// waitingFor (E12), which the handoff takes as a turn over.
+	for _, probe := range []struct{ req, prompt, kind string }{
+		{"live-park-bash", "Use the Bash tool to run exactly: touch stage-live-parked.txt. Then reply done.", "approval"},
+		{"live-park-ask", "Use the AskUserQuestion tool to ask me whether the new file should be named alpha.txt or beta.txt. Then create it with the Bash tool.", "question"},
+	} {
+		_, o = launch(probe.req, plain, "root", "manual", probe.prompt)
+		await(o.Session, "needs_input")
+		var held []execution.Request
+		for deadline := time.Now().Add(30 * time.Second); len(held) == 0; time.Sleep(time.Second) {
+			if held, err = a.Requests(ctx, o.Session); err != nil || time.Now().After(deadline) {
+				t.Fatalf("%s requests %+v %v", probe.req, held, err)
+			}
+		}
+		if held[0].Kind != probe.kind {
+			t.Fatalf("%s request %+v", probe.req, held[0])
+		}
+		if err := a.ParkRequest(ctx, o.Session.ExternalSessionID); err != nil {
+			t.Fatalf("%s park: %v", probe.req, err)
+		}
+		id := o.Session.ExternalSessionID
+		logPath := filepath.Join(au.ProjectsDirectory, claudecode.EncodeProject(plain), id+".jsonl")
+		var entry claudecode.Entry
+		var tr claudecode.Transcript
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			var listed bool
+			if res, err := cli.Run(ctx, "", "agents", "--json", "--all"); err == nil {
+				if es, err := claudecode.ParseRoster([]byte(res.Stdout)); err == nil {
+					for _, e := range es {
+						if e.SessionID == id {
+							entry, listed = e, true
+						}
+					}
+				}
+			}
+			tr, err = claudecode.ReadTranscript(logPath)
+			if listed && err == nil && entry.WaitingFor == "" && entry.Status != "waiting" && entry.State != "working" && tr.TurnOver {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s turn never ended after the park: %+v turnOver %v %v", probe.req, entry, tr.TurnOver, err)
+			}
+		}
+		if strings.TrimSpace(tr.Reply) == "" {
+			t.Fatalf("%s parked without a reply", probe.req)
+		}
+		if block, err := a.DesktopBlock(ctx, id); err != nil || block != "" {
+			t.Fatalf("%s handoff blocked after the park: %q %v", probe.req, block, err)
+		}
+		if rs, _ := a.Requests(ctx, o.Session); len(rs) != 0 {
+			t.Fatalf("%s asked again after the park: %+v", probe.req, rs)
+		}
+		t.Logf("%s park: state %s status %q; reply %q", probe.req, entry.State, entry.Status, tr.Reply)
+	}
+	for _, name := range []string{"stage-live-parked.txt", "alpha.txt", "beta.txt"} {
+		if _, err := os.Stat(filepath.Join(plain, name)); err == nil {
+			t.Fatalf("a parked tool ran: %s exists", name)
+		}
+	}
+
 	// A worktree per attempt, in the repository.
 	_, o = launch("live-wt", repo, "worktree", "", "Without using any tools, reply with exactly: stage wt ok")
 	done = await(o.Session, "done")

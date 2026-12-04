@@ -303,6 +303,23 @@ them. 2, 3, 13 and 14 come from the evidence.
     there. Where Claude Desktop can't exist (another platform, no state
     folder) the option and action are not declared; where it can but
     isn't ready, only the action is not.
+    **Park (first prompt).** Many first turns stop on a permission prompt
+    or question, so the turn never ends and the session never moves. A
+    pending session waiting on a prompt whose PermissionRequest hook Stage
+    holds is parked, once per session: the adapter answers that hook
+    itself with `deny` and a park message (the model reads it as the
+    tool's result, E11), telling it to end the turn at once with a short
+    reply that restates the question or the action it needs approved.
+    The turn ends ([E13](#e13-park)) and the handoff runs as above; the
+    user's first message in Claude Desktop answers the restated ask, the
+    substitute for a prompt Stage can't send there. The action parks a
+    waiting session the same way. Marker `parked` holds the park time,
+    cleared when Claude asks again (the prompt stays answerable in Stage
+    and in Claude, and the session moves once that turn ends); a park
+    whose turn hasn't ended after 2 minutes fails with the reason. No
+    held hook (Stage restarted, an adopted or tracked session, hooks off)
+    or a terminal session: still blocked, answer first. A prompt answered
+    first, in Stage or Claude, is never parked.
     The documented behavior is not yet verified against a real Mac
     (`claude agents` listing after handoff, exit codes, a launchd service
     opening Desktop); revisit the success check and the stop-first step
@@ -560,6 +577,19 @@ trusted one (cleaned up with `rm` and `purge`):
 | A turn that ended asking (`state: blocked`, `status: idle`, no `waitingFor`) | `stop` lists it `state: stopped`; a resume with a message starting `-` after `--` wakes it (`working`, then `done` with the answer) |
 | `--` before the message | not a flag: the session wakes, no copy |
 | Resume right after `stop` (no gap) | a copy: the list already shows no `pid`, but the old process is still ending. Waiting until the old pid is gone (321 ms here) and then resuming wakes the session; `mise run claude:live` caught it |
+
+### E13 Park
+
+Claude Desktop park (decision 19), claude 2.1.336, 2026-12-04,
+`--bg --permission-mode manual --settings <file>`, haiku, Linux, through
+`mise run claude:live` (`ParkRequest` sends the park denial; the Desktop
+step itself needs a Mac and is not covered):
+
+| Probe | Result |
+| --- | --- |
+| Bash prompt (roster `blocked`, `waitingFor: "permission prompt"`), park denial | the tool doesn't run; the turn ends: transcript turn over, roster `state: blocked`, `status: idle`, no `waitingFor` (a reply that asks, E12), so the handoff gate passes. Reply: "The file `stage-live-parked.txt` was not created. The Bash call returned an error saying the session is moving to Claude Desktop and asking me not to retry. I did not retry. Do you want me to run `touch stage-live-parked.txt` again, or will you run it from Claude Desktop?" |
+| AskUserQuestion (`waitingFor: "input needed"`), park denial | same end state; the reply restates the question: "The question tool is unavailable in this session, so I haven't created the file yet. Which name should the new file use: **alpha.txt** or **beta.txt**? Once you answer, I'll create it with Bash." |
+| After either | no new PermissionRequest; no tool ran |
 
 ## Approval routes
 

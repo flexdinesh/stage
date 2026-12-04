@@ -1803,12 +1803,42 @@ to run on that machine.
   session" in the output. Success leaves `open-<uuid>`, failure
   `failed-<uuid>` with the reason, never retried. The observation carries
   the fact `continueIn` ("Continue in": "Claude Desktop after this turn",
-  "Claude Desktop", or a warning "Couldn't open in Claude Desktop:
-  <reason>"), and `openDesktop` is unavailable while a background turn runs
-  ("Running. Open it in Claude Desktop when the turn ends."), waits on a
-  prompt, or a terminal or other app runs the session. The action runs the
-  same handoff on any Claude session and records `open-<uuid>`; on an open
-  session it reopens it. Once open, **Links** `command` is `claude
+  "Moving to Claude Desktop", "Claude Desktop", or a warning "Couldn't
+  open in Claude Desktop: <reason>"), and `openDesktop` is unavailable
+  while a background turn runs ("Running. Open it in Claude Desktop when
+  the turn ends."), waits on a prompt Stage doesn't hold ("Waiting on a
+  permission prompt or question. Answer it first."), or a terminal or
+  other app runs the session. **Park:** a first turn that stops on a
+  prompt never ends, so when an observation shows a pending session
+  `blocked` on a prompt whose PermissionRequest hook Stage holds, the
+  adapter parks it once: it checks a fresh session list still shows it
+  waiting, writes `parked-<uuid>` (the park time), and answers the hook
+  `{"behavior":"deny","message":<park message>}`, which tells the model
+  to end its turn at once with a short reply restating the question or
+  the action it needs approved. The hook registers before its nudge, so
+  the read the hook wakes sees it. A prompt answered first (in Stage, or
+  in Claude: the list no longer shows it waiting) is not parked and the
+  marker stays `pending`. While parked the session reads `running` until
+  Claude takes the denial (a blocked state with no held prompt), the
+  parked request is never listed, and the turn's end (often `blocked`,
+  `idle`, no `waitingFor`: a reply that asks, ADR 0005 E13) runs the
+  handoff above. If Claude asks again, that prompt stays answerable in Stage and
+  Claude, the marker's time is cleared (no timeout), `openDesktop` says
+  "Claude asked again. Answer it first; the session moves to Claude
+  Desktop when the turn ends.", and the session moves once that turn
+  ends; a session parks only once. A park whose turn hasn't ended after 2
+  minutes becomes `failed-<uuid>` ("Claude didn't end its turn when
+  asked. Use Open in Claude Desktop once it does."). Without a held
+  prompt (Stage restarted, an adopted or tracked session, hooks off) or
+  in a terminal session nothing is parked. The action runs the same
+  handoff on any Claude session whose turn is over and records
+  `open-<uuid>`; on an open session it reopens it. On a session waiting
+  on a held prompt it is available: it records `pending`, parks it and
+  answers "Moving to Claude Desktop. Claude ends its turn and restates
+  what it needs; answer it there." (or, answered first, "The prompt was
+  answered first. The session moves to Claude Desktop when the turn
+  ends."); while parked it is `Busy` ("Moving to Claude Desktop once
+  Claude ends its turn."). Once open, **Links** `command` is `claude
   --desktop --resume <uuid>`, and send, steer and queue are `Busy` ("This
   session continues in Claude Desktop; reply there."); Stage keeps
   observing the session list and transcript.
