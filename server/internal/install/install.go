@@ -158,16 +158,23 @@ func permErr(err error, path string) error {
 }
 
 // recover finishes an interrupted activation: the app directory missing
-// with a previous one present means the swap stopped halfway.
+// with a previous one present (at any spot an installer used) means the
+// swap stopped halfway.
 func recoverActivation(d Deps, l Layout, rec *Record) (*Record, error) {
 	if rec == nil || rec.State != StateActivating {
 		return rec, nil
 	}
 	_, appErr := os.Lstat(rec.App)
-	_, prevErr := os.Lstat(rec.App + ".prev")
+	prev := ""
+	for _, p := range append(prevPaths(l), rec.App+".prev") {
+		if _, err := os.Lstat(p); err == nil {
+			prev = p
+			break
+		}
+	}
 	switch {
-	case errors.Is(appErr, fs.ErrNotExist) && prevErr == nil:
-		if err := os.Rename(rec.App+".prev", rec.App); err != nil {
+	case errors.Is(appErr, fs.ErrNotExist) && prev != "":
+		if err := os.Rename(prev, rec.App); err != nil {
 			return nil, permErr(err, rec.App)
 		}
 		d.logf("recovered an interrupted update: restored %s %s", l.AppName, rec.From)
@@ -289,6 +296,7 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		if err := writeRecord(l.Record, prior); err != nil {
 			return permErr(err, l.Record)
 		}
+		discardPrev(ctx, d, l, res)
 		res.Message = fmt.Sprintf("%s %s is already installed (%s mode)", l.AppName, m.Version, mode)
 		pathNote(d, l, res)
 		return nil
@@ -362,6 +370,9 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		}
 		res.Desktop = "relaunched"
 	}
+	// The record is active: an older previous version (or one at a spot an
+	// earlier installer used) is no longer needed.
+	discardPrev(ctx, d, l, res)
 
 	rec := &Record{
 		Identity: d.Identity, Channel: m.Channel, Mode: mode, Version: m.Version, Commit: m.Commit,
@@ -450,6 +461,7 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		relaunch()
 		return permErr(err, l.Record)
 	}
+	discardPrev(ctx, d, l, res)
 	relaunch()
 	if prior == nil {
 		res.Message = fmt.Sprintf("installed %s %s (%s mode)", l.AppName, m.Version, mode)
@@ -530,13 +542,62 @@ func stage(ctx context.Context, d Deps, l Layout, v *Verified, res *Result) (str
 	return app, cleanup, nil
 }
 
-// stagingParent is where staging goes: the root's staging dir when it
-// shares the app's filesystem (Linux, headless), else next to the app.
+// nearRoot reports whether staging and the previous version go under the
+// root: it holds the app (Linux, headless) or shares its filesystem (macOS,
+// usually), so the swap is a rename and no extra bundle sits in
+// ~/Applications.
+func nearRoot(l Layout) bool {
+	return within(l.App, l.Root) || sameVolume(l.Root, filepath.Dir(l.App))
+}
+
+// stagingParent is where staging goes: the root's staging dir when
+// nearRoot, else next to the app.
 func stagingParent(l Layout) string {
-	if within(l.App, l.Root) {
+	if nearRoot(l) {
 		return l.Staging
 	}
 	return filepath.Dir(l.App)
+}
+
+// prevPath is where the previous version goes during an update: l.Prev
+// when nearRoot, else hidden next to the app.
+func prevPath(l Layout) string {
+	if nearRoot(l) {
+		return l.Prev
+	}
+	return fallbackPrev(l)
+}
+
+func fallbackPrev(l Layout) string {
+	return filepath.Join(filepath.Dir(l.App), ".stage-prev", filepath.Base(l.App))
+}
+
+// prevPaths are every spot a previous version may be: l.Prev, the
+// fallback, and the legacy one beside the app (before it moved under the
+// root).
+func prevPaths(l Layout) []string {
+	if within(l.App, l.Root) {
+		return []string{l.Prev}
+	}
+	return []string{l.Prev, fallbackPrev(l), l.App + ".prev"}
+}
+
+// discardPrev removes every previous version once nothing needs it for
+// rollback, unregistering each from Launch Services first so launchers drop
+// it. A copy it cannot remove is a warning, not a failure.
+func discardPrev(ctx context.Context, d Deps, l Layout, res *Result) {
+	for _, p := range prevPaths(l) {
+		if _, err := os.Lstat(p); err != nil {
+			continue
+		}
+		unregisterApp(ctx, d, l, p)
+		if err := os.RemoveAll(p); err != nil {
+			res.warn("could not remove the previous version %s: %v", p, err)
+		}
+	}
+	if !within(l.App, l.Root) {
+		_ = os.Remove(filepath.Dir(fallbackPrev(l))) // only when empty
+	}
 }
 
 // selfcheck runs the staged desktop app's STAGE_DESKTOP_SELFCHECK mode.
@@ -574,21 +635,25 @@ func lastJSONLine(out []byte) []byte {
 	return nil
 }
 
-// swapIn moves the app aside (to Prev, replacing an older one) and the
+// swapIn moves the app aside (to prevPath, replacing an older one) and the
 // staged app in. On a failed second rename it moves the app back.
 func swapIn(l Layout, staged string) (hadPrev bool, err error) {
-	if err := os.RemoveAll(l.Prev); err != nil {
+	prev := prevPath(l)
+	if err := os.RemoveAll(prev); err != nil {
 		return false, err
 	}
 	if _, err := os.Lstat(l.App); err == nil {
-		if err := os.Rename(l.App, l.Prev); err != nil {
+		if err := os.MkdirAll(filepath.Dir(prev), 0o700); err != nil {
+			return false, err
+		}
+		if err := os.Rename(l.App, prev); err != nil {
 			return false, err
 		}
 		hadPrev = true
 	}
 	if err := os.Rename(staged, l.App); err != nil {
 		if hadPrev {
-			_ = os.Rename(l.Prev, l.App)
+			_ = os.Rename(prev, l.App)
 		}
 		return false, err
 	}
@@ -638,6 +703,7 @@ func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior 
 		if worker {
 			rec.State, rec.From, rec.To = StateActive, "", ""
 			_ = writeRecord(l.Record, rec)
+			discardPrev(ctx, d, l, res)
 			relaunch()
 			return newErr(CodeNotRolled, fmt.Sprintf("check `%s worker service logs`; fix the cause and run `%s worker service restart`", filepath.Base(l.Link), filepath.Base(l.Link)),
 				"%s %s is installed but its worker did not start (%s); no previous version to roll back to", l.AppName, target.Version, why)
@@ -649,6 +715,8 @@ func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior 
 		res.Backup = latestBackup(dataDir)
 		rec.State, rec.From, rec.To = StateActive, "", ""
 		_ = writeRecord(l.Record, rec)
+		// The old binary refuses a migrated database: the copy is of no use.
+		discardPrev(ctx, d, l, res)
 		relaunch()
 		fix := fmt.Sprintf("check `%s service logs`; fix the cause and run `%s service restart`, or recover as docs/install.md#recovery describes", filepath.Base(l.Link), filepath.Base(l.Link))
 		if res.Backup != "" {
@@ -660,10 +728,11 @@ func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior 
 	failed := filepath.Join(stagingParent(l), ".stage-failed-"+target.Version)
 	_ = os.RemoveAll(failed)
 	if err := os.Rename(l.App, failed); err == nil {
-		err = os.Rename(l.Prev, l.App)
+		err = os.Rename(prevPath(l), l.App)
 		if err != nil {
 			_ = os.Rename(failed, l.App)
 		} else {
+			unregisterApp(ctx, d, l, failed)
 			_ = os.RemoveAll(failed)
 		}
 	}
