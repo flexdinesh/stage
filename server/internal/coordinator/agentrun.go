@@ -198,7 +198,7 @@ func (s *Service) readyLine(id int64, cli string) string {
 }
 
 // PickupBrief is what a person hands an agent to pick task t up (the app's
-// Hand to agent, get_task with brief), self-contained for an agent with no
+// Full brief, get_task with brief), self-contained for an agent with no
 // Stage skill (ADR 0028): how to reach Stage, the task, the accepted
 // results of its needs, what to do next given its state and, unless it is
 // completed, how to work, ask, report and release it once claimed.

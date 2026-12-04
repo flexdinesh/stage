@@ -31,10 +31,11 @@ Reach Stage
 Two ways to run work
 - Run by Stage: start_task, start_tree or a tree run by Stage launches each task into a new harness session and observes it. The launched session reports its task when it finishes.
 - Run by agent: you, or any agent, pull the work from Stage, do it (in this session, others or subagents) and report back. Stage launches nothing and watches no session for it; it records what you report.
+- Running a tree run by agent: coordinate it when your harness can start sessions or subagents (start one per ready task with that task's pickup line; each claims, works and reports it), otherwise work its ready tasks yourself in order with claim_next {treeId}. The Stage skill's Run a tree section has the full loop.
 - Choose who runs a tree when planning: runBy "stage" (default) or "agent"; members follow their tree, and a standalone task has its own runBy. Run by Stage: roots wait for a start, and other members launch once their needs are completed in Stage (a task added after its needs are completed launches at once; that is expected). Run by agent: Stage launches none of them on its own; members whose needs are completed read ready for you or another agent to claim (a person can still Start one). Pick agent when you or another agent will run the work, not to avoid launches you were asked for; ask the user if unsure. Review (tree, or a task's own) is optional by default: an agent's done report completes the task. Set review required only when the user wants to review results before dependents run. To run a tree's members yourself, set it to run by agent first: update_tree {id, runBy: "agent"} ({cli} tree edit ID --run-by agent); claim_task refuses a backlog member of a tree run by Stage.
 
 Pull work
-- list_ready ({cli} next) lists what you may take, oldest ready first: backlog tasks run by agent (standalone, or members of a tree run by agent whose needs are completed) with no open claim, in your session's project (pass project, all or treeId otherwise). claim_next ({cli} next --claim) takes the next one atomically, so two agents never get the same task. get_tree with brief=true ({cli} tree show ID --brief) gives a tree's order (members on one level may run in parallel; a task may start once every need is completed), prompts and accepted results; {cli} tree next ID prints its ready members with their briefs. get_task with brief=true ({cli} task show ID --brief) gives one task's prompt, accepted needs and how to claim it from its current state, self-contained for an agent without the Stage skill (a person's Hand to agent copies the same).
+- list_ready ({cli} next) lists what you may take, oldest ready first: backlog tasks run by agent (standalone, or members of a tree run by agent whose needs are completed) with no open claim, in your session's project (pass project, all or treeId otherwise). claim_next ({cli} next --claim) takes the next one atomically, so two agents never get the same task. get_tree with brief=true ({cli} tree show ID --brief) gives a tree's order (members on one level may run in parallel; a task may start once every need is completed), prompts and accepted results; {cli} tree next ID prints its ready members with their briefs. get_task with brief=true ({cli} task show ID --brief) gives one task's prompt, accepted needs and how to claim it from its current state, self-contained for an agent without the Stage skill (a person's Full brief copies the same).
 - claim_task ({cli} task claim ID) marks a task running and returns its brief: the prompt, each need's accepted result and how to report. Claims are exclusive to your session by default (another session's claim gets claim_held naming the holder; exclusive=false or --shared shares it). Notes keep a claim fresh; a claim with no note or report for a while reads stale, and Stage never releases it on its own.
 - Say who you are with reporter {label, harness, url} on claims and reports (--as LABEL --harness NAME --session-url URL), so the user sees it even when your harness has no Stage connection (the CLI fills in your harness's name and session id then). Subagents or other sessions working your claimed task list themselves with attach_session ({cli} task attach ID [--as L]).
 - Ask the user on a claimed task (from a session Stage launched, ask through your harness instead): report_task with state needs_input, question and options ({cli} task ask ID --question TEXT [--option O]... --wait). The task needs input and the user gets the needs-input notification and answers in Stage; the claim stays open. wait_task with question (the returned question.id) returns on the answer; get_task's agentInbox lists your questions with answers and the user's messages (notes left for you since the claim; wait_task messageAfter returns on a new one). One question at a time.
@@ -97,9 +98,36 @@ Stage owns projects, tasks, trees (dependencies), accepted results, schedules an
 
 `
 
+// runTree is the skill's Run a tree section, after the guide: how an agent
+// handed a tree (Copy for agent's prompt) coordinates it or works it solo.
+const runTree = `
+
+## Run a tree
+
+A person may hand you a tree with "Run Stage tree #N (link) with the Stage skill". Coordinate it when your harness can start other sessions or subagents; otherwise work it solo. Either way Stage records every claim and report, so the user follows the tree in Stage.
+
+Start
+- Read the tree: get_tree {id, brief: true} ({cli} tree show ID --brief): members, needs, levels (members on one level may run in parallel), prompts and accepted results.
+- It must be run by agent. If it is run by Stage, switch it (update_tree {id, runBy: "agent"}, {cli} tree edit ID --run-by agent) only when the user asked you to run it; otherwise ask.
+
+Coordinator (your harness can start sessions or subagents)
+- Don't claim or work the tasks yourself: you dispatch, watch and report to the user.
+- Loop: list the ready members (list_ready {treeId}, {cli} tree next ID). For each, start a new session or subagent and give it only that task's pickup line: "Pick up Stage task #N (<task link>): claim it, do the work, then report done with a summary." A worker without Stage's CLI, MCP or this skill gets the self-contained brief instead (get_task {id, brief: true}, {cli} task show ID --brief).
+- Each worker claims its task, works it and reports it (report_task, {cli} task done|fail ID). Ask workers to pass a reporter label ({cli} task claim ID --as LABEL) so the user tells them apart; subagents that share your session especially. A second session helping on a claimed task lists itself with attach_session ({cli} task attach ID).
+- Run members on one level in parallel, a few at a time unless the user gives a limit. Start a member only once every task it needs is completed in Stage: list_ready only lists those.
+- Wait for what you started (wait_task {id}, {cli} task wait ID, or your harness's own wait), then list ready members again and dispatch the next ones.
+- Review required (the tree's or a task's): a done report leaves the task done for a person to complete, and its dependents wait for that. Tell the user what awaits review rather than waiting silently.
+- A failed task or a worker's question: tell the user what happened and what you suggest. Don't retry blindly or answer a question meant for the user.
+- Record conclusions as a tree note (append_note {treeId, sourceTaskId}). Stop when every member is completed, or when what remains waits on the user, and say which.
+
+Solo (no way to start sessions)
+- Loop: take the next ready member (claim_next {treeId}, {cli} next --tree ID --claim), do the work, report it done with a summary and evidence ({cli} task done ID --summary TEXT), repeat.
+- Nothing ready while members still run elsewhere or await review: wait (wait_task) or stop and tell the user what remains.
+`
+
 // Skill is the SKILL.md `stage setup` writes for agents, naming cli.
 func Skill(cli string) string {
-	return strings.ReplaceAll(skill, "{cli}", cli) + Guide(cli) + "\n"
+	return strings.ReplaceAll(skill, "{cli}", cli) + Guide(cli) + strings.ReplaceAll(runTree, "{cli}", cli)
 }
 
 // RunnerGuide is the runner profile's MCP server instructions, naming cli.

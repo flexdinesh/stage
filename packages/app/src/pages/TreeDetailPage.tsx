@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { useInvalidateWork, useTree } from "../api/queries.ts";
-import type { Review, RunBy, TreeDetail, TreeStatus } from "../api/types.ts";
+import type { Review, TreeDetail, TreeStatus } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { IconBack, IconPlus } from "../components/icons.tsx";
@@ -11,7 +11,7 @@ import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
-import { HandTreeToAgentButton } from "../components/AgentRun.tsx";
+import { TreeWhoRuns } from "../components/WhoRuns.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
@@ -20,7 +20,7 @@ import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, Input,
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
-import { RUN_BY_OPTIONS, closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
+import { closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
 import { CopyLinkPair, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
@@ -208,7 +208,6 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id, title: tree.title };
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
-  const runBy = useMutation({ mutationFn: (next: RunBy) => api.updateTree(tree.id, { runBy: next }), onSettled: invalidate });
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
   const status = useMutation({ mutationFn: (next: TreeStatus) => api.updateTree(tree.id, { status: next }), onSettled: invalidate });
   const leave = async () => {
@@ -225,6 +224,21 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   });
   const remove = useMutation({ mutationFn: () => api.deleteTree(tree.id), onSuccess: leave });
   const startFailures = start.data?.errors ?? [];
+  // Start ready rides with Stage in who runs it: primary when Stage runs the tree, "myself" when an agent does.
+  const startReady = (primary: boolean) => (
+    <BlockedReason reason={startBlock ?? undefined} showOnPhone={readyCount > 0}>
+      <Button
+        small={!primary}
+        variant={primary ? "primary" : "secondary"}
+        busy={start.isPending}
+        disabled={startBlock !== null}
+        title={`Starts ${launchableCount} ready task${launchableCount === 1 ? "" : "s"}`}
+        onClick={() => start.mutate()}
+      >
+        {primary ? "Start ready" : "Start ready myself"} <span className="font-mono tabular">{launchableCount}</span>
+      </Button>
+    </BlockedReason>
+  );
 
   const addTask = () => {
     const anchor = selected ?? tree.tasks[0];
@@ -284,11 +298,6 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           ) : (
             <>
               <CopyLinkPair subject={linkSubject} />
-              <HandTreeToAgentButton tree={tree} />
-              <span className="inline-flex items-center gap-2" title={tree.runBy === "agent" ? "An agent runs its members: Stage launches none on its own" : "Stage launches members once their needs are completed"}>
-                <span className="label-caps text-muted" aria-hidden="true">Run by</span>
-                <Segmented label="Run by" options={RUN_BY_OPTIONS} value={tree.runBy} onChange={(m) => m !== tree.runBy && runBy.mutate(m)} />
-              </span>
               <span className="inline-flex items-center gap-2" title={REVIEW_MEANING[tree.review]}>
                 <span className="label-caps text-muted" aria-hidden="true">Review</span>
                 <Segmented label="Review" options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />
@@ -298,17 +307,6 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
                 <IconPlus size={14} />
                 {selected === null ? "Add task" : `New task after #${selected.id}`}
               </Button>
-              <BlockedReason reason={startBlock ?? undefined} showOnPhone={readyCount > 0}>
-                <Button
-                  variant="primary"
-                  busy={start.isPending}
-                  disabled={startBlock !== null}
-                  title={`Starts ${launchableCount} ready task${launchableCount === 1 ? "" : "s"}`}
-                  onClick={() => start.mutate()}
-                >
-                  Start ready <span className="font-mono tabular">{launchableCount}</span>
-                </Button>
-              </BlockedReason>
             </>
           )
         }
@@ -321,6 +319,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       )}
 
       <div className="flex flex-col gap-3.5">
+        {closed ? null : <TreeWhoRuns tree={tree} startReady={startReady} />}
         {confirming === "dissolve" ? (
           <ConfirmInline danger confirmLabel="Dissolve" busy={dissolve.isPending} onConfirm={() => dissolve.mutate()} onCancel={() => setConfirming(null)}>
             Dissolve this tree? Its {tree.tasks.length} tasks stay in stage; their needs and tree membership go. The tree is archived and its history stays here.
@@ -331,7 +330,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             be undone.
           </ConfirmInline>
         ) : null}
-        <ErrorText error={runBy.error ?? review.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
+        <ErrorText error={review.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
         {startFailures.length === 0 ? null : (
           <Alert tone="bad">
             {startFailures.map((f) => (

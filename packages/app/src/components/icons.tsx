@@ -8,9 +8,11 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   ClockIcon,
+  CopyIcon,
   CornerLeftUpIcon,
   EllipsisIcon,
   FileCodeIcon,
+  FileTextIcon,
   FolderIcon,
   ImageIcon,
   InboxIcon,
@@ -95,6 +97,10 @@ export const IconThemeSystem = sharp(MonitorIcon);
 export const IconSun = sharp(SunIcon);
 export const IconMoon = sharp(MoonIcon);
 export const IconChainLink = sharp(LinkIcon, 12);
+/** Copy to the clipboard (Copy for agent). */
+export const IconCopy = sharp(CopyIcon, 14);
+/** A document to read (Full brief). */
+export const IconFile = sharp(FileTextIcon, 14);
 export const IconImage = sharp(ImageIcon);
 export const IconBell = sharp(BellIcon);
 /** Status button: a problem (need or bad tone), still checking, nothing connected. */

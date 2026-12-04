@@ -4,7 +4,9 @@ import { useInvalidateWork } from "../../api/queries.ts";
 import { useNewTask } from "../NewTask.tsx";
 import type { Review, Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
-import { needCandidates, runByCaption, treeClosed } from "../../lib/trees.ts";
+import { needCandidates, treeClosed } from "../../lib/trees.ts";
+import { canHandToAgent } from "../../lib/agentRun.ts";
+import { MemberWhoRuns } from "../WhoRuns.tsx";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
 import { StateControl } from "../StateControl.tsx";
 import { HarnessName } from "../HarnessName.tsx";
@@ -99,7 +101,7 @@ export function TreeNodePanel({
         </MetaLine>
       </div>
       <Section label="State">
-        <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} secondary />} />
+        <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} />} />
       </Section>
       <TreeNodeEditor tree={tree} task={task} onSelect={onSelect} onRemoved={onClose} />
     </Panel>
@@ -109,7 +111,7 @@ export function TreeNodePanel({
 /**
  * A member's tree controls (tree view side panel, task detail Tree panel): needs (remove, cycle-safe add),
  * dependents (stacked New task and Existing task buttons, each captioned: a task added from here waits for this one),
- * who runs it (its tree's run by, set on the tree), review (its own or the tree's), then Remove from tree. Edits apply
+ * who runs it (its tree's run by, with Copy for agent when an agent runs it), review (its own or the tree's), then Remove from tree. Edits apply
  * at once; needs change only in backlog, review in any state. A done or archived tree is read-only (reopen it first). Member lines select
  * (`onSelect`) or open the task.
  */
@@ -226,16 +228,12 @@ export function TreeNodeEditor({
       </Section>
       {linking ? <AddExistingTaskDrawer tree={tree} after={task.id} onClose={() => setLinking(false)} /> : null}
 
-      {/* Run by only shapes how a backlog member starts: once it has run it no longer applies. */}
-      {editable ? (
-        <Section label="Run by">
-          <p className="text-small">
-            {task.runBy === "agent" ? "Agent" : "Stage"}
-            <span className="text-muted"> · set on the tree; every member follows it</span>
-          </p>
-          <Hint>{runByCaption(task)}</Hint>
+      {/* Who runs it: its tree decides for a backlog member; work that ended without a result can go to an agent. */}
+      {closed || !canHandToAgent(task) ? null : (
+        <Section label="Who runs it">
+          <MemberWhoRuns task={task} tree={tree} />
         </Section>
-      ) : null}
+      )}
 
       {/* Review decides the next done report, so it stays editable after launch. */}
       {closed ? null : (

@@ -10,8 +10,8 @@ import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
-import { canHandToAgent, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
-import { AgentRunLine, HandToAgentButton, useReleaseTask } from "../AgentRun.tsx";
+import { isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { AgentRunLine, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -55,9 +55,9 @@ export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number
  * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
  * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
  * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
- * `secondary` (side panel) adds Hand to agent beside Start; its State picker reports work finished elsewhere.
+ * In the side panel its State picker reports work finished elsewhere; Copy for agent sits in Who runs it.
  */
-export function NodeAction({ task, className, review = true, secondary = false }: { task: Task; pending: readonly number[]; className?: string; review?: boolean; secondary?: boolean }) {
+export function NodeAction({ task, className, review = true }: { task: Task; pending: readonly number[]; className?: string; review?: boolean }) {
   const { kindName } = useHarnesses();
   const { start, block } = useStartTask(task);
   const release = useReleaseTask(task);
@@ -104,11 +104,10 @@ export function NodeAction({ task, className, review = true, secondary = false }
       </AppButton>
     );
   }
-  const extras = secondary && canHandToAgent(task) ? <HandToAgentButton task={task} small className={cls} /> : null;
-  if (action === null && extras === null && error === null) return null;
+  if (action === null && error === null) return null;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      {extras === null ? action : <div className="flex flex-wrap items-center gap-1.5">{action}{extras}</div>}
+      {action}
       {error === null ? null : (
         <InlineError truncate className="relative z-[2] w-full">
           {error}

@@ -353,7 +353,7 @@ func (e *env) pickupBrief(t *testing.T, id int64) string {
 	return brief
 }
 
-// The pickup brief (Hand to agent) carries the task and the next step its
+// The pickup brief (Full brief) carries the task and the next step its
 // state allows; a plain read carries none; agentRun.lastNote previews the
 // newest note since the claim.
 func TestTaskPickupBrief(t *testing.T) {

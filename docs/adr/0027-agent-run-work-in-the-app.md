@@ -13,6 +13,13 @@ machine, MCP runner profile, HTTP), adds the HTTP claim route and, unless
 the task is completed, ends with how to work, ask and report once claimed.
 [Current contract](../api.md#agent-run-tasks)
 
+**Amended on 2026-12-04 by [Who runs it](#who-runs-it):** the Run by
+control and Hand to agent merge into one "Who runs it" choice on the tree
+and task pages. Copy for agent copies a short prompt; a tree's defers to
+the Stage skill's Run a tree section (coordinate where the harness can
+start sessions, else solo). Full brief keeps the self-contained brief.
+It supersedes [Hand to agent](#hand-to-agent) below.
+
 ## Context
 
 Stage runs work two ways ([ADR 0023](0023-run-by.md)): it launches a
@@ -149,3 +156,38 @@ The changes are additive and ship in API v9. MCP still lists 67 tools.
   (`journal_entries` by task).
 - The pickup brief's wording will change with task #615; the route and
   the app stay.
+
+## Who runs it
+
+Amends this ADR on 2026-12-04 (Stage task #639). Two controls expressed
+one decision: the tree header's Run by switch (Stage | Agent) gave no hint
+that Agent means "Stage launches nothing, brief an agent", and Hand to
+agent read as a one-off action that quietly switched Run by.
+
+- **One choice, two cards.** An open tree shows "Who runs this tree"
+  under its header: "Stage runs it" and "My agent runs it", each with the
+  steps that path takes. The chosen card carries its action: Start ready
+  for Stage (secondary, "Start ready myself", when an agent runs it), Copy
+  for agent and Full brief for the agent. Once any member has run, been
+  claimed or completed, the cards fold to one line with Change. A
+  standalone backlog task shows the same two cards (Start stays in the
+  action row); work that ended without a result offers "An agent can take
+  it over"; a member's panel says who runs its tree, with Copy for agent
+  when an agent does. The header's Run by and Hand to agent go.
+- **Switching.** To agent applies at once: nothing launches. Back to Stage
+  asks first when it would launch members (backlog, with needs all
+  completed, a harness and no open claim), naming them, since the next
+  reconcile launches them ([ADR 0023](0023-run-by.md)).
+- **Copy for agent.** One click copies a short prompt. A task's is the
+  pickup line. A tree's is "Run Stage tree #N (link) with the Stage
+  skill: coordinate it, one new session per ready task, if your harness
+  can start sessions; otherwise work its tasks yourself in order." The
+  skill's Run a tree section carries the loop (dispatch, wait, review,
+  failures, solo); the MCP instructions summarize it in one line. Full
+  brief opens the self-contained brief for an agent without the skill.
+- **Skill freshness.** `stage install --from` (every update path) rewrites
+  existing Stage skill files it wrote ([install.md](../install.md#update)),
+  so a new Run a tree section reaches agents on update.
+
+Consequences: the tree pickup text no longer lists the claim loop itself;
+an agent without the skill uses Full brief. No API change.

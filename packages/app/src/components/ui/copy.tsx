@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { usePlatform } from "../../platform/context.tsx";
-import { Button, type Variant } from "./button.tsx";
+import { IconCheck } from "../icons.tsx";
+import { Button, type IconComponent, type Variant } from "./button.tsx";
 
 export type CopyStatus = "idle" | "copied" | "failed";
 
@@ -27,13 +28,14 @@ export function copyStatusText(status: CopyStatus, idle: string): string {
   return status === "copied" ? "Copied" : status === "failed" ? "Copy failed" : idle;
 }
 
-/** Copy button whose label confirms the copy for 1.5s; the result is announced politely. */
+/** Copy button whose label confirms the copy for 1.5s; the result is announced politely. `icon` leads the label and turns into a check once copied. */
 export function CopyButton({
   text,
   label,
   accessibleLabel,
   small = true,
   variant = "secondary",
+  icon: Icon,
   title,
   className,
 }: {
@@ -42,6 +44,7 @@ export function CopyButton({
   accessibleLabel?: string;
   small?: boolean;
   variant?: Variant;
+  icon?: IconComponent;
   title?: string;
   className?: string | undefined;
 }) {
@@ -49,6 +52,7 @@ export function CopyButton({
   return (
     <>
       <Button small={small} variant={variant} title={title} aria-label={accessibleLabel} className={className} onClick={() => copy(text)}>
+        {Icon === undefined ? null : status === "copied" ? <IconCheck size={small ? 12 : 14} /> : <Icon size={small ? 12 : 14} />}
         {copyStatusText(status, label)}
       </Button>
       <span className="sr-only" aria-live="polite">

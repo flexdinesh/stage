@@ -18,6 +18,7 @@ import {
   pickedTask,
   rollupLabel,
   runByCaption,
+  stageLaunches,
   taskClosedLabel,
   treeClosed,
   treeGroup,
@@ -28,6 +29,7 @@ import {
   treeRollup,
   treePosition,
   treeCompleted,
+  treeStarted,
   treeTaskPath,
   wouldCycle,
 } from "../src/lib/trees.ts";
@@ -394,4 +396,32 @@ test("byTreeGroup: most pressing first, oldest created first within a group, the
   assert.equal(parseTreeGroup("waiting"), "waiting");
   assert.equal(parseTreeGroup("backlog"), null);
   assert.equal(parseTreeGroup(null), null);
+});
+
+const runMember = (extra = {}) => ({ state: "backlog", acceptanceId: null, agentRun: null, ...extra });
+
+test("who runs a tree folds to one line once any member has run, been claimed or completed", () => {
+  assert.equal(treeStarted([]), false);
+  assert.equal(treeStarted([runMember(), runMember()]), false, "planning: nothing started");
+  assert.equal(treeStarted([runMember(), runMember({ state: "running" })]), true);
+  assert.equal(treeStarted([runMember({ acceptanceId: 9 })]), true, "completed without a run (finished elsewhere)");
+  assert.equal(treeStarted([runMember({ agentRun: { active: true } })]), true, "claimed by an agent");
+  assert.equal(treeStarted([runMember({ agentRun: { active: false } })]), true, "a claim that ended still counts");
+});
+
+const launchMember = (id, extra = {}) => ({ id, state: "backlog", needs: [1], readiness: "ready", connectionId: 3, acceptanceId: null, agentRun: null, ...extra });
+
+test("switching back to Stage launches non-root backlog members whose needs are completed, with a harness and no open claim", () => {
+  const tasks = [
+    launchMember(1, { needs: [] }), // a root waits for a start whoever runs the tree
+    launchMember(2),
+    launchMember(3, { readiness: "blocked" }),
+    launchMember(4, { connectionId: null }), // no harness: Stage cannot launch it
+    launchMember(5, { agentRun: { active: true } }), // an open claim stays
+    launchMember(6, { agentRun: { active: false } }), // a released claim launches
+    launchMember(7, { state: "failed" }),
+    launchMember(8, { acceptanceId: 2 }),
+  ];
+  assert.deepEqual(stageLaunches(tasks).map((t) => t.id), [2, 6]);
+  assert.deepEqual(stageLaunches([]), []);
 });

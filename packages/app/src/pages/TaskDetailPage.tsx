@@ -3,14 +3,15 @@ import { useEffect, useState } from "react";
 import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
-import type { RunBy, TaskDetail, TaskEvent } from "../api/types.ts";
+import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLinkPair } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
-import { HandToAgentButton, useReleaseTask } from "../components/AgentRun.tsx";
-import { agentRunView, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
+import { useReleaseTask } from "../components/AgentRun.tsx";
+import { TaskWhoRuns } from "../components/WhoRuns.tsx";
+import { agentRunView, canHandToAgent, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
 import { taskWorkspaceLocation } from "../lib/taskForm.ts";
@@ -24,7 +25,7 @@ import { usePhoneActionBar } from "../components/session/PhoneActionBar.tsx";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
   Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Marker, Meta, PageHeader,
-  Panel, QueryState, RelTime, Row, Segmented, Skeleton, SkeletonBar, TabNav, TextLink, cx,
+  Panel, QueryState, RelTime, Row, Skeleton, SkeletonBar, TabNav, TextLink, cx,
 } from "../components/ui.tsx";
 import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
@@ -32,7 +33,7 @@ import { useIdParam } from "../lib/params.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { REVIEW_LABELS, canStart, isActive, isFullyEditable } from "../lib/tasks.ts";
 import { parseAttempt, requestsPath, taskPath, taskSessionPath } from "../lib/taskSession.ts";
-import { RUN_BY_OPTIONS, treeTaskPath } from "../lib/trees.ts";
+import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { configParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
@@ -301,7 +302,6 @@ export function TaskRoute() {
               {waiting ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
             </div>
           ) : null}
-          <HandToAgentButton task={task} />
           <Button onClick={() => setForm("duplicate")}>
             Duplicate
           </Button>
@@ -340,6 +340,7 @@ export function TaskRoute() {
           </ConfirmInline>
         ) : null}
 
+        <TaskWhoRuns task={task} />
         <StatePanel task={task} className="lg:hidden" />
         <ErrorText error={actionError} />
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -465,26 +466,13 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
   );
 }
 
-/** Who runs the task. A standalone backlog task switches here; a member follows its tree. */
+/** Who runs the task, read-only; left out while Who runs this task shows it (a standalone backlog task). A member follows its tree. */
 function RunByDetail({ task }: { task: TaskDetail }) {
-  const api = useApi();
-  const invalidate = useInvalidateWork();
-  const update = useMutation({
-    mutationFn: (runBy: RunBy) => api.updateTask(task.id, { runBy }),
-    onSettled: invalidate,
-  });
-  const editable = task.treeId === null && task.state === "backlog" && task.archivedAt === null;
+  if (task.treeId === null && task.state === "backlog" && canHandToAgent(task)) return null;
   return (
     <Detail label="Run by">
-      {editable ? (
-        <Segmented small label="Run by" options={RUN_BY_OPTIONS} value={update.isPending && update.variables !== undefined ? update.variables : task.runBy} onChange={(next) => update.mutate(next)} />
-      ) : (
-        <>
-          {task.runBy === "agent" ? "Agent" : "Stage"}
-          {task.treeId === null ? null : <span className="text-muted"> · from its tree</span>}
-        </>
-      )}
-      {update.error === null ? null : <ErrorText error={update.error} />}
+      {task.runBy === "agent" ? "Agent" : "Stage"}
+      {task.treeId === null ? null : <span className="text-muted"> · from its tree</span>}
     </Detail>
   );
 }
