@@ -64,8 +64,11 @@ type Options struct {
 	// DesktopInstalled reports whether the Claude Desktop app is installed
 	// (default DesktopAppInstalled); tests set it.
 	DesktopInstalled func() bool
-	Now              func() time.Time
-	Logger           *slog.Logger
+	// DesktopParkTimeout is how long a session parked for Claude Desktop
+	// may take to end its turn (default 2 minutes); tests shorten it.
+	DesktopParkTimeout time.Duration
+	Now                func() time.Time
+	Logger             *slog.Logger
 }
 
 // Adapter is the Claude Code execution.Adapter for one connection.
@@ -99,13 +102,16 @@ type Adapter struct {
 	lockWait  time.Duration
 	// beforeRename runs before a trust write's final check (tests).
 	beforeRename func()
+	// beforePark runs before a park answers its prompt (tests).
+	beforePark func()
 
 	// desktopDir holds the Claude Desktop handoff markers ("": none);
-	// handing the sessions a handoff runs for (desktop.go).
-	desktopDir string
-	platform   string
-	handingMu  sync.Mutex
-	handing    map[string]bool
+	// handing the sessions a handoff or park runs for (desktop.go).
+	desktopDir  string
+	platform    string
+	parkTimeout time.Duration
+	handingMu   sync.Mutex
+	handing     map[string]bool
 
 	// versionMu guards the cached `claude --version` and app check.
 	versionMu    sync.Mutex
@@ -153,6 +159,9 @@ func New(o Options) *Adapter {
 	if o.Platform == "" {
 		o.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	}
+	if o.DesktopParkTimeout == 0 {
+		o.DesktopParkTimeout = parkTimeout
+	}
 	desktopDir := ""
 	if o.StateDir != "" {
 		desktopDir = filepath.Join(o.StateDir, "desktop")
@@ -161,7 +170,7 @@ func New(o Options) *Adapter {
 		conn: o.Connection, cli: o.CLI, identity: o.Identity, launchWait: o.LaunchWait, now: o.Now, log: o.Logger,
 		hooks: o.Hooks, imageRoot: o.ImageRoot, settleDelays: o.SettleDelays, alive: o.ProcessAlive,
 		inventory: o.Inventory, lockWait: o.StateLockWait,
-		desktopDir: desktopDir, platform: o.Platform, handing: map[string]bool{}, appCheck: o.DesktopInstalled,
+		desktopDir: desktopDir, platform: o.Platform, parkTimeout: o.DesktopParkTimeout, handing: map[string]bool{}, appCheck: o.DesktopInstalled,
 		roster: &roster{cli: o.CLI, ttl: o.RosterTTL, now: o.Now},
 		logs:   &transcripts{now: o.Now},
 	}
@@ -560,6 +569,9 @@ func (a *Adapter) observation(s session) (execution.Observation, error) {
 		if state == "running" && s.idleAfterTurn() && !a.isWaking(s.id) {
 			state = "done"
 		}
+		if state == "needs_input" && a.parking(s) {
+			state = "running"
+		}
 	}
 	cwd := s.cwd()
 	t := s.transcript
@@ -642,7 +654,7 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 	if err != nil {
 		return execution.Observation{}, err
 	}
-	a.continueInDesktop(s)
+	a.continueInDesktop(ctx, s)
 	o, err := a.observation(s)
 	if mode == execution.SessionReadPreview {
 		o.Reply = nil
