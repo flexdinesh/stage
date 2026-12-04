@@ -41,6 +41,7 @@ member paths, unpacks only the release's `stage`, and runs
 2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
 4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install, checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
+5. refreshes the Stage skills already installed for agents (`stage setup`'s `SKILL.md` under `~/.claude/skills` and `~/.agents/skills`): only files Stage wrote for this CLI name (frontmatter `name:`) that differ from the release's text, each reported as a note; it never adds a missing skill, and a file it cannot read or write is a warning that does not fail the install.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
 
@@ -99,7 +100,8 @@ the release into the install root's staging dir (with `gh`'s login or
 `GH_TOKEN`/`GITHUB_TOKEN` through the GitHub API, else anonymously through
 `releases/latest`, which has no API rate limit), unpacks that release's CLI,
 and runs its `stage install --from` (above), so the new version's own logic
-installs it. Rerunning the install script does the same.
+installs it, including refreshing the Stage skills it wrote (step 5; never
+adding new ones). Rerunning the install script does the same.
 
 **What restarts.** The service restarts only if it was running this
 install's CLI (`stage service restart --exe <app>/bin/stage`, which drains

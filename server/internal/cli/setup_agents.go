@@ -118,6 +118,59 @@ func installSkills(env Env, agents []agentTarget) error {
 	return nil
 }
 
+// refreshSkills rewrites each existing, outdated Stage skill this CLI
+// wrote (frontmatter name is its name), once per shared directory: an
+// install or update refreshes the skill text; it never adds one.
+func refreshSkills(env Env) (notes, warnings []string) {
+	if env.Home == "" {
+		return nil, nil
+	}
+	cli := env.cliName()
+	content := agenttools.Skill(cli)
+	var done []string
+	for _, a := range agentTargets {
+		path := a.skillPath(env)
+		if slices.Contains(done, path) {
+			continue
+		}
+		done = append(done, path)
+		cur, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("skill %s not refreshed: %v", path, err))
+			continue
+		}
+		if skillName(string(cur)) != cli || string(cur) == content {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			warnings = append(warnings, fmt.Sprintf("skill %s not refreshed: %v", path, err))
+			continue
+		}
+		notes = append(notes, "Refreshed "+path)
+	}
+	return notes, warnings
+}
+
+// skillName is a SKILL.md's frontmatter name ("" none).
+func skillName(content string) string {
+	rest, ok := strings.CutPrefix(content, "---\n")
+	if !ok {
+		return ""
+	}
+	for l := range strings.SplitSeq(rest, "\n") {
+		if strings.TrimSpace(l) == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(l, "name:"); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
 // setupSkill is `stage setup skill [--claude] [--codex] [--opencode]`:
 // the Stage skill only (default: every detected agent).
 func setupSkill(env Env, args []string) error {
