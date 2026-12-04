@@ -1088,7 +1088,8 @@ User-only destructive actions require confirmation. The CLI uses
 `--confirm` and a confirmed client sends `Stage-Action-Confirmed: 1`.
 The owner receives that confirmation for every action and may require
 it: Claude Code's project action `trust` answers 400 without it, from
-people and agents alike (MCP `run_action` `confirmed`).
+people and agents alike (MCP `run_action` `confirmed`). A session's own
+state can require one too (its `confirm`, below).
 
 Success returns `{message, facts?, link?, replaced?, journalError?}`.
 `replaced` is the retired connection ID when applicable. A successful
@@ -1104,12 +1105,17 @@ A fact carries `{id, label, value, tone?, link?, copyable?}`. Tone is
 Links may use HTTP, HTTPS or a native scheme the harness registers.
 Observations can carry `facts`, which are also available on task detail.
 
-An observation can also carry `actions`: `[{id, available, reason?}]`, the
+An observation can also carry `actions`: `[{id, available, reason?, confirm?}]`, the
 session's own availability of its declared session actions (for example
-`archive` once the session is archived). `GET /api/tasks/{id}/actions`
+`archive` once the session is archived). `confirm` on an available state
+is the confirmation the action needs for this session now, replacing the
+declared `confirm` (Claude Code's `openDesktop` while a turn runs, since
+it interrupts the turn). `GET /api/tasks/{id}/actions`
 applies them from the last stored observation; `POST` applies them from
 the fresh observation it reads before dispatch and returns 409
-`operation_unavailable` with the harness's reason. A state never makes an
+`operation_unavailable` with the harness's reason, or 400 ("Confirm
+before running <label>: <confirm>") when the state carries a `confirm`
+and the request has no `Stage-Action-Confirmed: 1`. A state never makes an
 unavailable declaration available. A session action whose caller session
 (`Stage-Caller-Session`) owns the task returns 403
 `{"code": "self_action_forbidden"}` ([ADR 0011](adr/0011-agent-operation-parity.md#never-on-its-own-work)).

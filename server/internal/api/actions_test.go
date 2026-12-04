@@ -28,10 +28,12 @@ var displayFact = execution.Fact{
 
 type actionHarness struct {
 	hostedAdapter
-	calls   chan execution.ActionRequest
-	gone    atomic.Bool
-	closed  atomic.Bool
-	onClear func(context.Context, execution.SessionRef) error
+	calls  chan execution.ActionRequest
+	gone   atomic.Bool
+	closed atomic.Bool
+	// interrupting: the session's state makes "close" need a confirmation.
+	interrupting atomic.Bool
+	onClear      func(context.Context, execution.SessionRef) error
 }
 
 func (*actionHarness) Workspaces(context.Context) ([]execution.WorkspaceInfo, error) {
@@ -88,11 +90,18 @@ func (a *actionHarness) Observe(ctx context.Context, ref execution.SessionRef) (
 	if a.closed.Load() {
 		o.Actions = closedStates
 	}
+	if a.interrupting.Load() {
+		o.Actions = interruptStates
+	}
 	return o, err
 }
 
 // closedStates: the session's own state rules out "close" (already closed).
 var closedStates = []execution.ActionState{{ID: "close", Availability: execution.Availability{Reason: "Already closed in Kit."}}}
+
+// interruptStates: closing now interrupts the session's turn, so it needs
+// its own confirmation.
+var interruptStates = []execution.ActionState{{ID: "close", Availability: execution.Availability{Available: true}, Confirm: "Kit interrupts the running turn."}}
 
 func (a *actionHarness) Act(ctx context.Context, req execution.ActionRequest) (execution.ActionResult, error) {
 	if req.ID == "busy" {
@@ -333,6 +342,30 @@ func TestDeclaredActionsLocalAndWorker(t *testing.T) {
 			if eventCount != 1 {
 				t.Fatalf("session actions in journal = %d", eventCount)
 			}
+			// A session state's confirmation: listed from the stored
+			// observation, required at dispatch from the fresh one.
+			stored.Actions = interruptStates
+			stored.UpdatedAt = stored.UpdatedAt.Add(time.Second)
+			if err := e.store.PutObservation(ctx, stored); err != nil {
+				t.Fatal(err)
+			}
+			if a := sessionAction("close"); !a.Availability.Available || a.Confirm != "Kit interrupts the running turn." {
+				t.Fatalf("stored confirm state not applied: %+v", a)
+			}
+			actor.interrupting.Store(true)
+			if msg := e.refused("POST", path+"/close", json.RawMessage(`{}`), http.StatusBadRequest); msg != "Confirm before running Close in Kit: Kit interrupts the running turn." {
+				t.Fatalf("unconfirmed interrupting dispatch: %q", msg)
+			}
+			if len(actor.calls) != 0 {
+				t.Fatal("an unconfirmed action reached the actor")
+			}
+			if rec := raw(t, e.h, "POST", path+"/close", map[string]string{"Stage-Action-Confirmed": "1"}, json.RawMessage(`{}`), &result); rec.Code != 200 {
+				t.Fatalf("confirmed interrupting dispatch %d %s", rec.Code, rec.Body)
+			}
+			if req := <-actor.calls; !req.Confirmed {
+				t.Fatalf("confirmation not passed to the owner: %+v", req)
+			}
+			actor.interrupting.Store(false)
 			actionPath := func(projectID, connectionID int64, selector string) string {
 				return fmt.Sprintf("/api/projects/%d/actions/open-workspace?connectionId=%d&workspaceId=%s", projectID, connectionID, selector)
 			}

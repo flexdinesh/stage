@@ -62,3 +62,31 @@ func TestApplyActionStatesOnlyRulesSessionActionsOut(t *testing.T) {
 		t.Fatal("declarations were mutated")
 	}
 }
+
+// An available state may require a confirmation for its session; an
+// unavailable one never adds one.
+func TestApplyActionStatesConfirm(t *testing.T) {
+	yes := Availability{Available: true}
+	declared := []Action{
+		{ID: "open", Target: TargetSession, Availability: yes},
+		{ID: "stop", Target: TargetSession, Availability: yes, Confirm: "Declared."},
+		{ID: "later", Target: TargetSession, Availability: Availability{Reason: "Connect first."}},
+	}
+	got := ApplyActionStates(declared, []ActionState{
+		{ID: "open", Availability: yes, Confirm: "Interrupts the turn."},
+		{ID: "stop", Availability: Availability{Reason: "Stopped."}, Confirm: "Ignored."},
+		{ID: "later", Availability: yes, Confirm: "Ignored."},
+	})
+	want := []string{"Interrupts the turn.", "Declared.", ""}
+	for i, a := range got {
+		if a.Confirm != want[i] {
+			t.Errorf("%s confirm = %q, want %q", a.ID, a.Confirm, want[i])
+		}
+	}
+	if got[1].Availability.Available || got[2].Availability.Available {
+		t.Fatalf("availability changed: %+v", got)
+	}
+	if declared[0].Confirm != "" {
+		t.Fatal("declarations were mutated")
+	}
+}

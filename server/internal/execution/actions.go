@@ -75,11 +75,15 @@ func (a Action) Allows(c Caller) bool { return slices.Contains(a.Callers, c) }
 type ActionState struct {
 	ID string `json:"id"`
 	Availability
+	// Confirm: on an available state, the confirmation this session's
+	// action needs now, replacing the declared confirm text. Stage requires
+	// Stage-Action-Confirmed for it (an interrupting action, for example).
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // ApplyActionStates makes declared session actions unavailable where a
-// session's states say so. A state never makes an unavailable declaration
-// available.
+// session's states say so, and applies an available state's confirm text.
+// A state never makes an unavailable declaration available.
 func ApplyActionStates(actions []Action, states []ActionState) []Action {
 	if len(states) == 0 {
 		return actions
@@ -90,7 +94,13 @@ func ApplyActionStates(actions []Action, states []ActionState) []Action {
 			continue
 		}
 		j := slices.IndexFunc(states, func(s ActionState) bool { return s.ID == a.ID })
-		if j < 0 || states[j].Available {
+		if j < 0 {
+			continue
+		}
+		if states[j].Available {
+			if c := strings.TrimSpace(states[j].Confirm); c != "" {
+				out[i].Confirm = c
+			}
 			continue
 		}
 		reason := strings.TrimSpace(states[j].Reason)

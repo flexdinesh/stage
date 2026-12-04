@@ -48,7 +48,7 @@ func TestSeamTypesRoundTripJSON(t *testing.T) {
 		Usage: &execution.Usage{Turns: 2, InputTokens: 3, CacheReadTokens: 4, CacheWriteTokens: 5, OutputTokens: 6, WorkingMs: 7, CostUSD: &cost}, DataChangedAt: &later,
 		Closed: &execution.Closure{Signal: execution.ClosedSettled}, StateReason: execution.ReasonOwnerExited, Origin: "cli",
 		Facts:   []execution.Fact{{ID: "review", Label: "Review", Value: "Ready", Link: "https://web/review", Copyable: true, Tone: execution.ToneOK}},
-		Actions: []execution.ActionState{{ID: "archive", Availability: execution.Availability{Reason: "Already archived."}}},
+		Actions: []execution.ActionState{{ID: "archive", Availability: execution.Availability{Reason: "Already archived."}, Confirm: "Archives it."}},
 	}
 	machineID := int64(3)
 	binding := db.ProjectBinding{

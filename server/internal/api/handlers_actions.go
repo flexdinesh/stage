@@ -340,8 +340,15 @@ func (s *server) runAction(r *http.Request, site actionSite, setupRoute bool) (e
 				return result, fmt.Errorf("%w: the harness no longer reports the task's linked session", db.ErrNotFound)
 			}
 			// The session's current state can rule the action out (already archived).
-			if state := execution.ApplyActionStates([]execution.Action{action}, fresh.Actions)[0]; !state.Availability.Available {
+			state := execution.ApplyActionStates([]execution.Action{action}, fresh.Actions)[0]
+			if !state.Availability.Available {
 				return result, &db.ConflictError{Code: "operation_unavailable", Msg: state.Availability.Reason}
+			}
+			// The session's state can require a confirmation (an action that interrupts its turn).
+			if !site.request.Confirmed && slices.ContainsFunc(fresh.Actions, func(s execution.ActionState) bool {
+				return s.ID == action.ID && s.Available && strings.TrimSpace(s.Confirm) != ""
+			}) {
+				return result, db.Invalid("Confirm before running %s: %s", action.Label, state.Confirm)
 			}
 		} else if site.request.Project != nil {
 			workspaces, err := site.adapter.Workspaces(ctx)

@@ -279,7 +279,8 @@ func TestDesktopLaunchHandsOffAfterFirstTurn(t *testing.T) {
 	if fact, ok := continueFact(running); !ok || fact.Value != "Claude Desktop after this turn" || fact.Label != "Continue in" {
 		t.Fatalf("running facts %+v", running.Facts)
 	}
-	if st, ok := openState(running); !ok || st.Available || st.Reason != "Running. Open it in Claude Desktop when the turn ends." {
+	// Mid-turn the user may move it now (confirmed); Stage never does.
+	if st, ok := openState(running); !ok || !st.Available || st.Confirm != moveConfirm {
 		t.Fatalf("running action state %+v", running.Actions)
 	}
 	if n := len(desktopCalls(f)); n != 0 {
@@ -372,9 +373,9 @@ func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
 	}
 }
 
-// Open in Claude Desktop works on any Claude session once its turn ends:
-// disabled with a reason while it runs or waits, then it opens the session
-// there, and opening again just reopens it.
+// Open in Claude Desktop opens a session whose turn is over with no
+// confirmation; while it runs or waits it needs one (it interrupts), and
+// opening again just reopens it.
 func TestOpenDesktopAction(t *testing.T) {
 	f := claudetest.New(t)
 	a := claudecode.New(desktopOptions(f))
@@ -389,13 +390,16 @@ func TestOpenDesktopAction(t *testing.T) {
 	act := func() (execution.ActionResult, error) {
 		return a.Act(t.Context(), execution.ActionRequest{ID: claudecode.ActionOpenDesktop, Target: execution.TargetSession, Session: &ref})
 	}
-	var busy *execution.Busy
-	if _, err := act(); !errors.As(err, &busy) || busy.Reason != "Running. Open it in Claude Desktop when the turn ends." {
+	var invalid *execution.Invalid
+	if _, err := act(); !errors.As(err, &invalid) || invalid.Reason != "Confirm before running Open in Claude Desktop: "+moveConfirm {
 		t.Fatalf("act while running: %v", err)
 	}
 	f.SetState(id, "blocked", "waiting", "permission prompt")
-	if st, ok := openState(observe(t, a, ref)); !ok || st.Reason != "Waiting on a permission prompt or question. Answer it first." {
+	if st, ok := openState(observe(t, a, ref)); !ok || !st.Available || st.Confirm != moveConfirm {
 		t.Fatalf("waiting action state %+v", st)
+	}
+	if _, err := act(); !errors.As(err, &invalid) {
+		t.Fatalf("act while waiting: %v", err)
 	}
 	if n := len(desktopCalls(f)); n != 0 {
 		t.Fatalf("%d desktop calls while busy", n)
@@ -407,8 +411,12 @@ func TestOpenDesktopAction(t *testing.T) {
 	if err != nil || res.Message != "Opened in Claude Desktop. Reply there; Stage keeps following it." {
 		t.Fatalf("act: %+v %v", res, err)
 	}
-	if fact, ok := continueFact(observe(t, a, ref)); !ok || fact.Value != "Claude Desktop" {
+	opened := observe(t, a, ref)
+	if fact, ok := continueFact(opened); !ok || fact.Value != "Claude Desktop" {
 		t.Fatalf("facts after open: %+v", fact)
+	}
+	if _, ok := openState(opened); ok {
+		t.Fatalf("open session action state %+v", opened.Actions)
 	}
 	if _, err := act(); err != nil {
 		t.Fatalf("reopen: %v", err)
@@ -431,7 +439,7 @@ func TestOpenDesktopActionFailure(t *testing.T) {
 	f.SetState(id, "done", "idle", "")
 	f.Update(func(s *fakestate.State) { s.DesktopFail = "Couldn't open Claude Desktop" })
 	_, err = a.Act(t.Context(), execution.ActionRequest{ID: claudecode.ActionOpenDesktop, Target: execution.TargetSession, Session: &ref})
-	if err == nil || !strings.Contains(err.Error(), "Couldn't open Claude Desktop") {
+	if !errors.Is(err, execution.ErrUnavailable) || !strings.Contains(err.Error(), "Couldn't open Claude Desktop") {
 		t.Fatalf("act: %v", err)
 	}
 	if _, ok := continueFact(observe(t, a, ref)); ok {

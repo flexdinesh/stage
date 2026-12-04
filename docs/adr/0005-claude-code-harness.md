@@ -316,7 +316,8 @@ them. 2, 3, 13 and 14 come from the evidence.
     `claude --desktop --resume <uuid>` when its first turn ends, after
     stopping its live process. The adapter owns the handoff record (marker
     files in its state folder: pending, open, failed). A failed handoff
-    stays in the CLI with the reason and is not retried. A handed-off
+    stays in the CLI with the reason and is not retried automatically;
+    the user action retries it. A handed-off
     session is followed read-only: send, steer and queue are Busy, and the
     resume command and the user action "Open in Claude Desktop" reopen it
     there. Where Claude Desktop can't exist (another platform, no state
@@ -337,8 +338,28 @@ them. 2, 3, 13 and 14 come from the evidence.
     and in Claude, and the session moves once that turn ends); a park
     whose turn hasn't ended after 2 minutes fails with the reason. No
     held hook (Stage restarted, an adopted or tracked session, hooks off)
-    or a terminal session: still blocked, answer first. A prompt answered
-    first, in Stage or Claude, is never parked.
+    or a terminal session: not parked. A prompt answered first, in Stage
+    or Claude, is never parked.
+    **Move now (user action).** A park needs a held hook and only ends a
+    waiting turn, so the action "Open in Claude Desktop" interrupts
+    everything else it can't wait for: a listed background session that
+    works, waits on a prompt Stage doesn't hold, or asked again after its
+    park. It runs `claude stop`, waits until the process is gone (E12),
+    then `claude --desktop --resume <uuid>`, the same as pressing Esc:
+    the running tool call or pending prompt is dropped, and since nothing
+    can send a prompt into Desktop (no auto "continue"), the user's reply
+    there continues the session. Because it interrupts work it needs an
+    explicit confirmation naming that, and the action model had one
+    static confirm per action, so a session's observed action state may
+    carry its own `confirm` (generic, any harness: Stage applies it and
+    requires `Stage-Action-Confirmed`). A session whose turn is over
+    opens with no confirm; one waiting on a held hook is parked, not
+    interrupted; while Claude takes a park's denial the action is Busy;
+    a terminal or other app's session stays unavailable. A failure after
+    the stop leaves the session stopped and resumable, records `failed`
+    with the reason and keeps the resume command; the user may retry,
+    Stage never does, and Stage never interrupts a session on its own
+    (the automatic handoff still moves only at turn end or by a park).
     The documented behavior is not yet verified against a real Mac, Arm
     Windows or Linux desktop (`claude agents` listing after handoff, exit
     codes, a launchd or systemd user service opening Desktop); revisit the

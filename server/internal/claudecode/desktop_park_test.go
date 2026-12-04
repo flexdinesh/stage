@@ -16,10 +16,8 @@ const (
 	parkFact        = "Moving to Claude Desktop"
 	parkResult      = "Moving to Claude Desktop. Claude ends its turn and restates what it needs; answer it there."
 	parkReason      = "Moving to Claude Desktop once Claude ends its turn."
-	askedAgain      = "Claude asked again. Answer it first; the session moves to Claude Desktop when the turn ends."
 	answeredFirst   = "The prompt was answered first. The session moves to Claude Desktop when the turn ends."
-	waitingReason   = "Waiting on a permission prompt or question. Answer it first."
-	parkTimeoutWarn = "Couldn't open in Claude Desktop: Claude didn't end its turn when asked. Use Open in Claude Desktop once it does."
+	parkTimeoutWarn = "Couldn't open in Claude Desktop: Claude didn't end its turn when asked. Open in Claude Desktop now interrupts it."
 )
 
 // parkAdapter is a Desktop-ready adapter with the receiver h (nil: none);
@@ -195,12 +193,13 @@ func TestDesktopParksOnce(t *testing.T) {
 	if got.State != "needs_input" {
 		t.Fatalf("asked again state %s", got.State)
 	}
-	if st, ok := openState(got); !ok || st.Reason != askedAgain {
+	// Asked again, the action moves it now (interrupting, confirmed).
+	if st, ok := openState(got); !ok || !st.Available || st.Confirm != moveConfirm {
 		t.Fatalf("asked again action state %+v", got.Actions)
 	}
-	var busy *execution.Busy
-	if _, err := openDesktop(t, a, ref); !errors.As(err, &busy) || busy.Reason != askedAgain {
-		t.Fatalf("act when asked again: %v", err)
+	var invalid *execution.Invalid
+	if _, err := openDesktop(t, a, ref); !errors.As(err, &invalid) {
+		t.Fatalf("unconfirmed act when asked again: %v", err)
 	}
 	if err := a.Respond(t.Context(), ref, req.ID, execution.Response{Option: "allow"}); err != nil {
 		t.Fatal(err)
@@ -248,8 +247,9 @@ func TestDesktopParkAnsweredFirst(t *testing.T) {
 }
 
 // Without a held prompt (no receiver: Stage restarted, an adopted session
-// or hooks off) a waiting session keeps today's reason and is not parked.
-func TestDesktopNoHeldPromptStaysBlocked(t *testing.T) {
+// or hooks off) a waiting session is not parked: the action offers to
+// move it now, which interrupts it and needs a confirmation.
+func TestDesktopNoHeldPromptOffersMoveNow(t *testing.T) {
 	f := claudetest.New(t)
 	a := parkAdapter(f, nil, 0)
 	ref, id := launchWith(t, a, desktopIntent(f, "req-unheld"))
@@ -261,12 +261,15 @@ func TestDesktopNoHeldPromptStaysBlocked(t *testing.T) {
 	if fact, ok := continueFact(got); !ok || fact.Value != "Claude Desktop after this turn" {
 		t.Fatalf("fact %+v", fact)
 	}
-	if st, ok := openState(got); !ok || st.Reason != waitingReason {
+	if st, ok := openState(got); !ok || !st.Available || st.Confirm != moveConfirm {
 		t.Fatalf("action state %+v", got.Actions)
 	}
-	var busy *execution.Busy
-	if _, err := openDesktop(t, a, ref); !errors.As(err, &busy) || busy.Reason != waitingReason {
-		t.Fatalf("act: %v", err)
+	var invalid *execution.Invalid
+	if _, err := openDesktop(t, a, ref); !errors.As(err, &invalid) {
+		t.Fatalf("unconfirmed act: %v", err)
+	}
+	if n := len(stopCalls(f)); n != 0 {
+		t.Fatalf("%d stops without a confirmation", n)
 	}
 }
 
@@ -412,8 +415,12 @@ func TestDesktopParkFromHookPush(t *testing.T) {
 	f.Reply(id, "Should I run touch stage.txt?", true)
 	f.SetState(id, "blocked", "idle", "")
 	f.Hook(id, "Stop", nil)
-	waitFor(t, "the handoff", func() bool { return len(f.Read().Desktop) == 1 })
-	if fact, ok := continueFact(observe(t, a, ref)); !ok || fact.Value != "Claude Desktop" {
-		t.Fatalf("fact after the push handoff %+v", fact)
+	// The fake records the open before the handoff writes its marker.
+	waitFor(t, "the handoff", func() bool {
+		fact, ok := continueFact(observe(t, a, ref))
+		return ok && fact.Value == "Claude Desktop"
+	})
+	if got := f.Read().Desktop; len(got) != 1 {
+		t.Fatalf("opened in Desktop: %v", got)
 	}
 }

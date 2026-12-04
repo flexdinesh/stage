@@ -32,6 +32,12 @@ import (
 // its turn restating what it needs. The handoff then runs as usual, and
 // the user's first message in Claude Desktop answers it (nothing can send
 // a prompt into a Desktop session).
+//
+// The user action can't wait for a turn to end, so on a background session
+// that works, or waits on a prompt Stage doesn't hold, it moves the session
+// now: confirmed, it stops the turn (as Esc does) and opens the session in
+// Claude Desktop, where the user's reply continues it. Stage never
+// interrupts a session on its own.
 
 // optionContinueIn is the launch option that picks where a session
 // continues; ActionOpenDesktop the session action that opens one in Claude
@@ -69,7 +75,9 @@ const parkMessage = "Stage is moving this session to Claude Desktop for the user
 	"End your turn right away with a short reply that restates the question you wanted to ask, or the action you need approved and why, " +
 	"so the user's next message in Claude Desktop answers it."
 
-// Handoff copy.
+// Handoff copy. desktopRunning and desktopWaiting are desktopBlock's
+// reasons for a turn that isn't over (the automatic handoff waits); the
+// action moves such a session now instead (desktopMove).
 const (
 	desktopRunning     = "Running. Open it in Claude Desktop when the turn ends."
 	desktopWaiting     = "Waiting on a permission prompt or question. Answer it first."
@@ -81,8 +89,12 @@ const (
 	desktopParked        = "Moving to Claude Desktop. Claude ends its turn and restates what it needs; answer it there."
 	desktopAnsweredFirst = "The prompt was answered first. The session moves to Claude Desktop when the turn ends."
 	desktopParking       = "Moving to Claude Desktop once Claude ends its turn."
-	desktopAskedAgain    = "Claude asked again. Answer it first; the session moves to Claude Desktop when the turn ends."
-	parkTimedOut         = "Claude didn't end its turn when asked. Use Open in Claude Desktop once it does."
+	parkTimedOut         = "Claude didn't end its turn when asked. Open in Claude Desktop now interrupts it."
+	// Move now: the action's confirmation and result, and its failures.
+	desktopInterruptConfirm = "Claude is mid-turn. Opening it in Claude Desktop stops the turn now, like Esc: the running tool call or open prompt is dropped. Reply in Claude Desktop to continue."
+	desktopInterrupted      = "Interrupted the turn and opened in Claude Desktop. Reply there to continue; Stage keeps following it."
+	desktopMovingNow        = "Moving to Claude Desktop now."
+	desktopChanged          = "The session changed. Try Open in Claude Desktop again."
 )
 
 // Handoff states (marker file prefixes). A parked marker holds when the
@@ -536,16 +548,69 @@ func (a *Adapter) desktopBlock(s session) string {
 	return ""
 }
 
+// desktopMode is how the user action moves a session to Claude Desktop.
+type desktopMode int
+
+const (
+	// moveOpen opens it now: its turn is over, or it is already there.
+	moveOpen desktopMode = iota
+	// movePark parks it: it waits on a held prompt and was never parked.
+	movePark
+	// moveInterrupt stops its turn first, confirmed: a background session
+	// that works, waits on a prompt Stage doesn't hold, or asked again
+	// after its park.
+	moveInterrupt
+	// moveBlocked can't move it now (the reason): a terminal or other
+	// app runs it, or Claude is still taking its park's denial.
+	moveBlocked
+)
+
+// desktopMove is how Open in Claude Desktop moves session s, and the
+// reason when it can't.
+func (a *Adapter) desktopMove(s session) (desktopMode, string) {
+	block := a.desktopBlock(s)
+	switch {
+	case block == "":
+		return moveOpen, ""
+	case block == desktopInteractive:
+		return moveBlocked, block
+	}
+	_, held := a.heldRequest(s)
+	if state, _ := a.handoff(s.id); state == handoffParked {
+		if held {
+			return moveInterrupt, ""
+		}
+		return moveBlocked, desktopParking
+	}
+	if block == desktopWaiting && held {
+		return movePark, ""
+	}
+	return moveInterrupt, ""
+}
+
 // openInDesktop moves session s into Claude Desktop: a background session's
 // live process (its turn over) is stopped first, since Claude doesn't move
 // a session still running in the background.
 func (a *Adapter) openInDesktop(ctx context.Context, s session) error {
 	defer a.roster.invalidate()
-	if s.listed && s.entry.Background() && s.entry.PID > 0 {
-		if err := a.stopForWake(ctx, s.entry.ID, s.entry.PID); err != nil {
-			return err
-		}
+	if err := a.stopLive(ctx, s); err != nil {
+		return err
 	}
+	return a.resumeInDesktop(ctx, s)
+}
+
+// stopLive stops a background session's live process and waits until it
+// is gone (none: nothing to do).
+func (a *Adapter) stopLive(ctx context.Context, s session) error {
+	if s.listed && s.entry.Background() && s.entry.PID > 0 {
+		return a.stopForWake(ctx, s.entry.ID, s.entry.PID)
+	}
+	return nil
+}
+
+// resumeInDesktop runs `claude --desktop --resume` for session s, whose
+// process no longer runs.
+func (a *Adapter) resumeInDesktop(ctx context.Context, s session) error {
 	dir := s.cwd()
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		dir = ""
@@ -734,14 +799,6 @@ func parkDecision() ([]byte, error) {
 	return hookDecision(map[string]any{"behavior": "deny", "message": parkMessage})
 }
 
-// parkedReason is why a parked session can't be opened yet.
-func (a *Adapter) parkedReason(s session) string {
-	if _, held := a.heldRequest(s); held {
-		return desktopAskedAgain
-	}
-	return desktopParking
-}
-
 // desktopView adds the session's handoff to its observation: where it
 // continues, and whether it can be opened in Claude Desktop now.
 func (a *Adapter) desktopView(o *execution.Observation, s session) {
@@ -759,21 +816,17 @@ func (a *Adapter) desktopView(o *execution.Observation, s session) {
 	case handoffFailed:
 		o.Facts = append(o.Facts, execution.Fact{ID: optionContinueIn, Label: "Continue in", Value: "Couldn't open in Claude Desktop: " + reason, Tone: execution.ToneWarn})
 	}
-	block := a.desktopBlock(s)
-	switch {
-	case block == "":
-		return
-	case state == handoffParked:
-		block = a.parkedReason(s)
-	case block == desktopWaiting:
-		if _, held := a.heldRequest(s); held {
-			return
-		}
+	switch mode, reason := a.desktopMove(s); mode {
+	case moveInterrupt:
+		o.Actions = append(o.Actions, execution.ActionState{ID: ActionOpenDesktop, Availability: available, Confirm: desktopInterruptConfirm})
+	case moveBlocked:
+		o.Actions = append(o.Actions, execution.ActionState{ID: ActionOpenDesktop, Availability: execution.Availability{Reason: reason}})
 	}
-	o.Actions = append(o.Actions, execution.ActionState{ID: ActionOpenDesktop, Availability: execution.Availability{Reason: block}})
 }
 
-// actOpenDesktop runs the open-in-Claude-Desktop action on a session.
+// actOpenDesktop runs the open-in-Claude-Desktop action on a session: it
+// opens one whose turn is over, parks one waiting on a held prompt, and,
+// confirmed, interrupts one that works or waits otherwise (moveNow).
 func (a *Adapter) actOpenDesktop(ctx context.Context, r execution.ActionRequest) (execution.ActionResult, error) {
 	if r.Session == nil || r.Session.ConnectionID != a.conn {
 		return execution.ActionResult{}, &execution.Invalid{Reason: "Open in Claude Desktop applies to a session on this connection."}
@@ -788,35 +841,86 @@ func (a *Adapter) actOpenDesktop(ctx context.Context, r execution.ActionRequest)
 	if err != nil {
 		return execution.ActionResult{}, err
 	}
-	if block := a.desktopBlock(s); block != "" {
-		return a.parkForAction(ctx, s, block)
+	switch mode, reason := a.desktopMove(s); mode {
+	case moveBlocked:
+		return execution.ActionResult{}, &execution.Busy{Reason: reason}
+	case movePark:
+		return a.parkForAction(ctx, s)
+	case moveInterrupt:
+		if !r.Confirmed {
+			return execution.ActionResult{}, &execution.Invalid{Reason: "Confirm before running Open in Claude Desktop: " + desktopInterruptConfirm}
+		}
 	}
-	if err := a.openInDesktop(ctx, s); err != nil {
+	if !a.claimHandoff(s.id) {
+		return execution.ActionResult{}, &execution.Busy{Reason: desktopMovingNow}
+	}
+	defer a.releaseHandoff(s.id)
+	// A handoff or park may have moved it since the read above.
+	if s, err = a.read(ctx, s.id, true); err != nil {
 		return execution.ActionResult{}, err
 	}
-	if err := a.setHandoff(s.id, handoffOpen, ""); err != nil {
-		a.log.Warn("claude: record desktop handoff", "session", s.id, "err", err)
+	switch mode, reason := a.desktopMove(s); mode {
+	case moveOpen:
+		if err := a.openInDesktop(ctx, s); err != nil {
+			return execution.ActionResult{}, fmt.Errorf("%w: Couldn't open in Claude Desktop: %s", execution.ErrUnavailable, err.Error())
+		}
+		a.recordHandoff(s.id, handoffOpen, "")
+		return execution.ActionResult{Message: desktopOpened}, nil
+	case moveInterrupt:
+		if !r.Confirmed {
+			return execution.ActionResult{}, &execution.Invalid{Reason: "Confirm before running Open in Claude Desktop: " + desktopInterruptConfirm}
+		}
+		return a.moveNow(ctx, s)
+	case movePark:
+		return execution.ActionResult{}, &execution.Busy{Reason: desktopChanged}
+	default:
+		return execution.ActionResult{}, &execution.Busy{Reason: reason}
 	}
-	return execution.ActionResult{Message: desktopOpened}, nil
 }
 
-// parkForAction runs Open in Claude Desktop on session s, blocked for
-// block: one waiting on a held prompt (never parked) is parked and moves
-// when its turn ends; any other stays Busy.
-func (a *Adapter) parkForAction(ctx context.Context, s session, block string) (execution.ActionResult, error) {
-	if state, _ := a.handoff(s.id); state == handoffParked {
-		return execution.ActionResult{}, &execution.Busy{Reason: a.parkedReason(s)}
+// moveNow interrupts session s's turn and opens it in Claude Desktop (the
+// caller holds claimHandoff and the user confirmed): `claude stop`, wait
+// until the process is gone, then `claude --desktop --resume`. A failure
+// after the stop leaves the session stopped and resumable, records
+// failed with the reason and lets the user retry.
+func (a *Adapter) moveNow(ctx context.Context, s session) (execution.ActionResult, error) {
+	defer a.roster.invalidate()
+	if err := a.stopLive(ctx, s); err != nil {
+		return execution.ActionResult{}, fmt.Errorf("%w: Couldn't stop the turn: %s", execution.ErrUnavailable, err.Error())
 	}
-	p, held := a.heldRequest(s)
-	if block != desktopWaiting || !held {
-		return execution.ActionResult{}, &execution.Busy{Reason: block}
+	if a.hooks != nil {
+		a.hooks.clearDeliveries(s.id)
 	}
+	if err := a.resumeInDesktop(ctx, s); err != nil {
+		a.log.Warn("claude: move to Claude Desktop", "session", s.id, "err", err)
+		a.recordHandoff(s.id, handoffFailed, err.Error())
+		return execution.ActionResult{}, fmt.Errorf("%w: Stopped the turn, but Claude Desktop didn't open: %s. The session is stopped; use Open in Claude Desktop to try again.",
+			execution.ErrUnavailable, err.Error())
+	}
+	a.recordHandoff(s.id, handoffOpen, "")
+	return execution.ActionResult{Message: desktopInterrupted}, nil
+}
+
+// recordHandoff records state for session id, logging a failure.
+func (a *Adapter) recordHandoff(id, state, reason string) {
+	if err := a.setHandoff(id, state, reason); err != nil {
+		a.log.Warn("claude: record desktop handoff", "session", id, "err", err)
+	}
+}
+
+// parkForAction parks session s, waiting on a held prompt and never
+// parked, for Open in Claude Desktop: it moves when its turn ends.
+func (a *Adapter) parkForAction(ctx context.Context, s session) (execution.ActionResult, error) {
 	if !a.claimHandoff(s.id) {
 		return execution.ActionResult{}, &execution.Busy{Reason: desktopParking}
 	}
 	defer a.releaseHandoff(s.id)
 	if state, _ := a.handoff(s.id); state == handoffParked {
-		return execution.ActionResult{}, &execution.Busy{Reason: a.parkedReason(s)}
+		return execution.ActionResult{}, &execution.Busy{Reason: desktopParking}
+	}
+	p, held := a.heldRequest(s)
+	if !held {
+		return execution.ActionResult{}, &execution.Busy{Reason: desktopChanged}
 	}
 	if err := a.setHandoff(s.id, handoffPending, ""); err != nil {
 		return execution.ActionResult{}, err

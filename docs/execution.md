@@ -883,13 +883,17 @@ owner may require it, as Claude Code's `trust` does.
 Workers advertise the `actor` trait and receive `adapter.act`.
 A lost reply leaves the outcome uncertain. Stage does not replay the action.
 
-A session's observation can carry `actions`: `{id, available, reason}` per
+A session's observation can carry `actions`: `{id, available, reason, confirm}` per
 declared session action, in the harness's vocabulary (already archived,
-still running). Stage applies them (`execution.ApplyActionStates`): the task's
+still running). An available state's `confirm` is the confirmation the
+action needs for this session now, replacing the declared one (an action
+that would interrupt a running turn). Stage applies them (`execution.ApplyActionStates`): the task's
 action list reads the last stored observation, and dispatch reads the fresh
 observation it takes before `Act`, refusing with 409
-`operation_unavailable` and the harness's reason. A state only makes an
-action unavailable; an older worker that omits states leaves the
+`operation_unavailable` and the harness's reason, or 400 when the state
+carries a `confirm` and the caller sent no `Stage-Action-Confirmed: 1`.
+The app shows the applied `confirm` like a declared one. A state never makes
+an unavailable action available; an older worker that omits states leaves the
 declarations as they are, and the harness still refuses an invalid request.
 A session action from the task's own session is 403
 `self_action_forbidden` ([ADR 0011](adr/0011-agent-operation-parity.md#never-on-its-own-work)):
@@ -1804,7 +1808,8 @@ to run on that machine.
   runs.", "Needs a claude.ai login.", "Needs Claude Code 2.1.335 or later."
   with the platform's version). An omitted option takes
   the default on every launch path (agents, schedules, pins). The user
-  session action `openDesktop` ("Open in Claude Desktop", no confirm) is
+  session action `openDesktop` ("Open in Claude Desktop", no declared
+  confirm; a session whose turn it would interrupt adds one, below) is
   declared only once ready. Elsewhere neither exists and `ValidateConfig`
   rejects `desktop`. The checks run where the adapter runs, a worker's own
   machine for a worker connection, and the Claude Code setup status shows
@@ -1818,14 +1823,13 @@ to run on that machine.
   session still running in the background), then `claude --desktop
   --resume <uuid>` runs in its folder; success needs exit 0 and "Opening
   session" in the output. Success leaves `open-<uuid>`, failure
-  `failed-<uuid>` with the reason, never retried. The observation carries
+  `failed-<uuid>` with the reason, never retried automatically (the user
+  action can retry). The observation carries
   the fact `continueIn` ("Continue in": "Claude Desktop after this turn",
   "Moving to Claude Desktop", "Claude Desktop", or a warning "Couldn't
-  open in Claude Desktop: <reason>"), and `openDesktop` is unavailable
-  while a background turn runs ("Running. Open it in Claude Desktop when
-  the turn ends."), waits on a prompt Stage doesn't hold ("Waiting on a
-  permission prompt or question. Answer it first."), or a terminal or
-  other app runs the session. **Park:** a first turn that stops on a
+  open in Claude Desktop: <reason>"). The automatic handoff never
+  interrupts a turn: it waits while a background turn runs or waits on a
+  prompt Stage doesn't hold. **Park:** a first turn that stops on a
   prompt never ends, so when an observation shows a pending session
   `blocked` on a prompt whose PermissionRequest hook Stage holds, the
   adapter parks it once: it checks a fresh session list still shows it
@@ -1840,22 +1844,43 @@ to run on that machine.
   parked request is never listed, and the turn's end (often `blocked`,
   `idle`, no `waitingFor`: a reply that asks, ADR 0005 E13) runs the
   handoff above. If Claude asks again, that prompt stays answerable in Stage and
-  Claude, the marker's time is cleared (no timeout), `openDesktop` says
-  "Claude asked again. Answer it first; the session moves to Claude
-  Desktop when the turn ends.", and the session moves once that turn
-  ends; a session parks only once. A park whose turn hasn't ended after 2
+  Claude, the marker's time is cleared (no timeout), and the session
+  moves once that turn ends (or the action moves it now, below); a
+  session parks only once. A park whose turn hasn't ended after 2
   minutes becomes `failed-<uuid>` ("Claude didn't end its turn when
-  asked. Use Open in Claude Desktop once it does."). Without a held
+  asked. Open in Claude Desktop now interrupts it."). Without a held
   prompt (Stage restarted, an adopted or tracked session, hooks off) or
-  in a terminal session nothing is parked. The action runs the same
-  handoff on any Claude session whose turn is over and records
-  `open-<uuid>`; on an open session it reopens it. On a session waiting
-  on a held prompt it is available: it records `pending`, parks it and
-  answers "Moving to Claude Desktop. Claude ends its turn and restates
-  what it needs; answer it there." (or, answered first, "The prompt was
-  answered first. The session moves to Claude Desktop when the turn
-  ends."); while parked it is `Busy` ("Moving to Claude Desktop once
-  Claude ends its turn."). Once open, **Links** `command` is `claude
+  in a terminal session nothing is parked. **The action** (one at a time
+  per session, with the handoff and park) works on any listed Claude
+  session at any time, except a terminal or other app's ("This Claude
+  session runs in a terminal or another app.") and a parked one while
+  Claude still takes the denial (`Busy`: "Moving to Claude Desktop once
+  Claude ends its turn."). On a session whose turn is over it runs the
+  same handoff, with no confirm, and records `open-<uuid>`; on an open
+  session it reopens it. On a session waiting on a held prompt (never
+  parked) it records `pending`, parks it and answers "Moving to Claude
+  Desktop. Claude ends its turn and restates what it needs; answer it
+  there." (or, answered first, "The prompt was answered first. The
+  session moves to Claude Desktop when the turn ends."). **Move now:** on
+  a background session that works, waits on a prompt Stage doesn't hold,
+  or asked again after its park, it interrupts: the observation's action
+  state is available with `confirm` ("Claude is mid-turn. Opening it in
+  Claude Desktop stops the turn now, like Esc: the running tool call or
+  open prompt is dropped. Reply in Claude Desktop to continue."), so
+  Stage requires `Stage-Action-Confirmed` (and the adapter refuses
+  `Invalid` without it). Confirmed, it runs `claude stop`, waits until the
+  process is gone (as Send does), drops queued deliveries, runs `claude
+  --desktop --resume <uuid>` and records `open-<uuid>` ("Interrupted the
+  turn and opened in Claude Desktop. Reply there to continue; Stage keeps
+  following it."). The session then reads `interrupted`, as after Stop;
+  nothing can send "continue" into Desktop, so the user's reply there
+  continues it. A failed stop moves and records nothing ("Couldn't stop
+  the turn: …"). A failure after the stop leaves the session stopped and
+  resumable: `failed-<uuid>` with the reason, the `claude attach` command
+  kept, 409 `operation_unavailable` ("Stopped the turn, but Claude
+  Desktop didn't open: <reason>. The session is stopped; use Open in
+  Claude Desktop to try again."), and the retry, its turn now over, needs
+  no confirm. Once open, **Links** `command` is `claude
   --desktop --resume <uuid>`, and send, steer and queue are `Busy` ("This
   session continues in Claude Desktop; reply there."); Stage keeps
   observing the session list and transcript.
