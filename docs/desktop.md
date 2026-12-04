@@ -355,11 +355,12 @@ App identifiers end in `.desktop` because `io.github.flexdinesh.<id>` is the ser
 
 ### App icon
 
-The brand mark `apps/web/public/logo.svg`, unchanged (DESIGN.md, Brand mark): `desktop/app/icon/icon.png` (1024x1024, MyGo `icon`) and `desktop/app/icon/icon.icns` (`macos.icon`, PNG entries ic11 32, ic12 64, ic07 128, ic13/ic08 256, ic14/ic09 512, ic10 1024; no icp4/icp5, as MyGo's own renderer). Both are checked in outside `resources/`, which each build recreates. The Linux tarball and packages carry it as `<slug>.png` beside `<slug>.desktop` (`Icon=<slug>`); the `.app` gets it as `AppIcon.icns`. macOS does not mask an `.icns`, so the Dock shows the square tile. Regenerate from the repository root after changing `logo.svg`:
+Stage uses the ink tile with a yellow top step. Stage Dev uses a soft lemon tile (`#f8e05e`) with ink steps (`#0b0d14`). Both use the geometry and middle-step opacity from `apps/web/public/logo.svg`. The dev palette lives in `desktop/app/icon/dev.css`.
+
+MyGo selects the icon by build identity. Linux packages carry it as `<slug>.png` beside `<slug>.desktop`. The macOS bundle carries it as `AppIcon.icns`. Regenerate the checked-in 1024px PNGs and multi-size ICNS files with Python 3 and `rsvg-convert`:
 
 ```sh
-rsvg-convert -w 1024 -h 1024 apps/web/public/logo.svg -o desktop/app/icon/icon.png
-python3 -c 'import struct,subprocess as s,sys; e=b"".join(t.encode()+struct.pack(">I",len(p)+8)+p for t,n in [("ic11",32),("ic12",64),("ic07",128),("ic13",256),("ic08",256),("ic14",512),("ic09",512),("ic10",1024)] for p in [s.run(["rsvg-convert","-w",str(n),"-h",str(n),sys.argv[1]],capture_output=True,check=True).stdout]); open(sys.argv[2],"wb").write(b"icns"+struct.pack(">I",len(e)+8)+e)' apps/web/public/logo.svg desktop/app/icon/icon.icns
+python3 desktop/app/icon/generate.py
 ```
 
 ## Verification
