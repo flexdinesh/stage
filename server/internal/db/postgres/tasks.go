@@ -31,14 +31,15 @@ const (
 	// readinessSQL: a backlog tree member's readiness, and a standalone
 	// backlog task run by agent reads ready (ADR 0025: agents pull it).
 	readinessSQL = `CASE WHEN t.state <> 'backlog' OR t.acceptance_id IS NOT NULL THEN NULL
- WHEN t.tree_id IS NULL THEN CASE WHEN t.run_by = 'agent' AND t.archived_at IS NULL THEN 'ready' END
+ WHEN t.tree_id IS NULL THEN CASE WHEN t.run_by = 'agent' AND t.archived_at IS NULL AND t.run_discarded_at IS NULL THEN 'ready' END
  WHEN tr.status <> 'open' THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
+ WHEN t.run_discarded_at IS NOT NULL THEN NULL
  WHEN (tr.run_by = 'agent' OR NOT ` + hasNeedsSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted
 	// (run by Stage launches it; run by agent reads ready and notifies).
-	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
+	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.run_discarded_at IS NULL AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
 	// unstartedSQL: task t has no notes or execution history (deletable).
 	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND NOT t.recorded_work)`
 )
@@ -58,7 +59,7 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'mimeType', a.mime_type,
     'sizeBytes', a.size_bytes) ORDER BY a.id) FROM task_attachments a WHERE a.task_id = t.id), '[]'::jsonb),
   (SELECT max(e.at) FROM task_events e WHERE e.task_id = t.id AND e.to_state = t.state), (obs.observation->>'updatedAt')::timestamptz,
-  t.archived_at, tr.status, ` + unstartedSQL + `,
+  t.archived_at, t.run_discarded_at, tr.status, ` + unstartedSQL + `,
   t.connection_id,t.session_id,t.origin_session_id,
  (SELECT jsonb_build_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.session_id),
  (SELECT jsonb_build_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.origin_session_id),t.acceptance_id,t.acceptance_revision,t.state_revision,t.answered_revision,(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id),(SELECT provenance FROM task_acceptances a WHERE a.id=t.acceptance_id),t.execution_config,
@@ -94,7 +95,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.LastWordPreview, &t.LastWordAt, &t.CreatedAt,
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Attachments,
-		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.TreeStatus, &t.Deletable,
+		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.RunDiscardedAt, &t.TreeStatus, &t.Deletable,
 		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun)
 	if err != nil {
 		return store.Task{}, notFound(err)
@@ -406,6 +407,7 @@ UPDATE tasks SET
   launch_request_id = CASE WHEN $3::boolean THEN 'task-' || id || '-' || $7::text ELSE launch_request_id END,
   session_id = CASE WHEN $3::boolean THEN NULL WHEN $4::bigint IS NOT NULL THEN $4::bigint ELSE session_id END,
   scheduled_hold = CASE WHEN $3::boolean THEN false ELSE scheduled_hold END,
+  run_discarded_at = CASE WHEN $2::text <> 'backlog' THEN NULL ELSE run_discarded_at END,
   launched_at = CASE WHEN $4::bigint IS NOT NULL THEN `+nowSQL+` ELSE launched_at END,
   last_error = CASE WHEN $3::boolean THEN NULL WHEN $5::text IS NOT NULL THEN $5::text ELSE last_error END,
   finished_at = CASE WHEN $3::boolean THEN NULL
@@ -436,6 +438,11 @@ func (r tasks) SetLaunchError(ctx context.Context, a store.Attempt, msg string) 
 func (r tasks) NoteBlocked(ctx context.Context, id int64, reason string) (bool, error) {
 	tag, err := r.Exec(ctx, `UPDATE tasks SET last_error=$2,updated_at=`+nowSQL+` WHERE id=$1 AND state='backlog'`, id, reason)
 	return err == nil && tag.RowsAffected() > 0, err
+}
+
+func (r tasks) DiscardRun(ctx context.Context, id int64) error {
+	_, err := r.Exec(ctx, `UPDATE tasks SET run_discarded_at=`+nowSQL+`,session_id=NULL,updated_at=`+nowSQL+` WHERE id=$1 AND state='backlog'`, id)
+	return err
 }
 
 func (r tasks) HoldScheduled(ctx context.Context, id int64, reason string) (bool, error) {

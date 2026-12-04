@@ -276,6 +276,7 @@ Usage:
                                       ask the user on a claimed task: it needs input until answered;
                                       prints the question id, or with --wait the answer (exit 3 timeout)
   stage task release ID               hand a claimed task back unfinished (back to backlog)
+  stage task discard-run ID [--no-stop] [--prompt TEXT|-] [--attempt N]   discard a task's run: back to backlog, held until started again
   stage task archive ID [--undo]      archive a standalone task (--undo unarchives)
   stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
                                       exit 3 on timeout; --question waits for its answer and

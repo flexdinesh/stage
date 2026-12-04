@@ -46,6 +46,17 @@ Execution finishing is not the same as the work being accepted. You complete a t
 
 A connection with auto-complete on can also complete a successful run for you ([Connections](/docs/concepts/connections)). In a [tree](/docs/concepts/trees), completion is what releases the next tasks.
 
+## Run it again
+
+To throw a run away and run the task again in a new session, pick **backlog** in its State picker ("discard this run"). It works on a task that is done, failed, interrupted, cancelled, running or waiting for input, and not completed or claimed.
+
+- The run is discarded. Stage stops following its session; the harness keeps it, and Stage deletes nothing.
+- A running session is stopped first when its harness can stop it. Untick **Stop the session** to leave it running, unwatched.
+- The discarded attempt stays readable under Session attempts. Notes, tree position and dependents stay.
+- Prompt and settings unlock. You can edit the prompt in the same drawer.
+- Nothing starts until you press **Start**, which runs the next attempt. Until then the task never launches on its own and never reads ready.
+- A late report from the discarded session is kept as a note and changes nothing.
+
 ## Actions
 
 - **Start**: from backlog, or a fresh attempt after failed, interrupted or cancelled.

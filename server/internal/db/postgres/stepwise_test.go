@@ -86,6 +86,16 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	70: {{name: "existing claims stay shared; new claims default shared", seed: seedV0070ExclusiveClaims, check: checkV0070ExclusiveClaims}},
 	71: {{name: "trees take optional review; tasks inherit; values checked", seed: seedV0071Review, check: checkV0071ReviewPolicy}},
 	72: {{name: "claims keep no reporter; sessions attach once per session", seed: seedV0070ExclusiveClaims, check: checkV0072ClaimReporters}},
+	73: {{name: "existing tasks are not held by a discarded run", seed: seedV0040SharedAccess, check: checkV0073RunDiscarded}},
+}
+
+// checkV0073RunDiscarded: existing tasks read no discarded run; the column
+// takes a time.
+func checkV0073RunDiscarded(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id::text||'|'||(run_discarded_at IS NULL)::text FROM tasks ORDER BY id`, "6|true")
+	seedV0032(`UPDATE tasks SET run_discarded_at=now() WHERE id=6`)(t, pool)
+	wantPGRows(t, pool, `SELECT (run_discarded_at IS NOT NULL)::text FROM tasks WHERE id=6`, "true")
 }
 
 // checkV0072ClaimReporters: existing claims read no reporter; a claim lists

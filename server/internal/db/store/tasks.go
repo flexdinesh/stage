@@ -162,6 +162,11 @@ type Task struct {
 	// ArchivedAt: when the task was archived (nil = not archived; docs/api.md
 	// "Done, archive and delete").
 	ArchivedAt *time.Time `json:"archivedAt"`
+	// RunDiscardedAt: when a person discarded the task's last run and moved
+	// it back to backlog (ADR 0029). While set the task is held: Stage
+	// launches none of it on its own and it never reads ready; leaving
+	// backlog clears it.
+	RunDiscardedAt *time.Time `json:"runDiscardedAt"`
 	// TreeStatus: its tree's status (nil outside a tree).
 	TreeStatus *TreeStatus `json:"treeStatus"`
 	// Deletable: no notes or execution history; otherwise archive only.
@@ -461,6 +466,10 @@ type Tasks interface {
 	NoteBlocked(ctx context.Context, id int64, reason string) (bool, error)
 	// HoldScheduled holds a never launched backlog task (false: not one).
 	HoldScheduled(ctx context.Context, id int64, reason string) (bool, error)
+	// DiscardRun marks a backlog task's run discarded (ADR 0029): it holds
+	// the task and clears its current session, which Stage stops following
+	// (the attempt keeps its recorded session).
+	DiscardRun(ctx context.Context, id int64) error
 }
 
 // TaskJournalState is a task's tree, session, launch attempt, title and

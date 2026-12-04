@@ -201,6 +201,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			switch {
 			case res.Replayed:
 				warn(w, "Report already recorded for task %d", id)
+			case res.Superseded:
+				warn(w, "%s", res.Message)
 			case res.AcceptanceID != nil:
 				success(w, "Reported task %d done and completed it", id)
 			case v == "done" && res.Task.AcceptanceID != nil:
@@ -215,6 +217,49 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		})
 	case "ask":
 		return runTaskAsk(ctx, c, rest, callerArgs)
+	case "discard-run":
+		var noStop bool
+		var prompt string
+		var attempt int
+		c.fs.BoolVar(&noStop, "no-stop", false, "leave an active session running (default: stop it first)")
+		c.fs.StringVar(&prompt, "prompt", "", "replace the prompt for the next run (- = stdin)")
+		c.fs.IntVar(&attempt, "attempt", 0, "the attempt to discard (default: the task's current attempt)")
+		if err := c.parse(rest); err != nil {
+			return err
+		}
+		id, err := c.oneID()
+		if err != nil {
+			return err
+		}
+		ca, err := callerArgs()
+		if err != nil {
+			return err
+		}
+		a := agenttools.DiscardRunArgs{CallerArgs: ca, TaskID: id, Attempt: attempt, Stop: new(!noStop)}
+		if c.set("prompt") {
+			if prompt == "-" {
+				b, err := io.ReadAll(c.env.Stdin)
+				if err != nil {
+					return err
+				}
+				prompt = string(b)
+			}
+			if strings.TrimSpace(prompt) == "" {
+				return usagef("task discard-run: --prompt must not be empty")
+			}
+			a.Prompt = &prompt
+		}
+		res, err := c.ops().DiscardRun(ctx, a)
+		if err != nil {
+			return err
+		}
+		return c.out(res, func(w io.Writer) {
+			if res.Replayed {
+				warn(w, "Task %d's run was already discarded", id)
+				return
+			}
+			success(w, "Discarded task %d's run; back to backlog. Start it to run attempt %d", id, res.Task.LaunchAttempt+1)
+		})
 	case "release":
 		if err := c.parse(rest); err != nil {
 			return err

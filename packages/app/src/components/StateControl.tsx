@@ -5,13 +5,14 @@ import { stateMoves, stateSummary, type StateMove } from "../lib/completion.ts";
 import { statusChips } from "../lib/tasks.ts";
 import { AgentRunLine, ReportDoneDrawer } from "./AgentRun.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
+import { DiscardRunDrawer } from "./DiscardRun.tsx";
 import { useReadyBlocked } from "./LaunchGate.tsx";
 import { statusChipView } from "./StateBadge.tsx";
 import { Combobox, Marker, Muted } from "./ui.tsx";
 
 /**
  * The State picker: the task's current status and the manual changes it allows (Completed, accepted or reported
- * finished elsewhere, or back from it), each with its consequence on the same line. Picking a change opens its confirm
+ * finished elsewhere, or back from it; backlog, discarding the run), each with its consequence on the same line. Picking a change opens its confirm
  * drawer; the picker always shows the current state. `action` holds buttons that act (Start, Retry, Open in T3), never
  * a state change. `reply` prefills a report's summary (else the task's last word). `small` for dense panels.
  */
@@ -42,6 +43,8 @@ export function StateControl({ task, tree, action, reply, small = false }: { tas
       {action}
       {confirming === null ? null : confirming.kind === "report" ? (
         <ReportDoneDrawer task={task} reply={reply ?? task.lastWordPreview} onClose={close} />
+      ) : confirming.kind === "discard" ? (
+        <DiscardRunDrawer task={task} onClose={close} />
       ) : (
         <CompletionDrawer task={task} reopen={confirming.kind === "uncomplete"} to={confirming.to} onClose={close} />
       )}

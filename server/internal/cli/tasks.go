@@ -509,7 +509,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "attach", "done", "fail", "release", "ask":
+	case "claim", "attach", "done", "fail", "release", "ask", "discard-run":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return missingf("task %s: unknown", v)

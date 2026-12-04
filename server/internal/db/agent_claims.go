@@ -336,7 +336,13 @@ type ReportResult struct {
 	// ReviewRequired: a done report that would have completed the task
 	// left it done because its review policy is required (ADR 0026).
 	ReviewRequired bool
+	// Superseded: the caller's session belongs to an earlier or discarded
+	// attempt; the report was kept as a note and changed nothing (ADR 0029).
+	Superseded bool
 }
+
+// SupersededMessage tells a reporting agent its report only left a note.
+const SupersededMessage = "Stage no longer follows this session for the task: its run was discarded or a newer attempt replaced it. The report was kept as a note and changed nothing."
 
 // ReviewRequiredMessage tells a reporting agent its done report did not
 // complete the task.
@@ -502,6 +508,16 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if err != nil {
 			return err
 		}
+		if attempt, err := supersededAttempt(ctx, tx, t, caller); err != nil {
+			return err
+		} else if attempt > 0 {
+			// A session Stage no longer follows for this task (an earlier or
+			// discarded attempt) reports: a note, never a state change
+			// (ADR 0029).
+			r.Superseded = true
+			_, err := appendNote(ctx, tx, JournalOwner{TaskID: &id}, AppendNoteInput{Text: supersededNote(attempt, in), Category: supersededCategory(in.State), RequestID: "report:" + in.RequestID, SourceSession: caller})
+			return err
+		}
 		if in.State == StateNeedsInput && t.State == StateDone {
 			return Conflict("Task #%d already finished; report it done or failed instead of asking.", id)
 		}
@@ -634,6 +650,50 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		r.ReviewRequired = r.AcceptanceID == nil && agentReport(ctx, caller)
 	}
 	return r, err
+}
+
+// supersededAttempt is the attempt of task t whose session caller is, when
+// Stage no longer follows it: recorded on t but not t's current session (an
+// earlier attempt, or one whose run was discarded). 0: caller is t's current
+// session, another task's or no task's.
+func supersededAttempt(ctx context.Context, tx store.Tx, t Task, caller *SessionRef) (int, error) {
+	if caller == nil || (t.Session != nil && *t.Session == *caller) {
+		return 0, nil
+	}
+	owner, err := tx.Tasks().SessionOwner(ctx, *caller)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if owner.TaskID != t.ID {
+		return 0, nil
+	}
+	return owner.Attempt, nil
+}
+
+// supersededNote is the note a superseded session's report leaves.
+func supersededNote(attempt int, in ReportInput) string {
+	lead := fmt.Sprintf("Report from attempt %d, which Stage no longer follows", attempt)
+	switch in.State {
+	case StateDone:
+		return lead + ". Done: " + in.Summary
+	case StateFailed:
+		return lead + ". Failed: " + in.Reason
+	default:
+		return lead + ". Asked: " + in.Question
+	}
+}
+
+func supersededCategory(state TaskState) string {
+	switch state {
+	case StateDone:
+		return "outcome"
+	case StateFailed:
+		return "blocker"
+	}
+	return ""
 }
 
 // selfReport: caller is t's current session and no claim covers t's

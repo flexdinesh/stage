@@ -56,6 +56,8 @@ import type {
   SessionRequest,
   Task,
   ClaimTaskResponse,
+  DiscardRunRequest,
+  DiscardRunResponse,
   ReportTaskRequest,
   ReportTaskResponse,
   TaskDetail,
@@ -304,6 +306,8 @@ export function createApi(transport: Transport) {
     reportTask: (id: number, body: ReportTaskRequest) => apiFetch<ReportTaskResponse>(`/tasks/${id}/report`, post(body)),
     /** Ends the task's claim and returns it to backlog. */
     releaseTask: (id: number) => apiFetch<Task>(`/tasks/${id}/release`, post()),
+    /** Discards the task's run (ADR 0029): Stage stops following its session and holds the task in backlog. */
+    discardRun: (id: number, body: DiscardRunRequest) => apiFetch<DiscardRunResponse>(`/tasks/${id}/discard-run`, post(body)),
     taskActions: (id: number) => apiFetch<HarnessAction[]>(`/tasks/${id}/actions`),
     runTaskAction: (id: number, actionId: string, input: Record<string, unknown>, confirmed: boolean) =>
       apiFetch<ActionResult>(`/tasks/${id}/actions/${encodeURIComponent(actionId)}`, actionPost(input, confirmed)),
