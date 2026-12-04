@@ -66,6 +66,8 @@ type State struct {
 	CopyOnResume bool `json:"copyOnResume,omitempty"`
 	// FailResume: `--bg --resume` exits 1 without waking the session.
 	FailResume bool `json:"failResume,omitempty"`
+	// FailStop: `stop` exits 1 and leaves the session running.
+	FailStop bool `json:"failStop,omitempty"`
 	// MCP is the configured MCP servers `mcp get` reports, by name.
 	MCP map[string]MCPServer `json:"mcp,omitempty"`
 	// HangMCP: `mcp get` answers, then does not exit for a minute.

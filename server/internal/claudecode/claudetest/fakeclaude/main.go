@@ -95,6 +95,10 @@ func run(s *fakestate.State, args []string) (int, error) {
 		fmt.Println(string(b))
 		return 0, nil
 	case len(args) == 2 && args[0] == "stop":
+		if s.FailStop {
+			fmt.Fprintln(os.Stderr, "Couldn't reach the background service.")
+			return 1, nil
+		}
 		for i := range s.Sessions {
 			e := &s.Sessions[i]
 			if !e.Removed && e.Kind == "background" && e.ID == args[1] {
