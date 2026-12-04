@@ -149,11 +149,12 @@ test("panel fact lines: versions, account and daemon", () => {
   assert.equal(codexDaemonText("unknown"), null);
 });
 
-test("rowSessionAction: open the destination, else copy the resume command; primary while it needs input", () => {
+test("rowSessionAction: open the destination, else the resume command only while it needs input there; primary while it needs input", () => {
   const cli = { links: { command: "codex resume 019a" } };
   const shown = { needsInput: false, hidden: false };
   assert.deepEqual(rowSessionAction("t3://thread/1", cli, shown), { kind: "open", href: "t3://thread/1", primary: false });
-  assert.deepEqual(rowSessionAction(null, cli, shown), { kind: "resume", command: "codex resume 019a", primary: false });
+  // Not waiting (or Stage answers it on the row): no terminal handoff on the row; task detail keeps the command.
+  assert.equal(rowSessionAction(null, cli, shown), null);
   assert.deepEqual(rowSessionAction(null, cli, { needsInput: true, hidden: false }), { kind: "resume", command: "codex resume 019a", primary: true });
   assert.deepEqual(rowSessionAction("t3://thread/1", cli, { needsInput: true, hidden: false }), { kind: "open", href: "t3://thread/1", primary: true });
   // Neither a destination nor a command; a replaced connection offers no command; a confirming or just-completed row hides it.

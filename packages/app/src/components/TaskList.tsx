@@ -19,7 +19,7 @@ import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
 import { Button, Chip, EmptyState, ErrorText, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
-import { SessionActionButton } from "./SessionAction.tsx";
+import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
@@ -236,11 +236,14 @@ export function TaskRow({
   const undo = useUndoComplete(task);
   const confirming = review ? quick.confirm : null;
   const rowError = review ? quick.error : justCompleted ? undo.error : null;
-  // A request Stage can answer leads the row; the harness's own Open / resume command steps back to secondary.
+  // A request Stage can answer leads the row; the harness's own Open steps back to secondary and the resume command goes
+  // (task detail keeps it). Otherwise a waiting row's resume command is a line under the title.
   const { requests } = useSessionRequests({ taskId: task.id, connectionId: task.connectionId, needsInput, agentRun });
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
-  const hasActions = justCompleted || review || showStart || agentRun || session !== null || answer.action !== null;
+  const open = session?.kind === "open" ? session : null;
+  const resume = session?.kind === "resume" ? session.command : null;
+  const hasActions = justCompleted || review || showStart || agentRun || open !== null || answer.action !== null;
   // An agent-run row previews its latest note (its progress) in place of a session reply.
   const notes = task.agentRun !== null;
   const preview = notes ? agentNotePreview(task) : task.lastWordPreview;
@@ -356,11 +359,13 @@ export function TaskRow({
           </Button>
         ) : null}
         <RowRequestControls action={answer.action} taskId={task.id} busy={answer.busy} onRespond={answer.onRespond} />
-        {session === null ? null : (
-          <SessionActionButton action={session} name={kindName(task.harness)} small variant={session.primary ? "primary" : "secondary"} connectionId={task.connectionId} />
+        {open === null ? null : (
+          <SessionActionButton action={open} name={kindName(task.harness)} small variant={open.primary ? "primary" : "secondary"} connectionId={task.connectionId} />
         )}
         <RowCopyLink subject={{ kind: "task", id: task.id, title: task.title }} />
       </div>
+
+      {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx("order-5 col-span-2", underTitle)} />}
 
       {task.lastError === null ? null : (
         <InlineError truncate className={cx("order-5 col-span-2", underTitle)}>

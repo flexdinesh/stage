@@ -11,6 +11,7 @@ import type { ActionResult, AgentInbox, AgentQuestion, Capabilities, Delivery, E
 import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
 import { HarnessFields } from "../components/HarnessFields.tsx";
 import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
+import { ResumeCommand } from "../components/SessionAction.tsx";
 import { LaunchMeta } from "../components/LaunchMeta.tsx";
 import { launchParts, runSummary } from "../lib/capabilities.ts";
 import { RunLine } from "../components/TaskRunLine.tsx";
@@ -688,6 +689,18 @@ export function DevUiPage() {
             </div>
             <CommandBox command="t3 pair" />
           </div>
+        </Panel>
+        <Panel title="Resume command" meta="components/SessionAction.tsx · a waiting row's terminal handoff" flush>
+          <RowList>
+            <Row need className="flex flex-col gap-1">
+              <span className="text-body font-medium">scarcity</span>
+              <ResumeCommand command="claude attach 6f9a6b10" connectionId={null} />
+            </Row>
+            <Row need className="flex flex-col gap-1">
+              <span className="text-body font-medium">Codex asks for MCP access</span>
+              <ResumeCommand command="cd /home/dev/workspace/projects/scarcity-web-client && codex resume 019a7f3c-2b1d-7e4f-9a8b-0c1d2e3f4a5b" connectionId={null} />
+            </Row>
+          </RowList>
         </Panel>
       </Section>
 

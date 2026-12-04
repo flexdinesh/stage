@@ -410,7 +410,7 @@ function Row({ look, compact, target, hidden = false }: { look: Where; compact: 
       </span>
       <span className="hdb-row__actions">
         {/* A question Stage can answer leads the row (RowRequestControls); the
-            harness's own resume command steps back to secondary */}
+            resume command stays on the Session tab */}
         <span className="hdb-reveal" data-on={need || undefined}>
           <span className="hdb-reveal__in">
             <Button variant="primary" size="small" className="hdb-btn hdb-btn--sm" data-target={target === 'row-need' ? 'answer' : undefined}>
@@ -418,9 +418,6 @@ function Row({ look, compact, target, hidden = false }: { look: Where; compact: 
             </Button>
           </span>
         </span>
-        <Button size="small" className="hdb-btn hdb-btn--sm">
-          Copy resume command
-        </Button>
       </span>
     </div>
   )

@@ -13,7 +13,7 @@ import {
   useTask,
 } from "../api/queries.ts";
 import type { Badge, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
-import { folderName, type SessionAction } from "../lib/harnesses.ts";
+import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
 import { notificationEventLabel, notificationEventTone, notificationPath, notificationSubject, type NotificationSubject } from "../lib/notification-events.ts";
@@ -23,6 +23,7 @@ import {
   Button,
   Chip,
   CornerBadge,
+  DisclosureButton,
   DisclosureChevron,
   Drawer,
   EmptyState,
@@ -44,7 +45,7 @@ import {
   toneClass,
 } from "./ui.tsx";
 import { useSessionAction } from "../lib/hostState.ts";
-import { SessionActionButton } from "./SessionAction.tsx";
+import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { canStart } from "../lib/tasks.ts";
@@ -252,28 +253,35 @@ function useNotificationAction() {
   return (n: Pick<Notification, "connectionId" | "links">): SessionAction | null => (harnesses.retired(n.connectionId) ? null : action(n));
 }
 
+type RowSession = { action: SessionAction | null; waiting: boolean; answered?: boolean; agentRun?: boolean };
+
 /**
- * Open in <harness> or Copy resume command, primary while waiting unless Stage answers it on the row (`answered`). A
- * waiting session with neither is answered where it runs: say so instead of offering nothing. Nothing for an
- * agent-run task (`agentRun`): Stage follows no session for it, and its question is answered on the task.
+ * The resume command a row or toast shows under its meta: only while the session waits on the user there (`waiting`,
+ * Stage can't answer it on the row, not an agent-run task). Task detail keeps it otherwise.
  */
-function RowSessionButton({ action, harness, waiting, answered = false, agentRun = false, connectionId }: {
-  action: SessionAction | null;
+const rowResume = ({ action, waiting, answered = false, agentRun = false }: RowSession): string | null =>
+  action?.kind === "resume" && waiting && !answered && !agentRun ? action.command : null;
+
+/**
+ * Open in <harness>, primary while waiting unless Stage answers it on the row (`answered`); a resume command is a line
+ * of its own (rowResume). A waiting session with neither is answered where it runs: say so instead of offering
+ * nothing. Nothing for an agent-run task (`agentRun`): Stage follows no session for it, and its question is answered on
+ * the task.
+ */
+function RowSessionButton({ action, harness, waiting, answered = false, agentRun = false, connectionId }: RowSession & {
   harness: string;
-  waiting: boolean;
-  answered?: boolean;
-  agentRun?: boolean;
   connectionId: number;
 }) {
   // No known connection (a task with no harness yet): no harness to answer in.
   const known = useHarnesses().connection(connectionId) !== undefined;
-  if (agentRun) return null;
+  if (agentRun || action?.kind === "resume") return null;
   if (action === null) return waiting && !answered && known ? <span className="text-small text-muted">Answer in {harness}</span> : null;
   return <SessionActionButton action={action} name={harness} small variant={waiting && !answered ? "primary" : "secondary"} connectionId={connectionId} />;
 }
 
 function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
   const action = useNotificationAction()(n);
+  const resume = rowResume({ action, waiting: stillWaiting(n), agentRun: n.agentRun });
   const { name } = useHarnesses();
   const sticky = n.event === "needs_input";
   const [paused, setPaused] = useState(false);
@@ -325,6 +333,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
           <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} agentRun={n.agentRun} connectionId={n.connectionId} />
         </div>
       </div>
+      {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} />}
     </div>
   );
 }
@@ -378,10 +387,6 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const inbox = useNotificationInbox();
   const silent = inbox.data?.pages[0]?.waitingSessions ?? [];
-  const harnesses = useHarnesses();
-  const silentHarnesses = new Set(silent.map((session) => harnesses.name(session.connectionId)));
-  const [onlyHarness] = silentHarnesses;
-  const silentTitle = silentHarnesses.size === 1 && onlyHarness !== undefined ? `Waiting in ${onlyHarness}` : "Waiting outside Stage";
   const push = useQuery({
     queryKey: keys.device.push,
     queryFn: () => notifications?.state() ?? Promise.resolve(undefined),
@@ -466,10 +471,6 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
           <EmptyState>No notifications in the last 30 days. Needs input, failed, ready and done events land here.</EmptyState>
         ) : (
           <div className="flex flex-col gap-2">
-            {silent.length === 0 ? null : <section className="border border-line">
-              <PanelHeader as="h3" title={silentTitle} meta={<span className="tabular">{silent.length}</span>} />
-              <RowList>{silent.map((session) => <Row bare key={`${session.connectionId}:${session.externalSessionId}`}><SilentWaitingRow session={session} /></Row>)}</RowList>
-            </section>}
             {groupByDay(items).map((g) => (
               <section key={g.label} className="border border-line">
                 <PanelHeader as="h3" title={g.label} meta={<span className="tabular">{g.items.length}</span>} />
@@ -493,6 +494,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
                 {inbox.isFetchNextPageError ? "Try loading more again" : "Load more"}
               </Button>
             ) : null}
+            {silent.length === 0 ? null : <WaitingOutside sessions={silent} />}
           </div>
         )}
       </QueryState>
@@ -526,6 +528,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
   // The task's requests Stage can answer: one approval on the row, else Answer on the task.
   const { requests } = useSessionRequests({ taskId: n.taskId, connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
   const answer = useRowRequest(n.taskId, requests);
+  const resume = rowResume({ action, waiting, answered: answer.action !== null, agentRun: n.agentRun });
   const project = projectOf(n);
   // A ready task still in backlog reads "ready", and a completed task whose run stays done reads "completed":
   // that is its current state, not a change.
@@ -596,6 +599,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
           <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
         </div>
       </div>
+      {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} className="mt-1" />}
       {answer.error === null ? null : (
         <div className="mt-1">
           <ErrorText error={answer.error} />
@@ -660,25 +664,72 @@ function NotificationHistory({ groupKey }: { groupKey: string }) {
 }
 
 /**
+ * Sessions waiting outside Stage (it never launched them; they never notify): last in the inbox, folded to a header
+ * with their count until opened. Not remembered: each opening of the inbox starts folded.
+ */
+function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const harnesses = useHarnesses();
+  const names = new Set(sessions.map((session) => harnesses.name(session.connectionId)));
+  const [only] = names;
+  const title = names.size === 1 && only !== undefined ? `Waiting in ${only}` : "Waiting outside Stage";
+  return (
+    <section className="border border-line">
+      <PanelHeader
+        as="h3"
+        ruled={open}
+        title={
+          <DisclosureButton open={open} onClick={() => setOpen((o) => !o)} aria-controls={bodyId} className="label-caps text-fg after:absolute after:inset-0">
+            {title}
+          </DisclosureButton>
+        }
+        meta={<span className="tabular">{sessions.length}</span>}
+      />
+      <div id={bodyId} hidden={!open}>
+        {open ? (
+          <RowList>
+            {sessions.map((session) => (
+              <Row bare key={`${session.connectionId}:${session.externalSessionId}`}>
+                <SilentWaitingRow session={session} />
+              </Row>
+            ))}
+          </RowList>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/**
  * Current attention only. No event timestamp, history, unread marker or read mutation. A session Stage discovered
- * is not a task: the row only opens or resumes it in its harness.
+ * is not a task: the row only opens or resumes it in its harness. Its title falls back to where it runs when it has
+ * none of its own (sessionRowTitle); the place repeats beneath only when it adds something.
  */
 function SilentWaitingRow({ session }: { session: WaitingSession }) {
   const action = useNotificationAction()(session);
+  const resume = rowResume({ action, waiting: true });
   const { name } = useHarnesses();
   const harness = name(session.connectionId);
+  const title = sessionRowTitle(session, harness);
   const place = session.projectTitle ?? folderName(session.directory) ?? harness;
+  const showPlace = place !== title;
+  const showButton = resume === null;
   return <div className={cx(needEdgeClass(true), "px-3 py-row")}>
     <div className="flex items-center justify-between gap-2.5">
-      <p title={session.title} className="min-w-0 truncate text-body font-medium">{session.title}</p>
+      <p title={session.directory ?? title} className="min-w-0 truncate text-body font-medium">{title}</p>
       <div className="shrink-0"><TaskStateBadge state="needs_input" /></div>
     </div>
-    <div className="mt-1 flex items-center justify-between gap-2.5">
-      <Meta className="min-w-0 truncate" title={session.directory ?? place}>{place}</Meta>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <RowSessionButton action={action} harness={harness} waiting connectionId={session.connectionId} />
+    {showPlace || showButton ? (
+      <div className="mt-1 flex items-center justify-between gap-2.5">
+        {showPlace ? <Meta className="min-w-0 truncate" title={session.directory ?? place}>{place}</Meta> : <span />}
+        {showButton ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <RowSessionButton action={action} harness={harness} waiting connectionId={session.connectionId} />
+          </div>
+        ) : null}
       </div>
-    </div>
-    {action?.kind === "resume" ? <code title={action.command} className="mt-1 block truncate font-mono text-meta text-muted">{action.command}</code> : null}
+    ) : null}
+    {resume === null ? null : <ResumeCommand command={resume} connectionId={session.connectionId} className="mt-1" />}
   </div>;
 }

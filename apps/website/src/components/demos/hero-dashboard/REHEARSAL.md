@@ -2,7 +2,7 @@
 
 ## Story
 stage's Dashboard, tasks on all four harnesses (row meta mirrors TaskList's HarnessName: mark, name, `· model · effort`, then time). Running fillers carry Codex and OpenCode marks, done fillers T3 Code, Codex and Claude Code. Top bar status is neutral: `Status: All connected` (StatusButton aria-label).
-1. `Add retry backoff to webhook sender` (Claude Code · claude-opus-5-5 · high) flies from Running into Needs input: yellow edge, counts roll, row actions reveal `Answer` (primary) and `Copy resume command` (secondary), as RowRequestControls and the Claude Code session action do.
+1. `Add retry backoff to webhook sender` (Claude Code · claude-opus-5-5 · high) flies from Running into Needs input: yellow edge, counts roll, row actions reveal `Answer` (primary), as RowRequestControls does; the resume command stays on the Session tab while Stage can answer.
 2. Cursor presses `Answer`: the page swaps to the task's Session tab (`/tasks/:id/session#requests`): alert `Claude Code needs input.`, tabs `Task` | `[mark] Claude Code session` with the yellow waiting marker, Requests `1 pending`.
 3. Request card `Claude Code asks`, legend `Backoff`, question `Which backoff should the webhook sender use?`, choices `Exponential with jitter`, `Fixed interval`, `Other`. Cursor picks the first, presses `Send`.
 4. Answered: other choices collapse, status `Answered · waiting for Claude Code`, count rolls to 0, alert and tab marker close, chip goes `running`.
