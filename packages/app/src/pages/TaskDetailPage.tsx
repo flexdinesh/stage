@@ -9,7 +9,7 @@ import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
-import { FinishedElsewhereButton, HandToAgentButton, useReleaseTask } from "../components/AgentRun.tsx";
+import { HandToAgentButton, useReleaseTask } from "../components/AgentRun.tsx";
 import { agentRunView, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
@@ -302,7 +302,6 @@ export function TaskRoute() {
             </div>
           ) : null}
           <HandToAgentButton task={task} />
-          <FinishedElsewhereButton task={task} reply={task.finalReply?.text} />
           <Button onClick={() => setForm("duplicate")}>
             Duplicate
           </Button>
@@ -379,7 +378,7 @@ export function TaskRoute() {
 function StatePanel({ task, className }: { task: TaskDetail; className: string }) {
   return (
     <Panel title="State" className={className}>
-      <StateControl task={task} tree={task.tree} />
+      <StateControl task={task} tree={task.tree} reply={task.finalReply?.text} />
     </Panel>
   );
 }

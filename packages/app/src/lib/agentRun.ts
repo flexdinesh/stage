@@ -105,8 +105,8 @@ const TAKEOVER: readonly TaskState[] = ["running", "needs_input", "failed", "int
 type FinishTask = Pick<Task, "agentRun" | "acceptanceId" | "state" | "treeStatus">;
 
 /**
- * "Finished elsewhere" is offered: open work that is agent-run, or whose session is stuck or ended. Never for a
- * member of a closed tree (the server refuses those takeovers).
+ * The State picker offers Completed "finished elsewhere": open work that is agent-run, or whose session is stuck or
+ * ended. Never for a member of a closed tree (the server refuses those takeovers).
  */
 export function canFinishElsewhere(t: FinishTask): boolean {
   if (t.acceptanceId !== null) return false;
@@ -118,7 +118,6 @@ export function canFinishElsewhere(t: FinishTask): boolean {
 export interface FinishedElsewhere {
   summary: string;
   prUrl: string;
-  complete: boolean;
 }
 
 /** Correlation key, not a credential: plain JS works in every host. */
@@ -128,8 +127,9 @@ function reportKey(taskId: number, now: number): string {
 }
 
 /**
- * The report body for work finished elsewhere. Keeps the previous request (and its id) while the content is
- * unchanged, so a retry after an ambiguous failure replays instead of reporting twice.
+ * The report body for work finished elsewhere: a person's done report that completes the task (it is the review).
+ * Keeps the previous request (and its id) while the content is unchanged, so a retry after an ambiguous failure
+ * replays instead of reporting twice.
  */
 export function finishedElsewhereRequest(
   taskId: number,
@@ -139,7 +139,7 @@ export function finishedElsewhereRequest(
 ): ReportTaskRequest {
   const summary = fields.summary.trim();
   const prUrl = fields.prUrl.trim();
-  const body: Omit<ReportTaskRequest, "requestId"> = { state: "done", summary, ...(prUrl === "" ? {} : { prUrl }), complete: fields.complete };
-  if (previous !== null && previous.summary === body.summary && previous.prUrl === body.prUrl && previous.complete === body.complete) return previous;
+  const body: Omit<ReportTaskRequest, "requestId"> = { state: "done", summary, ...(prUrl === "" ? {} : { prUrl }), complete: true };
+  if (previous !== null && previous.summary === body.summary && previous.prUrl === body.prUrl && previous.complete === true) return previous;
   return { ...body, requestId: reportKey(taskId, now) };
 }

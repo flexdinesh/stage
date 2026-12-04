@@ -5,7 +5,7 @@ import { useScopeMachineId } from "../api/harnessScope.tsx";
 import { useConnections, useHarnesses, useInvalidateWork, useSetAutoComplete } from "../api/queries.ts";
 import { activeOn } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
-import { provenanceText, stateMove } from "../lib/completion.ts";
+import { provenanceText, stateMoves } from "../lib/completion.ts";
 import { httpUrl } from "../lib/agentRun.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
@@ -79,7 +79,7 @@ export function CompletionButton({ task, review = false }: { task: Task; review?
   const completed = task.acceptanceId !== null;
   return <>
     <Button small={review} variant={completed || review || isActive(task) ? "secondary" : "primary"} disabled={!completed && isActive(task)} title={!completed && isActive(task) ? "Stop execution before completing this task." : undefined} onClick={() => setOpen(true)}>{completed ? "Change state" : review ? "Review" : "Complete task"}</Button>
-    {open ? <CompletionDrawer task={task} reopen={completed} to={completed ? stateMove(task, new Set()).to : "completed"} onClose={() => setOpen(false)} /> : null}
+    {open ? <CompletionDrawer task={task} reopen={completed} to={completed ? (stateMoves(task, new Set())[0]?.to ?? "completed") : "completed"} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
@@ -128,7 +128,7 @@ export function CompletionDrawer({ task, reopen, to, onClose }: { task: Task; re
 }
 
 /** "[to review] → [completed]": the state a confirm moves the task from and to. */
-function StateChange({ task, to: toChip }: { task: Task; to: StatusChip }) {
+export function StateChange({ task, to: toChip }: { task: Task; to: StatusChip }) {
   const blocked = useReadyBlocked(task);
   const from = statusChipView(statusChips(task, { blocked })[0] ?? task.state);
   const to = statusChipView(toChip);

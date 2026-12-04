@@ -517,7 +517,7 @@ required, an agent's done report (an agent principal, or any report that
 names a caller session) records its note and event and ends the claim but
 leaves the task done, and the response says `reviewRequired`; inferred
 completion skips the task. A person completes it in the app, or reports
-it there ("Finished elsewhere"), which is the review. The setting changes
+it there (State: Completed, "finished elsewhere"), which is the review. The setting changes
 in any state; it decides at the report or the inference.
 [Agent-run tasks API](api.md#agent-run-tasks)
 

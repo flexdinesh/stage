@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoCompletedMeta, autoStarts, provenanceText, startsText, stateMove, stateSummary } from "../src/lib/completion.ts";
+import { autoCompletedMeta, autoStarts, provenanceText, startsText, stateMoves, stateSummary } from "../src/lib/completion.ts";
 
 const dep = (taskId, claimed, runBy) => ({ taskId, title: `t${taskId}`, claimed, runBy });
 const preview = { dependents: [dep(12, false, "stage"), dep(13, false, "agent"), dep(14, true, "stage"), dep(15, false, "agent"), dep(16, false, "stage")] };
@@ -62,29 +62,48 @@ const NONE = new Set();
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const HOUR_AGO = "2026-11-20T11:00:00Z";
 
-test("stateMove offers Completed for open work, with what accepting means", () => {
-  assert.deepEqual(stateMove(st(), NONE), { kind: "complete", to: "completed", detail: "accept without a run", disabled: false });
-  assert.equal(stateMove(st({ readiness: "ready", needs: [3] }), NONE).detail, "accept without a run");
-  assert.equal(stateMove(st({ state: "done" }), NONE).detail, "review, then accept");
-  assert.equal(stateMove(st({ state: "failed" }), NONE).detail, "accept as it ended");
+const REPORT = { kind: "report", to: "completed", detail: "finished elsewhere", disabled: false };
+const claim = { active: true, actor: "agent", sessionTitle: null, claimedAt: HOUR_AGO, reportedAt: HOUR_AGO, staleAt: null, tookOver: false };
+
+test("stateMoves offers Completed for open work, with what accepting means", () => {
+  assert.deepEqual(stateMoves(st(), NONE), [{ kind: "complete", to: "completed", detail: "accept without a run", disabled: false }]);
+  assert.equal(stateMoves(st({ readiness: "ready", needs: [3] }), NONE)[0].detail, "accept without a run");
+  assert.deepEqual(stateMoves(st({ state: "done" }), NONE), [{ kind: "complete", to: "completed", detail: "review, then accept", disabled: false }]);
 });
 
-test("stateMove disables Completed while execution is active", () => {
-  for (const state of ["launching", "running", "needs_input"]) {
-    assert.deepEqual(stateMove(st({ state }), NONE), { kind: "complete", to: "completed", detail: "stop execution first", disabled: true });
+test("stateMoves offers accepting an ended run or reporting it finished elsewhere", () => {
+  for (const state of ["failed", "interrupted", "cancelled"]) {
+    assert.deepEqual(stateMoves(st({ state }), NONE), [{ kind: "complete", to: "completed", detail: "accept as it ended", disabled: false }, REPORT], state);
   }
+  assert.deepEqual(stateMoves(st({ state: "failed", treeId: 1, treeStatus: "done" }), NONE).map((m) => m.kind), ["complete"], "a closed tree refuses takeovers");
 });
 
-const back = (extra, accepted = NONE) => stateMove(st({ acceptanceId: 7, ...extra }), accepted);
+test("stateMoves completes running, waiting and agent-run work only by a report", () => {
+  for (const state of ["running", "needs_input"]) assert.deepEqual(stateMoves(st({ state }), NONE), [REPORT], state);
+  assert.deepEqual(stateMoves(st({ state: "backlog", agentRun: claim }), NONE), [REPORT]);
+  assert.deepEqual(stateMoves(st({ state: "running", agentRun: claim, treeId: 1, treeStatus: "done" }), NONE), [REPORT], "a claim reports in any tree");
+});
+
+test("stateMoves disables Completed while execution is active and no report can take it over", () => {
+  const disabled = [{ kind: "complete", to: "completed", detail: "stop execution first", disabled: true }];
+  assert.deepEqual(stateMoves(st({ state: "launching" }), NONE), disabled);
+  assert.deepEqual(stateMoves(st({ state: "running", treeId: 1, treeStatus: "done" }), NONE), disabled);
+});
+
+const back = (extra, accepted = NONE) => {
+  const moves = stateMoves(st({ acceptanceId: 7, ...extra }), accepted);
+  assert.equal(moves.length, 1);
+  return moves[0];
+};
 const accepted = (extra) => stateSummary(st({ state: "done", acceptanceId: 7, completedAt: HOUR_AGO, ...extra }), NOW, settles);
 
-test("stateMove takes completed work back to the status it shows without acceptance", () => {
+test("stateMoves takes completed work back to the status it shows without acceptance", () => {
   assert.deepEqual(back({ state: "done" }), { kind: "uncomplete", to: "to_review", detail: "clears acceptance", disabled: false });
   assert.equal(back({}).to, "backlog");
   assert.equal(back({ state: "running", treeId: 1, treeStatus: "open" }).to, "running");
 });
 
-test("stateMove derives a completed tree member's readiness the way the server does once acceptance clears", () => {
+test("stateMoves derives a completed tree member's readiness the way the server does once acceptance clears", () => {
   const member = { treeId: 1, treeStatus: "open", runBy: "stage" };
   assert.equal(back({ ...member }).to, "ready", "a root reads ready");
   assert.equal(back({ ...member, needs: [3] }).to, "blocked", "a need not accepted blocks it");
@@ -93,7 +112,7 @@ test("stateMove derives a completed tree member's readiness the way the server d
   assert.equal(back({ ...member, treeStatus: "done" }).to, "backlog", "a closed tree releases nothing");
 });
 
-test("stateMove derives a standalone task's readiness: run by agent reads ready for agents to pull", () => {
+test("stateMoves derives a standalone task's readiness: run by agent reads ready for agents to pull", () => {
   assert.equal(back({ runBy: "agent" }).to, "ready");
   assert.equal(back({ runBy: "stage" }).to, "backlog");
   assert.equal(back({ runBy: "agent", archivedAt: "2026-11-20T10:00:00Z" }).to, "backlog", "an archived task is not ready");
@@ -105,7 +124,7 @@ test("stateSummary says what the current state means", () => {
   assert.equal(stateSummary(st({ readiness: "ready" }), NOW), "Not run yet.");
   assert.equal(stateSummary(st({ readiness: "blocked", needs: [3, 5] }), NOW), "Waiting on #3, #5.");
   assert.equal(stateSummary(st({ state: "launching" }), NOW), "Launch not confirmed yet.");
-  assert.equal(stateSummary(st({ state: "running" }), NOW), "Running. Stop it before completing.");
+  assert.equal(stateSummary(st({ state: "running" }), NOW), "Running. Completing it now stops Stage following the session.");
   assert.equal(stateSummary(st({ state: "needs_input" }), NOW), "Waiting for your input in the harness.");
   assert.equal(stateSummary(st({ state: "done", finishedAt: HOUR_AGO }), NOW), "Run finished 1h ago.");
   assert.equal(stateSummary(st({ state: "done" }), NOW), "Run finished.");
@@ -126,7 +145,7 @@ const run = (extra = {}) => ({ active: true, actor: "agent", tookOver: false, ..
 
 test("an agent-run task waits for a report: no stop, and completing goes through the report", () => {
   assert.equal(stateSummary(st({ state: "running", agentRun: run() }), NOW), "Agent-run. Stage watches no session; it waits for a report.");
-  assert.deepEqual(stateMove(st({ state: "running", agentRun: run() }), NONE), { kind: "complete", to: "completed", detail: "report or release first", disabled: true });
+  assert.deepEqual(stateMoves(st({ state: "running", agentRun: run() }), NONE), [REPORT]);
   // Once reported, the run is history: the task reads by its state again.
   assert.equal(stateSummary(st({ state: "failed", agentRun: run({ active: false }) }), NOW), "Run failed.");
 });

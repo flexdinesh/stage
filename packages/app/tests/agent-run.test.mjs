@@ -84,18 +84,18 @@ test("a session an open agent run took over has no door; other sessions keep the
   assert.equal(sessionUnfollowed(task({ agentRun: run({ tookOver: true, active: false }) })), false);
 });
 
-test("the report body trims, omits a blank PR link and keeps its id across retries of the same content", () => {
-  const first = finishedElsewhereRequest(9, { summary: "  Shipped it \n", prUrl: " ", complete: true }, null, NOW);
+test("the report body completes, trims, omits a blank PR link and keeps its id across retries of the same content", () => {
+  const first = finishedElsewhereRequest(9, { summary: "  Shipped it \n", prUrl: " " }, null, NOW);
   assert.equal(first.state, "done");
   assert.equal(first.summary, "Shipped it");
   assert.equal("prUrl" in first, false);
   assert.equal(first.complete, true);
   assert.match(first.requestId, /^finished-9-[0-9a-z]+-[0-9a-f]{8}$/);
-  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "", complete: true }, first, NOW + 5000), first, "same content replays");
-  const changed = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1", complete: false }, first, NOW);
+  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "" }, first, NOW + 5000), first, "same content replays");
+  const changed = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1" }, first, NOW);
   assert.notEqual(changed.requestId, first.requestId);
   assert.equal(changed.prUrl, "https://x/pr/1");
-  assert.equal(changed.complete, false);
+  assert.equal(changed.complete, true);
 });
 
 test("only http(s) PR links become links", () => {
