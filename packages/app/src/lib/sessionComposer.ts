@@ -8,14 +8,30 @@ interface Operation {
 export const deliveryLabel = { steer: "Steer", queue: "Queue", send: "Send" };
 export const deliveryReceipt = { steer: "Steered", queue: "Queued", send: "Sent" };
 
-const unavailable = (reason: string) => ({ buttons: [], reasons: [reason] });
+/**
+ * What the composer offers: `buttons` it enables; `blocked` the session refuses now though the connection offers
+ * them (shown disabled, `notice` says why); `reasons` why the rest is unavailable.
+ */
+export interface ComposerDelivery {
+  buttons: readonly Delivery[];
+  blocked: readonly Delivery[];
+  reasons: readonly string[];
+  notice: readonly string[];
+}
 
+const unavailable = (reason: string): ComposerDelivery => ({ buttons: [], blocked: [], reasons: [reason], notice: [] });
+
+/**
+ * `session`: the session's own availability (TaskDetail.sessionOperations). It only narrows `operations`: a
+ * delivery the connection doesn't offer stays hidden with its reason.
+ */
 export function composerDelivery(
   state: string,
   operations: Partial<Record<Delivery, Operation>> | undefined,
   requests: { ready: boolean; count: number; unlisted?: string },
   harness: string,
-) {
+  session?: Partial<Record<Delivery, Operation>>,
+): ComposerDelivery {
   const candidates: readonly Delivery[] = state === "running" ? ["steer", "queue"] : ["send"];
   if (state === "needs_input") {
     if (!requests.ready) return unavailable("Checking pending requests…");
@@ -25,13 +41,20 @@ export function composerDelivery(
     return unavailable(state === "launching" ? "Waiting for launch confirmation." : "This session is unavailable for messages.");
   }
   if (operations === undefined) return unavailable("Checking message delivery…");
-  const buttons = candidates.filter((delivery) => operations[delivery]?.available === true);
+  const offered = (delivery: Delivery) => operations[delivery]?.available === true;
+  const refused = (delivery: Delivery) => offered(delivery) && session?.[delivery]?.available === false;
   const reasons = candidates.flatMap((delivery) => {
-    const op = operations[delivery];
-    if (op?.available) return [];
-    return [op?.reason?.trim() || `${deliveryLabel[delivery]} is unavailable in ${harness}.`];
+    if (offered(delivery)) return [];
+    return [operations[delivery]?.reason?.trim() || `${deliveryLabel[delivery]} is unavailable in ${harness}.`];
   });
-  return { buttons, reasons: [...new Set(reasons)] };
+  const blocked = candidates.filter(refused);
+  const notice = blocked.map((delivery) => session?.[delivery]?.reason?.trim() || `${deliveryLabel[delivery]} is unavailable for this session now.`);
+  return {
+    buttons: candidates.filter((delivery) => offered(delivery) && !refused(delivery)),
+    blocked,
+    reasons: [...new Set(reasons)],
+    notice: [...new Set(notice)],
+  };
 }
 
 export const MAX_MESSAGE_BYTES = 32 * 1024;

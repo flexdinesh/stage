@@ -373,6 +373,13 @@ type Observation struct {
 	// them to that session's actions (ApplyActionStates); an action left
 	// out keeps its declared availability.
 	Actions []ActionState `json:"actions,omitempty"`
+	// Operations: the session's own availability of the message operations
+	// (SessionOps), when it can't take one now (handed off to another app,
+	// say). Stage serves them with the session (SessionOperations) and the
+	// composer narrows the connection's operations with them: a state never
+	// makes an unavailable operation available, and an operation left out
+	// keeps the connection's availability.
+	Operations map[Op]Availability `json:"operations,omitempty"`
 	// StateReason qualifies State; "" when the state speaks for itself.
 	StateReason string `json:"stateReason,omitempty"`
 	// Origin is the client that started the session as the harness

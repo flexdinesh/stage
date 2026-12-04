@@ -18,9 +18,13 @@ type taskDetailJSON struct {
 	Usage      *execution.Usage `json:"usage,omitempty"` // the current session's, when its harness reports one
 	// SessionPush: the current session's pushed data changes (native queue,
 	// usage); omitted when its harness has pushed none.
-	SessionPush *sessionPushJSON  `json:"sessionPush,omitempty"`
-	Facts       []execution.Fact  `json:"facts,omitempty"`
-	Sessions    []taskSessionJSON `json:"sessions"`
+	SessionPush *sessionPushJSON `json:"sessionPush,omitempty"`
+	Facts       []execution.Fact `json:"facts,omitempty"`
+	// SessionOperations: the current session's own availability of the
+	// message operations (execution.SessionOps) its harness reports, which
+	// narrows the connection's; omitted when it reports none.
+	SessionOperations map[execution.Op]execution.Availability `json:"sessionOperations,omitempty"`
+	Sessions          []taskSessionJSON                       `json:"sessions"`
 	// Reported: the branch and directory the current session's harness reports
 	// (its observation); omitted when it reports neither.
 	Reported    *reportedJSON   `json:"reported,omitempty"`

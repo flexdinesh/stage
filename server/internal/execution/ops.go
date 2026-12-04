@@ -36,6 +36,35 @@ const (
 // Ops are every operation, in a fixed order.
 var Ops = []Op{OpLaunch, OpStop, OpReply, OpAttention, OpImages, OpRespond, OpSend, OpSteer, OpQueue, OpQueueManage, OpQueueEdit, OpQueueReorder, OpActivity, OpSessionRename, OpWorkspaceAdd, OpDirectoryBrowse}
 
+// SessionOps are the operations a session's observation may narrow
+// (Observation.Operations): message delivery.
+var SessionOps = []Op{OpSend, OpSteer, OpQueue}
+
+// sessionOpReason replaces a blank reason on a session's unavailable
+// operation.
+const sessionOpReason = "The harness can't take this message for this session now."
+
+// SessionOperations is a session's reported availability of SessionOps,
+// with a reason on each unavailable one; operations outside SessionOps
+// are dropped (nil when none is left).
+func SessionOperations(states map[Op]Availability) map[Op]Availability {
+	var out map[Op]Availability
+	for _, op := range SessionOps {
+		a, ok := states[op]
+		if !ok {
+			continue
+		}
+		if !a.Available && strings.TrimSpace(a.Reason) == "" {
+			a.Reason = sessionOpReason
+		}
+		if out == nil {
+			out = make(map[Op]Availability)
+		}
+		out[op] = a
+	}
+	return out
+}
+
 // DeclaresOperations reports an operation c leaves out, or one unavailable
 // without a reason. Every adapter declares them all (its contract tests).
 func (f Capabilities) DeclaresOperations() error {

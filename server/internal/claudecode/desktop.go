@@ -84,6 +84,8 @@ const (
 	desktopInteractive = "This Claude session runs in a terminal or another app."
 	desktopOpened      = "Opened in Claude Desktop. Reply there; Stage keeps following it."
 	busyDesktop        = "This session continues in Claude Desktop; reply there."
+	// busyMoving: a message would race a move to Claude Desktop.
+	busyMoving = "Moving to Claude Desktop. Reply there once it opens."
 	// A park: the fact, the action's result and its reasons while parked.
 	desktopMoving        = "Moving to Claude Desktop"
 	desktopParked        = "Moving to Claude Desktop. Claude ends its turn and restates what it needs; answer it there."
@@ -592,6 +594,7 @@ func (a *Adapter) desktopMove(s session) (desktopMode, string) {
 // live process (its turn over) is stopped first, since Claude doesn't move
 // a session still running in the background.
 func (a *Adapter) openInDesktop(ctx context.Context, s session) error {
+	defer a.markMoving(s.id)()
 	defer a.roster.invalidate()
 	if err := a.stopLive(ctx, s); err != nil {
 		return err
@@ -640,6 +643,56 @@ func (a *Adapter) claimHandoff(id string) bool {
 	}
 	a.handing[id] = true
 	return true
+}
+
+// markMoving records that session id is being moved into Claude Desktop
+// (stopped and opened there) until the returned func runs.
+func (a *Adapter) markMoving(id string) func() {
+	a.handingMu.Lock()
+	a.moving[id] = true
+	a.handingMu.Unlock()
+	return func() {
+		a.handingMu.Lock()
+		delete(a.moving, id)
+		a.handingMu.Unlock()
+	}
+}
+
+// movingNow reports whether a handoff or Move now is moving session id
+// into Claude Desktop (markMoving). A park in progress, or the brief claim
+// a park check takes, is not.
+func (a *Adapter) movingNow(id string) bool {
+	a.handingMu.Lock()
+	defer a.handingMu.Unlock()
+	return a.moving[id]
+}
+
+// desktopMoving reports whether session s is moving to Claude Desktop: it
+// is parked, a handoff or Move now runs for it, or it is pending with its
+// turn over (the handoff starts now). A message from Stage would race the
+// move.
+func (a *Adapter) desktopMoving(s session) bool {
+	switch state, _ := a.handoff(s.id); {
+	case state == handoffParked:
+		return true
+	case a.movingNow(s.id):
+		return true
+	default:
+		return state == handoffPending && a.desktopBlock(s) == ""
+	}
+}
+
+// messageBlock is why session s takes no message from Stage because of
+// its handoff ("": the handoff doesn't stop one): it continues in Claude
+// Desktop, or is moving there.
+func (a *Adapter) messageBlock(s session) string {
+	if state, _ := a.handoff(s.id); state == handoffOpen {
+		return busyDesktop
+	}
+	if a.desktopMoving(s) {
+		return busyMoving
+	}
+	return ""
 }
 
 func (a *Adapter) releaseHandoff(id string) {
@@ -800,7 +853,9 @@ func parkDecision() ([]byte, error) {
 }
 
 // desktopView adds the session's handoff to its observation: where it
-// continues, and whether it can be opened in Claude Desktop now.
+// continues, whether it takes messages from Stage (not once in Claude
+// Desktop or while moving there), and whether it can be opened in Claude
+// Desktop now.
 func (a *Adapter) desktopView(o *execution.Observation, s session) {
 	if a.desktopDir == "" {
 		return
@@ -815,6 +870,10 @@ func (a *Adapter) desktopView(o *execution.Observation, s session) {
 		o.Facts = append(o.Facts, execution.Fact{ID: optionContinueIn, Label: "Continue in", Value: "Claude Desktop"})
 	case handoffFailed:
 		o.Facts = append(o.Facts, execution.Fact{ID: optionContinueIn, Label: "Continue in", Value: "Couldn't open in Claude Desktop: " + reason, Tone: execution.ToneWarn})
+	}
+	if reason := a.messageBlock(s); reason != "" {
+		blocked := execution.Availability{Reason: reason}
+		o.Operations = map[execution.Op]execution.Availability{execution.OpSend: blocked, execution.OpSteer: blocked, execution.OpQueue: blocked}
 	}
 	switch mode, reason := a.desktopMove(s); mode {
 	case moveInterrupt:
@@ -884,6 +943,7 @@ func (a *Adapter) actOpenDesktop(ctx context.Context, r execution.ActionRequest)
 // after the stop leaves the session stopped and resumable, records
 // failed with the reason and lets the user retry.
 func (a *Adapter) moveNow(ctx context.Context, s session) (execution.ActionResult, error) {
+	defer a.markMoving(s.id)()
 	defer a.roster.invalidate()
 	if err := a.stopLive(ctx, s); err != nil {
 		return execution.ActionResult{}, fmt.Errorf("%w: Couldn't stop the turn: %s", execution.ErrUnavailable, err.Error())
