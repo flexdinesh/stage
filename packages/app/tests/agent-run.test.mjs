@@ -4,16 +4,19 @@ import {
   actorLabel,
   agentNotePreview,
   agentRunMeta,
+  agentRunParts,
   agentRunSummary,
   agentRunView,
   canFinishElsewhere,
   canHandToAgent,
+  claimSessionRows,
   handOff,
   finishedElsewhereRequest,
   httpUrl,
   isAgentRun,
   isStaleClaim,
   releaseTitle,
+  reporterText,
   sessionUnfollowed,
   taskPickupText,
   treePickupText,
@@ -23,7 +26,8 @@ const link = (path) => `http://localhost:7380${path}`;
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const run = (extra = {}) => ({
   active: true, actor: "agent", claimedAt: "2026-11-20T11:00:00Z", reportedAt: "2026-11-20T11:48:00Z", endedAt: null, endReason: null,
-  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, lastNote: null, ...extra,
+  session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, lastNote: null,
+  reporter: null, sessions: [], ...extra,
 });
 const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
 
@@ -85,17 +89,63 @@ test("a session an open agent run took over has no door; other sessions keep the
 });
 
 test("the report body completes, trims, omits a blank PR link and keeps its id across retries of the same content", () => {
-  const first = finishedElsewhereRequest(9, { summary: "  Shipped it \n", prUrl: " " }, null, NOW);
+  const first = finishedElsewhereRequest(9, { summary: "  Shipped it \n", prUrl: " ", commit: "" }, null, NOW);
   assert.equal(first.state, "done");
   assert.equal(first.summary, "Shipped it");
   assert.equal("prUrl" in first, false);
+  assert.equal("commit" in first, false);
   assert.equal(first.complete, true);
   assert.match(first.requestId, /^finished-9-[0-9a-z]+-[0-9a-f]{8}$/);
-  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "" }, first, NOW + 5000), first, "same content replays");
-  const changed = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1" }, first, NOW);
+  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "", commit: " " }, first, NOW + 5000), first, "same content replays");
+  const changed = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1", commit: "" }, first, NOW);
   assert.notEqual(changed.requestId, first.requestId);
   assert.equal(changed.prUrl, "https://x/pr/1");
   assert.equal(changed.complete, true);
+  const withCommit = finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1", commit: " abc1234 " }, changed, NOW);
+  assert.notEqual(withCommit.requestId, changed.requestId, "a new commit is new content");
+  assert.equal(withCommit.commit, "abc1234");
+  assert.equal(finishedElsewhereRequest(9, { summary: "Shipped it", prUrl: "https://x/pr/1", commit: "abc1234" }, withCommit, NOW), withCommit);
+});
+
+test("the claim line names the reporter's harness and label, links only an http(s) session, and counts other sessions", () => {
+  const desktop = { label: "Fix login", harness: "Claude Desktop", url: "https://claude.ai/chat/1" };
+  assert.equal(agentRunMeta(run({ reporter: desktop }), NOW), "agent · Claude Desktop · Fix login · reported 12m ago");
+  assert.deepEqual(agentRunParts(run({ reporter: desktop })), { actor: "agent", harness: "Claude Desktop", name: "Fix login", href: "https://claude.ai/chat/1", more: null });
+  // The label wins over the session title; a session title stands in for a missing label.
+  assert.equal(agentRunParts(run({ reporter: { harness: "Zed" }, sessionTitle: "Login fix" })).name, "Login fix");
+  // A URL alone links as "session"; a non-http(s) one is text, never a link.
+  assert.deepEqual(agentRunParts(run({ reporter: { url: "https://x/s/1" } })), { actor: "agent", harness: null, name: "session", href: "https://x/s/1", more: null });
+  assert.deepEqual(agentRunParts(run({ reporter: { url: "javascript:alert(1)" } })), { actor: "agent", harness: null, name: "javascript:alert(1)", href: null, more: null });
+  // A harness alone needs no stand-in name; "no session" only when nothing names the claimant.
+  assert.equal(agentRunMeta(run({ reporter: { harness: "Cursor" } }), NOW), "agent · Cursor · reported 12m ago");
+  assert.equal(agentRunMeta(run({ session: { connectionId: 1, externalSessionId: "s-1" } }), NOW), "agent · session · reported 12m ago");
+  const attached = { session: null, sessionTitle: null, reporter: { label: "tests" }, actor: "agent", attachedAt: "2026-11-20T11:30:00Z" };
+  assert.equal(agentRunMeta(run({ reporter: desktop, sessions: [attached] }), NOW), "agent · Claude Desktop · Fix login · +1 session · reported 12m ago");
+  assert.equal(agentRunParts(run({ sessions: [attached, attached] })).more, "+2 sessions");
+});
+
+test("the Sessions list shows the claimant then attached sessions, only once another session is listed", () => {
+  assert.deepEqual(claimSessionRows(run({ reporter: { label: "lead" } })), []);
+  const rows = claimSessionRows(
+    run({
+      reporter: { label: "Fix login", harness: "Claude Desktop", url: "https://claude.ai/chat/1" },
+      sessions: [
+        { session: { connectionId: 1, externalSessionId: "sub-1" }, sessionTitle: null, reporter: null, actor: "user", attachedAt: "2026-11-20T11:30:00Z" },
+        { session: null, sessionTitle: null, reporter: { harness: "Cursor", url: "ssh://box" }, actor: "agent", attachedAt: "2026-11-20T11:40:00Z" },
+      ],
+    }),
+  );
+  assert.deepEqual(rows, [
+    { key: "claimant", verb: "claimed", at: "2026-11-20T11:00:00Z", actor: "agent", harness: "Claude Desktop", name: "Fix login", href: "https://claude.ai/chat/1" },
+    { key: "attached-0", verb: "attached", at: "2026-11-20T11:30:00Z", actor: "you", harness: null, name: "sub-1", href: null },
+    { key: "attached-1", verb: "attached", at: "2026-11-20T11:40:00Z", actor: "agent", harness: "Cursor", name: "ssh://box", href: null },
+  ]);
+});
+
+test("a reporter in evidence reads label (harness), linked only when its url is http(s)", () => {
+  assert.deepEqual(reporterText({ label: "Fix login", harness: "Claude Desktop", url: "https://claude.ai/chat/1" }), { text: "Fix login (Claude Desktop)", href: "https://claude.ai/chat/1" });
+  assert.deepEqual(reporterText({ harness: "Cursor" }), { text: "Cursor", href: null });
+  assert.deepEqual(reporterText({ url: "file:///tmp/x" }), { text: "file:///tmp/x", href: null });
 });
 
 test("only http(s) PR links become links", () => {

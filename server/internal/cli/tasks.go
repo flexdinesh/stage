@@ -307,8 +307,10 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		var wf waitFlags
 		var initialNote, review string
 		var start, claim, shared bool
+		var rf reporterFlags
 		f.register(c)
 		wf.register(c)
+		rf.register(c)
 		c.fs.StringVar(&initialNote, "initial-note", "", "initial journal note")
 		c.fs.BoolVar(&start, "start", false, "start now")
 		c.fs.BoolVar(&claim, "claim", false, "create it and claim it for yourself: running, no launch; prints its brief")
@@ -340,8 +342,12 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if shared && !claim {
 			return usagef("task add: --shared applies with --claim")
 		}
+		if rf.arg(c) != nil && !claim {
+			return usagef("task add: --as, --harness and --session-url apply with --claim")
+		}
 		if claim {
 			args.Exclusive = new(!shared)
+			args.Reporter = rf.arg(c)
 			res, err := o().CreateClaimedTask(ctx, args)
 			if err != nil {
 				return err
@@ -503,7 +509,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "done", "fail", "release", "ask":
+	case "claim", "attach", "done", "fail", "release", "ask":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return missingf("task %s: unknown", v)

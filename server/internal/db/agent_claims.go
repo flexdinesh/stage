@@ -18,7 +18,12 @@ import (
 // claims a task and reports its outcome; Stage launches and observes
 // nothing for it. A person reports work finished elsewhere the same way.
 
-type AgentRun = store.AgentRun
+type (
+	AgentRun     = store.AgentRun
+	Reporter     = store.Reporter
+	ReportLink   = store.ReportLink
+	ClaimSession = store.ClaimSession
+)
 
 // claimFrom: the states a claim (or a report's implicit claim) starts from.
 // running and needs_input take a Stage-launched session over.
@@ -69,6 +74,9 @@ type ClaimOptions struct {
 	// Next: claim_next takes only ready work: a backlog task run by agent
 	// whose needs are completed, with no open claim (ErrNotReady otherwise).
 	Next bool
+	// Reporter: who the caller says it is (nil: none), recorded on a new
+	// claim, or listing the caller on an open one it shares or holds.
+	Reporter *Reporter
 }
 
 // ErrNotReady: claim_next's candidate is no longer ready to take (claimed
@@ -93,6 +101,13 @@ func (e *ClaimHeldError) Error() string {
 			who = fmt.Sprintf("session %q, %s", *e.Holder.SessionTitle, who)
 		}
 	}
+	if r := e.Holder.Reporter; r != nil {
+		if e.Holder.Session == nil {
+			who = r.String()
+		} else {
+			who = r.String() + ", " + who
+		}
+	}
 	by := "a person"
 	if e.Holder.Actor == store.ClaimByAgent {
 		by = "an agent"
@@ -110,9 +125,13 @@ func (e *ClaimHeldError) Error() string {
 // first).
 func (s *Store) ClaimTask(ctx context.Context, id int64, opts ClaimOptions) (ClaimResult, error) {
 	var r ClaimResult
+	reporter, err := normalizeReporter(opts.Reporter)
+	if err != nil {
+		return r, err
+	}
 	caller := CallerRef(ctx)
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
-	err := s.e.Write(ctx, func(tx store.Tx) error {
+	err = s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
 		r = ClaimResult{}
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
@@ -122,7 +141,11 @@ func (s *Store) ClaimTask(ctx context.Context, id int64, opts ClaimOptions) (Cla
 			if opts.Next {
 				return ErrNotReady
 			}
-			return heldOrOwn(ctx, tx, id, open, caller, opts.Exclusive)
+			if err := heldOrOwn(ctx, tx, id, open, caller, opts.Exclusive); err != nil {
+				return err
+			}
+			// Shared or held: the caller works it too.
+			return listCaller(ctx, tx, open, caller, reporter)
 		} else if !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -137,7 +160,7 @@ func (s *Store) ClaimTask(ctx context.Context, id int64, opts ClaimOptions) (Cla
 		if err != nil {
 			return err
 		}
-		change, err := s.claimTx(ctx, tx, t, caller, viaTree, opts.Exclusive)
+		change, err := s.claimTx(ctx, tx, t, caller, viaTree, opts.Exclusive, reporter)
 		if err != nil {
 			return err
 		}
@@ -159,8 +182,9 @@ func ready(t Task) bool {
 
 // heldOrOwn answers a claim on a task that already has an open claim: the
 // caller's own (same session, or neither names one) is returned, made
-// exclusive when asked; another session's is refused when either side is
-// exclusive.
+// exclusive when asked; a session listed on an exclusive claim works under
+// it; another session's is refused when either side is exclusive (only the
+// holder makes a claim exclusive).
 func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim, caller *SessionRef, exclusive bool) error {
 	var callerID *int64
 	if caller != nil {
@@ -179,6 +203,14 @@ func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim
 	}
 	if !open.Exclusive && !exclusive {
 		return nil
+	}
+	if open.Exclusive && callerID != nil {
+		// A session listed on the claim works it too.
+		if _, err := tx.AgentClaims().SessionReporter(ctx, open.ID, *callerID); err == nil {
+			return nil
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
 	}
 	t, err := tx.Tasks().Get(ctx, id)
 	if err != nil {
@@ -229,8 +261,9 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 	return t.RunBy == RunByAgent, nil
 }
 
-// claimTx inserts t's claim and moves it to running.
-func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *SessionRef, viaTree, exclusive bool) (*TransitionResult, error) {
+// claimTx inserts t's claim, with the claimant's reporter, and moves it to
+// running.
+func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *SessionRef, viaTree, exclusive bool, reporter Reporter) (*TransitionResult, error) {
 	var sessionID *int64
 	if caller != nil {
 		sid, err := ensureSession(ctx, tx, *caller)
@@ -242,7 +275,7 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 	actor := claimActor(ctx)
 	tookOver := t.Session != nil && (t.State == StateRunning || t.State == StateNeedsInput)
 	if _, err := tx.AgentClaims().Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
-		Actor: actor, ViaTree: viaTree, TookOver: tookOver, Exclusive: exclusive}); err != nil {
+		Actor: actor, ViaTree: viaTree, TookOver: tookOver, Exclusive: exclusive, Reporter: reporter}); err != nil {
 		return nil, err
 	}
 	if t.State == StateDone {
@@ -284,6 +317,12 @@ type ReportInput struct {
 	// the digest of done and failed reports unchanged.
 	Question string   `json:"question,omitempty"`
 	Options  []string `json:"options,omitempty"`
+	// Reporter (any state), Commit and Links (done; ADR 0016 "Reporters,
+	// sessions and evidence"): who reports, and more evidence for the
+	// accepted result. Unverified. omitempty keeps older digests unchanged.
+	Reporter *Reporter    `json:"reporter,omitempty"`
+	Commit   *string      `json:"commit,omitempty"`
+	Links    []ReportLink `json:"links,omitempty"`
 }
 
 // ReportResult is a report's outcome.
@@ -304,6 +343,65 @@ type ReportResult struct {
 const ReviewRequiredMessage = "Review required: the task stays done until a person reviews and completes it in Stage."
 
 const reportMaxBytes = 16 * 1024
+
+// Reporter and evidence limits (bytes, links).
+const (
+	refMaxBytes      = 2048
+	reporterLabelMax = 200
+	reporterNameMax  = 100
+	linksMax         = 20
+	linkLabelMax     = 200
+)
+
+// normalizeReporter trims r's fields and checks them; nil is no reporter.
+// A reporter must name a label, harness or url.
+func normalizeReporter(r *Reporter) (Reporter, error) {
+	if r == nil {
+		return Reporter{}, nil
+	}
+	out := Reporter{Label: strings.TrimSpace(r.Label), Harness: strings.TrimSpace(r.Harness), URL: strings.TrimSpace(r.URL)}
+	if out.Empty() {
+		return out, Invalid("reporter needs a label, harness or url")
+	}
+	for _, f := range []struct {
+		name, v string
+		max     int
+	}{{"label", out.Label, reporterLabelMax}, {"harness", out.Harness, reporterNameMax}, {"url", out.URL, refMaxBytes}} {
+		if !utf8.ValidString(f.v) || len(f.v) > f.max {
+			return out, Invalid("reporter %s must be UTF-8, at most %d bytes", f.name, f.max)
+		}
+	}
+	return out, nil
+}
+
+// normalize trims the reporter, commit and links and checks them.
+func (in *ReportInput) normalize() error {
+	if in.Reporter != nil {
+		r, err := normalizeReporter(in.Reporter)
+		if err != nil {
+			return err
+		}
+		in.Reporter = &r
+	}
+	if in.Commit != nil {
+		c := strings.TrimSpace(*in.Commit)
+		in.Commit = &c
+	}
+	if len(in.Links) > linksMax {
+		return Invalid("at most %d links", linksMax)
+	}
+	for i, l := range in.Links {
+		l = ReportLink{Label: strings.TrimSpace(l.Label), URL: strings.TrimSpace(l.URL)}
+		if l.Label == "" || l.URL == "" {
+			return Invalid("each link needs a label and a url")
+		}
+		if !utf8.ValidString(l.Label) || len(l.Label) > linkLabelMax || !utf8.ValidString(l.URL) || len(l.URL) > refMaxBytes {
+			return Invalid("a link label must be UTF-8, at most %d bytes, and its url at most %d bytes", linkLabelMax, refMaxBytes)
+		}
+		in.Links[i] = l
+	}
+	return nil
+}
 
 func (in ReportInput) validate() error {
 	if strings.TrimSpace(in.RequestID) == "" {
@@ -337,9 +435,9 @@ func (in ReportInput) validate() error {
 			return Invalid("summary and reason must be UTF-8, at most 16 KiB")
 		}
 	}
-	for _, f := range []*string{in.Branch, in.Worktree, in.PRURL} {
-		if f != nil && (!utf8.ValidString(*f) || len(*f) > 2048) {
-			return Invalid("branch, worktree and prUrl must be UTF-8, at most 2 KiB")
+	for _, f := range []*string{in.Branch, in.Worktree, in.PRURL, in.Commit} {
+		if f != nil && (!utf8.ValidString(*f) || len(*f) > refMaxBytes) {
+			return Invalid("branch, worktree, prUrl and commit must be UTF-8, at most 2 KiB")
 		}
 	}
 	return nil
@@ -361,8 +459,15 @@ func (in ReportInput) completes() bool {
 // requestId replays exactly.
 func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (ReportResult, error) {
 	var r ReportResult
+	if err := in.normalize(); err != nil {
+		return r, err
+	}
 	if err := in.validate(); err != nil {
 		return r, err
+	}
+	reporter := Reporter{}
+	if in.Reporter != nil {
+		reporter = *in.Reporter
 	}
 	raw, _ := json.Marshal(in)
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
@@ -425,7 +530,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 				return err
 			}
 			// The claim ends with this report: no exclusivity to hold.
-			if _, err := s.claimTx(ctx, tx, t, caller, viaTree, false); err != nil {
+			if _, err := s.claimTx(ctx, tx, t, caller, viaTree, false, reporter); err != nil {
 				return err
 			}
 			if claim, err = ac.Open(ctx, id); err != nil {
@@ -439,6 +544,17 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		}
 		actor := claimActor(ctx)
 		by := actorLabel(actor)
+		// Who reports: listed on the claim (a self-report is no claim on
+		// the work), and the reporter the accepted result records.
+		evidenceReporter := reporterOrNil(reporter)
+		if !self {
+			if err := listCaller(ctx, tx, claim, caller, reporter); err != nil {
+				return err
+			}
+			if evidenceReporter, err = listedReporter(ctx, tx, claim, caller, reporter); err != nil {
+				return err
+			}
+		}
 		if in.State == StateNeedsInput {
 			q, change, err := s.askTx(ctx, tx, t, claim, in, digest, caller, actor)
 			r.Question, r.Change = q, change
@@ -500,7 +616,7 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		if !in.completes() {
 			return nil
 		}
-		acceptanceID, err := s.acceptReport(ctx, tx, id, in, caller, by, self)
+		acceptanceID, err := s.acceptReport(ctx, tx, id, in, evidenceReporter, caller, by, self)
 		if err != nil {
 			return err
 		}
@@ -573,7 +689,7 @@ func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in Report
 // the summary as the reply and the reported references over observed ones.
 // A session that still reads active does not block it: the report decides.
 // A self-report keeps its session's link and run; a takeover drops them.
-func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, caller *SessionRef, by string, self bool) (int64, error) {
+func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in ReportInput, reporter *Reporter, caller *SessionRef, by string, self bool) (int64, error) {
 	p, err := completionPreview(ctx, tx, id)
 	if err != nil {
 		return 0, err
@@ -587,8 +703,8 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	}
 	e := p.Evidence
 	summary := in.Summary
-	reporter := by
-	e.Reply, e.ReplyTruncated, e.ReportedBy = &summary, false, &reporter
+	reportedBy := by
+	e.Reply, e.ReplyTruncated, e.ReportedBy = &summary, false, &reportedBy
 	e.ReplyRunID, e.ReplyItemID, e.ReplyAt = nil, nil, nil
 	e.ExecutionState = StateDone
 	if !self {
@@ -607,6 +723,13 @@ func (s *Store) acceptReport(ctx context.Context, tx store.Tx, id int64, in Repo
 	if in.PRURL != nil {
 		e.PRURL = nullIfEmpty(*in.PRURL)
 	}
+	if in.Commit != nil {
+		e.Commit = nullIfEmpty(*in.Commit)
+	}
+	if len(in.Links) > 0 {
+		e.Links = in.Links
+	}
+	e.Reporter = reporter
 	detail := "Completed by " + by + " from a report; accepted evidence saved in Stage."
 	if by == "you" {
 		detail = "Completed by you: finished elsewhere; accepted evidence saved in Stage."
@@ -661,6 +784,116 @@ func (s *Store) ReleaseTask(ctx context.Context, id int64) (Task, *TransitionRes
 	}
 	t, err := s.GetTask(ctx, id)
 	return t, change, err
+}
+
+// listCaller lists the caller (its session, reporter or both) on open
+// claim: the claimant keeps its row and takes a new nonempty reporter;
+// anyone else is attached, once per session or, with none, per reporter
+// (a repeat takes a new nonempty reporter). A caller with no session and
+// no reporter lists nothing.
+func listCaller(ctx context.Context, tx store.Tx, claim store.AgentClaim, caller *SessionRef, reporter Reporter) error {
+	if caller == nil && reporter.Empty() {
+		return nil
+	}
+	sid, err := callerSessionID(ctx, tx, caller)
+	if err != nil {
+		return err
+	}
+	ac := tx.AgentClaims()
+	if isClaimant(ctx, claim, sid, reporter) {
+		if reporter.Empty() || reporter == claim.Reporter {
+			return nil
+		}
+		return ac.SetReporter(ctx, claim.ID, reporter)
+	}
+	return ac.AttachSession(ctx, store.NewClaimSession{ClaimID: claim.ID, SessionID: sid, Reporter: reporter, Actor: claimActor(ctx)})
+}
+
+// listedReporter is the reporter an accepted result records: the one the
+// caller gave, else the one listed for it on claim (nil: none).
+func listedReporter(ctx context.Context, tx store.Tx, claim store.AgentClaim, caller *SessionRef, reporter Reporter) (*Reporter, error) {
+	if !reporter.Empty() {
+		return &reporter, nil
+	}
+	sid, err := callerSessionID(ctx, tx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if isClaimant(ctx, claim, sid, reporter) {
+		return reporterOrNil(claim.Reporter), nil
+	}
+	if sid == nil {
+		return nil, nil
+	}
+	listed, err := tx.AgentClaims().SessionReporter(ctx, claim.ID, *sid)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	return reporterOrNil(listed), err
+}
+
+// isClaimant: the caller is claim's claimant: the same session, or neither
+// names one and the same actor gives the claimant's reporter (or the
+// claimant gave none).
+func isClaimant(ctx context.Context, claim store.AgentClaim, sid *int64, reporter Reporter) bool {
+	if sid != nil || claim.SessionID != nil {
+		return sid != nil && claim.SessionID != nil && *sid == *claim.SessionID
+	}
+	return claim.Actor == claimActor(ctx) && (claim.Reporter.Empty() || reporter.Empty() || claim.Reporter == reporter)
+}
+
+func callerSessionID(ctx context.Context, tx store.Tx, caller *SessionRef) (*int64, error) {
+	if caller == nil {
+		return nil, nil
+	}
+	sid, err := ensureSession(ctx, tx, *caller)
+	return &sid, err
+}
+
+func reporterOrNil(r Reporter) *Reporter {
+	if r.Empty() {
+		return nil
+	}
+	return &r
+}
+
+// AttachSession lists the caller (its session, reporter or both) on task
+// id's open claim, for a subagent or another session working it (ADR 0016
+// "Reporters, sessions and evidence"). Anyone may attach, an exclusive
+// claim included; a repeat updates the reporter. It refreshes the claim.
+func (s *Store) AttachSession(ctx context.Context, id int64, r *Reporter) (Task, error) {
+	reporter, err := normalizeReporter(r)
+	if err != nil {
+		return Task{}, err
+	}
+	caller := CallerRef(ctx)
+	if caller == nil && reporter.Empty() {
+		return Task{}, Invalid("attach needs a caller session or a reporter (label, harness or url)")
+	}
+	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
+	err = s.e.Write(ctx, func(tx store.Tx) error {
+		if err := tx.Tasks().Lock(ctx, id); err != nil {
+			return err
+		}
+		claim, err := tx.AgentClaims().Open(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			if _, err := tx.Tasks().Get(ctx, id); err != nil {
+				return err
+			}
+			return Conflict("Task #%d is not claimed.", id)
+		}
+		if err != nil {
+			return err
+		}
+		if err := listCaller(ctx, tx, claim, caller, reporter); err != nil {
+			return err
+		}
+		return tx.AgentClaims().Touch(ctx, id)
+	})
+	if err != nil {
+		return Task{}, err
+	}
+	return s.GetTask(ctx, id)
 }
 
 // SelfReportHolds reports whether observations of executionID on task id's

@@ -14,9 +14,41 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
-// Agent-run tasks (ADR 0016): claim, ask, done, fail and release. The
-// caller session (detected, or --caller-connection/--caller-session) goes
-// with each write.
+// Agent-run tasks (ADR 0016): claim, attach, ask, done, fail and release.
+// The caller session (detected, or --caller-connection/--caller-session)
+// and the reporter (--as, --harness, --session-url) go with each write.
+
+// reporterFlags are --as, --harness and --session-url: who the caller says
+// it is (ADR 0016 "Reporters, sessions and evidence").
+type reporterFlags struct{ label, harness, url string }
+
+func (r *reporterFlags) register(c *cmd) {
+	c.fs.StringVar(&r.label, "as", "", "what to call you on the task, e.g. your session title")
+	c.fs.StringVar(&r.harness, "harness", "", "your harness or app by name")
+	c.fs.StringVar(&r.url, "session-url", "", "a link to your session")
+}
+
+// arg is the reporter to send; nil when no flag is set (the CLI then sends
+// your harness's name and session id when it has no Stage connection).
+func (r reporterFlags) arg(c *cmd) *agenttools.ReporterArg {
+	if !c.set("as") && !c.set("harness") && !c.set("session-url") {
+		return nil
+	}
+	return &agenttools.ReporterArg{Label: r.label, Harness: r.harness, URL: r.url}
+}
+
+// parseLinks reads --link LABEL=URL values.
+func parseLinks(values []string) ([]agenttools.LinkArg, error) {
+	var out []agenttools.LinkArg
+	for _, v := range values {
+		label, url, ok := strings.Cut(v, "=")
+		if !ok || strings.TrimSpace(label) == "" || strings.TrimSpace(url) == "" {
+			return nil, usagef("task done: --link takes LABEL=URL, got %q", v)
+		}
+		out = append(out, agenttools.LinkArg{Label: label, URL: url})
+	}
+	return out, nil
+}
 
 func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error {
 	caller := c.sessionFlags("caller")
@@ -27,7 +59,9 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 	switch v {
 	case "claim":
 		var shared bool
+		var rf reporterFlags
 		c.fs.BoolVar(&shared, "shared", false, "share the claim: other sessions may claim the task too (default: exclusive to your session)")
+		rf.register(c)
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -39,7 +73,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, TaskID: id, Exclusive: new(!shared)})
+		res, err := c.ops().ClaimTask(ctx, agenttools.ClaimTaskArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, TaskID: id, Exclusive: new(!shared)})
 		if err != nil {
 			return err
 		}
@@ -51,16 +85,40 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			}
 			fmt.Fprintln(w, res.Brief)
 		})
+	case "attach":
+		var rf reporterFlags
+		rf.register(c)
+		if err := c.parse(rest); err != nil {
+			return err
+		}
+		id, err := c.oneID()
+		if err != nil {
+			return err
+		}
+		ca, err := callerArgs()
+		if err != nil {
+			return err
+		}
+		res, err := c.ops().AttachSession(ctx, agenttools.AttachSessionArgs{CallerArgs: ca, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, TaskID: id})
+		if err != nil {
+			return err
+		}
+		return c.out(res, func(w io.Writer) { success(w, "Listed on task %d's claim", id) })
 	case "done", "fail":
 		var a agenttools.ReportTaskArgs
-		var summary, summaryFile, branch, worktree, pr string
+		var summary, summaryFile, branch, worktree, pr, commit string
+		var links list
 		var noComplete bool
+		var rf reporterFlags
+		rf.register(c)
 		if v == "done" {
 			c.fs.StringVar(&summary, "summary", "", "outcome summary (- = stdin); becomes the accepted result")
 			c.fs.StringVar(&summaryFile, "summary-file", "", "read the summary from a file")
 			c.fs.StringVar(&branch, "branch", "", "branch the work is on")
 			c.fs.StringVar(&worktree, "worktree", "", "worktree path")
 			c.fs.StringVar(&pr, "pr", "", "pull request link")
+			c.fs.StringVar(&commit, "commit", "", "commit the work is in")
+			c.fs.Var(&links, "link", "a labelled link, LABEL=URL (repeatable, up to 20)")
 			c.fs.BoolVar(&noComplete, "no-complete", false, "leave the task for review instead of completing it")
 		} else {
 			c.fs.StringVar(&a.Reason, "reason", "", "why it failed (- = stdin)")
@@ -103,6 +161,12 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			if c.set("pr") {
 				a.PRURL = &pr
 			}
+			if c.set("commit") {
+				a.Commit = &commit
+			}
+			if a.Links, err = parseLinks(links); err != nil {
+				return err
+			}
 			if noComplete {
 				f := false
 				a.Complete = &f
@@ -120,6 +184,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				return usagef("task fail: --reason is required")
 			}
 		}
+		a.Reporter = rf.arg(c)
 		if a.RequestID == "" {
 			raw, _ := json.Marshal(a)
 			sum := sha256.Sum256(raw)
@@ -179,6 +244,8 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 	var options list
 	var wait bool
 	var timeout time.Duration
+	var rf reporterFlags
+	rf.register(c)
 	c.fs.StringVar(&a.Question, "question", "", "what to ask the user (- = stdin)")
 	c.fs.Var(&options, "option", "a suggested answer (repeatable, up to 10); the user may also type one")
 	c.fs.StringVar(&a.RequestID, "request-id", "", "idempotency key (default: derived from the task and question)")
@@ -201,7 +268,7 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 	if strings.TrimSpace(a.Question) == "" {
 		return usagef("task ask: --question is required")
 	}
-	a.TaskID, a.State, a.Options = id, "needs_input", options
+	a.TaskID, a.State, a.Options, a.Reporter = id, "needs_input", options, rf.arg(c)
 	if a.RequestID == "" {
 		raw, _ := json.Marshal(a)
 		sum := sha256.Sum256(raw)
@@ -267,6 +334,8 @@ func runNext(ctx context.Context, env Env, args []string) error {
 	var all, claim, shared bool
 	var tree int64
 	var limit int
+	var rf reporterFlags
+	rf.register(c)
 	c.fs.StringVar(&scope.Project, "project", "", "project id or title (default: your session's project)")
 	c.fs.BoolVar(&all, "all", false, "every project")
 	c.fs.Int64Var(&tree, "tree", 0, "only this tree's ready members")
@@ -289,6 +358,9 @@ func runNext(ctx context.Context, env Env, args []string) error {
 	if shared && !claim {
 		return usagef("next: --shared applies with --claim")
 	}
+	if rf.arg(c) != nil && !claim {
+		return usagef("next: --as, --harness and --session-url apply with --claim")
+	}
 	ref, err := caller()
 	if err != nil {
 		return err
@@ -298,7 +370,7 @@ func runNext(ctx context.Context, env Env, args []string) error {
 		if c.set("limit") {
 			return usagef("next: --limit does not apply with --claim")
 		}
-		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, Exclusive: new(!shared)})
+		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, Exclusive: new(!shared)})
 		if err != nil {
 			return err
 		}

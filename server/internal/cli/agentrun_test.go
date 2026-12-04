@@ -261,3 +261,52 @@ func TestTaskShowBriefAndLastNote(t *testing.T) {
 		t.Fatalf("task show lacks the last note: %s", stdout)
 	}
 }
+
+// TestReporterFlags: claim, attach and done take the reporter flags; done
+// takes --commit and --link LABEL=URL, which become accepted evidence; task
+// show prints who works the claim (ADR 0016 "Reporters, sessions and
+// evidence").
+func TestReporterFlags(t *testing.T) {
+	h := newHarness(t)
+	h.project("/w/cli-reporters")
+	h.caller = agentctx.Caller{Cwd: "/w/cli-reporters"}
+	code, stdout, stderr := h.run("", "task", "add", "--project", "1", "--title", "work", "--json")
+	if code != 0 {
+		t.Fatalf("add: %s", stderr)
+	}
+	id := fmt.Sprint(decode[client.Task](t, stdout).ID)
+	if code, _, stderr := h.run("", "task", "add", "--project", "1", "--title", "x", "--as", "me"); code == 0 || !strings.Contains(stderr, "apply with --claim") {
+		t.Fatalf("reporter without --claim: %d %s", code, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "claim", id, "--as", "Fix login", "--harness", "Claude Desktop", "--session-url", "https://claude.ai/chat/1", "--json")
+	claim := decode[client.TaskClaim](t, stdout)
+	if code != 0 || claim.Task.AgentRun.Reporter == nil || claim.Task.AgentRun.Reporter.Harness != "Claude Desktop" {
+		t.Fatalf("claim: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "attach", id, "--as", "tests", "--caller-connection", "1", "--caller-session", "sub-1")
+	if code != 0 || !strings.Contains(stdout, "Listed on task") {
+		t.Fatalf("attach: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, _ = h.run("", "task", "show", id)
+	if code != 0 || !strings.Contains(stdout, "claimed by user (Fix login (Claude Desktop) https://claude.ai/chat/1, exclusive)") ||
+		!strings.Contains(stdout, "also working: tests, connection 1 session sub-1 (user)") {
+		t.Fatalf("task show: %s", stdout)
+	}
+	if code, _, stderr := h.run("", "task", "done", id, "--summary", "s", "--link", "no-url"); code == 0 || !strings.Contains(stderr, "LABEL=URL") {
+		t.Fatalf("malformed --link: %d %s", code, stderr)
+	}
+	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "Fixed.", "--commit", "abc1234", "--link", "CI run=https://ci.example/1?a=b", "--json")
+	if report := decode[client.TaskReport](t, stdout); code != 0 || report.AcceptanceID == nil {
+		t.Fatalf("done: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, _ = h.run("", "task", "show", id, "--json")
+	detail := decode[client.TaskDetail](t, stdout)
+	if code != 0 || len(detail.Acceptances) != 1 {
+		t.Fatalf("task show --json: %s", stdout)
+	}
+	ev := detail.Acceptances[0].Evidence
+	if ev.Commit == nil || *ev.Commit != "abc1234" || len(ev.Links) != 1 || ev.Links[0] != (db.ReportLink{Label: "CI run", URL: "https://ci.example/1?a=b"}) ||
+		ev.Reporter == nil || ev.Reporter.Label != "Fix login" {
+		t.Fatalf("evidence %+v", ev)
+	}
+}

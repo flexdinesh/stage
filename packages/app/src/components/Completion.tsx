@@ -6,7 +6,7 @@ import { useConnections, useHarnesses, useInvalidateWork, useSetAutoComplete } f
 import { activeOn } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { provenanceText, stateMoves } from "../lib/completion.ts";
-import { httpUrl } from "../lib/agentRun.ts";
+import { httpUrl, reporterText } from "../lib/agentRun.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
 import { isActive, statusChips, type StatusChip } from "../lib/tasks.ts";
@@ -43,6 +43,7 @@ function Evidence({ evidence: e }: { evidence: AcceptedEvidence }) {
   // A report's summary belongs to no observed run.
   const earlier = e.reportedBy === undefined && (e.runId === null || e.replyRunId === null || e.runId !== e.replyRunId);
   const pr = e.prUrl === undefined ? null : { text: e.prUrl, href: httpUrl(e.prUrl) };
+  const reporter = e.reporter === undefined ? null : reporterText(e.reporter);
   return <div className="flex min-w-0 flex-col gap-3">
     <p className="text-small">Execution at capture: {taskStateLabel(e.executionState)}.</p>
     <Hint>{e.observedAt === null ? "Execution observation unavailable." : `Cached execution observation: ${dateTime(e.observedAt)}.`} Later harness activity may have occurred.</Hint>
@@ -58,6 +59,17 @@ function Evidence({ evidence: e }: { evidence: AcceptedEvidence }) {
       {e.treeId === null ? null : <TextLink to={`/trees/${e.treeId}?view=notes`} variant="rest">Tree #{e.treeId} journal</TextLink>}
       {e.branch === null ? null : <p className="font-mono text-meta break-all">Branch: {e.branch}</p>}
       {pr === null ? null : <p className="font-mono text-meta break-all">Pull request: {pr.href === null ? pr.text : <ExternalLink href={pr.href}>{pr.text}</ExternalLink>}</p>}
+      {e.commit === undefined ? null : <p className="font-mono text-meta break-all">Commit: {e.commit}</p>}
+      {reporter === null ? null : <p className="font-mono text-meta break-words">Reported by: {reporter.href === null ? reporter.text : <ExternalLink href={reporter.href} title={reporter.href}>{reporter.text}</ExternalLink>}</p>}
+      {e.links === undefined || e.links.length === 0 ? null : <div className="font-mono text-meta">
+        <p>Links:</p>
+        <ul aria-label="Links">
+          {e.links.map((l, i) => {
+            const href = httpUrl(l.url);
+            return <li key={i} className="break-all">{l.label}: {href === null ? l.url : <ExternalLink href={href}>{l.url}</ExternalLink>}</li>;
+          })}
+        </ul>
+      </div>}
       {sessionId === null ? <Muted>No execution reference.</Muted> : <p className="font-mono text-meta break-all">Session: {sessionId}</p>}
     </div>
   </div>;

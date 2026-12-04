@@ -302,7 +302,9 @@ type CreateTask struct {
 	// Exclusive (with Claim; nil = true): the claim holds the task for the
 	// caller's session (ADR 0025).
 	Exclusive *bool `json:"exclusive,omitempty"`
-	Start     bool  `json:"start,omitempty"`
+	// Reporter (with Claim): who the claimant says it is.
+	Reporter *db.Reporter `json:"reporter,omitempty"`
+	Start    bool         `json:"start,omitempty"`
 }
 
 // CreateSchedule is the POST /api/schedules body.

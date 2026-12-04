@@ -243,7 +243,7 @@ Usage:
                                       the work you may take, oldest ready first: backlog tasks run by
                                       agent whose needs are completed, unclaimed (default: your
                                       session's project)
-  stage next --claim [--shared] [--project P | --all] [--tree ID]
+  stage next --claim [--shared] [reporter] [--project P | --all] [--tree ID]
                                       take the next ready task: claim it for your session in one atomic
                                       step and print its brief
   stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--closed true|all] [--limit N]
@@ -251,7 +251,7 @@ Usage:
                                       accepted handoffs and how to claim or report it from its state
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
                    [--run-by stage|agent]
-                   [--start | --claim [--shared]]
+                   [--start | --claim [--shared] [reporter]]
                                       --claim: create it and claim it for yourself (prints its brief);
                                       to run work after yours, claim your task then add the next with --needs
   stage task edit ID [config]
@@ -259,15 +259,20 @@ Usage:
   stage task needs ID [NEED...]       replace a backlog task's needs (none clears them)
   stage task rm|start|stop|dup ID     start launches a new harness session (requires completed
                                       prerequisites); rm only for a task that never started
-  stage task claim ID [--shared]      work a task yourself: Stage marks it running, launches nothing,
+  stage task claim ID [--shared] [reporter]
+                                      work a task yourself: Stage marks it running, launches nothing,
                                       prints its brief (prompt, accepted needs, how to report); the claim
                                       is exclusive to your session (--shared lets other sessions claim it)
+                                      reporter: [--as LABEL] [--harness NAME] [--session-url URL], who you
+                                      are, shown on the task (sent with your harness's name and session id
+                                      when omitted and that harness has no Stage connection)
+  stage task attach ID [reporter]     list yourself (a subagent or another session) on a claimed task
   stage task done ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
-                   [--no-complete] [--request-id KEY]
+                   [--commit SHA] [--link LABEL=URL]... [reporter] [--no-complete] [--request-id KEY]
                                       report a task done, your own included; completes it unless --no-complete
                                       (claimed, running, done for review, or ended work)
-  stage task fail ID --reason TEXT|- [--request-id KEY]   report a claimed, running or done task failed
-  stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [--request-id KEY]
+  stage task fail ID --reason TEXT|- [reporter] [--request-id KEY]   report a claimed, running or done task failed
+  stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [reporter] [--request-id KEY]
                                       ask the user on a claimed task: it needs input until answered;
                                       prints the question id, or with --wait the answer (exit 3 timeout)
   stage task release ID               hand a claimed task back unfinished (back to backlog)

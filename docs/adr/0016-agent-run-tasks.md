@@ -68,6 +68,13 @@ blocks and briefs name the CLI the agent's machine has (its worker
 reports it), the claim brief adds the HTTP routes, the tree brief opens
 with how to reach Stage, and the pickup brief (`GET
 /api/tasks/:id?brief=1`) does too, so it is self-contained for any agent.
+
+**Amended on 2026-12-04 by [Reporters, sessions and evidence](#reporters-sessions-and-evidence):**
+claims and reports take a free-form reporter (label, harness name,
+session URL); an open claim lists every session working it (`attach_session`,
+and any claim or report from someone not yet listed); reports add a
+commit and labelled links to the accepted evidence and the handoff. MCP
+lists 68 tools.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context
@@ -377,12 +384,66 @@ input notifies and shows its request, an agent-run task could only finish.
 
 Paired migration 0069 adds `agent_questions`. No new MCP tool.
 
+## Reporters, sessions and evidence
+
+Accepted on 2026-12-04 (#612). An agent-run task showed who worked it
+only as its claim's caller session: an agent whose harness has no Stage
+connection (Claude Desktop, a harness Stage does not support, a machine
+without one) read "no session", subagents and other sessions working the
+same claim were invisible, and a report's evidence stopped at branch,
+worktree and pull request.
+
+- **Reporter.** Claims (`claim_task`, `claim_next`, `create_task` with
+  `claim`) and reports take `reporter {label?, harness?, url?}`: what to
+  call the worker, its harness's name and a link to its session. At least
+  one field; label up to 200 bytes, harness 100, url 2 KiB; trimmed.
+  Stage stores it as given and verifies none of it
+  ([ADR 0007](0007-harness-boundary.md)); the app links the url only when
+  it is http or https. It sits beside the caller session, never replaces
+  it: the caller session stays the attribution and provenance.
+- **Filled in for unconnected harnesses.** With no reporter and no caller
+  session, the CLI and stdio MCP send the reporter a detected harness
+  session variable gives when that harness has no connection on the
+  machine: the descriptor's name and the session id. No harness branches
+  in core: it reads the descriptor's `attribution.env`, as caller
+  detection does. HTTP MCP reads no environment.
+- **Claim sessions.** An open claim lists the sessions working it besides
+  the claimant: `attach_session` (`POST /api/tasks/{id}/claim/sessions`,
+  CLI `task attach`) lists the caller, and so does a claim on an open
+  claim it shares or holds and any report (done, failed or a question)
+  from a caller not yet listed. One row per caller session (a repeat
+  takes a new nonempty reporter), or per exact reporter with no session.
+  Anyone may attach, an exclusive claim included: exclusivity refuses
+  claims, not helpers. A listed session counts as working the task: its
+  context resolves the task, and its claim on an exclusive claim is its
+  own. Only the claimant makes a shared claim exclusive. Nothing detaches; the list ends with the claim. `agentRun` adds
+  `reporter` and `sessions`.
+- **More evidence.** A done report takes `commit` (up to 2 KiB) and
+  `links` (up to 20 `{label, url}`), beside branch, worktree and pull
+  request. Accepted evidence adds `commit`, `links` and `reporter` (the
+  report's, else the one listed for the caller), and the handoff to
+  dependents carries them (`Commit:`, `Links:`, `Reported by:`). A
+  question refuses commit and links.
+- **Replays stay stable.** The new report fields are omitted when unset,
+  so a retried report from before the change keeps its digest.
+
+Storage: paired migration 0072 `claim_reporters` adds the reporter
+columns to `agent_claims` and the `agent_claim_sessions` table. Expand
+only, no backfill. The API version stays 9; the changes are additive.
+
+Considered and dropped: rejecting non-http(s) URLs on the server (a
+reporter or link is a note, not a link Stage follows; the app decides what
+to link); listing the claimant in `sessions` (it already has `session`
+and `reporter`); a detach call (nothing depends on the list being
+current, and it ends with the claim).
+
 ## Out of scope
 
 - Leases, heartbeats or expiry of claims.
 - ~~Exclusive claims, or binding a claim to one session.~~ In scope since
   [ADR 0025](0025-ready-work-and-exclusive-claims.md).
-- Verifying a reported branch, worktree or pull request.
+- Verifying a reported branch, worktree, pull request, commit, link or
+  reporter.
 - Moving a taken-over session back under observation for the same
   attempt.
 

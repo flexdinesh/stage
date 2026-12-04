@@ -40,11 +40,29 @@ type TreeBrief struct {
 	Brief string `json:"brief,omitempty"`
 }
 
-// ClaimTask claims a task for the caller and returns its brief. exclusive
-// holds it for the caller's session (ADR 0025).
-func (c *Client) ClaimTask(ctx context.Context, id int64, exclusive bool, caller *db.SessionRef) (TaskClaim, error) {
+// ClaimInput is POST /api/tasks/:id/claim's body. Exclusive holds the task
+// for the caller's session (ADR 0025); Reporter says who the caller is.
+type ClaimInput struct {
+	Exclusive bool         `json:"exclusive"`
+	Reporter  *db.Reporter `json:"reporter,omitempty"`
+}
+
+// ClaimTask claims a task for the caller and returns its brief.
+func (c *Client) ClaimTask(ctx context.Context, id int64, in ClaimInput, caller *db.SessionRef) (TaskClaim, error) {
 	var out TaskClaim
-	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim"), map[string]bool{"exclusive": exclusive}, caller, &out)
+	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim"), in, caller, &out)
+	return out, err
+}
+
+// AttachSession lists the caller (session, reporter or both) on a task's
+// open claim.
+func (c *Client) AttachSession(ctx context.Context, id int64, reporter *db.Reporter, caller *db.SessionRef) (Task, error) {
+	var out Task
+	body := map[string]any{}
+	if reporter != nil {
+		body["reporter"] = reporter
+	}
+	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim/sessions"), body, caller, &out)
 	return out, err
 }
 
@@ -101,6 +119,7 @@ type ClaimNextInput struct {
 	Project   string
 	TreeID    *int64
 	Exclusive bool
+	Reporter  *db.Reporter
 }
 
 // ClaimNext is claim_next's result: Task nil when nothing is ready.
@@ -114,6 +133,9 @@ type ClaimNext struct {
 // ClaimNext claims the first ready task in scope for the caller.
 func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *db.SessionRef) (ClaimNext, error) {
 	body := map[string]any{"exclusive": in.Exclusive}
+	if in.Reporter != nil {
+		body["reporter"] = in.Reporter
+	}
 	if in.Project == "all" {
 		body["project"] = "all"
 	} else if in.Project != "" {

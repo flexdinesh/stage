@@ -30,6 +30,27 @@ func TestComposeAcceptedHandoff(t *testing.T) {
 	}
 }
 
+// A report's commit, links and reporter reach dependents.
+func TestComposeAcceptedHandoffReportEvidence(t *testing.T) {
+	summary, by, commit := "Shipped", "agent", "abc1234"
+	at := time.Date(2026, 12, 4, 10, 2, 0, 0, time.UTC)
+	a := db.Acceptance{ID: 8, TaskID: 13, AcceptedAt: at, CapturedAt: at, Provenance: "user", Evidence: db.AcceptedEvidence{TaskID: 13, Title: "Fix login",
+		Reply: &summary, ReportedBy: &by, Commit: &commit,
+		Links:    []db.ReportLink{{Label: "CI run", URL: "https://ci.example/1"}, {Label: "Deploy", URL: "https://deploy.example/2"}},
+		Reporter: &db.Reporter{Label: "Fix login", Harness: "Claude Desktop", URL: "https://claude.ai/chat/1"}}}
+	got := coordinator.ComposeAcceptedHandoff(a, 4000)
+	for _, want := range []string{"Commit: abc1234\n", "Links:\n- CI run: https://ci.example/1\n- Deploy: https://deploy.example/2\n", "Reported by: Fix login (Claude Desktop) https://claude.ai/chat/1\n", "Reported summary (by agent):\nShipped"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q: %s", want, got)
+		}
+	}
+	a.Evidence.Commit, a.Evidence.Links, a.Evidence.Reporter = nil, nil, &db.Reporter{Harness: "Cursor"}
+	got = coordinator.ComposeAcceptedHandoff(a, 4000)
+	if strings.Contains(got, "Commit:") || strings.Contains(got, "Links:") || !strings.Contains(got, "Reported by: Cursor\n") {
+		t.Fatal(got)
+	}
+}
+
 func TestComposeAcceptedHandoffFromLegacyEvidence(t *testing.T) {
 	var evidence db.AcceptedEvidence
 	raw := []byte(`{"taskId":12,"title":"Build API","threadId":"old-id","threadLink":"https://example.test/old","artifacts":[{"url":"https://example.test/pulls/1"}]}`)

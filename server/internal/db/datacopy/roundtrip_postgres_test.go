@@ -102,6 +102,9 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
 	`INSERT INTO task_launch_claims (task_id, attempt) VALUES (1, 1)`,
 	`INSERT INTO agent_claims (id, task_id, launch_attempt, session_id, actor, via_tree, took_over, claimed_at, reported_at, ended_at, end_reason, report_request_id, report_digest) VALUES
 	  (1, 1, 1, 1, 'agent', 1, 1, '2026-11-09T00:00:00.000000Z', '2026-11-09T01:00:00.000000Z', '2026-11-09T01:00:00.000000Z', 'reported', 'report-1', 'digest'), (2, 2, 0, NULL, 'user', 0, 0, '2026-11-09T00:00:00.000001Z', '2026-11-09T00:00:00.000001Z', NULL, NULL, NULL, NULL)`,
+	`UPDATE agent_claims SET reporter_label = 'Fix login é', reporter_harness = 'Claude Desktop', reporter_url = 'https://claude.ai/chat/1' WHERE id = 2`,
+	`INSERT INTO agent_claim_sessions (claim_id, session_id, label, harness, url, actor, attached_at) VALUES
+	  (2, 2, 'tests', '', '', 'agent', '2026-11-09T00:10:00.000001Z'), (2, NULL, '', 'Cursor', '', 'user', '2026-11-09T00:20:00.000000Z')`,
 	`INSERT INTO agent_questions (id, task_id, claim_id, request_id, digest, question, options, asked_by, asked_at, note_id, answer, answered_by, answered_at, answer_note_id, closed_at, close_reason) VALUES
 	  (1, 1, 1, 'ask-1', 'digest', 'Which?', '["A","B é"]', 'agent', '2026-11-09T00:30:00.000001Z', 1, 'A', 'user', '2026-11-09T00:40:00.000000Z', 1, NULL, NULL),
 	  (2, 2, 2, 'ask-2', 'digest', 'Why?', '[]', 'user', '2026-11-09T00:30:00.000000Z', NULL, NULL, NULL, NULL, NULL, '2026-11-09T00:50:00.000000Z', 'released')`,

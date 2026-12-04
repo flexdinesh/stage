@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 70; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 70 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0070 `exclusive_claims`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 72; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 72 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0072 `claim_reporters`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -241,6 +241,22 @@ SHA-256 of the report body) in the same `Write` as its note, transition
 and acceptance, so a retry with the same key replays and different content
 is refused. A release ends it (`released`) with no request. Rows cascade
 with their task.
+
+`reporter_label`, `reporter_harness` and `reporter_url` (0072, `''` when
+unset) hold the claimant's free-form reporter
+([ADR 0016](adr/0016-agent-run-tasks.md#reporters-sessions-and-evidence));
+`agentRun.reporter` is null when all three are empty. `agent_claim_sessions`
+lists the other sessions working a claim: `claim_id` (cascades with the
+claim), `session_id` (`session_identities`, null for a session-less
+reporter), `label`, `harness`, `url` (`''` when unset), `actor` and
+`attached_at`. A partial unique index on `(claim_id, session_id)` where
+`session_id` is set keeps one row per session; a repeat upserts it,
+replacing the reporter only with a nonempty one. A session-less row is
+inserted only when no row on the claim has the same three fields. Rows are
+written in the claim's or report's `Write`; `agentRun.sessions` reads them
+oldest first, and `OpenBySession` matches a claim's `session_id` or a
+listed session. Reports keep their digests stable: the new report fields
+are omitted from the body digest when unset.
 
 `agent_questions` records what an agent asks the user on a claimed task
 ([ADR 0016](adr/0016-agent-run-tasks.md#agent-questions)): `claim_id` is
@@ -830,6 +846,15 @@ and paging. (Thread search was removed with API v3.)
   take `optional` and tasks inherit, today's behavior; no backfill. Tests:
   the step-wise scenarios on both engines (defaults, checks) and the
   `Review*` contract cases.
+  Paired migration 0072 `claim_reporters` ([ADR
+  0016](adr/0016-agent-run-tasks.md#reporters-sessions-and-evidence)) adds
+  `agent_claims.reporter_label`, `reporter_harness` and `reporter_url`
+  (text, default `''`) and the `agent_claim_sessions` table. Expand only,
+  no backfill: existing claims read no reporter and no sessions. Tests:
+  the step-wise scenarios (defaults, one row per session, actor check,
+  cascade) on both engines, the copy round trip, and the
+  `AgentClaimReporterAndSessions`, `AgentReportEvidence` and
+  `AgentReporterValidation` contract cases.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

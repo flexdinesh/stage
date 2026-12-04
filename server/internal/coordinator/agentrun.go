@@ -20,12 +20,12 @@ import (
 // ClaimTask claims task id for the caller and returns the brief a launch
 // would have sent: the prompt, each accepted need's handoff and how to
 // report. created is false when the caller already held the claim (or a
-// shared claim was returned). exclusive holds the task for the caller's
-// session (ADR 0025).
-func (s *Service) ClaimTask(ctx context.Context, id int64, exclusive bool) (task db.Task, brief string, created bool, err error) {
+// shared claim was returned). opts.Exclusive holds the task for the
+// caller's session (ADR 0025); opts.Reporter says who the caller is.
+func (s *Service) ClaimTask(ctx context.Context, id int64, opts db.ClaimOptions) (task db.Task, brief string, created bool, err error) {
 	unlock := s.lock(id)
 	defer unlock()
-	r, err := s.store.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: exclusive})
+	r, err := s.store.ClaimTask(ctx, id, opts)
 	if err != nil {
 		return r.Task, "", false, err
 	}
@@ -45,7 +45,8 @@ const claimNextBatch = 25
 // for the caller and returns it with its brief; ok is false when none is
 // ready. Each candidate is claimed under its task lock and rechecked in the
 // claim's transaction, so two callers never take the same task (ADR 0025).
-func (s *Service) ClaimNext(ctx context.Context, f db.ReadyFilter, exclusive bool) (task db.Task, brief string, ok bool, err error) {
+func (s *Service) ClaimNext(ctx context.Context, f db.ReadyFilter, opts db.ClaimOptions) (task db.Task, brief string, ok bool, err error) {
+	opts.Next = true
 	f.Limit = claimNextBatch
 	for range claimNextRounds {
 		list, err := s.store.ReadyTasks(ctx, f)
@@ -53,7 +54,7 @@ func (s *Service) ClaimNext(ctx context.Context, f db.ReadyFilter, exclusive boo
 			return db.Task{}, "", false, err
 		}
 		for _, candidate := range list {
-			r, err := s.claimNext(ctx, candidate.ID, exclusive)
+			r, err := s.claimNext(ctx, candidate.ID, opts)
 			if skipNext(err) {
 				continue
 			}
@@ -67,10 +68,10 @@ func (s *Service) ClaimNext(ctx context.Context, f db.ReadyFilter, exclusive boo
 	return db.Task{}, "", false, nil
 }
 
-func (s *Service) claimNext(ctx context.Context, id int64, exclusive bool) (db.ClaimResult, error) {
+func (s *Service) claimNext(ctx context.Context, id int64, opts db.ClaimOptions) (db.ClaimResult, error) {
 	unlock := s.lock(id)
 	defer unlock()
-	r, err := s.store.ClaimTask(ctx, id, db.ClaimOptions{Exclusive: exclusive, Next: true})
+	r, err := s.store.ClaimTask(ctx, id, opts)
 	if err == nil {
 		s.publish(ctx, id, db.StateRunning, r.Change)
 	}
@@ -86,8 +87,8 @@ func skipNext(err error) bool {
 
 // CreateClaimedTask creates a task and opens the caller's claim on it
 // (create-and-claim, ADR 0022), returning the brief a claim returns.
-func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask, exclusive bool) (task db.Task, brief string, err error) {
-	r, err := s.store.CreateClaimedTask(ctx, in, exclusive)
+func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask, opts db.ClaimOptions) (task db.Task, brief string, err error) {
+	r, err := s.store.CreateClaimedTask(ctx, in, opts)
 	if err != nil {
 		return r.Task, "", err
 	}
@@ -106,6 +107,14 @@ func (s *Service) ReportTask(ctx context.Context, id int64, in db.ReportInput) (
 		s.publish(ctx, id, in.State, r.Change)
 	}
 	return r, err
+}
+
+// AttachSession lists the caller (its session, reporter or both) on task
+// id's open claim. No state changes.
+func (s *Service) AttachSession(ctx context.Context, id int64, r *db.Reporter) (db.Task, error) {
+	unlock := s.lock(id)
+	defer unlock()
+	return s.store.AttachSession(ctx, id, r)
 }
 
 // ReleaseTask ends task id's claim and returns it to backlog.
@@ -163,7 +172,8 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). %[4]s
 - Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
 - Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
-- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL]). %[5]s
+- Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
+- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, commit?, links?: [{label, url}], requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL] [--commit SHA] [--link LABEL=URL]...). %[5]s
 - Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
 - Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
 - HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask, done and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
@@ -226,6 +236,9 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 		}
 		if t.AgentRun.SessionTitle != nil {
 			who += " in session " + strconv.Quote(*t.AgentRun.SessionTitle)
+		}
+		if r := t.AgentRun.Reporter; r != nil {
+			who += " (" + r.String() + ")"
 		}
 		stale := ""
 		if t.AgentRun.Stale {
@@ -362,7 +375,7 @@ func reportOutcome(t db.Task) string {
 	if t.EffectiveReview == db.ReviewRequired {
 		return "Review required: it records your summary and leaves the task done for a person to review and complete in Stage."
 	}
-	return "It completes the task with your summary as its accepted result and releases dependents; complete: false (--no-complete) leaves it for review."
+	return "It completes the task with your summary and evidence as its accepted result, which dependents receive, and releases them; complete: false (--no-complete) leaves it for review."
 }
 
 func idList(ids []int64) string {
@@ -446,6 +459,9 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 				}
 				if e.PRURL != nil {
 					fmt.Fprintf(&b, "  Pull request: %s\n", *e.PRURL)
+				}
+				if e.Commit != nil {
+					fmt.Fprintf(&b, "  Commit: %s\n", *e.Commit)
 				}
 				if e.Reply != nil && strings.TrimSpace(*e.Reply) != "" {
 					text := []rune(strings.TrimSpace(*e.Reply))
