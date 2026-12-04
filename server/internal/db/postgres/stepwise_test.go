@@ -85,6 +85,28 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	69: {{name: "one pending agent question per task; checks and cascade", seed: seedV0040SharedAccess, check: checkV0069AgentQuestions}},
 	70: {{name: "existing claims stay shared; new claims default shared", seed: seedV0070ExclusiveClaims, check: checkV0070ExclusiveClaims}},
 	71: {{name: "trees take optional review; tasks inherit; values checked", seed: seedV0071Review, check: checkV0071ReviewPolicy}},
+	72: {{name: "claims keep no reporter; sessions attach once per session", seed: seedV0070ExclusiveClaims, check: checkV0072ClaimReporters}},
+}
+
+// checkV0072ClaimReporters: existing claims read no reporter; a claim lists
+// each attached session once, any number of session-less reporters, and its
+// sessions go with it.
+func checkV0072ClaimReporters(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT reporter_label||'|'||reporter_harness||'|'||reporter_url FROM agent_claims ORDER BY id`, "||", "||")
+	seedV0032(
+		`INSERT INTO session_identities(id,connection_id,external_id) VALUES(72,4,'sub-72')`,
+		`INSERT INTO agent_claim_sessions(claim_id,session_id,actor) VALUES(2,72,'agent')`,
+		`INSERT INTO agent_claim_sessions(claim_id,label,harness,url,actor) VALUES(2,'Desktop','Claude Desktop','https://claude.ai/chat/1','agent'),(2,'Other','','','user')`,
+	)(t, pool)
+	if _, err := pool.Exec(`INSERT INTO agent_claim_sessions(claim_id,session_id,actor) VALUES(2,72,'agent')`); err == nil {
+		t.Fatal("a session attached twice to one claim")
+	}
+	if _, err := pool.Exec(`INSERT INTO agent_claim_sessions(claim_id,actor) VALUES(2,'robot')`); err == nil {
+		t.Fatal("unknown actor accepted")
+	}
+	seedV0032(`DELETE FROM agent_claims WHERE id=2`)(t, pool)
+	wantPGRows(t, pool, `SELECT count(*)::text FROM agent_claim_sessions`, "0")
 }
 
 // seedV0070ExclusiveClaims (0070): an open and a reported claim.

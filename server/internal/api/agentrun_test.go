@@ -465,3 +465,58 @@ func TestPickupBriefInterfaces(t *testing.T) {
 		t.Fatalf("claim brief repeats the interfaces block:\n%s", claim.Brief)
 	}
 }
+
+// Reporters, claim sessions and report evidence over HTTP (ADR 0016
+// "Reporters, sessions and evidence"): a claim body takes a reporter, a
+// subagent attaches through /claim/sessions, a report's commit, links and
+// reporter become accepted evidence; strict bodies refuse unknown fields.
+func TestClaimReporterSessionsAndEvidence(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/reporters")
+	tk := e.task(p.ID, "Reported work", nil)
+	path := func(suffix string) string { return fmt.Sprintf("/api/tasks/%d/%s", tk.ID, suffix) }
+	if rec := raw(t, e.h, "POST", path("claim"), nil, map[string]any{"reporter": map[string]any{"label": "x", "colour": "red"}}, nil); rec.Code != 400 {
+		t.Fatalf("unknown reporter field: %d %s", rec.Code, rec.Body)
+	}
+	var claim claimOut
+	body := map[string]any{"reporter": map[string]any{"label": "Fix login", "harness": "Claude Desktop", "url": "https://claude.ai/chat/1"}}
+	if rec := raw(t, e.h, "POST", path("claim"), nil, body, &claim); rec.Code != 201 {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body)
+	}
+	if r := claim.Task.AgentRun.Reporter; r == nil || r.Harness != "Claude Desktop" || r.URL != "https://claude.ai/chat/1" {
+		t.Fatalf("reporter %+v", r)
+	}
+	sub := map[string]string{agentctx.CallerHeader: "1:subagent-7"}
+	var attached task
+	if rec := raw(t, e.h, "POST", path("claim/sessions"), sub, map[string]any{"reporter": map[string]any{"label": "tests"}}, &attached); rec.Code != 200 {
+		t.Fatalf("attach: %d %s", rec.Code, rec.Body)
+	}
+	if ss := attached.AgentRun.Sessions; len(ss) != 1 || ss[0].Session == nil || ss[0].Session.ExternalSessionID != "subagent-7" || ss[0].Reporter.Label != "tests" {
+		t.Fatalf("sessions %+v", ss)
+	}
+	if rec := raw(t, e.h, "POST", path("claim/sessions"), nil, nil, nil); rec.Code != 400 {
+		t.Fatalf("attach with nothing: %d %s", rec.Code, rec.Body)
+	}
+
+	var out reportOut
+	report := map[string]any{"state": "done", "summary": "Fixed.", "commit": "abc1234", "requestId": "r1",
+		"links": []map[string]string{{"label": "CI run", "url": "https://ci.example/1"}}}
+	if rec := raw(t, e.h, "POST", path("report"), nil, report, &out); rec.Code != 200 || out.AcceptanceID == nil {
+		t.Fatalf("report: %d %s", rec.Code, rec.Body)
+	}
+	ev := e.acceptances(tk.ID)[0].Evidence
+	if ev.Commit == nil || *ev.Commit != "abc1234" || len(ev.Links) != 1 || ev.Links[0].Label != "CI run" || ev.Reporter == nil || ev.Reporter.Label != "Fix login" {
+		t.Fatalf("evidence %+v", ev)
+	}
+	if rec := raw(t, e.h, "POST", path("claim/sessions"), sub, nil, nil); rec.Code != 409 {
+		t.Fatalf("attach after report: %d %s", rec.Code, rec.Body)
+	}
+	if rec := raw(t, e.h, "POST", "/api/tasks", nil, map[string]any{"projectId": p.ID, "title": "x", "reporter": map[string]any{"label": "x"}}, nil); rec.Code != 400 {
+		t.Fatalf("reporter without claim: %d %s", rec.Code, rec.Body)
+	}
+	var created claimOut
+	if rec := raw(t, e.h, "POST", "/api/tasks", nil, map[string]any{"projectId": p.ID, "title": "mine", "claim": true, "reporter": map[string]any{"harness": "Zed"}}, &created); rec.Code != 201 ||
+		created.Task.AgentRun.Reporter == nil || created.Task.AgentRun.Reporter.Harness != "Zed" {
+		t.Fatalf("create and claim with reporter: %d %s", rec.Code, rec.Body)
+	}
+}

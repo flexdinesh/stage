@@ -493,9 +493,21 @@ caller session and grants no destination. It is exclusive by default
 session's claim is refused with `claim_held` naming the holder, while
 reports and release stay open to anyone. A claim with no note or report
 for `STAGE_CLAIM_STALE_AFTER` (default 2h) reads stale on read; Stage never
-releases it on its own. Stage records the branch, worktree and pull request an agent
-reports and verifies none of them
+releases it on its own. Stage records the branch, worktree, pull request,
+commit and labelled links an agent reports, and the reporter it names
+(label, harness name, session URL), and verifies none of them
 ([ADR 0007](adr/0007-harness-boundary.md)).
+
+Who works an agent-run task is the claim's caller session plus its
+free-form reporter, and the other sessions listed on the open claim
+([ADR 0016](adr/0016-agent-run-tasks.md#reporters-sessions-and-evidence)):
+`attach_session` lists a subagent or another session, and so does a claim
+or report from a caller not yet listed, in the same transaction. A listed
+session resolves the claim's task in its context and claims the exclusive
+claim as its own. The reporter covers harnesses Stage has no connection
+for: the CLI and stdio MCP fill it from a detected harness session
+variable's descriptor (name and session id) when no connection resolves
+the caller. Core never names a harness for it.
 
 A report is the one way an agent finishes a task, its own included
 ([ADR 0016](adr/0016-agent-run-tasks.md#one-way-to-finish)). A done report

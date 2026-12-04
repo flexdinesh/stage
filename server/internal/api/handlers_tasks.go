@@ -82,6 +82,9 @@ type createTaskReq struct {
 	// Exclusive (with claim, default true): the claim holds the task for
 	// the caller's session (ADR 0025).
 	Exclusive *bool `json:"exclusive"`
+	// Reporter (with claim): who the claimant says it is (ADR 0016
+	// "Reporters, sessions and evidence").
+	Reporter *db.Reporter `json:"reporter"`
 }
 
 type taskConfigReq struct {
@@ -129,6 +132,9 @@ func (req createTaskReq) validate() (db.NewTask, error) {
 	in.InitialNote = req.InitialNote
 	if err == nil && req.Exclusive != nil && !req.Claim {
 		return in, db.Invalid("exclusive applies to a claim: send it with claim: true")
+	}
+	if err == nil && req.Reporter != nil && !req.Claim {
+		return in, db.Invalid("reporter applies to a claim: send it with claim: true")
 	}
 	if err == nil && req.Claim && req.Start {
 		err = db.Invalid("a claimed task cannot also start: the caller runs it")
@@ -213,7 +219,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if req.Claim {
-		task, brief, err := s.Engine.Coordinator.CreateClaimedTask(r.Context(), in, exclusiveOr(req.Exclusive))
+		task, brief, err := s.Engine.Coordinator.CreateClaimedTask(r.Context(), in, db.ClaimOptions{Exclusive: exclusiveOr(req.Exclusive), Reporter: req.Reporter})
 		if err != nil {
 			return err
 		}

@@ -96,10 +96,14 @@ func (s *Store) CreateTask(ctx context.Context, in NewTask) (Task, error) {
 // CreateClaimedTask creates a task and opens the caller's claim on it in one
 // transaction (create-and-claim, ADR 0022): the claim's rules apply to the
 // new task, and a refused claim creates nothing.
-func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask, exclusive bool) (ClaimResult, error) {
+func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask, opts ClaimOptions) (ClaimResult, error) {
 	var r ClaimResult
+	reporter, err := normalizeReporter(opts.Reporter)
+	if err != nil {
+		return r, err
+	}
 	caller := CallerRef(ctx)
-	err := s.e.Write(ctx, func(tx store.Tx) error {
+	err = s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
 		r = ClaimResult{}
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
@@ -122,7 +126,7 @@ func (s *Store) CreateClaimedTask(ctx context.Context, in NewTask, exclusive boo
 		if err != nil {
 			return err
 		}
-		change, err := s.claimTx(claimCtx, tx, t, caller, viaTree, exclusive)
+		change, err := s.claimTx(claimCtx, tx, t, caller, viaTree, opts.Exclusive, reporter)
 		if err != nil {
 			return err
 		}

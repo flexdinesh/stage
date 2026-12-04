@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -50,6 +51,11 @@ type AgentRun struct {
 	// LastNote: the newest task note since the claim opened, from anyone,
 	// as one plain line (PreviewText); nil before the first note.
 	LastNote *AgentNote `json:"lastNote"`
+	// Reporter: who the claimant said it is (nil: none given).
+	Reporter *Reporter `json:"reporter"`
+	// Sessions: the other sessions working the claim, oldest first
+	// (attached, or a later claim or report from someone not yet listed).
+	Sessions []ClaimSession `json:"sessions"`
 }
 
 // AgentNote is an agent run's latest note: its one-line preview and when
@@ -69,6 +75,47 @@ func (r *AgentRun) FlattenLastNote() {
 	if r.LastNote.Preview == "" {
 		r.LastNote = nil
 	}
+}
+
+// Reporter is a free-form account of who works or reports agent-run work
+// (ADR 0016 "Reporters, sessions and evidence"): a label, the harness's name
+// and a link to its session, for harnesses Stage has no connection for.
+// Stage verifies none of it. Empty fields are omitted.
+type Reporter struct {
+	Label   string `json:"label,omitempty"`
+	Harness string `json:"harness,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
+
+// Empty: no field is set.
+func (r Reporter) Empty() bool { return r == Reporter{} }
+
+// String is the reporter on one line, `label (harness) url`, with only the
+// parts it has (a harness alone is bare).
+func (r Reporter) String() string {
+	parts := []string{}
+	if r.Label != "" {
+		parts = append(parts, r.Label)
+	}
+	switch {
+	case r.Harness != "" && r.Label != "":
+		parts = append(parts, "("+r.Harness+")")
+	case r.Harness != "":
+		parts = append(parts, r.Harness)
+	}
+	if r.URL != "" {
+		parts = append(parts, r.URL)
+	}
+	return strings.Join(parts, " ")
+}
+
+// ClaimSession is a session listed on an open claim besides its claimant.
+type ClaimSession struct {
+	Session      *SessionRef `json:"session"`
+	SessionTitle *string     `json:"sessionTitle"`
+	Reporter     *Reporter   `json:"reporter"`
+	Actor        string      `json:"actor"`
+	AttachedAt   time.Time   `json:"attachedAt"`
 }
 
 // MarkStale derives StaleAt and Stale for an open claim that has gone
@@ -97,14 +144,16 @@ func (t *Task) MarkClaimStale(after time.Duration, now time.Time) {
 
 // AgentClaim is an agent_claims row.
 type AgentClaim struct {
-	ID              int64
-	TaskID          int64
-	LaunchAttempt   int
-	SessionID       *int64
-	Actor           string
-	ViaTree         bool
-	TookOver        bool
-	Exclusive       bool
+	ID            int64
+	TaskID        int64
+	LaunchAttempt int
+	SessionID     *int64
+	Actor         string
+	ViaTree       bool
+	TookOver      bool
+	Exclusive     bool
+	// Reporter: the claimant's reporter (zero: none).
+	Reporter        Reporter
 	Ended           bool
 	EndReason       *string
 	ReportRequestID *string
@@ -127,6 +176,17 @@ type NewAgentClaim struct {
 	// (nil: unknown); observations of it change nothing.
 	ExecutionID *string
 	Exclusive   bool
+	// Reporter: the claimant's reporter (zero: none).
+	Reporter Reporter
+}
+
+// NewClaimSession lists a session on open claim ClaimID: by SessionID when
+// set (a repeat replaces a nonempty reporter), else by the exact reporter.
+type NewClaimSession struct {
+	ClaimID   int64
+	SessionID *int64
+	Reporter  Reporter
+	Actor     string
 }
 
 // AgentClaims stores task claims.
@@ -134,7 +194,7 @@ type AgentClaims interface {
 	// Open is the task's open claim (ErrNotFound: none).
 	Open(ctx context.Context, taskID int64) (AgentClaim, error)
 	// OpenBySession is the task of the newest open claim that names the
-	// session (ErrNotFound: none).
+	// session as its claimant or lists it (ErrNotFound: none).
 	OpenBySession(ctx context.Context, ref SessionRef) (int64, error)
 	// ForAttempt is the task's latest claim for launch attempt (ErrNotFound:
 	// none).
@@ -146,6 +206,13 @@ type AgentClaims interface {
 	// (ErrNotFound: none).
 	ByReport(ctx context.Context, taskID int64, requestID string) (AgentClaim, error)
 	Insert(ctx context.Context, c NewAgentClaim) (int64, error)
+	// SetReporter replaces open claim id's reporter.
+	SetReporter(ctx context.Context, id int64, r Reporter) error
+	// AttachSession lists a session on a claim (NewClaimSession).
+	AttachSession(ctx context.Context, s NewClaimSession) error
+	// SessionReporter is the reporter listed for the session on claim id
+	// (ErrNotFound: not listed).
+	SessionReporter(ctx context.Context, claimID, sessionID int64) (Reporter, error)
 	// SetExclusive makes open claim id exclusive.
 	SetExclusive(ctx context.Context, id int64) error
 	// Touch sets the open claim's reported_at to now (no open claim: no-op).

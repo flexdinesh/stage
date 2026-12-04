@@ -132,14 +132,26 @@ func waitsOn(needs []int64) string {
 	return "-"
 }
 
+// claimantText names who works a claim: the reporter, then the session.
+func claimantText(session *db.SessionRef, reporter *db.Reporter) string {
+	parts := []string{}
+	if reporter != nil {
+		parts = append(parts, reporter.String())
+	}
+	if session != nil {
+		parts = append(parts, fmt.Sprintf("connection %d session %s", session.ConnectionID, session.ExternalSessionID))
+	}
+	if len(parts) == 0 {
+		return "no session"
+	}
+	return strings.Join(parts, ", ")
+}
+
 func printTask(w io.Writer, t client.Task) {
 	fmt.Fprintf(w, "task %d  %s  [%s]  %s\n", t.ID, t.Title, t.State, t.ProjectTitle)
 	fmt.Fprintf(w, "  state revision %d\n", t.StateRevision)
 	if run := t.AgentRun; run != nil && run.Active {
-		who := "no session"
-		if run.Session != nil {
-			who = fmt.Sprintf("connection %d session %s", run.Session.ConnectionID, run.Session.ExternalSessionID)
-		}
+		who := claimantText(run.Session, run.Reporter)
 		kind := "shared"
 		if run.Exclusive {
 			kind = "exclusive"
@@ -150,6 +162,9 @@ func printTask(w io.Writer, t client.Task) {
 			line += "; stale: release it if it is abandoned"
 		}
 		fmt.Fprintln(w, line)
+		for _, cs := range run.Sessions {
+			fmt.Fprintf(w, "  also working: %s (%s), since %s\n", claimantText(cs.Session, cs.Reporter), cs.Actor, cs.AttachedAt.Local().Format("2006-01-02 15:04"))
+		}
 	}
 	if run := t.AgentRun; run != nil && run.LastNote != nil {
 		fmt.Fprintf(w, "  last note %s (%s)\n", run.LastNote.Preview, run.LastNote.At.Local().Format("2006-01-02 15:04"))

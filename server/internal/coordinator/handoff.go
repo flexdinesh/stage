@@ -78,6 +78,18 @@ func ComposeAcceptedHandoff(a db.Acceptance, maxChars int) string {
 	if e.PRURL != nil {
 		fmt.Fprintf(&b, "Pull request: %s\n", *e.PRURL)
 	}
+	if e.Commit != nil {
+		fmt.Fprintf(&b, "Commit: %s\n", *e.Commit)
+	}
+	for i, l := range e.Links {
+		if i == 0 {
+			b.WriteString("Links:\n")
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", l.Label, l.URL)
+	}
+	if e.Reporter != nil {
+		fmt.Fprintf(&b, "Reported by: %s\n", e.Reporter.String())
+	}
 	if e.Reply == nil || strings.TrimSpace(*e.Reply) == "" {
 		b.WriteString("Final reply: missing at acceptance.\n")
 	} else if e.ReportedBy != nil {

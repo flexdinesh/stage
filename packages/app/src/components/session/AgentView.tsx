@@ -8,7 +8,7 @@ import { useLocation } from "react-router";
 import { useInvalidateWork, useSessionRequests } from "../../api/queries.ts";
 import type { AgentMessage, AgentQuestion, JournalEntry, TaskDetail } from "../../api/types.ts";
 import { conversation, conversationKey, messageBlock, questionStatus, speaker, withdrawnText } from "../../lib/agentInbox.ts";
-import { agentRunSummary, httpUrl } from "../../lib/agentRun.ts";
+import { agentRunSummary, httpUrl, reporterText } from "../../lib/agentRun.ts";
 import { useNow } from "../../lib/now.ts";
 import { taskPath } from "../../lib/taskSession.ts";
 import { MAX_NOTE_BYTES, noteBytes, noteRequest, type NoteRequest } from "../../lib/journal.ts";
@@ -16,7 +16,7 @@ import { AGENT_TARGET } from "../../lib/requests.ts";
 import { isSendKey } from "../../lib/sessionComposer.ts";
 import { REQUESTS_ANCHOR } from "../../lib/taskSession.ts";
 import { useApi } from "../../platform/context.tsx";
-import { AgentRunLine } from "../AgentRun.tsx";
+import { AgentRunLine, ClaimSessions } from "../AgentRun.tsx";
 import { RequestsPanel } from "../Requests.tsx";
 import { Button, Detail, Details, EmptyState, ErrorText, ExternalLink, Hint, InlineError, Kbd, MetaLine, Muted, Panel, RelTime, Row, RowList, TextLink, Textarea } from "../ui.tsx";
 import { AttemptSwitcher } from "./AttemptSwitcher.tsx";
@@ -38,11 +38,12 @@ export function AgentView({ task }: { task: TaskDetail }) {
 
   return (
     <section aria-label="Agent" className="flex min-w-0 flex-col gap-3.5">
-      <Panel title="Agent" actions={<AttemptSwitcher taskId={task.id} sessions={task.sessions} selected={undefined} />}>
-        <div className="flex min-w-0 flex-col gap-1.5">
+      <Panel title="Agent" actions={<AttemptSwitcher taskId={task.id} sessions={task.sessions} selected={undefined} />} flush>
+        <div className="flex min-w-0 flex-col gap-1.5 px-3 py-row">
           <AgentRunLine task={task} />
           {summary === null ? null : <Muted>{summary}</Muted>}
         </div>
+        <ClaimSessions task={task} />
       </Panel>
       <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div
@@ -173,6 +174,7 @@ function EvidencePanel({ task }: { task: Pick<TaskDetail, "id" | "state" | "agen
   const accepted = task.acceptances.find((a) => a.id === task.acceptanceId) ?? null;
   const e = accepted?.evidence;
   const pr = e?.prUrl === undefined ? null : { text: e.prUrl, href: httpUrl(e.prUrl) };
+  const reporter = e?.reporter === undefined ? null : reporterText(e.reporter);
   return (
     <Panel title="Evidence">
       {e !== undefined ? (
@@ -182,6 +184,18 @@ function EvidencePanel({ task }: { task: Pick<TaskDetail, "id" | "state" | "agen
             {e.branch === null ? null : <Detail label="Branch">{e.branch}</Detail>}
             {e.worktreePath === null ? null : <Detail label="Worktree">{e.worktreePath}</Detail>}
             {pr === null ? null : <Detail label="Pull request">{pr.href === null ? pr.text : <ExternalLink href={pr.href}>{pr.text}</ExternalLink>}</Detail>}
+            {e.commit === undefined ? null : <Detail label="Commit">{e.commit}</Detail>}
+            {e.links === undefined || e.links.length === 0 ? null : (
+              <Detail label="Links">
+                <ul aria-label="Links">
+                  {e.links.map((l, i) => {
+                    const href = httpUrl(l.url);
+                    return <li key={i} className="break-all">{l.label}: {href === null ? l.url : <ExternalLink href={href}>{l.url}</ExternalLink>}</li>;
+                  })}
+                </ul>
+              </Detail>
+            )}
+            {reporter === null ? null : <Detail label="Reported by">{reporter.href === null ? reporter.text : <ExternalLink href={reporter.href} title={reporter.href}>{reporter.text}</ExternalLink>}</Detail>}
           </Details>
           <TextLink to={taskPath(task.id)} variant="rest" className="text-small">Accepted result on the Task tab</TextLink>
         </div>
@@ -193,7 +207,7 @@ function EvidencePanel({ task }: { task: Pick<TaskDetail, "id" | "state" | "agen
       ) : task.agentRun?.active === false && task.state === "done" ? (
         <Muted>Reported done for review: the summary is in the timeline. Review and complete it on the Task tab.</Muted>
       ) : (
-        <Muted>Nothing reported yet. The agent's summary, branch and pull request land here when it reports done.</Muted>
+        <Muted>Nothing reported yet. The agent's summary, branch, pull request, commit and links land here when it reports done.</Muted>
       )}
       <Hint className="mt-3">Stage records what the agent reports and verifies none of it.</Hint>
     </Panel>

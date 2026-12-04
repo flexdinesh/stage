@@ -81,19 +81,45 @@ func (o *Ops) caller(ctx context.Context, a CallerArgs) (agentctx.Caller, error)
 
 // detectCaller reports harness context even if it cannot resolve a session.
 func (o *Ops) detectCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, bool, error) {
+	c, h, err := o.resolveCaller(ctx, a)
+	return c, c.Session != nil || h.detected, err
+}
+
+// resolveCaller is the caller and, when the harness session variable
+// decided it (or failed to), what that variable told.
+func (o *Ops) resolveCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, harnessCaller, error) {
 	claim, _ := ctx.Value(claimKey{}).(*db.SessionRef)
 	c, err := o.Caller.Resolve(a.CallerSession, a.Cwd, claim)
 	if err != nil || c.Session != nil {
-		return c, c.Session != nil, err
+		return c, harnessCaller{}, err
 	}
 	h, err := o.fromHarnessEnv(ctx)
 	if err != nil {
-		return c, false, err
+		return c, h, err
 	}
 	if h.session != nil {
 		c.Session, c.Source = h.session, h.source
 	}
-	return c, h.detected, nil
+	return c, h, nil
+}
+
+// reportingCaller is the caller and the reporter to send: the one given,
+// else, when the harness session variable is set but its harness has no
+// Stage connection here, that harness's name and the session id (ADR 0016
+// "Reporters, sessions and evidence").
+func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *ReporterArg) (agentctx.Caller, *db.Reporter, error) {
+	c, h, err := o.resolveCaller(ctx, a)
+	if err != nil {
+		return c, nil, err
+	}
+	if given != nil {
+		r := db.Reporter(*given)
+		return c, &r, nil
+	}
+	if c.Session == nil {
+		return c, h.unconnected, nil
+	}
+	return c, nil, nil
 }
 
 // harnessCaller is the caller derived from a harness's session variable,
@@ -103,6 +129,9 @@ type harnessCaller struct {
 	source   string
 	warning  string
 	detected bool
+	// unconnected: the winning variable's harness has no connection on
+	// this machine; its name and the session id stand in as the reporter.
+	unconnected *db.Reporter
 }
 
 // fromHarnessEnv derives the caller from the harness session variable set
@@ -138,7 +167,7 @@ func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
 			continue
 		}
 		if id := strings.TrimSpace(o.HarnessEnv(d.Attribution.Env)); id != "" {
-			cands = append(cands, envCandidate{kind: d.Kind, env: d.Attribution.Env, id: id, precedence: d.Attribution.Precedence, origin: d.Attribution.Origin, wraps: d.Wraps != nil})
+			cands = append(cands, envCandidate{kind: d.Kind, name: d.Name, env: d.Attribution.Env, id: id, precedence: d.Attribution.Precedence, origin: d.Attribution.Origin, wraps: d.Wraps != nil})
 		}
 	}
 	detected := len(cands) > 0
@@ -158,7 +187,8 @@ func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
 	c, err := o.Client.ResolveConnection(ctx, w.kind)
 	var apiErr *client.Error
 	if errors.As(err, &apiErr) && apiErr.Status == 404 {
-		return harnessCaller{detected: true, warning: fmt.Sprintf("%s is set but there is %s", w.env, apiErr.Msg)}, nil
+		return harnessCaller{detected: true, warning: fmt.Sprintf("%s is set but there is %s", w.env, apiErr.Msg),
+			unconnected: &db.Reporter{Label: w.id, Harness: w.name}}, nil
 	}
 	if err != nil {
 		return harnessCaller{}, err
@@ -170,8 +200,8 @@ func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
 
 // envCandidate is a harness whose session variable is set.
 type envCandidate struct {
-	kind, env, id string
-	precedence    *harness.Precedence
+	kind, name, env, id string
+	precedence          *harness.Precedence
 	// origin: the harness may be wrapped (harness.Attribution.Origin).
 	origin *harness.Origin
 	// wraps: the harness runs others' sessions (harness.Wraps).
@@ -756,6 +786,7 @@ type CreateTaskArgs struct {
 	ConfigArgs
 	WaitArgs
 	CallerArgs
+	ReporterArgs
 	Start     bool   `json:"start,omitempty" jsonschema:"start now (not with needs or claim); default: save to backlog"`
 	Claim     bool   `json:"claim,omitempty" jsonschema:"create it and claim it for yourself in one call: Stage marks it running, launches nothing and returns the brief (the claim_task result). Not with start. To run work after your own: create and claim your task, then create the dependent with needs"`
 	Exclusive *bool  `json:"exclusive,omitempty" jsonschema:"with claim: hold the task for your session (default true); false shares the claim"`
@@ -773,6 +804,9 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 	if a.Exclusive != nil {
 		return client.Task{}, db.Invalid("exclusive applies to a claim: send it with claim: true")
 	}
+	if a.Reporter != nil {
+		return client.Task{}, db.Invalid("reporter applies to a claim: send it with claim: true")
+	}
 	in, err := o.createTask(ctx, a, c)
 	if err != nil {
 		return client.Task{}, err
@@ -786,7 +820,7 @@ func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.T
 	if a.Start {
 		return client.TaskClaim{}, db.Invalid("a claimed task cannot also start: the caller runs it")
 	}
-	c, err := o.caller(ctx, a.CallerArgs)
+	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
 		return client.TaskClaim{}, err
 	}
@@ -795,6 +829,7 @@ func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.T
 		return client.TaskClaim{}, err
 	}
 	in.Exclusive = new(exclusive(a.Exclusive))
+	in.Reporter = reporter
 	return o.Client.CreateClaimedTask(ctx, in, c.Session)
 }
 

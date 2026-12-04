@@ -1,6 +1,6 @@
 // Agent-run tasks (ADR 0016): an agent (or the user) claims work, runs it anywhere and reports back; Stage
 // launches and watches no session for it. Copy, meta lines and the "finished elsewhere" report body.
-import type { AgentRun, AgentRunActor, ReportTaskRequest, Task, TaskState } from "../api/types.ts";
+import type { AgentRun, AgentRunActor, ClaimSession, ReportTaskRequest, Reporter, Task, TaskState } from "../api/types.ts";
 import { relativeTime } from "./format.ts";
 import { taskUrl, treeUrl, type StageLink } from "./refs.ts";
 
@@ -13,9 +13,45 @@ export const agentRunView = (t: Pick<Task, "agentRun">) => t.agentRun !== null;
 /** The claimant as rows read it: "agent", or "you" for the user. */
 export const actorLabel = (actor: AgentRunActor) => (actor === "user" ? "you" : "agent");
 
-/** "agent · Fix login": who runs it and from which session. */
-export function agentRunWho(run: Pick<AgentRun, "actor" | "sessionTitle">): string {
-  return `${actorLabel(run.actor)} · ${run.sessionTitle ?? "no session"}`;
+/**
+ * Who a claimant or listed session is, as lines show it: its harness, a name (the reporter's label, else the session
+ * title) and the link to its session when the reporter's url is http(s). A link with no name reads "session"; a
+ * non-http(s) url with no name shows as text. `name` is null when nothing names it.
+ */
+export interface Who {
+  harness: string | null;
+  name: string | null;
+  href: string | null;
+}
+
+export function whoOf(reporter: Reporter | null, sessionTitle: string | null): Who {
+  const href = httpUrl(reporter?.url);
+  const name = reporter?.label ?? sessionTitle ?? (href !== null ? "session" : (reporter?.url ?? null));
+  return { harness: reporter?.harness ?? null, name, href };
+}
+
+/** The claim line's leading items: actor, harness, name and "+N sessions". */
+export interface AgentRunParts extends Who {
+  actor: string;
+  /** "+2 sessions" when other sessions are listed, else null. */
+  more: string | null;
+}
+
+/**
+ * The claim line's parts. "no session" stands in for the name only when the claimant named no session, no session
+ * title and no reporter.
+ */
+export function agentRunParts(run: Pick<AgentRun, "actor" | "session" | "sessionTitle" | "reporter" | "sessions">): AgentRunParts {
+  const who = whoOf(run.reporter, run.sessionTitle);
+  const name = who.name ?? (run.session !== null ? "session" : who.harness === null ? "no session" : null);
+  const n = run.sessions.length;
+  return { ...who, name, actor: actorLabel(run.actor), more: n === 0 ? null : `+${n} ${n === 1 ? "session" : "sessions"}` };
+}
+
+/** "agent · Claude Desktop · Fix login · +2 sessions": who runs it, where, and who else works it. */
+export function agentRunWho(run: Pick<AgentRun, "actor" | "session" | "sessionTitle" | "reporter" | "sessions">): string {
+  const p = agentRunParts(run);
+  return [p.actor, p.harness, p.name, p.more].filter((item) => item !== null).join(" · ");
 }
 
 /** "reported 12m ago", or "stale · reported 3h ago" once the claim went quiet past its stale time. */
@@ -24,9 +60,43 @@ export function agentRunReported(run: Pick<AgentRun, "active" | "reportedAt" | "
   return isStaleClaim(run, now) ? `stale · ${reported}` : reported;
 }
 
-/** "agent · Fix login · reported 12m ago": who runs it, from which session, and when it last reported. */
-export function agentRunMeta(run: Pick<AgentRun, "actor" | "sessionTitle" | "active" | "reportedAt" | "staleAt">, now: number = Date.now()): string {
+/** "agent · Claude Desktop · Fix login · reported 12m ago": who runs it, from where, and when it last reported. */
+export function agentRunMeta(
+  run: Pick<AgentRun, "actor" | "session" | "sessionTitle" | "reporter" | "sessions" | "active" | "reportedAt" | "staleAt">,
+  now: number = Date.now(),
+): string {
   return `${agentRunWho(run)} · ${agentRunReported(run, now)}`;
+}
+
+/** One row of a claim's Sessions list. */
+export interface ClaimSessionRow extends Who {
+  key: string;
+  verb: "claimed" | "attached";
+  at: string;
+  actor: string;
+}
+
+/**
+ * The Sessions list of a claim: the claimant first ("claimed"), then the listed sessions oldest first ("attached").
+ * Empty while no other session is listed: the claim line already says who the claimant is.
+ */
+export function claimSessionRows(run: Pick<AgentRun, "actor" | "claimedAt" | "session" | "sessionTitle" | "reporter" | "sessions">): ClaimSessionRow[] {
+  if (run.sessions.length === 0) return [];
+  const row = (key: string, verb: ClaimSessionRow["verb"], at: string, actor: AgentRunActor, s: Pick<ClaimSession, "session" | "sessionTitle" | "reporter">): ClaimSessionRow => {
+    const who = whoOf(s.reporter, s.sessionTitle);
+    return { key, verb, at, actor: actorLabel(actor), ...who, name: who.name ?? (s.session === null ? null : s.session.externalSessionId) };
+  };
+  return [
+    row("claimant", "claimed", run.claimedAt, run.actor, run),
+    ...run.sessions.map((s, i) => row(`attached-${i}`, "attached", s.attachedAt, s.actor, s)),
+  ];
+}
+
+/** A reporter as evidence reads it: "Fix login (Claude Desktop)", linked when its url is http(s). */
+export function reporterText(r: Reporter): { text: string; href: string | null } {
+  const harness = r.harness === undefined || r.label === undefined ? r.harness : `(${r.harness})`;
+  const text = [r.label, harness].filter((p) => p !== undefined).join(" ");
+  return { text: text === "" ? (r.url ?? "") : text, href: httpUrl(r.url) };
 }
 
 /**
@@ -114,10 +184,11 @@ export function canFinishElsewhere(t: FinishTask): boolean {
   return TAKEOVER.includes(t.state) && (t.treeStatus === null || t.treeStatus === "open");
 }
 
-/** The form's fields. A blank PR link is omitted. */
+/** The form's fields. A blank PR link or commit is omitted. */
 export interface FinishedElsewhere {
   summary: string;
   prUrl: string;
+  commit: string;
 }
 
 /** Correlation key, not a credential: plain JS works in every host. */
@@ -139,7 +210,8 @@ export function finishedElsewhereRequest(
 ): ReportTaskRequest {
   const summary = fields.summary.trim();
   const prUrl = fields.prUrl.trim();
-  const body: Omit<ReportTaskRequest, "requestId"> = { state: "done", summary, ...(prUrl === "" ? {} : { prUrl }), complete: true };
-  if (previous !== null && previous.summary === body.summary && previous.prUrl === body.prUrl && previous.complete === true) return previous;
+  const commit = fields.commit.trim();
+  const body: Omit<ReportTaskRequest, "requestId"> = { state: "done", summary, ...(prUrl === "" ? {} : { prUrl }), ...(commit === "" ? {} : { commit }), complete: true };
+  if (previous !== null && previous.summary === body.summary && previous.prUrl === body.prUrl && previous.commit === body.commit && previous.complete === true) return previous;
   return { ...body, requestId: reportKey(taskId, now) };
 }

@@ -114,11 +114,15 @@ stage tree show 7 --brief          # order, prompts, accepted results
 stage task show 42 --brief         # the task's prompt, accepted needs and how to claim it
 stage tree next 7                  # the tree's ready members with briefs
 stage tree edit 7 --run-by agent   # Stage launches none of its members
-stage task claim 42                # prints the task's brief
-stage task done 42 --summary "Added cookie sessions" --branch auth --pr https://github.com/acme/app/pull/12
+stage task claim 42 --as "Cookie sessions" --harness "Claude Desktop"   # prints the task's brief
+stage task attach 42 --as "tests"  # from a subagent working the same task
+stage task done 42 --summary "Added cookie sessions" --branch auth --commit 3f2a9c1 \
+  --pr https://github.com/acme/app/pull/12 --link "CI run=https://ci.example/runs/88"
 ```
 
 `task done` completes the task with the summary as its accepted result and releases what needs it; add `--no-complete` to leave it for your review. On a tree or task set to Review required (`--review required`), every agent's done report leaves the task for your review: you complete it in Stage. `stage task fail 42 --reason TEXT` reports a failure, `stage task release 42` hands it back. `stage tree edit 7 --run-by stage` hands the tree back to Stage.
+
+`--as`, `--harness` and `--session-url` tell the user who is working the task, even from a harness Stage has no connection for; Stage links the session URL and shows every attached session on the task's Agent tab. Commit and links join the accepted result its dependents receive. Stage verifies none of it.
 
 A claim holds the task for your session: another session's claim is refused with who holds it (`--shared` on both sides shares it). Notes keep it fresh; with no note or report for 2h it reads stale, and anyone may release it. Stage never releases it on its own.
 

@@ -32,8 +32,8 @@ func (in ReportInput) validateQuestion() error {
 	if !utf8.ValidString(in.Question) || len(in.Question) > reportMaxBytes {
 		return Invalid("question must be UTF-8, at most 16 KiB")
 	}
-	if in.Summary != "" || in.Reason != "" || in.Branch != nil || in.Worktree != nil || in.PRURL != nil || in.Complete != nil {
-		return Invalid("a needs_input report takes only question, options and requestId")
+	if in.Summary != "" || in.Reason != "" || in.Branch != nil || in.Worktree != nil || in.PRURL != nil || in.Commit != nil || len(in.Links) > 0 || in.Complete != nil {
+		return Invalid("a needs_input report takes only question, options, reporter and requestId")
 	}
 	if len(in.Options) > questionMaxOptions {
 		return Invalid("at most %d options", questionMaxOptions)

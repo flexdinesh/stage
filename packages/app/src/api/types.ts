@@ -787,6 +787,10 @@ export interface AgentRun {
   stale: boolean;
   /** The latest task note since the claim, from anyone, as one plain line: the row's preview. */
   lastNote: AgentNotePreview | null;
+  /** Who the claimant says it is (free-form, unverified); null when it gave none. */
+  reporter: Reporter | null;
+  /** The other sessions working the claim (attached, or a later claim or report), oldest first; never the claimant. */
+  sessions: ClaimSession[];
 }
 
 /** `AgentRun.lastNote`: a note's one-line preview (at most 240 characters) and when it was written. */
@@ -803,6 +807,31 @@ export interface TaskWithBrief extends TaskDetail {
 /** GET /trees/:id?brief=1: the tree with its brief (ordering rules, each member). */
 export interface TreeWithBrief extends TreeDetail {
   brief: string;
+}
+
+/**
+ * A free-form account of who works or reports agent-run work (ADR 0016 "Reporters, sessions and evidence"), for a
+ * harness Stage has no connection for. Stage verifies none of it; `url` is linked only when http(s).
+ */
+export interface Reporter {
+  label?: string;
+  harness?: string;
+  url?: string;
+}
+
+/** A session listed on an open claim besides its claimant. */
+export interface ClaimSession {
+  session: SessionRef | null;
+  sessionTitle: string | null;
+  reporter: Reporter | null;
+  actor: AgentRunActor;
+  attachedAt: string;
+}
+
+/** A labelled link a report named (a CI run, a deploy, a doc). */
+export interface ReportLink {
+  label: string;
+  url: string;
 }
 
 /** POST /tasks/:id/claim. */
@@ -828,6 +857,12 @@ export interface ReportTaskRequest {
   branch?: string;
   worktree?: string;
   prUrl?: string;
+  /** Done: the commit the work is in. */
+  commit?: string;
+  /** Done: up to 20 labelled links. */
+  links?: ReportLink[];
+  /** Who reports; listed on the claim when not yet. */
+  reporter?: Reporter;
   /** Done only, default true: also complete the task with the report as its accepted result. */
   complete?: boolean;
   /** Replays an identical report; the same id with other content is a 409. */
@@ -1008,6 +1043,10 @@ export interface AcceptedEvidence {
   prUrl?: string;
   /** "agent" or "you" when the reply is a report's summary rather than an observed final reply. */
   reportedBy?: string;
+  /** What a report named: its commit, labelled links and reporter (unverified). */
+  commit?: string;
+  links?: ReportLink[];
+  reporter?: Reporter;
 }
 /** `user`, `historical_settlement`, or a harness closure’s provenance (`HarnessDescriptor.closures`). */
 export type Provenance = string;

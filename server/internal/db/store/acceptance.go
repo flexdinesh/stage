@@ -32,6 +32,17 @@ type AcceptedEvidence struct {
 	// ReportedBy: "agent" or "you" when the reply is a report's summary
 	// rather than an observed final reply (omitted otherwise).
 	ReportedBy *string `json:"reportedBy,omitempty"`
+	// Commit, Links and Reporter: what a report named (ADR 0016
+	// "Reporters, sessions and evidence"; omitted when none). Unverified.
+	Commit   *string      `json:"commit,omitempty"`
+	Links    []ReportLink `json:"links,omitempty"`
+	Reporter *Reporter    `json:"reporter,omitempty"`
+}
+
+// ReportLink is a labelled link a report named (a CI run, a deploy, a doc).
+type ReportLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 // UnmarshalJSON reads accepted evidence captured before API v9.

@@ -26,9 +26,11 @@ type claimJSON struct {
 type claimReq struct {
 	// Exclusive (default true): hold the task for the caller's session.
 	Exclusive *bool `json:"exclusive"`
+	// Reporter: who the caller says it is (label, harness, url).
+	Reporter *db.Reporter `json:"reporter"`
 }
 
-// claimTask: POST /api/tasks/{id}/claim [{exclusive?}]. 201 when this call
+// claimTask: POST /api/tasks/{id}/claim [{exclusive?, reporter?}]. 201 when this call
 // claimed it, 200 for an existing claim the caller may share or holds.
 func (s *server) claimTask(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
@@ -39,7 +41,7 @@ func (s *server) claimTask(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeOptional(r, &req); err != nil {
 		return err
 	}
-	task, brief, created, err := s.Engine.Coordinator.ClaimTask(r.Context(), id, exclusiveOr(req.Exclusive))
+	task, brief, created, err := s.Engine.Coordinator.ClaimTask(r.Context(), id, db.ClaimOptions{Exclusive: exclusiveOr(req.Exclusive), Reporter: req.Reporter})
 	if err != nil {
 		return err
 	}
@@ -283,6 +285,7 @@ type claimNextReq struct {
 	Project   readyProject `json:"project"`
 	TreeID    *int64       `json:"treeId"`
 	Exclusive *bool        `json:"exclusive"`
+	Reporter  *db.Reporter `json:"reporter"`
 }
 
 // claimNextJSON is claim_next's response: the claim shape and its scope;
@@ -306,7 +309,7 @@ func (s *server) claimNext(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	task, brief, ok, err := s.Engine.Coordinator.ClaimNext(r.Context(), f, exclusiveOr(req.Exclusive))
+	task, brief, ok, err := s.Engine.Coordinator.ClaimNext(r.Context(), f, db.ClaimOptions{Exclusive: exclusiveOr(req.Exclusive), Reporter: req.Reporter})
 	if err != nil {
 		return err
 	}
@@ -334,7 +337,7 @@ type reportJSON struct {
 }
 
 // reportTask: POST /api/tasks/{id}/report {state, summary|reason, branch?,
-// worktree?, prUrl?, complete?, requestId}.
+// worktree?, prUrl?, commit?, links?, reporter?, complete?, requestId}.
 func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {
@@ -360,6 +363,31 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 		out.Message = db.ReviewRequiredMessage
 	}
 	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// attachReq is POST /api/tasks/{id}/claim/sessions.
+type attachReq struct {
+	Reporter *db.Reporter `json:"reporter"`
+}
+
+// attachSession: POST /api/tasks/{id}/claim/sessions [{reporter?}] lists
+// the caller session, reporter or both on the task's open claim. 200 Task.
+func (s *server) attachSession(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var req attachReq
+	if err := decodeOptional(r, &req); err != nil {
+		return err
+	}
+	task, err := s.Engine.Coordinator.AttachSession(r.Context(), id, req.Reporter)
+	if err != nil {
+		return err
+	}
+	s.treeChanged()
+	writeJSON(w, http.StatusOK, s.task(task))
 	return nil
 }
 

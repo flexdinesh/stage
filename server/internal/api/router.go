@@ -242,6 +242,7 @@ func NewRouter(deps Deps) http.Handler {
 	agent("POST /api/tasks/{id}/start", s.startTask)
 	agent("POST /api/tasks/{id}/stop", s.stopTask)
 	agent("POST /api/tasks/{id}/claim", s.claimTask)
+	agent("POST /api/tasks/{id}/claim/sessions", s.attachSession)
 	agent("POST /api/tasks/{id}/report", s.reportTask)
 	agent("POST /api/tasks/{id}/release", s.releaseTask)
 	agent("GET /api/tasks/{id}/requests", s.taskRequests)

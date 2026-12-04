@@ -133,3 +133,62 @@ func TestHarnessEnvPrecedenceOwnsAndYieldsAll(t *testing.T) {
 		}
 	}
 }
+
+// A harness session variable whose harness has no Stage connection names
+// no caller, so claims and reports send that harness's name and the
+// session id as the reporter, unless one is given; a resolved caller sends
+// none (ADR 0016 "Reporters, sessions and evidence").
+func TestReporterFromUnconnectedHarness(t *testing.T) {
+	var connected bool
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/harnesses":
+			_ = json.NewEncoder(w).Encode(map[string]any{"harnesses": []map[string]any{
+				{"kind": "oc-like", "name": "OpenCode", "attribution": map[string]any{"metaKeys": []string{}, "env": "OPENCODE_SESSION_ID"}}}})
+		case "/api/connections/resolve":
+			if !connected {
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "no active connection", "code": "no_active_connection"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(db.HarnessConnection{ID: 2})
+		case "/api/tasks/5/claim":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			bodies = append(bodies, body)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": map[string]any{"id": 5}, "brief": "b", "created": true})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	env := func(k string) string {
+		if k == "OPENCODE_SESSION_ID" {
+			return "oc-1"
+		}
+		return ""
+	}
+	claim := func(r *agenttools.ReporterArg) map[string]any {
+		t.Helper()
+		o := &agenttools.Ops{Client: client.New(srv.URL), HarnessEnv: env}
+		if _, err := o.ClaimTask(context.Background(), agenttools.ClaimTaskArgs{TaskID: 5, ReporterArgs: agenttools.ReporterArgs{Reporter: r}}); err != nil {
+			t.Fatal(err)
+		}
+		return bodies[len(bodies)-1]
+	}
+	got, _ := json.Marshal(claim(nil)["reporter"])
+	if string(got) != `{"harness":"OpenCode","label":"oc-1"}` {
+		t.Fatalf("filled reporter %s", got)
+	}
+	got, _ = json.Marshal(claim(&agenttools.ReporterArg{Label: "mine"})["reporter"])
+	if string(got) != `{"label":"mine"}` {
+		t.Fatalf("given reporter %s", got)
+	}
+	connected = true
+	if r, ok := claim(nil)["reporter"]; ok {
+		t.Fatalf("a resolved caller sent a reporter: %v", r)
+	}
+}
