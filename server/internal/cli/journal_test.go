@@ -18,6 +18,9 @@ func TestJournalCommands(t *testing.T) {
 	var keys []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if newerServerCheck(w, r) {
+			return
+		}
 		requests = append(requests, r.Method+" "+r.URL.String())
 		switch {
 		case r.Method == "POST":

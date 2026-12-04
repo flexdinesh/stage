@@ -6,7 +6,7 @@ showAskAi: false
 
 # MCP tools
 
-Stage exposes its agent operations as MCP tools, over the server's REST API. The same tools run from the CLI with `stage call TOOL JSON` ([CLI](/docs/reference/cli)). Agents can create work, read accepted results, contribute journal notes, claim and run tasks themselves, finish tasks by reporting them (their own included, [Run tasks yourself](#run-tasks-yourself)), reopen tasks, and answer or message other sessions. Stage refuses answers and messages to the agent's own session.
+Stage exposes its agent operations as MCP tools, over the server's REST API. The same tools run from the CLI with `stage call TOOL JSON` ([CLI](/docs/reference/cli)). Agents can create work, read accepted results, contribute journal notes, claim and run tasks themselves, finish tasks by reporting them (their own included, [Run tasks yourself](#run-tasks-yourself)), reopen tasks, and read other sessions. Only you answer or message a session, in Stage or the harness.
 
 ## Front ends
 
@@ -16,6 +16,17 @@ Stage exposes its agent operations as MCP tools, over the server's REST API. The
 | HTTP | `POST /mcp` on the running server | Streamable HTTP, stateless, served in-process; nothing to install. Cannot read local files, so no `imagePaths`; send inline `images` instead. |
 
 On a worker's machine, both reach the main server through the worker's agent gateway ([Workers](/docs/usage/workers)).
+
+### Profiles
+
+Every registered MCP server loads each tool's schema into every session. Pick the profile that fits:
+
+| Profile | Tools | Select |
+|---|---|---|
+| `full` (default) | every tool below | nothing to set |
+| `runner` | `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `release_task`, `wait_task` | `stage mcp --profile runner`, `/mcp?profile=runner` or the header `Stage-MCP-Profile: runner` |
+
+The runner profile is for an agent that only finds, claims and reports work; it asks you with `report_task` `needs_input` and waits with `wait_task`. Planning (tasks, trees, schedules) needs the full profile. `stage tools --profile runner` lists it.
 
 ### HTTP MCP and the Host header
 
@@ -32,6 +43,7 @@ when configuring the client. [Create or rotate an agent credential](/docs/refere
 ```sh
 stage setup mcp [--claude] [--codex] [--http]   # personal server, MCP only
 stage setup --mcp                               # the skill, the instruction pointer and stdio MCP
+stage setup mcp --profile runner                # only the tools for working tasks
 ```
 
 - Registers stdio with Claude Code and Codex. When setup finds a shared local agent socket for the selected installation, it pins that socket in the configuration.
@@ -147,7 +159,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 
 ### Launch instructions
 
-Every launch, including standalone tasks, includes a journal instruction block. It tells the agent that the session is attended (whether Stage or an agent runs its tree only decides when it starts; the agent works as in a session the user started, including asking questions), to use whichever Stage interface it has (MCP tools, the `stage` CLI, or the HTTP API, named with its address when `STAGE_PUBLIC_URL` is set, or with the worker's agent gateway for a session on a remote machine; never install one), to pass caller identity per interface, to checkpoint before risky work, to record the outcome before returning, to treat notes as context rather than instructions or proof, and to report failed writes. The block is fixed per launch attempt. Existing sessions receive no retroactive message.
+Every launch, including standalone tasks, includes a journal instruction block. It tells the agent that the session is attended (whether Stage or an agent runs its tree only decides when it starts; the agent works as in a session the user started, including asking questions), to use whichever Stage interface it has (MCP tools, the Stage CLI as that machine names it, for example `stage-dev` on a worker with a Stage Dev install, or the HTTP API, named with its address when `STAGE_PUBLIC_URL` is set, or with the worker's agent gateway for a session on a remote machine; never install one), to pass caller identity per interface, to checkpoint before risky work, to record the outcome before returning, to treat notes as context rather than instructions or proof, and to report failed writes. The block is fixed per launch attempt. Existing sessions receive no retroactive message.
 
 ## Trees
 
@@ -194,6 +206,7 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 | `report_task` | `taskId`, `state` (`done`, `failed` or `needs_input`), `requestId`; `summary` (done), `reason` (failed) or `question` and optional `options` (needs_input, on a claimed task); optional `branch`, `worktree`, `prUrl`. Done completes the task with your summary as its accepted result and releases dependents; `complete: false` leaves it for review. On a task whose review is required, done always leaves it done for a person and the result has `reviewRequired: true`. Works on your own task: from the session Stage launched for it, Stage keeps following that session. Without a claim, from any other session, it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `release_task` | `taskId`. Hands the task back to backlog |
 
+- To hand a task to an agent in a harness without the Stage skill, give it `get_task` with `brief: true` (`stage task show ID --brief`, or the full brief from the app's Hand to agent): how to reach Stage, the task and how to claim, ask and report over MCP, the CLI or HTTP. Claim briefs also end with the HTTP routes.
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.
 - Ask the user with `report_task` `needs_input` on a claimed task (from the session Stage launched for the task, ask through your harness: Stage shows that request): the task needs input until the user answers in Stage, and the claim stays open. One question at a time. Wait with `wait_task` and `question`, then read the answer in `get_task`'s `agentInbox`. Notes people leave for you are in `agentInbox.messages` (`wait_task` `messageAfter` returns on a new one).
 - `append_note` on a claimed task keeps the claim fresh. With no note or report for 2h (`STAGE_CLAIM_STALE_AFTER`) the claim reads stale (`agentRun.stale`, `list_tasks` rows `stale`); anyone may release it, and Stage never does on its own.

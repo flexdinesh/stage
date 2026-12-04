@@ -79,12 +79,21 @@ func OSEnv() Env {
 	}
 }
 
-// errUsage prints usage and exits 2.
-type errUsage struct{ msg string }
+// errUsage prints usage and exits 2. missing: the command, verb, flag or
+// tool is unknown to this CLI, which a newer server may have (ADR 0028).
+type errUsage struct {
+	msg     string
+	missing bool
+}
 
 func (e errUsage) Error() string { return e.msg }
 
-func usagef(format string, a ...any) error { return errUsage{fmt.Sprintf(format, a...)} }
+func usagef(format string, a ...any) error { return errUsage{msg: fmt.Sprintf(format, a...)} }
+
+// missingf is usagef for a command, verb, flag or tool this CLI lacks.
+func missingf(format string, a ...any) error {
+	return errUsage{msg: fmt.Sprintf(format, a...), missing: true}
+}
 
 // errTimeout: task wait timed out (exit 3).
 var errTimeout = errors.New("timed out")
@@ -103,6 +112,15 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 0
 	case errors.As(err, &u):
 		fail(env.stderr(), "%s", u.msg)
+		if u.missing && checksNewerServer(args) {
+			c := newCmd(env, "check")
+			c.url = urlFlag(args)
+			ops := c.ops()
+			if g, h := newerServerGap(ctx, ops); !g.empty() {
+				warnNewerServer(env.stderr(), env.cliName(), ops.Client.BaseURL, g, h)
+				return 2
+			}
+		}
 		fmt.Fprintf(env.Stderr, "\n%s", usage)
 		return 2
 	case errors.Is(err, errTimeout):
@@ -229,8 +247,8 @@ Usage:
                                       take the next ready task: claim it for your session in one atomic
                                       step and print its brief
   stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--closed true|all] [--limit N]
-  stage task show ID [--brief]        --brief adds the pickup text: prompt, accepted handoffs and how to
-                                      claim or report it from its state
+  stage task show ID [--brief]        --brief adds the pickup text: how to reach Stage, the prompt,
+                                      accepted handoffs and how to claim or report it from its state
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
                    [--run-by stage|agent]
                    [--start | --claim [--shared]]
@@ -279,10 +297,13 @@ Usage:
   stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage|agent]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
-  stage tools [NAME]                  the agent tools (MCP tools); NAME: its description and input schema
+  stage tools [NAME] [--profile runner]
+                                      the agent tools (MCP tools); NAME: its description and input schema
   stage call TOOL [JSON|-]            run one agent tool with JSON arguments (- reads stdin); prints
-                                      its result as JSON, exactly as over MCP (exit 1 tool error)
-  stage mcp                           the agent tools over stdio MCP
+                                      its result as JSON, exactly as over MCP (exit 1 tool error); a tool
+                                      this CLI lacks runs on the server's MCP endpoint
+  stage mcp [--profile runner]        the agent tools over stdio MCP; runner lists only the tools for
+                                      working tasks (find, claim, notes, ask, wait, report)
 ` + setupUsage + `  stage guide                         agent workflow guide
 
 Config: --connection ID --workspace-id ID from projects ls (optional --project P)
@@ -362,6 +383,9 @@ func (c *cmd) parse(args []string) error {
 			if errors.Is(err, flag.ErrHelp) {
 				fmt.Fprint(c.env.Stdout, usage)
 				return err
+			}
+			if strings.HasPrefix(err.Error(), "flag provided but not defined") {
+				return missingf("%s: %v", c.fs.Name(), err)
 			}
 			return usagef("%s: %v", c.fs.Name(), err)
 		}
@@ -461,7 +485,7 @@ func run(ctx context.Context, args []string, env Env) error {
 	case "setup":
 		return runSetup(ctx, env, sub)
 	}
-	return usagef("unknown command %q", args[0])
+	return missingf("unknown command %q", args[0])
 }
 
 func verb(args []string, def string) (string, []string) {
@@ -519,7 +543,7 @@ func runShow(ctx context.Context, env Env, args []string) error {
 func runModels(ctx context.Context, env Env, args []string) error {
 	v, rest := verb(args, "ls")
 	if v != "ls" {
-		return usagef("models %s: unknown", v)
+		return missingf("models %s: unknown", v)
 	}
 	c := newCmd(env, "models ls")
 	var a agenttools.ModelsArgs
@@ -545,8 +569,14 @@ func runModels(ctx context.Context, env Env, args []string) error {
 
 func runMCP(ctx context.Context, env Env, args []string) error {
 	c := newCmd(env, "mcp")
+	var profile string
+	c.fs.StringVar(&profile, "profile", "", "tool profile: full (default) or runner")
 	if err := c.parse(args); err != nil {
 		return err
+	}
+	p, err := agenttools.ParseProfile(profile)
+	if err != nil {
+		return usagef("mcp: %v", err)
 	}
 	// A stdio MCP process may serve several sessions: callers come per call
 	// (harness metadata or callerSession), never from STAGE_CALLER_SESSION.
@@ -555,5 +585,6 @@ func runMCP(ctx context.Context, env Env, args []string) error {
 	ops := c.ops()
 	ops.Caller = agentctx.Caller{}
 	ops.Client = ops.Client.AsToolTransport()
+	ops.Profile = p
 	return agenttools.NewServer(ops).Run(ctx, &mcp.StdioTransport{})
 }

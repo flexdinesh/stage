@@ -108,6 +108,8 @@ type Session struct {
 	// Gateway is the worker's agent gateway listener URLs (fixed for the
 	// session).
 	Gateway []string
+	// CLI is the Stage CLI's name on the worker machine ("" unreported).
+	CLI string
 	// ready is immutable after publication and protected by hub.mu.
 	ready *Ready
 
@@ -219,10 +221,15 @@ func randomID() string {
 
 // attach starts negotiation and replaces any older session for the machine.
 func (h *Hub) attach(machineID int64, version string, gateway []string) *Session {
+	return h.attachWorker(machineID, version, gateway, "")
+}
+
+// attachWorker is attach with the worker's CLI name (CLIHeader).
+func (h *Hub) attachWorker(machineID int64, version string, gateway []string, cli string) *Session {
 	now := h.opts.Now()
 	ctx, cancel := context.WithCancel(h.ctx)
 	s := &Session{
-		ID: randomID(), MachineID: machineID, Version: version, Gateway: gateway, hub: h,
+		ID: randomID(), MachineID: machineID, Version: version, Gateway: gateway, CLI: cli, hub: h,
 		out: make(chan Envelope, 64), done: make(chan struct{}),
 		pending: map[string]*pending{}, lastSeen: now, persisted: now,
 		ctx: ctx, cancel: cancel,
@@ -369,6 +376,18 @@ func (h *Hub) Gateways(machineID int64) []string {
 		return nil
 	}
 	return slices.Clone(s.Gateway)
+}
+
+// CLI is the Stage CLI name machineID's live worker reported ("" when
+// offline or unreported).
+func (h *Hub) CLI(machineID int64) string {
+	h.mu.Lock()
+	s := h.sessions[machineID]
+	h.mu.Unlock()
+	if s == nil || !s.alive() {
+		return ""
+	}
+	return s.CLI
 }
 
 // ParseGateway reads GatewayHeader's comma list (empty items dropped).

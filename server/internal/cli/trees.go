@@ -208,5 +208,5 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Dissolved tree %d: its tasks are standalone, the tree is archived", id) })
 	}
-	return usagef("tree %s: unknown", v)
+	return missingf("tree %s: unknown", v)
 }

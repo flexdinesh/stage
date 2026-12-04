@@ -569,6 +569,21 @@ extra route. `agentRun.lastNote` (the latest note since the claim) and
 `agentInbox.notes` (the agent's own notes) are derived on read from the
 journal.
 
+### Briefs and the agent's machine
+
+Claim, ready and tree briefs and launch journal blocks name the CLI the
+agent's machine has and give the HTTP address and routes
+([ADR 0028](adr/0028-agent-surface.md)). A worker reports its machine's
+CLI name in the channel connect (`Stage-Worker-CLI`); the hub keeps it with
+the session, and `machine.Set.AgentCLI` reads it. The coordinator's
+`cliOn` uses it for the launch's connection machine, and for a brief, the
+request's forwarding machine (`db.ActingMachine`), else the server's CLI
+name; `httpAPIOn` picks the address the same way. The pickup brief
+(`GET /api/tasks/:id?brief=1`) opens with a `<stage-interfaces>` block
+and, unless the task is completed, ends with the claim brief's
+`<stage-agent-run>` block, for an agent with no Stage skill; the tree
+brief opens with the same interfaces block.
+
 ### Takeover
 
 Claiming a Stage-launched task that is running or needs input, or

@@ -11,7 +11,7 @@ import (
 // the installed CLI name (the blocked case reads needs from the store and
 // is covered by the API test).
 func TestPickupLine(t *testing.T) {
-	s := &Service{CLI: "stage-dev"}
+	s := &Service{}
 	id, tree := int64(7), int64(3)
 	acc := int64(1)
 	title := "Fix login"
@@ -34,7 +34,7 @@ func TestPickupLine(t *testing.T) {
 		{"ready", db.Task{State: db.StateBacklog, RunBy: db.RunByAgent, Readiness: &ready}, []string{"is ready and not claimed", "stage-dev task claim 7"}},
 	} {
 		c.task.ID = id
-		got, err := s.pickupLine(t.Context(), c.task)
+		got, err := s.pickupLine(t.Context(), c.task, "stage-dev")
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

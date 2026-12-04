@@ -21,6 +21,9 @@ func TestActionCommandsForUsers(t *testing.T) {
 			io.WriteString(w, `{"harnesses":[]}`)
 			return
 		}
+		if newerServerCheck(w, r) {
+			return
+		}
 		requests.Add(1)
 		if r.Header.Get("Stage-Action-Agent") != "" || r.Header.Get("Stage-Caller-Session") != "" {
 			t.Errorf("user headers %v", r.Header)

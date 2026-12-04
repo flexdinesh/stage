@@ -114,7 +114,7 @@ func runWorkspaces(ctx context.Context, env Env, args []string) error {
 			}
 		})
 	default:
-		return usagef("workspaces %s: unknown", v)
+		return missingf("workspaces %s: unknown", v)
 	}
 }
 

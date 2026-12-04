@@ -197,10 +197,13 @@ func (r *Rig) StartWorker() {
 	done := r.done
 	go func() {
 		done <- worker.Run(ctx, worker.RunOptions{ConfigPath: r.cfgPath, Logger: quiet(), HTTP: r.srv.Client(), Listen: r.listen,
-			MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, Host: makeHost})
+			MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, Host: makeHost, CLIName: WorkerCLI})
 	}()
 	r.wait("worker ready", r.Machine().Online)
 }
+
+// WorkerCLI is the Stage CLI name the rig's worker reports.
+const WorkerCLI = "stage-rig"
 
 // StopWorker stops the worker process (its calls in flight end with it)
 // and waits until the main server sees the machine offline.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -49,7 +50,7 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, machineID int6
 		refuse(h.opts.ProtocolRange.Max < peer.Min)
 		return
 	}
-	sess := h.attach(machineID, version, ParseGateway(r.Header.Get(GatewayHeader)))
+	sess := h.attachWorker(machineID, version, ParseGateway(r.Header.Get(GatewayHeader)), strings.TrimSpace(r.Header.Get(CLIHeader)))
 	defer h.Detach(sess)
 	hd := w.Header()
 	hd.Set("Content-Type", "text/event-stream")

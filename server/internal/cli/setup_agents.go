@@ -146,11 +146,20 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 	c.fs.BoolVar(&mcp, "mcp", false, "also register the stdio MCP server (Claude Code, Codex)")
 	c.fs.BoolVar(&check, "check", false, "report only: write nothing")
 	c.fs.StringVar(&credentialFile, "credential-file", "", "private agent credential file for network stdio MCP")
+	var profile string
+	c.fs.StringVar(&profile, "profile", "", "MCP tool profile with --mcp: full (default) or runner")
 	if err := c.parse(args); err != nil {
 		return err
 	}
 	if len(c.pos) > 0 {
 		return usagef("setup: unexpected argument %q", c.pos[0])
+	}
+	p, err := agenttools.ParseProfile(profile)
+	if err != nil {
+		return usagef("setup: %v", err)
+	}
+	if p != agenttools.ProfileFull && !mcp {
+		return usagef("setup: --profile applies to --mcp")
 	}
 	chosen := agents(true)
 	if !check {
@@ -183,6 +192,9 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 						return err
 					}
 					command := shellArg(env.Executable) + " mcp"
+					if p != agenttools.ProfileFull {
+						command += " --profile " + string(p)
+					}
 					if target == "" {
 						target = c.url
 					}
@@ -201,6 +213,9 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 				}
 				if credentialFile != "" {
 					mcpArgs = append(mcpArgs, "--credential-file", credentialFile)
+				}
+				if p != agenttools.ProfileFull {
+					mcpArgs = append(mcpArgs, "--profile", string(p))
 				}
 				if err := setupMCP(ctx, env, mcpArgs); err != nil {
 					return err

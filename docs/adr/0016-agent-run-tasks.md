@@ -62,6 +62,12 @@ the app's "Copy for agent" becomes "Hand to agent" (run by agent where
 needed, then the pickup text or the full brief, `get_task {brief: true}`);
 `agentRun` gains `lastNote` (a row's preview), `agentInbox` gains `notes`
 (the agent's own), and the Agent tab also covers a reported claim.
+
+**Amended on 2026-12-04 by [ADR 0028](0028-agent-surface.md):** launch
+blocks and briefs name the CLI the agent's machine has (its worker
+reports it), the claim brief adds the HTTP routes, the tree brief opens
+with how to reach Stage, and the pickup brief (`GET
+/api/tasks/:id?brief=1`) does too, so it is self-contained for any agent.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context

@@ -45,6 +45,8 @@ type Ops struct {
 	PollEvery time.Duration
 	// CLI is the installed CLI's name the guidance names (default "stage").
 	CLI string
+	// Profile selects the tools NewServer lists ("" is full, ADR 0028).
+	Profile Profile
 }
 
 func (o *Ops) cli() string {
@@ -63,6 +65,14 @@ type CallerArgs struct {
 // claimKey holds the per-call transport claim (harness request metadata or
 // the Stage-Caller-Session header).
 type claimKey struct{}
+
+// CallerSession is the caller session this process resolves with no
+// per-call arguments (STAGE_CALLER_SESSION, then the harness variable), or
+// nil: the CLI names it to the server's own MCP endpoint.
+func (o *Ops) CallerSession(ctx context.Context) (*db.SessionRef, error) {
+	c, err := o.caller(ctx, CallerArgs{})
+	return c.Session, err
+}
 
 func (o *Ops) caller(ctx context.Context, a CallerArgs) (agentctx.Caller, error) {
 	c, _, err := o.detectCaller(ctx, a)
@@ -723,7 +733,7 @@ func parseTime(name, v string) (*time.Time, error) {
 // GetTaskArgs is get_task.
 type GetTaskArgs struct {
 	ID    int64 `json:"id" jsonschema:"task id"`
-	Brief bool  `json:"brief,omitempty" jsonschema:"also return brief: the pickup text for working the task yourself (prompt, accepted handoffs, and how to claim or report it from its current state)"`
+	Brief bool  `json:"brief,omitempty" jsonschema:"also return brief: the pickup text for working the task yourself (prompt, accepted handoffs, and how to claim or report it from its current state, and how to reach Stage over MCP, the CLI or HTTP)"`
 }
 
 func (o *Ops) GetTask(ctx context.Context, a GetTaskArgs) (client.TaskDetail, error) {

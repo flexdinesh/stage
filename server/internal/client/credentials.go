@@ -227,3 +227,29 @@ func (c *Client) RotateAgent(ctx context.Context) (Credential, error) {
 func (c *Client) RevokeAgent(ctx context.Context) error {
 	return c.do(ctx, http.MethodDelete, "/api/account/agent-credential", nil, nil)
 }
+
+// MCPEndpoint is the server's streamable HTTP MCP endpoint as this client
+// reaches it: pass it with MCPHTTPClient to an MCP client transport.
+func (c *Client) MCPEndpoint() string { return c.base + "/mcp" }
+
+// MCPHTTPClient sends MCP requests the way this client sends API requests
+// (socket dialing, credentials), adding header to each one.
+func (c *Client) MCPHTTPClient(header http.Header) *http.Client {
+	return &http.Client{Timeout: c.HTTP.Timeout, Transport: mcpTransport{c: c, header: header}}
+}
+
+type mcpTransport struct {
+	c      *Client
+	header http.Header
+}
+
+func (t mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.c.err != nil {
+		return nil, t.c.err
+	}
+	req = req.Clone(req.Context())
+	for k, vs := range t.header {
+		req.Header[k] = vs
+	}
+	return t.c.roundTrip(req)
+}

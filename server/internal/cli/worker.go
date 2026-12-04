@@ -251,6 +251,7 @@ func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHa
 		opts.Logger.Info("machine profile", "profile", profile.Kind, "localHarnesses", onOff)
 		opts.ScopedHost = workerHost(profile, harnessEnv, opts.ConfigPath, env.cliName(), opts.Logger)
 		opts.Updater = workerUpdater(env, opts.ConfigPath, managed)
+		opts.CLIName = env.cliName()
 		err = worker.Run(ctx, opts)
 	}
 	if err == nil {

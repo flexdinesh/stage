@@ -506,7 +506,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 	case "claim", "done", "fail", "release", "ask":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
-	return usagef("task %s: unknown", v)
+	return missingf("task %s: unknown", v)
 }
 
 // wrap adapts a typed op for dispatch tables.
@@ -657,5 +657,5 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 			}
 		})
 	}
-	return usagef("schedule %s: unknown", v)
+	return missingf("schedule %s: unknown", v)
 }

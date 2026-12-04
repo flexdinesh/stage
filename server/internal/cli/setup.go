@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -50,8 +51,14 @@ func setupMCP(ctx context.Context, env Env, args []string) error {
 	c.fs.BoolVar(&codex, "codex", false, "Codex")
 	c.fs.BoolVar(&http, "http", false, "register the server's HTTP /mcp endpoint instead of stdio")
 	c.fs.StringVar(&credentialFile, "credential-file", "", "private agent credential file for network stdio MCP")
+	var profile string
+	c.fs.StringVar(&profile, "profile", "", "tool profile: full (default) or runner")
 	if err := c.parse(args); err != nil {
 		return err
+	}
+	p, err := agenttools.ParseProfile(profile)
+	if err != nil {
+		return usagef("setup mcp: %v", err)
 	}
 	if !claude && !codex {
 		claude, codex = true, true
@@ -85,8 +92,11 @@ func setupMCP(ctx context.Context, env Env, args []string) error {
 		return usagef("setup mcp --http: %s is a unix socket; agents need an http(s) URL (use stdio)", base)
 	}
 	endpoint := strings.TrimRight(base, "/") + "/mcp"
-
 	stdio := []string{env.Executable, "mcp"}
+	if p != agenttools.ProfileFull {
+		endpoint += "?profile=" + string(p)
+		stdio = append(stdio, "--profile", string(p))
+	}
 	if target != "" {
 		stdio = append(stdio, "--url", target)
 		urlEnv = nil
@@ -280,12 +290,14 @@ func upsertInstructions(env Env, path string) error {
 	return nil
 }
 
-const setupUsage = `  stage setup [--claude] [--codex] [--opencode] [--mcp] [--check]
+const setupUsage = `  stage setup [--claude] [--codex] [--opencode] [--mcp [--profile runner]] [--check]
                                       set up agents on this machine (default: those found): the
                                       Stage skill and an instruction pointer (--mcp: also stdio MCP for
                                       Claude Code and Codex), then check CLI, server and caller;
                                       --check writes nothing (exit 1 on problems)
   stage setup skill [--claude] [--codex] [--opencode]   the Stage skill only
-  stage setup mcp [--claude] [--codex] [--http | --credential-file FILE]
+  stage setup mcp [--claude] [--codex] [--http | --credential-file FILE] [--profile runner]
+                                      register Stage MCP; --profile runner lists only the tools for
+                                      working tasks (default full)
   stage setup instructions [--claude] [--codex] [--file PATH]
 `
