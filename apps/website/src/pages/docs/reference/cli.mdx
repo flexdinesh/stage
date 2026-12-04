@@ -45,6 +45,7 @@ Run a task in this session, others or subagents instead of having Stage launch i
 | `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
 | `stage task ask ID --question TEXT\|- [--option O]... [--wait] [--timeout 1h] [--request-id KEY]` | ask the user: the task needs input until they answer in Stage, the claim stays open; `--wait` waits and prints the answer (exit 3 on timeout). One question at a time |
 | `stage task release ID` | hand it back unfinished (back to backlog). Anyone may release a claim, for example a stale one that was abandoned |
+| `stage task discard-run ID [--no-stop] [--prompt TEXT\|-] [--attempt N]` | discard a task's run to run it again in a new session: back to backlog, Stage stops following its session (stopping it first unless `--no-stop`), held until someone starts it. Never on your own task |
 
 `done` and `fail` also work without a claim on a task that is running, needs input, failed, interrupted, cancelled or done (awaiting review): they take it over, and Stage stops following a session it launched. They are how an agent finishes a task, its own included. Without `--request-id` the CLI derives the key from the task and report, so rerunning the same command is safe.
 

@@ -332,8 +332,11 @@ type reportJSON struct {
 	Question *db.AgentQuestion `json:"question"`
 	// ReviewRequired: the done report left the task done for a person to
 	// review (ADR 0026); Message says so.
-	ReviewRequired bool   `json:"reviewRequired"`
-	Message        string `json:"message,omitempty"`
+	ReviewRequired bool `json:"reviewRequired"`
+	// Superseded: the caller's session belongs to an earlier or discarded
+	// attempt; the report only left a note (ADR 0029). Message says so.
+	Superseded bool   `json:"superseded"`
+	Message    string `json:"message,omitempty"`
 }
 
 // reportTask: POST /api/tasks/{id}/report {state, summary|reason, branch?,
@@ -358,8 +361,11 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 			s.Push.OnCompleted(r.Context(), id, *result.AcceptanceID)
 		}
 	}
-	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired}
-	if result.ReviewRequired {
+	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired, Superseded: result.Superseded}
+	switch {
+	case result.Superseded:
+		out.Message = db.SupersededMessage
+	case result.ReviewRequired:
 		out.Message = db.ReviewRequiredMessage
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -403,6 +409,41 @@ func (s *server) releaseTask(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.treeChanged()
 	writeJSON(w, http.StatusOK, s.task(task))
+	return nil
+}
+
+// discardRunJSON is a discard's response.
+type discardRunJSON struct {
+	Task     taskJSON `json:"task"`
+	Replayed bool     `json:"replayed"`
+}
+
+// discardRun: POST /api/tasks/{id}/discard-run {attempt, stop, prompt?}
+// (ADR 0029). A session cannot discard its own task's run.
+func (s *server) discardRun(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in db.DiscardRunInput
+	if err := decodeStrict(r, &in); err != nil {
+		return err
+	}
+	_, own, err := s.callerOwns(r, id)
+	if err != nil {
+		return err
+	}
+	if own {
+		return selfForbidden{"A session cannot discard its own task's run. The user or another agent does."}
+	}
+	result, err := s.Engine.Coordinator.DiscardRun(r.Context(), id, in)
+	if err != nil {
+		return err
+	}
+	if !result.Replayed {
+		s.treeChanged()
+	}
+	writeJSON(w, http.StatusOK, discardRunJSON{Task: s.task(result.Task), Replayed: result.Replayed})
 	return nil
 }
 

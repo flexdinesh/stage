@@ -63,6 +63,12 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   return current && agentRunView(task) ? <AgentView task={task} /> : <HarnessSessionView task={task} attempt={attempt} />;
 }
 
+/** The current Session after a discarded run (ADR 0029): no session; the discarded attempt is a past attempt. */
+function discardedText(attempt: number): string {
+  const past = attempt > 0 ? ` Attempt ${attempt} was discarded; open it from Session attempts.` : " Its run was discarded.";
+  return `No current session.${past} Start on the Task tab runs attempt ${attempt + 1}.`;
+}
+
 function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
   const harnesses = useHarnesses();
   const resolveAction = useSessionAction();
@@ -179,7 +185,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
         ) : null}
         <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
-            {!recorded && !recovering ? <Panel><EmptyState>No session yet. Start the task to launch one.</EmptyState></Panel> : null}
+            {!recorded && !recovering ? <Panel><EmptyState>{current && task.runDiscardedAt !== null ? discardedText(task.launchAttempt) : "No session yet. Start the task to launch one."}</EmptyState></Panel> : null}
             {current && recorded ? (
               <div
                 id={waiting ? REQUESTS_ANCHOR : undefined}

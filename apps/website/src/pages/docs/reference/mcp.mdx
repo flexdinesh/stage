@@ -95,7 +95,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 | Harness actions | `list_actions`, `run_action` |
 | Journals | `read_journal`, `get_journal_entry`, `append_note` |
 | Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task` |
-| Agent-run | `list_ready`, `claim_next`, `claim_task`, `attach_session`, `report_task`, `release_task` |
+| Agent-run | `list_ready`, `claim_next`, `claim_task`, `attach_session`, `report_task`, `release_task`, `discard_run` |
 | Acceptance | `reopen_task` (finish work with `report_task`) |
 | Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
 | Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
@@ -206,6 +206,7 @@ Stage can launch a task into a new harness session (`start_task`), or you can ru
 | `report_task` | `taskId`, `state` (`done`, `failed` or `needs_input`), `requestId`; `summary` (done), `reason` (failed) or `question` and optional `options` (needs_input, on a claimed task); optional `branch`, `worktree`, `prUrl`, `commit`, `links` (up to 20 `{label, url}`) and `reporter`. Done completes the task with your summary and evidence as its accepted result, which dependents receive, and releases them; `complete: false` leaves it for review. On a task whose review is required, done always leaves it done for a person and the result has `reviewRequired: true`. Works on your own task: from the session Stage launched for it, Stage keeps following that session. Without a claim, from any other session, it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
 | `attach_session` | `taskId`, optional `reporter`. Lists you (a subagent or another session) on a claimed task, so the task shows every session working it. Anyone may attach, an exclusive claim included |
 | `release_task` | `taskId`. Hands the task back to backlog |
+| `discard_run` | `taskId`, optional `attempt` (default the current one), `stop` (default true) and `prompt`. Discards a done, failed, interrupted, cancelled, running or needs-input task's run so it can run again in a new session: Stage stops following the session (stopping it first when `stop`), and the task waits in backlog until someone starts it. Never on your own task |
 
 - To hand a task to an agent in a harness without the Stage skill, give it `get_task` with `brief: true` (`stage task show ID --brief`, or the full brief from the app's Hand to agent): how to reach Stage, the task and how to claim, ask and report over MCP, the CLI or HTTP. Claim briefs also end with the HTTP routes.
 - Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.

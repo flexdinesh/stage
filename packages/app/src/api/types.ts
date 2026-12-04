@@ -749,6 +749,11 @@ export interface Task {
   stateSince: string | null;
   /** When the task was archived; null when not archived. Activity on it unarchives it. */
   archivedAt: string | null;
+  /**
+   * When a person discarded its last run and moved it back to backlog (ADR 0029); null otherwise. While set it is held:
+   * Stage launches none of it on its own and it never reads ready, until Start (or a claim) runs it again.
+   */
+  runDiscardedAt: string | null;
   /** Its tree's status; null outside a tree. */
   treeStatus: TreeStatus | null;
   /** Server eligibility: deletable only when no recorded work, launch or session exists. */
@@ -843,6 +848,21 @@ export interface ClaimTaskResponse {
   created: boolean;
 }
 
+/** POST /tasks/:id/discard-run (ADR 0029): back to backlog, held until started again. */
+export interface DiscardRunRequest {
+  /** The attempt the person saw (the task's launchAttempt); another attempt is 409. A repeat replays. */
+  attempt: number;
+  /** Stop an active session first; a failed stop changes nothing. */
+  stop: boolean;
+  /** Replaces the prompt for the next run. */
+  prompt?: string;
+}
+
+export interface DiscardRunResponse {
+  task: Task;
+  replayed: boolean;
+}
+
 /** POST /tasks/:id/report: an agent-run task's outcome (or work finished elsewhere, which takes its session over). */
 export interface ReportTaskRequest {
   state: "done" | "failed" | "needs_input";
@@ -877,6 +897,8 @@ export interface ReportTaskResponse {
   question: AgentQuestion | null;
   /** A done report left the task for a person to complete (its review is required). */
   reviewRequired: boolean;
+  /** The caller's session belongs to an earlier or discarded attempt: the report only left a note (ADR 0029). */
+  superseded: boolean;
   message?: string;
 }
 

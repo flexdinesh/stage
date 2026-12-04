@@ -43,19 +43,30 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
   return closureFor(provenance, harness)?.via ?? "via harness";
 }
 
-type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun">;
+type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun"> &
+  Partial<Pick<Task, "runDiscardedAt" | "launchAttempt">>;
 
 /**
  * A manual state change the State picker offers after the current state: Completed for open work (accept it, or
- * report it finished elsewhere: a person's done report, and Stage stops following its session); for completed work,
- * back to the status it would show without acceptance ("to review", "ready"...).
+ * report it finished elsewhere: a person's done report, and Stage stops following its session), and backlog for work
+ * that ran (discard the run, ADR 0029); for completed work, back to the status it would show without acceptance
+ * ("to review", "ready"...).
  */
 export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "report"; to: "completed"; detail: string; disabled: false }
+  | { kind: "discard"; to: "backlog"; detail: string; disabled: false }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "runBy" | "agentRun" | "archivedAt">;
+type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "runBy" | "agentRun" | "archivedAt"> &
+  Partial<Pick<Task, "runDiscardedAt">>;
+
+/** States whose run a person may discard (the server's discardFrom): not backlog, launching or completed work. */
+const DISCARD_FROM: readonly Task["state"][] = ["done", "failed", "interrupted", "cancelled", "running", "needs_input"];
+
+/** The run can be discarded: it ran (or is running), is not completed, and no agent holds a claim on it (Release that). */
+export const canDiscardRun = (t: Pick<Task, "state" | "acceptanceId" | "agentRun">): boolean =>
+  t.acceptanceId === null && t.agentRun?.active !== true && DISCARD_FROM.includes(t.state);
 
 /**
  * The task's State moves, in picker order. Work that is agent-run, running or waiting completes only by a report
@@ -68,21 +79,27 @@ export function stateMoves(t: MoveTask, accepted: ReadonlySet<number>): StateMov
     return [{ kind: "uncomplete", to, detail: "clears acceptance", disabled: false }];
   }
   const report: StateMove[] = canFinishElsewhere(t) ? [{ kind: "report", to: "completed", detail: "finished elsewhere", disabled: false }] : [];
+  const discard: StateMove[] = canDiscardRun(t)
+    ? [{ kind: "discard", to: "backlog", detail: isActiveState(t.state) ? "stop and discard this run" : "discard this run", disabled: false }]
+    : [];
   if (t.agentRun?.active === true || isActiveState(t.state)) {
-    return report.length > 0 ? report : [{ kind: "complete", to: "completed", detail: "stop execution first", disabled: true }];
+    const stopFirst: StateMove = { kind: "complete", to: "completed", detail: "stop execution first", disabled: true };
+    return [...(report.length > 0 ? report : [stopFirst]), ...discard];
   }
   const detail =
     t.state === "backlog" ? "accept without a run" : t.state === "done" ? "review, then accept" : "accept as it ended";
-  return [{ kind: "complete", to: "completed", detail, disabled: false }, ...report];
+  return [{ kind: "complete", to: "completed", detail, disabled: false }, ...report, ...discard];
 }
 
 /** Readiness once acceptance clears, as the server computes it (`readinessSQL`). */
 function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["readiness"] {
   if (t.state !== "backlog") return null;
-  // A standalone task run by agent reads ready: agents pull it (ADR 0025).
-  if (t.treeId === null) return t.runBy === "agent" && t.archivedAt === null ? "ready" : null;
+  const held = (t.runDiscardedAt ?? null) !== null;
+  // A standalone task run by agent reads ready: agents pull it (ADR 0025). A discarded run holds it (ADR 0029).
+  if (t.treeId === null) return t.runBy === "agent" && t.archivedAt === null && !held ? "ready" : null;
   if (t.treeStatus !== null && t.treeStatus !== "open") return null;
   if (t.needs.some((id) => !accepted.has(id))) return "blocked";
+  if (held) return null;
   return t.runBy === "agent" || t.needs.length === 0 ? "ready" : null;
 }
 
@@ -102,6 +119,10 @@ export function stateSummary(t: StateTask, now: number = Date.now(), harness?: P
   switch (t.state) {
     case "backlog":
       if (t.readiness === "blocked") return `Waiting on ${waitTarget(t)}.`;
+      if ((t.runDiscardedAt ?? null) !== null) {
+        const next = t.launchAttempt === undefined ? "Start" : `Start, which runs attempt ${t.launchAttempt + 1}`;
+        return `Run discarded ${relativeTime(t.runDiscardedAt ?? null, now)}. Held until you press ${next}.`;
+      }
       if (t.readiness === "ready" && t.needs.length > 0) return "Needs met. Not run yet.";
       return "Not run yet.";
     case "launching":

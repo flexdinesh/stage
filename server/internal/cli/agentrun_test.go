@@ -84,6 +84,15 @@ func TestAgentRunCommands(t *testing.T) {
 		t.Fatalf("done without --summary: %d %s", code, stderr)
 	}
 
+	// Discarding the failed run moves b back to backlog, held.
+	code, stdout, stderr = h.run("", "task", "discard-run", fmt.Sprint(b.ID), "--json")
+	if discarded := decode[client.TaskDiscard](t, stdout); code != 0 || discarded.Task.State != db.StateBacklog || discarded.Task.RunDiscardedAt == nil || discarded.Replayed {
+		t.Fatalf("task discard-run: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, _ := h.run("", "task", "discard-run", fmt.Sprint(b.ID)); code != 0 || !strings.Contains(stdout, "already discarded") {
+		t.Fatalf("discard-run replay: %d %s", code, stdout)
+	}
+
 	h.run("", "task", "claim", fmt.Sprint(b.ID))
 	code, stdout, stderr = h.run("", "task", "release", fmt.Sprint(b.ID), "--json")
 	if released := decode[client.Task](t, stdout); code != 0 || released.State != db.StateBacklog || released.AgentRun != nil {

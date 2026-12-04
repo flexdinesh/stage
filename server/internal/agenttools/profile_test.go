@@ -44,7 +44,7 @@ func TestRunnerProfile(t *testing.T) {
 		t.Fatalf("runner instructions %+v", init)
 	}
 	full := toolNames(t, connect(t, &agenttools.Ops{Client: off}))
-	if len(full) != 68 {
+	if len(full) != 69 {
 		t.Fatalf("full profile lists %d tools: %v", len(full), full)
 	}
 	for _, name := range want {
@@ -79,7 +79,7 @@ func TestHTTPProfile(t *testing.T) {
 		defer cs.Close()
 		return len(toolNames(t, cs))
 	}
-	if n := list(srv.URL, nil); n != 68 {
+	if n := list(srv.URL, nil); n != 69 {
 		t.Fatalf("default lists %d", n)
 	}
 	if n := list(srv.URL+"?profile=runner", nil); n != len(agenttools.RunnerTools) {

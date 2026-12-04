@@ -30,8 +30,11 @@ type TaskReport struct {
 	Question *db.AgentQuestion `json:"question"`
 	// ReviewRequired: the done report left the task done for a person to
 	// review (ADR 0026); Message says so.
-	ReviewRequired bool   `json:"reviewRequired"`
-	Message        string `json:"message,omitempty"`
+	ReviewRequired bool `json:"reviewRequired"`
+	// Superseded: the caller's session belongs to an earlier or discarded
+	// attempt; the report only left a note (ADR 0029). Message says so.
+	Superseded bool   `json:"superseded"`
+	Message    string `json:"message,omitempty"`
 }
 
 // TreeBrief is a tree with the agent brief (GET ?brief=1).
@@ -164,6 +167,19 @@ func (c *Client) ReportTask(ctx context.Context, id int64, in db.ReportInput, ca
 func (c *Client) ReleaseTask(ctx context.Context, id int64, caller *db.SessionRef) (Task, error) {
 	var out Task
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "release"), struct{}{}, caller, &out)
+	return out, err
+}
+
+// TaskDiscard is POST /api/tasks/:id/discard-run (ADR 0029).
+type TaskDiscard struct {
+	Task     Task `json:"task"`
+	Replayed bool `json:"replayed"`
+}
+
+// DiscardRun discards a task's run and moves it back to backlog.
+func (c *Client) DiscardRun(ctx context.Context, id int64, in db.DiscardRunInput, caller *db.SessionRef) (TaskDiscard, error) {
+	var out TaskDiscard
+	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "discard-run"), in, caller, &out)
 	return out, err
 }
 

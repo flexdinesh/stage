@@ -63,23 +63,25 @@ const NOW = Date.parse("2026-11-20T12:00:00Z");
 const HOUR_AGO = "2026-11-20T11:00:00Z";
 
 const REPORT = { kind: "report", to: "completed", detail: "finished elsewhere", disabled: false };
+const DISCARD = { kind: "discard", to: "backlog", detail: "discard this run", disabled: false };
+const STOP_DISCARD = { kind: "discard", to: "backlog", detail: "stop and discard this run", disabled: false };
 const claim = { active: true, actor: "agent", sessionTitle: null, claimedAt: HOUR_AGO, reportedAt: HOUR_AGO, staleAt: null, tookOver: false };
 
 test("stateMoves offers Completed for open work, with what accepting means", () => {
   assert.deepEqual(stateMoves(st(), NONE), [{ kind: "complete", to: "completed", detail: "accept without a run", disabled: false }]);
   assert.equal(stateMoves(st({ readiness: "ready", needs: [3] }), NONE)[0].detail, "accept without a run");
-  assert.deepEqual(stateMoves(st({ state: "done" }), NONE), [{ kind: "complete", to: "completed", detail: "review, then accept", disabled: false }]);
+  assert.deepEqual(stateMoves(st({ state: "done" }), NONE), [{ kind: "complete", to: "completed", detail: "review, then accept", disabled: false }, DISCARD]);
 });
 
 test("stateMoves offers accepting an ended run or reporting it finished elsewhere", () => {
   for (const state of ["failed", "interrupted", "cancelled"]) {
-    assert.deepEqual(stateMoves(st({ state }), NONE), [{ kind: "complete", to: "completed", detail: "accept as it ended", disabled: false }, REPORT], state);
+    assert.deepEqual(stateMoves(st({ state }), NONE), [{ kind: "complete", to: "completed", detail: "accept as it ended", disabled: false }, REPORT, DISCARD], state);
   }
-  assert.deepEqual(stateMoves(st({ state: "failed", treeId: 1, treeStatus: "done" }), NONE).map((m) => m.kind), ["complete"], "a closed tree refuses takeovers");
+  assert.deepEqual(stateMoves(st({ state: "failed", treeId: 1, treeStatus: "done" }), NONE).map((m) => m.kind), ["complete", "discard"], "a closed tree refuses takeovers");
 });
 
 test("stateMoves completes running, waiting and agent-run work only by a report", () => {
-  for (const state of ["running", "needs_input"]) assert.deepEqual(stateMoves(st({ state }), NONE), [REPORT], state);
+  for (const state of ["running", "needs_input"]) assert.deepEqual(stateMoves(st({ state }), NONE), [REPORT, STOP_DISCARD], state);
   assert.deepEqual(stateMoves(st({ state: "backlog", agentRun: claim }), NONE), [REPORT]);
   assert.deepEqual(stateMoves(st({ state: "running", agentRun: claim, treeId: 1, treeStatus: "done" }), NONE), [REPORT], "a claim reports in any tree");
 });
@@ -87,7 +89,25 @@ test("stateMoves completes running, waiting and agent-run work only by a report"
 test("stateMoves disables Completed while execution is active and no report can take it over", () => {
   const disabled = [{ kind: "complete", to: "completed", detail: "stop execution first", disabled: true }];
   assert.deepEqual(stateMoves(st({ state: "launching" }), NONE), disabled);
-  assert.deepEqual(stateMoves(st({ state: "running", treeId: 1, treeStatus: "done" }), NONE), disabled);
+  assert.deepEqual(stateMoves(st({ state: "running", treeId: 1, treeStatus: "done" }), NONE), [...disabled, STOP_DISCARD]);
+});
+
+const discards = (extra) => stateMoves(st(extra), NONE).some((m) => m.kind === "discard");
+
+test("stateMoves offers discarding a run only for work that ran, is not completed and no agent holds", () => {
+  for (const state of ["done", "failed", "interrupted", "cancelled", "running", "needs_input"]) assert.ok(discards({ state }), state);
+  assert.ok(!discards({}), "backlog has no run");
+  assert.ok(!discards({ state: "launching" }), "an unconfirmed launch is linked or reconciled, not discarded");
+  assert.ok(!discards({ state: "failed", agentRun: claim }), "a claimed task is released instead");
+  assert.ok(discards({ state: "failed", agentRun: { ...claim, active: false } }), "a reported claim no longer holds it");
+  assert.ok(!discards({ state: "done", acceptanceId: 7 }), "completed work changes state back first");
+});
+
+test("stateMoves derives a discarded (held) task's readiness as the server does: never ready", () => {
+  const held = { runDiscardedAt: HOUR_AGO };
+  assert.equal(back({ runBy: "agent", ...held }).to, "backlog");
+  assert.equal(back({ treeId: 1, treeStatus: "open", runBy: "agent", needs: [3], ...held }, new Set([3])).to, "backlog");
+  assert.equal(back({ treeId: 1, treeStatus: "open", needs: [3], ...held }).to, "blocked", "an unaccepted need still blocks it");
 });
 
 const back = (extra, accepted = NONE) => {
@@ -129,6 +149,7 @@ test("stateSummary says what the current state means", () => {
   assert.equal(stateSummary(st({ state: "done", finishedAt: HOUR_AGO }), NOW), "Run finished 1h ago.");
   assert.equal(stateSummary(st({ state: "done" }), NOW), "Run finished.");
   assert.equal(stateSummary(st({ state: "interrupted" }), NOW), "Run interrupted.");
+  assert.equal(stateSummary(st({ runDiscardedAt: HOUR_AGO, launchAttempt: 1 }), NOW), "Run discarded 1h ago. Held until you press Start, which runs attempt 2.");
 });
 
 test("stateSummary for completed work names when and how it was accepted", () => {

@@ -245,6 +245,7 @@ func NewRouter(deps Deps) http.Handler {
 	agent("POST /api/tasks/{id}/claim/sessions", s.attachSession)
 	agent("POST /api/tasks/{id}/report", s.reportTask)
 	agent("POST /api/tasks/{id}/release", s.releaseTask)
+	agent("POST /api/tasks/{id}/discard-run", s.discardRun)
 	agent("GET /api/tasks/{id}/requests", s.taskRequests)
 	agent("GET /api/tasks/{id}/queue", s.taskQueue)
 	h("DELETE /api/tasks/{id}/queue/{qid}", s.changeTaskQueue(false))

@@ -56,6 +56,7 @@ Agents (MCP, CLI, an agent HTTP credential, a worker agent gateway) may:
 | Workspace add ([ADR 0012](0012-harness-workspace-add.md)) | `GET /api/connections/{id}/capabilities` (`workspaceSources`), `POST /api/connections/{id}/workspaces` | `list_workspace_sources`, `add_workspace` | `stage workspaces sources\|add` |
 | Snippets and attachments | `/api/snippets` CRUD, `DELETE /api/attachments/{id}` | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` | `stage call` |
 | Agent-run tasks ([ADR 0016](0016-agent-run-tasks.md), [ADR 0023](0023-run-by.md)) | `POST /api/tasks/{id}/claim\|report\|release`, `PATCH /api/trees/{id}` `runBy`, `GET /api/trees/{id}?brief=1` | `claim_task`, `report_task`, `release_task`, `update_tree {runBy}`, `get_tree {brief}` | `stage task claim\|done\|fail\|release`, `stage tree edit --run-by`, `stage tree show --brief` |
+| Discard a run ([ADR 0029](0029-discard-a-run.md)) | `POST /api/tasks/{id}/discard-run` | `discard_run` | `stage task discard-run` |
 
 Agent completion runs the same transaction as a person's: it saves the
 evidence, updates the tree and releases dependents, which launch in trees
@@ -129,7 +130,7 @@ may run can still require the confirmation a person gives: MCP
 - [ADR 0009](0009-shared-access.md#principals-and-endpoint-policy) requires
   one policy across transports, so the shared agent credential gains the
   same powers over REST as over MCP.
-- MCP now lists 68 tools. Each registered MCP server loads every schema
+- MCP now lists 69 tools (`discard_run`, [ADR 0029](0029-discard-a-run.md)). Each registered MCP server loads every schema
   into context; the CLI stays the default for agents with a shell.
   *Amended by [ADR 0028](0028-agent-surface.md):* the runner profile lists
   12 tools for an agent that only works claimed tasks.
