@@ -10,8 +10,8 @@ import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
-import { canFinishElsewhere, canHandToAgent, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
-import { AgentRunLine, FinishedElsewhereButton, HandToAgentButton, useReleaseTask } from "../AgentRun.tsx";
+import { canHandToAgent, isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { AgentRunLine, HandToAgentButton, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -55,7 +55,7 @@ export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number
  * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
  * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
  * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
- * `secondary` (side panel) adds Hand to agent beside Start and Finished elsewhere.
+ * `secondary` (side panel) adds Hand to agent beside Start; its State picker reports work finished elsewhere.
  */
 export function NodeAction({ task, className, review = true, secondary = false }: { task: Task; pending: readonly number[]; className?: string; review?: boolean; secondary?: boolean }) {
   const { kindName } = useHarnesses();
@@ -104,12 +104,7 @@ export function NodeAction({ task, className, review = true, secondary = false }
       </AppButton>
     );
   }
-  const extras = secondary && (canHandToAgent(task) || canFinishElsewhere(task)) ? (
-    <>
-      <HandToAgentButton task={task} small className={cls} />
-      <FinishedElsewhereButton task={task} small className={cls} />
-    </>
-  ) : null;
+  const extras = secondary && canHandToAgent(task) ? <HandToAgentButton task={task} small className={cls} /> : null;
   if (action === null && extras === null && error === null) return null;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">

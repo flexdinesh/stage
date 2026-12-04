@@ -1,14 +1,15 @@
-// Agent-run tasks (ADR 0016): Hand to agent, the agent meta line, Release, and Finished elsewhere.
+// Agent-run tasks (ADR 0016): Hand to agent, the agent meta line, Release, and the finished elsewhere report.
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../api/queries.ts";
 import type { ReportTaskRequest, Task, TreeDetail } from "../api/types.ts";
-import { actorLabel, agentRunReported, agentRunWho, canFinishElsewhere, canHandToAgent, finishedElsewhereRequest, handOff, isAgentRun, isStaleClaim, taskPickupText, treePickupText } from "../lib/agentRun.ts";
+import { actorLabel, agentRunReported, agentRunWho, canHandToAgent, finishedElsewhereRequest, handOff, isAgentRun, isStaleClaim, taskPickupText, treePickupText } from "../lib/agentRun.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
 import { waitTarget } from "../lib/tasks.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { Alert, Button, Checkbox, ChoiceRow, CopyButton, Drawer, ErrorText, Field, Hint, Input, Marker, SkeletonBar, Textarea, cx } from "./ui.tsx";
+import { StateChange } from "./Completion.tsx";
+import { Alert, Button, CopyButton, Drawer, ErrorText, Field, Hint, Input, Marker, SkeletonBar, Textarea, cx } from "./ui.tsx";
 
 type HandTask = Pick<Task, "id" | "title" | "state" | "readiness" | "needs" | "runBy" | "treeId" | "treeTitle" | "acceptanceId" | "archivedAt" | "treeStatus" | "agentRun">;
 
@@ -237,35 +238,20 @@ export function AgentRunLine({ task, className }: { task: Pick<Task, "agentRun">
   );
 }
 
-/** "Finished elsewhere…": opens the report form for open work that is agent-run, stuck or ended. */
-export function FinishedElsewhereButton({ task, reply, small = false, className }: { task: Task; reply?: string | null | undefined; small?: boolean; className?: string }) {
-  const [open, setOpen] = useState(false);
-  if (!canFinishElsewhere(task)) return null;
-  return (
-    <>
-      <Button small={small} className={className} title="Report work done outside Stage's session; Stage stops following it" onClick={() => setOpen(true)}>
-        Finished elsewhere…
-      </Button>
-      {open ? <FinishedElsewhereDrawer task={task} reply={reply ?? task.lastWordPreview} onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
 /**
- * Reports the task done from outside Stage: a summary (required, prefilled from its last reply), an optional pull
- * request, and Complete (default on), which accepts the summary as its result. A task Stage launched is taken over:
- * Stage stops following its session.
+ * Completes the task from a report of work finished outside Stage (the State picker's "finished elsewhere"): a summary
+ * (required, prefilled from its last reply) and an optional pull request. A person's report is the review, so it
+ * completes the task. A task Stage launched is taken over: Stage stops following its session.
  */
-function FinishedElsewhereDrawer({ task, reply, onClose }: { task: Task; reply: string | null; onClose: () => void }) {
+export function ReportDoneDrawer({ task, reply, onClose }: { task: Task; reply: string | null; onClose: () => void }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const [summary, setSummary] = useState(reply ?? "");
   const [prUrl, setPrUrl] = useState("");
-  const [complete, setComplete] = useState(true);
   const pending = useRef<ReportTaskRequest | null>(null);
   const report = useMutation({
     mutationFn: () => {
-      const body = finishedElsewhereRequest(task.id, { summary, prUrl, complete }, pending.current);
+      const body = finishedElsewhereRequest(task.id, { summary, prUrl }, pending.current);
       pending.current = body;
       return api.reportTask(task.id, body);
     },
@@ -275,10 +261,11 @@ function FinishedElsewhereDrawer({ task, reply, onClose }: { task: Task; reply: 
     },
   });
   const empty = summary.trim() === "";
-  const takesOver = !isAgentRun(task) && task.externalSessionId !== null;
+  const agentRun = isAgentRun(task);
+  const takesOver = !agentRun && task.externalSessionId !== null;
   return (
     <Drawer
-      title="Finished elsewhere"
+      title="Complete task"
       onClose={onClose}
       footer={
         <>
@@ -286,7 +273,7 @@ function FinishedElsewhereDrawer({ task, reply, onClose }: { task: Task; reply: 
             Cancel
           </Button>
           <Button variant="primary" busy={report.isPending} disabled={empty} onClick={() => report.mutate()}>
-            {complete ? "Report and complete" : "Report done"}
+            Complete task
           </Button>
         </>
       }
@@ -295,17 +282,15 @@ function FinishedElsewhereDrawer({ task, reply, onClose }: { task: Task; reply: 
         <p className="text-body font-medium break-words">
           #{task.id} {task.title}
         </p>
-        {takesOver ? <Hint>Stage stops following its session. The task reads done with your summary.</Hint> : null}
-        <Field label="Summary" hint="What was done. Saved to the journal and, when completed, as the accepted result.">
+        <StateChange task={task} to="completed" />
+        {agentRun ? <Hint>Finished outside Stage. Your report ends the claim.</Hint> : null}
+        {takesOver ? <Hint>Finished outside Stage&apos;s session. Stage stops following it.</Hint> : null}
+        <Field label="Summary" hint="What was done. Saved to the journal and as the accepted result.">
           {(id) => <Textarea id={id} value={summary} onChange={(e) => setSummary(e.target.value)} rows={6} required aria-invalid={empty || undefined} />}
         </Field>
         <Field label="Pull request (optional)">
           {(id) => <Input id={id} type="url" inputMode="url" value={prUrl} onChange={(e) => setPrUrl(e.target.value)} placeholder="https://" />}
         </Field>
-        <div className="flex flex-col gap-0.5">
-          <ChoiceRow control={<Checkbox checked={complete} onChange={(e) => setComplete(e.target.checked)} />}>Complete the task</ChoiceRow>
-          <Hint>{complete ? "Accepts the summary as its result and releases dependents." : "Leaves it to review."}</Hint>
-        </div>
         <ErrorText error={report.error} />
       </div>
     </Drawer>

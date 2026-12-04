@@ -1,4 +1,5 @@
 import type { CompletionPreview, HarnessDescriptor, Provenance, Task } from "../api/types.ts";
+import { canFinishElsewhere } from "./agentRun.ts";
 import { relativeTime } from "./format.ts";
 import { statusChips, waitTarget, type StatusChip } from "./tasks.ts";
 
@@ -45,26 +46,34 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
 type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun">;
 
 /**
- * The one manual state change a task offers (the State picker's second option): Completed for open work, disabled
- * while it runs; for completed work, back to the status it would show without acceptance ("to review", "ready"...).
+ * A manual state change the State picker offers after the current state: Completed for open work (accept it, or
+ * report it finished elsewhere: a person's done report, and Stage stops following its session); for completed work,
+ * back to the status it would show without acceptance ("to review", "ready"...).
  */
 export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
+  | { kind: "report"; to: "completed"; detail: string; disabled: false }
   | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
 
 type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "runBy" | "agentRun" | "archivedAt">;
 
-/** The task's State move. `accepted` holds the tree members with current acceptance (the server clears a completed task's readiness). */
-export function stateMove(t: MoveTask, accepted: ReadonlySet<number>): StateMove {
+/**
+ * The task's State moves, in picker order. Work that is agent-run, running or waiting completes only by a report
+ * (finished elsewhere); a run that ended offers both accepting it and reporting it. `accepted` holds the tree members
+ * with current acceptance (the server clears a completed task's readiness).
+ */
+export function stateMoves(t: MoveTask, accepted: ReadonlySet<number>): StateMove[] {
   if (t.acceptanceId !== null) {
     const to = statusChips({ state: t.state, readiness: readinessWithout(t, accepted), acceptanceId: null })[0] ?? t.state;
-    return { kind: "uncomplete", to, detail: "clears acceptance", disabled: false };
+    return [{ kind: "uncomplete", to, detail: "clears acceptance", disabled: false }];
   }
-  if (t.agentRun?.active === true) return { kind: "complete", to: "completed", detail: "report or release first", disabled: true };
-  if (isActiveState(t.state)) return { kind: "complete", to: "completed", detail: "stop execution first", disabled: true };
+  const report: StateMove[] = canFinishElsewhere(t) ? [{ kind: "report", to: "completed", detail: "finished elsewhere", disabled: false }] : [];
+  if (t.agentRun?.active === true || isActiveState(t.state)) {
+    return report.length > 0 ? report : [{ kind: "complete", to: "completed", detail: "stop execution first", disabled: true }];
+  }
   const detail =
     t.state === "backlog" ? "accept without a run" : t.state === "done" ? "review, then accept" : "accept as it ended";
-  return { kind: "complete", to: "completed", detail, disabled: false };
+  return [{ kind: "complete", to: "completed", detail, disabled: false }, ...report];
 }
 
 /** Readiness once acceptance clears, as the server computes it (`readinessSQL`). */
@@ -98,7 +107,7 @@ export function stateSummary(t: StateTask, now: number = Date.now(), harness?: P
     case "launching":
       return "Launch not confirmed yet.";
     case "running":
-      return "Running. Stop it before completing.";
+      return "Running. Completing it now stops Stage following the session.";
     case "needs_input":
       return "Waiting for your input in the harness.";
     case "done":
