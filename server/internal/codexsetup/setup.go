@@ -91,8 +91,10 @@ type Service struct {
 // New loads the machine's setup and, when it was connected, installs the
 // adapter on its active connection (the daemon starts on first use).
 func New(ctx context.Context, opts Options) (*Service, error) {
+	tools := opts.ToolsOrProcess()
+	opts.Tools = tools
 	if opts.Daemon == nil {
-		opts.Daemon = func(binary string) codex.Daemon { return codex.CLI{Binary: binary} }
+		opts.Daemon = func(binary string) codex.Daemon { return codex.CLI{Binary: binary, Tools: tools} }
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -135,7 +137,7 @@ func (s *Service) Connect(ctx context.Context) (harness.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	client := s.newClient(s.saved.Binary)
-	p, err := client.Probe(ctx)
+	p, err := s.probe(ctx, client, true)
 	if err != nil {
 		client.Close()
 		s.fail(err)
@@ -247,18 +249,31 @@ func (s *Service) Status(ctx context.Context, refresh bool) (string, string, Det
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if refresh || s.checked.IsZero() || time.Since(s.checked) > statusTTL {
-		s.check(ctx)
+		s.check(ctx, false)
 	}
 	return s.state, s.reason, s.details
 }
 
-// check refreshes the state (s.mu held).
-func (s *Service) check(ctx context.Context) {
+// recheck handles an explicit check. Polls keep the cached shell PATH.
+func (s *Service) recheck(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.probed.Forget()
+	s.check(ctx, true)
+}
+
+// check refreshes the state with s.mu held.
+func (s *Service) check(ctx context.Context, rescan bool) {
 	now := time.Now().UTC()
-	s.checked, s.details.CheckedAt = now, &now
+	s.details.CheckedAt = &now
+	defer func() { s.checked = time.Now() }()
 	if !s.active {
 		s.state, s.reason, s.details.Fix = StateNotConnected, "", ""
 		info, err := s.opts.Daemon(s.saved.Binary).Version(ctx)
+		if rescan && errors.Is(err, codex.ErrNotInstalled) {
+			s.opts.Tools.Refresh()
+			info, err = s.opts.Daemon(s.saved.Binary).Version(ctx)
+		}
 		switch {
 		case errors.Is(err, codex.ErrNotInstalled):
 			s.state, s.reason = StateNotInstalled, codex.Problem(err)
@@ -276,7 +291,7 @@ func (s *Service) check(ctx context.Context) {
 		}
 		return
 	}
-	p, err := s.client.Probe(ctx)
+	p, err := s.probe(ctx, s.client, rescan)
 	if err != nil {
 		s.fail(err)
 		return
@@ -287,6 +302,15 @@ func (s *Service) check(ctx context.Context) {
 		return
 	}
 	s.state, s.reason, s.details.Fix = StateConnected, "", ""
+}
+
+func (s *Service) probe(ctx context.Context, client *codex.Client, rescan bool) (codex.Probe, error) {
+	p, err := client.Probe(ctx)
+	if rescan && errors.Is(err, codex.ErrNotInstalled) {
+		s.opts.Tools.Refresh()
+		return client.Probe(ctx)
+	}
+	return p, err
 }
 
 // preview reads the account through a running daemon without connecting

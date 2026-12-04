@@ -42,6 +42,7 @@ func isolate(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("STAGE_DATA_DIR", "")

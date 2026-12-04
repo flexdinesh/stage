@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +44,11 @@ var localHarnesses = harness.Profile{Kind: harness.ProfileServer, LocalProcesses
 // reported by Claude. Disconnect is recorded on the main server too.
 func TestRemoteClaudeConnectsAndRunsATaskOverTheChannel(t *testing.T) {
 	f := claudetest.New(t)
-	r := newRigWith(t, map[string]string{}, rigOptions{profile: localHarnesses, claude: claudeOptions(f)})
+	runtimeDir := t.TempDir()
+	opts := claudeOptions(f)
+	opts.LookPath = nil
+	env := map[string]string{"SHELL": "/bin/false", "PATH": strings.Join([]string{filepath.Dir(f.Bin), runtimeDir}, string(os.PathListSeparator))}
+	r := newRigWith(t, env, rigOptions{profile: localHarnesses, claude: opts})
 	ctx := t.Context()
 	m := r.machine()
 	if a := m.Allows(claudecode.Descriptor); !a.Available {
@@ -56,7 +62,7 @@ func TestRemoteClaudeConnectsAndRunsATaskOverTheChannel(t *testing.T) {
 		t.Fatal("the connectors index left out Claude Code")
 	}
 	c := r.connector(claudecode.Kind)
-	if _, err := c.Configure(ctx, json.RawMessage(`{"binary":"`+f.Bin+`"}`)); err != nil {
+	if _, err := c.Configure(ctx, json.RawMessage(`{"binary":"claude"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Run(ctx, claudecode.ActionConnect, nil); err != nil {
@@ -70,7 +76,7 @@ func TestRemoteClaudeConnectsAndRunsATaskOverTheChannel(t *testing.T) {
 		t.Fatalf("connected the local machine: %d", local)
 	}
 	saved := savedSettings[claudecodesetup.SetupSettings](r, r.id, claudecode.Kind)
-	if saved.Binary != f.Bin || saved.ConfigDir != f.ConfigDir() || saved.Disconnected {
+	if saved.Binary != "claude" || saved.ConfigDir != f.ConfigDir() || saved.Disconnected {
 		t.Fatalf("main server record %+v", saved)
 	}
 	if creds, err := os.ReadFile(worker.NewCredentialStore(r.cfgPath).Path()); err == nil && strings.Contains(string(creds), claudecode.Kind) {
@@ -98,8 +104,12 @@ func TestRemoteClaudeConnectsAndRunsATaskOverTheChannel(t *testing.T) {
 	if err != nil || got.State != db.StateRunning || got.Session == nil {
 		t.Fatalf("start %+v %v", got, err)
 	}
-	if n := len(f.Launches()); n != 1 {
-		t.Fatalf("launches %d", n)
+	launches := f.Launches()
+	if len(launches) != 1 {
+		t.Fatalf("launches %d", len(launches))
+	}
+	if path := launches[0].Env["PATH"]; !slices.Contains(filepath.SplitList(path), runtimeDir) {
+		t.Fatalf("worker launch PATH %q missing %q", path, runtimeDir)
 	}
 	o, err := r.store.Observation(ctx, *got.Session)
 	if err != nil || !strings.HasPrefix(o.Links.Command, "claude attach ") {

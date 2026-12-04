@@ -125,6 +125,91 @@ func TestConnectDisconnectAndRestart(t *testing.T) {
 	}
 }
 
+func TestLegacyInstallerLookupAndChildPATH(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	dir := filepath.Join(e.f.Home, ".claude", "local")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "claude")
+	if err := os.Symlink(e.f.Bin, bin); err != nil {
+		t.Fatal(err)
+	}
+	e.opts.LookPath = func(name string) (string, error) {
+		if name == bin || name == e.f.Bin {
+			return name, nil
+		}
+		return "", os.ErrNotExist
+	}
+	if err := e.saveBinary(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	svc := e.service(t)
+	if d := svc.Status(ctx, true).Details.(claudecodesetup.Details); d.Binary != bin || d.Version == "" {
+		t.Fatalf("legacy installation: %+v", d)
+	}
+	// A separately configured executable also gets the legacy tool directory.
+	if err := svc.Configure(ctx, []byte(`{"binary":"`+e.f.Bin+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.f.Read().Calls
+	if path := calls[len(calls)-1].Env["PATH"]; !slices.Contains(filepath.SplitList(path), dir) {
+		t.Fatalf("Claude PATH %q missing %q", path, dir)
+	}
+}
+
+// installingClaude models a shell PATH that changes after setup's first lookup.
+type installingClaude struct {
+	bin       string
+	refreshes int
+}
+
+func (i *installingClaude) LookPath(name string) (string, error) {
+	if name == "claude" && i.refreshes > 0 {
+		return i.bin, nil
+	}
+	return "", os.ErrNotExist
+}
+func (i *installingClaude) PATH() string { return filepath.Dir(i.bin) }
+func (i *installingClaude) Refresh()     { i.refreshes++ }
+
+func TestCheckAndConnectRefreshMissingClaude(t *testing.T) {
+	for _, action := range []string{claudecode.ActionCheck, claudecode.ActionConnect} {
+		t.Run(action, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := t.Context()
+			if err := e.saveBinary(ctx, ""); err != nil {
+				t.Fatal(err)
+			}
+			tools := &installingClaude{bin: e.f.Bin}
+			e.opts.LookPath = nil
+			built, err := claudecodesetup.Module.Compose(ctx, harness.Ports{
+				Settings: e.ports.Settings(), Identity: e.ports, Install: e.local.Install,
+				Tools: tools, Overrides: map[string]any{claudecode.Kind: e.opts},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(built.Close)
+			st, err := built.Connector.Status(ctx, false)
+			if err != nil || st.State != claudecodesetup.StateNotFound || tools.refreshes != 0 {
+				t.Fatalf("initial status %+v, refreshes %d, error %v", st, tools.refreshes, err)
+			}
+			if _, err := built.Connector.Run(ctx, action, nil); err != nil {
+				t.Fatal(err)
+			}
+			st, err = built.Connector.Status(ctx, false)
+			if err != nil || st.Details.(claudecodesetup.Details).Binary != e.f.Bin || tools.refreshes != 1 {
+				t.Fatalf("after %s: %+v, refreshes %d, error %v", action, st, tools.refreshes, err)
+			}
+		})
+	}
+}
+
 // Each failed check says what to do; none creates a connection.
 func TestConnectFailures(t *testing.T) {
 	e := newEnv(t)

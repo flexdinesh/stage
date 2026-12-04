@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 type rig struct {
@@ -184,6 +188,80 @@ func TestStatusReportsAStoppedDaemonWithItsFix(t *testing.T) {
 	}
 	if st.Phase != harness.PhaseUnavailable || st.Fix == nil || st.Fix.Command != details(t, st).Fix {
 		t.Fatalf("unreachable status metadata: %+v", st)
+	}
+}
+
+// A stale shell PATH first misses the CLI. Refresh makes the real resolver
+// available so the retry exercises executable lookup and the child process.
+type stalePath struct {
+	*toolpath.Resolver
+	refreshed bool
+}
+
+func (p *stalePath) LookPath(file string) (string, error) {
+	if !p.refreshed {
+		return "", exec.ErrNotFound
+	}
+	return p.Resolver.LookPath(file)
+}
+
+func (p *stalePath) Refresh() { p.refreshed = true }
+
+func TestSetupFindsPnpmCodexAndItsRuntime(t *testing.T) {
+	r := newRig(t)
+	home := t.TempDir()
+	binDir := filepath.Join(home, "Library", "pnpm", "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte("#!/bin/sh\nexec node \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The shim needs node from the login shell. The runtime also verifies
+	// that a tool in the shim's directory is visible and caller IDs are gone.
+	nodeDir := t.TempDir()
+	node := `#!/bin/sh
+set -eu
+[ "$(command -v codex)" = "$HOME/Library/pnpm/bin/codex" ]
+[ -z "${CODEX_THREAD_ID-}" ]
+case "$*" in
+  "app-server daemon version") echo '{"status":"stopped","cliVersion":"pnpm-test"}' ;;
+  "app-server daemon start") printf '{"status":"started","socketPath":"%s"}\n' "$TEST_CODEX_SOCKET" ;;
+  *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(nodeDir, "node"), []byte(node), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("CODEX_THREAD_ID", "stage-caller")
+	t.Setenv("TEST_CODEX_SOCKET", r.srv.Path)
+	tools := &stalePath{Resolver: &toolpath.Resolver{Home: home, Probe: func(context.Context) (string, error) {
+		return nodeDir, nil
+	}}}
+	composed, err := codexsetup.Module.Compose(t.Context(), harness.Ports{
+		Settings: r.ports.Settings(), Identity: r.ports, Install: r.local.Install, Tools: tools,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(composed.Close)
+	c := composed.Connector
+	st, err := c.Status(t.Context(), true)
+	if err != nil || st.State != codexsetup.StateNotInstalled || tools.refreshed {
+		t.Fatalf("passive status %+v, refresh %v, err %v", st, tools.refreshed, err)
+	}
+	if _, err := c.Run(t.Context(), codex.ActionCheck, nil); err != nil {
+		t.Fatal(err)
+	}
+	st, err = c.Status(t.Context(), false)
+	if err != nil || st.State != codexsetup.StateNotConnected || details(t, st).CLIVersion != "pnpm-test" {
+		t.Fatalf("recheck %+v, err %v", st, err)
+	}
+	tools.refreshed = false
+	if _, err := c.Run(t.Context(), codex.ActionConnect, nil); err != nil || !c.Summary(t.Context()).Connected {
+		t.Fatalf("connect through pnpm shim: %v", err)
 	}
 }
 

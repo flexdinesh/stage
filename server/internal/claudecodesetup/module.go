@@ -30,9 +30,6 @@ func compose(ctx context.Context, p harness.Ports) (harness.Composition, error) 
 	default:
 		o.Scope = claudecode.ScopeAvailable()
 	}
-	if o.LookPath == nil {
-		o.LookPath = p.LookupPath
-	}
 	if o.StateDir == "" && p.DataDir != "" {
 		o.StateDir = filepath.Join(p.DataDir, "claude")
 	}

@@ -1,10 +1,13 @@
 package t3setup_test
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 func TestModuleInstallsOnFirstPairing(t *testing.T) {
@@ -48,6 +52,61 @@ func TestModuleInstallsOnFirstPairing(t *testing.T) {
 	if err != nil || id == 0 || id != newID || oldID != 0 || identity != "env-a" ||
 		!ok || adapter.ConnectionID != id || adapter.Client != fake || changes != 1 {
 		t.Fatalf("first pairing: (%d, %q, %v), install %d -> %d with %+v, changes %d", id, identity, err, oldID, newID, installed, changes)
+	}
+}
+
+func TestModuleAutoPairFindsCLIAndRuntimeAfterInstall(t *testing.T) {
+	ctx := t.Context()
+	store := db.NewStore(testDB.Fresh(t))
+	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
+	cliDir, runtimeDir := t.TempDir(), t.TempDir()
+	tools := &toolpath.Resolver{
+		Getenv: func(string) string { return "" },
+		Probe:  func(context.Context) (string, error) { return toolpath.Merge(cliDir, runtimeDir), nil },
+	}
+	fake := &client{Fake: t3.NewFake()}
+	fake.SetProbe(reachable("env-a"))
+	// Expose only the client methods so auto-pair runs the real local CLI.
+	upstream := struct{ t3.Client }{fake}
+	built, err := t3setup.Module.Compose(ctx, harness.Ports{
+		Settings: p.Settings(), Identity: p, Secrets: p.Secrets(),
+		Overrides: map[string]any{t3.Kind: upstream}, Tools: tools,
+		Getenv: func(key string) string {
+			if key == "T3_BIN" {
+				return "test-t3"
+			}
+			return ""
+		},
+		Install: func(_, _ int64, _ execution.Adapter) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := built.Connector.Status(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ap := st.Details.(t3setup.Details).AutoPair; ap.Available || ap.Reason == nil || *ap.Reason != t3setup.ReasonCLINotFound {
+		t.Fatalf("before installation: %+v", ap)
+	}
+	if err := os.WriteFile(filepath.Join(cliDir, "test-t3"), []byte("#!/bin/sh\nexec t3-test-runtime\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDir, "t3-test-runtime"), []byte("#!/bin/sh\necho '{\"credential\":\"CODE\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err = built.Connector.Status(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Details.(t3setup.Details).AutoPair.Available {
+		t.Fatal("auto-pair unavailable after CLI installation")
+	}
+	if _, err := built.Connector.Run(ctx, t3.ActionAutoPair, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Pairs) != 1 || fake.Pairs[0] != "CODE" {
+		t.Fatalf("redeemed pairing codes: %v", fake.Pairs)
 	}
 }
 

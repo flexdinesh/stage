@@ -96,7 +96,7 @@ func compose(ctx context.Context, p harness.Ports) (harness.Composition, error) 
 	setup := New(Options{
 		Settings: p.Settings, Secrets: p.Secrets, Identity: p.Identity,
 		Client: client, Endpoint: endpoint, AdminToken: admin, ClientName: clientName,
-		Fake: IsFake(client), Local: &LocalCLI{Bin: getenv(envBin), LookPath: p.LookupPath},
+		Fake: IsFake(client), Local: &LocalCLI{Bin: getenv(envBin), Tools: p.ToolsOrProcess()},
 		Logger: logger, OnPaired: p.OnChanged,
 		OnSwitched: func(sw harness.Switch) { install(sw.Old, sw.New) },
 	})

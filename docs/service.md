@@ -185,9 +185,14 @@ template (`STAGE_LISTEN=unix`) and never overwrites it. Apply edits with
   `stage.db`. A local connection (`stage harness opencode run connect-local`)
   reads the OpenCode registration file
   under the service's `XDG_STATE_HOME` (else `~/.local/state`) each time.
-- Codex: no credentials in `stage.db`. The daemon uses the Codex login under
-  the service's `CODEX_HOME` (else `~/.codex`); `codex` must be on the
-  service's `PATH`, or set its path (`stage harness codex set binary=PATH`).
+- The Codex daemon manages its own credentials and uses the login for the
+  service's `CODEX_HOME` (default `~/.codex`). To select a specific executable, use
+  `stage harness codex set binary=/absolute/path/to/codex`.
+- Codex, Claude Code and T3 CLI lookup starts with the service's `PATH`,
+  then searches the user's interactive login-shell `PATH` and common install
+  directories, including `~/Library/pnpm/bin` on macOS. Local workers use
+  their own machine's paths. Stage passes the tool directories to the CLIs
+  it launches so package-manager shims can also find their runtimes.
 - `stage service start` validates the file before starting, so a bad file is
   an error there (exit 7) instead of a restart loop.
 

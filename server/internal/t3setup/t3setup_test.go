@@ -105,8 +105,7 @@ func newEnv(t *testing.T, bin string, fake bool) *env {
 		OnSwitched: func(sw harness.Switch) { e.switches = append(e.switches, sw) },
 		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Local: &t3setup.LocalCLI{
-			Bin:  bin,
-			Home: "/home/u",
+			Bin: bin,
 			Exec: func(_ context.Context, bin string, args []string) ([]byte, error) {
 				e.runs = append(e.runs, append([]string{bin}, args...))
 				return e.runOut, e.runErr
@@ -247,11 +246,9 @@ func TestAutoPairAvailability(t *testing.T) {
 	if ok, r := reason(e); ok || r != "cli_not_found" {
 		t.Fatalf("no cli: %v %q", ok, r)
 	}
-	for _, p := range []string{"/home/u/.bun/bin/t3", "/opt/homebrew/bin/t3", "t3"} {
-		e.paths = map[string]bool{p: true}
-		if ok, r := reason(e); !ok || r != "" {
-			t.Fatalf("cli at %s: %v %q", p, ok, r)
-		}
+	e.paths["t3"] = true
+	if ok, r := reason(e); !ok || r != "" {
+		t.Fatalf("t3 on PATH: %v %q", ok, r)
 	}
 
 	// T3_BIN is the only candidate when set.
@@ -269,12 +266,12 @@ func TestAutoPairAvailability(t *testing.T) {
 func TestAutoPairMintsAndRedeems(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "", false)
-	e.paths["/home/u/.local/bin/t3"] = true
+	e.paths["t3"] = true
 	e.runOut = []byte(`{"id":"p1","credential":"PAIR-123","label":"stage mcp","scopes":["orchestration:read"],"expiresAt":"2026-11-17T10:05:00Z"}` + "\n")
 	if _, err := e.svc.AutoPair(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/home/u/.local/bin/t3", "auth", "pairing", "create", "--json", "--label", "stage mcp", "--ttl", "5m",
+	want := []string{"/usr/bin/t3", "auth", "pairing", "create", "--json", "--label", "stage mcp", "--ttl", "5m",
 		"--scope", "orchestration:read", "--scope", "orchestration:operate", "--scope", "settings:write", "--scope", "source-control:write"}
 	if len(e.runs) != 1 || !slices.Equal(e.runs[0], want) {
 		t.Fatalf("ran %q", e.runs)
@@ -634,11 +631,12 @@ func TestExecRunnerReportsStderr(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := t3setup.ExecRunner(context.Background(), bin, []string{"ok"})
+	cli := &t3setup.LocalCLI{}
+	out, err := cli.Run(context.Background(), bin, []string{"ok"})
 	if err != nil || strings.TrimSpace(string(out)) != `{"credential":"C"}` {
 		t.Fatalf("ok: %q %v", out, err)
 	}
-	if _, err := t3setup.ExecRunner(context.Background(), bin, []string{"fail"}); err == nil || !strings.Contains(err.Error(), "exit status 3: boom") {
+	if _, err := cli.Run(context.Background(), bin, []string{"fail"}); err == nil || !strings.Contains(err.Error(), "exit status 3: boom") {
 		t.Fatalf("fail: %v", err)
 	}
 }

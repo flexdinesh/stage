@@ -22,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 // Error codes (409 body "code").
@@ -56,7 +57,7 @@ type Options struct {
 	Home string
 	// Environ is the environment passed on to claude (nil: os.Environ()).
 	Environ []string
-	// LookPath resolves the command (nil: exec.LookPath).
+	// LookPath overrides the machine tool lookup in tests.
 	LookPath func(string) (string, error)
 	// Scope runs background launches in their own systemd scope
 	// (claudecode.ScopeAvailable).
@@ -133,6 +134,11 @@ func New(ctx context.Context, p Ports, o Options) (*Service, error) {
 	if o.Home == "" {
 		o.Home, _ = os.UserHomeDir()
 	}
+	if p.Tools == nil {
+		tools := toolpath.Process()
+		tools.Home = o.Home
+		p.Tools = tools
+	}
 	if o.CheckTimeout == 0 {
 		o.CheckTimeout = checkTimeout
 	}
@@ -162,7 +168,7 @@ func New(ctx context.Context, p Ports, o Options) (*Service, error) {
 	}
 	s := &Service{ports: p, opts: o, log: o.Logger, saved: saved, id: id, life: ctx}
 	if id != 0 && !saved.Disconnected {
-		if bin := s.find(); bin != "" {
+		if bin := s.find(false); bin != "" {
 			s.install(bin, saved.ConfigDir)
 		} else {
 			s.state, s.reason = StateNotFound, s.notFound()
@@ -171,12 +177,20 @@ func New(ctx context.Context, p Ports, o Options) (*Service, error) {
 	return s, nil
 }
 
-func (s *Service) find() string {
-	return claudecode.Find(s.saved.Binary, s.opts.Home, s.opts.LookPath)
+func (s *Service) find(refresh bool) string {
+	if s.opts.LookPath != nil {
+		return claudecode.Find(s.saved.Binary, s.opts.Home, s.opts.LookPath)
+	}
+	p := claudecode.Find(s.saved.Binary, s.opts.Home, s.ports.Tools.LookPath)
+	if p == "" && refresh {
+		s.ports.Tools.Refresh()
+		p = claudecode.Find(s.saved.Binary, s.opts.Home, s.ports.Tools.LookPath)
+	}
+	return p
 }
 
 func (s *Service) cli(bin string) *claudecode.CLI {
-	return &claudecode.CLI{Bin: bin, Home: s.opts.Home, Environ: s.opts.Environ, Scope: s.opts.Scope}
+	return &claudecode.CLI{Bin: bin, Home: s.opts.Home, Environ: s.opts.Environ, Scope: s.opts.Scope, Tools: s.ports.Tools}
 }
 
 // install puts the adapter for bin on the connection (s.mu held or setup).
@@ -267,9 +281,8 @@ func (s *Service) notFound() string {
 // check runs the CLI checks: the command, its version and its login. It
 // returns the state, a reason for anything but connected-ready, and the
 // auth status.
-func (s *Service) check(ctx context.Context) (string, string, Details, claudecode.Auth) {
+func (s *Service) check(ctx context.Context, bin string) (string, string, Details, claudecode.Auth) {
 	d := Details{Scope: s.opts.Scope}
-	bin := s.find()
 	if bin == "" {
 		return StateNotFound, s.notFound(), d, claudecode.Auth{}
 	}
@@ -320,7 +333,7 @@ func label(configDir, home string) string {
 func (s *Service) Connect(ctx context.Context) (harness.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state, reason, d, au := s.check(ctx)
+	state, reason, d, au := s.check(ctx, s.find(true))
 	s.checked, s.details = true, d
 	if state != "" {
 		s.state, s.reason = state, reason
@@ -393,7 +406,7 @@ func (s *Service) Configure(ctx context.Context, raw json.RawMessage) error {
 	s.saved, s.checked = next, false
 	s.probed.Forget()
 	if s.active || (s.id != 0 && !s.saved.Disconnected) {
-		if bin := s.find(); bin != "" {
+		if bin := s.find(false); bin != "" {
 			s.install(bin, s.saved.ConfigDir)
 		} else {
 			s.uninstall()
@@ -423,11 +436,17 @@ func (s *Service) Summary() harness.Summary {
 // Status reports the setup; refresh (or the first call) runs the CLI
 // checks, bounded.
 func (s *Service) Status(ctx context.Context, refresh bool) harness.Status {
+	return s.status(ctx, refresh, false)
+}
+
+// rescan retries a missing executable on an explicit check.
+func (s *Service) status(ctx context.Context, refresh, rescan bool) harness.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if refresh || !s.checked {
-		probe := s.probeExtras(ctx)
-		state, reason, d, au := s.check(ctx)
+		bin := s.find(rescan)
+		probe := s.probeExtras(ctx, bin)
+		state, reason, d, au := s.check(ctx, bin)
 		s.checked, s.details = true, d
 		switch {
 		case state != "":

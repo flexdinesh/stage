@@ -58,6 +58,7 @@ func isolate(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("XDG_DATA_HOME", "")
 	rt := filepath.Join(short, "rt")
 	if err := os.Mkdir(rt, 0o700); err != nil {
