@@ -67,6 +67,10 @@ type RunOptions struct {
 	// Updater reports the build in ready and serves
 	// workerchan.KindWorkerUpdate (nil: neither).
 	Updater *Updater
+	// CLIName is the Stage CLI's name on this machine's PATH
+	// (install.CLIName), reported on the channel so agent instructions for
+	// sessions here name it ("" reports none).
+	CLIName string
 }
 
 // Host is what a worker serves over its channel.
@@ -361,6 +365,9 @@ func (w *runner) session(parent context.Context) error {
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set(workerchan.GatewayHeader, strings.Join(w.gateway, ","))
+	if w.o.CLIName != "" {
+		req.Header.Set(workerchan.CLIHeader, w.o.CLIName)
+	}
 	req.Header.Set(workerchan.ProtocolMinHeader, strconv.Itoa(w.o.ProtocolRange.Min))
 	req.Header.Set(workerchan.ProtocolMaxHeader, strconv.Itoa(w.o.ProtocolRange.Max))
 	res, err := w.api.http.Do(req)

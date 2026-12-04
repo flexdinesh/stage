@@ -28,10 +28,11 @@ It finds Claude Code, Codex and OpenCode and installs, for each one:
 ### Optional: register MCP
 
 ```sh
-stage setup --mcp      # also register stdio MCP with Claude Code and Codex
+stage setup --mcp                     # also register stdio MCP with Claude Code and Codex
+stage setup --mcp --profile runner    # only the 12 tools for working tasks
 ```
 
-The CLI costs no context until used, while a registered MCP server loads every tool schema into every session. For OpenCode, register Stage with its own command:
+The CLI costs no context until used, while a registered MCP server loads every tool schema into every session. The runner profile keeps that small for agents that only pick up and report work. For OpenCode, register Stage with its own command:
 
 ```sh
 opencode mcp add stage -- stage mcp
@@ -46,7 +47,8 @@ stage setup --check    # CLI on PATH, server, caller detection, per-agent skill 
 :::
 
 Every task Stage launches tells the agent how to reach Stage and use its
-journal. On shared Stage, local agents get the private agent socket and
+journal, naming the CLI as that machine has it (`stage-dev` on a Stage Dev
+install). On shared Stage, local agents get the private agent socket and
 remote agents get their worker's private socket. Use a separate
 [agent credential](/docs/reference/cli#sign-in-to-shared-stage) when an
 integration connects over the network.
@@ -129,6 +131,12 @@ stage task wait 42 --until done --timeout 30m   # exit 3 on timeout
 ```
 
 :::
+
+## Hand work to an agent without the skill
+
+The full brief from **Hand to agent** (or `stage task show 42 --brief`) works in any harness: how to reach Stage, the task, and how to claim, ask and report over the CLI, MCP or HTTP. The short pickup text is for agents that have the skill.
+
+If the agent's CLI is older than the server, it says so when a command or flag is missing; ask it to tell you, update the CLI, and meanwhile it can run the tool with `stage call`.
 
 :::note
 An agent finishes a task with `stage task done`, its own included, whether Stage launched it or the agent claimed it: the report completes it unless it passes `--no-complete` or the task's review is required. Reported from the session Stage launched, Stage keeps following that session; reported from anywhere else, Stage stops following the launched session. Agents complete other sessions' work only when you ask. You, or an agent, can reopen any completed task.

@@ -116,7 +116,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if e != nil {
 		return t, e
 	}
-	journal, e := s.store.JournalLaunchContext(ctx, t, journalInstructions(t, s.attribution(t.HarnessKind()), s.httpAPI(t.Connection()), s.CLI))
+	journal, e := s.store.JournalLaunchContext(ctx, t, journalInstructions(t, s.attribution(t.HarnessKind()), s.httpAPI(t.Connection()), s.cliOn(s.store.ConnectionMachine(t.Connection()))))
 	if e != nil {
 		return t, e
 	}

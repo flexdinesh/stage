@@ -712,6 +712,10 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   memory for that session and names them in the launch instructions of
   sessions on that machine instead of `STAGE_PUBLIC_URL`
   ([api.md](api.md#agent-interface)). `stage worker status` shows them.
+  The `Stage-Worker-CLI` header names the Stage CLI on the machine's
+  `PATH` (`stage-dev` for a Stage Dev install); launch instructions and
+  briefs for agents there name it instead of the main server's CLI
+  ([ADR 0028](adr/0028-agent-surface.md)).
 - **Trust.** A machine token grants agent-level API access through the
   gateway. Without a proxy this matches direct access; behind one it is the
   only way past user auth, which is why machine management is refused.

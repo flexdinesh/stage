@@ -114,7 +114,7 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 		}
 		return c.out(res, func(w io.Writer) { printQueue(w, res.Messages) })
 	}
-	return usagef("task %s: unknown", v)
+	return missingf("task %s: unknown", v)
 }
 
 func printQueue(w io.Writer, messages []execution.QueuedMessage) {

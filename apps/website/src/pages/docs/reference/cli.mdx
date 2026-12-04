@@ -15,7 +15,7 @@ Coding agents with a shell use the CLI by default: it costs no context until use
 | Command | Does |
 |---|---|
 | `stage task ls [--project P] [--state S,..] [--readiness ready\|blocked] [-q TEXT] [--closed true\|all] [--limit N]` | list tasks; open tasks by default. An agent's claim shows as `(agent)`, `(agent, stale)` once it has had no note or report for 2h |
-| `stage task show ID [--brief]` | a task with its final reply, available session link, launch options and handoff; an agent-run task's last note; `--brief` prints its pickup brief (prompt, accepted needs, how to claim it) |
+| `stage task show ID [--brief]` | a task with its final reply, available session link, launch options and handoff; an agent-run task's last note; `--brief` prints its pickup brief (how to reach Stage, prompt, accepted needs, how to claim and report it), self-contained for any agent |
 | `stage task add --title T --prompt TEXT\|- [config]` | create a task, saved to backlog unless `--start` |
 | `stage task edit ID [config]` | edit a task; outside backlog only the title changes |
 | `stage task needs ID [NEED...]` | replace a backlog task's needs (none clears them) |
@@ -127,9 +127,9 @@ Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI ge
 
 | Command | Does |
 |---|---|
-| `stage tools [NAME]` | list every MCP tool, or one tool's description and input schema |
-| `stage call TOOL [JSON\|-]` | run one tool with JSON arguments (`-` reads stdin) and print its JSON result exactly as over MCP; exit 1 on a tool error |
-| `stage mcp` | the tools over stdio MCP ([MCP tools](/docs/reference/mcp)) |
+| `stage tools [NAME] [--profile runner]` | list every MCP tool, or one tool's description and input schema |
+| `stage call TOOL [JSON\|-]` | run one tool with JSON arguments (`-` reads stdin) and print its JSON result exactly as over MCP; exit 1 on a tool error. A tool this CLI lacks but the server has runs on the server |
+| `stage mcp [--profile runner]` | the tools over stdio MCP; `runner` lists only the tools for working tasks ([MCP tools](/docs/reference/mcp#profiles)) |
 
 ## Setup
 
@@ -138,7 +138,7 @@ Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI ge
 | `stage setup [--claude] [--codex] [--opencode] [--mcp]` | the Stage skill and an instruction pointer for every agent found (or those named), then a check; `--mcp` also registers stdio MCP with Claude Code and Codex |
 | `stage setup --check` | report only: CLI on `PATH`, server, caller detection, per-agent skill and MCP; exit 1 on problems |
 | `stage setup skill [--claude] [--codex] [--opencode]` | the skill only |
-| `stage setup mcp [--claude] [--codex] [--http \| --credential-file FILE]` | register MCP only. Use a private credential file for shared stdio MCP over the network |
+| `stage setup mcp [--claude] [--codex] [--http \| --credential-file FILE] [--profile runner]` | register MCP only. Use a private credential file for shared stdio MCP over the network |
 | `stage setup instructions [--claude] [--codex] [--file PATH]` | the instruction pointer only |
 
 Agents are found by their command on `PATH` or their config directory. The skill is `SKILL.md` in `~/.claude/skills/stage/` (Claude Code) and `~/.agents/skills/stage/` (Codex and OpenCode). The instruction pointer is a two-line block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`.
@@ -276,6 +276,7 @@ Commands that create or claim tasks, write notes or show context know the callin
 
 - Human output by default; `--json` for agents and scripts.
 - Usage errors exit 2; other failures exit 1.
+- An older CLI than the server: when a command, flag or tool is unknown and the server has tools this CLI lacks, the CLI says so (both versions, what is missing, how to update) instead of printing usage. Meanwhile `stage call TOOL JSON` runs the server's tool.
 - Documented exit codes: `stage task wait` exits 3 on timeout; `stage status` 1 or 3 (above); `stage call` 1 on a tool error; `stage setup --check` 1 on problems; `stage service` 0 to 7; `stage worker status` 0, 1, 4, 7.
 
 ## Examples

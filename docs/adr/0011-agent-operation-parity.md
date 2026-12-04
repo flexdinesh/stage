@@ -21,6 +21,9 @@ instead.
 [ADR 0025](0025-ready-work-and-exclusive-claims.md) amends the agent-run
 row: it adds `list_ready` and `claim_next`, and claims are exclusive by
 default.
+[ADR 0028](0028-agent-surface.md) amends the tool count consequence: an
+MCP server lists the full profile (67 tools) by default or the runner
+profile (12 tools for working tasks) when selected.
 [Current agent interface](../api.md#agent-interface)
 
 ## Context
@@ -128,3 +131,5 @@ may run can still require the confirmation a person gives: MCP
   same powers over REST as over MCP.
 - MCP now lists 68 tools. Each registered MCP server loads every schema
   into context; the CLI stays the default for agents with a shell.
+  *Amended by [ADR 0028](0028-agent-surface.md):* the runner profile lists
+  12 tools for an agent that only works claimed tasks.

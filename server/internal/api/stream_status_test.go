@@ -97,6 +97,7 @@ func TestStreamStatusParity(t *testing.T) {
 				}
 				svc = engine.NewForMachines(d.Store, testHarnesses, set, slog.New(slog.NewTextHandler(&logs, nil)))
 				svc.Coordinator.PublicURL = publicURL
+				svc.Coordinator.CLI = "stage-main"
 				d.Engine = svc
 				connectors, err := set.Connectors(testHarnesses)
 				if err != nil {
@@ -133,6 +134,15 @@ func TestStreamStatusParity(t *testing.T) {
 			}
 			if !strings.Contains(attempt.Intent.Prompt, wantAPI) {
 				t.Fatalf("launch instructions missing %q: %s", wantAPI, attempt.Intent.Prompt)
+			}
+			// The block names the CLI the session's machine has: what the
+			// worker reported, else the server's (ADR 0028).
+			wantCLI := "the stage-main CLI (stage-main context"
+			if name == "worker" {
+				wantCLI = "the " + remotetest.WorkerCLI + " CLI (" + remotetest.WorkerCLI + " context"
+			}
+			if !strings.Contains(attempt.Intent.Prompt, wantCLI) {
+				t.Fatalf("launch instructions missing %q: %s", wantCLI, attempt.Intent.Prompt)
 			}
 
 			checkStatus := func(want string) {

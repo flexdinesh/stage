@@ -39,6 +39,9 @@ type Machine interface {
 	Retired(connection int64)
 	// AgentGateways are the live worker's agent gateway listener URLs.
 	AgentGateways() []string
+	// AgentCLI is the Stage CLI's name on the machine as its live worker
+	// reported it ("" for the local machine or unreported).
+	AgentCLI() string
 	// Connector is the machine's connection setup for a harness kind.
 	Connector(kind string) (harness.Connector, bool)
 	// Connectors are the machine's connectors by kind.
@@ -77,6 +80,7 @@ func (l *Local) Online() bool             { return true }
 func (l *Local) Profile() harness.Profile { return l.profile }
 func (l *Local) Ops() Ops                 { return l.ops }
 func (l *Local) AgentGateways() []string  { return nil }
+func (l *Local) AgentCLI() string         { return "" }
 
 // Allows is the machine's profile policy (harness.Profile.Allows).
 func (l *Local) Allows(d harness.Descriptor) execution.Availability { return l.profile.Allows(d) }
@@ -208,6 +212,19 @@ func (s *Set) AgentGateways(id int64) (remote bool, urls []string) {
 		return true, m.AgentGateways()
 	}
 	return true, nil
+}
+
+// AgentCLI is the Stage CLI's name a remote machine's live worker
+// reported; "" for the local machine, an unknown placement (zero) or an
+// unreported one: callers fall back to the server's CLI name.
+func (s *Set) AgentCLI(id int64) string {
+	if id == 0 || id == s.localID {
+		return ""
+	}
+	if m, ok := s.Get(id); ok {
+		return m.AgentCLI()
+	}
+	return ""
 }
 
 // Add hosts m (a machine that joined); an error when its id is invalid or

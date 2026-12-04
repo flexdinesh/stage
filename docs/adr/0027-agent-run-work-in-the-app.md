@@ -6,6 +6,11 @@ consolidation"). This ADR amends [ADR 0016](0016-agent-run-tasks.md)
 [ADR 0025](0025-ready-work-and-exclusive-claims.md) (how the app shows
 ready work and stale claims). Claims, reports, readiness and the stale
 marker stay as those ADRs have them.
+
+**Amended on 2026-12-04 by [ADR 0028](0028-agent-surface.md):** the
+pickup brief opens with how to reach Stage (CLI named for the agent's
+machine, MCP runner profile, HTTP), adds the HTTP claim route and, unless
+the task is completed, ends with how to work, ask and report once claimed.
 [Current contract](../api.md#agent-run-tasks)
 
 ## Context

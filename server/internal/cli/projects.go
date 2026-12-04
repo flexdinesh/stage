@@ -98,7 +98,7 @@ func runProjects(ctx context.Context, env Env, args []string) error {
 	case "merge", "split":
 		return usagef("projects %s was retired. Use Projects to move or separate an exact workspace.", v)
 	default:
-		return usagef("projects %s: unknown", v)
+		return missingf("projects %s: unknown", v)
 	}
 }
 

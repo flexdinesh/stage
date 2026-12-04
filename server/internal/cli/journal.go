@@ -111,7 +111,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		}
 		return c.out(entry, func(w io.Writer) { printJournalEntry(w, entry) })
 	default:
-		return usagef("unknown notes operation %q", action)
+		return missingf("unknown notes operation %q", action)
 	}
 }
 

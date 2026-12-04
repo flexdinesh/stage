@@ -58,6 +58,10 @@ const (
 	// GatewayHeader lists the worker's agent gateway listener URLs
 	// (comma-separated, listen.Addr.URL form) on the stream request.
 	GatewayHeader = "Stage-Worker-Gateway"
+	// CLIHeader names the Stage CLI on the worker machine's PATH
+	// (install.CLIName) on the stream request: agent instructions for
+	// sessions there name it (ADR 0028).
+	CLIHeader = "Stage-Worker-CLI"
 	// PrivateGatewayHeader attests that a forwarded request arrived through
 	// the worker's owner-private default socket.
 	PrivateGatewayHeader = "Stage-Private-Worker-Gateway"

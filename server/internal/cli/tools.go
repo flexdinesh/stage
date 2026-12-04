@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -41,20 +42,28 @@ func findTool(tools []*mcp.Tool, name string) (*mcp.Tool, error) {
 			return t, nil
 		}
 	}
-	return nil, usagef("unknown tool %q (stage tools lists them)", name)
+	return nil, missingf("unknown tool %q (stage tools lists them)", name)
 }
 
 // runTools is `stage tools [NAME] [--json]`: the MCP tools, or one tool's
 // description and input schema. Static: it needs no server.
 func runTools(ctx context.Context, env Env, args []string) error {
 	c := newCmd(env, "tools")
+	var profile string
+	c.fs.StringVar(&profile, "profile", "", "tool profile: full (default) or runner")
 	if err := c.parse(args); err != nil {
 		return err
 	}
 	if len(c.pos) > 1 {
 		return usagef("tools: at most one tool name")
 	}
-	cs, err := toolSession(ctx, c.ops())
+	p, err := agenttools.ParseProfile(profile)
+	if err != nil {
+		return usagef("tools: %v", err)
+	}
+	ops := c.ops()
+	ops.Profile = p
+	cs, err := toolSession(ctx, ops)
 	if err != nil {
 		return err
 	}
@@ -110,7 +119,8 @@ func runCall(ctx context.Context, env Env, args []string) error {
 	if err := json.Unmarshal([]byte(input), &arguments); err != nil || arguments == nil {
 		return usagef("call: arguments must be a JSON object: %s", strings.TrimSpace(input))
 	}
-	cs, err := toolSession(ctx, c.ops())
+	ops := c.ops()
+	cs, err := toolSession(ctx, ops)
 	if err != nil {
 		return err
 	}
@@ -120,7 +130,14 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if _, err := findTool(tools, c.pos[0]); err != nil {
-		return err
+		// A tool this CLI lacks may be a newer server's: run it there.
+		ss, gap, ok := serverTool(ctx, ops, tools, c.pos[0])
+		if !ok {
+			return err
+		}
+		defer ss.Close()
+		warnNewerServer(env.stderr(), env.cliName(), ops.Client.BaseURL, gap, client.Health{})
+		cs = ss
 	}
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.pos[0], Arguments: arguments})
 	if err != nil {

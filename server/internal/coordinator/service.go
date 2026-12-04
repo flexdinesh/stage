@@ -96,17 +96,42 @@ func harnessErr(err error) error {
 // httpAPI names the HTTP API for a session on connection's machine: the
 // public URL locally, the worker's agent gateway on a remote machine.
 func (s *Service) httpAPI(connection int64) string {
-	remote, gateways := s.conns.Machines().AgentGateways(s.store.ConnectionMachine(connection))
+	return s.httpAPIOn(s.store.ConnectionMachine(connection))
+}
+
+// httpAPIOn names the HTTP API for an agent on machine id (0: unknown,
+// the server's).
+func (s *Service) httpAPIOn(id int64) string {
+	remote, gateways := s.conns.Machines().AgentGateways(id)
 	if s.SharedAccess {
 		if remote {
 			return "the HTTP API through this machine's private Stage worker socket (the CLI and stdio MCP find the worker's default socket)"
 		}
 		if p, ok := strings.CutPrefix(s.LocalAgentURL, "unix://"); ok {
-			return agentSocketHint(s.LocalAgentURL, p, s.CLI)
+			return agentSocketHint(s.LocalAgentURL, p, s.cliOn(id))
 		}
 		return "the Stage server's HTTP API with a configured agent credential"
 	}
 	return httpAPI(s.PublicURL, remote, gateways)
+}
+
+// cliOn is the Stage CLI's name on machine id (0: unknown) that agent
+// instructions there name: what its worker reported, else the server's
+// (ADR 0028).
+func (s *Service) cliOn(id int64) string {
+	if n := s.conns.Machines().AgentCLI(id); n != "" {
+		return n
+	}
+	return s.cli()
+}
+
+// requestMachine is the machine a request came from: its forwarding
+// machine through a worker's agent gateway, else 0 (the server's).
+func requestMachine(ctx context.Context) int64 {
+	if id := db.ActingMachine(ctx); id != nil {
+		return *id
+	}
+	return 0
 }
 
 func agentSocketHint(url, path, cli string) string {

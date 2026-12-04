@@ -168,7 +168,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Released task %d", id) })
 	}
-	return usagef("task %s: unknown", v)
+	return missingf("task %s: unknown", v)
 }
 
 // runTaskAsk is `task ask ID --question TEXT [--option O]... [--wait]`: a

@@ -414,3 +414,54 @@ func TestTaskPickupBrief(t *testing.T) {
 		t.Fatalf("completed brief:\n%s", brief)
 	}
 }
+
+// The pickup brief is self-contained (ADR 0028): how to reach Stage, the
+// task, how to claim it and how to work, ask, report and release it over
+// MCP, the CLI and HTTP. A claim brief also names the HTTP routes.
+func TestPickupBriefInterfaces(t *testing.T) {
+	e := newEnv(t)
+	p := e.project("/w/pickup")
+	tk := e.task(p.ID, "Pickup work", map[string]any{"prompt": "Write the parser."})
+	var plain map[string]any
+	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &plain)
+	if _, ok := plain["brief"]; ok {
+		t.Fatalf("plain task detail carries a brief: %v", plain["brief"])
+	}
+	e.must("GET", fmt.Sprintf("/api/tasks/%d?brief=0", tk.ID), nil, 200, &plain)
+	if _, ok := plain["brief"]; ok {
+		t.Fatal("brief=0 carries a brief")
+	}
+	var out struct {
+		ID    int64  `json:"id"`
+		Brief string `json:"brief"`
+	}
+	e.must("GET", fmt.Sprintf("/api/tasks/%d?brief=1", tk.ID), nil, 200, &out)
+	for _, want := range []string{
+		"<stage-interfaces>", "never install one", "mcp --profile runner", "Stage-Caller-Session",
+		"Write the parser.",
+		fmt.Sprintf("<stage-pickup task=\"%d\">", tk.ID), fmt.Sprintf("claim_task {taskId: %d}", tk.ID), fmt.Sprintf("HTTP POST /api/tasks/%d/claim", tk.ID),
+		fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task done %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
+		fmt.Sprintf("POST /api/tasks/%d/release", tk.ID),
+	} {
+		if !strings.Contains(out.Brief, want) {
+			t.Fatalf("pickup brief lacks %q:\n%s", want, out.Brief)
+		}
+	}
+	if strings.Contains(out.Brief, "You claimed task") {
+		t.Fatalf("pickup brief says the task is claimed:\n%s", out.Brief)
+	}
+	e.must("GET", fmt.Sprintf("/api/tasks/%d?brief=yes", tk.ID), nil, 400, nil)
+
+	var claim claimOut
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/claim", tk.ID), nil, nil, &claim); rec.Code != 201 {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{fmt.Sprintf("You claimed task #%d", tk.ID), fmt.Sprintf("POST /api/tasks/%d/journal", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID)} {
+		if !strings.Contains(claim.Brief, want) {
+			t.Fatalf("claim brief lacks %q:\n%s", want, claim.Brief)
+		}
+	}
+	if strings.Contains(claim.Brief, "<stage-interfaces>") {
+		t.Fatalf("claim brief repeats the interfaces block:\n%s", claim.Brief)
+	}
+}
