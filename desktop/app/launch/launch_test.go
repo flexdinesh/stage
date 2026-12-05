@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -657,23 +658,84 @@ func TestDiagnostics(t *testing.T) {
 	}
 }
 
-func TestLoginStartup(t *testing.T) {
+// TestAppAtLogin: "Open the app at login" is MyGo's login item only; the
+// service is not touched.
+func TestAppAtLogin(t *testing.T) {
 	cli := newFakeCLI(t)
-	cli.verb("enable", 0, 0, `{"code":0}`)
-	cli.verb("disable", 0, 7, `{"code":7,"message":"definition is shadowed"}`)
 	var on atomic.Bool
 	h := newLauncher(t, cli, func(c *Config) {
 		c.OpenAtLogin = on.Load
 		c.SetOpenAtLogin = func(v bool) error { on.Store(v); return nil }
 	})
-	if err := h.l.SetLoginStartup(context.Background(), true); err != nil {
-		t.Fatal(err)
+	if h.l.AppAtLogin() {
+		t.Fatal("on before set")
 	}
-	if !h.l.LoginStartup() || !cli.called("service enable --exe "+cli.exe+" --json") {
-		t.Fatalf("enable: %v %v", h.l.LoginStartup(), cli.calls())
+	if err := h.l.SetAppAtLogin(true); err != nil || !h.l.AppAtLogin() {
+		t.Fatalf("set on: %v %v", err, h.l.AppAtLogin())
 	}
-	err := h.l.SetLoginStartup(context.Background(), false)
-	if err == nil || !strings.Contains(err.Error(), "definition is shadowed") || h.l.LoginStartup() {
+	if err := h.l.SetAppAtLogin(false); err != nil || h.l.AppAtLogin() {
+		t.Fatalf("set off: %v %v", err, h.l.AppAtLogin())
+	}
+	if cli.called("service") {
+		t.Fatalf("service touched: %v", cli.calls())
+	}
+	bare := newLauncher(t, newFakeCLI(t), nil)
+	if bare.l.AppAtLogin() || bare.l.SetAppAtLogin(true) == nil {
+		t.Fatal("no login item: want false and an error")
+	}
+}
+
+// TestBackgroundAtLogin: "Run Stage in the background at login" reads the
+// server service's definition.loginStartup and sets it with `service
+// enable|disable`; the app's login item is not touched.
+func TestBackgroundAtLogin(t *testing.T) {
+	cli := newFakeCLI(t)
+	cli.verb("status", 0, 4, statusJSON("/run/s.sock", 4, `"definition":{"present":true,"loginStartup":true}`))
+	cli.verb("enable", 0, 0, `{"code":0}`)
+	cli.verb("disable", 0, 7, `{"code":7,"message":"definition is shadowed"}`)
+	var item atomic.Bool
+	h := newLauncher(t, cli, func(c *Config) {
+		c.OpenAtLogin = item.Load
+		c.SetOpenAtLogin = func(v bool) error { item.Store(v); return nil }
+	})
+	ctx := context.Background()
+	if on, err := h.l.BackgroundAtLogin(ctx); err != nil || !on {
+		t.Fatalf("get: %v %v", on, err)
+	}
+	if err := h.l.SetBackgroundAtLogin(ctx, true); err != nil || !cli.called("service enable --exe "+cli.exe+" --json") {
+		t.Fatalf("enable: %v %v", err, cli.calls())
+	}
+	err := h.l.SetBackgroundAtLogin(ctx, false)
+	if err == nil || err.Error() != "stage service disable: definition is shadowed" {
 		t.Fatalf("disable: %v", err)
+	}
+	if item.Load() || cli.called("worker service enable") {
+		t.Fatalf("login item %v, calls %v", item.Load(), cli.calls())
+	}
+	cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, `"definition":{"present":true,"loginStartup":false}`))
+	if on, err := h.l.BackgroundAtLogin(ctx); err != nil || on {
+		t.Fatalf("get off: %v %v", on, err)
+	}
+	cli.verb("status", 0, 1, "not json")
+	if _, err := h.l.BackgroundAtLogin(ctx); err == nil || !strings.Contains(err.Error(), "stage service status exited 1") {
+		t.Fatalf("no report: %v", err)
+	}
+}
+
+// TestBackgroundAtLoginDev: a development run manages no service: the
+// setting reads false and refuses a change, without running the CLI.
+func TestBackgroundAtLoginDev(t *testing.T) {
+	srv := newFakeServer(t)
+	cli := newFakeCLI(t)
+	h := newLauncher(t, cli, func(c *Config) { c.Dev, c.DevSocket = true, srv.sock })
+	h.start(t)
+	if on, err := h.l.BackgroundAtLogin(context.Background()); on || err != nil {
+		t.Fatalf("get: %v %v", on, err)
+	}
+	if err := h.l.SetBackgroundAtLogin(context.Background(), true); !errors.Is(err, ErrServiceDev) {
+		t.Fatalf("set: %v", err)
+	}
+	if cli.called("service") || cli.called("worker") {
+		t.Fatalf("calls %v", cli.calls())
 	}
 }

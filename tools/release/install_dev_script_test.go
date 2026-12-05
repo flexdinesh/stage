@@ -132,6 +132,8 @@ func newDevFixture(t *testing.T) *devFixture {
 	writeFile(t, filepath.Join(src, "server", "internal", "install", "install.go"), "package install\n")
 	f.base = commitAll(t, src, "build interface")
 	writeFile(t, filepath.Join(src, "main.txt"), "main\n")
+	// main's CLI knows --no-service; base and its branches predate it.
+	writeFile(t, filepath.Join(src, "server", "internal", "cli", "install.go"), "package cli\n\n// fs.BoolVar(&o.NoService, \"no-service\", false, \"\")\n")
 	f.main = commitAll(t, src, "main head")
 	git(t, src, "switch", "-q", "-c", "feature", f.base)
 	writeFile(t, filepath.Join(src, "feature.txt"), "feature\n")
@@ -680,5 +682,26 @@ func TestUninstallDevPurgeMacPaths(t *testing.T) {
 		if !f.exists(p) {
 			t.Fatalf("%s removed", p)
 		}
+	}
+}
+
+// --no-service reaches the built CLI when the commit knows it; an older
+// commit is refused before building.
+func TestInstallDevNoService(t *testing.T) {
+	f := newDevFixture(t)
+	before := f.state()
+	r := f.run("install-dev.sh", nil, "--headless", "--no-service", f.main)
+	if r.code != 0 || len(r.cli) != 1 || !strings.HasSuffix(r.cli[0], " --headless --no-service") || r.recorded != f.main {
+		t.Fatalf("exit %d, cli %v, installed %q:\n%s", r.code, r.cli, r.recorded, r.out)
+	}
+	f.clean(before)
+	r = f.run("install-dev.sh", nil, "--headless", "--no-service", f.feature)
+	if r.code != 7 || len(r.mise) != 0 || len(r.cli) != 0 {
+		t.Fatalf("older commit: exit %d, mise %v, cli %v:\n%s", r.code, r.mise, r.cli, r.out)
+	}
+	mustContain(t, r, "predates --no-service")
+	f.clean(before)
+	if r := f.run("install-dev.sh", nil, "--help"); r.code != 0 || !strings.Contains(r.out, "--no-service") {
+		t.Fatalf("--help: exit %d:\n%s", r.code, r.out)
 	}
 }

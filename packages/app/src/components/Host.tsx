@@ -1,7 +1,8 @@
 // Host-managed connection UI (desktop): the connection screen shown until the
 // active Stage server first answers, the banner for later trouble, and the
-// desktop app's lines and controls in Settings > General > Info (login
-// startup, this machine as a worker of another server: state, leave). A host
+// desktop app's lines and controls in Settings > General > Info (background
+// and app login startup, this machine as a worker of another server: state,
+// leave). A host
 // without `platform.host` (the browser) renders none of it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -24,7 +25,7 @@ import {
   type HostAction,
 } from "../lib/host.ts";
 import { useHostState } from "../lib/hostState.ts";
-import type { HostServices, HostState, HostWorker, HostWorkerControl } from "../platform/index.ts";
+import type { HostServices, HostState, HostWorker, HostWorkerControl, LoginStartup } from "../platform/index.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { Step, Steps } from "./Steps.tsx";
 import { DesktopAccessGate } from "./DesktopAccess.tsx";
@@ -550,49 +551,77 @@ export function useDesktopInfo(): DesktopInfo | null {
   };
 }
 
-/** The desktop app's controls in Info: Open Stage at login, and this machine's worker when it joined another server. */
+/**
+ * The desktop app's controls in Info: Run Stage in the background at login (this machine's service, the worker's
+ * while it is one; not for a remote, nor in a development run), Open the app at login, and this machine's worker when
+ * it joined another server.
+ */
 export function DesktopControls() {
   const { host } = usePlatform();
   const state = useHostState();
-  const qc = useQueryClient();
-  const login = useQuery({
-    queryKey: keys.host.loginStartup,
-    queryFn: () => host?.loginStartup.get() ?? Promise.resolve(false),
-    enabled: host !== undefined,
-    refetchInterval: false,
-  });
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<unknown>(null);
   if (host === undefined || state === null) return null;
-  const toggle = (enabled: boolean) => {
-    setSaving(true);
-    setSaveError(null);
-    qc.setQueryData(keys.host.loginStartup, enabled);
-    host.loginStartup
-      .set(enabled)
-      .catch((err: unknown) => setSaveError(err))
-      .finally(() => {
-        setSaving(false);
-        void qc.invalidateQueries({ queryKey: keys.host.loginStartup });
-      });
-  };
   const remote = state.target.kind === "remote";
   const worker = state.worker;
   return (
     <>
-      {remote && worker === null ? null : (
-        <ChoiceRow
-          control={<Checkbox checked={login.data === true} disabled={login.isPending || saving} onChange={(e) => toggle(e.target.checked)} />}
-          detail={worker === null ? "starts hidden, with Stage" : "starts hidden, with the worker"}
+      {state.dev || (remote && worker === null) ? null : (
+        <LoginStartupRow
+          setting={host.backgroundAtLogin}
+          // Per role, so joining or leaving reads the other service's setting.
+          queryKey={[...keys.host.backgroundAtLogin, worker === null ? "server" : "worker"]}
+          detail={worker === null ? "this machine's server" : "the worker"}
         >
-          Open Stage at login
-        </ChoiceRow>
+          Run Stage in the background at login
+        </LoginStartupRow>
       )}
-      <ErrorText error={saveError ?? login.error} />
+      <LoginStartupRow setting={host.openAppAtLogin} queryKey={keys.host.openAppAtLogin} detail="opens hidden">
+        Open the app at login
+      </LoginStartupRow>
       {host.worker === undefined || worker === null ? null : (
         // Keyed by the join, so a confirm left open never carries over to a later join.
         <JoinedWorker key={`${worker.url} ${worker.machineId}`} worker={worker} control={host.worker} />
       )}
+    </>
+  );
+}
+
+/** One login startup setting: its real state from the host, saved on change; a failed read or save shows below it. */
+function LoginStartupRow({
+  setting,
+  queryKey,
+  detail,
+  children,
+}: {
+  setting: LoginStartup;
+  queryKey: readonly string[];
+  detail: string;
+  children: ReactNode;
+}) {
+  const qc = useQueryClient();
+  const current = useQuery({ queryKey, queryFn: () => setting.get(), refetchInterval: false });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const toggle = (enabled: boolean) => {
+    setSaving(true);
+    setSaveError(null);
+    qc.setQueryData(queryKey, enabled);
+    setting
+      .set(enabled)
+      .catch((err: unknown) => setSaveError(err))
+      .finally(() => {
+        setSaving(false);
+        void qc.invalidateQueries({ queryKey });
+      });
+  };
+  return (
+    <>
+      <ChoiceRow
+        control={<Checkbox checked={current.data === true} disabled={current.isPending || saving} onChange={(e) => toggle(e.target.checked)} />}
+        detail={detail}
+      >
+        {children}
+      </ChoiceRow>
+      <ErrorText error={saveError ?? current.error} />
     </>
   );
 }

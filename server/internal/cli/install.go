@@ -68,6 +68,7 @@ func runInstall(ctx context.Context, env Env, args []string) error {
 	fs.BoolVar(&headless, "headless", false, "CLI/server only")
 	fs.BoolVar(&desktop, "desktop", false, "desktop app with its CLI/server (default)")
 	fs.StringVar(&o.CLIName, "cli-name", "", "name of the CLI on PATH (default the identity)")
+	fs.BoolVar(&o.NoService, "no-service", false, "headless: do not start the server service on a fresh install")
 	if err := parseFlags(env, fs, args); err != nil {
 		return err
 	}

@@ -99,7 +99,7 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 		name = "worker service"
 	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return usagef("%s: want start|stop|restart|status|logs|enable|disable|uninstall", name)
+		return usagef("%s: want start|stop|restart|status|logs|enable|disable|linger|uninstall", name)
 	}
 	verb, rest := args[0], args[1:]
 	fs := flag.NewFlagSet(name+" "+verb, flag.ContinueOnError)
@@ -108,7 +108,14 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 	var exe string
 	var wait time.Duration
 	var n int
-	var follow bool
+	var follow, noLogin bool
+	var lingerOn bool
+	if verb == "linger" {
+		if len(rest) == 0 || (rest[0] != "on" && rest[0] != "off") {
+			return usagef("%s linger: want on|off", name)
+		}
+		lingerOn, rest = rest[0] == "on", rest[1:]
+	}
 	switch verb {
 	case "start", "restart":
 		def := service.DefaultStartWait
@@ -117,6 +124,7 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 		}
 		fs.StringVar(&exe, "exe", "", "executable the service runs (default this CLI)")
 		fs.DurationVar(&wait, "wait", def, "wait this long for readiness (0: return once requested)")
+		fs.BoolVar(&noLogin, "no-login-startup", false, "keep login startup off when this first registers the service")
 	case "stop", "uninstall":
 		fs.DurationVar(&wait, "wait", service.DefaultStopWait, "wait this long for the process to exit")
 	case "enable":
@@ -124,9 +132,9 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 	case "logs":
 		fs.IntVar(&n, "n", 100, "number of recent lines")
 		fs.BoolVar(&follow, "f", false, "follow")
-	case "status", "disable":
+	case "status", "disable", "linger":
 	default:
-		return usagef("%s %s: unknown (want start|stop|restart|status|logs|enable|disable|uninstall)", name, verb)
+		return usagef("%s %s: unknown (want start|stop|restart|status|logs|enable|disable|linger|uninstall)", name, verb)
 	}
 	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -162,15 +170,17 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 	var rep service.Report
 	switch verb {
 	case "start":
-		rep = c.Start(ctx, service.StartOptions{Exe: exe, Wait: wait})
+		rep = c.Start(ctx, service.StartOptions{Exe: exe, Wait: wait, NoLoginStartup: noLogin})
 	case "restart":
-		rep = c.Restart(ctx, service.StartOptions{Exe: exe, Wait: wait})
+		rep = c.Restart(ctx, service.StartOptions{Exe: exe, Wait: wait, NoLoginStartup: noLogin})
 	case "stop":
 		rep = c.Stop(ctx, wait)
 	case "enable":
 		rep = c.Enable(ctx, exe)
 	case "disable":
 		rep = c.Disable(ctx)
+	case "linger":
+		rep = c.Linger(ctx, lingerOn)
 	case "uninstall":
 		rep = c.Uninstall(ctx, wait)
 	}

@@ -24,7 +24,7 @@ export function desktopWorker(native: NativeWorker): HostWorkerControl {
 }
 
 /**
- * The connection state store over the shell's state events, plus login startup, navigation and (when the shell
+ * The connection state store over the shell's state events, plus the two login startup settings, navigation and (when the shell
  * has them) server switching and the worker.
  */
 export function desktopHost(
@@ -61,9 +61,13 @@ export function desktopHost(
       restartServer: () => native.restartServer(),
       diagnostics: () => native.diagnostics(),
     },
-    loginStartup: {
-      get: () => native.loginStartup(),
-      set: (enabled) => native.setLoginStartup(enabled),
+    backgroundAtLogin: {
+      get: () => native.backgroundAtLogin(),
+      set: (enabled) => native.setBackgroundAtLogin(enabled),
+    },
+    openAppAtLogin: {
+      get: () => native.appAtLogin(),
+      set: (enabled) => native.setAppAtLogin(enabled),
     },
     ...(servers === undefined ? {} : { servers: desktopServers(servers) }),
     ...(worker === undefined ? {} : { worker: desktopWorker(worker) }),

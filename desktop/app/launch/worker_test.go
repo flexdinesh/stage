@@ -145,40 +145,51 @@ func TestWorkerPublicURLMatch(t *testing.T) {
 }
 
 // TestJoinWorker: join, uninstall this machine's server service, start
-// the worker service; login startup moves to the worker.
+// the worker service; it keeps the server service's login startup
+// (`--no-login-startup` when that was off), with no enable call.
 func TestJoinWorker(t *testing.T) {
-	rs := newRemoteServer(t)
-	cli := newFakeCLI(t)
-	tg := &targets{}
-	cfg, _, rt := withServers(t, rs.url(t), true, tg)
-	cli.verb("worker-status", 0, 0, notJoinedJSON)
-	cli.after("worker-status", "worker join", 0, workerJSON("running", true, true, rt.URL, "online", "", false))
-	cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, `"definition":{"loginStartup":true}`))
-	var joined joinedLog
-	h := newLauncher(t, cli, func(c *Config) { cfg(c); c.OnWorker = joined.on })
-	h.start(t)
-	link := rt.URL + "/join#stage_pc_1_secret"
-	if err := h.l.JoinWorker(context.Background(), link); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"worker join --json " + link,
-		"service uninstall --wait 30s --json",
-		"worker service start --exe " + cli.exe + " --wait 30s --json",
-		"worker service enable --exe " + cli.exe + " --json",
-	}
-	if got := callsSince(cli, "worker join"); !slices.Equal(got, want) {
-		t.Fatalf("calls\n%q\nwant\n%q", got, want)
-	}
-	s := h.l.State()
-	if s.Worker == nil || s.Worker.Status != WorkerOnline || *s.Worker.ServerID != rt.ID || s.Phase != PhaseReady {
-		t.Fatalf("state %+v worker %+v", s, s.Worker)
-	}
-	if got := joined.values(); !slices.Equal(got, []bool{true}) {
-		t.Fatalf("OnWorker %v", got)
-	}
-	if err := h.l.JoinWorker(context.Background(), link); err == nil || !strings.Contains(err.Error(), "already a worker of Box") {
-		t.Fatalf("second join: %v", err)
+	for _, login := range []bool{true, false} {
+		t.Run(fmt.Sprintf("login %v", login), func(t *testing.T) {
+			rs := newRemoteServer(t)
+			cli := newFakeCLI(t)
+			tg := &targets{}
+			cfg, _, rt := withServers(t, rs.url(t), true, tg)
+			cli.verb("worker-status", 0, 0, notJoinedJSON)
+			cli.after("worker-status", "worker join", 0, workerJSON("running", true, true, rt.URL, "online", "", login))
+			cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, fmt.Sprintf(`"definition":{"present":true,"loginStartup":%v}`, login)))
+			var joined joinedLog
+			h := newLauncher(t, cli, func(c *Config) { cfg(c); c.OnWorker = joined.on })
+			h.start(t)
+			link := rt.URL + "/join#stage_pc_1_secret"
+			if err := h.l.JoinWorker(context.Background(), link); err != nil {
+				t.Fatal(err)
+			}
+			start := "worker service start --exe " + cli.exe + " --wait 30s --json"
+			if !login {
+				start = "worker service start --exe " + cli.exe + " --wait 30s --no-login-startup --json"
+			}
+			want := []string{
+				"worker join --json " + link,
+				"service uninstall --wait 30s --json",
+				start,
+			}
+			if got := callsSince(cli, "worker join"); !slices.Equal(got, want) {
+				t.Fatalf("calls\n%q\nwant\n%q", got, want)
+			}
+			s := h.l.State()
+			if s.Worker == nil || s.Worker.Status != WorkerOnline || *s.Worker.ServerID != rt.ID || s.Phase != PhaseReady {
+				t.Fatalf("state %+v worker %+v", s, s.Worker)
+			}
+			if got := joined.values(); !slices.Equal(got, []bool{true}) {
+				t.Fatalf("OnWorker %v", got)
+			}
+			if on, err := h.l.BackgroundAtLogin(context.Background()); err != nil || on != login {
+				t.Fatalf("background at login %v %v, want %v", on, err, login)
+			}
+			if err := h.l.JoinWorker(context.Background(), link); err == nil || !strings.Contains(err.Error(), "already a worker of Box") {
+				t.Fatalf("second join: %v", err)
+			}
+		})
 	}
 }
 
@@ -258,36 +269,91 @@ func TestJoinWorkerFails(t *testing.T) {
 }
 
 // TestLeaveWorker: from the worker screen, leaving stops the worker,
-// leaves the main server, moves login startup back and starts this
-// machine's server.
+// leaves the main server and starts this machine's server, which keeps
+// the worker service's login startup (`--no-login-startup` when that was
+// off), with no enable call.
 func TestLeaveWorker(t *testing.T) {
+	for _, login := range []bool{true, false} {
+		t.Run(fmt.Sprintf("login %v", login), func(t *testing.T) {
+			srv := newFakeServer(t)
+			cli := newFakeCLI(t)
+			joinedTo(cli, "https://stage.example.com", login)
+			cli.after("worker-status", "worker leave", 0, notJoinedJSON)
+			cli.verb("start", 0, 0, reportJSON(0, "ok", "", statusJSON(srv.sock, 0, "")))
+			var joined joinedLog
+			h := newLauncher(t, cli, func(c *Config) { c.OnWorker = joined.on })
+			if s := h.start(t); s.Phase != PhaseWorker {
+				t.Fatalf("state %+v", s)
+			}
+			if err := h.l.LeaveWorker(context.Background(), false); err != nil {
+				t.Fatal(err)
+			}
+			s := waitState(t, h.l, "this machine's server", func(s State) bool { return s.Phase == PhaseReady })
+			if s.Worker != nil || s.Server == nil || s.Server.Socket != srv.sock {
+				t.Fatalf("state %+v", s)
+			}
+			start := "service start --exe " + cli.exe + " --wait 30s --json"
+			if !login {
+				start = "service start --exe " + cli.exe + " --wait 30s --no-login-startup --json"
+			}
+			want := []string{
+				"worker service uninstall --wait 30s --json",
+				"worker leave --json",
+				start,
+			}
+			if got := callsSince(cli, "worker service uninstall"); len(got) < 3 || !slices.Equal(got[:3], want) {
+				t.Fatalf("calls\n%q\nwant\n%q", got, want)
+			}
+			if got := joined.values(); !slices.Equal(got, []bool{true, false}) {
+				t.Fatalf("OnWorker %v", got)
+			}
+			// Registered: a later start or restart no longer opts out.
+			if err := h.l.RestartServer(); err != nil {
+				t.Fatal(err)
+			}
+			h.settled(t)
+			if !cli.called("service restart --exe " + cli.exe + " --wait 30s --json") {
+				t.Fatalf("restart: %v", cli.calls())
+			}
+		})
+	}
+}
+
+// TestLeaveWorkerRemoteKeepsChoice: leaving while a remote is active
+// starts nothing; this machine's server, once started, still keeps the
+// worker's login startup off. A retry after a partial leave (the worker
+// service already gone) keeps the first attempt's choice.
+func TestLeaveWorkerRemoteKeepsChoice(t *testing.T) {
+	rs := newRemoteServer(t)
 	srv := newFakeServer(t)
 	cli := newFakeCLI(t)
-	joinedTo(cli, "https://stage.example.com", true)
-	cli.after("worker-status", "worker leave", 0, notJoinedJSON)
+	cfg, _, rt := withServers(t, rs.url(t), true, &targets{})
+	joinedTo(cli, rt.URL, false)
 	cli.verb("start", 0, 0, reportJSON(0, "ok", "", statusJSON(srv.sock, 0, "")))
-	var joined joinedLog
-	h := newLauncher(t, cli, func(c *Config) { c.OnWorker = joined.on })
-	if s := h.start(t); s.Phase != PhaseWorker {
-		t.Fatalf("state %+v", s)
+	cli.write("worker-leave.code", "1")
+	cli.write("worker-leave.err", "error: leave: connection refused\n")
+	h := newLauncher(t, cli, cfg)
+	h.start(t)
+	waitState(t, h.l, "worker", func(s State) bool { return s.Worker != nil })
+	if err := h.l.LeaveWorker(context.Background(), false); err == nil {
+		t.Fatal("leave: want an error")
 	}
-	if err := h.l.LeaveWorker(context.Background(), false); err != nil {
+	// The worker service is gone now: its status has no definition.
+	cli.verb("worker-status", 0, 0, strings.Replace(workerJSON("not-installed", false, true, rt.URL, "", "", false), `"present":true`, `"present":false`, 1))
+	cli.after("worker-status", "worker leave --local", 0, notJoinedJSON)
+	cli.write("worker-leave.code", "0")
+	if err := h.l.LeaveWorker(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"worker service uninstall --wait 30s --json",
-		"worker leave --json",
-		"service enable --exe " + cli.exe + " --json",
+	if cli.called("service start") || cli.called("service enable") {
+		t.Fatalf("remote active: this machine's server touched: %v", cli.calls())
 	}
-	if got := callsSince(cli, "worker service uninstall")[:3]; !slices.Equal(got, want) {
-		t.Fatalf("calls\n%q\nwant\n%q", got, want)
+	if err := h.l.Switch(target.LocalID); err != nil {
+		t.Fatal(err)
 	}
-	s := waitState(t, h.l, "this machine's server", func(s State) bool { return s.Phase == PhaseReady })
-	if s.Worker != nil || s.Server == nil || s.Server.Socket != srv.sock {
-		t.Fatalf("state %+v", s)
-	}
-	if got := joined.values(); !slices.Equal(got, []bool{true, false}) {
-		t.Fatalf("OnWorker %v", got)
+	waitState(t, h.l, "this machine's server", func(s State) bool { return s.Phase == PhaseReady && !s.Target.Remote() })
+	if !cli.called("service start --exe " + cli.exe + " --wait 30s --no-login-startup --json") {
+		t.Fatalf("calls %v", cli.calls())
 	}
 }
 
@@ -341,26 +407,32 @@ func TestRestartWorker(t *testing.T) {
 	}
 }
 
-// TestWorkerLoginStartup: while a worker, login startup is the worker
-// service's, also with a remote active.
-func TestWorkerLoginStartup(t *testing.T) {
+// TestWorkerBackgroundAtLogin: while a worker, "Run Stage in the
+// background at login" is the worker service's login startup, also with a
+// remote active.
+func TestWorkerBackgroundAtLogin(t *testing.T) {
 	rs := newRemoteServer(t)
 	cli := newFakeCLI(t)
 	cfg, _, rt := withServers(t, rs.url(t), true, &targets{})
-	joinedTo(cli, rt.URL, false)
+	joinedTo(cli, rt.URL, true)
 	h := newLauncher(t, cli, cfg)
 	h.start(t)
 	waitState(t, h.l, "worker", func(s State) bool { return s.Worker != nil })
-	if err := h.l.SetLoginStartup(context.Background(), true); err != nil {
+	ctx := context.Background()
+	if on, err := h.l.BackgroundAtLogin(ctx); err != nil || !on {
+		t.Fatalf("get: %v %v", on, err)
+	}
+	if err := h.l.SetBackgroundAtLogin(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.l.SetLoginStartup(context.Background(), false); err != nil {
+	if err := h.l.SetBackgroundAtLogin(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if !cli.called("worker service enable --exe "+cli.exe+" --json") || !cli.called("worker service disable --json") || cli.called("service enable") {
+	if !cli.called("worker service enable --exe "+cli.exe+" --json") || !cli.called("worker service disable --json") ||
+		cli.called("service enable") || cli.called("service disable") || cli.called("service status") {
 		t.Fatalf("calls %v", cli.calls())
 	}
-	d := h.l.Diagnostics(context.Background())
+	d := h.l.Diagnostics(ctx)
 	if !strings.Contains(d, "worker     machine 4 of Box") || !strings.Contains(d, "stage worker service status --json") {
 		t.Fatalf("diagnostics:\n%s", d)
 	}

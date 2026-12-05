@@ -101,6 +101,7 @@ type status struct {
 		APIVersion int    `json:"apiVersion"`
 	} `json:"stage"`
 	Definition struct {
+		Present      bool `json:"present"`
 		LoginStartup bool `json:"loginStartup"`
 	} `json:"definition"`
 	Problems []struct {

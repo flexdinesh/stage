@@ -375,8 +375,10 @@ func (l *Launcher) workerOp() (func(), error) {
 // then this machine's own server service is uninstalled (one role per
 // identity; its data stays) and the worker service started. When the
 // server service cannot be uninstalled, or no service manager can run
-// the worker, the join is undone (`worker leave`). Login startup moves
-// from the server service to the worker service.
+// the worker, the join is undone (`worker leave`). The worker service
+// keeps the server service's login startup: it starts with
+// `--no-login-startup` when that was off (a fresh definition's default is
+// on).
 func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 	release, err := l.workerOp()
 	if err != nil {
@@ -393,9 +395,11 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 	if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "join", "--json", link); err != nil {
 		return fmt.Errorf("join: %w", err)
 	}
-	login := false
-	if st, _, _ := l.status(ctx); st != nil {
-		login = st.Definition.LoginStartup
+	// Read before the uninstall removes it. Without a server definition, a
+	// leave's pending choice stands (its server service is not registered yet).
+	noLogin := l.pendingNoLogin()
+	if st, _, _ := l.status(ctx); st != nil && st.Definition.Present {
+		noLogin = !st.Definition.LoginStartup
 	}
 	undo := func(cause error) error {
 		if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "leave", "--json"); err != nil {
@@ -409,7 +413,11 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 		return undo(fmt.Errorf("this machine's Stage server could not be stopped: %w", err))
 	}
 	l.setWorker(l.workerFrom(l.workerStatus(ctx))) // joined: the local stream and probe stop
-	_, err = l.workerAction(ctx, l.t.Start, true, "worker", "service", "start", "--exe", cli, "--wait", "30s", "--json")
+	args := []string{"worker", "service", "start", "--exe", cli, "--wait", "30s"}
+	if noLogin {
+		args = append(args, "--no-login-startup")
+	}
+	_, err = l.workerAction(ctx, l.t.Start, true, append(args, "--json")...)
 	var ce *CommandError
 	if errors.As(err, &ce) && ce.Code == codeUnavailable {
 		return undo(fmt.Errorf("the worker needs a per-user service manager: %w", err))
@@ -417,11 +425,7 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 	if err != nil {
 		l.cfg.Logf("launch: worker service start: %v", err)
 	}
-	if login {
-		if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "service", "enable", "--exe", cli, "--json"); err != nil {
-			l.cfg.Logf("launch: worker login startup: %v", err)
-		}
-	}
+	l.setPendingNoLogin(false) // the worker service carries it now
 	l.refreshWorker(ctx)
 	return nil
 }
@@ -429,8 +433,10 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 // LeaveWorker stops this machine's worker (`worker service uninstall`)
 // and leaves its main server (`worker leave`, which removes the machine
 // there; local: only deletes the local config, for a main server that is
-// unreachable or already removed it). Login startup moves back to the
-// server service; with this machine's target active its server starts.
+// unreachable or already removed it). With this machine's target active
+// its server starts; the server service keeps the worker service's login
+// startup: the next `service start|restart` passes `--no-login-startup`
+// when that was off (a fresh definition's default is on).
 func (l *Launcher) LeaveWorker(ctx context.Context, local bool) error {
 	release, err := l.workerOp()
 	if err != nil {
@@ -442,7 +448,11 @@ func (l *Launcher) LeaveWorker(ctx context.Context, local bool) error {
 		l.setWorker(nil)
 		return nil
 	}
-	login := s.Definition.LoginStartup
+	// Read before the uninstall removes it; a retry after a partial leave
+	// keeps the first attempt's choice.
+	if s.Definition.Present {
+		l.setPendingNoLogin(!s.Definition.LoginStartup)
+	}
 	if _, err := l.workerAction(ctx, l.t.Restart, false, "worker", "service", "uninstall", "--wait", "30s", "--json"); err != nil {
 		var ce *CommandError
 		if !errors.As(err, &ce) || ce.Code != codeUnavailable {
@@ -458,13 +468,23 @@ func (l *Launcher) LeaveWorker(ctx context.Context, local bool) error {
 		l.refreshWorker(ctx)
 		return fmt.Errorf("leave: %w", err)
 	}
-	if login {
-		if _, err := l.workerAction(ctx, l.t.Command, false, "service", "enable", "--exe", l.cfg.CLI, "--json"); err != nil {
-			l.cfg.Logf("launch: server login startup: %v", err)
-		}
-	}
 	l.refreshWorker(ctx)
 	return nil
+}
+
+// pendingNoLogin reports whether the next `service start|restart` passes
+// `--no-login-startup`: a leave whose worker service had login startup
+// off, until this machine's server service is registered.
+func (l *Launcher) pendingNoLogin() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.noLogin
+}
+
+func (l *Launcher) setPendingNoLogin(v bool) {
+	l.mu.Lock()
+	l.noLogin = v
+	l.mu.Unlock()
 }
 
 // RestartWorker restarts the worker service onto the bundled CLI (`worker

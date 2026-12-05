@@ -81,6 +81,8 @@ type world struct {
 	// stuck: a stop leaves the server draining (deactivating, lock held).
 	stuck  bool
 	linger string
+	// lingerRefused: loginctl enable-linger/disable-linger fails (polkit).
+	lingerRefused bool
 }
 
 func newWorld(t *testing.T, goos string) *world {
@@ -276,6 +278,16 @@ func (w *world) Run(_ context.Context, c Cmd) (Result, error) {
 	case "journalctl":
 		return Result{Stdout: "line one\nline two\n"}, nil
 	case "loginctl":
+		if len(c.Args) > 0 && (c.Args[0] == "enable-linger" || c.Args[0] == "disable-linger") {
+			if w.lingerRefused {
+				return Result{Code: 1, Stderr: "Could not enable linger: Access denied\n"}, nil
+			}
+			w.linger = "no"
+			if c.Args[0] == "enable-linger" {
+				w.linger = "yes"
+			}
+			return Result{}, nil
+		}
 		return Result{Stdout: w.linger + "\n"}, nil
 	case "launchctl":
 		return w.launchctl(c.Args), nil

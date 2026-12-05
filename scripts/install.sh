@@ -5,9 +5,9 @@
 # the one archive this machine needs into a temp dir, verifies its sha256,
 # then runs that release's own CLI, `stage install --from DIR`, which
 # verifies everything again and installs (locking, swap, links, desktop
-# entry, service restart, rollback). Never run it as root.
+# entry, service start or restart, rollback). Never run it as root.
 #
-#   sh install.sh [--headless] [--version X.Y.Z] [--cli-name NAME]
+#   sh install.sh [--headless] [--no-service] [--version X.Y.Z] [--cli-name NAME]
 #
 # While the repository is private, run it with an authenticated gh:
 #   gh api repos/flexdinesh/stage/contents/scripts/install.sh \
@@ -31,9 +31,10 @@ usage() {
   cat <<'EOF'
 Install Stage (https://github.com/flexdinesh/stage) for this user.
 
-  sh install.sh [--headless] [--version X.Y.Z] [--cli-name NAME]
+  sh install.sh [--headless] [--no-service] [--version X.Y.Z] [--cli-name NAME]
 
   --headless       CLI/server only (remote machines; no desktop app)
+  --no-service     headless: do not start the server as a per-user service
   --version X      install this version instead of the latest stable one
   --cli-name NAME  name of the CLI in ~/.local/bin (default: stage)
 
@@ -41,10 +42,11 @@ Updating later: stage update. Removing: stage uninstall (keeps your data).
 EOF
 }
 
-MODE=desktop VERSION='' CLI_NAME=''
+MODE=desktop VERSION='' CLI_NAME='' NO_SERVICE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) MODE=headless ;;
+    --no-service) NO_SERVICE=1 ;;
     --version)
       [ $# -ge 2 ] || fail "--version needs a value" "" 2
       VERSION=${2#v}
@@ -200,4 +202,5 @@ chmod 755 "$CLI"
 set -- install --from "$TMP/assets"
 if [ "$MODE" = headless ]; then set -- "$@" --headless; else set -- "$@" --desktop; fi
 if [ -n "$CLI_NAME" ]; then set -- "$@" --cli-name "$CLI_NAME"; fi
+if [ "$NO_SERVICE" = 1 ]; then set -- "$@" --no-service; fi
 "$CLI" "$@"

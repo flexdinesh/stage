@@ -190,8 +190,10 @@ const native: DesktopNative = {
   copyText: (text) => navigator.clipboard.writeText(text),
   openExternal: (url) => Promise.resolve(void window.open(url, "_blank", "noopener")),
   openApp: () => Promise.resolve(),
-  loginStartup: () => Promise.resolve(false),
-  setLoginStartup: () => Promise.resolve(),
+  backgroundAtLogin: () => Promise.resolve(true),
+  setBackgroundAtLogin: () => Promise.resolve(),
+  appAtLogin: () => Promise.resolve(false),
+  setAppAtLogin: () => Promise.resolve(),
 };
 
 let entries: HostServerEntry[] = [local, box, lab].map((t) => ({

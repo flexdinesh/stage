@@ -253,7 +253,7 @@ export interface HostConnection {
   diagnostics(): Promise<string>;
 }
 
-/** Start the app (and the Stage service) at login. */
+/** A login startup setting of the native host: `get` reads its real state, `set` changes it. Both reject with the host's message. */
 export interface LoginStartup {
   get(): Promise<boolean>;
   set(enabled: boolean): Promise<void>;
@@ -322,7 +322,7 @@ export interface HostServers {
 export interface HostWorkerControl {
   /**
    * Joins the active remote with `link`, a pairing link created on it: this machine's own server stops (its data
-   * stays) and the worker starts. Login startup moves to the worker.
+   * stays) and the worker starts, keeping the server's background-at-login setting.
    */
   join(link: string): Promise<void>;
   /**
@@ -337,7 +337,14 @@ export interface HostWorkerControl {
 /** Host-owned services of a native shell. */
 export interface HostServices {
   connection: HostConnection;
-  loginStartup: LoginStartup;
+  /**
+   * "Run Stage in the background at login": the login startup of this machine's Stage service (the worker service
+   * while this machine is a worker). Neither starts nor stops it, and leaves the app's login item alone. Rejects in a
+   * development run, and while a remote is active and this machine is not its worker.
+   */
+  backgroundAtLogin: LoginStartup;
+  /** "Open the app at login": the app's own login item only (a login launch opens it without a window). */
+  openAppAtLogin: LoginStartup;
   /** Switching between Stage servers; absent when the host connects to one server only. */
   servers?: HostServers;
   /** This machine as a worker of a remote server; absent when the host cannot run one. */

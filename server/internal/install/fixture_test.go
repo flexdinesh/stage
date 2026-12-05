@@ -171,6 +171,9 @@ type fakeService struct {
 	dataDir     string
 	failVersion string // Restart onto this version fails
 	restarts    []string
+	// starts are the versions Start ran; startFails makes Start fail.
+	starts      []string
+	startFails  bool
 	uninstalled bool
 	// worker: this is the worker service (status carries Worker, not Stage).
 	worker bool
@@ -216,6 +219,27 @@ func (f *fakeService) Restart(ctx context.Context, exe string) service.Report {
 	}
 	st := f.status()
 	return service.Report{Code: 0, OK: true, Status: &st}
+}
+
+func (f *fakeService) Start(ctx context.Context, exe string) service.Report {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out, err := exec.CommandContext(ctx, exe, "version", "--json").Output()
+	var pi probeInfo
+	if err == nil {
+		err = json.Unmarshal(out, &pi)
+	}
+	f.starts = append(f.starts, pi.Version)
+	f.exe = exe
+	notes := []string{"login startup on: starts when you log in and stops when you log out (lingering is off); to start it at boot before login: `stage service linger on`"}
+	if err != nil || f.startFails {
+		f.state = "failed"
+		st := f.status()
+		return service.Report{Code: 1, Message: "the server exited", Fix: "check `stage service logs`", Notes: notes, LogTail: []string{"boom"}, Status: &st}
+	}
+	f.state, f.version = "running", pi.Version
+	st := f.status()
+	return service.Report{Code: 0, OK: true, Notes: notes, Status: &st}
 }
 
 func (f *fakeService) Uninstall(context.Context) service.Report {

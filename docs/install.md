@@ -27,6 +27,7 @@ gh api repos/flexdinesh/stage/contents/scripts/install.sh -H 'Accept: applicatio
 | Flag | Meaning |
 | --- | --- |
 | `--headless` | CLI/server only (no desktop app, no GTK/WebKit needed) |
+| `--no-service` | headless: do not start the server as a per-user service ([service](#service)); a release without it refuses the flag (exit 2) |
 | `--version X.Y.Z` | install that version (the only way to get a pre-release) |
 | `--cli-name NAME` | the CLI's name in `~/.local/bin` (default `stage`) |
 
@@ -40,7 +41,7 @@ member paths, unpacks only the release's `stage`, and runs
 1. checks the manifest (schema, identity `stage`, channel `stable`, version, this platform), that `checksums.txt` lists exactly the manifest's artifacts with the same hashes, the archive's size and sha256, and that it is itself that release's CLI;
 2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
-4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install, checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
+4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install (a fresh headless install starts it instead: [service](#service)), checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
 5. refreshes the Stage skills already installed for agents (`stage setup`'s `SKILL.md` under `~/.claude/skills` and `~/.agents/skills`): only files Stage wrote for this CLI name (frontmatter `name:`) that differ from the release's text, each reported as a note; it never adds a missing skill, and a file it cannot read or write is a warning that does not fail the install.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
@@ -109,7 +110,7 @@ in-flight requests for up to 100 s; a restart relaunches no task,
 `RecoverLaunching`). T3 and its running agents are never touched; agent
 commands during the restart briefly see "nothing answers". A stopped or
 uninstalled service stays so (the desktop starts it on launch; headless:
-`stage service start`). A foreground `stage serve` or a service running
+`stage service start`): only a fresh install starts it ([service](#service)). A foreground `stage serve` or a service running
 another executable is left alone, with a note to restart it. A running
 desktop app is quit with SIGTERM (a normal Quit: it flushes its notification
 cursor) and reopened afterwards when this session has a display; otherwise
@@ -117,8 +118,8 @@ reopen it. The worker service ([service.md](service.md#worker-service))
 follows the same rule: restarted only when it ran this install's CLI and
 was running, then checked for the new version; when it does not come up,
 the update rolls back (a worker has no database, so a schema change never
-blocks that). Login startup (`stage service enable`, "Open Stage at login"),
-pairing and all data are untouched.
+blocks that). Login startup (`stage service enable`, "Run Stage in the background at
+login", "Open the app at login"), pairing and all data are untouched.
 
 **Locking.** One install, update or uninstall runs at a time per identity
 (`install.lock`, flock): a second one exits 3 at once. The desktop's own
@@ -169,11 +170,31 @@ item in System Settings > General > Login Items.
 
 ## Service
 
-The desktop app starts the per-user service itself. On a headless install:
+The desktop app starts the per-user service itself. A fresh headless
+install starts it too: `stage install` runs `stage service start --exe
+<app>/bin/stage` (waiting for readiness), which registers the service with
+login startup on, and reports `service: "started"` with the start's notes:
+when login startup runs it and, on Linux with lingering off, the hint to
+run `stage service linger on` so it starts at boot before login. It does
+not start it:
+
+- with `--no-service` (`install.sh`, `install-dev.sh` and `stage install`
+  take it), for example on a machine that only runs a worker;
+- when this machine has a worker service definition for the identity (a
+  machine runs one role per identity), with a note;
+- on an update or reinstall (an install record already exists): a stopped
+  or uninstalled service stays so. After `stage uninstall` (which removes
+  the record) an install is fresh again.
+
+A start that fails is a warning, not an install failure: the files are
+installed, the exit is 0, `service` is `start-failed`, and the warning
+carries the reason and fix (with the log tail). Otherwise, or after
+`--no-service`:
 
 ```sh
-stage service start     # register and start (systemd --user / launchd)
-stage service enable    # optional: start at login
+stage service start     # register and start (systemd --user / launchd), login startup on
+stage service disable   # optional: no start at login
+stage service linger on # Linux, optional: start at boot and keep running after logout
 stage service status
 ```
 
@@ -199,9 +220,13 @@ authenticating proxy: [runtime.md](runtime.md#request-origin-policy)).
 
 All three take `--json` and print one result document
 (`{ok, code, message, fix, version, previous, mode, changed, service, workerService, desktop, cli, link, app, backup, notes, warnings, logTail, retained}`).
+`service` is `restarted`, `started` or `start-failed` (fresh headless
+install), `stopped`, `not-installed`, `foreign`, `unavailable`,
+`rolled-back` or `failed` (uninstall: `removed`, `unavailable`, `foreign`,
+`not-installed`).
 
 ## Verification
 
-- `mise run check` runs `server/internal/install` tests (fixture releases with stub binaries, temp homes, a fake GitHub: install, desktop registration, reinstall, update with service and desktop restart, headless kept, mode switch refused, tampered / truncated / missing assets, checksum and manifest disagreement, wrong identity, channel and platform, unsafe archives and link chains, collisions, the lock, concurrent updates, interrupted swap recovery, rollback vs keep by schema, older-than-database refusal, missing WebKit, disk full, desktop that does not quit, uninstall keeping data, GitHub redirect and API paths, rate limit, 404, offline) and `scripts/install.sh` tests (stub `uname`/`id`/`gh`, fixture server: platform and asset selection, gh vs anonymous, tamper, unsafe members, pre-release latest, pins, root, usage).
-- `mise run install:smoke` (Linux with a systemd user manager): real binaries with the isolated `stage-svctest` identity in a scratch home: install, `stage service start`, `stage update --from` (version-coherent restart onto the app's CLI, new pid), reinstall no-op, a real failed restart rolled back, uninstall keeping data and removing the unit; then a real `mise run dist` Stage Dev build installed into a temp home with no service manager (desktop, or headless where WebKitGTK is missing), reinstalled and uninstalled.
+- `mise run check` runs `server/internal/install` tests (fixture releases with stub binaries, temp homes, a fake GitHub: install, desktop registration, reinstall, update with service and desktop restart, fresh headless service start (login startup notes, `--no-service`, worker definition skip, failed start as a warning, never on an update or reinstall, never for the desktop), headless kept, mode switch refused, tampered / truncated / missing assets, checksum and manifest disagreement, wrong identity, channel and platform, unsafe archives and link chains, collisions, the lock, concurrent updates, interrupted swap recovery, rollback vs keep by schema, older-than-database refusal, missing WebKit, disk full, desktop that does not quit, uninstall keeping data, GitHub redirect and API paths, rate limit, 404, offline) and `scripts/install.sh` tests (stub `uname`/`id`/`gh`, fixture server: platform and asset selection, `--no-service` passthrough, gh vs anonymous, tamper, unsafe members, pre-release latest, pins, root, usage).
+- `mise run install:smoke` (Linux with a systemd user manager): real binaries with the isolated `stage-svctest` identity in a scratch home: a fresh headless install starting the service (login startup on), `stage update --from` (version-coherent restart onto the app's CLI, new pid), reinstall no-op, a real failed restart rolled back, uninstall keeping data and removing the unit; then a real `mise run dist` Stage Dev build installed into a temp home with no service manager (desktop, or headless where WebKitGTK is missing), reinstalled and uninstalled.
 - Not verified: macOS (the `.app` swap, Launch Services, `ps` matching, launchd), linux-arm64 natively, a real GitHub download (no release published yet).

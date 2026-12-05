@@ -1,5 +1,5 @@
 // Settings > General > Info: the running Stage (GET /api/health) in every host. The desktop app adds how its server
-// runs, its socket, its own version, Open Stage at login and Copy diagnostics (components/Host.tsx).
+// runs, its socket, its own version, the two login startup settings and Copy diagnostics (components/Host.tsx).
 import { useQuery } from "@tanstack/react-query";
 import { keys } from "../api/queries.ts";
 import { dateTime } from "../lib/format.ts";

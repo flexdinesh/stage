@@ -15,6 +15,10 @@ func TestInstallUsage(t *testing.T) {
 	if code, _, _ := runService(t, &noManager{}, "install", "--from", "x", "--headless", "--desktop"); code != 2 {
 		t.Fatalf("both modes: %d", code)
 	}
+	// --no-service is a known flag: the install gets as far as verifying.
+	if code, _, _ := runService(t, &noManager{}, "install", "--from", t.TempDir(), "--headless", "--no-service"); code != install.CodeVerify {
+		t.Fatalf("--no-service: %d", code)
+	}
 	if code, _, _ := runService(t, &noManager{}, "update", "extra"); code != 2 {
 		t.Fatalf("update arg: %d", code)
 	}
