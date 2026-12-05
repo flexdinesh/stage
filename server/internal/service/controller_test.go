@@ -386,8 +386,12 @@ func TestLaunchdStart(t *testing.T) {
 	if w.called("bootstrap gui/1000 "+plist) != 1 || w.called("enable gui/1000/") != 1 {
 		t.Fatalf("calls:\n%s", w.callLog())
 	}
-	if _, err := os.Stat(filepath.Join(w.home, "Library", "LaunchAgents")); !os.IsNotExist(err) {
-		t.Fatal("login copy written without enable")
+	// The first registration turns login startup on: the login copy.
+	if b, err := os.ReadFile(filepath.Join(w.home, "Library", "LaunchAgents", "io.github.flexdinesh.stage.plist")); err != nil || !ParseDefinition("darwin", b).Generated {
+		t.Fatalf("login copy: %v", err)
+	}
+	if r.Changes.LoginStartup == nil || !*r.Changes.LoginStartup || !hasNote(r, "Background Items") {
+		t.Fatalf("login startup %+v notes %v", r.Changes, r.Notes)
 	}
 	if st, err := os.Stat(filepath.Join(w.home, "Library", "Logs", "stage")); err != nil || !st.IsDir() {
 		t.Fatalf("log dir: %v", err)

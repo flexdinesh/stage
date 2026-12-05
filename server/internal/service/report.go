@@ -230,4 +230,5 @@ type Changes struct {
 	Stopped           bool  `json:"stopped"`
 	PendingRestart    bool  `json:"pendingRestart"`
 	LoginStartup      *bool `json:"loginStartup,omitempty"`
+	Linger            *bool `json:"linger,omitempty"`
 }

@@ -27,8 +27,10 @@ const native: DesktopNative = {
   copyText: (text) => Desktop.copyText(text),
   openExternal: (url) => Desktop.openExternal(url),
   openApp: (url) => Desktop.openApp(url),
-  loginStartup: () => Desktop.loginStartup(),
-  setLoginStartup: (enabled) => Desktop.setLoginStartup(enabled),
+  backgroundAtLogin: () => Desktop.backgroundAtLogin(),
+  setBackgroundAtLogin: (enabled) => Desktop.setBackgroundAtLogin(enabled),
+  appAtLogin: () => Desktop.appAtLogin(),
+  setAppAtLogin: (enabled) => Desktop.setAppAtLogin(enabled),
 };
 
 const nativeNotifications: NativeNotifications = {

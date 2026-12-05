@@ -210,6 +210,19 @@ export const Desktop = {
   addServer(input: ServerInput): Promise<ServerEntry> {
     return call("Desktop.AddServer", input);
   },
+  /** AppAtLogin reports whether the app opens at login. */
+  appAtLogin(): Promise<boolean> {
+    return call("Desktop.AppAtLogin");
+  },
+  /**
+   * BackgroundAtLogin reports whether this machine's Stage service starts
+   * at login (the worker service while it is a worker); false in a
+   * development run; an error while a remote is active and this machine is
+   * not its worker.
+   */
+  backgroundAtLogin(): Promise<boolean> {
+    return call("Desktop.BackgroundAtLogin");
+  },
   /**
    * CloseNotifications closes the active server's shown notification with
    * tag (task-12, session-x), or all of its notifications for "".
@@ -258,10 +271,6 @@ export const Desktop = {
    */
   leaveWorker(local: boolean): Promise<void> {
     return call("Desktop.LeaveWorker", local);
-  },
-  /** LoginStartup reports whether Stage opens at login. */
-  loginStartup(): Promise<boolean> {
-    return call("Desktop.LoginStartup");
   },
   /**
    * NotificationState is this device's native notification state:
@@ -322,12 +331,21 @@ export const Desktop = {
     return call("Desktop.Servers");
   },
   /**
-   * SetLoginStartup turns "Open Stage at login" on or off: the app (hidden)
-   * and this machine's service (the worker service while it is a worker);
-   * an error while a remote is active and this machine is not its worker.
+   * SetAppAtLogin turns "Open the app at login" on or off: the app's login
+   * item only (a login launch opens it without a window), not the service's
+   * login startup.
    */
-  setLoginStartup(on: boolean): Promise<void> {
-    return call("Desktop.SetLoginStartup", on);
+  setAppAtLogin(on: boolean): Promise<void> {
+    return call("Desktop.SetAppAtLogin", on);
+  },
+  /**
+   * SetBackgroundAtLogin turns "Run Stage in the background at login" on or
+   * off: the login startup of this machine's service (the worker service
+   * while it is a worker), not the app's; an error in a development run, and
+   * while a remote is active and this machine is not its worker.
+   */
+  setBackgroundAtLogin(on: boolean): Promise<void> {
+    return call("Desktop.SetBackgroundAtLogin", on);
   },
   /**
    * StartServer starts the Stage service (when stopped) and connects; this

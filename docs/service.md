@@ -16,12 +16,13 @@ unchanged. Code: `server/internal/service`, `server/internal/cli/service.go`,
 
 | Command | Does |
 | --- | --- |
-| `stage service start [--exe PATH] [--wait 30s]` | Registers or updates the definition, creates `service.env` if missing, starts the service if it is not running, and waits for readiness. It never restarts a running server; a changed definition is reported as `pendingRestart`. `--wait 0` returns once the start is requested. |
-| `stage service restart [--exe PATH] [--wait 150s]` | `start`, and restarts a running server (new instance). |
+| `stage service start [--exe PATH] [--wait 30s] [--no-login-startup]` | Registers or updates the definition, creates `service.env` if missing, starts the service if it is not running, and waits for readiness. It never restarts a running server; a changed definition is reported as `pendingRestart`. `--wait 0` returns once the start is requested. The first registration (no definition yet) turns login startup on unless `--no-login-startup`; an existing definition's login startup is never changed ([below](#sessions-logout-and-login-startup)). |
+| `stage service restart [--exe PATH] [--wait 150s] [--no-login-startup]` | `start`, and restarts a running server (new instance). |
 | `stage service stop [--wait 2m]` | Stops it through the manager and waits until the server exited (the data-dir lock is free). |
 | `stage service status` | State, definition, process, data-dir holder, Stage health, T3, log location and problems with fixes. |
 | `stage service logs [-f] [-n 100]` | Recent log lines (journald on Linux, the log file on macOS). |
 | `stage service enable` / `disable` | Login startup on/off. Neither starts nor stops it. |
+| `stage service linger on\|off` | Linux: systemd lingering for your user (`loginctl enable-linger\|disable-linger`), so user services with login startup on start at boot before login and keep running after logout. Opt-in; touches no service. Exit 6 on macOS. |
 | `stage service uninstall [--wait 2m]` | Stops it, turns login startup off and removes the definition. Keeps the data dir, `service.env` and logs. |
 | `stage version [--json]` | This binary's identity, version, commit, API version, unit and label; `build`, the release build stamp, when stamped ([release.md](release.md#build-stamp)). |
 
@@ -55,9 +56,13 @@ Mutating commands print a report:
 {"schema": 1, "command": "start", "ok": true, "code": 0, "message": "stage 1.2.0 ready (pid 4242) at unix:///run/user/1000/stage/stage.sock",
  "fix": "", "warnings": [], "notes": [], "logTail": [],
  "changes": {"definitionWritten": true, "definitionRemoved": false, "managerReloaded": true, "serviceEnvCreated": true,
-             "started": true, "stopped": false, "pendingRestart": false},
+             "started": true, "stopped": false, "pendingRestart": false, "loginStartup": true},
  "status": { ... }}
 ```
+
+`changes.loginStartup` is set when the command turned login startup on or
+off (`enable`, `disable`, or a first registration by `start`/`restart`);
+`changes.linger` is set by `linger`.
 
 `status` (also embedded in reports) is:
 
@@ -86,6 +91,7 @@ foreground server). Problem codes: `manager_unavailable`,
 `needs_reload`, `unit_masked`, `start_limit_hit`, `exe_missing`,
 `exe_differs`, `env_mismatch`, `service_env_invalid`, `foreground_holder`,
 `version_differs`, `api_mismatch`, `harness_offline`, `linger_off`,
+`login_startup_off`,
 `agent_socket_mismatch`.
 
 | Exit | Meaning |
@@ -300,13 +306,32 @@ another executable.
 
 ## Sessions, logout and login startup
 
-Login startup is off by default and separate from the running state.
+Login startup is separate from the running state, and on by default.
 
+- **Default on.** The `start` or `restart` that first registers the
+  definition (none on disk) turns login startup on, and its report notes it
+  with the `disable` command. `--no-login-startup` keeps it off for that
+  registration. A later `start` or `restart` never changes it, so `disable`
+  sticks; `uninstall` turns it off and removes the definition, so the next
+  `start` is a first registration again. A failure to turn it on is a
+  warning: the service still starts. Existing definitions are left as they
+  are; while login startup is off, `status` reports `login_startup_off`
+  with `stage service enable`. The installer and the desktop reach the
+  default through `start`.
 - **Linux:** the user manager runs while you have a session. Without
   lingering it stops at your last logout, taking the service with it. With
-  lingering (`loginctl enable-linger`) a started service survives logout,
-  and an enabled one also starts at boot. Stage never changes lingering;
-  `status` reports it.
+  lingering a started service survives logout, and an enabled one also
+  starts at boot, before you log in. Stage changes lingering only when asked:
+  `stage service linger on|off` (also `stage worker service linger`) runs
+  `loginctl enable-linger|disable-linger` for your user. It applies to every
+  user service of that user, not only Stage's (the report warns), touches
+  no Stage service, and is a no-op when already in that state. polkit may
+  refuse it (exit 1, fix: run `loginctl enable-linger $USER` yourself, which
+  may need administrator authentication). `status` reports lingering, and
+  `linger_off` while it is off. Every report that leaves login startup on
+  while lingering is off (`start` on first registration, `enable`) notes
+  that the service starts at login and stops at logout, and that
+  `stage service linger on` starts it at boot.
 - **No user manager** (no logind session, WSL without systemd, containers,
   `su`/ssh without pam_systemd): `stage service` exits 6 with the cause and
   remedies (log in through a pam_systemd session, or enable lingering and
@@ -315,9 +340,10 @@ Login startup is off by default and separate from the running state.
   supervision. Without `XDG_RUNTIME_DIR` in the CLI's environment it retries
   with `/run/user/<uid>`.
 - **macOS:** LaunchAgents run in your GUI session (`gui/<uid>`) and stop at
-  logout; without a GUI login `stage service` exits 6. `enable` makes the
-  agent load at login; macOS 13+ shows a Background Items notice and lets
-  you block it in System Settings > General > Login Items & Extensions.
+  logout; without a GUI login `stage service` exits 6. Login startup (the
+  default, or `enable`) makes the agent load at login; macOS 13+ shows a
+  Background Items notice and lets you block it in System Settings >
+  General > Login Items & Extensions. There is no lingering: `linger` exits 6.
 - **Agent socket:** if a shell lacks `XDG_RUNTIME_DIR` (`su`, some ssh),
   agent commands look for the socket under the data dir and miss the
   service; `status` reports `agent_socket_mismatch` with the fix.
@@ -326,11 +352,12 @@ Surviving a desktop Quit is not a promise to run while logged out.
 
 ## Worker service
 
-`stage worker service start|stop|restart|status|logs|enable|disable|uninstall`
+`stage worker service start|stop|restart|status|logs|enable|disable|linger|uninstall`
 supervises the worker (`stage worker run --managed`, [runtime.md](runtime.md#worker-process))
 the same way: same flags, `--json`, command lock, pinned environment,
 executable rules, shadowing and rewrite rules, exits and manager handling as
-above. What differs:
+above, including login startup on at first registration (`--no-login-startup`)
+and `linger`. What differs:
 
 | What | Linux | macOS |
 | --- | --- | --- |
@@ -424,17 +451,23 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   fakes of systemd and launchd (fresh start, concurrent starts, foreground
   conflict, exit 75 and crash loops, timeouts, no manager, definition rules,
   masked units, stop/restart, enable/disable/uninstall, pins, T3 offline,
-  launchd bootstrap quirks and login copy), plus `serve --managed` exit codes
-  and data-dir ownership in subprocesses.
+  launchd bootstrap quirks and login copy; login startup on at first
+  registration for both roles and both managers, `disable` sticking across
+  start and restart, `--no-login-startup`, the linger note, `linger on|off`
+  incl. no-op, polkit refusal, macOS and root refusal, `login_startup_off`),
+  plus `serve --managed` exit codes and data-dir ownership in subprocesses.
 - `mise run service:smoke` drives the real systemd user manager with the
   isolated identity `stage-svctest` (data and config under
   `.scratch/svctest`, only its own marked unit in `$HOME`, removed after):
   concurrent starts give one pid, SIGKILL is restarted, foreground and
   managed cannot double-own, restart, stop twice, a foreground holder makes
   `start` exit 5 and a direct `systemctl start` fail with 75 and no restarts,
-  enable/disable, logs, `systemd-analyze verify`, uninstall keeps data.
+  the first start (server and worker) enabling login startup, enable/disable,
+  disable sticking across stop, start and restart, logs,
+  `systemd-analyze verify`, uninstall keeps data. It never runs `linger`.
   Passed on Linux (systemd 262).
 - **Not verified:** launchd on a real Mac (`launchctl print` output and error
   codes are parsed defensively from documented behavior; capture fixtures
-  on macOS 13+ and extend the smoke check), systemd < 254, and Linux without
-  lingering across a real logout.
+  on macOS 13+ and extend the smoke check), systemd < 254, Linux without
+  lingering across a real logout, a real reboot, and `loginctl
+  enable-linger|disable-linger` against a real logind and polkit.

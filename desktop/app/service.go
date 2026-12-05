@@ -122,22 +122,44 @@ func (d *Desktop) OpenApp(url string) error {
 	return errors.New(dec.Reason)
 }
 
-// LoginStartup reports whether Stage opens at login.
-func (d *Desktop) LoginStartup() bool {
+// BackgroundAtLogin reports whether this machine's Stage service starts
+// at login (the worker service while it is a worker); false in a
+// development run; an error while a remote is active and this machine is
+// not its worker.
+func (d *Desktop) BackgroundAtLogin(ctx context.Context) (bool, error) {
 	if d.h.l == nil {
-		return false
+		return false, errNotRunning
 	}
-	return d.h.l.LoginStartup()
+	return d.h.l.BackgroundAtLogin(ctx)
 }
 
-// SetLoginStartup turns "Open Stage at login" on or off: the app (hidden)
-// and this machine's service (the worker service while it is a worker);
-// an error while a remote is active and this machine is not its worker.
-func (d *Desktop) SetLoginStartup(ctx context.Context, on bool) error {
+// SetBackgroundAtLogin turns "Run Stage in the background at login" on or
+// off: the login startup of this machine's service (the worker service
+// while it is a worker), not the app's; an error in a development run, and
+// while a remote is active and this machine is not its worker.
+func (d *Desktop) SetBackgroundAtLogin(ctx context.Context, on bool) error {
 	if d.h.l == nil {
 		return errNotRunning
 	}
-	return d.h.l.SetLoginStartup(ctx, on)
+	return d.h.l.SetBackgroundAtLogin(ctx, on)
+}
+
+// AppAtLogin reports whether the app opens at login.
+func (d *Desktop) AppAtLogin() bool {
+	if d.h.l == nil {
+		return false
+	}
+	return d.h.l.AppAtLogin()
+}
+
+// SetAppAtLogin turns "Open the app at login" on or off: the app's login
+// item only (a login launch opens it without a window), not the service's
+// login startup.
+func (d *Desktop) SetAppAtLogin(on bool) error {
+	if d.h.l == nil {
+		return errNotRunning
+	}
+	return d.h.l.SetAppAtLogin(on)
 }
 
 // TakeNavigation returns the app path of a deep link the UI has not shown

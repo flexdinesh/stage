@@ -82,3 +82,75 @@ func TestVersionJSON(t *testing.T) {
 		t.Fatalf("version text: %d %s", code, out)
 	}
 }
+
+// lingerManager is a reachable systemd user manager with lingering off
+// that records loginctl calls.
+type lingerManager struct{ calls []string }
+
+func (m *lingerManager) Run(_ context.Context, c service.Cmd) (service.Result, error) {
+	m.calls = append(m.calls, c.Name+" "+strings.Join(c.Args, " "))
+	switch {
+	case c.Name == "loginctl" && len(c.Args) > 0 && c.Args[0] == "show-user":
+		return service.Result{Stdout: "no\n"}, nil
+	case c.Name == "loginctl":
+		return service.Result{}, nil
+	case c.Name == "systemctl" && slices.Contains(c.Args, "show-environment"):
+		return service.Result{Stdout: "PATH=/usr/bin\n"}, nil
+	case c.Name == "systemctl":
+		return service.Result{Stdout: "Version=262\nLoadState=not-found\nActiveState=inactive\n"}, nil
+	}
+	return service.Result{Code: 1}, nil
+}
+
+func TestServiceLoginStartupAndLingerFlags(t *testing.T) {
+	r := &noManager{}
+	for _, args := range [][]string{
+		{"service", "linger"},
+		{"service", "linger", "maybe"},
+		{"service", "linger", "--json"},
+		{"service", "linger", "on", "extra"},
+		{"worker", "service", "linger"},
+		{"service", "status", "--no-login-startup"},
+		{"service", "enable", "--no-login-startup"},
+	} {
+		if code, _, _ := runService(t, r, args...); code != 2 {
+			t.Fatalf("%v: code %d, want usage 2", args, code)
+		}
+	}
+	if code, _, errOut := runService(t, r, "service", "bogus"); code != 2 || !strings.Contains(errOut, "linger") {
+		t.Fatalf("usage lists linger: %d %q", code, errOut)
+	}
+	if r.calls != 0 {
+		t.Fatal("manager called on a usage error")
+	}
+	// Accepted flags reach the manager (here: none, exit 6).
+	for _, args := range [][]string{
+		{"service", "start", "--no-login-startup", "--json"},
+		{"service", "restart", "--no-login-startup", "--json"},
+		{"worker", "service", "start", "--no-login-startup", "--json"},
+		{"service", "linger", "off", "--json"},
+	} {
+		code, out, _ := runService(t, &noManager{}, args...)
+		var rep service.Report
+		if code != 6 || json.Unmarshal([]byte(out), &rep) != nil || rep.Code != 6 {
+			t.Fatalf("%v: %d %s", args, code, out)
+		}
+	}
+}
+
+func TestServiceLingerOn(t *testing.T) {
+	m := &lingerManager{}
+	code, out, _ := runService(t, m, "service", "linger", "on", "--json")
+	var rep service.Report
+	if code != 0 || json.Unmarshal([]byte(out), &rep) != nil || !rep.OK || rep.Command != "linger" || rep.Changes.Linger == nil || !*rep.Changes.Linger {
+		t.Fatalf("linger on: %d %s", code, out)
+	}
+	if !slices.Contains(m.calls, "loginctl enable-linger") {
+		t.Fatalf("calls %v", m.calls)
+	}
+	m = &lingerManager{}
+	code, out, errOut := runService(t, m, "worker", "service", "linger", "on")
+	if code != 0 || !strings.Contains(out, "Lingering on") || !strings.Contains(errOut, "every user service") {
+		t.Fatalf("worker linger text: %d %q %q", code, out, errOut)
+	}
+}

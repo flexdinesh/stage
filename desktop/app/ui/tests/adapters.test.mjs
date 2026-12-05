@@ -23,8 +23,10 @@ function fakeNative(over = {}) {
     copyText: async (t) => void calls.push(["copy", t]),
     openExternal: async (u) => void calls.push(["external", u]),
     openApp: async (u) => void calls.push(["app", u]),
-    loginStartup: async () => true,
-    setLoginStartup: async (on) => void calls.push(["login", on]),
+    backgroundAtLogin: async () => true,
+    setBackgroundAtLogin: async (on) => void calls.push(["background", on]),
+    appAtLogin: async () => false,
+    setAppAtLogin: async (on) => void calls.push(["app-login", on]),
     ...over,
   };
   return { native, calls, emit: (s) => stateListeners.forEach((l) => l(s)), navigate: (p) => navListeners.forEach((l) => l(p)) };
@@ -104,16 +106,18 @@ test("host: launch deep link and later navigations reach the app", async () => {
   assert.deepEqual(paths, ["/tasks/12", "/sessions/t-1"]);
 });
 
-test("host: actions and login startup go to the shell", async () => {
+test("host: actions and both login startup settings go to the shell", async () => {
   const f = fakeNative();
   const host = desktopHost(f.native);
   await host.connection.retry();
   await host.connection.startServer();
   await host.connection.restartServer();
-  await host.loginStartup.set(false);
-  assert.equal(await host.loginStartup.get(), true);
+  await host.backgroundAtLogin.set(false);
+  await host.openAppAtLogin.set(true);
+  assert.equal(await host.backgroundAtLogin.get(), true);
+  assert.equal(await host.openAppAtLogin.get(), false);
   assert.equal(await host.connection.diagnostics(), "report");
-  assert.deepEqual(f.calls, ["retry", "start", "restart", ["login", false]]);
+  assert.deepEqual(f.calls, ["retry", "start", "restart", ["background", false], ["app-login", true]]);
 });
 
 function fakeServers() {

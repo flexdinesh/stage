@@ -46,8 +46,16 @@ func TestInstallHeadlessFresh(t *testing.T) {
 	if st, _ := os.Stat(l.Record); st.Mode().Perm() != 0o600 {
 		t.Fatalf("record mode %v", st.Mode())
 	}
-	if r.Service != "not-installed" || !strings.Contains(strings.Join(r.Notes, "\n"), "service start") {
-		t.Fatalf("service %q notes %v", r.Service, r.Notes)
+	// A fresh headless install starts the server service onto the app's
+	// CLI and passes on the start's notes (login startup, linger hint).
+	if r.Service != "started" || !slices.Equal(e.svc.starts, []string{"1.0.0"}) || e.svc.exe != l.CLI || len(e.svc.restarts) != 0 {
+		t.Fatalf("service %q starts %v exe %s restarts %v", r.Service, e.svc.starts, e.svc.exe, e.svc.restarts)
+	}
+	if notes := strings.Join(r.Notes, "\n"); !strings.Contains(notes, "login startup on") || !strings.Contains(notes, "linger on") {
+		t.Fatalf("notes %v", r.Notes)
+	}
+	if len(r.Warnings) != 0 {
+		t.Fatalf("warnings %v", r.Warnings)
 	}
 	// Staging is cleaned up.
 	if got := tree(t, l.Staging); len(got) != 0 {
@@ -574,7 +582,8 @@ func TestDesktopEntryQuoting(t *testing.T) {
 
 func TestUpdateRestartsWorkerService(t *testing.T) {
 	e := newEnv(t, "stage")
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeHeadless}))
+	// A worker machine: installed without the server service.
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeHeadless, NoService: true}))
 	l := e.layout(ModeHeadless)
 	e.wsvc.state, e.wsvc.exe, e.wsvc.version = "running", l.CLI, "1.0.0"
 	r := e.install("1.1.0", makeRelease(t, rel{identity: "stage", version: "1.1.0", schema: 4}), Options{})
@@ -622,7 +631,7 @@ func TestFailedWorkerRestartRollsBack(t *testing.T) {
 
 func TestUninstallRemovesWorkerService(t *testing.T) {
 	e := newEnv(t, "stage")
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless}))
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless, NoService: true}))
 	e.wsvc.state, e.wsvc.exe = "running", e.layout(ModeHeadless).CLI
 	d := e.d
 	d.Version = "1.0.0"
@@ -703,5 +712,88 @@ func TestRecoversInterruptedSwapFromLegacyPrev(t *testing.T) {
 	}
 	if _, err := os.Lstat(l.App); err != nil || got.Version != "1.0.0" || got.State != StateActive {
 		t.Fatalf("not recovered: app %v record %+v", err, got)
+	}
+}
+
+func TestInstallNoServiceSkipsStart(t *testing.T) {
+	e := newEnv(t, "stage")
+	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless, NoService: true})
+	mustOK(t, r)
+	if r.Service != "not-installed" || len(e.svc.starts) != 0 || !strings.Contains(strings.Join(r.Notes, "\n"), "stage service start") {
+		t.Fatalf("service %q starts %v notes %v", r.Service, e.svc.starts, r.Notes)
+	}
+}
+
+// A machine runs one role per identity: a worker service definition keeps
+// the server service from starting.
+func TestInstallSkipsStartWithWorkerService(t *testing.T) {
+	e := newEnv(t, "stage")
+	e.wsvc.state, e.wsvc.exe = "stopped", "/elsewhere/stage"
+	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless})
+	mustOK(t, r)
+	if r.Service != "not-installed" || len(e.svc.starts) != 0 || len(e.wsvc.starts) != 0 || !strings.Contains(strings.Join(r.Notes, "\n"), "worker service") {
+		t.Fatalf("service %q starts %v / %v notes %v", r.Service, e.svc.starts, e.wsvc.starts, r.Notes)
+	}
+}
+
+// A failed start is a warning: the files are installed and the install
+// succeeds.
+func TestInstallStartFailureIsWarning(t *testing.T) {
+	e := newEnv(t, "stage")
+	e.svc.startFails = true
+	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless})
+	mustOK(t, r)
+	if r.Code != 0 || r.Service != "start-failed" || !slices.Equal(e.svc.starts, []string{"1.0.0"}) {
+		t.Fatalf("code %d service %q starts %v", r.Code, r.Service, e.svc.starts)
+	}
+	w := strings.Join(r.Warnings, "\n")
+	if !strings.Contains(w, "the server exited") || !strings.Contains(w, "stage service logs") || !slices.Equal(r.LogTail, []string{"boom"}) {
+		t.Fatalf("warnings %v log tail %v", r.Warnings, r.LogTail)
+	}
+	if got := cliVersion(t, e.layout(ModeHeadless).Link); got != "1.0.0" || e.record().State != StateActive {
+		t.Fatalf("not installed: link runs %s", got)
+	}
+}
+
+// Only a fresh install starts the service: an update or a reinstall over
+// an existing install leaves a never-started or uninstalled service so.
+func TestUpdateAndReinstallNeverStartService(t *testing.T) {
+	e := newEnv(t, "stage")
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless, NoService: true}))
+	r := e.install("1.1.0", makeRelease(t, rel{identity: "stage", version: "1.1.0"}), Options{})
+	mustOK(t, r)
+	if r.Service != "not-installed" || len(e.svc.starts) != 0 || !strings.Contains(strings.Join(r.Notes, "\n"), "stage service start") {
+		t.Fatalf("update: service %q starts %v notes %v", r.Service, e.svc.starts, r.Notes)
+	}
+	// A reinstall of a damaged app replaces it, still without starting.
+	l := e.layout(ModeHeadless)
+	if err := os.WriteFile(l.CLI, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	from := makeRelease(t, rel{identity: "stage", version: "1.1.0"})
+	if r := e.install("1.1.0", from, Options{}); !r.OK || !r.Changed || r.Service != "not-installed" || len(e.svc.starts) != 0 {
+		t.Fatalf("reinstall: %+v starts %v", r, e.svc.starts)
+	}
+
+	// Started by a fresh install, then uninstalled (stage service uninstall):
+	// an update does not register it again.
+	f := newEnv(t, "stage")
+	mustOK(t, f.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless}))
+	f.svc.Uninstall(context.Background())
+	r = f.install("1.1.0", makeRelease(t, rel{identity: "stage", version: "1.1.0"}), Options{})
+	mustOK(t, r)
+	if r.Service != "not-installed" || !slices.Equal(f.svc.starts, []string{"1.0.0"}) || len(f.svc.restarts) != 0 {
+		t.Fatalf("after service uninstall: service %q starts %v restarts %v", r.Service, f.svc.starts, f.svc.restarts)
+	}
+}
+
+// The desktop app starts the service itself: a desktop install never does.
+func TestDesktopInstallDoesNotStartService(t *testing.T) {
+	linuxOnly(t)
+	e := newEnv(t, "stage")
+	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{})
+	mustOK(t, r)
+	if r.Service != "not-installed" || len(e.svc.starts) != 0 {
+		t.Fatalf("service %q starts %v", r.Service, e.svc.starts)
 	}
 }

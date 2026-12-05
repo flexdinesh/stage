@@ -181,9 +181,10 @@ func TestRemoteReady(t *testing.T) {
 		t.Errorf("LocalTarget %+v", lt)
 	}
 	for name, err := range map[string]error{
-		"StartServer":     h.l.StartServer(),
-		"RestartServer":   h.l.RestartServer(),
-		"SetLoginStartup": h.l.SetLoginStartup(context.Background(), true),
+		"StartServer":          h.l.StartServer(),
+		"RestartServer":        h.l.RestartServer(),
+		"SetBackgroundAtLogin": h.l.SetBackgroundAtLogin(context.Background(), true),
+		"BackgroundAtLogin":    func() error { _, err := h.l.BackgroundAtLogin(context.Background()); return err }(),
 	} {
 		if !errors.Is(err, ErrRemote) {
 			t.Errorf("%s = %v, want ErrRemote", name, err)

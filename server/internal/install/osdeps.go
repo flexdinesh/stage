@@ -87,6 +87,12 @@ func (s osService) Restart(ctx context.Context, exe string) service.Report {
 	return service.New(s.d()).Restart(ctx, service.StartOptions{Exe: exe, Wait: service.DefaultRestartWait})
 }
 
+// Start waits as long as Restart: a data dir kept from an earlier install
+// may need migrating.
+func (s osService) Start(ctx context.Context, exe string) service.Report {
+	return service.New(s.d()).Start(ctx, service.StartOptions{Exe: exe, Wait: service.DefaultRestartWait})
+}
+
 func (s osService) Uninstall(ctx context.Context) service.Report {
 	return service.New(s.d()).Uninstall(ctx, service.DefaultStopWait)
 }

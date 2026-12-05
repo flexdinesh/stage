@@ -194,6 +194,26 @@ func TestInstallScriptDesktopArm64AndCLIName(t *testing.T) {
 	}
 }
 
+// --no-service passes through to the release's CLI; --help lists it.
+func TestInstallScriptNoService(t *testing.T) {
+	srv := serveReleases(t, "1.2.0", fixtureRelease(t, "1.2.0", false))
+	env := map[string]string{"STAGE_INSTALL_WEB": srv.URL, "STAGE_INSTALL_NO_GH": "1"}
+	stubs := map[string]string{"uname": uname("Linux", "x86_64")}
+	r := runInstallScript(t, env, stubs, "--headless", "--no-service")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.out)
+	}
+	if line := strings.Split(r.called, "\n")[0]; !strings.HasPrefix(line, "install --from ") || !strings.HasSuffix(line, " --headless --no-service") {
+		t.Fatalf("called %q", line)
+	}
+	if r := runInstallScript(t, env, stubs, "--headless"); strings.Contains(r.called, "--no-service") {
+		t.Fatalf("passed --no-service unasked: %q", r.called)
+	}
+	if r := runInstallScript(t, env, stubs, "--help"); r.code != 0 || !strings.Contains(r.out, "--no-service") || r.called != "" {
+		t.Fatalf("--help: exit %d: %s", r.code, r.out)
+	}
+}
+
 func TestInstallScriptMacDesktopMissing(t *testing.T) {
 	srv := serveReleases(t, "1.2.0", fixtureRelease(t, "1.2.0", false))
 	r := runInstallScript(t, map[string]string{"STAGE_INSTALL_WEB": srv.URL, "STAGE_INSTALL_NO_GH": "1"},

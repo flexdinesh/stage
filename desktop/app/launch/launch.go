@@ -123,6 +123,7 @@ type Launcher struct {
 	target    target.Target // the active server
 	connected target.Target // the last ready target, zero before one
 	local     string        // this machine's socket, once known
+	noLogin   bool          // see pendingNoLogin
 	monStop   context.CancelFunc
 	life      context.Context
 	stop      context.CancelFunc
@@ -542,7 +543,15 @@ func (l *Launcher) ensure(restart bool) {
 	if restart {
 		verb, bound = "restart", l.t.Restart
 	}
-	res := l.run(ctx, bound, "service", verb, "--exe", cli, "--wait", "30s", "--json")
+	args := []string{"service", verb, "--exe", cli, "--wait", "30s"}
+	noLogin := l.pendingNoLogin()
+	if noLogin {
+		args = append(args, "--no-login-startup")
+	}
+	res := l.run(ctx, bound, append(args, "--json")...)
+	if noLogin && res.Err == nil && (res.Code == codeOK || res.Code == codeTimeout) {
+		l.setPendingNoLogin(false) // registered
+	}
 	l.handleReport(ctx, info, verb, bound, res)
 }
 

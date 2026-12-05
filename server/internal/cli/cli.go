@@ -199,7 +199,7 @@ Usage:
                                       the worker dir's update.json for the server (install exit codes)
                                       worker commands take --config PATH (env STAGE_WORKER_CONFIG;
                                       default worker/worker.json in the data dir) and --json
-  stage worker service start|restart|stop|status|logs|enable|disable|uninstall
+  stage worker service start|restart|stop|status|logs|enable|disable|linger|uninstall
                                       the per-user worker service (stage worker run --managed), same
                                       flags and exit codes as stage service; a machine runs the server
                                       service or the worker service under one identity, not both
@@ -209,20 +209,23 @@ Usage:
                                       install the latest stable release (or X) in this installation's
                                       mode; restarts the service and desktop as needed (docs/install.md)
   stage uninstall                     remove this installation; keeps data, config, logs and backups
-  stage install --from DIR [--headless|--desktop] [--cli-name NAME]
+  stage install --from DIR [--headless|--desktop] [--cli-name NAME] [--no-service]
                                       install a downloaded, verified release (run by scripts/install.sh
                                       and stage update with the release's own CLI)
                                       install commands take --json; exit 0 ok, 1 failed, 3 another
                                       install running, 7 unsupported/collision, 10 network, 11 failed
                                       verification, 12 rolled back, 13 failed and kept (see docs)
-  stage service start [--exe PATH] [--wait 30s]
+  stage service start [--exe PATH] [--wait 30s] [--no-login-startup]
                                       register/update the per-user service (systemd --user, launchd)
-                                      and start it; waits for readiness; never restarts a running one
-  stage service restart [--exe PATH] [--wait 150s]
+                                      and start it; waits for readiness; never restarts a running one;
+                                      the first registration turns login startup on
+  stage service restart [--exe PATH] [--wait 150s] [--no-login-startup]
   stage service stop|uninstall [--wait 2m]   uninstall keeps data and service.env
   stage service status                service, definition, data dir holder, Stage health, harnesses, problems
   stage service logs [-f] [-n 100]
   stage service enable|disable        login startup on/off (does not start or stop it)
+  stage service linger on|off         Linux: systemd lingering for your user (loginctl), so user
+                                      services start at boot before login and survive logout
                                       service commands take --json; exit 0 ok, 1 failed, 3 wait
                                       expired, 4 not running, 5 data dir in use, 6 no service
                                       manager, 7 invalid config; --url/STAGE_URL do not apply

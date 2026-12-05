@@ -12,7 +12,7 @@
 # service, socket and data dir, and never touches the stable install.
 # Rerun it to update.
 #
-#   scripts/install-dev.sh [--headless] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
+#   scripts/install-dev.sh [--headless] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
 #   curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- [options] [SHA]
 set -eu
 
@@ -20,11 +20,12 @@ usage() {
   cat <<'EOF'
 Installs Stage Dev built from an exact commit (docs/development.md).
 
-  scripts/install-dev.sh [--headless] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
+  scripts/install-dev.sh [--headless] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
   curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- [options] [SHA]
 
   SHA             full 40-character commit origin has (default: origin/main)
   --headless      CLI/server only (no desktop app)
+  --no-service    headless: a first install does not start the server service
   --cli-name NAME the CLI's name in ~/.local/bin (default stage-dev)
   --check         run mise run check before building
   --force         rebuild even if that commit is installed
@@ -41,10 +42,11 @@ fail() {
 }
 say() { printf 'install-dev: %s\n' "$1"; }
 
-MODE=desktop CLI_NAME='' CHECK=0 FORCE=0 WORKING_TREE=0 SHA=''
+MODE=desktop CLI_NAME='' CHECK=0 FORCE=0 WORKING_TREE=0 SHA='' NO_SERVICE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) MODE=headless ;;
+    --no-service) NO_SERVICE=1 ;;
     --cli-name)
       [ $# -ge 2 ] || fail "--cli-name needs a value" 2
       CLI_NAME=$2
@@ -200,6 +202,10 @@ if [ "$WORKING_TREE" = 0 ]; then
     ! git -C "$REPO" grep -q -F 'STAGE_DIST_OUT' "$SHA" -- scripts/release.sh 2>/dev/null; then
     fail "commit $SHA predates the dev-install build interface (mise run dist + stage install --from, from 45792be); pick a newer commit" 7
   fi
+  # --no-service reaches the commit's CLI only when it knows the flag.
+  if [ "$NO_SERVICE" = 1 ] && ! git -C "$REPO" grep -q -F '"no-service"' "$SHA" -- server/internal/cli/install.go 2>/dev/null; then
+    fail "commit $SHA predates --no-service (its install never starts the service); rerun without it" 7
+  fi
 fi
 
 OUT="$TMP/dist"
@@ -239,6 +245,7 @@ tar -xzf "$TARBALL" -C "$TMP/cli" "$MEMBER" || fail "could not unpack $TARBALL"
 set -- install --from "$OUT"
 if [ "$MODE" = headless ]; then set -- "$@" --headless; else set -- "$@" --desktop; fi
 if [ -n "$CLI_NAME" ]; then set -- "$@" --cli-name "$CLI_NAME"; fi
+if [ "$NO_SERVICE" = 1 ]; then set -- "$@" --no-service; fi
 rc=0
 "$TMP/cli/$MEMBER" "$@" || rc=$?
 [ "$rc" = 0 ] || exit "$rc"

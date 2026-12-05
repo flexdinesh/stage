@@ -89,10 +89,18 @@ func TestSmoke(t *testing.T) {
 	if reps[0].Status.Process.PID != reps[1].Status.Process.PID || reps[0].Status.Stage.InstanceID != reps[1].Status.Stage.InstanceID {
 		t.Fatalf("two servers: %d %d", reps[0].Status.Process.PID, reps[1].Status.Process.PID)
 	}
-	if r := s.report("start", "--json"); !r.OK || r.Changes.Started || r.Changes.DefinitionWritten {
+	if r := s.report("start", "--json"); !r.OK || r.Changes.Started || r.Changes.DefinitionWritten || r.Changes.LoginStartup != nil {
 		t.Fatalf("third start changed things: %+v", r.Changes)
 	}
 	s.verifyUnit()
+
+	t.Log("the first registration turns login startup on")
+	if s.show("UnitFileState")["UnitFileState"] != "enabled" || !s.status().Definition.LoginStartup {
+		t.Fatalf("fresh start left login startup off: %v", s.show("UnitFileState"))
+	}
+	if n := countLoginOn(reps); n != 1 {
+		t.Fatalf("%d of the concurrent starts turned login startup on, want 1", n)
+	}
 
 	t.Log("crash restart")
 	st := s.status()
@@ -183,6 +191,20 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("enable/disable changed running state: %+v", st)
 	}
 
+	t.Log("disable sticks across stop, start and restart")
+	if r := s.report("stop", "--json"); !r.OK {
+		t.Fatalf("stop: %+v", r)
+	}
+	if r := s.report("start", "--json"); !r.OK || r.Changes.LoginStartup != nil || s.show("UnitFileState")["UnitFileState"] != "disabled" {
+		t.Fatalf("start after disable: %+v %v", r.Changes, s.show("UnitFileState"))
+	}
+	if r := s.report("restart", "--json"); !r.OK || s.show("UnitFileState")["UnitFileState"] != "disabled" {
+		t.Fatalf("restart after disable: %+v", r.Changes)
+	}
+	if st := s.status(); !hasSmokeProblem(st, "login_startup_off") {
+		t.Fatalf("no login_startup_off: %v", st.Problems)
+	}
+
 	t.Log("logs")
 	if code, out := s.run("service", "logs", "-n", "5"); code != 0 || strings.TrimSpace(out) == "" {
 		t.Fatalf("logs: %d %q", code, out)
@@ -227,6 +249,9 @@ func TestSmoke(t *testing.T) {
 	r := s.workerReport("start", "--json")
 	if !r.OK || r.Status == nil || !r.Status.Ready || r.Status.Worker == nil || !r.Status.Worker.OwnedByService {
 		t.Fatalf("worker start: %+v", r)
+	}
+	if r.Changes.LoginStartup == nil || !*r.Changes.LoginStartup || !r.Status.Definition.LoginStartup {
+		t.Fatalf("worker first registration left login startup off: %+v", r.Changes)
 	}
 	if template, err := os.ReadFile(filepath.Join(cfg, "worker.env")); err != nil || !strings.Contains(string(template), "# T3_BIN=\n") {
 		t.Fatalf("worker.env template missing T3_BIN (%v)", err)
@@ -558,3 +583,22 @@ func (s *smoke) verifyUnitFile(unit string) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func countLoginOn(reps []service.Report) int {
+	n := 0
+	for _, r := range reps {
+		if r.Changes.LoginStartup != nil && *r.Changes.LoginStartup {
+			n++
+		}
+	}
+	return n
+}
+
+func hasSmokeProblem(st service.Status, code string) bool {
+	for _, p := range st.Problems {
+		if p.Code == code {
+			return true
+		}
+	}
+	return false
+}

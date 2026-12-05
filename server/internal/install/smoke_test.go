@@ -65,23 +65,23 @@ func TestInstallSmoke(t *testing.T) {
 	link := filepath.Join(s.home, ".local", "bin", smokeID)
 	cli := filepath.Join(s.home, ".local", "lib", smokeID, "app", "bin", "stage")
 
-	t.Log("install 1.0.0 headless")
+	t.Log("install 1.0.0 headless starts the service onto the app's CLI, login startup on")
 	r := s.result(filepath.Join(a1, "bin"), "install", "--from", a1, "--headless", "--json")
-	if !r.OK || r.Service != "not-installed" {
+	if !r.OK || r.Service != "started" || !strings.Contains(strings.Join(r.Notes, "\n"), "login startup on") {
 		t.Fatalf("install: %+v", r)
 	}
-	// `stage service start` from the link records the link (a stable path).
-	if rep := s.report(link, "service", "start", "--json"); !rep.OK || rep.Status.Stage.Version != "1.0.0" || rep.Status.Definition.Exe != link {
-		t.Fatalf("service start: %+v exe %s", rep, rep.Status.Definition.Exe)
+	st := s.status(link)
+	if !st.Ready || st.Stage.Version != "1.0.0" || st.Definition.Exe != cli || !st.Definition.LoginStartup {
+		t.Fatalf("after install: ready %v version %s exe %s login startup %v", st.Ready, st.Stage.Version, st.Definition.Exe, st.Definition.LoginStartup)
 	}
-	pid := s.status(link).Process.PID
+	pid := st.Process.PID
 
 	t.Log("stage update --from 1.1.0 restarts the service onto it")
 	r = s.result(link, "update", "--from", a2, "--json")
 	if !r.OK || r.Service != "restarted" || r.Version != "1.1.0" {
 		t.Fatalf("update: %+v", r)
 	}
-	st := s.status(link)
+	st = s.status(link)
 	if !st.Ready || st.Stage.Version != "1.1.0" || st.Process.PID == pid || st.Definition.Exe != cli {
 		t.Fatalf("after update: ready %v version %s pid %d (was %d) exe %s", st.Ready, st.Stage.Version, st.Process.PID, pid, st.Definition.Exe)
 	}

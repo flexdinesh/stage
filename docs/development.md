@@ -83,6 +83,7 @@ scripts/install-dev.sh --working-tree  # this checkout's working tree
 | --- | --- |
 | `SHA` | full 40-character commit hash; any commit origin has (main, a branch, a pull request head) |
 | `--headless` | CLI/server only (no desktop app) |
+| `--no-service` | headless: a first install does not start the server service ([install.md](install.md#service)); for worker machines. A commit whose CLI predates it is refused (exit 7) |
 | `--cli-name NAME` | the CLI's name in `~/.local/bin` (default `stage-dev`); agent instructions from Stage Dev name it ([install.md](install.md#layout)) |
 | `--check` | run `mise run check` on the commit before building (slow) |
 | `--force` | rebuild and reinstall even if that commit is already installed |
@@ -217,6 +218,6 @@ failing `systemctl` stub first on `PATH`, so no real service is registered.
 
 ## For successors
 
-- The build interface between the script and a commit: the commit's `mise run dist` honors `STAGE_DIST_OUT`, writes `stage-release.json` with `version` and `commit`, and `stage-dev-<v>-<os>-<arch>.tar.gz` with `<base>/stage`, whose `install --from DIR --desktop|--headless [--cli-name NAME]` installs it. The gate in `scripts/install-dev.sh` probes for it; a change to that interface needs a new probe and must keep older supported commits building.
+- The build interface between the script and a commit: the commit's `mise run dist` honors `STAGE_DIST_OUT`, writes `stage-release.json` with `version` and `commit`, and `stage-dev-<v>-<os>-<arch>.tar.gz` with `<base>/stage`, whose `install --from DIR --desktop|--headless [--cli-name NAME] [--no-service]` installs it (`--no-service` only when asked, after probing the commit's `server/internal/cli/install.go` for it). The gate in `scripts/install-dev.sh` probes for it; a change to that interface needs a new probe and must keep older supported commits building.
 - Piped mode is chosen when `$0` is not an `install-dev.sh` file inside a git checkout (under `curl | sh`, `$0` is the shell). `STAGE_DEV_REPO` is the seam the tests use to point the cache clone at a fixture origin.
 - Not verified: macOS (paths are covered by fixtures only) and a real run of the script into a home.

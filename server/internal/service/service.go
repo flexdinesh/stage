@@ -525,6 +525,11 @@ func (c *Controller) reload(ctx context.Context, wrote bool, rs RunState, rep *R
 type StartOptions struct {
 	Exe  string        // --exe: the executable the service runs (default this CLI)
 	Wait time.Duration // readiness wait; 0 returns once the start is requested
+	// NoLoginStartup keeps login startup off when this call first registers
+	// the definition (--no-login-startup). By default the first
+	// registration turns it on; an existing definition's login startup is
+	// never changed here, so a `disable` sticks.
+	NoLoginStartup bool
 }
 
 // Start registers or updates the definition, starts the service unless it
@@ -571,12 +576,16 @@ func (c *Controller) startOrRestart(ctx context.Context, cmd string, o StartOpti
 		if err := c.ensureServiceEnv(&rep); err != nil {
 			return err
 		}
+		fresh := !c.defExists
 		changed, err := c.ensureDefinition(ctx, exe, o.Exe != "", &rep)
 		if err != nil {
 			return err
 		}
 		if rs, err = c.reload(ctx, changed, rs, &rep); err != nil {
 			return err
+		}
+		if fresh {
+			c.defaultLoginStartup(ctx, !o.NoLoginStartup, &rep)
 		}
 		deadline := time.Now().Add(o.Wait)
 		// Stopping first (restart on launchd, or a draining service) is
@@ -899,13 +908,84 @@ func (c *Controller) Enable(ctx context.Context, exe string) Report {
 		on := true
 		rep.Changes.LoginStartup = &on
 		rep.Message = "login startup on (current state unchanged; `" + c.d.Role.Command() + " start` starts it now)"
-		switch l := c.info.Linger; {
-		case c.d.GOOS == "darwin":
-			rep.Notes = append(rep.Notes, "macOS may show a Background Items notice; the agent loads when you log in and stops when you log out")
-		case l != nil && *l:
-			rep.Notes = append(rep.Notes, "lingering is on: it also starts at boot and keeps running after logout")
-		default:
-			rep.Notes = append(rep.Notes, "starts when you log in and stops when you log out (lingering is off)")
+		rep.Notes = append(rep.Notes, c.loginStartupNote())
+		return nil
+	}()
+	return c.finish(ctx, &rep, err)
+}
+
+// defaultLoginStartup applies the login startup default of a first
+// registration: on (with the note on when it runs) unless opted out. A
+// failure is a warning: the service itself was registered.
+func (c *Controller) defaultLoginStartup(ctx context.Context, on bool, rep *Report) {
+	if !on {
+		off := false
+		rep.Changes.LoginStartup = &off
+		rep.Notes = append(rep.Notes, "login startup off (--no-login-startup); `"+c.d.Role.Command()+" enable` turns it on")
+		return
+	}
+	if err := c.mgr.SetLoginStartup(ctx, c.p, true, c.def); err != nil {
+		rep.Warnings = append(rep.Warnings, "could not turn login startup on: "+err.Error()+" (`"+c.d.Role.Command()+" enable` retries)")
+		return
+	}
+	rep.Changes.LoginStartup = &on
+	rep.Notes = append(rep.Notes, "login startup on: "+c.loginStartupNote()+" (`"+c.d.Role.Command()+" disable` turns it off)")
+}
+
+// loginStartupNote says when a service with login startup on runs, and how
+// to have it start at boot before login when lingering is off.
+func (c *Controller) loginStartupNote() string {
+	switch l := c.info.Linger; {
+	case c.d.GOOS == "darwin":
+		return "macOS may show a Background Items notice; the agent loads when you log in and stops when you log out"
+	case l != nil && *l:
+		return "lingering is on: it also starts at boot and keeps running after logout"
+	default:
+		return "starts when you log in and stops when you log out (lingering is off); to start it at boot before login: `" + c.d.Role.Command() + " linger on`"
+	}
+}
+
+// Linger turns systemd lingering on or off for this user (`loginctl
+// enable-linger|disable-linger`): with it, user services start at boot and
+// keep running after logout. It applies to every user service, not only
+// Stage's; Stage changes it only when asked. Linux only.
+func (c *Controller) Linger(ctx context.Context, on bool) Report {
+	rep := newReport("linger")
+	err := func() error {
+		if c.d.Root || c.d.Getenv("SUDO_USER") != "" {
+			return &Error{Code: CodeInvalid, Msg: "stage service manages a per-user service: run it as your own user, not as root or through sudo"}
+		}
+		if c.d.GOOS == "darwin" {
+			return &Error{Code: CodeUnavailable, Msg: "lingering is a systemd (Linux) setting; on macOS the agent runs in your login session"}
+		}
+		if err := c.prepare(ctx); err != nil {
+			return err
+		}
+		if err := c.requireManager(); err != nil {
+			return err
+		}
+		verb, state := "disable-linger", "off"
+		if on {
+			verb, state = "enable-linger", "on"
+		}
+		if l := c.info.Linger; l != nil && *l == on {
+			rep.Message = "lingering is already " + state
+			return nil
+		}
+		res, err := c.d.Runner.Run(ctx, Cmd{Name: "loginctl", Args: []string{verb}})
+		if err != nil {
+			return &Error{Code: CodeFailed, Msg: "loginctl " + verb + ": " + err.Error(), Fix: "run `loginctl " + verb + " $USER` yourself"}
+		}
+		if res.Code != 0 {
+			return &Error{Code: CodeFailed, Msg: "loginctl " + verb + ": " + firstLine(res.Stderr), Fix: "run `loginctl " + verb + " $USER` yourself (it may need administrator authentication)"}
+		}
+		c.info.Linger = &on
+		rep.Changes.Linger = &on
+		if on {
+			rep.Message = "lingering on: your user services with login startup on start at boot and keep running after logout"
+			rep.Warnings = append(rep.Warnings, "lingering applies to every user service of this user, not only Stage's (`"+c.d.Role.Command()+" linger off` reverts it)")
+		} else {
+			rep.Message = "lingering off: your user services start when you log in and stop at your last logout"
 		}
 		return nil
 	}()
@@ -1072,6 +1152,9 @@ func (c *Controller) status(ctx context.Context) Status {
 	}
 	if c.mgr != nil && c.probeErr == nil {
 		d.LoginStartup = c.mgr.LoginStartup(ctx, p, rs)
+		if c.defExists && d.Generated && !d.LoginStartup {
+			add("login_startup_off", "login startup is off: the service does not start when you log in or after a reboot", "`"+c.d.Role.Command()+" enable`")
+		}
 	}
 	if rs.Masked {
 		add("unit_masked", p.Unit+" is masked", "systemctl --user unmask "+p.Unit)
@@ -1158,7 +1241,7 @@ func (c *Controller) status(ctx context.Context) Status {
 	}
 	st.Ready = st.State == string(PhaseRunning) && st.Stage.Ready && st.Lock.OwnedByService
 	if l := st.Manager.Linger; l != nil && !*l {
-		add("linger_off", "lingering is off: the service stops when you log out", "`loginctl enable-linger` keeps your user services running after logout")
+		add("linger_off", "lingering is off: the service stops when you log out and starts only once you log in", "`"+c.d.Role.Command()+" linger on` starts your user services at boot and keeps them running after logout")
 	}
 	st.CLI = CLIStatus{Version: buildinfo.Version, APIVersion: buildinfo.APIVersion, Exe: c.d.Self(), AgentResolvesService: c.agentResolves()}
 	if !st.CLI.AgentResolvesService {
@@ -1232,7 +1315,7 @@ func (c *Controller) workerStatus(st *Status, rs RunState, add func(code, msg, f
 	}
 	st.Ready = st.State == string(PhaseRunning) && w.OwnedByService
 	if l := st.Manager.Linger; l != nil && !*l {
-		add("linger_off", "lingering is off: the service stops when you log out", "`loginctl enable-linger` keeps your user services running after logout")
+		add("linger_off", "lingering is off: the service stops when you log out and starts only once you log in", "`"+c.d.Role.Command()+" linger on` starts your user services at boot and keeps them running after logout")
 	}
 	st.CLI = CLIStatus{Version: buildinfo.Version, APIVersion: buildinfo.APIVersion, Exe: c.d.Self(), AgentResolvesService: true}
 }

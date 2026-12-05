@@ -22,6 +22,9 @@ type ServiceOps interface {
 	Status(ctx context.Context) service.Status
 	// Restart restarts the service onto exe and waits for readiness.
 	Restart(ctx context.Context, exe string) service.Report
+	// Start registers the service onto exe (login startup on when it
+	// registers the definition) and starts it, waiting for readiness.
+	Start(ctx context.Context, exe string) service.Report
 	Uninstall(ctx context.Context) service.Report
 	// ServerSchema is the running server's database schema (ok false
 	// when unknown: not reachable, or a server without the field).
@@ -65,6 +68,9 @@ type Options struct {
 	From    string
 	Mode    string // "" keeps the recorded mode, else desktop
 	CLIName string // "" keeps the recorded name, else the identity
+	// NoService keeps a fresh headless install from starting the server
+	// service (--no-service).
+	NoService bool
 }
 
 // Result is what an install did.
@@ -77,7 +83,7 @@ type Result struct {
 	Previous string `json:"previous,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Changed  bool   `json:"changed"`
-	Service  string `json:"service,omitempty"` // restarted | stopped | not-installed | foreign | unavailable | rolled-back | failed
+	Service  string `json:"service,omitempty"` // restarted | started | start-failed | stopped | not-installed | foreign | unavailable | rolled-back | failed
 	// WorkerService is the same for the worker service (restarted,
 	// stopped, not-installed, foreign, unavailable, rolled-back, failed;
 	// uninstall: removed, unavailable, foreign, not-installed).
@@ -418,7 +424,8 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	case st.State == "not-installed":
 		res.Service = "not-installed"
 		if mode == ModeHeadless {
-			res.note("start the server as a per-user service: %s service start (docs/install.md#service)", filepath.Base(l.Link))
+			workerDefined := d.WorkerService != nil && wst.State != "not-installed"
+			startHeadless(ctx, d, l, o, prior == nil, workerDefined, res)
 		}
 	case st.State == "unknown":
 		res.Service = "unavailable"
@@ -475,6 +482,41 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	}
 	pathNote(d, l, res)
 	return nil
+}
+
+// startHeadless starts the server service after a fresh headless install
+// (docs/install.md#service): no install record before, no --no-service,
+// and no worker service definition (a machine runs one role per
+// identity). An update or reinstall never registers it, so a stopped or
+// uninstalled service stays so. A failed start is a warning: the files are
+// installed.
+func startHeadless(ctx context.Context, d Deps, l Layout, o Options, fresh, workerDefined bool, res *Result) {
+	cli := filepath.Base(l.Link)
+	hint := fmt.Sprintf("start the server as a per-user service: %s service start (docs/install.md#service)", cli)
+	switch {
+	case !fresh || o.NoService:
+		res.note("%s", hint)
+		return
+	case workerDefined:
+		res.note("this machine has the %s worker service, so the server service was not started (a machine runs one role per identity); %s", d.Identity, hint)
+		return
+	}
+	d.logf("starting the %s service", d.Identity)
+	rep := d.Service.Start(ctx, l.CLI)
+	res.Notes = append(res.Notes, rep.Notes...)
+	res.Warnings = append(res.Warnings, rep.Warnings...)
+	if rep.Code != 0 {
+		res.Service = "start-failed"
+		res.LogTail = rep.LogTail
+		fix := rep.Fix
+		if fix == "" {
+			fix = fmt.Sprintf("check `%s service logs`, then run `%s service start`", cli, cli)
+		}
+		res.warn("installed, but the server service did not start: %s (fix: %s)", rep.Message, fix)
+		return
+	}
+	res.Service = "started"
+	res.note("the server runs as a per-user service (%s service status)", cli)
 }
 
 func mustTree(v *Verified, p Platform, mode string) appTree {
