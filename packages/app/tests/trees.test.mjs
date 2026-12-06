@@ -10,6 +10,7 @@ import {
   graphLayout,
   inState,
   joinSummary,
+  launchList,
   layoutLevels,
   needCandidates,
   nextActionText,
@@ -19,6 +20,8 @@ import {
   rollupLabel,
   runByCaption,
   stageLaunches,
+  stageSwitchLabel,
+  stageSwitchLead,
   taskClosedLabel,
   treeClosed,
   treeGroup,
@@ -440,4 +443,15 @@ test("switching back to Stage launches non-root backlog members whose needs are 
   ];
   assert.deepEqual(stageLaunches(tasks).map((t) => t.id), [2, 6]);
   assert.deepEqual(stageLaunches([]), []);
+});
+
+const ids = (...n) => n.map((id) => ({ id }));
+
+test("the switch back to Stage names what it launches by id, up to three, then by count", () => {
+  assert.equal(stageSwitchLabel(ids(69)), "Switch, launch #69");
+  assert.equal(stageSwitchLead(ids(69)), "launches #69 now");
+  assert.equal(stageSwitchLabel(ids(2, 6, 7)), "Switch, launch #2 #6 #7");
+  assert.equal(stageSwitchLabel(ids(2, 6, 7, 9)), "Switch, launch 4 tasks");
+  assert.equal(stageSwitchLead(ids(2, 6, 7, 9)), "launches 4 tasks now");
+  assert.equal(launchList(ids(2, 6, 7, 9)), "#2, #6, #7, #9");
 });

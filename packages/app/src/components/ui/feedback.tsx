@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ApiError } from "../../api/client.ts";
 import { Button } from "./button.tsx";
 import { cx } from "./cx.ts";
@@ -16,12 +16,15 @@ export function Alert({
   tone = "need",
   actions,
   stackActionsOnPhone = false,
+  attached = false,
   className,
   children,
 }: {
   tone?: "need" | "bad" | "plain";
   actions?: ReactNode;
   stackActionsOnPhone?: boolean;
+  /** A row inside a bordered panel, under the control that opened it: a top rule instead of its own box. */
+  attached?: boolean;
   /** Outer spacing only (margins). */
   className?: string;
   children: ReactNode;
@@ -31,7 +34,8 @@ export function Alert({
       role={tone === "bad" ? "alert" : undefined}
       className={cx(
         toneClass(tone),
-        "flex flex-wrap items-center gap-x-3 gap-y-2 border border-[color-mix(in_srgb,var(--c)_50%,transparent)] bg-[color-mix(in_srgb,var(--c)_9%,var(--surface))] px-3 py-2 text-small",
+        attached ? "border-t" : "border",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 border-[color-mix(in_srgb,var(--c)_50%,transparent)] bg-[color-mix(in_srgb,var(--c)_9%,var(--surface))] px-3 py-2 text-small",
         className,
       )}
     >
@@ -96,10 +100,12 @@ export function EmptyState({ inset = false, action, className, children }: { ins
  * Inline confirmation for an irreversible or wide action (delete, disconnect, complete all): a Waiting Yellow Alert
  * naming what happens, the confirm button (red for destructive, Ink otherwise) and Cancel, which takes focus so a
  * stray Enter never confirms. `alternative` is an extra secondary action between them (e.g. a local-only fallback);
- * `disabled` locks every button while that alternative runs.
+ * `disabled` locks every button while that alternative runs. `attached` sets it as a row inside the panel that opened
+ * it; `confirmRef` lets that panel move focus to the confirm button.
  */
 export function ConfirmInline({
   confirmLabel,
+  cancelLabel = "Cancel",
   onConfirm,
   onCancel,
   danger = false,
@@ -107,10 +113,13 @@ export function ConfirmInline({
   disabled = false,
   alternative,
   stackActionsOnPhone = false,
+  attached = false,
+  confirmRef,
   error,
   children,
 }: {
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
@@ -118,6 +127,8 @@ export function ConfirmInline({
   disabled?: boolean;
   alternative?: ReactNode;
   stackActionsOnPhone?: boolean;
+  attached?: boolean;
+  confirmRef?: Ref<HTMLButtonElement>;
   error?: unknown;
   children: ReactNode;
 }) {
@@ -125,15 +136,16 @@ export function ConfirmInline({
     <div className="flex flex-col gap-2">
       <Alert
         tone="need"
+        attached={attached}
         stackActionsOnPhone={stackActionsOnPhone}
         actions={
           <>
-            <Button small variant={danger ? "danger" : "primary"} busy={busy} disabled={disabled} onClick={onConfirm}>
+            <Button ref={confirmRef} small variant={danger ? "danger" : "primary"} busy={busy} disabled={disabled} onClick={onConfirm}>
               {confirmLabel}
             </Button>
             {alternative}
             <Button small variant="ghost" autoFocus disabled={busy || disabled} onClick={onCancel}>
-              Cancel
+              {cancelLabel}
             </Button>
           </>
         }
