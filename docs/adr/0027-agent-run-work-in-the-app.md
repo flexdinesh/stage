@@ -164,16 +164,21 @@ one decision: the tree header's Run by switch (Stage | Agent) gave no hint
 that Agent means "Stage launches nothing, brief an agent", and Hand to
 agent read as a one-off action that quietly switched Run by.
 
-- **One choice, two cards.** An open tree shows "Who runs this tree"
-  under its header: "Stage runs it" and "My agent runs it", each with the
-  steps that path takes. The chosen card carries its action: Start ready
-  for Stage (secondary, "Start ready myself", when an agent runs it), Copy
-  for agent and Full brief for the agent. Once any member has run, been
-  claimed or completed, the cards fold to one line with Change. A
-  standalone backlog task shows the same two cards (Start stays in the
-  action row); work that ended without a result offers "An agent can take
-  it over"; a member's panel says who runs its tree, with Copy for agent
-  when an agent does. The header's Run by and Hand to agent go.
+- **One choice, one strip.** An open tree shows "Who runs it" under its
+  header, the same before and after any member starts: a Stage | My agent
+  switch, the chosen path's steps in one line (pointing at or focusing
+  the other choice previews its steps) and its actions: Start ready for
+  Stage (secondary, "Start ready myself", when an agent runs it), Copy
+  for agent and Full brief for the agent, whose prompt sits in a one-line
+  row that expands. How they differ opens a drawer comparing the two side
+  by side, the current choice lit: how work starts, where it runs, how
+  status resolves, completion under the review policy, next tasks,
+  stalls, questions and handoff. A standalone backlog task shows the same
+  strip (Start stays in the action row); work that ended without a result
+  offers "An agent can take it over"; a member's panel says who runs its
+  tree, with Copy for agent when an agent does and How they differ. The
+  header's Run by and Hand to agent go; the task and schedule form set no
+  run by (the new-tree drawer does).
 - **Switching.** To agent applies at once: nothing launches. Back to Stage
   asks first when it would launch members (backlog, with needs all
   completed, a harness and no open claim), naming them, since the next

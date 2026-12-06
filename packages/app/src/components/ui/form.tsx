@@ -159,6 +159,7 @@ export function Segmented<T extends string>({
   label,
   small = false,
   fill = false,
+  onPreview,
 }: {
   /** `short` replaces `label` below 768px; a `disabled` option shows but cannot be picked. */
   options: readonly { value: T; label: string; short?: string; disabled?: boolean }[];
@@ -168,7 +169,11 @@ export function Segmented<T extends string>({
   small?: boolean;
   /** Phone: span the full width in equal cells (never wraps). */
   fill?: boolean;
+  /** Pointer or focus on an option other than `value` previews it; null when it leaves. */
+  onPreview?: (value: T | null) => void;
 }) {
+  const preview = (next: T) => onPreview?.(next === value ? null : next);
+  const unpreview = () => onPreview?.(null);
   return (
     <div
       role="group"
@@ -185,7 +190,14 @@ export function Segmented<T extends string>({
           aria-pressed={o.value === value}
           aria-label={o.short === undefined ? undefined : o.label}
           disabled={o.disabled === true}
-          onClick={() => onChange(o.value)}
+          onClick={() => {
+            unpreview();
+            onChange(o.value);
+          }}
+          onPointerEnter={onPreview === undefined ? undefined : () => preview(o.value)}
+          onPointerLeave={onPreview === undefined ? undefined : unpreview}
+          onFocus={onPreview === undefined ? undefined : () => preview(o.value)}
+          onBlur={onPreview === undefined ? undefined : unpreview}
           className={cx(
             "border-r border-line-strong font-mono whitespace-nowrap transition-colors duration-150 last:border-r-0",
             // The group's 1px border on each side brings it to control height.

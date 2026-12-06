@@ -5,6 +5,7 @@ import type { Review, RunBy, Task } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
 import { RUN_BY_OPTIONS, joinSummary, runByCaption, treeMeta } from "../../lib/trees.ts";
+import { HowTheyDiffer } from "../WhoRuns.tsx";
 import { Button, Drawer, ErrorText, Field, FieldGroup, Input, Meta, Muted, QueryState, Radio, Segmented, cx, Combobox, rowButtonClass } from "../ui.tsx";
 
 const REVIEW_OPTIONS: { value: Review; label: string; short: string }[] = [
@@ -98,8 +99,9 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
           <>
             <Field label="Title">{(id) => <Input id={id} data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
             <FieldGroup start label="Run by" hint={runByCaption({ runBy, needs: [0] })}>
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Segmented label="Run by" options={RUN_BY_OPTIONS} value={runBy} onChange={setRunBy} />
+                <HowTheyDiffer scope="tree" runBy={runBy} review={review} lead="The new tree" />
               </div>
             </FieldGroup>
             <FieldGroup start label="Review" hint={REVIEW_MEANING[review]}>

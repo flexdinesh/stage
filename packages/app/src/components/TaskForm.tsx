@@ -19,7 +19,6 @@ import {
   parsePreviewKey,
   previewKey,
   repeatSummary,
-  scheduleRunByCaption,
   timeZones,
   validTimeZone,
   wallTime,
@@ -38,7 +37,6 @@ import {
   type ReviewChoice,
   type TaskTemplate,
 } from "../lib/taskForm.ts";
-import { RUN_BY_OPTIONS, standaloneRunByCaption } from "../lib/trees.ts";
 import { operationReason } from "../lib/launch.ts";
 import { LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
 import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
@@ -306,11 +304,9 @@ function TaskFormDrawer({
   const snippetProject = projectId ?? null;
   const showPlanningProject = isNew && planning;
   const projects = useProjects("false", { enabled: showPlanningProject });
-  // A standalone task picks who runs it (backlog only); a tree member follows its tree. A schedule picks who runs the
-  // tasks it spawns.
+  // Who runs it is not on the form: a standalone task keeps its own (set on its page), a tree member follows its tree.
   const standalone = copySource === undefined && mode !== "repeat" &&
     (isNew ? defaultTree === undefined : task !== undefined && task.treeId === null && full);
-  const showRunBy = standalone || (copySource === undefined && mode === "repeat");
   // Review is editable in any state (not a launch setting); schedules and duplicates leave it at its default.
   const editsReview = copySource === undefined && schedule === undefined && mode !== "repeat";
   const reviewInTree = isNew ? defaultTree !== undefined : task !== undefined && task.treeId !== null;
@@ -554,32 +550,23 @@ function TaskFormDrawer({
             </div>
           </FieldGroup>
         ) : null}
-        {showRunBy || editsReview ? (
+        {editsReview ? (
           <div className="grid gap-3.5 md:grid-cols-2">
-            {showRunBy ? (
-              <FieldGroup start label="Run by" hint={mode === "repeat" ? scheduleRunByCaption(s.runBy) : standaloneRunByCaption(s.runBy)}>
-                <div>
-                  <Segmented label="Run by" options={RUN_BY_OPTIONS} value={s.runBy} onChange={(runBy) => set({ runBy })} />
-                </div>
-              </FieldGroup>
-            ) : null}
-            {editsReview ? (
-              <Field label="Review">
-                {(id) => (
-                  <Combobox
-                    id={id}
-                    value={s.review}
-                    onChange={(next) => {
-                      const picked = reviewChoices.find((o) => o.value === next);
-                      if (picked !== undefined) set({ review: picked.value });
-                    }}
-                    listLabel="Review policies"
-                    className="w-full"
-                    options={reviewChoices}
-                  />
-                )}
-              </Field>
-            ) : null}
+            <Field label="Review">
+              {(id) => (
+                <Combobox
+                  id={id}
+                  value={s.review}
+                  onChange={(next) => {
+                    const picked = reviewChoices.find((o) => o.value === next);
+                    if (picked !== undefined) set({ review: picked.value });
+                  }}
+                  listLabel="Review policies"
+                  className="w-full"
+                  options={reviewChoices}
+                />
+              )}
+            </Field>
           </div>
         ) : null}
         {mode === "repeat" ? (

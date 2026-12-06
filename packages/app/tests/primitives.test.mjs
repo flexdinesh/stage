@@ -25,7 +25,6 @@ const RULES = [
       "components/TaskGroups.tsx": "stat cell: a tone-filled filter cell with its inset state edge (StatCount)",
       "components/Notifications.tsx": "toast stack '+N more': a full-width toast-shaped button",
       "components/Layout.tsx": "sidebar search field: a button that looks like the Input it opens",
-      "components/WhoRuns.tsx": "who-runs choice: a pressed card holding its title and steps, with its inset state edge",
     },
   },
   {

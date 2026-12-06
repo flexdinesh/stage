@@ -29,8 +29,8 @@ import {
   treeRollup,
   treePosition,
   treeCompleted,
-  treeStarted,
   treeTaskPath,
+  whoRunsDiffer,
   wouldCycle,
 } from "../src/lib/trees.ts";
 
@@ -398,15 +398,31 @@ test("byTreeGroup: most pressing first, oldest created first within a group, the
   assert.equal(parseTreeGroup(null), null);
 });
 
-const runMember = (extra = {}) => ({ state: "backlog", acceptanceId: null, agentRun: null, ...extra });
+const differ = (scope, review) => Object.fromEntries(whoRunsDiffer(scope, review).map((row) => [row.label, row]));
 
-test("who runs a tree folds to one line once any member has run, been claimed or completed", () => {
-  assert.equal(treeStarted([]), false);
-  assert.equal(treeStarted([runMember(), runMember()]), false, "planning: nothing started");
-  assert.equal(treeStarted([runMember(), runMember({ state: "running" })]), true);
-  assert.equal(treeStarted([runMember({ acceptanceId: 9 })]), true, "completed without a run (finished elsewhere)");
-  assert.equal(treeStarted([runMember({ agentRun: { active: true } })]), true, "claimed by an agent");
-  assert.equal(treeStarted([runMember({ agentRun: { active: false } })]), true, "a claim that ended still counts");
+test("how they differ: a tree adds where it runs, its next tasks and handoff; a task does not", () => {
+  assert.deepEqual(whoRunsDiffer("tree", "optional").map((r) => r.label), ["Starts work", "Runs in", "Status", "Completes", "Next tasks", "Stalls", "Questions", "Context"]);
+  assert.deepEqual(whoRunsDiffer("task", "optional").map((r) => r.label), ["Starts work", "Status", "Completes", "Stalls", "Questions"]);
+  for (const scope of ["tree", "task"]) {
+    const q = differ(scope, "optional").Questions;
+    assert.equal(q.kind, "same", "questions are answered in Stage or the harness either way");
+    assert.match(q.both, /Stage/);
+    assert.match(q.both, /harness/);
+    assert.match(differ(scope, "optional").Stalls.agent, /2h by default/, "the stale time is server config: only its default is known");
+  }
+});
+
+test("how they differ: Completes follows the review policy", () => {
+  for (const scope of ["tree", "task"]) {
+    const optional = differ(scope, "optional").Completes;
+    const required = differ(scope, "required").Completes;
+    assert.equal(optional.note, "Agent may complete");
+    assert.equal(required.note, "Review required");
+    assert.equal(optional.agent, "The agent's done report completes it.");
+    assert.match(required.agent, /waits for you/);
+    assert.match(required.stage, /Waits for you/);
+    assert.doesNotMatch(required.stage, /on its own/i);
+  }
 });
 
 const launchMember = (id, extra = {}) => ({ id, state: "backlog", needs: [1], readiness: "ready", connectionId: 3, acceptanceId: null, agentRun: null, ...extra });

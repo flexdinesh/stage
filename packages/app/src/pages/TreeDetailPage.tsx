@@ -228,7 +228,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const startReady = (primary: boolean) => (
     <BlockedReason reason={startBlock ?? undefined} showOnPhone={readyCount > 0}>
       <Button
-        small={!primary}
+        small
         variant={primary ? "primary" : "secondary"}
         busy={start.isPending}
         disabled={startBlock !== null}
