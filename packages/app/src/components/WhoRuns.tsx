@@ -1,18 +1,20 @@
-// Who runs it (ADR 0023, ADR 0027): Stage or my agent, as two choices that each say what happens and carry their
-// action. Copy for agent copies a short prompt; the Stage skill tells an agent how to run a tree or task.
+// Who runs it (ADR 0023, ADR 0027): Stage or my agent, as one strip: a segmented choice, the chosen path's steps and
+// its actions, with How they differ beside it. Copy for agent copies a short prompt; the Stage skill tells an agent how
+// to run a tree or task.
 import { useMutation } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../api/queries.ts";
-import type { RunBy, Task, TreeDetail } from "../api/types.ts";
+import type { Review, RunBy, Task, TreeDetail } from "../api/types.ts";
 import { canHandToAgent, taskPickupText, treePickupText } from "../lib/agentRun.ts";
-import { WHO_RUNS, runByCaption, stageLaunches, treeStarted } from "../lib/trees.ts";
+import { WHO_RUNS, WHO_RUNS_SWITCH, runByCaption, stageLaunches, whoRunsDiffer, type WhoRunsScope } from "../lib/trees.ts";
 import { waitTarget } from "../lib/tasks.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { FullBriefButton, type BriefSource } from "./AgentRun.tsx";
-import { IconCopy, IconTree } from "./icons.tsx";
-import { Button, ConfirmInline, CopyButton, ErrorText, Hint, cx } from "./ui.tsx";
+import { IconCopy } from "./icons.tsx";
+import { Button, ConfirmInline, CopyButton, DisclosureButton, Drawer, ErrorText, Hint, Muted, Segmented, cx } from "./ui.tsx";
 
 const RUN_BYS: readonly RunBy[] = ["stage", "agent"];
+const RUN_BY_LABEL: Record<RunBy, string> = { stage: "Stage", agent: "My agent" };
 
 /** Copy for agent: the short prompt an agent with the Stage skill runs from. */
 function CopyForAgent({ text, small = false, primary = true }: { text: string; small?: boolean; primary?: boolean }) {
@@ -28,83 +30,161 @@ function CopyForAgent({ text, small = false, primary = true }: { text: string; s
   );
 }
 
+/** The path's steps in one line; `preview` marks the steps of the choice under the pointer or focus. */
+function Steps({ scope, runBy, preview }: { scope: WhoRunsScope; runBy: RunBy; preview: boolean }) {
+  return (
+    <p className={cx("min-w-0 flex-[1_1_16rem] font-mono text-meta text-muted", preview && "italic")}>
+      {preview ? `if ${runBy === "stage" ? "Stage" : "my agent"}: ` : null}
+      {WHO_RUNS[scope][runBy].steps.map((step, i) => (
+        <Fragment key={step}>
+          {i > 0 ? (
+            <>
+              <span aria-hidden="true" className="px-1.5 opacity-60">→</span>
+              <span className="sr-only">, then </span>
+            </>
+          ) : null}
+          {step}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 /**
- * The two choices, side by side (stacked on phones). Each is a pressed-state button naming the path and its steps;
- * the chosen one carries `actions[runBy]` and `detail[runBy]` below it.
+ * The strip: Who runs it, Stage | My agent, the chosen path's steps (the other's while it is pointed at or focused),
+ * How they differ, and the actions. One control per choice, so hover and press cover what they pick.
  */
-function Choices({
-  label,
+function WhoRunsStrip({
   scope,
+  label,
   value,
   busy,
   onPick,
+  review,
+  lead,
   actions,
-  detail,
-  compact = false,
 }: {
+  scope: WhoRunsScope;
   label: string;
-  scope: keyof typeof WHO_RUNS;
   value: RunBy;
   busy: boolean;
   onPick: (next: RunBy) => void;
-  actions: Record<RunBy, ReactNode>;
-  detail?: Partial<Record<RunBy, ReactNode>>;
-  compact?: boolean;
+  review: Review;
+  lead: string;
+  actions?: ReactNode;
 }) {
+  const [preview, setPreview] = useState<RunBy | null>(null);
   return (
-    <div role="group" aria-label={label} className={cx("grid grid-cols-1", compact ? "@md/who:grid-cols-2" : "md:grid-cols-2")}>
-      {RUN_BYS.map((runBy, i) => {
-        const on = runBy === value;
-        const copy = WHO_RUNS[scope][runBy];
-        return (
-          <div
-            key={runBy}
-            className={cx(
-              "flex min-w-0 flex-col gap-2 pb-3.5",
-              i > 0 && (compact ? "border-t border-line-strong @md/who:border-t-0 @md/who:border-l" : "border-t border-line-strong md:border-t-0 md:border-l"),
-              on && "bg-panel shadow-[inset_0_-2px_var(--accent)]",
-            )}
-          >
-            <button
-              type="button"
-              aria-pressed={on}
-              disabled={busy}
-              onClick={() => onPick(runBy)}
-              className={cx("flex flex-col gap-1.5 px-4 pt-3 text-left disabled:cursor-progress", !on && "hover:bg-panel")}
-            >
-              <span className="flex items-center gap-2.5">
-                <span aria-hidden="true" className={cx("grid size-3.5 shrink-0 place-items-center border", on ? "border-accent" : "border-line-strong")}>
-                  {on ? <span className="size-2 bg-accent" /> : null}
-                </span>
-                <span className="text-body font-semibold">{copy.title}</span>
-              </span>
-              <span className="flex flex-col gap-0.5 font-mono text-meta text-muted">
-                {copy.steps.map((step) => (
-                  <span key={step} className="relative pl-3.5 before:absolute before:top-[0.7em] before:left-0.5 before:h-px before:w-1.5 before:bg-current">
-                    {step}
-                  </span>
-                ))}
-              </span>
-            </button>
-            {detail?.[runBy] === undefined || !on ? null : <div className="px-4">{detail[runBy]}</div>}
-            {actions[runBy] === null ? null : <div className="flex flex-wrap items-center gap-2 px-4">{actions[runBy]}</div>}
-          </div>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1.5 pr-2 pl-3.5">
+      <span aria-hidden="true" className="label-caps text-muted">Who runs it</span>
+      <Segmented
+        small
+        label={label}
+        options={RUN_BYS.map((r) => ({ value: r, label: RUN_BY_LABEL[r], disabled: busy }))}
+        value={value}
+        onChange={(next) => {
+          setPreview(null);
+          onPick(next);
+        }}
+        onPreview={setPreview}
+      />
+      <Steps scope={scope} runBy={preview ?? value} preview={preview !== null} />
+      <div className="flex flex-wrap items-center gap-2">
+        <HowTheyDiffer scope={scope} runBy={value} review={review} lead={lead} />
+        {actions}
+      </div>
     </div>
   );
 }
 
-/** The prompt Copy for agent copies, shown so the coordinator default is visible before it is pasted. */
-function PromptPreview({ text }: { text: string }) {
+/** How they differ: a ghost button that opens the comparison drawer. */
+export function HowTheyDiffer({ scope, runBy, review, lead }: { scope: WhoRunsScope; runBy: RunBy; review: Review; lead: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="border border-line-strong bg-surface">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line px-2.5 py-1.5">
-        <IconTree size={14} />
-        <span className="text-small font-semibold">Coordinates by default</span>
-        <span className="text-meta text-muted">one session per ready task; works them in order if the harness can&apos;t start sessions</span>
+    <>
+      <Button small variant="ghost" title="What Stage running it and your agent running it each mean" onClick={() => setOpen(true)}>
+        How they differ
+      </Button>
+      {open ? <HowTheyDifferDrawer scope={scope} runBy={runBy} review={review} lead={lead} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * Stage runs it and My agent runs it side by side (stacked on phones), the current choice lit: starting, status,
+ * completion under the review policy, stalls and questions, plus where a tree's tasks run, its next tasks and handoff.
+ */
+function HowTheyDifferDrawer({ scope, runBy, review, lead, onClose }: { scope: WhoRunsScope; runBy: RunBy; review: Review; lead: string; onClose: () => void }) {
+  const lit = (r: RunBy) => r === runBy && "bg-panel text-fg";
+  return (
+    <Drawer
+      title="How they differ"
+      onClose={onClose}
+      wide
+      footer={
+        <Button variant="ghost" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Muted>
+          {lead}: <span className="font-semibold text-fg">{WHO_RUNS[scope][runBy].title.toLowerCase()}</span>.
+        </Muted>
+        <div aria-hidden="true" className="grid grid-cols-2 border border-line-strong max-md:hidden">
+          {RUN_BYS.map((r, i) => (
+            <div
+              key={r}
+              className={cx("flex items-center gap-2 px-2.5 py-2 text-small font-semibold", i > 0 && "border-l border-line-strong", r === runBy && "bg-panel shadow-[inset_0_-2px_var(--accent)]")}
+            >
+              <span className={cx("grid size-3.5 shrink-0 place-items-center border", r === runBy ? "border-accent" : "border-line-strong")}>
+                {r === runBy ? <span className="size-2 bg-accent" /> : null}
+              </span>
+              {WHO_RUNS[scope][r].title}
+            </div>
+          ))}
+        </div>
+        {whoRunsDiffer(scope, review).map((row) => (
+          <section key={row.label} aria-label={row.label} className="border border-line-strong">
+            <h3 className="flex flex-wrap items-center gap-x-2 border-b border-line px-2.5 py-1">
+              <span className="label-caps text-muted">{row.label}</span>
+              {row.kind === "same" ? <span className="text-meta text-muted">same either way</span> : null}
+              {row.note === undefined ? null : <span className="border border-line-strong px-1 font-mono text-meta-sm text-fg">{row.note}</span>}
+            </h3>
+            {row.kind === "same" ? (
+              <p className="px-2.5 py-2 text-detail text-muted">{row.both}</p>
+            ) : (
+              <div className="grid md:grid-cols-2">
+                {RUN_BYS.map((r, i) => (
+                  <p key={r} className={cx("px-2.5 py-2 text-detail text-muted", i > 0 && "border-line max-md:border-t md:border-l", lit(r))}>
+                    <span className="font-semibold text-fg md:sr-only">{WHO_RUNS[scope][r].title}{r === runBy ? " (current)" : ""}: </span>
+                    {r === "stage" ? row.stage : row.agent}
+                  </p>
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+        <p className="text-meta text-muted">{WHO_RUNS_SWITCH[scope]}</p>
       </div>
-      <p className="px-2.5 py-2 font-mono text-meta break-words text-fg">{text}</p>
+    </Drawer>
+  );
+}
+
+/** The prompt Copy for agent copies, one line until opened: the full text and the coordinator default. */
+function PromptRow({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1 border-t border-line py-1.5 pr-2 pl-3.5">
+      <DisclosureButton open={open} onClick={() => setOpen(!open)} className="w-full min-w-0 text-left">
+        <span className="label-caps shrink-0 text-muted">Prompt</span>
+        {open ? (
+          <span className="min-w-0 text-meta text-muted">coordinates by default: one session per ready task; works them in order if the harness can&apos;t start sessions</span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg">{text}</span>
+        )}
+      </DisclosureButton>
+      {open ? <p className="pl-5 font-mono text-meta break-words text-fg">{text}</p> : null}
     </div>
   );
 }
@@ -120,22 +200,18 @@ const taskBrief = (api: ReturnType<typeof useApi>, task: Pick<Task, "id" | "runB
 });
 
 /**
- * Who runs an open tree, under its header: both choices while nothing has started, then one line with Change. Start
- * ready rides with Stage (secondary, "myself", when an agent runs it). Switching to agent launches nothing, so it
- * applies at once; switching back to Stage launches members whose needs are completed, so it asks first when any would.
+ * Who runs an open tree, under its header, before and after it starts. Start ready rides with Stage (secondary,
+ * "myself", when an agent runs it). Switching to agent launches nothing, so it applies at once; switching back to
+ * Stage launches members whose needs are completed, so it asks first when any would.
  */
 export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady: (primary: boolean) => ReactNode }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const { links } = usePlatform();
-  const [changing, setChanging] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const update = useMutation({
     mutationFn: (runBy: RunBy) => api.updateTree(tree.id, { runBy }),
-    onSuccess: () => {
-      setConfirming(false);
-      setChanging(false);
-    },
+    onSuccess: () => setConfirming(false),
     onSettled: invalidate,
   });
   const launches = stageLaunches(tree.tasks);
@@ -146,83 +222,52 @@ export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady
   };
   const prompt = treePickupText((path) => links.stageLink(path), tree.id);
   const agent = tree.runBy === "agent";
-  const brief = <FullBriefButton heading={tree.title} brief={treeBrief(api, tree)} small />;
-  const confirm = confirming ? (
-    <ConfirmInline
-      confirmLabel={`Switch and launch ${launches.length}`}
-      busy={update.isPending}
-      onConfirm={() => update.mutate("stage")}
-      onCancel={() => setConfirming(false)}
-    >
-      Switch to Stage? Stage launches {launches.length === 1 ? "1 task" : `${launches.length} tasks`} now ({launches.map((t) => `#${t.id}`).join(", ")}): their
-      needs are completed. Open agent claims stay.
-    </ConfirmInline>
-  ) : null;
-
-  if (treeStarted(tree.tasks) && !changing) {
-    return (
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-line-strong py-1.5 pr-2 pl-3.5">
-          <p className="min-w-0 flex-[1_1_16rem] text-small">
-            <span className="font-semibold">{agent ? "My agent runs this tree." : "Stage runs this tree."}</span>{" "}
-            <span className="text-muted">{agent ? "Stage launches nothing." : "It launches each next task as its needs complete."}</span>
-          </p>
-          <Button small variant="ghost" onClick={() => setChanging(true)}>
-            Change
-          </Button>
-          {agent ? (
-            <>
-              {brief}
-              {startReady(false)}
-              <CopyForAgent text={prompt} small />
-            </>
-          ) : (
-            startReady(true)
-          )}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <section aria-label="Who runs this tree" className="flex flex-col gap-2">
       <div className="border border-line-strong">
-        <div className="flex items-center justify-between gap-2 border-b border-line py-1 pr-1.5 pl-3.5">
-          <h2 className="label-caps text-muted">Who runs this tree</h2>
-          {changing ? (
-            <Button small variant="ghost" onClick={() => { setChanging(false); setConfirming(false); }}>
-              Close
-            </Button>
-          ) : null}
-        </div>
-        <Choices
-          label="Who runs this tree"
+        <WhoRunsStrip
           scope="tree"
+          label="Who runs this tree"
           value={tree.runBy}
           busy={update.isPending}
           onPick={pick}
-          actions={{
-            stage: startReady(!agent),
-            agent: agent ? (
+          review={tree.review}
+          lead="This tree"
+          actions={
+            agent ? (
               <>
-                <CopyForAgent text={prompt} />
-                {brief}
+                <FullBriefButton heading={tree.title} brief={treeBrief(api, tree)} small />
+                {startReady(false)}
+                <CopyForAgent text={prompt} small />
               </>
-            ) : null,
-          }}
-          detail={{ agent: <PromptPreview text={prompt} /> }}
+            ) : (
+              startReady(true)
+            )
+          }
         />
+        {agent ? <PromptRow text={prompt} /> : null}
       </div>
-      {confirm}
+      {confirming ? (
+        <ConfirmInline
+          confirmLabel={`Switch and launch ${launches.length}`}
+          busy={update.isPending}
+          onConfirm={() => update.mutate("stage")}
+          onCancel={() => setConfirming(false)}
+        >
+          Switch to Stage? Stage launches {launches.length === 1 ? "1 task" : `${launches.length} tasks`} now ({launches.map((t) => `#${t.id}`).join(", ")}):
+          their needs are completed. Open agent claims stay.
+        </ConfirmInline>
+      ) : null}
       <ErrorText error={update.error} />
     </section>
   );
 }
 
 /**
- * Who runs a standalone task, on its page: both choices while it is a backlog task you can still switch (Start stays
- * in the action row); for work that ran and ended without a result, the one line that lets an agent take it over.
- * A tree member's line lives in its Tree panel (MemberWhoRuns).
+ * Who runs a standalone task, on its page: the strip while it is a backlog task you can still switch (Start stays in
+ * the action row); for work that ran and ended without a result, the one line that lets an agent take it over. A tree
+ * member's line lives in its Tree panel (MemberWhoRuns).
  */
 export function TaskWhoRuns({ task }: { task: Task }) {
   const api = useApi();
@@ -235,24 +280,24 @@ export function TaskWhoRuns({ task }: { task: Task }) {
   if (task.state !== "backlog") return <TakeOverLine prompt={prompt} brief={brief} />;
   const value = update.isPending && update.variables !== undefined ? update.variables : task.runBy;
   return (
-    <section aria-label="Who runs this task" className="@container/who flex flex-col gap-2">
+    <section aria-label="Who runs this task" className="flex flex-col gap-2">
       <div className="border border-line-strong">
-        <Choices
-          label="Who runs this task"
+        <WhoRunsStrip
           scope="task"
-          compact
+          label="Who runs this task"
           value={value}
           busy={update.isPending}
           onPick={(next) => next !== task.runBy && update.mutate(next)}
-          actions={{
-            stage: null,
-            agent: value === "agent" ? (
+          review={task.effectiveReview}
+          lead="This task"
+          actions={
+            value === "agent" ? (
               <>
-                <CopyForAgent text={prompt} small />
                 {brief}
+                <CopyForAgent text={prompt} small />
               </>
-            ) : null,
-          }}
+            ) : null
+          }
         />
       </div>
       <ErrorText error={update.error} />
@@ -275,8 +320,8 @@ function TakeOverLine({ prompt, brief }: { prompt: string; brief: ReactNode }) {
 
 /**
  * A tree member's who-runs-it line (tree side panel, task Tree panel): its tree decides, so it says which and what
- * that means for this member, with Copy for agent when an agent runs the tree. Work that ended without a result gets
- * the take-over line whoever runs the tree.
+ * that means for this member, with Copy for agent when an agent runs the tree and How they differ. Work that ended
+ * without a result gets the take-over line whoever runs the tree.
  */
 export function MemberWhoRuns({ task, tree }: { task: Task; tree: Pick<TreeDetail, "runBy"> }) {
   const api = useApi();
@@ -298,12 +343,15 @@ export function MemberWhoRuns({ task, tree }: { task: Task; tree: Pick<TreeDetai
         <span className="text-muted"> Set on the tree; every member follows it.</span>
       </p>
       <Hint>{runByCaption({ needs: task.needs, runBy: tree.runBy })}</Hint>
-      {agent ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <CopyForAgent text={prompt} small />
-          {brief}
-        </div>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {agent ? (
+          <>
+            <CopyForAgent text={prompt} small />
+            {brief}
+          </>
+        ) : null}
+        <HowTheyDiffer scope="tree" runBy={tree.runBy} review={task.effectiveReview} lead="Its tree" />
+      </div>
     </div>
   );
 }

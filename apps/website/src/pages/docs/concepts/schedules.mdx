@@ -21,7 +21,7 @@ Times are evaluated in the schedule's IANA zone, so daylight saving follows the 
 
 ## Run by
 
-**Run by** decides what happens to each spawned task, like a tree's run by:
+**Run by** decides what happens to each spawned task, like a tree's run by. Set it with the CLI (`stage schedule add|edit --run-by`) or MCP (`create_schedule`, `update_schedule`); the schedule form does not show it:
 
 - **Stage** (default): Stage starts the task on the schedule's harness and follows its session. Choose a connection and a workspace to pin the destination; each fire uses that pair, even if the workspace moves to a different project group. Without one the schedule saves paused.
 - **Agent**: the task waits in backlog, run by agent, for an agent to claim through the Stage CLI, MCP or HTTP and report back. Stage launches nothing, so a harness and workspace are optional; with one, you can still start a spawned task yourself. Each fire notifies **Ready to start** and the run reads **ready**.

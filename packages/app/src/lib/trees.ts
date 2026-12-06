@@ -1,5 +1,6 @@
-import type { RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
+import type { Review, RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
 import { age, relativeTime } from "./format.ts";
+import { REVIEW_LABELS } from "./tasks.ts";
 
 /** What layout and graph helpers need of a member. */
 type Node = Pick<Task, "id" | "needs">;
@@ -446,13 +447,13 @@ export function runByCaption(t: Pick<Task, "needs" | "runBy">): string {
 }
 
 /**
- * Who runs it, as the tree and task pages' two choices say it: a title and the steps that path takes. `start` is the
- * tree's first step (its roots wait for you); a standalone task has one step each.
+ * Who runs it, as the tree and task pages' strip says it: a title and the steps that path takes, read in one line. A
+ * tree's roots wait for you; a standalone task has one step each.
  */
 export const WHO_RUNS = {
   tree: {
-    stage: { title: "Stage runs it", steps: ["you start the ready roots", "Stage launches each next task into your harness as its needs complete", "you review and accept here"] },
-    agent: { title: "My agent runs it", steps: ["Stage launches nothing", "you paste one prompt into any agent", "it coordinates: one session per task, each claims and reports back"] },
+    stage: { title: "Stage runs it", steps: ["you start ready roots", "Stage launches each next task as needs complete", "you review here"] },
+    agent: { title: "My agent runs it", steps: ["Stage launches nothing", "paste one prompt into any agent", "it runs one session per task"] },
   },
   task: {
     stage: { title: "Stage runs it", steps: ["Start launches it into your harness and Stage follows the session"] },
@@ -460,9 +461,72 @@ export const WHO_RUNS = {
   },
 } satisfies Record<"tree" | "task", Record<RunBy, { title: string; steps: string[] }>>;
 
-/** Any member has run, been claimed or completed: the tree's who-runs-it choice folds to one line. */
-export const treeStarted = (tasks: readonly Pick<Task, "state" | "acceptanceId" | "agentRun">[]) =>
-  tasks.some((t) => t.state !== "backlog" || t.acceptanceId !== null || t.agentRun !== null);
+export type WhoRunsScope = keyof typeof WHO_RUNS;
+
+/** One row of How they differ: what each path does, or one line when both do the same. `note` qualifies the label. */
+export type WhoRunsRow = { label: string; note?: string } & ({ kind: "differs"; stage: string; agent: string } | { kind: "same"; both: string });
+
+/**
+ * How they differ (ADR 0016, 0023, 0025, 0026, 0030): what Stage running it and an agent running it mean for starting,
+ * status, completion under `review`, stalls and questions. A tree adds where it runs, its next tasks and handoff.
+ */
+export function whoRunsDiffer(scope: WhoRunsScope, review: Review): WhoRunsRow[] {
+  const required = review === "required";
+  if (scope === "task") {
+    return [
+      { label: "Starts work", kind: "differs", stage: "Start launches it into its harness connection.", agent: "Your agent claims it from one pasted line. You can still Start it." },
+      { label: "Status", kind: "differs", stage: "Stage follows the session.", agent: "What the agent reports." },
+      {
+        label: "Completes",
+        note: REVIEW_LABELS[review],
+        kind: "differs",
+        stage: required ? "Waits for you to accept it once the session is done." : "On its own when done; otherwise you accept it.",
+        agent: required ? "The agent's done report waits for you to accept it." : "The agent's done report completes it.",
+      },
+      { label: "Stalls", kind: "differs", stage: "A failed or interrupted session shows as such.", agent: "Stale with no report for a while (2h by default); you Release it." },
+      { label: "Questions", kind: "same", both: "A question lists under Needs input. Answer it here in Stage or directly in the harness session." },
+    ];
+  }
+  return [
+    {
+      label: "Starts work",
+      kind: "differs",
+      stage: "You start the ready roots. Stage launches every other task once its needs are completed.",
+      agent: "Stage launches nothing. Your agent claims each ready task: one new session per task, or works them in order.",
+    },
+    { label: "Runs in", kind: "differs", stage: "Each task's harness connection, with its launch options (workspace, model).", agent: "Wherever your agent runs: any harness, its own sessions or subagents." },
+    {
+      label: "Status",
+      kind: "differs",
+      stage: "Stage follows the session: launching, running, needs input, then to review or failed.",
+      agent: "What the agent reports: a claim moves it to running; it reports done, failed or a question.",
+    },
+    {
+      label: "Completes",
+      note: REVIEW_LABELS[review],
+      kind: "differs",
+      stage: required
+        ? "Waits for you to accept it once the session is done."
+        : "On its own when the session reports done or closes on an auto-complete connection; otherwise you accept it.",
+      agent: required ? "The agent's done report waits for you to accept it." : "The agent's done report completes it.",
+    },
+    { label: "Next tasks", kind: "differs", stage: "Launch on their own as their needs complete.", agent: "Read ready, list under Ready for pickup and notify you; the agent claims them." },
+    {
+      label: "Stalls",
+      kind: "differs",
+      stage: "A failed or interrupted session shows as such; start it again or let an agent take it over.",
+      agent: "A claim with no report for a while (2h by default) reads stale; you Release it. Stage never releases on its own.",
+    },
+    { label: "Questions", kind: "same", both: "A question lists under Needs input. Answer it here in Stage or directly in the harness session." },
+    { label: "Context", kind: "same", both: "Each accepted need's result is handed to the next task (launch prompt or claim brief)." },
+  ];
+}
+
+/** How they differ's closing line: what a switch does. A standalone task's switch launches nothing either way. */
+export const WHO_RUNS_SWITCH: Record<WhoRunsScope, string> = {
+  tree: "Switch any time while the tree is open. To my agent: nothing launches. Back to Stage: tasks whose needs are completed launch now (you confirm); open claims stay.",
+  task: "Switch any time while it is in backlog; switching launches nothing.",
+};
 
 /**
  * Members Stage launches on its next reconcile when the tree switches back to run by Stage (ADR 0023): backlog
@@ -471,10 +535,6 @@ export const treeStarted = (tasks: readonly Pick<Task, "state" | "acceptanceId" 
  */
 export const stageLaunches = <T extends Pick<Task, "id" | "state" | "needs" | "readiness" | "connectionId" | "acceptanceId" | "agentRun">>(tasks: readonly T[]): T[] =>
   tasks.filter((t) => t.state === "backlog" && t.needs.length > 0 && t.readiness === "ready" && t.connectionId !== null && t.acceptanceId === null && t.agentRun?.active !== true);
-
-/** What run by means for a standalone task. */
-export const standaloneRunByCaption = (runBy: RunBy) =>
-  runBy === "agent" ? "An agent picks it up through Stage and reports back. You can still start it." : "You start it, and Stage launches and follows its session.";
 
 /**
  * Confirm line for a task joining a tree: a parallel root without needs, else runs after them. Notes Stage's launch

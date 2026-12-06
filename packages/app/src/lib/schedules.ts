@@ -227,9 +227,3 @@ export function scheduleDestinationBlock(s: { connectionId: number | null; runBy
   if (s.connectionId !== null || s.runBy === "agent") return null;
   return `Choose a harness and workspace in Edit before ${action === "resume" ? "resuming" : "running"}.`;
 }
-
-/** What a schedule's run by means for each run it spawns. */
-export const scheduleRunByCaption = (runBy: RunBy) =>
-  runBy === "agent"
-    ? "Each run spawns a task for an agent to claim through Stage and report back. Stage launches nothing; no harness needed."
-    : "Each run spawns a task, and Stage launches it on the harness and follows its session.";
