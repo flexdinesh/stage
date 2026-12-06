@@ -2,11 +2,21 @@
 // its actions, with How they differ beside it. Copy for agent copies a short prompt; the Stage skill tells an agent how
 // to run a tree or task.
 import { useMutation } from "@tanstack/react-query";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../api/queries.ts";
 import type { Review, RunBy, Task, TreeDetail } from "../api/types.ts";
 import { canHandToAgent, taskPickupText, treePickupText } from "../lib/agentRun.ts";
-import { WHO_RUNS, WHO_RUNS_SWITCH, runByCaption, stageLaunches, whoRunsDiffer, type WhoRunsScope } from "../lib/trees.ts";
+import {
+  WHO_RUNS,
+  WHO_RUNS_SWITCH,
+  launchList,
+  runByCaption,
+  stageLaunches,
+  stageSwitchLabel,
+  stageSwitchLead,
+  whoRunsDiffer,
+  type WhoRunsScope,
+} from "../lib/trees.ts";
 import { waitTarget } from "../lib/tasks.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { FullBriefButton, type BriefSource } from "./AgentRun.tsx";
@@ -30,12 +40,16 @@ function CopyForAgent({ text, small = false, primary = true }: { text: string; s
   );
 }
 
-/** The path's steps in one line; `preview` marks the steps of the choice under the pointer or focus. */
-function Steps({ scope, runBy, preview }: { scope: WhoRunsScope; runBy: RunBy; preview: boolean }) {
+/**
+ * The path's steps in one line; `preview` marks the steps of the choice under the pointer or focus, led by `stageLead`
+ * (what a switch to Stage launches now) when previewing Stage.
+ */
+function Steps({ scope, runBy, preview, stageLead }: { scope: WhoRunsScope; runBy: RunBy; preview: boolean; stageLead?: string | undefined }) {
+  const steps = preview && runBy === "stage" && stageLead !== undefined ? [stageLead, ...WHO_RUNS[scope][runBy].steps] : WHO_RUNS[scope][runBy].steps;
   return (
     <p className={cx("min-w-0 flex-[1_1_16rem] font-mono text-meta text-muted", preview && "italic")}>
       {preview ? `if ${runBy === "stage" ? "Stage" : "my agent"}: ` : null}
-      {WHO_RUNS[scope][runBy].steps.map((step, i) => (
+      {steps.map((step, i) => (
         <Fragment key={step}>
           {i > 0 ? (
             <>
@@ -52,25 +66,30 @@ function Steps({ scope, runBy, preview }: { scope: WhoRunsScope; runBy: RunBy; p
 
 /**
  * The strip: Who runs it, Stage | My agent, the chosen path's steps (the other's while it is pointed at or focused),
- * How they differ, and the actions. One control per choice, so hover and press cover what they pick.
+ * How they differ, and the actions. One control per choice, so hover and press cover what they pick. `pending` marks
+ * the choice waiting on its confirm, which the caller renders attached under the strip.
  */
 function WhoRunsStrip({
   scope,
   label,
   value,
+  pending,
   busy,
   onPick,
   review,
   lead,
+  stageLead,
   actions,
 }: {
   scope: WhoRunsScope;
   label: string;
   value: RunBy;
+  pending?: RunBy | undefined;
   busy: boolean;
   onPick: (next: RunBy) => void;
   review: Review;
   lead: string;
+  stageLead?: string | undefined;
   actions?: ReactNode;
 }) {
   const [preview, setPreview] = useState<RunBy | null>(null);
@@ -82,13 +101,14 @@ function WhoRunsStrip({
         label={label}
         options={RUN_BYS.map((r) => ({ value: r, label: RUN_BY_LABEL[r], disabled: busy }))}
         value={value}
+        pending={pending}
         onChange={(next) => {
           setPreview(null);
           onPick(next);
         }}
         onPreview={setPreview}
       />
-      <Steps scope={scope} runBy={preview ?? value} preview={preview !== null} />
+      <Steps scope={scope} runBy={preview ?? value} preview={preview !== null} stageLead={stageLead} />
       <div className="flex flex-wrap items-center gap-2">
         <HowTheyDiffer scope={scope} runBy={value} review={review} lead={lead} />
         {actions}
@@ -209,17 +229,22 @@ export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady
   const invalidate = useInvalidateWork();
   const { links } = usePlatform();
   const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const update = useMutation({
     mutationFn: (runBy: RunBy) => api.updateTree(tree.id, { runBy }),
     onSuccess: () => setConfirming(false),
     onSettled: invalidate,
   });
   const launches = stageLaunches(tree.tasks);
+  // Picking the current choice cancels a pending switch; picking Stage again while it asks moves focus to its confirm.
   const pick = (next: RunBy) => {
-    if (next === tree.runBy) return;
-    if (next === "stage" && launches.length > 0) setConfirming(true);
-    else update.mutate(next);
+    if (next === tree.runBy) setConfirming(false);
+    else if (next === "stage" && launches.length > 0) {
+      if (confirming) confirmRef.current?.focus();
+      else setConfirming(true);
+    } else update.mutate(next);
   };
+  const asking = confirming && launches.length > 0;
   const prompt = treePickupText((path) => links.stageLink(path), tree.id);
   const agent = tree.runBy === "agent";
 
@@ -230,10 +255,12 @@ export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady
           scope="tree"
           label="Who runs this tree"
           value={tree.runBy}
+          pending={asking ? "stage" : undefined}
           busy={update.isPending}
           onPick={pick}
           review={tree.review}
           lead="This tree"
+          stageLead={agent && launches.length > 0 ? stageSwitchLead(launches) : undefined}
           actions={
             agent ? (
               <>
@@ -246,19 +273,22 @@ export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady
             )
           }
         />
+        {asking ? (
+          <ConfirmInline
+            attached
+            stackActionsOnPhone
+            confirmLabel={stageSwitchLabel(launches)}
+            cancelLabel="Keep my agent"
+            confirmRef={confirmRef}
+            busy={update.isPending}
+            onConfirm={() => update.mutate("stage")}
+            onCancel={() => setConfirming(false)}
+          >
+            Switch to Stage? It launches {launchList(launches)} now: {launches.length === 1 ? "its" : "their"} needs are completed. Open agent claims stay.
+          </ConfirmInline>
+        ) : null}
         {agent ? <PromptRow text={prompt} /> : null}
       </div>
-      {confirming ? (
-        <ConfirmInline
-          confirmLabel={`Switch and launch ${launches.length}`}
-          busy={update.isPending}
-          onConfirm={() => update.mutate("stage")}
-          onCancel={() => setConfirming(false)}
-        >
-          Switch to Stage? Stage launches {launches.length === 1 ? "1 task" : `${launches.length} tasks`} now ({launches.map((t) => `#${t.id}`).join(", ")}):
-          their needs are completed. Open agent claims stay.
-        </ConfirmInline>
-      ) : null}
       <ErrorText error={update.error} />
     </section>
   );

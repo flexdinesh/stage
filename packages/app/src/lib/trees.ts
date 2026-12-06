@@ -536,6 +536,24 @@ export const WHO_RUNS_SWITCH: Record<WhoRunsScope, string> = {
 export const stageLaunches = <T extends Pick<Task, "id" | "state" | "needs" | "readiness" | "connectionId" | "acceptanceId" | "agentRun">>(tasks: readonly T[]): T[] =>
   tasks.filter((t) => t.state === "backlog" && t.needs.length > 0 && t.readiness === "ready" && t.connectionId !== null && t.acceptanceId === null && t.agentRun?.active !== true);
 
+/** Up to this many launches are named by id in the switch's button and preview; more read as a count. */
+const NAMED_LAUNCHES = 3;
+
+/** The launches' ids, comma separated: "#2, #6". */
+export const launchList = (launches: readonly Pick<Task, "id">[]): string => launches.map((t) => `#${t.id}`).join(", ");
+
+/** What a switch back to Stage starts, named while short: "#69" or "#2 #6"; "5 tasks" past three. */
+function launchName(launches: readonly Pick<Task, "id">[]): string {
+  if (launches.length > NAMED_LAUNCHES) return `${launches.length} tasks`;
+  return launches.map((t) => `#${t.id}`).join(" ");
+}
+
+/** The confirm button for a switch back to Stage: "Switch, launch #69". */
+export const stageSwitchLabel = (launches: readonly Pick<Task, "id">[]): string => `Switch, launch ${launchName(launches)}`;
+
+/** The first step of Stage's hover preview while a switch would launch: "launches #69 now". */
+export const stageSwitchLead = (launches: readonly Pick<Task, "id">[]): string => `launches ${launchName(launches)} now`;
+
 /**
  * Confirm line for a task joining a tree: a parallel root without needs, else runs after them. Notes Stage's launch
  * when every need is already completed in a tree run by Stage.
