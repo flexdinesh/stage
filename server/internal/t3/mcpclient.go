@@ -492,18 +492,22 @@ func (c *MCPClient) noteEnvironment(env string) {
 
 // ---- MCP session ----
 
-// authTransport injects the current bearer token and reports 401s to the
-// call that sent the request (authRecord in the request context).
+// authTransport injects the current bearer token and reports 401s, and 404s
+// to requests that named a session, to the call that sent the request
+// (authRecord in the request context).
 type authTransport struct {
 	base http.RoundTripper
 	c    *MCPClient
 }
 
-// authRecord holds the token T3 answered 401 to during one call attempt.
+// authRecord holds the token T3 answered 401 to during one call attempt,
+// and whether T3 answered 404 to a request carrying an Mcp-Session-Id (the
+// session is gone; MCP spec 2.5.3).
 type authRecord struct {
-	mu       sync.Mutex
-	rejected string
-	seen     bool
+	mu          sync.Mutex
+	rejected    string
+	seen        bool
+	sessionGone bool
 }
 
 type authRecordKey struct{}
@@ -520,6 +524,18 @@ func (r *authRecord) get() (string, bool) {
 	return r.rejected, r.seen
 }
 
+func (r *authRecord) noteSessionGone() {
+	r.mu.Lock()
+	r.sessionGone = true
+	r.mu.Unlock()
+}
+
+func (r *authRecord) gone() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sessionGone
+}
+
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.c.mu.Lock()
 	tok := t.c.tok.Token
@@ -532,9 +548,17 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := t.base.RoundTrip(r)
-	if err == nil && resp.StatusCode == http.StatusUnauthorized {
-		if rec, ok := req.Context().Value(authRecordKey{}).(*authRecord); ok {
+	if err != nil {
+		return resp, err
+	}
+	if rec, ok := req.Context().Value(authRecordKey{}).(*authRecord); ok {
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized:
 			rec.note(tok)
+		case resp.StatusCode == http.StatusNotFound && req.Header.Get("Mcp-Session-Id") != "":
+			// T3 sends a JSON-RPC body with this 404, which the go-sdk
+			// reports as a transport rejection instead of ErrSessionMissing.
+			rec.noteSessionGone()
 		}
 	}
 	return resp, err
@@ -575,8 +599,11 @@ func (c *MCPClient) dropSession(cs *mcp.ClientSession) {
 
 // call invokes a tool and decodes its result into out. On 401 it renews the
 // token once and retries (T3 rejected the request before running the tool).
-// A JSON-RPC error (tool/protocol error, or a transient transport rejection
-// the SDK reports as one) leaves the shared session open. Any other error
+// On 404 to a request naming the session (T3 forgot it, e.g. after a
+// restart) it drops the session and retries once on a new one, whatever the
+// tool: T3 refused the request without running it. A JSON-RPC error
+// (tool/protocol error, or a transient transport rejection the SDK reports
+// as one) leaves the shared session open. Any other error
 // means the session is broken: it is dropped (next call reconnects) and the
 // call is retried once only when that cannot run the tool twice: the
 // server lost the session (ErrSessionMissing: request refused), or the
@@ -621,6 +648,13 @@ func (c *MCPClient) request(ctx context.Context, method string, safe bool, invok
 				continue
 			}
 			return fmt.Errorf("%w: t3 rejected the token", ErrNotConnected)
+		}
+		if rec.gone() {
+			c.dropSession(cs)
+			if attempt == 0 {
+				continue
+			}
+			return fmt.Errorf("t3 %s: %w", method, err)
 		}
 		var wire *jsonrpc.Error
 		if errors.As(err, &wire) {
