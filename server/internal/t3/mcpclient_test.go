@@ -330,6 +330,78 @@ func TestReconnectsWhenSessionDropped(t *testing.T) {
 	}
 }
 
+// T3 answers a forgotten session with 404 and a JSON-RPC body, which the
+// go-sdk reports as a transport rejection rather than ErrSessionMissing.
+func TestReconnectsWhenT3ExpiresSession(t *testing.T) {
+	f := newFakeT3(t)
+	capabilitiesTool(f)
+	c := newTestClient(t, f, f.adminToken, NewMemoryTokenStore())
+	ctx := ctxT(t)
+	if _, err := c.Capabilities(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := c.currentSession()
+	f.expireSessions()
+	if _, err := c.Capabilities(ctx); err != nil {
+		t.Fatalf("after T3 expired the session: %v", err)
+	}
+	if after := c.currentSession(); after == nil || after == before {
+		t.Fatal("expired session must be replaced")
+	}
+	if mint, _ := f.counts(); mint != 1 {
+		t.Fatalf("reconnect should not re-authorize (mint=%d)", mint)
+	}
+	f.mu.Lock()
+	gone := f.sessionGone
+	f.mu.Unlock()
+	if gone == 0 {
+		t.Fatal("fake never served the T3-style 404")
+	}
+}
+
+func TestExpiredSessionRetriesAnyToolOnce(t *testing.T) {
+	f := newFakeT3(t)
+	capabilitiesTool(f)
+	var sends atomic.Int32
+	f.tool("t3_thread_send", func(map[string]any) (*mcp.CallToolResult, error) {
+		sends.Add(1)
+		return structured(`{"ok":true}`), nil
+	})
+	c := newTestClient(t, f, f.adminToken, NewMemoryTokenStore())
+	ctx := ctxT(t)
+	if _, err := c.Capabilities(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.expireSessions()
+	// Not retrySafe (no clientRequestId), but T3 refused it unrun.
+	if err := c.SendMessage(ctx, "th-1", "hi", SendQueue, ""); err != nil || sends.Load() != 1 {
+		t.Fatalf("send after expiry: err=%v sends=%d (want one run)", err, sends.Load())
+	}
+}
+
+func TestExpiredSessionRetriesOnlyOnce(t *testing.T) {
+	f := newFakeT3(t)
+	capabilitiesTool(f)
+	c := newTestClient(t, f, f.adminToken, NewMemoryTokenStore())
+	ctx := ctxT(t)
+	if _, err := c.Capabilities(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.expireAll = true
+	f.mu.Unlock()
+	if _, err := c.Capabilities(ctx); err == nil {
+		t.Fatal("call must fail while T3 rejects every session")
+	}
+	f.mu.Lock()
+	gone := f.sessionGone
+	f.mu.Unlock()
+	// One retry: at most a tool call and a DELETE per attempt.
+	if gone > 4 {
+		t.Fatalf("T3-style 404s = %d, want at most 4 (one retry)", gone)
+	}
+}
+
 func TestRunRenewsInBackground(t *testing.T) {
 	f := newFakeT3(t)
 	ctx, cancel := context.WithCancel(context.Background())

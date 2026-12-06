@@ -1,6 +1,7 @@
 package t3
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,6 +44,11 @@ type fakeT3 struct {
 	uploads map[string]fakeUpload // upload token -> body
 	envID   string                // /.well-known/t3/environment environmentId
 
+	issued      map[string]bool // MCP session ids handed out
+	expired     map[string]bool // session ids answered T3-style 404
+	expireAll   bool            // every session-bearing request gets the 404
+	sessionGone int             // T3-style 404s served
+
 	tools   map[string]mcp.ToolHandler
 	schemas map[string]json.RawMessage // tool input schemas; default {"type":"object"}
 	handler atomic.Pointer[mcp.StreamableHTTPHandler]
@@ -70,6 +76,8 @@ func newFakeT3(t *testing.T) *fakeT3 {
 		tools:        map[string]mcp.ToolHandler{},
 		schemas:      map[string]json.RawMessage{},
 		uploads:      map[string]fakeUpload{},
+		issued:       map[string]bool{},
+		expired:      map[string]bool{},
 		expiresIn:    30 * 24 * 3600,
 		envID:        "env-fake",
 	}
@@ -158,7 +166,56 @@ func (f *fakeT3) mcp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 401, map[string]any{"error": "invalid_mcp_credential", "message": "A valid T3 Code MCP credential is required."})
 		return
 	}
+	if id := r.Header.Get("Mcp-Session-Id"); id != "" {
+		f.mu.Lock()
+		gone := f.expireAll || f.expired[id]
+		if gone {
+			f.sessionGone++
+		}
+		f.mu.Unlock()
+		if gone {
+			writeT3SessionGone(w, r)
+			return
+		}
+	}
 	f.handler.Load().ServeHTTP(w, r)
+	if id := w.Header().Get("Mcp-Session-Id"); id != "" {
+		f.mu.Lock()
+		f.issued[id] = true
+		f.mu.Unlock()
+	}
+}
+
+// expireSessions forgets every MCP session the way T3 does after a restart:
+// requests naming one get 404 with a JSON-RPC error body echoing the id.
+func (f *fakeT3) expireSessions() {
+	f.mu.Lock()
+	for id := range f.issued {
+		f.expired[id] = true
+	}
+	f.mu.Unlock()
+	f.resetMCP()
+}
+
+// writeT3SessionGone answers like T3's MCP transport for an unknown session.
+func writeT3SessionGone(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var req struct {
+		ID json.RawMessage `json:"id"`
+	}
+	_ = json.Unmarshal(body, &req)
+	if len(req.ID) == 0 {
+		req.ID = json.RawMessage("null")
+	}
+	writeJSON(w, http.StatusNotFound, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      req.ID,
+		"error": map[string]any{
+			"code":    -32600, // what T3 sends
+			"message": "Unknown or expired MCP-Session-Id; send initialize without an MCP-Session-Id header to start a new session",
+		},
+	})
 }
 
 func (f *fakeT3) register(w http.ResponseWriter, r *http.Request) {
