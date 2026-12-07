@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { Button } from "./button.tsx";
 import { cx } from "./cx.ts";
 
 /** Current or highlighted row (sidebar nav, palette, pickers): Bench Gray fill boxed by an inset Strong Hairline. */
@@ -57,4 +58,44 @@ export function RowButton({
   ...rest
 }: Omit<ComponentProps<"button">, "className"> & { selected?: boolean; className?: string }) {
   return <button type={type ?? "button"} className={cx(rowButtonClass(selected), className)} {...rest} />;
+}
+
+/** A labelled break inside a ruled list (e.g. where older rows begin): a Bench Gray band with mono meta text. */
+export function ListDivider({ children }: { children: ReactNode }) {
+  return <div className="border-y border-line bg-panel px-3 py-1 font-mono text-meta-sm text-muted">{children}</div>;
+}
+
+/**
+ * Footer of a paged list in a flush Panel: the loaded-of-total count and the control that loads the next page.
+ * The caller renders it only while rows remain. While a page loads the control stays focusable (it does not disable), so
+ * keyboard focus holds its place as new rows insert above it.
+ */
+export function LoadMoreRow({
+  loaded,
+  total,
+  pending,
+  failed,
+  onLoad,
+  label = "Load more",
+}: {
+  /** With `total`: the "loaded of total" count; omitted before the first page (the count is not known yet). */
+  loaded?: number;
+  total?: number;
+  pending: boolean;
+  failed: boolean;
+  onLoad: () => void;
+  label?: string;
+}) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-3 border-t border-line px-3 py-1.5 md:min-h-control">
+      {loaded === undefined || total === undefined ? <span /> : (
+        <span className="font-mono text-meta-sm text-muted tabular">
+          {loaded} of {total}
+        </span>
+      )}
+      <Button small aria-disabled={pending || undefined} onClick={pending ? undefined : onLoad}>
+        {pending ? "Loading…" : failed ? "Try loading more again" : label}
+      </Button>
+    </div>
+  );
 }

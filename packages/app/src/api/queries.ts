@@ -4,6 +4,7 @@ import { useApi } from "../platform/context.tsx";
 import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useHarnessScope, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
+import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
@@ -312,6 +313,23 @@ export const useTasks = (q: TaskListQuery = {}, { live = true }: { live?: boolea
   });
 };
 
+/**
+ * A paged task list, newest first, appended by `fetchNextPage`. Polls while one page is loaded (pollFirstPage);
+ * `enabled: false` reads nothing until enabled (e.g. older completed work, on request).
+ */
+export const useTaskPages = (q: TaskListQuery, { enabled = true }: { enabled?: boolean } = {}) => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: [...keys.tasks, "pages", q],
+    queryFn: ({ pageParam }) => api.taskPage(q, PAGE_SIZE, pageParam === "" ? undefined : pageParam),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => pollFirstPage(query.state.data?.pages.length, POLL.live),
+    enabled,
+  });
+};
+
 export const useTask = (id: number, enabled = true) => {
   const api = useApi();
   return useQuery({ queryKey: [...keys.task, id], queryFn: () => api.task(id), refetchInterval: POLL.live, enabled });
@@ -457,6 +475,20 @@ export const useTrees = (q: TreeListQuery = {}, { live = true }: { live?: boolea
     placeholderData: keepPreviousData,
     refetchInterval: live ? POLL.live : false,
     staleTime: live ? 0 : 30_000,
+  });
+};
+
+/** A paged tree list, newest first; see useTaskPages. */
+export const useTreePages = (q: TreeListQuery, { enabled = true }: { enabled?: boolean } = {}) => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: [...keys.trees, "pages", q],
+    queryFn: ({ pageParam }) => api.treePage(q, PAGE_SIZE, pageParam === "" ? undefined : pageParam),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => pollFirstPage(query.state.data?.pages.length, POLL.live),
+    enabled,
   });
 };
 

@@ -42,7 +42,8 @@ func (r trees) Get(ctx context.Context, id int64) (store.Tree, error) {
 	return scanTree(r.QueryRow(ctx, `SELECT `+treeColumns+` FROM task_trees tr WHERE tr.id = $1`, id))
 }
 
-func (r trees) List(ctx context.Context, f store.TreeFilter) ([]store.Tree, error) {
+// treeWhere is List's and Count's filter (without After and Limit).
+func treeWhere(f store.TreeFilter) where {
 	var w where
 	if f.ProjectID != nil {
 		w.add("EXISTS (SELECT 1 FROM tasks m WHERE m.tree_id = tr.id AND m.project_id = " + w.arg(*f.ProjectID) + ")")
@@ -54,19 +55,58 @@ func (r trees) List(ctx context.Context, f store.TreeFilter) ([]store.Tree, erro
 		w.add("(tr.status = 'done' OR (tr.status = 'open' AND NOT " + unaccepted + "))")
 	case store.TreeViewArchived:
 		w.add("tr.status = 'archived'")
+	case store.TreeViewClosed:
+		w.add("(tr.status <> 'open' OR NOT " + unaccepted + ")")
+	case store.TreeViewCompleted:
+		w.add("tr.status = 'open' AND NOT " + unaccepted)
 	default:
 		active := unaccepted
 		if f.CompletedFrom != nil {
-			active = "(" + active + " OR (SELECT max((SELECT accepted_at FROM task_acceptances a WHERE a.id=m.acceptance_id)) FROM tasks m WHERE m.tree_id = tr.id) >= " + w.arg(*f.CompletedFrom) + ")"
+			active = "(" + active + " OR " + treeCompletedAtSQL("tr") + " >= " + w.arg(*f.CompletedFrom) + ")"
 		}
 		w.add("tr.status = 'open' AND " + active)
 	}
-	rows, err := r.Query(ctx, `SELECT `+treeColumns+` FROM task_trees tr`+w.sql()+`
-ORDER BY tr.created_at DESC, tr.id DESC`, w.args...)
+	if f.CompletedBefore != nil {
+		w.add(treeCompletedAtSQL("tr") + " < " + w.arg(*f.CompletedBefore))
+	}
+	return w
+}
+
+// treeCompletedAtSQL: the newest acceptance among tree alias's members.
+func treeCompletedAtSQL(alias string) string {
+	return "(SELECT max((SELECT accepted_at FROM task_acceptances a WHERE a.id=m.acceptance_id)) FROM tasks m WHERE m.tree_id = " + alias + ".id)"
+}
+
+// treeSortKey: the expression a tree list sorts on (newest first, then id).
+func treeSortKey(sort store.ListSort, alias string) string {
+	if sort == store.SortCompleted {
+		return treeCompletedAtSQL(alias)
+	}
+	return alias + ".created_at"
+}
+
+func (r trees) List(ctx context.Context, f store.TreeFilter) ([]store.Tree, error) {
+	w := treeWhere(f)
+	if f.After != nil {
+		w.add("(" + treeSortKey(f.Sort, "tr") + ", tr.id) < (SELECT " + treeSortKey(f.Sort, "c") + ", c.id FROM task_trees c WHERE c.id = " + w.arg(*f.After) + ")")
+	}
+	q := `SELECT ` + treeColumns + ` FROM task_trees tr` + w.sql() + `
+ORDER BY ` + treeSortKey(f.Sort, "tr") + ` DESC, tr.id DESC`
+	if f.Limit > 0 {
+		q += ` LIMIT ` + w.arg(f.Limit)
+	}
+	rows, err := r.Query(ctx, q, w.args...)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, scanTree)
+}
+
+func (r trees) Count(ctx context.Context, f store.TreeFilter) (int, error) {
+	w := treeWhere(f)
+	var n int
+	err := r.QueryRow(ctx, `SELECT count(*) FROM task_trees tr`+w.sql(), w.args...).Scan(&n)
+	return n, err
 }
 
 func (r trees) Exists(ctx context.Context, id int64) (bool, error) {

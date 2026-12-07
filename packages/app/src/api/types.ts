@@ -1246,14 +1246,31 @@ export interface UpdateTreeRequest {
   status?: TreeStatus;
 }
 
-/** Trees page and API view: active (open, with an incomplete member), done (marked done or all members completed), archived, all. */
-export type TreeView = "active" | "done" | "archived" | "all";
+/**
+ * Trees page and API view: active (open, with an incomplete member), done (marked done or all members completed),
+ * archived, closed (done or archived), completed (open with all members completed), all.
+ */
+export type TreeView = "active" | "done" | "archived" | "closed" | "completed" | "all";
 
 export interface TreeListQuery {
   status?: TreeView;
   /** With active: also open trees completed at or after this. */
   completedFrom?: string;
+  /** The latest member completion is before this. */
+  completedBefore?: string;
+  /** Paged lists only: newest created (default) or newest completed first. */
+  sort?: ListSort;
   project?: number;
+}
+
+/** A paged list's order, newest first: by creation, or by completion. */
+export type ListSort = "created" | "completed";
+
+/** One page of trees (`GET /api/trees?limit=`); `total` counts every match. */
+export interface TreePage {
+  trees: TreeSummary[];
+  nextCursor: string | null;
+  total: number;
 }
 
 export interface StartTreeResponse {
@@ -1562,6 +1579,21 @@ export interface TaskListQuery {
   completedFrom?: string;
   /** Omitted: open tasks only; true: archived or in a done/archived tree; all: both. */
   closed?: "true" | "all";
+  /** Completed (accepted) tasks only, or uncompleted only. */
+  completed?: boolean;
+  /** completedAt < this. */
+  completedBefore?: string;
+  /** none: tasks outside a tree. */
+  tree?: "none";
+  /** Paged lists only: newest created (default) or newest completed first (needs `completed: true`). */
+  sort?: ListSort;
+}
+
+/** One page of tasks (`GET /api/tasks?limit=`); `total` counts every match. */
+export interface TaskPage {
+  tasks: Task[];
+  nextCursor: string | null;
+  total: number;
 }
 
 // ---- Snippets ----

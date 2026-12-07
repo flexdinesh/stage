@@ -66,11 +66,39 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return db.Invalid("invalid readiness %q (want ready|blocked)", v)
 	}
-	ts, err := s.Store.ListTasks(r.Context(), f)
+	if f.Completed, err = queryBool(q, "completed"); err != nil {
+		return err
+	}
+	if f.CompletedBefore, err = queryTime(q, "completedBefore", time.UTC); err != nil {
+		return err
+	}
+	switch v := strings.TrimSpace(q.Get("tree")); v {
+	case "", "any":
+	case "none":
+		f.NoTree = true
+	default:
+		return db.Invalid("invalid tree %q (want any|none)", v)
+	}
+	limit, cursor, err := queryPage(q, &f.Sort)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(ts)})
+	if limit == 0 {
+		if f.Sort != "" && f.Sort != db.SortCreated {
+			return db.Invalid("sort needs limit")
+		}
+		ts, err := s.Store.ListTasks(r.Context(), f)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(ts)})
+		return nil
+	}
+	page, err := s.Store.ListTaskPage(r.Context(), f, cursor, limit)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(page.Tasks), "nextCursor": page.NextCursor, "total": page.Total})
 	return nil
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useSchedules, useTasks } from "../api/queries.ts";
+import { useSchedules, useTaskPages, useTasks } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
 import { IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
@@ -8,7 +8,8 @@ import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteA
 import { useScope } from "../components/Scope.tsx";
 import { GROUP_META, GroupPanel, GroupPanelSkeleton, ScheduledRows, StatStrip, useGroupFold } from "../components/TaskGroups.tsx";
 import { CompletedRows, TaskRows, TaskRowsSkeleton } from "../components/TaskList.tsx";
-import { Button, EmptyState, PageHeader, Panel, QueryState, Segmented, Skeleton, buttonClass } from "../components/ui.tsx";
+import { OlderCompleted } from "../components/OlderCompleted.tsx";
+import { Button, EmptyState, LoadMoreRow, PageHeader, Panel, QueryState, Segmented, Skeleton, buttonClass } from "../components/ui.tsx";
 import {
   GROUP_KEYS,
   awaitingReview,
@@ -20,6 +21,7 @@ import {
   type TreeFilter,
 } from "../lib/dashboard.ts";
 import { scopedPageName } from "../lib/history.ts";
+import { pageCount, pageRows } from "../lib/pages.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
 import { mergeCompleted, completedWindowStart } from "../lib/completed.ts";
@@ -103,7 +105,8 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
   const scope = useScope();
   const scoped = scope.projectId !== null;
   const [since] = useState(() => completedWindowStart());
-  const live = useTasks({ state: [...LIVE_STATES], ...scope.query });
+  // Completed work comes from the window query (and Load older), never from the live one.
+  const live = useTasks({ state: [...LIVE_STATES], completed: false, ...scope.query });
   const completed = useTasks({ completedFrom: since, ...scope.query });
   const due = useSchedules({ dueWithin: "24h", ...scope.query });
   const schedules = due.data?.schedules ?? [];
@@ -124,7 +127,14 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
     .filter(({ key, list }) => selected === key || list.length > 0 || (key === "scheduled" && schedules.length > 0));
 
   const body = (key: GroupKey, list: Task[]) => {
-    if (key === "completed") return <CompletedRows items={mergeCompleted(list)} emptyText={GROUP_META.completed.empty} showProject={!scoped} />;
+    if (key === "completed") {
+      return (
+        <>
+          <CompletedRows items={mergeCompleted(list)} emptyText={GROUP_META.completed.empty} showProject={!scoped} />
+          <OlderCompletedTasks since={since} tree={tree} showProject={!scoped} />
+        </>
+      );
+    }
     if (key === "scheduled") return <ScheduledRows schedules={schedules} emptyText={GROUP_META.scheduled.empty} showProject={!scoped} />;
     return (
       <>
@@ -185,23 +195,52 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
   );
 }
 
-/** Closed or all work: every task (or only those outside trees) in one panel. */
+/** Completed before the window, newest completion first, a page at a time on request. */
+function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree: TreeFilter; showProject: boolean }) {
+  const scope = useScope();
+  const [requested, setRequested] = useState(false);
+  const older = useTaskPages(
+    { completed: true, completedBefore: since, sort: "completed", ...(tree === "none" ? { tree: "none" } : {}), ...scope.query },
+    { enabled: requested },
+  );
+  const pages = older.data?.pages ?? [];
+  const rows = pageRows(pages.map((p) => p.tasks));
+  const loaded = requested && older.data !== undefined;
+  return (
+    <OlderCompleted
+      since={since}
+      loaded={loaded}
+      count={rows.length}
+      total={pages.at(-1)?.total ?? 0}
+      more={older.hasNextPage}
+      pending={loaded ? older.isFetchingNextPage : older.isFetching}
+      failed={loaded ? older.isFetchNextPageError : older.isError}
+      error={older.error}
+      onLoad={() => (loaded ? void older.fetchNextPage() : requested ? void older.refetch() : setRequested(true))}
+    >
+      <CompletedRows items={mergeCompleted(rows)} emptyText="" showProject={showProject} />
+    </OlderCompleted>
+  );
+}
+
+/** Closed or all work: every task (or only those outside trees) in one panel, a page at a time. */
 function ClosedTasks({ view, tree }: { view: "closed" | "all"; tree: TreeFilter }) {
   const scope = useScope();
   const scoped = scope.projectId !== null;
-  const tasks = useTasks({ closed: view === "closed" ? "true" : "all", ...scope.query });
-  const all = tasks.data?.tasks ?? [];
-  const listed = filterByTree(all, tree);
+  const tasks = useTaskPages({ closed: view === "closed" ? "true" : "all", ...(tree === "none" ? { tree: "none" } : {}), ...scope.query });
+  const pages = tasks.data?.pages ?? [];
+  const listed = pageRows(pages.map((p) => p.tasks));
+  const total = pages.at(-1)?.total ?? 0;
   const empty =
-    tree === "none" && all.length > 0
-      ? "Every task here is in a tree. Trees lists them."
+    tree === "none"
+      ? "Nothing here outside trees. Trees lists tree members."
       : view === "closed"
         ? "Nothing closed. Archived tasks and tasks of done or archived trees land here."
         : "No tasks yet. Create one with New task.";
   return (
     <QueryState
       isPending={tasks.isPending}
-      error={tasks.error}
+      error={tasks.isFetchNextPageError ? null : tasks.error}
       hasData={tasks.data !== undefined}
       stale={tasks.isPlaceholderData}
       skeleton={
@@ -212,8 +251,17 @@ function ClosedTasks({ view, tree }: { view: "closed" | "all"; tree: TreeFilter 
         </Panel>
       }
     >
-      <Panel flush title="Tasks" meta={<span className="tabular">{listed.length}</span>}>
+      <Panel flush title="Tasks" meta={<span className="tabular">{pageCount(listed.length, total)}</span>}>
         <TaskRows tasks={listed} emptyText={empty} showProject={!scoped} showTree />
+        {tasks.hasNextPage ? (
+          <LoadMoreRow
+            loaded={listed.length}
+            total={total}
+            pending={tasks.isFetchingNextPage}
+            failed={tasks.isFetchNextPageError}
+            onLoad={() => void tasks.fetchNextPage()}
+          />
+        ) : null}
       </Panel>
     </QueryState>
   );
