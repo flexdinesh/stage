@@ -4,13 +4,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 )
 
-// listTrees: GET /api/trees?status=&all=1&completedFrom=&project= (docs/api.md
-// "Trees"): status active (default; plus open trees completed since
-// completedFrom) | done | archived | all; all=1 is status=all.
+// listTrees: GET /api/trees?status=&all=1&completedFrom=&completedBefore=
+// &project=&limit=&cursor=&sort= (docs/api.md "Trees"): status active
+// (default; plus open trees completed since completedFrom) | done | archived
+// | closed | completed | all; all=1 is status=all. With limit, one page and
+// its nextCursor and total.
 func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	var f db.TreeFilter
@@ -34,11 +37,29 @@ func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 	if f.ProjectID, err = s.projectFilter(r, "project"); err != nil {
 		return err
 	}
-	trees, err := s.Store.ListTrees(r.Context(), f)
+	if f.CompletedBefore, err = queryTime(q, "completedBefore", time.UTC); err != nil {
+		return err
+	}
+	limit, cursor, err := queryPage(q, &f.Sort)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trees": trees})
+	if limit == 0 {
+		if f.Sort != "" && f.Sort != db.SortCreated {
+			return db.Invalid("sort needs limit")
+		}
+		trees, err := s.Store.ListTrees(r.Context(), f)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"trees": trees})
+		return nil
+	}
+	page, err := s.Store.ListTreePage(r.Context(), f, cursor, limit)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trees": page.Trees, "nextCursor": page.NextCursor, "total": page.Total})
 	return nil
 }
 

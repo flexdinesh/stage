@@ -157,10 +157,12 @@ type TreeSummary struct {
 type TreeView = store.TreeView
 
 const (
-	TreeViewActive   = store.TreeViewActive
-	TreeViewDone     = store.TreeViewDone
-	TreeViewArchived = store.TreeViewArchived
-	TreeViewAll      = store.TreeViewAll
+	TreeViewActive    = store.TreeViewActive
+	TreeViewDone      = store.TreeViewDone
+	TreeViewArchived  = store.TreeViewArchived
+	TreeViewClosed    = store.TreeViewClosed
+	TreeViewCompleted = store.TreeViewCompleted
+	TreeViewAll       = store.TreeViewAll
 )
 
 // TreeViews are the valid tree views.
@@ -330,37 +332,40 @@ func idsOf(tasks []Task) []int64 {
 // ListTrees returns trees matching f with their roll-up, newest created first
 // (stable: activity never reorders the list).
 func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, error) {
-	return read(ctx, s, func(tx store.Tx) ([]TreeSummary, error) {
-		tr := tx.Trees()
-		trees, err := tr.List(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]TreeSummary, len(trees))
-		if len(trees) == 0 {
-			return out, nil
-		}
-		ids := make([]int64, len(trees))
-		for i, t := range trees {
-			ids[i] = t.ID
-		}
-		members, err := tr.Members(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		edges, err := treeEdges(ctx, tx, ids)
-		if err != nil {
-			return nil, err
-		}
-		byTree := map[int64][]Task{}
-		for _, m := range members {
-			byTree[*m.TreeID] = append(byTree[*m.TreeID], m)
-		}
-		for i, t := range trees {
-			out[i] = summarize(t, byTree[t.ID], edges)
-		}
+	return read(ctx, s, func(tx store.Tx) ([]TreeSummary, error) { return listTreeSummaries(ctx, tx, f) })
+}
+
+// listTreeSummaries lists f's trees with their roll-up.
+func listTreeSummaries(ctx context.Context, tx store.Tx, f TreeFilter) ([]TreeSummary, error) {
+	tr := tx.Trees()
+	trees, err := tr.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TreeSummary, len(trees))
+	if len(trees) == 0 {
 		return out, nil
-	})
+	}
+	ids := make([]int64, len(trees))
+	for i, t := range trees {
+		ids[i] = t.ID
+	}
+	members, err := tr.Members(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	edges, err := treeEdges(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byTree := map[int64][]Task{}
+	for _, m := range members {
+		byTree[*m.TreeID] = append(byTree[*m.TreeID], m)
+	}
+	for i, t := range trees {
+		out[i] = summarize(t, byTree[t.ID], edges)
+	}
+	return out, nil
 }
 
 // summarize rolls up a tree's members.

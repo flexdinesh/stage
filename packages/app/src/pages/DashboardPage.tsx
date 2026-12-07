@@ -14,6 +14,7 @@ import { awaitingReview, dashboardGroups, dashboardProblems, groupTasks, harness
 import { scopedPageName } from "../lib/history.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
+import { recentlyCompletedStart } from "../lib/completed.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
 import { Alert, AppButton, PageHeader, QueryState, RowList, SectionHeading, Skeleton, SkeletonBar, TextLink, buttonClass, type ChipTone } from "../components/ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
@@ -109,16 +110,20 @@ function Dashboard() {
   const scope = useScope();
   const scoped = scope.projectId !== null;
   const projects = useProjects();
-  const tasks = useTasks({ state: [...LIVE_STATES], ...scope.query });
+  const tasks = useTasks({ state: [...LIVE_STATES], completed: false, ...scope.query });
+  // Rows completed here linger in Awaiting review (completed chip, Undo) before leaving; the live query drops
+  // completed tasks, so the recently completed keep them on hand.
+  const [recentFrom] = useState(() => recentlyCompletedStart());
+  const recent = useTasks({ completedFrom: recentFrom, ...scope.query });
   const trees = useTrees(scope.query);
   const dueSchedules = useSchedules({ dueWithin: "24h", ...scope.query });
   const fold = useGroupFold(FOLD_KEY);
-  // Rows completed here linger in Awaiting review (completed chip, Undo) before leaving.
   const { lingering } = useCompletionLinger();
   // Completed is not listed here; any window works for the group test.
   const [since] = useState(() => new Date().toISOString());
+  const lingered = (recent.data?.tasks ?? []).filter((t) => lingering.has(t.id));
   // A claim turns stale between refetches: regroup each minute while any claim is open.
-  const all = tasks.data?.tasks ?? [];
+  const all = [...new Map([...(tasks.data?.tasks ?? []), ...lingered].map((t) => [t.id, t])).values()];
   const now = useNow(60_000, all.some((t) => t.agentRun?.active === true));
   // Tree members show only through their tree's row.
   const loose = all.filter((t) => t.treeId === null);

@@ -10,6 +10,16 @@ export function completedWindowStart(now: number = Date.now()): string {
   return d.toISOString();
 }
 
+/**
+ * Start of the Dashboard's recently completed read (rows completed there linger before leaving, and the live query
+ * drops completed tasks): an hour back, floored to the hour so the query key stays stable.
+ */
+export function recentlyCompletedStart(now: number = Date.now()): string {
+  const d = new Date(now - 3600 * 1000);
+  d.setMinutes(0, 0, 0);
+  return d.toISOString();
+}
+
 /** A completed task or tree. */
 export type CompletedItem = { kind: "task"; task: Task } | { kind: "tree"; tree: TreeSummary };
 

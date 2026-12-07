@@ -374,7 +374,29 @@ type TaskFilter struct {
 	Closed string
 	// Readiness: only tasks with this readiness (ready | blocked).
 	Readiness Readiness
+	// Completed: only accepted (true) or unaccepted (false) tasks.
+	Completed *bool
+	// CompletedBefore: accepted_at < CompletedBefore.
+	CompletedBefore *time.Time
+	// NoTree: only tasks outside a tree.
+	NoTree bool
+	// Sort: SortCreated ("", created_at DESC) or SortCompleted
+	// (accepted_at DESC; needs Completed true); then id DESC.
+	Sort ListSort
+	// After: only rows after this task in the sort order (keyset paging;
+	// a row that left the sort, deleted or reopened, ends the list).
+	After *int64
+	// Limit: at most this many rows (0: no limit).
+	Limit int
 }
+
+// ListSort orders a paged list, newest first.
+type ListSort string
+
+const (
+	SortCreated   ListSort = "created"
+	SortCompleted ListSort = "completed"
+)
 
 // ReadyFilter scopes ready work (ADR 0025): backlog tasks run by agent
 // whose needs are completed, with no open claim.
@@ -475,8 +497,11 @@ type Tasks interface {
 	// machine, connection, tree, task, schedule.
 	Lock(ctx context.Context, ids ...int64) error
 	Get(ctx context.Context, id int64) (Task, error)
-	// List orders by creation, newest first (created_at DESC, id DESC).
+	// List orders by f.Sort, newest first (created_at or accepted_at DESC,
+	// then id DESC).
 	List(ctx context.Context, f TaskFilter) ([]Task, error)
+	// Count counts List's rows for f, ignoring After and Limit.
+	Count(ctx context.Context, f TaskFilter) (int, error)
 	// Ready is the claimable work an agent may take, oldest ready first
 	// (ready_at, else when it entered backlog, else creation; then id).
 	Ready(ctx context.Context, f ReadyFilter) ([]Task, error)

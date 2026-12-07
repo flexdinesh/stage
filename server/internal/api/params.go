@@ -189,6 +189,30 @@ func queryTime(q url.Values, key string, loc *time.Location) (*time.Time, error)
 	return nil, db.Invalid("invalid %s %q (want ISO date or datetime)", key, v)
 }
 
+// queryPage parses limit (1..db.MaxPageLimit; 0 when absent: no paging),
+// cursor (needs limit) and sort (created|completed) into *sort.
+func queryPage(q url.Values, sort *db.ListSort) (int, string, error) {
+	cursor := strings.TrimSpace(q.Get("cursor"))
+	if v := strings.TrimSpace(q.Get("sort")); v != "" {
+		if err := validEnum("sort", v, []string{string(db.SortCreated), string(db.SortCompleted)}); err != nil {
+			return 0, "", err
+		}
+		*sort = db.ListSort(v)
+	}
+	v := strings.TrimSpace(q.Get("limit"))
+	if v == "" {
+		if cursor != "" {
+			return 0, "", db.Invalid("cursor needs limit")
+		}
+		return 0, "", nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > db.MaxPageLimit {
+		return 0, "", db.Invalid("invalid limit %q (want 1..%d)", v, db.MaxPageLimit)
+	}
+	return n, cursor, nil
+}
+
 func queryCompletedFrom(q url.Values) (*time.Time, error) {
 	if q.Has("settledFrom") {
 		return nil, db.Invalid("settledFrom was removed in API v9; use completedFrom")

@@ -515,7 +515,11 @@ its `search.go`, inside the same query as the other filters, the ordering
 and paging. (Thread search was removed with API v3.)
 
 - **Fixed on both engines:** the filters, the ordering (tasks
-  `created_at DESC, id DESC`, journal `id DESC` with its cursor), paging,
+  `created_at DESC, id DESC`, or `accepted_at DESC, id DESC` with
+  `Sort: completed`; journal `id DESC` with its cursor), paging (task and
+  tree lists by keyset on the sort key and id, `TaskFilter.After`/`Limit`
+  and `TreeFilter.After`/`Limit`, with `Count` for the total; contract tests
+  `storetest` `ListTaskPages`, `ListTreePages`),
   substring matching, every character matched literally (`%`, `_`, `\`,
   `"`), and case-insensitive matching, non-ASCII included. Nothing ranks.
 - **May differ:** relevance, if a search ever ranks (ties always break by

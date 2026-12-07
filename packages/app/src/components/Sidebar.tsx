@@ -20,7 +20,7 @@ const SCOPED_PATHS = ["/", "/tasks", "/trees", "/schedules"];
 
 /** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
 export function useProjectLoads(): { loads: Map<number, ProjectLoad>; ready: boolean } {
-  const tasks = useTasks({ state: [...LIVE_STATES] });
+  const tasks = useTasks({ state: [...LIVE_STATES], completed: false });
   return { loads: projectLoads(tasks.data?.tasks ?? []), ready: tasks.data !== undefined };
 }
 
@@ -29,7 +29,7 @@ const NO_LINGER: ReadonlySet<number> = new Set();
 /** The scope's Dashboard rows as a load (a tree counts once, no backlog), from the queries the Dashboard reads. */
 export function useDashboardLoad(): ProjectLoad {
   const { query } = useScope();
-  const tasks = useTasks({ state: [...LIVE_STATES], ...query });
+  const tasks = useTasks({ state: [...LIVE_STATES], completed: false, ...query });
   const trees = useTrees(query);
   // Completed is not counted; any window works for the group test.
   const [since] = useState(() => new Date().toISOString());

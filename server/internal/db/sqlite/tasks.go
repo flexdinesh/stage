@@ -136,7 +136,8 @@ func (r tasks) Get(ctx context.Context, id int64) (store.Task, error) {
 	return scanTask(r.QueryRow(ctx, taskSelect+` WHERE t.id = $1`, id))
 }
 
-func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, error) {
+// taskWhere is List's and Count's filter (without After and Limit).
+func taskWhere(f store.TaskFilter) where {
 	var w where
 	if f.OriginSession != nil {
 		w.add("t.origin_session_id = (SELECT id FROM session_identities WHERE connection_id=" + w.arg(f.OriginSession.ConnectionID) + " AND external_id=" + w.arg(f.OriginSession.ExternalSessionID) + ")")
@@ -172,9 +173,55 @@ func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, erro
 	default:
 		w.add("NOT " + closedSQL)
 	}
-	rows, err := r.Query(ctx, taskSelect+w.sql()+` ORDER BY t.created_at DESC, t.id DESC`, w.args...)
+	if f.Completed != nil {
+		if *f.Completed {
+			w.add("t.acceptance_id IS NOT NULL")
+		} else {
+			w.add("t.acceptance_id IS NULL")
+		}
+	}
+	if f.CompletedBefore != nil {
+		w.add(acceptedAtSQL("t") + " < " + w.arg(*f.CompletedBefore))
+	}
+	if f.NoTree {
+		w.add("t.tree_id IS NULL")
+	}
+	return w
+}
+
+// acceptedAtSQL: task alias's acceptance time (NULL while not completed).
+func acceptedAtSQL(alias string) string {
+	return "(SELECT a.accepted_at FROM task_acceptances a WHERE a.id=" + alias + ".acceptance_id)"
+}
+
+// taskSortKey: the expression a task list sorts on (newest first, then id).
+func taskSortKey(sort store.ListSort, alias string) string {
+	if sort == store.SortCompleted {
+		return acceptedAtSQL(alias)
+	}
+	return alias + ".created_at"
+}
+
+func (r tasks) List(ctx context.Context, f store.TaskFilter) ([]store.Task, error) {
+	w := taskWhere(f)
+	if f.After != nil {
+		w.add("(" + taskSortKey(f.Sort, "t") + ", t.id) < (SELECT " + taskSortKey(f.Sort, "c") + ", c.id FROM tasks c WHERE c.id = " + w.arg(*f.After) + ")")
+	}
+	q := taskSelect + w.sql() + ` ORDER BY ` + taskSortKey(f.Sort, "t") + ` DESC, t.id DESC`
+	if f.Limit > 0 {
+		q += ` LIMIT ` + w.arg(f.Limit)
+	}
+	rows, err := r.Query(ctx, q, w.args...)
 	return collectTasks(rows, err)
 }
+
+func (r tasks) Count(ctx context.Context, f store.TaskFilter) (int, error) {
+	w := taskWhere(f)
+	var n int
+	err := r.QueryRow(ctx, `SELECT count(*) FROM tasks t LEFT JOIN task_trees tr ON tr.id = t.tree_id`+w.sql(), w.args...).Scan(&n)
+	return n, err
+}
+
 
 // readySinceSQL orders ready work: when its needs were completed, else
 // when it entered backlog, else its creation.

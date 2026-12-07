@@ -34,18 +34,21 @@ type TreeEdge struct {
 
 // TreeView picks trees by lifecycle: active (open with a member not
 // completed), done (marked done, or open with every member completed),
-// archived, or all.
+// archived, closed (done or archived), completed (open with every member
+// completed), or all.
 type TreeView string
 
 const (
 	TreeViewActive   TreeView = "active"
 	TreeViewDone     TreeView = "done"
-	TreeViewArchived TreeView = "archived"
-	TreeViewAll      TreeView = "all"
+	TreeViewArchived  TreeView = "archived"
+	TreeViewClosed    TreeView = "closed"
+	TreeViewCompleted TreeView = "completed"
+	TreeViewAll       TreeView = "all"
 )
 
 // TreeViews are the valid tree views.
-var TreeViews = []string{string(TreeViewActive), string(TreeViewDone), string(TreeViewArchived), string(TreeViewAll)}
+var TreeViews = []string{string(TreeViewActive), string(TreeViewDone), string(TreeViewArchived), string(TreeViewClosed), string(TreeViewCompleted), string(TreeViewAll)}
 
 // TreeFilter selects trees: View ("" = active); with active, open trees
 // completed at or after CompletedFrom are listed too.
@@ -53,6 +56,16 @@ type TreeFilter struct {
 	View          TreeView
 	CompletedFrom *time.Time
 	ProjectID     *int64 // a member is in this project
+	// CompletedBefore: the tree's completion (its members' newest
+	// acceptance) is before this.
+	CompletedBefore *time.Time
+	// Sort: SortCreated ("", created_at DESC) or SortCompleted (the
+	// members' newest acceptance DESC); then id DESC.
+	Sort ListSort
+	// After: only rows after this tree in the sort order (keyset paging).
+	After *int64
+	// Limit: at most this many rows (0: no limit).
+	Limit int
 }
 
 // NeedInfo is a need's tree and title.
@@ -78,8 +91,10 @@ type Trees interface {
 	Lock(ctx context.Context, ids ...int64) error
 	Insert(ctx context.Context, title string, runBy RunBy, review Review, createdBy int64, sourceMachine *int64) (int64, error)
 	Get(ctx context.Context, id int64) (Tree, error)
-	// List orders by creation, newest first (created_at DESC, id DESC).
+	// List orders by f.Sort, newest first (then id DESC).
 	List(ctx context.Context, f TreeFilter) ([]Tree, error)
+	// Count counts List's rows for f, ignoring After and Limit.
+	Count(ctx context.Context, f TreeFilter) (int, error)
 	Exists(ctx context.Context, id int64) (bool, error)
 	// Status is the tree's status (ErrNotFound).
 	Status(ctx context.Context, id int64) (TreeStatus, error)

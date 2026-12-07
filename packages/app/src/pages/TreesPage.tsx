@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useTrees } from "../api/queries.ts";
+import { useTreePages, useTrees } from "../api/queries.ts";
 import type { TreeSummary } from "../api/types.ts";
 import { useScope } from "../components/Scope.tsx";
 import { GroupPanel, StatStrip, useGroupFold, type GroupMeta } from "../components/TaskGroups.tsx";
 import { TreeItem } from "../components/trees/TreeItem.tsx";
 import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
-import { EmptyState, PageHeader, Panel, QueryState, RowList, Segmented, buttonClass } from "../components/ui.tsx";
+import { OlderCompleted } from "../components/OlderCompleted.tsx";
+import { EmptyState, LoadMoreRow, PageHeader, Panel, QueryState, RowList, Segmented, buttonClass } from "../components/ui.tsx";
 import { scopedPageName } from "../lib/history.ts";
+import { pageCount, pageRows } from "../lib/pages.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { completedWindowStart } from "../lib/completed.ts";
-import { TREE_GROUP_KEYS, byTreeGroup, parseTreeGroup, treeClosed, treeGroup, type TreeGroupKey } from "../lib/trees.ts";
+import { TREE_GROUP_KEYS, byTreeGroup, parseTreeGroup, treeGroup, type TreeGroupKey } from "../lib/trees.ts";
 
 /** Open: trees with work left (with the last 7 days completed); Closed: done, completed or archived trees. */
 type View = "open" | "closed" | "all";
@@ -126,6 +128,7 @@ function OpenTrees({ selected, onSelect }: { selected: TreeGroupKey | null; onSe
                 onToggle={() => fold.toggle("completed", [])}
               >
                 <TreeList trees={completed} emptyText={TREE_GROUP_META.completed.empty} />
+                <OlderCompletedTrees since={since} />
               </GroupPanel>
             )}
           </>
@@ -135,6 +138,7 @@ function OpenTrees({ selected, onSelect }: { selected: TreeGroupKey | null; onSe
               trees={selected === "completed" ? completed : active.filter((t) => treeGroup(t) === selected)}
               emptyText={TREE_GROUP_META[selected].empty}
             />
+            {selected === "completed" ? <OlderCompletedTrees since={since} /> : null}
           </GroupPanel>
         )}
       </div>
@@ -142,17 +146,44 @@ function OpenTrees({ selected, onSelect }: { selected: TreeGroupKey | null; onSe
   );
 }
 
-/** Closed or all trees in one panel, newest created first (the API's order). */
+/** Open trees completed before the window, newest completion first, a page at a time on request. */
+function OlderCompletedTrees({ since }: { since: string }) {
+  const scope = useScope();
+  const [requested, setRequested] = useState(false);
+  const older = useTreePages({ status: "completed", completedBefore: since, sort: "completed", ...scope.query }, { enabled: requested });
+  const pages = older.data?.pages ?? [];
+  const rows = pageRows(pages.map((p) => p.trees));
+  const loaded = requested && older.data !== undefined;
+  return (
+    <OlderCompleted
+      since={since}
+      loaded={loaded}
+      count={rows.length}
+      total={pages.at(-1)?.total ?? 0}
+      more={older.hasNextPage}
+      pending={loaded ? older.isFetchingNextPage : older.isFetching}
+      failed={loaded ? older.isFetchNextPageError : older.isError}
+      error={older.error}
+      onLoad={() => (loaded ? void older.fetchNextPage() : requested ? void older.refetch() : setRequested(true))}
+    >
+      <TreeList trees={rows} emptyText="" />
+    </OlderCompleted>
+  );
+}
+
+/** Closed or all trees in one panel, newest created first (the API's order), a page at a time. */
 function ClosedTrees({ view }: { view: "closed" | "all" }) {
   const scope = useScope();
-  const trees = useTrees({ status: "all", ...scope.query });
   // Closed trees: marked done, completed, or archived.
-  const list = (trees.data?.trees ?? []).filter((t) => view === "all" || treeClosed(t) || t.completedAt !== null);
+  const trees = useTreePages({ status: view, ...scope.query });
+  const pages = trees.data?.pages ?? [];
+  const list = pageRows(pages.map((p) => p.trees));
+  const total = pages.at(-1)?.total ?? 0;
   const empty = view === "closed" ? "Nothing closed. Done, completed and archived trees land here." : "No trees yet. Let an agent plan one.";
   return (
     <QueryState
       isPending={trees.isPending}
-      error={trees.error}
+      error={trees.isFetchNextPageError ? null : trees.error}
       hasData={trees.data !== undefined}
       stale={trees.isPlaceholderData}
       skeleton={
@@ -161,8 +192,17 @@ function ClosedTrees({ view }: { view: "closed" | "all" }) {
         </Panel>
       }
     >
-      <Panel flush title="Trees" meta={<span className="tabular">{list.length}</span>}>
+      <Panel flush title="Trees" meta={<span className="tabular">{pageCount(list.length, total)}</span>}>
         <TreeList trees={list} emptyText={empty} />
+        {trees.hasNextPage ? (
+          <LoadMoreRow
+            loaded={list.length}
+            total={total}
+            pending={trees.isFetchingNextPage}
+            failed={trees.isFetchNextPageError}
+            onLoad={() => void trees.fetchNextPage()}
+          />
+        ) : null}
       </Panel>
     </QueryState>
   );

@@ -16,6 +16,7 @@ import type {
   TreeDetail,
   TreeWithBrief,
   TreeList,
+  TreePage,
   TreeListQuery,
   UpdateTreeRequest,
   Attachment,
@@ -66,6 +67,7 @@ import type {
   LaunchLinkPreview,
   TaskList,
   TaskListQuery,
+  TaskPage,
   Snippet,
   SnippetList,
   UnreadNotificationTags,
@@ -94,6 +96,27 @@ export class ApiError extends Error {
 type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
 
 /** Builds `?a=1&b=x,y`, skipping undefined and empty values. Arrays join with commas. */
+/** A task list's filters as query params (paging params excluded). */
+function taskListParams(q: TaskListQuery): Record<string, QueryValue> {
+  return {
+    project: q.project,
+    state: q.state,
+    q: q.q,
+    from: q.from,
+    to: q.to,
+    completedFrom: q.completedFrom,
+    completedBefore: q.completedBefore,
+    completed: q.completed,
+    closed: q.closed,
+    tree: q.tree,
+  };
+}
+
+/** A tree list's filters as query params (paging params excluded). */
+function treeListParams(q: TreeListQuery): Record<string, QueryValue> {
+  return { status: q.status, completedFrom: q.completedFrom, completedBefore: q.completedBefore, project: q.project };
+}
+
 export function toQuery(params: Record<string, QueryValue>, repeatable: readonly string[] = []): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -274,10 +297,10 @@ export function createApi(transport: Transport) {
     runProjectAction: (id: number, scope: { connectionId: number; workspaceId: string }, action: string, input: Record<string, unknown>, confirmed: boolean) =>
       apiFetch<ActionResult>(`/projects/${id}/actions/${encodeURIComponent(action)}${toQuery(scope)}`, actionPost(input, confirmed)),
 
-    tasks: (q: TaskListQuery = {}) =>
-      apiFetch<TaskList>(
-        `/tasks${toQuery({ project: q.project, state: q.state, q: q.q, from: q.from, to: q.to, completedFrom: q.completedFrom, closed: q.closed })}`,
-      ),
+    tasks: (q: TaskListQuery = {}) => apiFetch<TaskList>(`/tasks${toQuery(taskListParams(q))}`),
+    /** One page of `q` (newest first); `cursor` is the previous page's `nextCursor`. */
+    taskPage: (q: TaskListQuery, limit: number, cursor?: string) =>
+      apiFetch<TaskPage>(`/tasks${toQuery({ ...taskListParams(q), sort: q.sort, limit, cursor })}`),
     previewLaunchLink: (id: number, link: string) => apiFetch<LaunchLinkPreview>(`/tasks/${id}/launch-link/preview`, { method: "POST", body: { link } }),
     attachLaunchLink: (id: number, link: string, preview: LaunchLinkPreview) => apiFetch<Task>(`/tasks/${id}/launch-link`, { method: "POST", body: { link, attempt: preview.attempt, revision: preview.revision, environment: preview.environment } }),
     task: (id: number) => apiFetch<TaskDetail>(`/tasks/${id}`),
@@ -340,8 +363,10 @@ export function createApi(transport: Transport) {
     /** Replaces a backlog task's needs ([] clears them); a task outside a tree joins the needs' tree. */
     setNeeds: (id: number, needs: number[]) => apiFetch<Task>(`/tasks/${id}/needs`, { method: "PUT", body: { needs } }),
 
-    trees: (q: TreeListQuery = {}) =>
-      apiFetch<TreeList>(`/trees${toQuery({ status: q.status, completedFrom: q.completedFrom, project: q.project })}`),
+    trees: (q: TreeListQuery = {}) => apiFetch<TreeList>(`/trees${toQuery(treeListParams(q))}`),
+    /** One page of `q` (newest first); `cursor` is the previous page's `nextCursor`. */
+    treePage: (q: TreeListQuery, limit: number, cursor?: string) =>
+      apiFetch<TreePage>(`/trees${toQuery({ ...treeListParams(q), sort: q.sort, limit, cursor })}`),
     tree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}`),
     /** The tree with its brief: ordering rules and each member, for an agent running it (Full brief). */
     treeBrief: (id: number) => apiFetch<TreeWithBrief>(`/trees/${id}?brief=1`),
