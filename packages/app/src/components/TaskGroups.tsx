@@ -188,8 +188,12 @@ export function StatCount({ tone, count, selected = false }: { tone: ChipTone; c
   );
 }
 
+/** Phone strip columns for two rows (7 cells 4 + 3, 6 cells 3 + 3), keyed by column count; literal for Tailwind. */
+const PHONE_STAT_COLS: Record<number, string> = { 1: "max-md:grid-cols-1", 2: "max-md:grid-cols-2", 3: "max-md:grid-cols-3", 4: "max-md:grid-cols-4" };
+
 /**
  * Strip of group counts; a cell filters the view to its group. A trailing `completed` cell hides on phone.
+ * Phone wraps the cells into two ruled rows (hairline gaps); an odd count ends on a blank cell.
  * `counts` null while loading: bars stand in for the numbers and the cells are disabled.
  */
 export function StatStrip<K extends string>({
@@ -205,10 +209,14 @@ export function StatStrip<K extends string>({
   selected: K | null;
   onToggle: (key: K) => void;
 }) {
-  // Phone fits six cells; the cell before a hidden Completed closes the row.
-  const phoneLast = groups.at(-1) === "completed" ? groups.at(-2) : undefined;
+  const phoneCells = groups.filter((key) => key !== "completed").length;
   return (
-    <div role="group" aria-label="Filter by state" aria-busy={counts === null} className="mb-4 flex border border-line bg-surface">
+    <div
+      role="group"
+      aria-label="Filter by state"
+      aria-busy={counts === null}
+      className={cx("mb-4 flex border border-line bg-surface max-md:grid max-md:gap-px max-md:bg-line", PHONE_STAT_COLS[Math.ceil(phoneCells / 2)] ?? "max-md:grid-cols-4")}
+    >
       {groups.map((key) => {
         const g = meta[key];
         const on = selected === key;
@@ -223,11 +231,10 @@ export function StatStrip<K extends string>({
             onClick={() => onToggle(key)}
             className={cx(
               toneClass(g.tone),
-              "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:border-r-0 transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3",
+              "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:border-r-0 transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 max-md:border-r-0 max-md:py-2",
               // Completed stays reachable from its collapsible group.
               key === "completed" && "max-md:hidden",
-              key === phoneLast && "max-md:border-r-0",
-              on ? "bg-[color-mix(in_srgb,var(--c)_10%,transparent)] shadow-[inset_0_-2px_var(--c)]" : "enabled:hover:bg-panel",
+              on ? "bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))] shadow-[inset_0_-2px_var(--c)]" : "bg-surface enabled:hover:bg-panel",
             )}
           >
             <StatCount tone={g.tone} count={n} selected={on} />
@@ -236,6 +243,7 @@ export function StatStrip<K extends string>({
           </button>
         );
       })}
+      {phoneCells % 2 === 1 ? <div aria-hidden className="hidden bg-surface max-md:block" /> : null}
       <div className="hidden flex-1 items-center justify-end px-3 whitespace-nowrap xl:flex">
         {selected === null ? (
           <Meta small>click a count to filter</Meta>

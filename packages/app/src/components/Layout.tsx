@@ -33,8 +33,8 @@ import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx
 import { StatusButton, useStatusAlert } from "./StatusRow.tsx";
 import { Drawer, IconButton, Kbd, PickerButton, cx, toneClass, type IconComponent } from "./ui.tsx";
 
-/** Phone tab bar icon size (iOS tab bars use ~22-25px glyphs). */
-const TAB_ICON = 22;
+/** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
+const TAB_ICON = 24;
 
 /** Phone tab roots: the top bar keeps the mark there instead of Back. */
 const TAB_ROOTS = ["/", "/tasks", "/trees", "/schedules", "/more"];
@@ -48,7 +48,7 @@ const TABS = [
 
 function tabClass(active: boolean) {
   return cx(
-    "relative -mt-px flex flex-col items-center justify-center gap-1 border-t-2 text-tab",
+    "relative -mt-px flex flex-col items-center justify-center gap-1 border-t-2 text-tab font-medium",
     active ? "border-accent text-fg" : "border-transparent text-muted",
   );
 }
@@ -223,7 +223,7 @@ function Shell() {
       {/* Phone top bar: fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur. */}
       <header className="fixed inset-x-0 top-0 z-40 flex h-[calc(3.25rem+var(--inset-top))] items-center gap-2 border-b border-line bg-bg pt-[var(--inset-top)] pr-[max(0.875rem,env(safe-area-inset-right))] pl-[max(0.875rem,env(safe-area-inset-left))] lg:hidden">
         {/* Fixed slot: Back and the mark swap without moving the rest of the bar. */}
-        <div className="flex w-10 shrink-0 items-center">
+        <div className="flex w-11 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
           {showBack ? <PhoneBack /> : <Mark needsInput={needsInput} compact />}
         </div>
         <PickerButton
@@ -234,7 +234,7 @@ function Shell() {
         >
           <span className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>
         </PickerButton>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 max-md:[&_button>svg]:size-[18px]">
           <NotificationsBell onOpen={openInbox} />
           <IconButton variant="secondary" onClick={() => setPalette(true)} label="Search" icon={IconSearch} />
           <IconButton variant="primary" onClick={() => newTask()} label="New task" icon={IconPlus} />
@@ -252,7 +252,7 @@ function Shell() {
       {/* Phone bottom tabs */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(3.5rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-bg pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(3.75rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-bg pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
       >
         {TABS.map((t) => (
           <NavLink
@@ -264,7 +264,7 @@ function Shell() {
             {t.icon}
             {t.label}
             {t.to === "/" && needsInput > 0 ? (
-              <span className="absolute top-2 left-[calc(50%+8px)] size-2 bg-need" aria-label={`${needsInput} need input`} />
+              <span className="absolute top-2 left-[calc(50%+9px)] size-2 bg-need" aria-label={`${needsInput} need input`} />
             ) : null}
           </NavLink>
         ))}
@@ -276,7 +276,7 @@ function Shell() {
           <IconMore size={TAB_ICON} />
           More
           {statusAlert === null ? null : (
-            <span className={cx("absolute top-2 left-[calc(50%+8px)] size-2 bg-(--c)", toneClass(statusAlert))} aria-label="Connection needs attention" />
+            <span className={cx("absolute top-2 left-[calc(50%+9px)] size-2 bg-(--c)", toneClass(statusAlert))} aria-label="Connection needs attention" />
           )}
         </Link>
       </nav>
