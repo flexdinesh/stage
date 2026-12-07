@@ -66,9 +66,9 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
         name={group.title}
         trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
         meta={meta}
+        tools={<CopyLinkPair subject={{ kind: "project", id: group.id, title: group.title }} />}
         actions={
           <>
-            <CopyLinkPair subject={{ kind: "project", id: group.id, title: group.title }} />
             <PickerButton {...menu.triggerProps}>More</PickerButton>
             <Menu menu={menu} label="Project actions" align="right" className="w-48">
               <MenuItem danger={!archived} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</MenuItem>

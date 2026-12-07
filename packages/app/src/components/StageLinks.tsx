@@ -51,19 +51,25 @@ export function subjectLinks(s: LinkSubject, link: StageLink): { markdown: strin
   }
 }
 
-/** Detail-page header: "Copy link" (self-describing markdown, for prompts) joined to "URL" (bare). */
-export function CopyLinkPair({ subject, small = false }: { subject: LinkSubject; small?: boolean }) {
+/** Detail-page header tools: a link icon (copies self-describing markdown, for prompts) joined to "URL" (bare). */
+export function CopyLinkPair({ subject }: { subject: LinkSubject }) {
   const { links } = usePlatform();
   const { markdown, url, name } = subjectLinks(subject, (path) => links.stageLink(path));
   const [mdStatus, copyMd] = useCopy();
   const [urlStatus, copyUrl] = useCopy();
   return (
     <span role="group" aria-label={`Copy link to ${name}`} className="inline-flex">
-      <Button small={small} title={markdown} onClick={() => copyMd(markdown)}>
-        <IconChainLink />
-        {copyStatusText(mdStatus, "Copy link")}
-      </Button>
-      <Button small={small} title={url} aria-label={urlStatus === "idle" ? "Copy URL" : undefined} className="-ml-px" onClick={() => copyUrl(url)}>
+      <IconButton
+        small
+        variant="secondary"
+        label={copyStatusText(mdStatus, "Copy link")}
+        title={mdStatus === "idle" ? `Copy link: ${markdown}` : undefined}
+        icon={mdStatus === "copied" ? IconCheck : IconChainLink}
+        data-failed={mdStatus === "failed" || undefined}
+        className="data-failed:text-bad"
+        onClick={() => copyMd(markdown)}
+      />
+      <Button small title={url} aria-label={urlStatus === "idle" ? "Copy URL" : undefined} className="-ml-px" onClick={() => copyUrl(url)}>
         {copyStatusText(urlStatus, "URL")}
       </Button>
       <span className="sr-only" aria-live="polite">
