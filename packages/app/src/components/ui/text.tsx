@@ -4,12 +4,31 @@ import { dateTime, relativeTime } from "../../lib/format.ts";
 import { cx } from "./cx.ts";
 import { toneClass, type ChipTone } from "./tone.tsx";
 
-/** 6px square state marker (never a dot). Decorative: the text beside it names the state. */
-export function Marker({ tone, size = "sm", className }: { tone: ChipTone; size?: "sm" | "md"; className?: string }) {
+/**
+ * 6px square state marker (never a dot). Decorative: the text beside it names the state. `hollow` (a task not started:
+ * backlog, blocked) draws a Strong Hairline outline instead of the fill.
+ */
+export function Marker({
+  tone,
+  size = "sm",
+  hollow = false,
+  className,
+}: {
+  tone: ChipTone;
+  size?: "sm" | "md";
+  hollow?: boolean;
+  className?: string | undefined;
+}) {
   return (
     <span
       aria-hidden
-      className={cx("shrink-0 bg-(--c) transition-colors duration-150", size === "sm" ? "size-1.5" : "size-[7px]", toneClass(tone), className)}
+      className={cx(
+        "shrink-0 transition-colors duration-150",
+        hollow ? "shadow-[inset_0_0_0_1px_var(--line-strong)]" : "bg-(--c)",
+        size === "sm" ? "size-1.5" : "size-[7px]",
+        toneClass(tone),
+        className,
+      )}
     />
   );
 }

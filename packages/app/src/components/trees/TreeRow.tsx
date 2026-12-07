@@ -2,28 +2,29 @@ import { Link } from "react-router";
 import { useTree } from "../../api/queries.ts";
 import type { TreeSummary } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
-import { closedLabel, nextActionText, rollupLabel, treeClosed, treeMetaParts, treeProjectLabel, treeRollup, type Rollup } from "../../lib/trees.ts";
+import { closedLabel, nextActionText, rollupLabel, treeClosed, treeMetaParts, treeProjectLabel, treeRollup, treeShortProject, type Rollup } from "../../lib/trees.ts";
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
-import { Button, Chip, DisclosureButton, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, toneClass } from "../ui.tsx";
+import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, toneClass } from "../ui.tsx";
 
 /** Above this many members the bar draws one stretch per state instead of one cell per task. */
 const CELL_LIMIT = 30;
 
 /**
  * Segmented state progress bar: one square cell per member in its state tone, finished work first. Not-started
- * members (blocked, backlog) are hollow. The whole bar carries one accessible label with the counts.
+ * members (blocked, backlog) are hollow. The whole bar carries one accessible label with the counts. `thinOnPhone`
+ * draws a 4px strip below 768px, not-started cells a Hairline fill (an outline needs more than 4px to read).
  */
-export function TreeStateBar({ rollup, className }: { rollup: Rollup; className?: string }) {
+export function TreeStateBar({ rollup, thinOnPhone = false, className }: { rollup: Rollup; thinOnPhone?: boolean; className?: string }) {
   const label = rollupLabel(rollup);
   const perTask = rollup.counts.total <= CELL_LIMIT;
   const cells = rollup.segments.flatMap((s) =>
     perTask ? Array.from({ length: s.count }, (_, i) => ({ key: `${s.key}-${i}`, s, grow: 1 })) : [{ key: s.key, s, grow: s.count }],
   );
   return (
-    <div role="img" aria-label={label} title={label} className={cx("flex h-2 w-full gap-px", className)}>
+    <div role="img" aria-label={label} title={label} className={cx("flex h-2 w-full gap-px", thinOnPhone && "max-md:h-1", className)}>
       {cells.map(({ key, s, grow }) => (
         <span
           key={key}
@@ -31,7 +32,11 @@ export function TreeStateBar({ rollup, className }: { rollup: Rollup; className?
           className={cx(
             "min-w-0 basis-0",
             toneClass(s.tone),
-            s.hollow ? "border border-line-strong" : s.key === "cancelled" ? "bg-[color-mix(in_srgb,var(--c)_45%,transparent)]" : "bg-[var(--c)]",
+            s.hollow
+              ? cx("border border-line-strong", thinOnPhone && "max-md:border-0 max-md:bg-line")
+              : s.key === "cancelled"
+                ? "bg-[color-mix(in_srgb,var(--c)_45%,transparent)]"
+                : "bg-[var(--c)]",
           )}
         />
       ))}
@@ -49,7 +54,7 @@ function TreeWhen({ tree, inline = false }: { tree: TreeSummary; inline?: boolea
   const created = <span title={`Created ${dateTime(tree.createdAt)}`}>created {shortDate(tree.createdAt)}</span>;
   if (inline)
     return (
-      <MetaLine className="tabular lg:hidden">
+      <MetaLine className="tabular max-md:hidden lg:hidden">
         {active}
         {created}
       </MetaLine>
@@ -62,9 +67,12 @@ function TreeWhen({ tree, inline = false }: { tree: TreeSummary; inline?: boolea
   );
 }
 
-/** Tree row grid: title block, times (laptop), state bar, action. Shared with its skeleton. */
+/**
+ * Tree row grid: title block, times (laptop), state bar, action. Shared with its skeleton. Phone: title and meta beside
+ * the action, the bar a thin strip under both.
+ */
 const TREE_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row md:grid-cols-[minmax(0,1fr)_240px_128px] md:gap-x-5 lg:grid-cols-[minmax(0,1fr)_auto_240px_128px]";
+  "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2 md:grid-cols-[minmax(0,1fr)_240px_128px] md:gap-x-5 lg:grid-cols-[minmax(0,1fr)_auto_240px_128px]";
 
 const TREE_TITLE_WIDTHS = ["w-48", "w-36", "w-56"];
 
@@ -78,16 +86,16 @@ export function TreeRowsSkeleton({ count = 3 }: { count?: number }) {
             <div className={TREE_ROW_GRID}>
               <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
                 <SkeletonBar className={cx("h-4 max-w-full", TREE_TITLE_WIDTHS[i % TREE_TITLE_WIDTHS.length])} />
-                <SkeletonBar className="h-3 w-28" />
-                <SkeletonBar className="h-3 w-44 max-w-full" />
+                <SkeletonBar className="h-3 w-28 max-md:w-56 max-md:max-w-full" />
+                <SkeletonBar className="h-3 w-44 max-w-full max-md:hidden" />
               </div>
               <div className="flex flex-col items-end gap-1.5 max-lg:hidden">
                 <SkeletonBar className="h-3 w-24" />
                 <SkeletonBar className="h-3 w-32" />
               </div>
               <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
-                <SkeletonBar className="h-2 w-full" />
-                <div className="flex justify-between gap-2">
+                <SkeletonBar className="h-2 w-full max-md:h-1" />
+                <div className="flex justify-between gap-2 max-md:hidden">
                   <SkeletonBar className="h-3 w-20" />
                   <SkeletonBar className="h-3 w-16" />
                 </div>
@@ -120,41 +128,75 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const error = errorText(start.error) ?? (failures[0] === undefined ? null : `#${failures[0].taskId}: ${failures[0].error}`);
   const [memberCount, ...meta] = treeMetaParts(tree);
   const order = useHarnessOrder();
+  const marks = harnessSet(tree.harnesses, order);
+  // Phone keeps Start ready and View tasks; the row itself opens the tree, so Open drops.
+  const phoneAction = !closed && (next.kind === "answer" || next.kind === "start");
+  const nextTone = cx(next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad");
+  const countToggle =
+    tasks === undefined ? (
+      memberCount
+    ) : (
+      <DisclosureButton
+        open={tasks.open}
+        onClick={tasks.onToggle}
+        aria-controls={tasks.controls}
+        // Starts with the visible text (label in name); aria-expanded says shown or hidden.
+        aria-label={`${memberCount} in ${tree.title}`}
+        // Inline in the meta line; the hit area reaches past the text without growing the row.
+        className="relative z-[2] align-bottom transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2"
+      >
+        {memberCount}
+      </DisclosureButton>
+    );
 
   return (
     <div className={cx("group/row", TREE_ROW_GRID)}>
-      <div className="min-w-0">
+      <div className={cx("min-w-0", !phoneAction && "max-md:col-span-2")}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <TextLink to={to} className="min-w-0 text-body font-medium break-words">
+          <TextLink to={to} className="min-w-0 text-body font-medium break-words max-md:truncate max-md:after:absolute max-md:after:inset-0">
             {tree.title}
           </TextLink>
           {tree.completedAt === null ? null : (
-            <Chip tone="ok" dot title={`Completed ${dateTime(tree.completedAt)}`}>
+            <Chip tone="ok" dot title={`Completed ${dateTime(tree.completedAt)}`} className="max-md:hidden">
               completed {relativeTime(tree.completedAt)}
             </Chip>
           )}
-          {chip === null ? null : <Chip {...(tree.closedAt === null ? {} : { title: dateTime(tree.closedAt) })}>{chip}</Chip>}
-        </div>
-        <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere]">
-          <span className="min-w-0">{treeProjectLabel(tree)}</span>
-          <HarnessMarks kinds={harnessSet(tree.harnesses, order)} />
-        </p>
-        <MetaLine className="mt-0.5 tabular">
-          {tasks === undefined ? (
-            memberCount
-          ) : (
-            <DisclosureButton
-              open={tasks.open}
-              onClick={tasks.onToggle}
-              aria-controls={tasks.controls}
-              // Starts with the visible text (label in name); aria-expanded says shown or hidden.
-              aria-label={`${memberCount} in ${tree.title}`}
-              // Inline in the meta line; the hit area reaches past the text without growing the row.
-              className="relative align-bottom transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2"
-            >
-              {memberCount}
-            </DisclosureButton>
+          {chip === null ? null : (
+            <Chip {...(tree.closedAt === null ? {} : { title: dateTime(tree.closedAt) })} className="max-md:hidden">
+              {chip}
+            </Chip>
           )}
+        </div>
+        {/* Phone: one line, cut at the end: project and harnesses · task count · next step (or how it closed) · completed count. */}
+        <p className="truncate font-mono text-meta text-muted tabular md:hidden">
+          <span className="text-fg">{treeShortProject(tree)}</span>
+          {marks.length === 0 ? null : (
+            <>
+              {" "}
+              <HarnessMarks kinds={marks} className="align-[-1px]" />
+            </>
+          )}
+          {" · "}
+          {countToggle}
+          {" · "}
+          {tree.completedAt !== null ? (
+            <span title={`Completed ${dateTime(tree.completedAt)}`} className="text-fg">
+              completed {relativeTime(tree.completedAt)}
+            </span>
+          ) : chip !== null ? (
+            <span className="text-fg">{chip}</span>
+          ) : (
+            <span className={cx("text-fg", nextTone)}>{nextActionText(next)}</span>
+          )}
+          {" · "}
+          {tree.counts.completed}/{tree.counts.total}
+        </p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
+          <span className="min-w-0">{treeProjectLabel(tree)}</span>
+          <HarnessMarks kinds={marks} />
+        </p>
+        <MetaLine className="mt-0.5 tabular max-md:hidden">
+          {countToggle}
           {meta}
         </MetaLine>
         <TreeWhen tree={tree} inline />
@@ -163,18 +205,16 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
       <TreeWhen tree={tree} />
 
       <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
-        <TreeStateBar rollup={rollup} />
-        <div className="flex justify-between gap-2 font-mono text-meta-sm text-muted tabular">
-          <span className={cx("truncate", next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad")}>
-            {nextActionText(next)}
-          </span>
+        <TreeStateBar rollup={rollup} thinOnPhone />
+        <div className="flex justify-between gap-2 font-mono text-meta-sm text-muted tabular max-md:hidden">
+          <span className={cx("truncate", nextTone)}>{nextActionText(next)}</span>
           <span className="shrink-0">
             {tree.counts.completed}/{tree.counts.total} completed
           </span>
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-1.5">
+      <div className={cx("relative z-[2] flex items-center justify-end gap-1.5", !phoneAction && "max-md:hidden")}>
         {closed ? (
           <Link to={to} className={buttonClass("secondary", true)}>
             Open
@@ -184,7 +224,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             View tasks
           </Link>
         ) : next.kind === "start" ? (
-          <BlockedReason reason={startBlock ?? undefined} showOnPhone>
+          <BlockedReason reason={startBlock ?? undefined}>
             <Button small variant="primary" disabled={startBlock !== null} busy={start.isPending} onClick={() => start.mutate()}>
               Start ready <span className="font-mono tabular">{detail.data === undefined ? next.count : count}</span>
             </Button>
@@ -196,6 +236,9 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         )}
         <RowCopyLink subject={{ kind: "tree", id: tree.id, title: tree.title }} />
       </div>
+
+      {/* Phone: why Start ready is disabled, under the bar so the reason never squeezes the title. */}
+      {!closed && next.kind === "start" && startBlock !== null ? <Hint className="order-4 col-span-2 md:hidden">{startBlock}</Hint> : null}
 
       {error === null ? null : (
         <InlineError truncate className="order-4 col-span-2 md:col-span-3">

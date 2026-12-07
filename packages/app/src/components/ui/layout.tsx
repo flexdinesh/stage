@@ -55,7 +55,7 @@ export function PanelHeader({
 }) {
   return (
     <div className={cx("relative flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 bg-panel px-3 py-1", ruled && "border-b border-line", className)}>
-      {title === undefined ? null : <Heading className="label-caps text-fg [text-box:trim-both_cap_alphabetic]">{title}</Heading>}
+      {title === undefined ? null : <Heading className="label-caps text-label-head text-fg [text-box:trim-both_cap_alphabetic]">{title}</Heading>}
       {meta === undefined ? null : <span className="block font-mono text-meta-sm text-muted [text-box:trim-both_cap_alphabetic]">{meta}</span>}
       {actions === undefined ? null : <div className="relative ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
@@ -185,8 +185,11 @@ export function PageHeader({
   trail,
   titleAction,
   tools,
+  metaOnPhone = true,
 }: {
   title: ReactNode;
+  /** False hides the `//` meta line below 768px (a static page description that only costs phone space). */
+  metaOnPhone?: boolean;
   /** A control beside the heading, outside it (a rename pencil), so the heading's name stays the title. */
   titleAction?: ReactNode;
   /** Small page-level controls pinned top right of the title block (copy link, a More icon); they never wrap under it. */
@@ -217,7 +220,7 @@ export function PageHeader({
         </div>
       )}
       {line === undefined && trail === undefined ? null : (
-        <div className="mt-1 font-mono text-detail text-muted">
+        <div className={cx("mt-1 font-mono text-detail text-muted", !metaOnPhone && "max-md:hidden")}>
           <span className="font-bold text-fg">{"//"}</span>{" "}
           {trail === undefined ? null : (
             <span>

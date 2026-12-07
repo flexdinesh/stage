@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Schedule, Task } from "../api/types.ts";
 import { isFolded, needsEpisode, parseFold, toggleFold, type GroupKey } from "../lib/dashboard.ts";
 import { usePlatform } from "../platform/context.tsx";
@@ -141,7 +141,7 @@ export function GroupPanel({
             open={!collapsed}
             onClick={onToggle}
             // The whole header bar toggles (actions stay above it).
-            className="label-caps text-fg after:absolute after:inset-0"
+            className="label-caps text-label-head text-fg after:absolute after:inset-0"
           >
             {label}
           </DisclosureButton>
@@ -188,12 +188,40 @@ export function StatCount({ tone, count, selected = false }: { tone: ChipTone; c
   );
 }
 
-/** Phone strip columns for two rows (7 cells 4 + 3, 6 cells 3 + 3), keyed by column count; literal for Tailwind. */
-const PHONE_STAT_COLS: Record<number, string> = { 1: "max-md:grid-cols-1", 2: "max-md:grid-cols-2", 3: "max-md:grid-cols-3", 4: "max-md:grid-cols-4" };
+/**
+ * Whether a horizontal scroller has content past its right edge (the strip's fade), and keeps its pressed cell in view
+ * when the selection changes (a filter restored from the URL may sit off-screen). Never true where nothing overflows.
+ */
+function useStripScroll(ref: RefObject<HTMLDivElement | null>, selected: string | null): boolean {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const update = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [ref]);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null || selected === null || el.scrollWidth <= el.clientWidth) return;
+    const cell = el.querySelector<HTMLElement>(`[data-stat="${selected}"]`);
+    if (cell === null) return;
+    const right = cell.offsetLeft + cell.offsetWidth;
+    if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
+    else if (cell.offsetLeft < el.scrollLeft) el.scrollLeft = cell.offsetLeft;
+  }, [ref, selected]);
+  return more;
+}
 
 /**
  * Strip of group counts; a cell filters the view to its group. A trailing `completed` cell hides on phone.
- * Phone wraps the cells into two ruled rows (hairline gaps); an odd count ends on a blank cell.
+ * Phone keeps one row: cells sized to their content scroll sideways, a fade at the right edge while more lie past it.
  * `counts` null while loading: bars stand in for the numbers and the cells are disabled.
  */
 export function StatStrip<K extends string>({
@@ -209,50 +237,58 @@ export function StatStrip<K extends string>({
   selected: K | null;
   onToggle: (key: K) => void;
 }) {
-  const phoneCells = groups.filter((key) => key !== "completed").length;
+  // The cell before a hidden Completed ends the phone row.
+  const phoneLast = groups.at(-1) === "completed" ? groups.at(-2) : undefined;
+  const scroller = useRef<HTMLDivElement>(null);
+  const more = useStripScroll(scroller, selected);
   return (
-    <div
-      role="group"
-      aria-label="Filter by state"
-      aria-busy={counts === null}
-      className={cx("mb-4 flex border border-line bg-surface max-md:grid max-md:gap-px max-md:bg-line", PHONE_STAT_COLS[Math.ceil(phoneCells / 2)] ?? "max-md:grid-cols-4")}
-    >
-      {groups.map((key) => {
-        const g = meta[key];
-        const on = selected === key;
-        const n = counts === null ? null : counts[key];
-        return (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={on}
-            title={g.stat}
-            disabled={n === null}
-            onClick={() => onToggle(key)}
-            className={cx(
-              toneClass(g.tone),
-              "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:border-r-0 transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 max-md:border-r-0 max-md:py-2",
-              // Completed stays reachable from its collapsible group.
-              key === "completed" && "max-md:hidden",
-              on ? "bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))] shadow-[inset_0_-2px_var(--c)]" : "bg-surface enabled:hover:bg-panel",
-            )}
-          >
-            <StatCount tone={g.tone} count={n} selected={on} />
-            <span className="label-caps text-label lg:hidden">{g.short}</span>
-            <span className="label-caps hidden lg:inline">{g.stat}</span>
-          </button>
-        );
-      })}
-      {phoneCells % 2 === 1 ? <div aria-hidden className="hidden bg-surface max-md:block" /> : null}
-      <div className="hidden flex-1 items-center justify-end px-3 whitespace-nowrap xl:flex">
-        {selected === null ? (
-          <Meta small>click a count to filter</Meta>
-        ) : (
-          <TextButton onClick={() => onToggle(selected)} className="font-mono text-meta-sm text-muted hover:text-fg">
-            clear filter
-          </TextButton>
-        )}
+    <div className="relative mb-4">
+      <div
+        ref={scroller}
+        role="group"
+        aria-label="Filter by state"
+        aria-busy={counts === null}
+        className="relative flex border border-line bg-surface max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden"
+      >
+        {groups.map((key) => {
+          const g = meta[key];
+          const on = selected === key;
+          const n = counts === null ? null : counts[key];
+          return (
+            <button
+              key={key}
+              type="button"
+              data-stat={key}
+              aria-pressed={on}
+              title={g.stat}
+              disabled={n === null}
+              onClick={() => onToggle(key)}
+              className={cx(
+                toneClass(g.tone),
+                "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:border-r-0 transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 max-md:flex-none max-md:px-3.5",
+                // Completed stays reachable from its collapsible group.
+                key === "completed" && "max-md:hidden",
+                key === phoneLast && "max-md:border-r-0",
+                on ? "bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))] shadow-[inset_0_-2px_var(--c)]" : "bg-surface enabled:hover:bg-panel",
+              )}
+            >
+              <StatCount tone={g.tone} count={n} selected={on} />
+              <span className="label-caps text-label-head lg:hidden">{g.short}</span>
+              <span className="label-caps text-label-head hidden lg:inline">{g.stat}</span>
+            </button>
+          );
+        })}
+        <div className="hidden flex-1 items-center justify-end px-3 whitespace-nowrap xl:flex">
+          {selected === null ? (
+            <Meta small>click a count to filter</Meta>
+          ) : (
+            <TextButton onClick={() => onToggle(selected)} className="font-mono text-meta-sm text-muted hover:text-fg">
+              clear filter
+            </TextButton>
+          )}
+        </div>
       </div>
+      {more ?<div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-7 bg-linear-to-r from-transparent to-surface md:hidden" /> : null}
     </div>
   );
 }

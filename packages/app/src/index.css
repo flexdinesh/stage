@@ -32,6 +32,8 @@
 
   /* Type roles: laptop values; phone overrides below. */
   --fs-label: 11px;
+  /* Panel header titles and stat strip labels: the caps label, louder on phone. */
+  --fs-label-head: 11px;
   --fs-meta-sm: 11.5px;
   --fs-meta: 12px;
   --fs-detail: 12.5px;
@@ -83,6 +85,7 @@
 @media (max-width: 767px) {
   :root {
     --fs-label: 12px;
+    --fs-label-head: 13px;
     --fs-meta-sm: 12.5px;
     --fs-meta: 13.5px;
     --fs-detail: 14px;
@@ -181,6 +184,7 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 
   --text-label: var(--fs-label);
+  --text-label-head: var(--fs-label-head);
   --text-meta-sm: var(--fs-meta-sm);
   --text-meta: var(--fs-meta);
   --text-detail: var(--fs-detail);

@@ -45,6 +45,9 @@ export function statusChip(t: Pick<Task, "status">, { blocked = false }: { block
   return blocked && t.status === "ready" ? "backlog" : t.status;
 }
 
+/** A status chip for work not started yet (backlog, blocked): phone rows draw its marker hollow. */
+export const notStarted = (c: StatusChip): boolean => c === "backlog" || c === "blocked";
+
 /** The status an open (not completed) task has, as the server derives it from its state and readiness. */
 export function openStatus(t: Pick<Task, "state" | "readiness">): TaskStatus {
   if (t.state === "done") return "to_review";

@@ -1,4 +1,4 @@
-import type { Review, RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
+import type { Review, RunBy, Task, TaskStatus, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
 import { age, relativeTime } from "./format.ts";
 import { REVIEW_LABELS } from "./tasks.ts";
 
@@ -322,6 +322,18 @@ export function treeProjectLabel(tree: TreeSummary | TreeDetail): string {
   return `Project${projects.length === 1 ? "" : "s"}: ${projects.join(" · ")}`;
 }
 
+/** A phone tree row's project: the one project's name, else "2 projects" ("No member projects" when empty). */
+export function treeShortProject(tree: TreeSummary | TreeDetail): string {
+  const projects = treeProjects(tree);
+  if (projects.length === 0) return "No member projects";
+  return projects.length === 1 ? projects[0] ?? "" : `${projects.length} projects`;
+}
+
+/** Distinct projects among a tree's members: member rows name the project only when there is more than one. */
+export function memberProjectCount(tasks: Iterable<Pick<Task, "projectId">>): number {
+  return new Set(Array.from(tasks, (t) => t.projectId)).size;
+}
+
 /** "7 tasks · 3 levels · 2 projects · run by Stage" (then "review required" when it is) for a tree list row or a tree detail. */
 export function treeMeta(tree: TreeSummary | TreeDetail): string {
   return treeMetaParts(tree).join(" · ");
@@ -391,6 +403,17 @@ export function inState(t: Timed, now: number = Date.now(), { blocked = false }:
       return { text: `queued ${age(at, now)}`, at };
     }
   }
+}
+
+/**
+ * A narrow member row's state lead: the time in state ("ready 3h", "waiting 6m", "running 18m"), which starts with the
+ * state, except where the status says more than the time: blocked (its needs follow), to review and completed.
+ */
+export function memberLeadText(chip: TaskStatus, whenText: string): string {
+  if (chip === "blocked") return "blocked";
+  if (chip === "to_review") return "to review";
+  if (chip === "completed") return "completed";
+  return whenText;
 }
 
 /** Every member completed. */
