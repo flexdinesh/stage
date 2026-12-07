@@ -87,7 +87,7 @@ export function TabNav({ label, items, className }: { label: string; items: read
           end={t.end === true}
           className={({ isActive }) =>
             cx(
-              "flex h-10 min-w-0 flex-1 items-center justify-center gap-2 border-r border-line-strong px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 last:border-r-0 focus-visible:z-10 md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
+              "flex h-11 min-w-0 flex-1 items-center justify-center gap-2 border-r border-line-strong px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 last:border-r-0 focus-visible:z-10 md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
               isActive ? "bg-bg text-fg shadow-[inset_0_-2px_var(--fg)]" : "text-muted hover:bg-panel hover:text-fg",
             )
           }
