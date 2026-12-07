@@ -47,7 +47,7 @@ function CopyForAgent({ text, small = false, primary = true }: { text: string; s
 function Steps({ scope, runBy, preview, stageLead }: { scope: WhoRunsScope; runBy: RunBy; preview: boolean; stageLead?: string | undefined }) {
   const steps = preview && runBy === "stage" && stageLead !== undefined ? [stageLead, ...WHO_RUNS[scope][runBy].steps] : WHO_RUNS[scope][runBy].steps;
   return (
-    <p className={cx("min-w-0 flex-[1_1_16rem] font-mono text-meta text-muted", preview && "italic")}>
+    <p className={cx("min-w-0 font-mono text-meta text-muted", preview && "italic")}>
       {preview ? `if ${runBy === "stage" ? "Stage" : "my agent"}: ` : null}
       {steps.map((step, i) => (
         <Fragment key={step}>
@@ -64,10 +64,14 @@ function Steps({ scope, runBy, preview, stageLead }: { scope: WhoRunsScope; runB
   );
 }
 
+/** A second run setting beside Who runs it in the strip (a tree's Review): a caps label and its control. */
+export type StripSetting = { label: string; control: ReactNode; title?: string };
+
 /**
- * The strip: Who runs it, Stage | My agent, the chosen path's steps (the other's while it is pointed at or focused),
- * How they differ, and the actions. One control per choice, so hover and press cover what they pick. `pending` marks
- * the choice waiting on its confirm, which the caller renders attached under the strip.
+ * The strip: the settings row (Who runs it, Stage | My agent, then `setting`), How they differ and the actions (right
+ * of the settings from md, under the steps on phones), then the chosen path's steps (the other's while it is pointed
+ * at or focused). One control per choice, so hover and press cover what they pick. `pending` marks the choice waiting
+ * on its confirm, which the caller renders attached under the strip.
  */
 function WhoRunsStrip({
   scope,
@@ -79,6 +83,7 @@ function WhoRunsStrip({
   review,
   lead,
   stageLead,
+  setting,
   actions,
 }: {
   scope: WhoRunsScope;
@@ -90,28 +95,41 @@ function WhoRunsStrip({
   review: Review;
   lead: string;
   stageLead?: string | undefined;
+  setting?: StripSetting | undefined;
   actions?: ReactNode;
 }) {
   const [preview, setPreview] = useState<RunBy | null>(null);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1.5 pr-2 pl-3.5">
-      <span aria-hidden="true" className="label-caps text-muted">Who runs it</span>
-      <Segmented
-        small
-        label={label}
-        options={RUN_BYS.map((r) => ({ value: r, label: RUN_BY_LABEL[r], disabled: busy }))}
-        value={value}
-        pending={pending}
-        onChange={(next) => {
-          setPreview(null);
-          onPick(next);
-        }}
-        onPreview={setPreview}
-      />
-      <Steps scope={scope} runBy={preview ?? value} preview={preview !== null} stageLead={stageLead} />
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-1.5 pr-2 pl-3.5 md:flex md:flex-wrap">
+        <span aria-hidden="true" className="label-caps text-muted">Who runs it</span>
+        <div className="justify-self-start">
+          <Segmented
+            small
+            label={label}
+            options={RUN_BYS.map((r) => ({ value: r, label: RUN_BY_LABEL[r], disabled: busy }))}
+            value={value}
+            pending={pending}
+            onChange={(next) => {
+              setPreview(null);
+              onPick(next);
+            }}
+            onPreview={setPreview}
+          />
+        </div>
+        {setting === undefined ? null : (
+          <>
+            <span aria-hidden="true" className="label-caps text-muted md:ml-3" title={setting.title}>{setting.label}</span>
+            <div className="justify-self-start" title={setting.title}>{setting.control}</div>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 pr-2 pb-1.5 pl-3.5 max-md:order-last md:pt-1.5">
         <HowTheyDiffer scope={scope} runBy={value} review={review} lead={lead} />
         {actions}
+      </div>
+      <div className="border-t border-line py-1.5 pr-2 pl-3.5 md:col-span-2">
+        <Steps scope={scope} runBy={preview ?? value} preview={preview !== null} stageLead={stageLead} />
       </div>
     </div>
   );
@@ -220,11 +238,11 @@ const taskBrief = (api: ReturnType<typeof useApi>, task: Pick<Task, "id" | "runB
 });
 
 /**
- * Who runs an open tree, under its header, before and after it starts. Start ready rides with Stage (secondary,
- * "myself", when an agent runs it). Switching to agent launches nothing, so it applies at once; switching back to
+ * Who runs an open tree, under its header, before and after it starts, with its Review policy as `setting`. Start
+ * ready rides with Stage (secondary, "myself", when an agent runs it). Switching to agent launches nothing, so it applies at once; switching back to
  * Stage launches members whose needs are completed, so it asks first when any would.
  */
-export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady: (primary: boolean) => ReactNode }) {
+export function TreeWhoRuns({ tree, startReady, setting }: { tree: TreeDetail; startReady: (primary: boolean) => ReactNode; setting?: StripSetting }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const { links } = usePlatform();
@@ -261,6 +279,7 @@ export function TreeWhoRuns({ tree, startReady }: { tree: TreeDetail; startReady
           review={tree.review}
           lead="This tree"
           stageLead={agent && launches.length > 0 ? stageSwitchLead(launches) : undefined}
+          setting={setting}
           actions={
             agent ? (
               <>

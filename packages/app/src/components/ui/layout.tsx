@@ -184,10 +184,13 @@ export function PageHeader({
   actions,
   trail,
   titleAction,
+  tools,
 }: {
   title: ReactNode;
   /** A control beside the heading, outside it (a rename pencil), so the heading's name stays the title. */
   titleAction?: ReactNode;
+  /** Small page-level controls pinned top right of the title block (copy link, a More icon); they never wrap under it. */
+  tools?: ReactNode;
   name?: string;
   meta?: ReactNode;
   subtitle?: ReactNode;
@@ -205,28 +208,36 @@ export function PageHeader({
       {title}
     </h1>
   );
+  const block = (
+    <div className={tools === undefined ? "min-w-0" : "min-w-0 flex-1"}>
+      {titleAction === undefined ? heading : (
+        <div className="flex min-w-0 items-center gap-1.5">
+          {heading}
+          {titleAction}
+        </div>
+      )}
+      {line === undefined && trail === undefined ? null : (
+        <div className="mt-1 font-mono text-detail text-muted">
+          <span className="font-bold text-fg">{"//"}</span>{" "}
+          {trail === undefined ? null : (
+            <span>
+              <Trail segments={trail} linkClass={metaLinkClass} />
+              {line === undefined ? null : " · "}
+            </span>
+          )}
+          {line}
+        </div>
+      )}
+    </div>
+  );
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        {titleAction === undefined ? heading : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            {heading}
-            {titleAction}
-          </div>
-        )}
-        {line === undefined && trail === undefined ? null : (
-          <div className="mt-1 font-mono text-detail text-muted">
-            <span className="font-bold text-fg">{"//"}</span>{" "}
-            {trail === undefined ? null : (
-              <span>
-                <Trail segments={trail} linkClass={metaLinkClass} />
-                {line === undefined ? null : " · "}
-              </span>
-            )}
-            {line}
-          </div>
-        )}
-      </div>
+      {tools === undefined ? block : (
+        <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
+          {block}
+          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">{tools}</div>
+        </div>
+      )}
       {actions === undefined ? null : <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );

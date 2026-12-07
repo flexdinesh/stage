@@ -6,7 +6,7 @@ import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail, TreeStatus } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconPlus } from "../components/icons.tsx";
+import { IconBack, IconMore, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -16,7 +16,7 @@ import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
 import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
-import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PickerButton, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
+import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
@@ -24,7 +24,7 @@ import { closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMe
 import { CopyLinkPair, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
-// Beside its Review label, phone cells shorten so the header row wraps less.
+// Beside its Review label in the who-runs-it strip; phone cells shorten so the settings stay one column.
 const REVIEW_OPTIONS: { value: Review; label: string; short: string }[] = [
   { value: "optional", label: REVIEW_LABELS.optional, short: "Optional" },
   { value: "required", label: REVIEW_LABELS.required, short: "Required" },
@@ -96,7 +96,7 @@ type Drawer = "existing" | null;
 type TreeAction = "rename" | "existing" | "done" | "archive" | "dissolve" | "delete";
 
 /**
- * Overflow menu (popover): Rename, Add existing task, then Mark done, Archive tree, Dissolve tree and
+ * Overflow menu (a More icon in the header tools, popover): Rename, Add existing task, then Mark done, Archive tree, Dissolve tree and
  * Delete tree (only when no member started). Done and archive are disabled with the reason while a member is in
  * progress; a closed tree drops the structural items and the status it already has.
  */
@@ -106,7 +106,7 @@ function TreeMenu({ tree, onPick }: { tree: TreeDetail; onPick: (item: TreeActio
   const blocker = closeBlocker(tree.tasks);
   return (
     <>
-      <PickerButton {...menu.triggerProps}>More</PickerButton>
+      <IconButton small variant="secondary" icon={IconMore} label="More tree actions" title="More" {...menu.triggerProps} />
       <Menu menu={menu} label="Tree actions" align="right" className="w-52">
         <MenuItem onSelect={() => onPick("rename")}>Rename</MenuItem>
         {closed ? null : <MenuItem onSelect={() => onPick("existing")}>Add existing task</MenuItem>}
@@ -286,29 +286,18 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             </span>
           </>
         }
+        tools={
+          <>
+            <CopyLinkPair subject={linkSubject} />
+            <TreeMenu tree={tree} onPick={onMenu} />
+          </>
+        }
         actions={
           closed ? (
-            <>
-              <CopyLinkPair subject={linkSubject} />
-              <TreeMenu tree={tree} onPick={onMenu} />
-              <Button busy={status.isPending} onClick={() => status.mutate("open")}>
-                {tree.status === "archived" ? "Unarchive" : "Reopen"}
-              </Button>
-            </>
-          ) : (
-            <>
-              <CopyLinkPair subject={linkSubject} />
-              <span className="inline-flex items-center gap-2" title={REVIEW_MEANING[tree.review]}>
-                <span className="label-caps text-muted" aria-hidden="true">Review</span>
-                <Segmented label="Review" options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />
-              </span>
-              <TreeMenu tree={tree} onPick={onMenu} />
-              <Button onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
-                <IconPlus size={14} />
-                {selected === null ? "Add task" : `New task after #${selected.id}`}
-              </Button>
-            </>
-          )
+            <Button busy={status.isPending} onClick={() => status.mutate("open")}>
+              {tree.status === "archived" ? "Unarchive" : "Reopen"}
+            </Button>
+          ) : undefined
         }
       />
       {tree.closedAt === null || !closed ? null : (
@@ -319,7 +308,17 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       )}
 
       <div className="flex flex-col gap-3.5">
-        {closed ? null : <TreeWhoRuns tree={tree} startReady={startReady} />}
+        {closed ? null : (
+          <TreeWhoRuns
+            tree={tree}
+            startReady={startReady}
+            setting={{
+              label: "Review",
+              title: REVIEW_MEANING[tree.review],
+              control: <Segmented label="Review" small options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />,
+            }}
+          />
+        )}
         {confirming === "dissolve" ? (
           <ConfirmInline danger confirmLabel="Dissolve" busy={dissolve.isPending} onConfirm={() => dissolve.mutate()} onCancel={() => setConfirming(null)}>
             Dissolve this tree? Its {tree.tasks.length} tasks stay in stage; their needs and tree membership go. The tree is archived and its history stays here.
@@ -354,10 +353,21 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             meta={
               <>
                 <span className="max-lg:hidden">{layout === "graph" ? "steps run top to bottom · click a task to edit" : "click a task to edit"}</span>
-                <span className="lg:hidden">tap a task to open it</span>
+                {/* Below lg the hint gives way to Add task on open trees. */}
+                {closed ? <span className="lg:hidden">tap a task to open it</span> : null}
               </>
             }
-            actions={<Segmented label="Tree layout" small options={LAYOUT_OPTIONS} value={layout} onChange={setLayout} />}
+            actions={
+              <>
+                {closed ? null : (
+                  <Button small onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
+                    <IconPlus size={14} />
+                    {selected === null ? "Add task" : `New task after #${selected.id}`}
+                  </Button>
+                )}
+                <Segmented label="Tree layout" small options={LAYOUT_OPTIONS} value={layout} onChange={setLayout} />
+              </>
+            }
           >
             {tree.tasks.length === 0 ? (
               <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>
