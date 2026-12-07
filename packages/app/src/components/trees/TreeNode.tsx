@@ -1,26 +1,55 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
-import { canStart, heldForReview, statusChip } from "../../lib/tasks.ts";
+import { canStart, heldForReview, notStarted, statusChip, type StatusChip } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
-import { inState } from "../../lib/trees.ts";
+import { inState, memberLeadText } from "../../lib/trees.ts";
 import { ReviewRequiredMark, statusChipView } from "../StateBadge.tsx";
-import { AppButton, Button, Chip, IdTag, InlineError, Meta, TextButton, TextLink, cx, errorText, needEdgeClass } from "../ui.tsx";
+import { AppButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
-import { BlockedReason, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
+import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 import { isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
 import { AgentRunLine, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
-/** The task's status chip (see `statusChip`). `className` styles an open task's chip (a completed one ignores it). */
-export function NodeChip({ task, className }: { task: Pick<Task, "status" | "connectionId" | "workspaceId">; className?: string | undefined }) {
+/** `#3 #5`, a failed need in red. */
+function NeedIds({ needs, failed }: { needs: readonly number[]; failed: readonly number[] }) {
+  return needs.map((id, i) => (
+    <span key={id} className={cx(failed.includes(id) && "text-bad")}>
+      {i === 0 ? "" : " "}#{id}
+    </span>
+  ));
+}
+
+type ChipTask = Pick<Task, "status" | "connectionId" | "workspaceId">;
+
+/** The task's status chip, its label and tone, and whether it has not started (a hollow marker). */
+export function useNodeState(task: ChipTask): { chip: StatusChip; label: string; tone: ChipTone; hollow: boolean; blocked: boolean } {
   // A ready task its connection cannot launch reads backlog.
   const blocked = useReadyBlocked(task);
   const chip = statusChip(task, { blocked });
-  const { label, tone } = statusChipView(chip);
+  return { chip, ...statusChipView(chip), hollow: notStarted(chip), blocked };
+}
+
+/**
+ * A phone row's state in place of its chip: the square marker (hollow while not started) and the text in the state's
+ * text color, leading the row's meta line.
+ */
+export function StateLead({ tone, hollow, children }: { tone: ChipTone; hollow: boolean; children: ReactNode }) {
+  return (
+    <span className={cx(toneClass(tone), "whitespace-nowrap text-(--cf)")}>
+      <Marker tone={tone} size="md" hollow={hollow} className="mr-1.5 inline-block align-[1px]" />
+      {children}
+    </span>
+  );
+}
+
+/** The task's status chip (see `statusChip`). `className` styles an open task's chip (a completed one ignores it). */
+export function NodeChip({ task, className }: { task: ChipTask; className?: string | undefined }) {
+  const { chip, label, tone } = useNodeState(task);
   return (
     <Chip tone={tone} dot className={chip === "completed" ? undefined : className}>
       {label}
@@ -38,19 +67,38 @@ export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number
   return { pending, failed };
 }
 
+/** Whether the node's one action is Start or Retry: not an agent run, not waiting on the user or a review, open tree. */
+function offersStart(task: Task, review: boolean): boolean {
+  if (isAgentRun(task) || task.state === "needs_input") return false;
+  if (review && task.acceptanceId === null && task.state === "done") return false;
+  return canStart(task) && (task.treeStatus === null || task.treeStatus === "open");
+}
+
 /**
  * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
  * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
  * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
  * In the side panel its State picker reports work finished elsewhere; Copy for agent sits in Who runs it.
  */
-export function NodeAction({ task, className, review = true }: { task: Task; pending: readonly number[]; className?: string; review?: boolean }) {
+export function NodeAction({
+  task,
+  className,
+  review = true,
+  reasonOnPhone = true,
+}: {
+  task: Task;
+  pending: readonly number[];
+  className?: string;
+  review?: boolean;
+  /** False leaves a disabled Start's reason to the caller below 768px (a narrow tree row prints it under the row). */
+  reasonOnPhone?: boolean;
+}) {
   const { kindName } = useHarnesses();
   const { start, block } = useStartTask(task);
   const release = useReleaseTask(task);
   const cls = cx("relative z-[2]", className);
   const error = errorText(start.error ?? release.error);
-  const startable = canStart(task) && (task.treeStatus === null || task.treeStatus === "open");
+  const startable = offersStart(task, review);
   const destination = useSessionDestination()(task);
   const appLink = sessionUnfollowed(task) ? null : destination;
   let action: ReactNode = null;
@@ -71,7 +119,7 @@ export function NodeAction({ task, className, review = true }: { task: Task; pen
     action = <CompletionButton task={task} review />;
   } else if (startable) {
     action = (
-      <BlockedReason reason={block?.reason} className={cls} showOnPhone>
+      <BlockedReason reason={block?.reason} className={cls} showOnPhone={reasonOnPhone}>
         <Button
           small
           variant={task.state === "backlog" ? "primary" : "secondary"}
@@ -108,9 +156,10 @@ export function NodeAction({ task, className, review = true }: { task: Task; pen
  * One member as a graph list row: level (first row of a level only; wide list), state chips (stacked), `#id` and title
  * with project and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. The
  * layout follows the list's width (`@container/tree` in TreeView), not the viewport, so the side panel narrowing it
- * never breaks a row: wide lists sit on the list's subgrid; narrow ones wrap like phone rows. Needs input takes the
- * yellow edge; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task
- * below lg.
+ * never breaks a row: wide lists sit on the list's subgrid; narrow ones print two lines (title, then the state lead,
+ * needs while blocked, project when `showProject`, run line) with the action right. Needs input takes the yellow
+ * edge; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task below
+ * lg; its hit area covers the row.
  */
 export function TreeNode({
   task,
@@ -120,6 +169,7 @@ export function TreeNode({
   endsLevel,
   selected,
   onSelect,
+  showProject = true,
 }: {
   task: Task;
   byId: ReadonlyMap<number, Task>;
@@ -130,28 +180,40 @@ export function TreeNode({
   endsLevel: boolean;
   selected: boolean;
   onSelect: (id: number) => void;
+  /** Narrow rows name the project (a tree with members in several projects); wide rows always do. */
+  showProject?: boolean;
 }) {
   const { pending, failed } = pendingNeeds(task, byId);
-  const blocked = useReadyBlocked(task);
-  const when = inState(task, undefined, { blocked });
+  const state = useNodeState(task);
+  const when = inState(task, undefined, { blocked: state.blocked });
+  const gate = useLaunchGate();
+  // A disabled Start's reason, printed under a narrow row rather than squeezing its title.
+  const startReason = offersStart(task, true) ? (gate(task)?.reason ?? null) : null;
   const ran = task.state === "done" ? duration(task.runStartedAt, task.runEndedAt) : null;
   const titleCls = "truncate text-ui font-medium after:absolute after:inset-0";
   const label = `#${task.id} ${task.title} · Project: ${task.projectTitle}`;
+  const whenTitle = `${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`;
+  const needsTitle = task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed ${ids(failed)}` : ""}` };
+  const sep = (
+    <span aria-hidden className="text-muted">
+      {" · "}
+    </span>
+  );
   return (
     <li
       data-node={task.id}
       className={cx(
-        "relative flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2 last:border-b-0 @3xl/tree:col-span-6 @3xl/tree:grid @3xl/tree:min-h-[52px] @3xl/tree:grid-cols-subgrid @3xl/tree:gap-0 @3xl/tree:px-0 @3xl/tree:py-1.5",
+        "relative flex flex-wrap items-center gap-x-2 border-b px-3 py-2 last:border-b-0 @3xl/tree:col-span-6 @3xl/tree:grid @3xl/tree:min-h-[52px] @3xl/tree:grid-cols-subgrid @3xl/tree:gap-0 @3xl/tree:px-0 @3xl/tree:py-1.5",
         endsLevel ? "border-line-strong" : "border-line",
         needEdgeClass(task.state === "needs_input"),
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
     >
       <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
-      <span className="order-3 @3xl/tree:order-none @3xl/tree:px-2">
+      <span className="@max-3xl/tree:hidden @3xl/tree:px-2">
         <NodeChip task={task} className={task.state === "backlog" ? "border-dashed" : undefined} />
       </span>
-      <span className="order-1 flex min-w-0 basis-full flex-col gap-0.5 @3xl/tree:order-none @3xl/tree:basis-auto @3xl/tree:px-2">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">
         <span className="flex min-w-0 items-baseline gap-1.5">
           <IdTag id={task.id} />
           <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} className={cx(titleCls, "max-lg:hidden")}>
@@ -162,49 +224,57 @@ export function TreeNode({
           </TextLink>
         </span>
         {/*
-          One line with an ellipsis on a wide list (each part keeps its tooltip), wrapped on a narrow one. A wide row's
-          height must not depend on the list's width: WebKit keeps a subgrid row's old height when the side panel
-          narrows the list, so a line that wrapped there spilled past the row.
+          One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
+          width: WebKit keeps a subgrid row's old height when the side panel narrows the list, so a line that wrapped
+          there spilled past the row.
         */}
-        <span className="block min-w-0 font-mono text-meta text-fg [overflow-wrap:anywhere] @3xl/tree:truncate">
-          {task.projectTitle}{" "}
-          <span aria-hidden className="text-muted">
-            /
-          </span>{" "}
+        <span className="block min-w-0 truncate font-mono text-meta text-fg">
+          <span className="tabular @3xl/tree:hidden">
+            <span title={whenTitle}>
+              <StateLead tone={state.tone} hollow={state.hollow}>
+                {memberLeadText(state.chip, when.text)}
+              </StateLead>
+            </span>
+            {state.chip === "blocked" && task.needs.length > 0 ? (
+              <>
+                {sep}
+                <span {...needsTitle} className="text-muted">
+                  needs <NeedIds needs={task.needs} failed={failed} />
+                </span>
+              </>
+            ) : null}
+            {heldForReview(task) ? (
+              <>
+                {sep}
+                <ReviewRequiredMark />
+              </>
+            ) : null}
+            {sep}
+          </span>
+          <span className={showProject ? undefined : "@max-3xl/tree:hidden"}>
+            {task.projectTitle}{" "}
+            <span aria-hidden className="text-muted">
+              /
+            </span>{" "}
+          </span>
           <TaskRunLine task={task} />
         </span>
-        <AgentRunLine task={task} className="@3xl/tree:*:truncate" />
+        <AgentRunLine task={task} className="*:truncate @max-3xl/tree:hidden" />
       </span>
-      <Meta
-        className="order-4 tabular @3xl/tree:order-none @3xl/tree:truncate @3xl/tree:px-2"
-        {...(task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed ${ids(failed)}` : ""}` })}
-      >
-        {task.needs.length === 0 ? (
-          <span className="@max-3xl/tree:hidden">root</span>
-        ) : (
-          <>
-            <span className="@3xl/tree:hidden">needs </span>
-            {task.needs.map((id, i) => (
-              <span key={id} className={cx(failed.includes(id) && "text-bad")}>
-                {i === 0 ? "" : " "}#{id}
-              </span>
-            ))}
-          </>
-        )}
+      <Meta className="tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2" {...needsTitle}>
+        {task.needs.length === 0 ? "root" : <NeedIds needs={task.needs} failed={failed} />}
       </Meta>
       <span
-        className={cx(
-          "order-5 font-mono text-meta tabular @3xl/tree:order-none @3xl/tree:px-2 @3xl/tree:text-right",
-          task.state === "needs_input" ? "text-need-fg" : "text-fg",
-        )}
-        title={`${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`}
+        className={cx("font-mono text-meta tabular @max-3xl/tree:hidden @3xl/tree:px-2 @3xl/tree:text-right", task.state === "needs_input" ? "text-need-fg" : "text-fg")}
+        title={whenTitle}
       >
         {when.text}
         {heldForReview(task) ? <ReviewRequiredMark className="block" /> : null}
       </span>
-      <span className="order-6 ml-auto flex justify-end @3xl/tree:order-none @3xl/tree:ml-0 @3xl/tree:pr-3 @3xl/tree:pl-2">
-        <NodeAction task={task} pending={pending} />
+      <span className="flex shrink-0 justify-end @3xl/tree:pr-3 @3xl/tree:pl-2">
+        <NodeAction task={task} pending={pending} reasonOnPhone={false} />
       </span>
+      {startReason === null ? null : <Hint className="mt-1 basis-full md:hidden @3xl/tree:hidden">{startReason}</Hint>}
     </li>
   );
 }

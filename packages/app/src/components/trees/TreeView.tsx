@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { TreeDetail } from "../../api/types.ts";
-import { layoutLevels } from "../../lib/trees.ts";
+import { layoutLevels, memberProjectCount } from "../../lib/trees.ts";
 import { TreeNode } from "./TreeNode.tsx";
 import { Skeleton, SkeletonBar, cx, rowClass } from "../ui.tsx";
 
@@ -28,6 +28,7 @@ export function TreeView({
 }) {
   const levels = useMemo(() => layoutLevels(tree.tasks), [tree.tasks]);
   const byId = useMemo(() => new Map(tree.tasks.map((t) => [t.id, t])), [tree.tasks]);
+  const showProject = memberProjectCount(tree.tasks) > 1;
 
   return (
     <div className="@container/tree">
@@ -53,6 +54,7 @@ export function TreeView({
                 endsLevel={i === band.length - 1 && l < levels.length - 1}
                 selected={selected === id}
                 onSelect={onSelect}
+                showProject={showProject}
               />
             );
           }),
@@ -70,7 +72,7 @@ export function TreeViewSkeleton() {
   return (
     <Skeleton label="Loading tree" className="@container/tree">
       {SKELETON_WIDTHS.map((w, i) => (
-        <div key={i} className={cx(rowClass, "flex h-[76px] items-center gap-3 @3xl/tree:h-[52px]")}>
+        <div key={i} className={cx(rowClass, "flex h-[60px] items-center gap-3 @3xl/tree:h-[52px]")}>
           <SkeletonBar className="h-3 w-6" />
           <SkeletonBar className="h-4 w-20" />
           <SkeletonBar className={cx("h-3.5", w)} />

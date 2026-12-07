@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
 import { TASK_STATUSES } from "../src/api/types.ts";
-import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, openStatus, sessionActivityMeta, statusChip, waitTarget } from "../src/lib/tasks.ts";
+import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, notStarted, openStatus, sessionActivityMeta, statusChip, waitTarget } from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
   acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", status: "backlog", sessionActivity: null, readiness: null, needs: [], ...extra,
@@ -127,4 +127,9 @@ test("a finished run is held for review only while uncompleted under a required 
   for (const state of ["backlog", "running", "needs_input", "failed", "interrupted", "cancelled"]) {
     assert.equal(heldForReview({ ...held, state }), false, state);
   }
+});
+
+test("only work not started draws a hollow marker", () => {
+  const hollow = TASK_STATUSES.filter(notStarted);
+  assert.deepEqual(hollow.toSorted(), ["backlog", "blocked"]);
 });

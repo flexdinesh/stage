@@ -27,8 +27,11 @@ import {
   treeGroup,
   treeMeta,
   treeMetaParts,
+  memberLeadText,
+  memberProjectCount,
   treeProjectLabel,
   treeProjects,
+  treeShortProject,
   treeRollup,
   treePosition,
   treeCompleted,
@@ -454,4 +457,27 @@ test("the switch back to Stage names what it launches by id, up to three, then b
   assert.equal(stageSwitchLabel(ids(2, 6, 7, 9)), "Switch, launch 4 tasks");
   assert.equal(stageSwitchLead(ids(2, 6, 7, 9)), "launches 4 tasks now");
   assert.equal(launchList(ids(2, 6, 7, 9)), "#2, #6, #7, #9");
+});
+
+test("phone tree rows name the one project, else count them", () => {
+  assert.equal(treeShortProject({ projects: ["octo"] }), "octo");
+  assert.equal(treeShortProject({ projects: ["stage", "octo"] }), "2 projects");
+  assert.equal(treeShortProject({ projects: [] }), "No member projects");
+  // A detail counts its members' projects, each once.
+  assert.equal(treeShortProject({ tasks: [{ projectTitle: "octo" }, { projectTitle: "octo" }] }), "octo");
+});
+
+test("member rows name the project only when the tree spans several", () => {
+  assert.equal(memberProjectCount([{ projectId: 1 }, { projectId: 1 }]), 1);
+  assert.equal(memberProjectCount([{ projectId: 1 }, { projectId: 2 }, { projectId: 1 }]), 2);
+  assert.equal(memberProjectCount([]), 0);
+});
+
+test("a narrow member row leads with its time in state, or the status where that says more", () => {
+  assert.equal(memberLeadText("ready", "ready 3h"), "ready 3h");
+  assert.equal(memberLeadText("needs_input", "waiting 6m"), "waiting 6m");
+  assert.equal(memberLeadText("running", "running 18m"), "running 18m");
+  assert.equal(memberLeadText("blocked", "queued 1h"), "blocked");
+  assert.equal(memberLeadText("to_review", "done 2h ago"), "to review");
+  assert.equal(memberLeadText("completed", "done 1d ago"), "completed");
 });
