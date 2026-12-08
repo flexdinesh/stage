@@ -141,7 +141,7 @@ export function claudeFix(s: Pick<HarnessStatus, "state">): string | null {
   return s.state === "logged_out" ? "claude auth login" : null;
 }
 
-/** The status button's summary for Claude Code. */
+/** The settings menu's Status summary for Claude Code. */
 export function claudeSummary(read: StatusRead<HarnessStatus>, name: string): HarnessSummary {
   if (read.checking) return { harness: CLAUDE, state: "checking", tone: "idle", label: `Checking ${name}` };
   const s = read.data;

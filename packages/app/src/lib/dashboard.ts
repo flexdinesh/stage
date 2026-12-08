@@ -157,14 +157,14 @@ export function dashboardLoad(groups: readonly DashboardGroup<DashboardTask, Das
 
 /**
  * The harness notice above the Dashboard: `connect` when no connection of any harness is set up anywhere, else none
- * (a set-up connection's problems are the status button's: dashboardProblems). None while connections load (null).
+ * (a set-up connection's problems are the settings menu Status's: dashboardProblems). None while connections load (null).
  */
 export function harnessNotice(connections: readonly Pick<HarnessConnection, "active" | "configured">[] | null): "connect" | null {
   if (connections === null) return null;
   return connections.some((c) => c.active && c.configured) ? null : "connect";
 }
 
-/** The status button's problems (yellow or red items, worst first) as the Dashboard's alerts. */
+/** The settings menu Status problems (yellow or red items, worst first) as the Dashboard's alerts. */
 export function dashboardProblems(items: readonly StatusItem[]): (StatusItem & { tone: "need" | "bad" })[] {
   return items.flatMap((i) => (i.tone === "need" || i.tone === "bad" ? [{ ...i, tone: i.tone }] : []));
 }

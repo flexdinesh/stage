@@ -1,5 +1,6 @@
 // The sidebar status: one kind, one tone and one sentence over everything Stage depends on: every set-up harness
-// connection on every machine (lib/connections.ts connectionStatusItem). The button shows the kind as an icon; the details panel lists the items.
+// connection on every machine (lib/connections.ts connectionStatusItem). The settings menu's cog carries a badge for
+// problems (statusBadge); its Status section lists the items.
 
 export type StatusTone = "ok" | "need" | "bad" | "idle";
 
@@ -15,7 +16,7 @@ export interface StatusItem {
   label: string;
 }
 
-/** What the status button draws: all healthy, a problem in its tone, still checking, or nothing set up. */
+/** All healthy, a problem in its tone, still checking, or nothing set up. */
 export type StatusKind = "ok" | "need" | "bad" | "checking" | "empty";
 
 export interface StatusRow {
@@ -55,4 +56,10 @@ export function statusGroups(items: readonly StatusItem[]): { group: string; ite
   const groups = new Map<string, StatusItem[]>();
   for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
   return [...groups].map(([group, list]) => ({ group, items: list }));
+}
+
+/** The settings cog's corner badge: the problem count in the worst tone (red over yellow); none without a problem. */
+export function statusBadge(row: StatusRow): { count: number; tone: "need" | "bad" } | null {
+  if (row.problems === 0) return null;
+  return { count: row.problems, tone: row.kind === "bad" ? "bad" : "need" };
 }

@@ -1,4 +1,4 @@
-// OpenCode's status as the status button, its Settings row and a Config panel's Harness row read it.
+// OpenCode's status as the settings menu status, its Settings row and a Config panel's Harness row read it.
 import { relativeTime } from "../../lib/format.ts";
 import type { HarnessSummary, StatusRead, StatusView } from "../../lib/connections.ts";
 import { OPENCODE_KIND } from "./api.ts";

@@ -1,4 +1,4 @@
-// Harness status as the sidebar status button and its details panel (lib/status.ts, components/StatusRow.tsx), a
+// Harness status as the settings menu's Status section (lib/status.ts, components/StatusRow.tsx), a
 // Settings connection row and a Config panel's Harness row (components/ConnectionState.tsx) read it: the generic
 // reading and the shapes every harness's reader returns. A harness's own reader lives with it (src/harnesses/).
 import type { ConnectionPhase, Harness, HarnessConnection, HarnessStatus, Machine } from "../api/types.ts";
@@ -111,7 +111,7 @@ export function liveChip(summary: Pick<HarnessSummary, "tone" | "state" | "label
   return { tone: summary.tone, label: summary.state, title, fixable: summary.tone === "need" || summary.tone === "bad" };
 }
 
-/** A set-up connection the status button reads, with the machine that runs it. */
+/** A set-up connection the settings menu status reads, with the machine that runs it. */
 export interface StatusTarget {
   connectionId: number;
   harness: Harness;

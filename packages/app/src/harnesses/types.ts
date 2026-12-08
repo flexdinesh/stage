@@ -27,7 +27,7 @@ export type PollOverride = { refetchInterval?: false };
 
 /**
  * How one harness's status is read: its query on a machine (the one its Settings row runs there, so the cache is
- * shared), its view for the status button and launch gate, and its Settings row's one-line detail.
+ * shared), its view for the settings menu status and launch gate, and its Settings row's one-line detail.
  */
 export interface StatusReader<S> {
   query: (m: MachineCalls, kind: Harness, qc: QueryClient) => UseQueryOptions<S, Error, S, readonly unknown[]>;

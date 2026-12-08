@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { statusGroups, statusRow } from "../src/lib/status.ts";
+import { statusBadge, statusGroups, statusRow } from "../src/lib/status.ts";
 
 const item = (key, tone, label, group = "Harnesses") => ({ key, group, name: key, tone, state: tone, label });
 const opts = { checking: false, empty: "Connect a harness" };
@@ -62,4 +62,19 @@ test("groups keep first-seen order", () => {
       ["Workers", 1],
     ],
   );
+});
+
+test("the cog badge counts problems from one up, in the worst tone", () => {
+  assert.equal(statusBadge(statusRow([item("T3", "ok", "T3 connected")], opts)), null);
+  assert.deepEqual(statusBadge(statusRow([item("T3", "ok", "T3 connected"), item("OpenCode", "need", "OpenCode expired")], opts)), { count: 1, tone: "need" });
+  assert.deepEqual(
+    statusBadge(statusRow([item("T3", "need", "T3 pairing expired"), item("OpenCode", "bad", "OpenCode unavailable")], opts)),
+    { count: 2, tone: "bad" },
+  );
+});
+
+test("checking and nothing set up carry no badge", () => {
+  assert.equal(statusBadge(statusRow([], opts)), null);
+  assert.equal(statusBadge(statusRow([], { ...opts, checking: true })), null);
+  assert.equal(statusBadge(statusRow([item("T3", "idle", "T3 checking")], opts)), null);
 });
