@@ -5,7 +5,8 @@ import { canStart, heldForReview, notStarted, statusChip, type StatusChip } from
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
 import { ReviewRequiredMark, statusChipView } from "../StateBadge.tsx";
-import { AppButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
+import { IconOpen } from "../icons.tsx";
+import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
@@ -133,11 +134,7 @@ export function NodeAction({
       </BlockedReason>
     );
   } else if (appLink !== null) {
-    action = (
-      <AppButton small href={appLink} className={cls}>
-        Open in {kindName(task.harness)}
-      </AppButton>
-    );
+    action = <AppIconButton small href={appLink} label={`Open in ${kindName(task.harness)}`} icon={IconOpen} className={cls} />;
   }
   if (action === null && error === null) return null;
   return (

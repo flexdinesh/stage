@@ -1,7 +1,7 @@
 // Primitives gallery (/dev/ui): every shared component in its states, for visual checks in both themes and at
 // phone width. Unlinked and lazy-loaded; not a product page.
 import { useState, type ReactNode } from "react";
-import { IconArrowRight, IconBell, IconClose, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
+import { IconArrowRight, IconBell, IconClose, IconOpen, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
 import { RequestCard, RowRequestControls, RowRequestLine } from "../components/Requests.tsx";
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
@@ -40,6 +40,7 @@ import {
   FieldGroup,
   Highlight,
   Hint,
+  AppIconButton,
   IconButton,
   IdTag,
   InlineError,
@@ -378,6 +379,7 @@ export function DevUiPage() {
               <IconButton label="Close" icon={IconClose} />
               <IconButton label="Close" icon={IconClose} small />
               <IconButton label="Refresh" icon={IconRefresh} variant="secondary" busy />
+              <AppIconButton href="#" label="Open in T3" icon={IconOpen} small />
               <TextButton className="text-ui">Text button</TextButton>
             </div>
             <div className="flex flex-wrap items-center gap-3">

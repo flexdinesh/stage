@@ -449,6 +449,7 @@ export function TaskRow({
             name={kindName(task.harness)}
             small
             variant={open.primary ? "primary" : "secondary"}
+            iconOnly={!open.primary}
             connectionId={task.connectionId}
             {...(phoneOpen ? {} : { className: "max-md:hidden" })}
           />

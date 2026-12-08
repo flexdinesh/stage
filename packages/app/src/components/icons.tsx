@@ -1,5 +1,6 @@
 import {
   ArrowRightIcon,
+  ArrowUpRightIcon,
   BellIcon,
   CalendarClockIcon,
   CheckIcon,
@@ -100,6 +101,8 @@ export const IconThemeSystem = sharp(MonitorIcon);
 export const IconSun = sharp(SunIcon);
 export const IconMoon = sharp(MoonIcon);
 export const IconChainLink = sharp(LinkIcon, 12);
+/** Open a session in its harness: one glyph for every harness (list rows; the run line names the harness). */
+export const IconOpen = sharp(ArrowUpRightIcon);
 /** Copy to the clipboard (Copy for agent). */
 export const IconCopy = sharp(CopyIcon, 14);
 /** A document to read (Full brief). */

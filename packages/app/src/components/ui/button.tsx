@@ -145,3 +145,26 @@ export function AppButton({
     </a>
   );
 }
+
+/** Native app link as a square icon button: `label` is its accessible name and tooltip. Same tab, like AppButton. */
+export function AppIconButton({
+  href,
+  label,
+  icon: Icon,
+  variant = "secondary",
+  small = false,
+  className,
+}: {
+  href: string;
+  label: string;
+  icon: IconComponent;
+  variant?: Variant;
+  small?: boolean;
+  className?: string;
+}) {
+  return (
+    <a href={href} aria-label={label} title={label} className={cx(iconButtonClass(variant, small), className)}>
+      <Icon size={small ? 14 : 16} />
+    </a>
+  );
+}
