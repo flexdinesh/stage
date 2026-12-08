@@ -28,29 +28,6 @@ export const projectUrl = (link: StageLink, id: number) => link(`/projects/${id}
 export const journalEntryUrl = (link: StageLink, owner: "task" | "tree", ownerId: number, entryId: number) =>
   link(`/${owner}s/${ownerId}?entry=${entryId}`);
 
-/** Escape text for a markdown link label. */
-const label = (text: string) => text.replace(/[\\[\]]/g, (c) => `\\${c}`).replace(/\s+/g, " ").trim();
-
-/** `[stage task #12: Title](url)`: names itself, so an agent knows what it is even without stage's instructions. */
-export const taskMarkdown = (link: StageLink, id: number, title: string) =>
-  `[stage task #${id}: ${label(title)}](${taskUrl(link, id)})`;
-
-/** `[stage tree #4: Title](url)`: an agent reads it with `read_ref` or edits it with the tree tools (id 4). */
-export const treeMarkdown = (link: StageLink, id: number, title: string) =>
-  `[stage tree #${id}: ${label(title)}](${treeUrl(link, id)})`;
-
-/** `[stage schedule #7: Title](url)`. */
-export const scheduleMarkdown = (link: StageLink, id: number, title: string) =>
-  `[stage schedule #${id}: ${label(title)}](${scheduleUrl(link, id)})`;
-
-/** `[stage project #3: Title](url)`. */
-export const projectMarkdown = (link: StageLink, id: number, title: string) =>
-  `[stage project #${id}: ${label(title)}](${projectUrl(link, id)})`;
-
-/** `[stage note #45 on task #12](url)`. */
-export const journalEntryMarkdown = (link: StageLink, owner: "task" | "tree", ownerId: number, entryId: number) =>
-  `[stage note #${entryId} on ${owner} #${ownerId}](${journalEntryUrl(link, owner, ownerId, entryId)})`;
-
 /** Desktop deep-link schemes: `stage:` and developer identities' `stage-<suffix>:`. */
 const DEEP_LINK = /^stage(-[a-z0-9-]+)?:$/;
 

@@ -1,39 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  journalEntryMarkdown,
-  journalEntryUrl,
-  parseStageRef,
-  projectMarkdown,
-  projectUrl,
-  scheduleMarkdown,
-  scheduleUrl,
-  splitStageRefs,
-  taskMarkdown,
-  taskUrl,
-  treeMarkdown,
-  treeUrl,
-} from "../src/lib/refs.ts";
+import { journalEntryUrl, parseStageRef, projectUrl, scheduleUrl, splitStageRefs, taskUrl, treeUrl } from "../src/lib/refs.ts";
 
 const origin = "http://localhost:7380";
 const link = (path) => origin + path;
 const deep = (path) => `stage:/${path}`;
 
-test("copied links name themselves and escape brackets in titles", () => {
+test("copied links are bare URLs", () => {
   assert.equal(taskUrl(link, 12), "http://localhost:7380/tasks/12");
-  assert.equal(taskMarkdown(link, 12, "Fix [login] flake"), "[stage task #12: Fix \\[login\\] flake](http://localhost:7380/tasks/12)");
-  assert.equal(taskMarkdown(link, 3, "a\\b\n  c"), "[stage task #3: a\\\\b c](http://localhost:7380/tasks/3)");
   assert.equal(treeUrl(link, 4), "http://localhost:7380/trees/4");
-  assert.equal(treeMarkdown(link, 4, "Ship [auth]"), "[stage tree #4: Ship \\[auth\\]](http://localhost:7380/trees/4)");
-  assert.equal(treeMarkdown(deep, 4, "Ship"), "[stage tree #4: Ship](stage://trees/4)");
+  assert.equal(treeUrl(deep, 4), "stage://trees/4");
   assert.equal(scheduleUrl(link, 7), "http://localhost:7380/schedules/7");
-  assert.equal(scheduleMarkdown(link, 7, "Nightly [deps]"), "[stage schedule #7: Nightly \\[deps\\]](http://localhost:7380/schedules/7)");
   assert.equal(projectUrl(link, 3), "http://localhost:7380/projects/3");
-  assert.equal(projectMarkdown(deep, 3, "Stage"), "[stage project #3: Stage](stage://projects/3)");
+  assert.equal(projectUrl(deep, 3), "stage://projects/3");
   assert.equal(journalEntryUrl(link, "task", 12, 45), "http://localhost:7380/tasks/12?entry=45");
   assert.equal(journalEntryUrl(deep, "tree", 4, 45), "stage://trees/4?entry=45");
-  assert.equal(journalEntryMarkdown(link, "task", 12, 45), "[stage note #45 on task #12](http://localhost:7380/tasks/12?entry=45)");
-  assert.equal(journalEntryMarkdown(link, "tree", 4, 46), "[stage note #46 on tree #4](http://localhost:7380/trees/4?entry=46)");
 });
 
 test("stage links match by path on any host", () => {
@@ -86,7 +67,7 @@ test("desktop deep links read as stage links", () => {
   assert.deepEqual(parseStageRef("stage://tasks/12?entry=45"), { kind: "journal", owner: "task", ownerId: 12, entryId: 45 });
   assert.deepEqual(parseStageRef("stage://connections/2/sessions/codex%3Aab"), { kind: "session", id: "codex:ab", connectionId: 2 });
   assert.equal(taskUrl(deep, 5), "stage://tasks/5");
-  const md = taskMarkdown(deep, 5, "Ship");
+  const md = "[stage task #5: Ship](stage://tasks/5)";
   assert.deepEqual(splitStageRefs(`see ${md} or stage-dev://sessions/t-1.`), [
     { kind: "text", text: "see " },
     { kind: "ref", ref: { kind: "task", id: 5 }, text: md, href: "stage://tasks/5" },
@@ -97,7 +78,7 @@ test("desktop deep links read as stage links", () => {
 });
 
 test("splitStageRefs pulls markdown and bare stage links out of text", () => {
-  const md = taskMarkdown(link, 12, "Fix [login]");
+  const md = "[stage task #12: Fix \\[login\\]](http://localhost:7380/tasks/12)";
   const text = `See ${md} and http://phone.lan:7380/sessions/t-1. Also https://github.com/o/r/pull/3 stays.`;
   assert.deepEqual(splitStageRefs(text), [
     { kind: "text", text: "See " },
@@ -107,7 +88,7 @@ test("splitStageRefs pulls markdown and bare stage links out of text", () => {
     { kind: "text", text: ". Also https://github.com/o/r/pull/3 stays." },
   ]);
   assert.deepEqual(splitStageRefs("no links"), [{ kind: "text", text: "no links" }]);
-  const note = journalEntryMarkdown(link, "tree", 4, 45);
+  const note = "[stage note #45 on tree #4](http://localhost:7380/trees/4?entry=45)";
   assert.deepEqual(splitStageRefs(`${note}, stage://schedules/7 and http://x/projects/3.`), [
     { kind: "ref", ref: { kind: "journal", owner: "tree", ownerId: 4, entryId: 45 }, text: note, href: "http://localhost:7380/trees/4?entry=45" },
     { kind: "text", text: ", " },

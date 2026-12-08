@@ -5,7 +5,7 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { isNotFound, useHarnesses, useInvalidateWork, useSchedule, useSchedulePreview } from "../api/queries.ts";
 import type { ScheduleDetail, ScheduleRun } from "../api/types.ts";
-import { CopyLinkPair, RefText } from "../components/StageLinks.tsx";
+import { CopyLink, RefText } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
@@ -90,7 +90,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
         title={s.title}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}` }, { label: `schedule ${s.id}` }]}
         meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}`}
-        tools={<CopyLinkPair subject={{ kind: "schedule", id: s.id, title: s.title }} />}
+        tools={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
       />
       <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
         <ScheduleChip paused={s.paused} />

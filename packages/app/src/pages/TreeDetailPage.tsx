@@ -21,7 +21,7 @@ import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
 import { closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
-import { CopyLinkPair, type LinkSubject } from "../components/StageLinks.tsx";
+import { CopyLink, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 // Beside its Review label in the who-runs-it strip; phone cells shorten so the settings stay one column.
@@ -205,7 +205,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const completed = treeCompleted(tree.tasks);
   const closed = treeClosed(tree);
   const closedChip = closedLabel(tree, countMembers(tree.tasks));
-  const linkSubject: LinkSubject = { kind: "tree", id: tree.id, title: tree.title };
+  const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
@@ -288,7 +288,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         }
         tools={
           <>
-            <CopyLinkPair subject={linkSubject} />
+            <CopyLink subject={linkSubject} />
             <TreeMenu tree={tree} onPick={onMenu} />
           </>
         }

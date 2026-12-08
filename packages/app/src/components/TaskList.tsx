@@ -454,7 +454,7 @@ export function TaskRow({
             {...(phoneOpen ? {} : { className: "max-md:hidden" })}
           />
         )}
-        <RowCopyLink subject={{ kind: "task", id: task.id, title: task.title }} />
+        <RowCopyLink subject={{ kind: "task", id: task.id }} />
       </div>
 
       {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx("order-5 col-span-2 max-md:hidden", underTitle)} />}
