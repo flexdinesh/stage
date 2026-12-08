@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { moreDestinations } from "../components/destinations.ts";
 import { useIsAdmin } from "../components/access/SessionContext.ts";
 import { IconStep } from "../components/icons.tsx";
-import { StatusSections, useStatus } from "../components/StatusRow.tsx";
+import { StatusPanel, useStatus } from "../components/StatusRow.tsx";
 import { PageHeader, Segmented, SubHeading, cx, rowButtonClass } from "../components/ui.tsx";
 import { THEMES, useTheme } from "../lib/theme.ts";
 
@@ -18,19 +18,20 @@ export function MorePage() {
       <PageHeader title="More" />
       <div className="flex max-w-lg flex-col gap-5">
         <nav className="flex flex-col border border-line" aria-label="More destinations">
-          {moreDestinations(admin).map(({ to, label }) => (
+          {moreDestinations(admin).map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
-              className={cx(rowButtonClass(), "justify-between border-b border-line text-body last:border-b-0 focus-visible:z-10")}
+              className={cx(rowButtonClass(), "gap-3 border-b border-line text-body last:border-b-0 focus-visible:z-10")}
             >
-              {label}
+              <Icon size={16} />
+              <span className="min-w-0 flex-1 truncate">{label}</span>
               <span className="text-muted"><IconStep /></span>
             </Link>
           ))}
         </nav>
-        <div className="flex flex-col border border-line" aria-label="Connections" role="group">
-          <StatusSections row={row} details={details} touch />
+        <div className="flex flex-col border border-line">
+          <StatusPanel row={row} details={details} touch />
         </div>
         <div className="flex flex-col items-start gap-2">
           <SubHeading title="Theme" />

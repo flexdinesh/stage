@@ -1,4 +1,4 @@
-// Codex's status as the status button, its Settings row and a Config panel's Harness row read it.
+// Codex's status as the settings menu status, its Settings row and a Config panel's Harness row read it.
 import { relativeTime } from "../../lib/format.ts";
 import { harnessSummary, type HarnessSummary, type HarnessTone, type StatusRead, type StatusView } from "../../lib/connections.ts";
 import { CODEX_KIND, codexAccountShort, codexState } from "./codex.ts";

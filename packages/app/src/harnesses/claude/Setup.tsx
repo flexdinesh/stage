@@ -1,7 +1,7 @@
 // Claude Code connection card (Settings > Connections, Manage drawer) and its Settings row. Stage runs tasks as
 // Claude background sessions with Claude's own login: the card checks the claude command and its login (Connect),
 // shows which Claude it uses, takes the Claude command, and disconnects. Status is the generic
-// GET /harnesses/claude/status (shared cache with the status button). Logic: claude.ts.
+// GET /harnesses/claude/status (shared cache with the settings menu status). Logic: claude.ts.
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useHarnessApi, useSetupCopy } from "../../api/harnessScope.tsx";

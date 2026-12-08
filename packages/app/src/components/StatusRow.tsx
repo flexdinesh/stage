@@ -3,9 +3,9 @@ import { useHarnesses, useMachines } from "../api/queries.ts";
 import { useConnectionStatuses } from "../harnesses/index.ts";
 import { machineSetupState } from "../lib/machines.ts";
 import { connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
-import { statusGroups, statusRow, type StatusItem, type StatusKind, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
-import { IconCheck, IconPlug, IconRefresh, IconSettings, IconTriangleAlert } from "./icons.tsx";
-import { Button, CornerBadge, InlineError, Marker, Meta, PanelHeader, PopoverPanel, Row as ListRow, RowList, cx, rowButtonClass, usePopover, type IconComponent } from "./ui.tsx";
+import { statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
+import { IconStep } from "./icons.tsx";
+import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, cx, linkClass } from "./ui.tsx";
 
 /** Detail per item key, for the panel. */
 type Details = Record<string, StatusDetail>;
@@ -40,90 +40,75 @@ export function useStatus(): { row: Row; details: Details } {
 
 const TEXT: Record<StatusTone, string> = { ok: "text-muted", idle: "text-muted", need: "text-need-fg", bad: "text-bad" };
 
-/** One section per group; each line links to Settings. `touch` sizes rows for the phone. */
-export function StatusSections({ row, details, touch = false, onPick }: { row: Row; details: Details; touch?: boolean; onPick?: () => void }) {
-  const groups = statusGroups(row.items);
-  if (groups.length === 0) {
-    return (
-      <p className={cx("flex items-center gap-2 px-3 text-ui text-muted", touch ? "min-h-11" : "min-h-9")}>
-        <Marker tone={row.tone} />
-        {row.kind === "checking" ? "Checking connections" : "No harness connected yet"}
-      </p>
-    );
-  }
-  return groups.map(({ group, items }) => (
-    <section key={group} aria-label={group}>
-      <PanelHeader title={group} meta={items.length} />
-      <RowList>
-        {items.map((i) => {
-          const d = details[i.key];
-          return (
-            <ListRow key={i.key} bare>
-              <Link
-                to="/settings/connections"
-                onClick={onPick}
-                className="grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel"
-              >
-                <Marker tone={i.tone} />
-                <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.name}</span>
-                <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state}</span>
-                {d?.lines.map((l) => (
-                  <Meta key={l} small className="col-start-2 col-end-4 truncate">
-                    {l}
-                  </Meta>
-                ))}
-                {d?.error == null ? null : <InlineError className="col-start-2 col-end-4 line-clamp-2">{d.error}</InlineError>}
-              </Link>
-            </ListRow>
-          );
-        })}
-      </RowList>
-    </section>
-  ));
+/** One ruled line per item, each linking to Settings › Connections. */
+function StatusItems({ items, details, onPick }: { items: StatusItem[]; details: Details; onPick?: (() => void) | undefined }) {
+  return (
+    <RowList>
+      {items.map((i) => {
+        const d = details[i.key];
+        return (
+          <ListRow key={i.key} bare>
+            <Link
+              to="/settings/connections"
+              onClick={onPick}
+              className="grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel"
+            >
+              <Marker tone={i.tone} />
+              <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.name}</span>
+              <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state}</span>
+              {d?.lines.map((l) => (
+                <Meta key={l} small className="col-start-2 col-end-4 truncate">
+                  {l}
+                </Meta>
+              ))}
+              {d?.error == null ? null : <InlineError className="col-start-2 col-end-4 line-clamp-2">{d.error}</InlineError>}
+            </Link>
+          </ListRow>
+        );
+      })}
+    </RowList>
+  );
 }
 
-const ICON: Record<StatusKind, { icon: IconComponent; className: string }> = {
-  ok: { icon: IconCheck, className: "text-ok" },
-  need: { icon: IconTriangleAlert, className: "text-need-fg" },
-  bad: { icon: IconTriangleAlert, className: "text-bad" },
-  checking: { icon: IconRefresh, className: "text-muted" },
-  empty: { icon: IconPlug, className: "text-muted" },
-};
-
 /**
- * Sidebar bottom-row status button: one icon for everything Stage depends on (a check when all is well, an alert in
- * the worst tone, refresh while checking, a plug with nothing set up), and a toned corner badge from two problems up. Its
- * name and title carry the sentence ("T3 pairing expired"). Click toggles the details panel above the row; the
- * wrapper stays static so the panel anchors to the row (the nearest positioned ancestor).
+ * The Status section (settings menu, phone More page): a "Status" header with the item count and a Connections link,
+ * then each item; from two machines up, a header per machine. `touch` sizes rows for the phone.
  */
-export function StatusButton() {
-  const { row, details } = useStatus();
-  const popover = usePopover();
-  const { icon: Icon, className } = ICON[row.kind];
-  const count = row.problems > 1 ? row.problems : null;
-  const label = `Status: ${row.text}`;
+export function StatusPanel({ row, details, touch = false, onPick }: { row: Row; details: Details; touch?: boolean; onPick?: () => void }) {
+  const groups = statusGroups(row.items);
+  const only = groups.length === 1 ? groups[0] : undefined;
   return (
-    <div {...popover.wrapProps}>
-      <Button
-        variant="secondary"
-        {...popover.triggerProps}
-        title={row.text}
-        aria-label={label}
-        className={cx("relative w-control px-0", popover.open && "bg-panel")}
-      >
-        <span className={cx("flex", className)}>
-          <Icon size={16} />
-        </span>
-        {count === null ? null : <CornerBadge count={count} tone={row.tone === "bad" ? "bad" : row.tone === "need" ? "need" : "plain"} />}
-      </Button>
-      <PopoverPanel popover={popover} label="Status" className="absolute bottom-full left-3 mb-1 w-[300px]">
-        <StatusSections row={row} details={details} onPick={popover.close} />
-        <Link to="/settings/connections" onClick={popover.close} className={cx(rowButtonClass(), "border-t border-line text-small text-fg")}>
-          <IconSettings size={14} />
-          Open settings
-        </Link>
-      </PopoverPanel>
-    </div>
+    <section aria-label="Status">
+      <PanelHeader
+        title="Status"
+        meta={row.items.length === 0 ? undefined : row.items.length}
+        actions={
+          <Link
+            to="/settings/connections"
+            onClick={onPick}
+            className={cx(linkClass("muted"), "flex items-center gap-1 text-small", touch && "min-h-11")}
+          >
+            Connections
+            <IconStep />
+          </Link>
+        }
+      />
+      {groups.length === 0 ? (
+        <p className={cx("flex items-center gap-2 px-3 text-ui text-muted", touch ? "min-h-11" : "min-h-9")}>
+          <Marker tone={row.tone} />
+          {row.kind === "checking" ? "Checking connections" : "No harness connected yet"}
+        </p>
+      ) : only !== undefined ? (
+        <StatusItems items={only.items} details={details} onPick={onPick} />
+      ) : (
+        groups.map(({ group, items }) => (
+          <section key={group} aria-label={group}>
+            <PanelHeader as="h3" title={group} meta={items.length} />
+            <StatusItems items={items} details={details} onPick={onPick} />
+          </section>
+        ))
+      )}
+    </section>
   );
 }
 

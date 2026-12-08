@@ -3,26 +3,11 @@ import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "
 import { useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
-import { useTheme, type Theme } from "../lib/theme.ts";
-import { ADMIN_DESTINATION, moreDestinations } from "./destinations.ts";
+import { moreDestinations } from "./destinations.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import {
-  IconAdmin,
-  IconDashboard,
-  IconMoon,
-  IconMore,
-  IconPlus,
-  IconSearch,
-  IconSettings,
-  IconSchedules,
-  IconSnippets,
-  IconSun,
-  IconTasks,
-  IconThemeSystem,
-  IconTree,
-} from "./icons.tsx";
+import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconTasks, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
@@ -30,8 +15,9 @@ import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePushRefr
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
-import { StatusButton, useStatusAlert } from "./StatusRow.tsx";
-import { Drawer, IconButton, Kbd, PickerButton, cx, toneClass, type IconComponent } from "./ui.tsx";
+import { SettingsMenu } from "./SettingsMenu.tsx";
+import { useStatusAlert } from "./StatusRow.tsx";
+import { Drawer, IconButton, Kbd, PickerButton, cx, toneClass } from "./ui.tsx";
 
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
 const TAB_ICON = 24;
@@ -52,12 +38,6 @@ function tabClass(active: boolean) {
     active ? "border-accent text-fg" : "border-transparent text-muted",
   );
 }
-
-const THEME_ICON: Record<Theme, IconComponent> = {
-  system: IconThemeSystem,
-  light: IconSun,
-  dark: IconMoon,
-};
 
 /** Stepped-bars glyph + wordmark; the top step turns Waiting Yellow while anything needs input. */
 /** `compact` (phone top bar) keeps the wordmark for screen readers only. */
@@ -80,13 +60,6 @@ function Mark({ needsInput, compact = false }: { needsInput: number; compact?: b
       </svg>
       <span className={cx(compact && "sr-only")}>stage</span>
     </Link>
-  );
-}
-
-function ThemeButton() {
-  const { theme, cycle } = useTheme();
-  return (
-    <IconButton variant="secondary" onClick={cycle} title={`Theme: ${theme} (click to change)`} label={`Theme: ${theme}`} icon={THEME_ICON[theme]} />
   );
 }
 
@@ -200,16 +173,12 @@ function Shell() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
           <ProjectNav />
         </div>
-        <div className="flex shrink-0 flex-col border-t border-line px-2 py-2">
-          <SideLink to="/snippets" icon={<IconSnippets />} label="Snippets" />
-          <SideLink to="/settings" icon={<IconSettings />} label="Settings" />
-          {admin ? <SideLink to={ADMIN_DESTINATION.to} icon={<IconAdmin />} label={ADMIN_DESTINATION.label} /> : null}
-        </div>
         {/* Bottom row: popovers here anchor to the row (their wrappers are static), opening above it. */}
         <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-t border-line px-3">
-          <StatusButton />
-          <ThemeButton />
-          <NotificationsBell onOpen={openInbox} />
+          <SettingsMenu />
+          <div className="ml-auto">
+            <NotificationsBell onOpen={openInbox} />
+          </div>
         </div>
       </aside>
 
@@ -273,7 +242,7 @@ function Shell() {
           aria-current={onMorePage ? "page" : inMoreSection ? "true" : undefined}
           className={tabClass(onMorePage || inMoreSection)}
         >
-          <IconMore size={TAB_ICON} />
+          <IconCog size={TAB_ICON} />
           More
           {statusAlert === null ? null : (
             <span className={cx("absolute top-2 left-[calc(50%+9px)] size-2 bg-(--c)", toneClass(statusAlert))} aria-label="Connection needs attention" />

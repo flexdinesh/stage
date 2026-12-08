@@ -28,6 +28,7 @@ import {
   RefreshCwIcon,
   RepeatIcon,
   SearchIcon,
+  SettingsIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
   SunIcon,
@@ -74,6 +75,8 @@ export const IconTool = sharp(WrenchIcon);
 export const IconSchedules = sharp(CalendarClockIcon);
 export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
+/** Settings menu trigger (sidebar bottom row, phone More tab): a cog. */
+export const IconCog = sharp(SettingsIcon);
 export const IconAdmin = sharp(UsersIcon);
 export const IconMore = sharp(EllipsisIcon);
 /** Rename: edit a title in place. */
