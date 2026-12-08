@@ -7,6 +7,8 @@ import { Button, ConfirmInline, ErrorText, ExternalLink, Hint } from "./ui.tsx";
 
 type RunAction = (id: string, input: Record<string, unknown>, confirmed: boolean) => Promise<ActionResult>;
 
+const reasonOf = (action: HarnessAction) => (action.availability.available ? undefined : action.availability.reason || "This action is unavailable.");
+
 /**
  * Session actions without input as task toolbar buttons (beside Open and
  * Stop). An unavailable one stays visible, disabled, with the harness's
@@ -41,13 +43,15 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
     setConfirming(null);
   };
   const result = mutation.data;
+  // Phone: blocked reasons print as lines under the whole row, so the buttons keep one baseline and equal widths.
+  const reasons = [...new Set(actions.flatMap((action) => reasonOf(action) ?? []))];
   return (
     <>
       {actions.map((action) => {
-        const reason = action.availability.available ? undefined : action.availability.reason || "This action is unavailable.";
+        const reason = reasonOf(action);
         const running = mutation.isPending && mutation.variables.id === action.id;
         return (
-          <BlockedReason key={action.id} reason={reason} showOnPhone className="max-md:flex-1">
+          <BlockedReason key={action.id} reason={reason} className="max-md:flex-1">
             <Button
               ref={(el) => { if (el === null) triggers.current.delete(action.id); else triggers.current.set(action.id, el); }}
               variant={action.primary ? "primary" : "secondary"}
@@ -55,7 +59,7 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
               disabled={reason !== undefined || (mutation.isPending && !running)}
               aria-expanded={action.destructive || action.confirm ? confirming === action.id : undefined}
               onClick={() => press(action)}
-              // Blocked, BlockedReason's column holds the button and its reason on a phone: fill its width, never flex its height.
+              // Blocked, BlockedReason's span takes the flex share on a phone: the button fills it.
               className={reason === undefined ? "max-md:flex-1" : "max-md:w-full"}
             >
               {action.label}
@@ -63,6 +67,11 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
           </BlockedReason>
         );
       })}
+      {reasons.length === 0 ? null : (
+        <div className="order-last flex basis-full flex-col gap-1 md:hidden">
+          {reasons.map((reason) => <Hint key={reason} className="wrap-anywhere">{reason}</Hint>)}
+        </div>
+      )}
       {pending === undefined ? null : (
         <div className="order-last basis-full">
           <ConfirmInline danger={pending.destructive} confirmLabel={pending.label}

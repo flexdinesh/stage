@@ -6,8 +6,8 @@
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { SessionAction } from "../lib/harnesses.ts";
 import { resumeLabel, resumeMachine } from "../lib/machines.ts";
-import { IconCheck, IconCopy } from "./icons.tsx";
-import { AppButton, CopyButton, IconButton, copyStatusText, cx, useCopy, type Variant } from "./ui.tsx";
+import { IconCheck, IconCopy, IconOpen } from "./icons.tsx";
+import { AppButton, AppIconButton, CopyButton, IconButton, copyStatusText, cx, useCopy, type Variant } from "./ui.tsx";
 
 /** The machine a session's resume command must run on, when it is a remote one. */
 function useResumeMachine(connectionId: number | null): string | undefined {
@@ -24,6 +24,7 @@ export function SessionActionButton({
   name,
   variant = "secondary",
   small = false,
+  iconOnly = false,
   className,
   connectionId,
 }: {
@@ -32,6 +33,8 @@ export function SessionActionButton({
   name: string;
   variant?: Variant;
   small?: boolean;
+  /** Open as a lean icon button (a list row's secondary Open); its name and tooltip still say Open in {name}. */
+  iconOnly?: boolean;
   className?: string;
   /** The session's connection: its machine, when remote, is named on Copy resume command. */
   connectionId: number | null;
@@ -39,6 +42,9 @@ export function SessionActionButton({
   const machine = useResumeMachine(connectionId);
   if (action === null) return null;
   if (action.kind === "open") {
+    if (iconOnly) {
+      return <AppIconButton href={action.href} label={`Open in ${name}`} icon={IconOpen} variant={variant} small={small} {...(className === undefined ? {} : { className })} />;
+    }
     return (
       <AppButton href={action.href} variant={variant} small={small} {...(className === undefined ? {} : { className })}>
         Open in {name}
