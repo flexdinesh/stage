@@ -10,7 +10,7 @@ import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types
 import { IconPencil, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { ScheduleRows } from "../components/ScheduleList.tsx";
-import { CopyLinkPair } from "../components/StageLinks.tsx";
+import { CopyLink } from "../components/StageLinks.tsx";
 import { taskStateLabel } from "../components/StateBadge.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
 import { Button, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu } from "../components/ui.tsx";
@@ -66,7 +66,7 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
         name={group.title}
         trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
         meta={meta}
-        tools={<CopyLinkPair subject={{ kind: "project", id: group.id, title: group.title }} />}
+        tools={<CopyLink subject={{ kind: "project", id: group.id }} />}
         actions={
           <>
             <PickerButton {...menu.triggerProps}>More</PickerButton>

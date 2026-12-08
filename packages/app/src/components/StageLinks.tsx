@@ -7,17 +7,12 @@ import { taskSessionPath } from "../lib/taskSession.ts";
 import { keys } from "../api/queries.ts";
 import type { TreeStatus } from "../api/types.ts";
 import {
-  journalEntryMarkdown,
   journalEntryUrl,
   parseStageRef,
-  projectMarkdown,
   projectUrl,
-  scheduleMarkdown,
   scheduleUrl,
   splitStageRefs,
-  taskMarkdown,
   taskUrl,
-  treeMarkdown,
   treeUrl,
   type StageLink,
   type StageRef,
@@ -25,64 +20,57 @@ import {
 import { usePlatform } from "../platform/context.tsx";
 import { IconChainLink, IconCheck } from "./icons.tsx";
 import { taskStateLabel, taskStateTone } from "./StateBadge.tsx";
-import { Button, ExternalLink, IconButton, Marker, Meta, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
+import { ExternalLink, IconButton, Marker, Meta, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
 
 /** What a copied link points at: a task, tree, schedule, project or journal entry. */
 export type LinkSubject =
-  | { kind: "task" | "tree" | "schedule" | "project"; id: number; title: string }
+  | { kind: "task" | "tree" | "schedule" | "project"; id: number }
   | { kind: "journal"; owner: "task" | "tree"; ownerId: number; entryId: number };
 
-export function subjectLinks(s: LinkSubject, link: StageLink): { markdown: string; url: string; name: string } {
+export function subjectLinks(s: LinkSubject, link: StageLink): { url: string; name: string } {
   switch (s.kind) {
     case "journal":
-      return {
-        markdown: journalEntryMarkdown(link, s.owner, s.ownerId, s.entryId),
-        url: journalEntryUrl(link, s.owner, s.ownerId, s.entryId),
-        name: `note #${s.entryId}`,
-      };
+      return { url: journalEntryUrl(link, s.owner, s.ownerId, s.entryId), name: `note #${s.entryId}` };
     case "tree":
-      return { markdown: treeMarkdown(link, s.id, s.title), url: treeUrl(link, s.id), name: `tree #${s.id}` };
+      return { url: treeUrl(link, s.id), name: `tree #${s.id}` };
     case "schedule":
-      return { markdown: scheduleMarkdown(link, s.id, s.title), url: scheduleUrl(link, s.id), name: `schedule #${s.id}` };
+      return { url: scheduleUrl(link, s.id), name: `schedule #${s.id}` };
     case "project":
-      return { markdown: projectMarkdown(link, s.id, s.title), url: projectUrl(link, s.id), name: `project #${s.id}` };
+      return { url: projectUrl(link, s.id), name: `project #${s.id}` };
     case "task":
-      return { markdown: taskMarkdown(link, s.id, s.title), url: taskUrl(link, s.id), name: `task #${s.id}` };
+      return { url: taskUrl(link, s.id), name: `task #${s.id}` };
   }
 }
 
-/** Detail-page header tools: a link icon (copies self-describing markdown, for prompts) joined to "URL" (bare). */
-export function CopyLinkPair({ subject }: { subject: LinkSubject }) {
+/** Detail-page header tool: a link icon that copies the bare URL (shown in its tooltip). */
+export function CopyLink({ subject }: { subject: LinkSubject }) {
   const { links } = usePlatform();
-  const { markdown, url, name } = subjectLinks(subject, (path) => links.stageLink(path));
-  const [mdStatus, copyMd] = useCopy();
-  const [urlStatus, copyUrl] = useCopy();
+  const { url, name } = subjectLinks(subject, (path) => links.stageLink(path));
+  const [status, copy] = useCopy();
+  const label = copyStatusText(status, `Copy link to ${name}`);
   return (
-    <span role="group" aria-label={`Copy link to ${name}`} className="inline-flex">
+    <>
       <IconButton
         small
         variant="secondary"
-        label={copyStatusText(mdStatus, "Copy link")}
-        title={mdStatus === "idle" ? `Copy link: ${markdown}` : undefined}
-        icon={mdStatus === "copied" ? IconCheck : IconChainLink}
-        data-failed={mdStatus === "failed" || undefined}
+        label={label}
+        title={status === "idle" ? url : label}
+        icon={status === "copied" ? IconCheck : IconChainLink}
+        data-failed={status === "failed" || undefined}
         className="data-failed:text-bad"
-        onClick={() => copyMd(markdown)}
+        onClick={() => copy(url)}
       />
-      <Button small title={url} aria-label={urlStatus === "idle" ? "Copy URL" : undefined} className="-ml-px" onClick={() => copyUrl(url)}>
-        {copyStatusText(urlStatus, "URL")}
-      </Button>
       <span className="sr-only" aria-live="polite">
-        {mdStatus === "copied" || urlStatus === "copied" ? "Copied" : mdStatus === "failed" || urlStatus === "failed" ? "Copy failed" : ""}
+        {status === "idle" ? "" : label}
       </span>
-    </span>
+    </>
   );
 }
 
 /** Laptop row action: a ghost link icon shown on row hover or keyboard focus (the row carries `group/row`). */
 export function RowCopyLink({ subject, className }: { subject: LinkSubject; className?: string }) {
   const { links } = usePlatform();
-  const { markdown, name } = subjectLinks(subject, (path) => links.stageLink(path));
+  const { url, name } = subjectLinks(subject, (path) => links.stageLink(path));
   const [status, copy] = useCopy();
   const label = copyStatusText(status, `Copy link to ${name}`);
   return (
@@ -91,7 +79,7 @@ export function RowCopyLink({ subject, className }: { subject: LinkSubject; clas
         small
         label={label}
         icon={status === "copied" ? IconCheck : IconChainLink}
-        onClick={() => copy(markdown)}
+        onClick={() => copy(url)}
         data-failed={status === "failed" || undefined}
         className={cx(
           "focus-visible:opacity-100 data-failed:text-bad max-md:hidden",

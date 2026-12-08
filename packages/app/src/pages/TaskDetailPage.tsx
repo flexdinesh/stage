@@ -4,7 +4,7 @@ import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
-import { CopyLinkPair } from "../components/StageLinks.tsx";
+import { CopyLink } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArrowRight } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
@@ -89,7 +89,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
     <SessionDraftProvider taskId={task.id}>
       <PageHeader
         title={task.title}
-        tools={<CopyLinkPair subject={{ kind: "task", id: task.id, title: task.title }} />}
+        tools={<CopyLink subject={{ kind: "task", id: task.id }} />}
         trail={[
           { label: task.projectTitle, to: `/projects/${task.projectId}` },
           ...(task.tree === null ? [] : [{ label: task.tree.title, to: treeTaskPath(task.tree.id, task.id) }]),

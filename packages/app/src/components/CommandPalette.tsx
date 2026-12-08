@@ -108,7 +108,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           marks: <HarnessMark kind={t.harness} />,
           run: go(`/tasks/${t.id}`),
           sessionUrl: destination(t),
-          link: { kind: "task", id: t.id, title: t.title },
+          link: { kind: "task", id: t.id },
         });
       for (const { item: tr, byId } of paletteHits(trees.data?.trees ?? [], q, 4))
         out.push({
@@ -119,7 +119,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           hint: treeMeta(tr),
           badge: <ClosedBadge label={tr.status === "open" ? null : tr.status} />,
           run: go(`/trees/${tr.id}`),
-          link: { kind: "tree", id: tr.id, title: tr.title },
+          link: { kind: "tree", id: tr.id },
         });
       for (const { item: sc, byId } of paletteHits(schedules.data?.schedules ?? [], q, 4))
         out.push({
@@ -130,7 +130,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           hint: sc.projectTitle,
           badge: <ClosedBadge label={sc.paused ? "paused" : null} />,
           run: go(`/schedules/${sc.id}`),
-          link: { kind: "schedule", id: sc.id, title: sc.title },
+          link: { kind: "schedule", id: sc.id },
         });
       for (const p of (projects.data?.groups ?? []).filter((proj) => proj.archivedAt === null && has(proj.title, q)).slice(0, 4))
         out.push({
@@ -140,7 +140,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           hint: groupWorkspaceSummary(p),
           marks: <HarnessMarks kinds={groupHarnesses(p.members, harnessOf, order)} />,
           run: go(`/projects/${p.id}`),
-          link: { kind: "project", id: p.id, title: p.title },
+          link: { kind: "project", id: p.id },
         });
     }
     const actions: Item[] = [
@@ -177,9 +177,9 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
       e.preventDefault();
       const link = items[active]?.link;
       if (link === undefined) return;
-      const { markdown, name } = subjectLinks(link, (path) => links.stageLink(path));
+      const { url, name } = subjectLinks(link, (path) => links.stageLink(path));
       setCopiedName(name);
-      copy(markdown);
+      copy(url);
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = items[active];

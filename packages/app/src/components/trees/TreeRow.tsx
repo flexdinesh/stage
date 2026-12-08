@@ -234,7 +234,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             Open
           </Link>
         )}
-        <RowCopyLink subject={{ kind: "tree", id: tree.id, title: tree.title }} />
+        <RowCopyLink subject={{ kind: "tree", id: tree.id }} />
       </div>
 
       {/* Phone: why Start ready is disabled, under the bar so the reason never squeezes the title. */}
