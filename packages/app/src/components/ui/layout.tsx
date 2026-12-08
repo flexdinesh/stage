@@ -186,8 +186,14 @@ export function PageHeader({
   titleAction,
   tools,
   metaOnPhone = true,
+  tabRoot = false,
 }: {
   title: ReactNode;
+  /**
+   * A bottom-tab page (Dashboard, Tasks, Trees, Schedules, More): below 1024px the active tab names it and the top bar
+   * picker names the project, so the header takes no space there. The H1 and meta stay for screen readers; actions hide.
+   */
+  tabRoot?: boolean;
   /** False hides the `//` meta line below 768px (a static page description that only costs phone space). */
   metaOnPhone?: boolean;
   /** A control beside the heading, outside it (a rename pencil), so the heading's name stays the title. */
@@ -212,7 +218,7 @@ export function PageHeader({
     </h1>
   );
   const block = (
-    <div className={tools === undefined ? "min-w-0" : "min-w-0 flex-1"}>
+    <div className={cx(tools === undefined ? "min-w-0" : "min-w-0 flex-1", tabRoot && "max-lg:sr-only")}>
       {titleAction === undefined ? heading : (
         <div className="flex min-w-0 items-center gap-1.5">
           {heading}
@@ -234,14 +240,16 @@ export function PageHeader({
     </div>
   );
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className={cx("mb-4 flex flex-wrap items-end justify-between gap-3", tabRoot && "max-lg:mb-0")}>
       {tools === undefined ? block : (
         <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
           {block}
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">{tools}</div>
         </div>
       )}
-      {actions === undefined ? null : <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions === undefined ? null : (
+        <div className={cx("flex flex-wrap items-center gap-2", tabRoot && "max-lg:hidden")}>{actions}</div>
+      )}
     </div>
   );
 }

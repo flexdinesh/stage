@@ -161,6 +161,7 @@ function Dashboard() {
       <PageHeader
         title={scope.project === null ? "Dashboard" : <><span className="text-muted">{scope.project.title} / </span>Dashboard</>}
         name={scopedPageName("Dashboard", scope.project?.title ?? null)}
+        tabRoot
         {...(meta === "" ? {} : { meta })}
         actions={scope.project === null ? undefined : (
           <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>

@@ -15,7 +15,7 @@ export function MorePage() {
 
   return (
     <>
-      <PageHeader title="More" />
+      <PageHeader title="More" tabRoot />
       <div className="flex max-w-lg flex-col gap-5">
         <nav className="flex flex-col border border-line" aria-label="More destinations">
           {moreDestinations(admin).map(({ to, label, icon: Icon }) => (

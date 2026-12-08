@@ -7,7 +7,7 @@ import { moreDestinations } from "./destinations.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconTasks, IconTree } from "./icons.tsx";
+import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTasks, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
@@ -17,7 +17,7 @@ import { ScopeProvider, useScope } from "./Scope.tsx";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
-import { Drawer, IconButton, Kbd, PickerButton, cx, toneClass } from "./ui.tsx";
+import { Drawer, IconButton, Kbd, PickerButton, cx, rowButtonClass, toneClass } from "./ui.tsx";
 
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
 const TAB_ICON = 24;
@@ -254,6 +254,18 @@ function Shell() {
 
       {scopeSheet ? (
         <Drawer title="Projects" onClose={() => setScopeSheet(false)}>
+          {/* Tab pages hide their header below 1024px, so the scoped project's settings link lives here. */}
+          {scope.project === null ? null : (
+            <Link
+              to={`/projects/${scope.project.id}`}
+              onClick={() => setScopeSheet(false)}
+              className={cx(rowButtonClass(), "mb-3 gap-3 border border-line text-body")}
+            >
+              <IconCog size={16} />
+              <span className="min-w-0 flex-1 truncate">Project settings</span>
+              <span className="text-muted"><IconStep /></span>
+            </Link>
+          )}
           <ProjectNav touch onPick={() => setScopeSheet(false)} />
         </Drawer>
       ) : null}
