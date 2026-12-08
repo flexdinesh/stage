@@ -158,7 +158,7 @@ export function NotificationsBell({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       title={label}
       aria-label={label}
-      className="relative w-control px-0"
+      className="hit-xy relative w-control px-0"
     >
       <IconBell size={16} />
       {unread === 0 ? null : <CornerBadge count={unread} tone={urgent ? "need" : "plain"} />}

@@ -205,7 +205,7 @@ export function Segmented<T extends string>({
           className={cx(
             "border-r border-line-strong font-mono whitespace-nowrap transition-colors duration-150 last:border-r-0",
             // The group's 1px border on each side brings it to control height.
-            small ? "h-control-sm px-2.5 text-meta-sm md:px-2" : "h-[calc(var(--control-h)-2px)] px-3 text-detail md:px-2.5",
+            small ? "h-control-sm px-2.5 text-meta-sm md:px-2" : "hit-y h-[calc(var(--control-h)-2px)] px-3 text-detail md:px-2.5",
             fill && "min-w-0 flex-1 max-md:px-1 md:flex-none",
             o.value === value
               ? "bg-accent text-on-accent"

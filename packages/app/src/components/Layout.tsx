@@ -223,7 +223,7 @@ function Shell() {
       {/* Phone top bar: fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur. */}
       <header className="fixed inset-x-0 top-0 z-40 flex h-[calc(3.25rem+var(--inset-top))] items-center gap-2 border-b border-line bg-bg pt-[var(--inset-top)] pr-[max(0.875rem,env(safe-area-inset-right))] pl-[max(0.875rem,env(safe-area-inset-left))] lg:hidden">
         {/* Fixed slot: Back and the mark swap without moving the rest of the bar. */}
-        <div className="flex w-11 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
+        <div className="flex w-10 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
           {showBack ? <PhoneBack /> : <Mark needsInput={needsInput} compact />}
         </div>
         <PickerButton

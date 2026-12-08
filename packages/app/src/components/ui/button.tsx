@@ -18,12 +18,12 @@ const BUTTON_BASE =
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-[background-color,opacity,color] duration-150 disabled:pointer-events-none disabled:opacity-45";
 
 export function buttonClass(variant: Variant = "secondary", small = false): string {
-  return cx(BUTTON_BASE, small ? "h-control-sm px-2.5 text-meta font-medium md:px-2" : "h-control px-3.5 text-small font-medium md:px-3", VARIANTS[variant]);
+  return cx(BUTTON_BASE, small ? "h-control-sm px-2.5 text-meta font-medium md:px-2" : "hit-y h-control px-3.5 text-small font-medium md:px-3", VARIANTS[variant]);
 }
 
 /** A square icon-only button's box: control height on both axes. */
 export function iconButtonClass(variant: Variant = "ghost", small = false): string {
-  return cx(BUTTON_BASE, "shrink-0", small ? "size-control-sm" : "size-control", VARIANTS[variant]);
+  return cx(BUTTON_BASE, "shrink-0", small ? "size-control-sm" : "hit-xy size-control", VARIANTS[variant]);
 }
 
 type ButtonProps = ComponentProps<"button"> & { variant?: Variant; small?: boolean; busy?: boolean };
@@ -95,7 +95,7 @@ export function PickerButton({
   return (
     <button
       type={type ?? "button"}
-      className={cx(BUTTON_BASE, VARIANTS.secondary, "h-control", mono ? "px-2.5 font-mono text-meta" : "px-3.5 text-small font-medium md:px-3", className)}
+      className={cx(BUTTON_BASE, VARIANTS.secondary, "hit-y h-control", mono ? "px-2.5 font-mono text-meta" : "px-3.5 text-small font-medium md:px-3", className)}
       {...rest}
     >
       {children}
