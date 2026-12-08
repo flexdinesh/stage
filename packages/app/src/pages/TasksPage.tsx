@@ -70,7 +70,7 @@ export function TasksPage() {
         title={scope.project === null ? "Tasks" : <><span className="text-muted">{scope.project.title} / </span>Tasks</>}
         name={scopedPageName("Tasks", scope.project?.title ?? null)}
         meta={scope.project === null ? "Tasks across projects" : groupWorkspaceSummary(scope.project)}
-        metaOnPhone={scope.project !== null}
+        tabRoot
         actions={
           <>
             {scope.project === null ? null : (

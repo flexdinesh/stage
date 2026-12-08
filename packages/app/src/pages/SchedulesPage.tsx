@@ -27,21 +27,23 @@ export function SchedulesPage() {
         ]
           .filter((s) => s !== null)
           .join(" · ");
+  const newSchedule = (
+    <Button variant="primary" onClick={() => newTask(projectId, "repeat")}>
+      <IconPlus /> New schedule
+    </Button>
+  );
 
   return (
     <>
       <PageHeader
         title={scope.project === null ? "Schedules" : <><span className="text-muted">{scope.project.title} / </span>Schedules</>}
         name={scopedPageName("Schedules", scope.project?.title ?? null)}
+        tabRoot
         {...(meta === undefined ? {} : { meta })}
-        actions={
-          <>
-            <Button variant="primary" onClick={() => newTask(projectId, "repeat")}>
-              <IconPlus /> New schedule
-            </Button>
-          </>
-        }
+        actions={newSchedule}
       />
+      {/* Below 1024px the tab header hides its actions; New schedule keeps its own row. */}
+      <div className="mb-3.5 lg:hidden">{newSchedule}</div>
       <Panel flush title="Schedules" {...(schedules.data === undefined ? {} : { meta: <span className="tabular">{list.length}</span> })}>
         <QueryState
           isPending={schedules.isPending}

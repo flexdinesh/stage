@@ -59,7 +59,7 @@ export function TreesPage() {
         title={scope.project === null ? "Trees" : <><span className="text-muted">{scope.project.title} / </span>Trees</>}
         name={scopedPageName("Trees", scope.project?.title ?? null)}
         meta={scope.project === null ? "Plans of dependent tasks across projects" : groupWorkspaceSummary(scope.project)}
-        metaOnPhone={scope.project !== null}
+        tabRoot
         actions={scope.project === null ? undefined : (
           <Link to={`/projects/${scope.project.id}`} className={buttonClass("secondary")}>
             Project settings
