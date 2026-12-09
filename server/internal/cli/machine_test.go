@@ -143,3 +143,45 @@ func TestWorkerJoinOutput(t *testing.T) {
 		t.Fatalf("join %d %q\nwant %q\nstderr %q", code, out, want, errb)
 	}
 }
+
+// TestWorkerJoinRefusesServerService: with this identity's server service
+// installed the worker service could not start, so join refuses before
+// spending the pairing code; once it is uninstalled the same code joins.
+func TestWorkerJoinRefusesServerService(t *testing.T) {
+	h := newHarness(t, func(d *api.Deps) { d.Config.PublicURL = "https://stage.example.test" })
+	h.home = t.TempDir()
+	unit := filepath.Join(h.home, ".config", "systemd", "user", "stage.service")
+	def, err := os.ReadFile(filepath.Join("..", "service", "testdata", "stage.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(unit), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, def, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errb := h.run("", "machine", "pair", "--json")
+	if code != 0 {
+		t.Fatalf("pair %d %q", code, errb)
+	}
+	link := h.url + "/join#" + decode[client.Pairing](t, out).Code
+	cfg := filepath.Join(t.TempDir(), "worker.json")
+	code, out, errb = h.run("", "worker", "join", "--config", cfg, link)
+	if code != 7 || out != "" || !strings.Contains(errb, "error: the server service is installed ("+unit+")") || !strings.Contains(errb, "fix: stage service uninstall first") {
+		t.Fatalf("join with the server service %d %q %q", code, out, errb)
+	}
+	if _, err := os.Stat(cfg); !os.IsNotExist(err) {
+		t.Fatalf("worker config after a refused join: %v", err)
+	}
+	code, out, _ = h.run("", "machines", "ls", "--json")
+	if ms := decode[[]client.Machine](t, out); code != 0 || len(ms) != 1 {
+		t.Fatalf("machines after a refused join %d %+v", code, ms)
+	}
+	if err := os.Remove(unit); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errb := h.run("", "worker", "join", "--config", cfg, link); code != 0 {
+		t.Fatalf("join after uninstall %d %q", code, errb)
+	}
+}

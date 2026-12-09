@@ -354,6 +354,16 @@ func (c *Controller) roleConflict() error {
 		Fix: "`" + other.Command() + " uninstall` first"}
 }
 
+// RoleConflict is roleConflict for callers outside a service command:
+// `stage worker join` checks it before spending a pairing code, since a
+// worker that joined cannot start while the server service is installed.
+func (c *Controller) RoleConflict(ctx context.Context) error {
+	if err := c.prepare(ctx); err != nil {
+		return err
+	}
+	return c.roleConflict()
+}
+
 func roleNoun(r Role) string {
 	if r == RoleWorker {
 		return "worker"
