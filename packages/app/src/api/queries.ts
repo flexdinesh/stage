@@ -7,6 +7,7 @@ import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
+import type { InboxFilter } from "../lib/notification-inbox.ts";
 import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
@@ -571,12 +572,13 @@ export const useNotifications = () => {
   return useQuery({ queryKey: latestNotificationsKey, queryFn: () => api.notifications({ limit: 50 }), refetchInterval: POLL.live });
 };
 
-/** Notifications drawer: current needs input first, then recent task/session groups. */
-export const useNotificationInbox = () => {
+/** Notifications drawer: current needs input first, then recent task/session groups; `unread` keeps unread groups and current needs input. */
+export const useNotificationInbox = (filter: InboxFilter) => {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: [...keys.notifications, "inbox"],
-    queryFn: ({ pageParam }) => api.notificationGroups({ limit: 50, cursor: pageParam === "" ? undefined : pageParam }),
+    queryKey: [...keys.notifications, "inbox", filter],
+    queryFn: ({ pageParam }) =>
+      api.notificationGroups({ limit: 50, cursor: pageParam === "" ? undefined : pageParam, filter: filter === "unread" ? "unread" : undefined }),
     initialPageParam: "",
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchInterval: (query) => pollFirstPage(query.state.data?.pages.length, POLL.live),

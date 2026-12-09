@@ -17,7 +17,7 @@ import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesse
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
 import { notificationEventLabel, notificationEventTone, notificationPath, notificationSubject, type NotificationSubject } from "../lib/notification-events.ts";
-import { IconBell, IconClose } from "./icons.tsx";
+import { IconBell, IconCheck, IconClose } from "./icons.tsx";
 import { NotificationEventBadge, TaskStateBadge } from "./StateBadge.tsx";
 import {
   Button,
@@ -38,6 +38,7 @@ import {
   RelTime,
   Row,
   RowList,
+  Segmented,
   TextLink,
   cx,
   errorText,
@@ -49,6 +50,7 @@ import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { canStart } from "../lib/tasks.ts";
+import { inboxRows, mergeInboxPages, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
 
 const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
@@ -151,7 +153,7 @@ export function NotificationsBell({ onOpen }: { onOpen: () => void }) {
   const data = useNotifications().data;
   const unread = data?.unread ?? 0;
   const urgent = data?.notifications.some((n) => n.readAt === null && stillWaiting(n)) ?? false;
-  const label = unread === 0 ? "Notifications" : `Notifications, ${unread} unread`;
+  const label = unread === 0 ? "Notifications" : `Notifications, ${unread} ${unread === 1 ? "task" : "tasks"} with updates`;
   return (
     <Button
       variant="secondary"
@@ -355,9 +357,9 @@ function ToastView({ n, onDismiss }: { n: Notification; onDismiss: () => void })
 
 // ---- Drawer ----
 
-type Group = { label: string; items: NotificationGroup[] };
+type Group = { label: string; items: InboxRow[] };
 
-function groupByDay(items: NotificationGroup[], now: Date = new Date()): Group[] {
+function groupByDay(rows: InboxRow[], now: Date = new Date()): Group[] {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const yesterday = new Date(today);
@@ -368,24 +370,28 @@ function groupByDay(items: NotificationGroup[], now: Date = new Date()): Group[]
     { label: "Recent · Yesterday", items: [] },
     { label: "Earlier", items: [] },
   ];
-  for (const n of items) {
+  for (const row of rows) {
+    const n = row.group;
     const t = new Date(n.createdAt).getTime();
     const index = n.currentState === "needs_input" ? 0 : t >= today.getTime() ? 1 : t >= yesterday.getTime() ? 2 : 3;
     const g = groups[index];
-    g?.items.push(n);
+    g?.items.push(row);
   }
   return groups.filter((g) => g.items.length > 0);
 }
 
+const INBOX_TABS: readonly InboxFilter[] = ["unread", "all"];
+
 /**
- * Opening reads the inbox: unread markers stay (from a snapshot) until
- * the drawer closes; anything that arrives while open is read on close.
+ * Opening the drawer reads nothing: a group is read when its row is opened or acted on, by its Mark read button, or
+ * by Mark all read. Every open starts on Unread.
  */
 export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const { notifications } = usePlatform();
   const qc = useQueryClient();
-  const inbox = useNotificationInbox();
+  const [tab, setTab] = useState<InboxFilter>("unread");
+  const inbox = useNotificationInbox(tab);
   const silent = inbox.data?.pages[0]?.waitingSessions ?? [];
   const push = useQuery({
     queryKey: keys.device.push,
@@ -393,57 +399,44 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
     refetchInterval: false,
     enabled: notifications !== undefined,
   });
-  // Snapshot at open: which rows were unread, and the newest id then.
-  const [opened, setOpened] = useState<{ unread: ReadonlySet<string>; topId: number; markRead: boolean } | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const read = useMutation({
+  // Unread tab: groups shown this visit stay (read) after they leave the unread list, so rows never jump.
+  const [kept, setKept] = useState<ReadonlyMap<string, NotificationGroup>>(new Map());
+  // Groups read here (newest event id then) whose refetch has not landed yet.
+  const [readNow, setReadNow] = useState<ReadonlyMap<string, number>>(new Map());
+  const markGroupsRead = useMarkNotificationGroupsRead();
+  const readAll = useMutation({
     mutationFn: api.markNotificationsRead,
     onSettled: () => invalidateNotificationReads(qc),
   });
-  const readMutate = read.mutate;
 
   // Opening the inbox clears all system notifications.
   useEffect(() => {
     void notifications?.closeShown();
   }, [notifications]);
 
-  // A live state change can move a group across a page boundary. The newest
-  // page wins; never render the same task twice after loading older pages.
-  const byKey = new Map<string, NotificationGroup>();
-  for (const page of inbox.data?.pages ?? []) {
-    for (const group of page.groups) if (!byKey.has(group.key)) byKey.set(group.key, group);
+  const items = mergeInboxPages(inbox.data?.pages ?? []);
+  if (tab === "unread" && items.some((n) => kept.get(n.key) !== n)) {
+    setKept((previous) => new Map([...previous, ...items.map((n): [string, NotificationGroup] => [n.key, n])]));
   }
-  const items = [...byKey.values()].toSorted((a, b) =>
-    Number(b.currentState === "needs_input") - Number(a.currentState === "needs_input") || b.id - a.id,
-  );
+  const rows = inboxRows(items, tab === "unread" ? kept : new Map(), readNow);
   const firstPage = inbox.data?.pages[0];
-  if (firstPage !== undefined && opened === null && !inbox.isFetching && inbox.error === null) {
-    const unread = new Set(items.filter((n) => n.unreadCount > 0).map((n) => n.key));
-    setOpened({ unread, topId: firstPage.latestId, markRead: firstPage.unread > 0 });
-  }
-  useEffect(() => {
-    if (opened?.markRead === true && opened.topId > 0) readMutate(opened.topId);
-  }, [opened, readMutate]);
+  const unreadCount = firstPage?.unread ?? 0;
 
-  // On close: read whatever arrived while open.
-  const close = useRef({ newest: 0, topId: Number.MAX_SAFE_INTEGER });
-  useEffect(() => {
-    close.current = { newest: firstPage?.latestId ?? 0, topId: opened?.topId ?? Number.MAX_SAFE_INTEGER };
-  });
-  useEffect(
-    () => () => {
-      const { newest, topId } = close.current;
-      if (newest <= topId) return;
-      api
-        .markNotificationsRead(newest)
-        .then(() => invalidateNotificationReads(qc))
-        .catch(() => undefined);
-    },
-    [api, qc],
-  );
-
-  const isUnread = (n: NotificationGroup) =>
-    opened !== null && (opened.unread.has(n.key) || (n.unreadCount > 0 && n.id > opened.topId));
+  const switchTab = (next: InboxFilter) => {
+    setTab(next);
+    setKept(new Map());
+  };
+  const readGroup = (group: NotificationGroup) => {
+    if (!rows.some((row) => row.unread && row.group.key === group.key)) return;
+    setReadNow((previous) => new Map([...previous, [group.key, group.id]]));
+    markGroupsRead([group.key]);
+  };
+  const markAllRead = () => {
+    if (firstPage === undefined || firstPage.latestId < 1) return;
+    setReadNow((previous) => new Map([...previous, ...rows.map((row): [string, number] => [row.group.key, row.group.id])]));
+    readAll.mutate(firstPage.latestId);
+  };
 
   const toggleHistory = (key: string) =>
     setExpanded((previous) => {
@@ -466,22 +459,50 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <Drawer title="Notifications" onClose={onClose} footer={footer ?? undefined}>
-      <QueryState isPending={inbox.isPending} error={inbox.error} hasData={items.length > 0}>
-        {items.length === 0 && silent.length === 0 ? (
-          <EmptyState>No notifications in the last 30 days. Needs input, failed, ready and done events land here.</EmptyState>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Segmented
+          label="Show notifications"
+          small
+          value={tab}
+          onChange={switchTab}
+          options={INBOX_TABS.map((value) => ({
+            value,
+            label: value === "all" ? "All" : unreadCount === 0 ? "Unread" : `Unread ${unreadCount}`,
+          }))}
+        />
+        <Button small variant="ghost" disabled={unreadCount === 0} busy={readAll.isPending} onClick={markAllRead}>
+          Mark all read
+        </Button>
+      </div>
+      <QueryState isPending={inbox.isPending} error={inbox.error} hasData={rows.length > 0}>
+        {rows.length === 0 && silent.length === 0 ? (
+          tab === "unread" ? (
+            <EmptyState
+              action={
+                <Button small variant="ghost" onClick={() => switchTab("all")}>
+                  Show all
+                </Button>
+              }
+            >
+              All caught up.
+            </EmptyState>
+          ) : (
+            <EmptyState>No notifications in the last 30 days. Needs input, failed, ready and done events land here.</EmptyState>
+          )
         ) : (
           <div className="flex flex-col gap-2">
-            {groupByDay(items).map((g) => (
+            {groupByDay(rows).map((g) => (
               <section key={g.label} className="border border-line">
                 <PanelHeader as="h3" title={g.label} meta={<span className="tabular">{g.items.length}</span>} />
                 <RowList>
-                  {g.items.map((n) => (
+                  {g.items.map(({ group: n, unread }) => (
                     <Row bare key={n.key}>
                       <NotificationRow
                         n={n}
-                        unread={isUnread(n)}
+                        unread={unread}
                         expanded={expanded.has(n.key)}
                         onToggle={() => toggleHistory(n.key)}
+                        onRead={() => readGroup(n)}
                         onNavigate={onClose}
                       />
                     </Row>
@@ -506,16 +527,21 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
       )}
-      {read.error === null ? null : <ErrorText error={read.error} />}
+      {readAll.error === null ? null : <ErrorText error={readAll.error} />}
     </Drawer>
   );
 }
 
-function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
+/**
+ * Unread: an ink square in the gutter, a semibold title and "N new". Read: a muted title. Opening the row (its title,
+ * Open in the harness, Start, Answer or an approval) reads it.
+ */
+function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: {
   n: NotificationGroup;
   unread: boolean;
   expanded: boolean;
   onToggle: () => void;
+  onRead: () => void;
   onNavigate: () => void;
 }) {
   const historyId = useId();
@@ -536,77 +562,101 @@ function NotificationRow({ n, unread, expanded, onToggle, onNavigate }: {
   const showEvent = !live || ready || (n.event === "completed" && n.currentState === "done");
   const changed = !showEvent && n.currentState !== n.event;
   return (
-    <div className={cx(needEdgeClass(waiting), "px-3 py-row")}>
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          {unread ? <span className="size-1.5 shrink-0 bg-fg" role="img" aria-label="Unread" /> : null}
-          <TextLink
-            to={notificationPath(n)}
-            onClick={onNavigate}
-            title={n.title}
-            className={cx("min-w-0 truncate text-body", unread ? "font-semibold" : "font-medium")}
-          >
-            {n.title}
-          </TextLink>
-        </div>
-        <div className="shrink-0">
-          {showEvent ? (
-            <NotificationEventBadge event={n.event} subject={subject} />
-          ) : n.currentState === null ? (
-            <Chip className="text-muted">unavailable</Chip>
-          ) : (
-            <TaskStateBadge state={n.currentState} />
-          )}
-        </div>
+    <div className={cx(needEdgeClass(waiting), "group/notification grid grid-cols-[8px_minmax(0,1fr)] gap-x-2.5 px-3 py-row")}>
+      <div className="flex h-control-sm items-center">
+        {unread ? <span className="size-2 bg-fg" role="img" aria-label="Unread" /> : null}
       </div>
-      <RowRequestLine action={answer.action} className="mt-1" />
-      <div className="mt-1 flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
-          <span className="flex min-w-0 items-center gap-2">
-            {project === "" ? null : <><span className="min-w-0 truncate">{project}</span><MetaDot /></>}
-            <RelTime at={n.createdAt} className="shrink-0 tabular" />
-          </span>
-          {changed ? (
-            <>
-              {/* Phone: the historical event starts its own line, so no separator dangles. */}
-              <span aria-hidden="true" className="basis-full md:hidden" />
-              <span className="flex items-center gap-2">
-                <MetaDot className="max-md:hidden" />
-                <span>
-                  was <NotificationEventLabel event={n.event} subject={subject} />
-                </span>
-              </span>
-            </>
-          ) : null}
-          {n.eventCount > 1 ? (
-            <Button
-              small
-              variant="ghost"
-              className="-ml-1 gap-0.5 px-1 md:px-1"
-              onClick={onToggle}
-              aria-expanded={expanded}
-              aria-controls={historyId}
-              aria-label={`${expanded ? "Hide" : "Show"} notification history for ${n.title}`}
+      <div className="min-w-0">
+        <div className="flex min-h-control-sm items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <TextLink
+              to={notificationPath(n)}
+              onClick={() => {
+                onRead();
+                onNavigate();
+              }}
+              title={n.title}
+              className={cx("min-w-0 truncate text-body", unread ? "font-semibold" : "font-normal text-muted")}
             >
-              <DisclosureChevron open={expanded} size={14} />
-              <span className="font-mono tabular">{n.eventCount} updates</span>
-            </Button>
-          ) : null}
+              {n.title}
+            </TextLink>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {unread ? (
+              <IconButton
+                small
+                icon={IconCheck}
+                label={`Mark ${n.title} read`}
+                title="Mark read"
+                onClick={onRead}
+                className="opacity-0 group-hover/notification:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+              />
+            ) : null}
+            {showEvent ? (
+              <NotificationEventBadge event={n.event} subject={subject} />
+            ) : n.currentState === null ? (
+              <Chip className="text-muted">unavailable</Chip>
+            ) : (
+              <TaskStateBadge state={n.currentState} />
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {startable(n) ? <StartButton taskId={n.taskId} /> : null}
-          {n.taskId === null ? null : <RowRequestControls action={answer.action} taskId={n.taskId} busy={answer.busy} onRespond={answer.onRespond} onNavigate={onNavigate} />}
-          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+        <RowRequestLine action={answer.action} className="mt-1" />
+        <div className="mt-1 flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
+            <span className="flex min-w-0 items-center gap-2">
+              {project === "" ? null : <><span className="min-w-0 truncate">{project}</span><MetaDot /></>}
+              <RelTime at={n.createdAt} className="shrink-0 tabular" />
+            </span>
+            {changed ? (
+              <>
+                {/* Phone: the historical event starts its own line, so no separator dangles. */}
+                <span aria-hidden="true" className="basis-full md:hidden" />
+                <span className="flex items-center gap-2">
+                  <MetaDot className="max-md:hidden" />
+                  <span>
+                    was <NotificationEventLabel event={n.event} subject={subject} />
+                  </span>
+                </span>
+              </>
+            ) : null}
+            {unread && n.unreadCount > 0 ? <span className="text-fg tabular">{n.unreadCount} new</span> : null}
+            {n.eventCount > 1 ? (
+              <Button
+                small
+                variant="ghost"
+                className="-ml-1 gap-0.5 px-1 md:px-1"
+                onClick={onToggle}
+                aria-expanded={expanded}
+                aria-controls={historyId}
+                aria-label={`${expanded ? "Hide" : "Show"} notification history for ${n.title}`}
+              >
+                <DisclosureChevron open={expanded} size={14} />
+                <span className="font-mono tabular">{n.eventCount} updates</span>
+              </Button>
+            ) : null}
+          </div>
+          {/* Acting on the row (Open in the harness, Start, Answer, an approval) reads it. */}
+          <div
+            className="flex flex-wrap items-center justify-end gap-1.5"
+            onClickCapture={(event) => {
+              if (event.target instanceof Element && event.target.closest("a,button") !== null) onRead();
+            }}
+          >
+            {startable(n) ? <StartButton taskId={n.taskId} /> : null}
+            {n.taskId === null ? null : <RowRequestControls action={answer.action} taskId={n.taskId} busy={answer.busy} onRespond={answer.onRespond} onNavigate={onNavigate} />}
+            <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+          </div>
         </div>
+        {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} className="mt-1" />}
+        {answer.error === null ? null : (
+          <div className="mt-1">
+            <ErrorText error={answer.error} />
+          </div>
+        )}
+        <div id={historyId} hidden={!expanded}>
+          {expanded ? <NotificationHistory groupKey={n.key} /> : null}
       </div>
-      {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} className="mt-1" />}
-      {answer.error === null ? null : (
-        <div className="mt-1">
-          <ErrorText error={answer.error} />
-        </div>
-      )}
-      <div id={historyId} hidden={!expanded}>
-        {expanded ? <NotificationHistory groupKey={n.key} /> : null}
       </div>
     </div>
   );

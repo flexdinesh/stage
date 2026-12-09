@@ -149,13 +149,14 @@ func (s *Store) NotificationReadState(ctx context.Context) (latestID int64, unre
 
 // ListNotificationGroups aggregates before applying the cursor/limit. upToID
 // prevents a racing insert from being included in the initial read boundary.
-func (s *Store) ListNotificationGroups(ctx context.Context, limit int, cursor *NotificationCursor, upToID int64) ([]NotificationGroup, error) {
+// unreadOnly keeps unread groups and groups currently needing input.
+func (s *Store) ListNotificationGroups(ctx context.Context, limit int, cursor *NotificationCursor, upToID int64, unreadOnly bool) ([]NotificationGroup, error) {
 	return read(ctx, s, func(tx store.Tx) ([]NotificationGroup, error) {
-		return tx.Notifications().Groups(ctx, ActingUser(ctx), limit, cursor, upToID)
+		return tx.Notifications().Groups(ctx, ActingUser(ctx), limit, cursor, upToID, unreadOnly)
 	})
 }
 
-// UnreadNotificationCount counts entries never read.
+// UnreadNotificationCount counts groups with entries never read.
 func (s *Store) UnreadNotificationCount(ctx context.Context) (int, error) {
 	return read(ctx, s, func(tx store.Tx) (int, error) { return tx.Notifications().UnreadCount(ctx, ActingUser(ctx)) })
 }

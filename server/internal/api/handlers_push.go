@@ -286,12 +286,20 @@ func (s *server) listNotificationGroups(w http.ResponseWriter, r *http.Request) 
 		}
 		cursor = &db.NotificationCursor{Waiting: priority == "waiting", ID: id}
 	}
+	var unreadOnly bool
+	switch filter := r.URL.Query().Get("filter"); filter {
+	case "":
+	case "unread":
+		unreadOnly = true
+	default:
+		return db.Invalid("invalid filter %q", filter)
+	}
 	// Capture this first: priority order does not imply the newest event ID.
 	latestID, unread, err := s.Store.NotificationReadState(r.Context())
 	if err != nil {
 		return err
 	}
-	rows, err := s.Store.ListNotificationGroups(r.Context(), limit+1, cursor, latestID)
+	rows, err := s.Store.ListNotificationGroups(r.Context(), limit+1, cursor, latestID, unreadOnly)
 	if err != nil {
 		return err
 	}

@@ -127,7 +127,7 @@ func caseNotificationRecipients(t *testing.T, open Factory) {
 	checkDelivery(member, done, true)
 	checkDelivery(disabled, done, false)
 	checkDelivery(owner, muted, false)
-	checkState(owner, muted, 3)
+	checkState(owner, muted, 1) // three unread events, one group
 	checkState(member, muted, 1)
 	checkState(disabled, muted, 0)
 
@@ -140,7 +140,7 @@ func caseNotificationRecipients(t *testing.T, open Factory) {
 			t.Fatalf("event %d: read time %v, want creation time %v", n.ID, n.ReadAt, n.CreatedAt)
 		}
 	}
-	groups, err := s.ListNotificationGroups(member, 10, nil, muted)
+	groups, err := s.ListNotificationGroups(member, 10, nil, muted, false)
 	if err != nil || len(groups) != 1 || groups[0].Key != group || groups[0].ID != muted || groups[0].EventCount != 4 || groups[0].UnreadCount != 1 || groups[0].ReadAt == nil {
 		t.Fatalf("member groups: %+v, %v", groups, err)
 	}

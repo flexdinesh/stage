@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { inboxRows, mergeInboxPages } from "../src/lib/notification-inbox.ts";
+
+const group = (key, id, extra = {}) => ({
+  key,
+  id,
+  eventCount: 1,
+  unreadCount: 1,
+  currentState: "running",
+  title: key,
+  createdAt: "2026-12-09T00:00:00Z",
+  ...extra,
+});
+
+test("pages merge one group per key, newest page wins, needs input first", () => {
+  const moved = group("task:1", 9);
+  const stale = group("task:1", 3);
+  const waiting = group("task:2", 2, { currentState: "needs_input" });
+  const merged = mergeInboxPages([{ groups: [moved, group("task:3", 5)] }, { groups: [stale, waiting] }]);
+  assert.deepEqual(merged.map((n) => n.key), ["task:2", "task:1", "task:3"]);
+  assert.equal(merged[1], moved);
+});
+
+test("unread follows unreadCount; read groups render read", () => {
+  const rows = inboxRows([group("task:1", 2), group("task:2", 1, { unreadCount: 0 })], new Map(), new Map());
+  assert.deepEqual(rows.map((r) => [r.group.key, r.unread]), [["task:1", true], ["task:2", false]]);
+});
+
+test("a group read this visit stays in the Unread tab, read, after leaving the server's unread list", () => {
+  const read = group("task:1", 4);
+  const kept = new Map([[read.key, read], ["task:2", group("task:2", 3)]]);
+  const rows = inboxRows([group("task:2", 3)], kept, new Map());
+  assert.deepEqual(rows.map((r) => [r.group.key, r.unread, r.group.unreadCount]), [["task:1", false, 0], ["task:2", true, 1]]);
+});
+
+test("a local read hides the marker until refetch, unless a newer event arrived", () => {
+  const readNow = new Map([["task:1", 4], ["task:2", 4]]);
+  const rows = inboxRows([group("task:1", 4), group("task:2", 6)], new Map(), readNow);
+  assert.deepEqual(rows.map((r) => [r.group.key, r.unread]), [["task:2", true], ["task:1", false]]);
+});

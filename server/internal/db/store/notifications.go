@@ -128,9 +128,13 @@ type Notifications interface {
 	// After returns up to limit entries with id > after, ascending; newest
 	// takes the newest ones in the same order.
 	After(ctx context.Context, userID, after int64, limit int, newest bool) ([]Notification, error)
+	// ReadState returns the newest event id and UnreadCount.
 	ReadState(ctx context.Context, userID int64) (latestID int64, unread int, err error)
 	// Groups aggregates entries with id <= upToID before the cursor/limit.
-	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64) ([]NotificationGroup, error)
+	// unreadOnly keeps groups with unread entries and groups currently
+	// needing input.
+	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64, unreadOnly bool) ([]NotificationGroup, error)
+	// UnreadCount counts groups (not entries) with unread entries.
 	UnreadCount(ctx context.Context, userID int64) (int, error)
 	MarkRead(ctx context.Context, userID, upTo int64) error
 	MarkGroupsRead(ctx context.Context, userID int64, groupKeys []string) error

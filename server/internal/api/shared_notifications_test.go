@@ -138,7 +138,8 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 			t.Fatalf("badge %+v, want %d unread with no live needs input", badge, want)
 		}
 	}
-	checkBadge(owner, 3)
+	// Every event is task 12: the badge counts unread groups, not events.
+	checkBadge(owner, 1)
 	checkBadge(member, 1)
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
@@ -173,7 +174,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, replay, true), "unread"); u.Badge != 0 || len(u.Tags) != 0 {
 		t.Fatalf("second device failed to clear the recipient snapshot: %+v", u)
 	}
-	checkBadge(owner, 3)
+	checkBadge(owner, 1)
 	reconnect := open(memberDevice, done)
 	if row := decodeEvent[streamRow](t, nextSSE(t, reconnect, true), "notification"); row.ID != waiting || !row.Read {
 		t.Fatalf("reconnect after read: %+v", row)
@@ -232,7 +233,7 @@ func TestSharedPushBindingLifecycle(t *testing.T) {
 	}
 	var payload notify.Payload
 	redeem(owner, first.Binding, 200, &payload)
-	if payload.Body != "Private work title" || payload.Badge != 2 {
+	if payload.Body != "Private work title" || payload.Badge != 1 { // one unread group (task 12)
 		t.Fatalf("resolved recipient payload: %+v", payload)
 	}
 	redeem(member, first.Binding, 204, nil)

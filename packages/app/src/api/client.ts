@@ -438,8 +438,8 @@ export function createApi(transport: Transport) {
     badge: () => apiFetch<Badge>("/badge"),
     notifications: (q: { limit?: number; before?: number | undefined; group?: string } = {}) =>
       apiFetch<NotificationPage>(`/notifications${toQuery({ limit: q.limit, before: q.before, group: q.group })}`),
-    notificationGroups: (q: { limit?: number; cursor?: string | undefined } = {}) =>
-      apiFetch<NotificationGroupPage>(`/notifications/groups${toQuery({ limit: q.limit, cursor: q.cursor })}`),
+    notificationGroups: (q: { limit?: number; cursor?: string | undefined; filter?: "unread" | undefined } = {}) =>
+      apiFetch<NotificationGroupPage>(`/notifications/groups${toQuery({ limit: q.limit, cursor: q.cursor, filter: q.filter })}`),
     markNotificationsRead: (upTo: number) => apiSend("/notifications/read", post({ upTo })),
     markNotificationGroupsRead: (groups: string[]) => apiSend("/notifications/read", post({ groups })),
     unreadNotificationTags: () => apiFetch<UnreadNotificationTags>("/notifications/unread-tags"),

@@ -1481,7 +1481,7 @@ func TestNotificationsInbox(t *testing.T) {
 	}
 	var pg page
 	e.must("GET", "/api/notifications?limit=2", nil, 200, &pg)
-	if len(pg.Notifications) != 2 || pg.Notifications[0].ID != ids[2] || pg.Unread != 3 ||
+	if len(pg.Notifications) != 2 || pg.Notifications[0].ID != ids[2] || pg.Unread != 1 || // one session group
 		pg.NextBefore == nil || *pg.NextBefore != ids[1] {
 		t.Fatalf("first page %+v", pg)
 	}
@@ -1580,7 +1580,7 @@ func TestNotificationGroups(t *testing.T) {
 	}
 	e.must("GET", "/api/notifications/groups?limit=1", nil, 200, &pg)
 	if len(pg.Groups) != 1 || pg.Groups[0].Key != "session:1:ext-1" || pg.Groups[0].EventCount != 2 ||
-		pg.Groups[0].UnreadCount != 2 || pg.LatestID != latest || pg.Unread != 3 || pg.NextCursor == nil {
+		pg.Groups[0].UnreadCount != 2 || pg.LatestID != latest || pg.Unread != 2 || pg.NextCursor == nil { // two session groups
 		t.Fatalf("first group page: %+v", pg)
 	}
 	if l := pg.Groups[0].Links; l.Native != t3.AppThreadURL(t3.FakeEnvironmentID, threads[0]) || l.Web != "https://worker.example/"+threads[0] {
@@ -1589,6 +1589,12 @@ func TestNotificationGroups(t *testing.T) {
 	e.must("GET", "/api/notifications/groups?limit=1&cursor="+url.QueryEscape(*pg.NextCursor), nil, 200, &pg)
 	if len(pg.Groups) != 1 || pg.Groups[0].Key != "session:1:ext-2" || pg.NextCursor != nil {
 		t.Fatalf("next group page: %+v", pg)
+	}
+	e.must("GET", "/api/notifications/groups?filter=read", nil, 400, nil)
+	e.must("POST", "/api/notifications/read", map[string]any{"groups": []string{"session:1:ext-2"}}, 204, nil)
+	e.must("GET", "/api/notifications/groups?filter=unread", nil, 200, &pg)
+	if len(pg.Groups) != 1 || pg.Groups[0].Key != "session:1:ext-1" || pg.Unread != 1 {
+		t.Fatalf("unread filter: %+v", pg)
 	}
 	var history struct {
 		Notifications []db.Notification `json:"notifications"`

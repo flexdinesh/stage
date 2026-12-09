@@ -600,7 +600,7 @@ func TestTaskNotificationGroupSurvivesSessionChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := store.ListNotificationGroups(ctx, 10, nil, latest)
+	groups, err := store.ListNotificationGroups(ctx, 10, nil, latest, false)
 	if err != nil || len(groups) != 1 || groups[0].Key != fmt.Sprintf("task:%d", task.ID) || groups[0].EventCount != 2 ||
 		groups[0].TaskID == nil || *groups[0].TaskID != task.ID {
 		t.Fatalf("task lost stable notification group: %+v %v", groups, err)
