@@ -1,4 +1,4 @@
-import type { Review, SessionActivity, Task, TaskState, TaskStatus, UpdateTaskRequest } from "../api/types.ts";
+import type { FinishedBy, Review, SessionActivity, Task, TaskState, TaskStatus, UpdateTaskRequest } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { isRetired } from "./harnesses.ts";
 
@@ -6,7 +6,7 @@ const STARTABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "ca
 const ACTIVE: readonly TaskState[] = ["launching", "running", "needs_input"];
 
 /** POST /tasks/:id/start allowed (never for a replaced connection). Blocked tasks require user completion of every need. */
-export const canStart = (t: Task) => !isRetired(t) && t.acceptanceId === null && t.readiness !== "blocked" && (t.treeStatus === null || t.treeStatus === "open") && STARTABLE.includes(t.state);
+export const canStart = (t: Task) => !isRetired(t) && t.acceptanceId === null && t.closedAt === null && t.readiness !== "blocked" && (t.treeStatus === null || t.treeStatus === "open") && STARTABLE.includes(t.state);
 /** Backlog tree member with a need not accepted yet: it starts when every need is completed. */
 export const isWaiting = (t: Task) => t.readiness === "blocked";
 
@@ -20,6 +20,17 @@ export const canStop = (t: Task) => !isRetired(t) && t.externalSessionId !== nul
 export const isFullyEditable = (t: Task) => t.state === "backlog";
 /** Accepted: satisfies dependents until explicitly reopened. */
 export const isFinal = (t: Task) => t.acceptanceId !== null;
+/** Closed (ADR 0031): a decision not to do it; it never releases dependents and refuses changes until reopened. */
+export const isClosed = (t: Pick<Task, "closedAt">) => t.closedAt !== null;
+/** When the task reached its outcome: its acceptance, else its close; null while open. Completed groups sort on it. */
+export const outcomeAt = (t: Pick<Task, "completedAt" | "closedAt">): string | null => t.completedAt ?? t.closedAt;
+/** Why Close is refused now ("Stop it first."); null when it can close. A completed task is reopened first. */
+export function closeBlock(t: Pick<Task, "state" | "acceptanceId" | "closedAt">): string | null {
+  if (t.closedAt !== null) return "Already closed.";
+  if (t.acceptanceId !== null) return "Reopen it first: a completed task does not close.";
+  if (ACTIVE.includes(t.state)) return "Stop it first: a running task or one waiting on input does not close.";
+  return null;
+}
 
 /** The review policy in the UI's words. */
 export const REVIEW_LABELS: Record<Review, string> = { optional: "Agent may complete", required: "Review required" };
@@ -37,22 +48,72 @@ export const heldForReview = (t: Pick<Task, "state" | "acceptanceId" | "effectiv
 /** A status chip: the task's one status (see `TaskStatus`). */
 export type StatusChip = TaskStatus;
 
-/**
- * A task's status chip: its server-derived `status`. A ready task its connection cannot launch (`blocked`, from
- * launchBlock) is not ready: it reads backlog.
- */
-export function statusChip(t: Pick<Task, "status">, { blocked = false }: { blocked?: boolean } = {}): StatusChip {
-  return blocked && t.status === "ready" ? "backlog" : t.status;
+/** A task's status chip: its server-derived `status`. */
+export const statusChip = (t: Pick<Task, "status">): StatusChip => t.status;
+
+/** A status chip for work not started yet (backlog): phone rows draw its marker hollow. */
+export const notStarted = (c: StatusChip): boolean => c === "backlog";
+
+/** The status an open (neither completed nor closed) task has, as the server derives it from its execution state. */
+export function openStatus(t: Pick<Task, "state">): TaskStatus {
+  switch (t.state) {
+    case "done":
+      return "to_review";
+    case "launching":
+    case "running":
+      return "running";
+    case "interrupted":
+    case "cancelled":
+    case "failed":
+      return "failed";
+    default:
+      return t.state;
+  }
 }
 
-/** A status chip for work not started yet (backlog, blocked): phone rows draw its marker hollow. */
-export const notStarted = (c: StatusChip): boolean => c === "backlog" || c === "blocked";
+/** "need #3 closed", "needs #3, #5 closed". */
+const closedNeedsText = (ids: readonly number[]) => `need${ids.length === 1 ? "" : "s"} ${ids.map((id) => `#${id}`).join(", ")} closed`;
 
-/** The status an open (not completed) task has, as the server derives it from its state and readiness. */
-export function openStatus(t: Pick<Task, "state" | "readiness">): TaskStatus {
-  if (t.state === "done") return "to_review";
-  if (t.state === "backlog") return t.readiness ?? "backlog";
-  return t.state;
+/**
+ * The detail beside a status chip that the chip no longer carries (ADR 0031), as mono meta: a backlog task's readiness
+ * ("ready", "blocked", "blocked · need #4 closed"), "launching", or how a failed run ended ("interrupted",
+ * "cancelled"). `blocked`: its connection cannot launch it now, so a ready task carries no "ready". Null when none.
+ */
+export function statusTag(t: Pick<Task, "status" | "state" | "readiness" | "closedNeeds">, { blocked = false }: { blocked?: boolean } = {}): string | null {
+  switch (t.status) {
+    case "backlog":
+      if (t.closedNeeds.length > 0) return `blocked · ${closedNeedsText(t.closedNeeds)}`;
+      if (t.readiness === "blocked") return "blocked";
+      return t.readiness === "ready" && !blocked ? "ready" : null;
+    case "running":
+      return t.state === "launching" ? "launching" : null;
+    case "failed":
+      return t.state === "interrupted" || t.state === "cancelled" ? t.state : null;
+    default:
+      return null;
+  }
+}
+
+/** A tag's tooltip, where its word alone says too little. */
+export const statusTagTitle = (tag: string): string | undefined =>
+  tag === "launching" ? "Launch not confirmed yet." : tag.startsWith("blocked · ") ? "A closed need never releases its dependents: remove the need or close this task." : undefined;
+
+const BY: Record<FinishedBy, string> = { user: "you", agent: "agent", system: "Stage" };
+
+/** "you", "agent" or "Stage": who finished it, as provenance reads it. */
+export const finishedByLabel = (by: FinishedBy) => BY[by];
+
+/**
+ * The provenance line of a finished task (ADR 0031): `completed by agent`, `closed by you · "reason"`, `closed with
+ * tree`; null while open or when the server names no one.
+ */
+export function outcomeProvenance(t: Pick<Task, "status" | "completedBy" | "closedBy" | "closeReason" | "closedWithTree">): string | null {
+  if (t.status === "completed") return t.completedBy === null ? null : `completed by ${BY[t.completedBy]}`;
+  if (t.status !== "closed") return null;
+  if (t.closedWithTree) return "closed with tree";
+  if (t.closedBy === null) return null;
+  const reason = t.closeReason === null || t.closeReason.trim() === "" ? "" : ` · "${t.closeReason.trim()}"`;
+  return `closed by ${BY[t.closedBy]}${reason}`;
 }
 
 const SESSION_ACTIVITY_META: Record<SessionActivity, string> = { active: "session active", needs_input: "session needs input" };

@@ -44,7 +44,12 @@ func (s *server) changeAcceptance(w http.ResponseWriter, r *http.Request, reopen
 		return err
 	}
 	in.CallerSession = caller
-	result, err := s.Store.ChangeAcceptance(r.Context(), id, in, reopen)
+	var result db.AcceptanceResult
+	if reopen {
+		result, err = s.Store.ReopenTask(r.Context(), id, in)
+	} else {
+		result, err = s.Store.ChangeAcceptance(r.Context(), id, in, false)
+	}
 	if err != nil {
 		return err
 	}

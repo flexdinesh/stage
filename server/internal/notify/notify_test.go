@@ -798,7 +798,7 @@ func TestCompletionNotifications(t *testing.T) {
 	rows = append(rows, got...)
 
 	// A closed tree releases nothing, and completes nothing.
-	if _, err := store.SetTreeStatus(ctx, tree.ID, db.TreeDone); err != nil {
+	if _, err := store.FinishTree(ctx, tree.ID, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	n.handle(ctx, event{completed: &completion{TaskID: second.ID, AcceptanceID: secondAcceptance}})
@@ -809,7 +809,7 @@ func TestCompletionNotifications(t *testing.T) {
 	rows = append(rows, got...)
 
 	// The filter applies per event.
-	if _, err := store.SetTreeStatus(ctx, tree.ID, db.TreeOpen); err != nil {
+	if _, err := store.ReopenTree(ctx, tree.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SetNotifyEvents(ctx, []db.NotificationEvent{db.EventTreeCompleted}); err != nil {

@@ -446,7 +446,7 @@ func taskURL(id string, event db.NotificationEvent) string {
 
 // completionRecords: completed while c's acceptance is still the task's
 // current one, plus tree_completed when every member of its open tree is
-// accepted and c's acceptance is the newest of them (so concurrent last
+// completed or closed and c's acceptance is the newest of them (so concurrent last
 // completions record the tree once; a reopen starts a new episode).
 func completionRecords(ctx context.Context, store *db.Store, c completion) ([]db.NewNotification, error) {
 	t, err := store.GetTask(ctx, c.TaskID)
@@ -468,7 +468,12 @@ func completionRecords(ctx context.Context, store *db.Store, c completion) ([]db
 	if tree.Status != db.TreeOpen {
 		return recs, nil
 	}
+	// Every member completed or closed (ADR 0031), with c's acceptance the
+	// newest; a tree with every member closed records no tree_completed.
 	for _, m := range tree.Tasks {
+		if m.ClosedAt != nil {
+			continue
+		}
 		if m.AcceptanceID == nil || *m.AcceptanceID > accepted {
 			return recs, nil
 		}

@@ -305,7 +305,10 @@ export function TaskRoute() {
           <Button onClick={() => setForm("duplicate")}>
             Duplicate
           </Button>
-          <Button onClick={() => setForm("edit")}>Edit</Button>
+          {/* A closed task accepts no edits (409 finished) until it is reopened. */}
+          <Button disabled={task.closedAt !== null} title={task.closedAt === null ? undefined : "Reopen it first: a closed task accepts no changes."} onClick={() => setForm("edit")}>
+            Edit
+          </Button>
           {/* Archive (standalone tasks; a member closes with its tree), then Delete far right, only before it ever started. */}
           {archived ? (
             <Button className="ml-auto" busy={archive.isPending} onClick={() => archive.mutate(false)}>
@@ -379,7 +382,7 @@ export function TaskRoute() {
 function StatePanel({ task, className }: { task: TaskDetail; className: string }) {
   return (
     <Panel title="State" className={className}>
-      <StateControl task={task} tree={task.tree} reply={task.finalReply?.text} />
+      <StateControl task={task} reply={task.finalReply?.text} />
     </Panel>
   );
 }
@@ -461,6 +464,11 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
         <Detail label="Completed">
           <RelTime at={task.completedAt} />
         </Detail>
+        {task.closedAt === null ? null : (
+          <Detail label="Closed">
+            <RelTime at={task.closedAt} />
+          </Detail>
+        )}
       </Details>
     </Panel>
   );

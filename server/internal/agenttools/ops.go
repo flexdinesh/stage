@@ -622,8 +622,8 @@ type TaskRow struct {
 	ID           int64        `json:"id"`
 	Title        string       `json:"title"`
 	State        db.TaskState `json:"state"`
-	// Status is the task's one status (ADR 0030): completed, to_review,
-	// readiness or the execution state.
+	// Status is the task's one status (ADR 0031): backlog, running,
+	// needs_input, to_review, failed, completed or closed.
 	Status            db.TaskStatus `json:"status"`
 	ProjectID         int64         `json:"projectId"`
 	Project           string        `json:"project"`
@@ -633,7 +633,7 @@ type TaskRow struct {
 	// Readiness: blocked | ready for a backlog tree member, ready for a
 	// standalone backlog task run by agent.
 	Readiness  *db.Readiness  `json:"readiness,omitempty"`
-	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | done | archived)
+	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | completed | closed)
 	Archived   bool           `json:"archived,omitempty"`
 	ScheduleID *int64         `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
@@ -678,7 +678,7 @@ type ListTasksArgs struct {
 	From          string         `json:"from,omitempty" jsonschema:"createdAt >= from: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	To            string         `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
 	CompletedFrom string         `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	Closed        string         `json:"closed,omitempty" jsonschema:"false (default: open tasks only) | true (archived, or in a done or archived tree) | all"`
+	Finished      string         `json:"finished,omitempty" jsonschema:"false (default: open tasks only) | true (archived, or in a completed, closed or archived tree) | all"`
 	Readiness     string         `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
 	Limit         int            `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
 }
@@ -714,12 +714,12 @@ func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) 
 	if q.CompletedFrom, err = parseTime("completedFrom", a.CompletedFrom); err != nil {
 		return TasksOut{}, err
 	}
-	switch a.Closed {
+	switch a.Finished {
 	case "", "false":
 	case "true", "all":
-		q.Closed = a.Closed
+		q.Finished = a.Finished
 	default:
-		return TasksOut{}, fmt.Errorf("invalid closed %q (want false|true|all)", a.Closed)
+		return TasksOut{}, fmt.Errorf("invalid finished %q (want false|true|all)", a.Finished)
 	}
 	switch a.Readiness {
 	case "", string(db.ReadinessReady), string(db.ReadinessBlocked):
@@ -1000,12 +1000,23 @@ func (o *Ops) DeleteTask(ctx context.Context, a IDArgs) (DeletedOut, error) {
 
 // ArchiveTaskArgs is archive_task.
 type ArchiveTaskArgs struct {
-	ID       int64 `json:"id" jsonschema:"task id (standalone; a tree member is closed with its tree)"`
+	ID       int64 `json:"id" jsonschema:"task id (standalone; archive a tree member's tree instead)"`
 	Archived *bool `json:"archived,omitempty" jsonschema:"true (default) archives; false unarchives"`
 }
 
 func (o *Ops) ArchiveTask(ctx context.Context, a ArchiveTaskArgs) (client.Task, error) {
 	return o.Client.ArchiveTask(ctx, a.ID, a.Archived == nil || *a.Archived)
+}
+
+// CloseTaskArgs is close_task (ADR 0031).
+type CloseTaskArgs struct {
+	ID        int64  `json:"id" jsonschema:"task id"`
+	Reason    string `json:"reason" jsonschema:"required: why the work will not be done (up to 16 KiB)"`
+	RequestID string `json:"requestId,omitempty" jsonschema:"idempotency key"`
+}
+
+func (o *Ops) CloseTask(ctx context.Context, a CloseTaskArgs) (client.TaskClose, error) {
+	return o.Client.CloseTask(ctx, a.ID, db.CloseRequest{RequestID: a.RequestID, Reason: a.Reason})
 }
 
 func (o *Ops) StartTask(ctx context.Context, a IDArgs) (client.Task, error) {

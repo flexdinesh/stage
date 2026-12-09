@@ -49,7 +49,7 @@ func TestWorkToolsFinishOwnTaskReadOwnSession(t *testing.T) {
 	var reported struct {
 		AcceptanceID *int64 `json:"acceptanceId"`
 	}
-	mustCall(t, envCaller, "report_task", map[string]any{"taskId": worker.ID, "state": "done", "summary": "Verified by the worker.", "requestId": "own-report"}, &reported)
+	mustCall(t, envCaller, "report_task", map[string]any{"taskId": worker.ID, "state": "completed", "summary": "Verified by the worker.", "requestId": "own-report"}, &reported)
 	if reported.AcceptanceID == nil {
 		t.Fatalf("report_task %+v", reported)
 	}

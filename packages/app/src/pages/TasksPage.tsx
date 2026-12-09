@@ -26,12 +26,15 @@ import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
 import { mergeCompleted, completedWindowStart } from "../lib/completed.ts";
 
-/** Open: work not yet closed (with the last 7 days completed); Closed: archived tasks and members of closed trees. */
-type View = "open" | "closed" | "all";
+/**
+ * Open: work not archived and outside finished trees (with the last 7 days completed or closed); Finished: archived
+ * tasks and members of completed or closed trees.
+ */
+type View = "open" | "finished" | "all";
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
+  { value: "finished", label: "Finished" },
   { value: "all", label: "All" },
 ];
 
@@ -94,7 +97,7 @@ export function TasksPage() {
         {view === "open" ? (
           <OpenTasks tree={tree} selected={parseGroupKey(params.get("state"))} onSelect={(k) => setParam("state", k)} />
         ) : (
-          <ClosedTasks view={view} tree={tree} />
+          <FinishedTasks view={view} tree={tree} />
         )}
       </CompletionLinger>
     </>
@@ -196,7 +199,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
   );
 }
 
-/** Completed before the window, newest completion first, a page at a time on request. */
+/** Completed or closed before the window, newest first, a page at a time on request. */
 function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree: TreeFilter; showProject: boolean }) {
   const scope = useScope();
   const [requested, setRequested] = useState(false);
@@ -224,19 +227,19 @@ function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree
   );
 }
 
-/** Closed or all work: every task (or only those outside trees) in one panel, a page at a time. */
-function ClosedTasks({ view, tree }: { view: "closed" | "all"; tree: TreeFilter }) {
+/** Finished or all work: every task (or only those outside trees) in one panel, a page at a time. */
+function FinishedTasks({ view, tree }: { view: "finished" | "all"; tree: TreeFilter }) {
   const scope = useScope();
   const scoped = scope.projectId !== null;
-  const tasks = useTaskPages({ closed: view === "closed" ? "true" : "all", ...(tree === "none" ? { tree: "none" } : {}), ...scope.query });
+  const tasks = useTaskPages({ finished: view === "finished" ? "true" : "all", ...(tree === "none" ? { tree: "none" } : {}), ...scope.query });
   const pages = tasks.data?.pages ?? [];
   const listed = pageRows(pages.map((p) => p.tasks));
   const total = pages.at(-1)?.total ?? 0;
   const empty =
     tree === "none"
       ? "Nothing here outside trees. Trees lists tree members."
-      : view === "closed"
-        ? "Nothing closed. Archived tasks and tasks of done or archived trees land here."
+      : view === "finished"
+        ? "Nothing finished. Archived tasks and tasks of completed or closed trees land here."
         : "No tasks yet. Create one with New task.";
   return (
     <QueryState

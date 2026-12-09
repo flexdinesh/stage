@@ -1,6 +1,6 @@
-import type { Review, RunBy, Task, TaskStatus, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
+import type { Review, RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
 import { age, relativeTime } from "./format.ts";
-import { REVIEW_LABELS } from "./tasks.ts";
+import { finishedByLabel, REVIEW_LABELS, type StatusChip } from "./tasks.ts";
 
 /** What layout and graph helpers need of a member. */
 type Node = Pick<Task, "id" | "needs">;
@@ -84,7 +84,7 @@ export function needCandidates<T extends Node>(nodes: readonly T[], taskId: numb
 
 // ---- Graph ----
 
-/** A level's execution step: live work (or a ready task) in it, every member completed, or still waiting. */
+/** A level's execution step: live work (or a ready task) in it, every member completed or closed, or still waiting. */
 export type BandState = "now" | "done" | "waits";
 
 export function bandState(members: readonly Member[]): BandState {
@@ -92,16 +92,19 @@ export function bandState(members: readonly Member[]): BandState {
     (m) => m.state === "launching" || m.state === "running" || m.state === "needs_input" || (m.state === "backlog" && m.readiness === "ready"),
   );
   if (live) return "now";
-  if (members.length > 0 && members.every((m) => m.acceptanceId !== null)) return "done";
+  if (members.length > 0 && members.every((m) => m.acceptanceId !== null || m.closedAt !== null)) return "done";
   return "waits";
 }
 
-/** A need edge: met once the need completes, failed while it failed (dependents stay blocked), else waiting. */
+/**
+ * A need edge: met once the need completes, failed while it failed or is closed (a closed need never releases its
+ * dependents), else waiting.
+ */
 export type EdgeState = "met" | "waiting" | "failed";
 
-export function edgeState(need: Pick<Task, "state" | "acceptanceId">): EdgeState {
-  if (need.acceptanceId !== null) return "met";
-  if (need.state === "failed" || need.state === "interrupted" || need.state === "cancelled") return "failed";
+export function edgeState(need: Pick<Task, "status">): EdgeState {
+  if (need.status === "completed") return "met";
+  if (need.status === "failed" || need.status === "closed") return "failed";
   return "waiting";
 }
 
@@ -165,37 +168,34 @@ export function graphLayout<T extends Node>(nodes: readonly T[], size: GraphSize
 // ---- Roll-up ----
 
 /** What a member needs to roll up. */
-type Member = Pick<Task, "state" | "readiness" | "acceptanceId">;
+type Member = Pick<Task, "state" | "readiness" | "acceptanceId" | "closedAt">;
 
-/** Member counts by state; blocked and ready split backlog (same shape the server returns on tree lists). */
-export function countMembers(members: readonly Member[]): TreeCounts {
-  const c: TreeCounts = {
-    total: members.length,
-    backlog: 0,
-    blocked: 0,
-    ready: 0,
-    launching: 0,
-    running: 0,
-    needsInput: 0,
-    done: 0,
-    completed: 0,
-    failed: 0,
-    interrupted: 0,
-    cancelled: 0,
-  };
+/** Member counts by status; blocked and ready split backlog (same shape the server returns on tree lists). */
+export function countMembers(members: readonly Pick<Task, "status" | "readiness">[]): TreeCounts {
+  const c: TreeCounts = { total: members.length, backlog: 0, blocked: 0, ready: 0, running: 0, needsInput: 0, toReview: 0, failed: 0, completed: 0, closed: 0 };
   for (const m of members) {
-    if (m.acceptanceId !== null) c.completed++;
-    else if (m.state === "needs_input") c.needsInput++;
-    else c[m.state]++;
-    if (m.state === "backlog" && m.readiness === "blocked") c.blocked++;
-    if (m.state === "backlog" && m.readiness === "ready") c.ready++;
+    switch (m.status) {
+      case "backlog":
+        c.backlog++;
+        if (m.readiness === "blocked") c.blocked++;
+        if (m.readiness === "ready") c.ready++;
+        break;
+      case "needs_input":
+        c.needsInput++;
+        break;
+      case "to_review":
+        c.toReview++;
+        break;
+      default:
+        c[m.status]++;
+    }
   }
   return c;
 }
 
 /** One stretch of the state progress bar. `hollow` stretches have not started (blocked or waiting backlog). */
 export interface Segment {
-  key: "completed" | "done" | "running" | "needs_input" | "failed" | "ready" | "waiting" | "cancelled";
+  key: "completed" | "closed" | "to_review" | "running" | "needs_input" | "failed" | "ready" | "waiting";
   label: string;
   tone: "ok" | "done" | "run" | "need" | "bad" | "idle";
   count: number;
@@ -220,33 +220,31 @@ export interface Rollup {
 }
 
 export function treeRollup(counts: TreeCounts): Rollup {
-  const failed = counts.failed + counts.interrupted;
-  const running = counts.running + counts.launching;
   const waiting = counts.backlog - counts.ready;
   const all: Segment[] = [
     { key: "completed", label: "completed", tone: "ok", count: counts.completed, hollow: false },
-    { key: "done", label: "done", tone: "done", count: counts.done, hollow: false },
-    { key: "running", label: "running", tone: "run", count: running, hollow: false },
+    { key: "closed", label: "closed", tone: "idle", count: counts.closed, hollow: false },
+    { key: "to_review", label: "to review", tone: "done", count: counts.toReview, hollow: false },
+    { key: "running", label: "running", tone: "run", count: counts.running, hollow: false },
     { key: "needs_input", label: "needs input", tone: "need", count: counts.needsInput, hollow: false },
-    { key: "failed", label: "failed", tone: "bad", count: failed, hollow: false },
+    { key: "failed", label: "failed", tone: "bad", count: counts.failed, hollow: false },
     { key: "ready", label: "ready", tone: "idle", count: counts.ready, hollow: false },
     { key: "waiting", label: counts.blocked > 0 ? "blocked" : "backlog", tone: "idle", count: waiting, hollow: true },
-    { key: "cancelled", label: "cancelled", tone: "idle", count: counts.cancelled, hollow: false },
   ];
   const next: NextAction =
     counts.needsInput > 0
       ? { kind: "answer", count: counts.needsInput }
       : counts.ready > 0
         ? { kind: "start", count: counts.ready }
-        : failed > 0
-          ? { kind: "retry", count: failed }
-          : counts.done > 0
-            ? { kind: "complete", count: counts.done }
-            : running > 0
-              ? { kind: "running", count: running }
-              : waiting + counts.cancelled > 0
-                ? { kind: "waiting", count: waiting + counts.cancelled }
-                : { kind: "done", count: counts.completed };
+        : counts.failed > 0
+          ? { kind: "retry", count: counts.failed }
+          : counts.toReview > 0
+            ? { kind: "complete", count: counts.toReview }
+            : counts.running > 0
+              ? { kind: "running", count: counts.running }
+              : waiting > 0
+                ? { kind: "waiting", count: waiting }
+                : { kind: "done", count: counts.completed + counts.closed };
   return { counts, segments: all.filter((s) => s.count > 0), next };
 }
 
@@ -267,7 +265,7 @@ const NEXT_GROUP: Record<NextAction["kind"], TreeGroupKey> = {
 
 export const parseTreeGroup = (v: string | null): TreeGroupKey | null => TREE_GROUP_KEYS.find((k) => k === v) ?? null;
 
-/** A tree enters Completed when all members are accepted. Otherwise it follows its next step. */
+/** A tree enters Completed when every member is completed or closed. Otherwise it follows its next step. */
 export function treeGroup(tree: Pick<TreeSummary, "counts" | "completedAt">): TreeGroupKey {
   if (tree.completedAt !== null) return "completed";
   if (tree.counts.total === 0) return "waiting";
@@ -280,7 +278,7 @@ export function byTreeGroup<T extends Pick<TreeSummary, "id" | "createdAt" | "co
   return trees.toSorted((a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id);
 }
 
-/** "7 tasks: 2 completed, 1 running, 4 blocked" (state bar label). */
+/** "7 tasks: 2 completed, 1 closed, 4 blocked" (state bar label). */
 export function rollupLabel(r: Rollup): string {
   const n = r.counts.total;
   const parts = r.segments.map((s) => `${s.count} ${s.label}`);
@@ -355,24 +353,17 @@ export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, .
   return tree.review === "required" ? [...parts, "review required"] : parts;
 }
 
-/** A member's node label: ready / blocked for backlog members with readiness, else its task state. */
-export type NodeState = Task["state"] | "ready" | "blocked";
-
-export function nodeState(t: Pick<Task, "state" | "readiness" | "acceptanceId">): NodeState {
-  if (t.state === "backlog" && t.readiness !== null) return t.readiness;
-  return t.state;
-}
-
 /** What inState reads of a member. */
-type Timed = Pick<Task, "state" | "readiness" | "stateSince" | "readyAt" | "createdAt" | "launchedAt" | "finishedAt">;
+type Timed = Pick<Task, "state" | "readiness" | "stateSince" | "readyAt" | "createdAt" | "launchedAt" | "finishedAt" | "closedAt">;
 
 /**
  * A member's time in its current state, for tree rows: "running 18m", "waiting 6m", "done 22h ago",
- * "ready 3h", "queued 2d". `at` is the instant it counts from (exact time on hover). `blocked`: its connection cannot
- * launch it now, so a ready task reads queued.
+ * "ready 3h", "queued 2d", "closed 1d ago". `at` is the instant it counts from (exact time on hover). `blocked`: its
+ * connection cannot launch it now, so a ready task reads queued.
  */
 export function inState(t: Timed, now: number = Date.now(), { blocked = false }: { blocked?: boolean } = {}): { text: string; at: string } {
   const since = (fallback: string | null) => t.stateSince ?? fallback ?? t.createdAt;
+  if (t.closedAt !== null) return { text: `closed ${relativeTime(t.closedAt, now)}`, at: t.closedAt };
   switch (t.state) {
     case "done": {
       const at = t.finishedAt ?? since(null);
@@ -407,49 +398,59 @@ export function inState(t: Timed, now: number = Date.now(), { blocked = false }:
 
 /**
  * A narrow member row's state lead: the time in state ("ready 3h", "waiting 6m", "running 18m"), which starts with the
- * state, except where the status says more than the time: blocked (its needs follow), to review and completed.
+ * state, except where the status says more than the time: blocked (its tag, its needs follow), to review, completed
+ * and closed.
  */
-export function memberLeadText(chip: TaskStatus, whenText: string): string {
-  if (chip === "blocked") return "blocked";
+export function memberLeadText(chip: StatusChip, tag: string | null, whenText: string): string {
+  if (chip === "backlog" && tag !== null && tag.startsWith("blocked")) return tag;
   if (chip === "to_review") return "to review";
   if (chip === "completed") return "completed";
+  if (chip === "closed") return "closed";
   return whenText;
 }
 
-/** Every member completed. */
-export const treeCompleted = (tasks: readonly Pick<Task, "state" | "acceptanceId">[]) => tasks.length > 0 && tasks.every((t) => t.acceptanceId !== null);
+/** Every member completed or closed, at least one completed. */
+export const treeCompleted = (tasks: readonly Pick<Task, "status">[]) =>
+  tasks.some((t) => t.status === "completed") && tasks.every((t) => t.status === "completed" || t.status === "closed");
 
-/** Marked done or archived: nothing starts, structure is read-only, members leave the Dashboard. */
+/** Completed or closed (ADR 0031): nothing starts, the tree and its members refuse changes until reopened. */
 export const treeClosed = (tree: Pick<Tree, "status">) => tree.status !== "open";
 
 /**
- * Chip text for a closed tree: "archived", or "done" with what was left ("done · 2 not run · 1 cancelled"); null
- * while open.
+ * A finished tree's chip: completed in green, closed in grey; null while open. `allFinished`: every member is completed
+ * or closed, so an open tree still reads completed in lists.
  */
-export function closedLabel(tree: Pick<Tree, "status">, counts: TreeCounts): string | null {
-  if (tree.status === "archived") return "archived";
-  if (tree.status !== "done") return null;
-  const left: [number, string][] = [
-    [counts.backlog, "not run"],
-    [counts.failed, "failed"],
-    [counts.interrupted, "interrupted"],
-    [counts.cancelled, "cancelled"],
-  ];
-  return ["done", ...left.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`)].join(" · ");
+export function treeOutcomeChip(tree: Pick<Tree, "status">, allFinished = false): { label: string; tone: "ok" | "idle" } | null {
+  if (tree.status === "completed" || (tree.status === "open" && allFinished)) return { label: "completed", tone: "ok" };
+  if (tree.status === "closed") return { label: "closed", tone: "idle" };
+  return null;
 }
 
-/** Why the tree cannot be marked done or archived ("#4 is running"); null when no member is in progress. */
-export function closeBlocker(tasks: readonly Pick<Task, "id" | "state">[]): string | null {
-  const busy = tasks.toSorted((a, b) => a.id - b.id).find((t) => t.state === "launching" || t.state === "running" || t.state === "needs_input");
+/** Who finished the tree and why: `closed by you · "approach abandoned"`; null while open or when no one is named. */
+export function treeProvenance(tree: Pick<Tree, "status" | "finishedBy" | "finishReason">): string | null {
+  if (tree.status === "open" || tree.finishedBy === null) return null;
+  const reason = tree.finishReason === null || tree.finishReason.trim() === "" ? "" : ` · "${tree.finishReason.trim()}"`;
+  return `${tree.status} by ${finishedByLabel(tree.finishedBy)}${reason}`;
+}
+
+/** Why the tree cannot be completed or closed ("#4 is running"); null when no member is in progress. */
+export function closeBlocker(tasks: readonly Pick<Task, "id" | "state" | "closedAt">[]): string | null {
+  const busy = tasks
+    .toSorted((a, b) => a.id - b.id)
+    .find((t) => t.closedAt === null && (t.state === "launching" || t.state === "running" || t.state === "needs_input"));
   if (busy === undefined) return null;
   return busy.state === "needs_input" ? `#${busy.id} needs input` : `#${busy.id} is ${busy.state}`;
 }
 
-/** Row chip for a closed task: archived, or its tree done or archived; null when open. */
+/** Members a Complete tree or Close tree would close with it: neither completed nor closed. */
+export const closedWithTree = <T extends Pick<Task, "status">>(tasks: readonly T[]): T[] =>
+  tasks.filter((t) => t.status !== "completed" && t.status !== "closed");
+
+/** Row chip for a finished task: archived, or its tree completed or closed; null when open. */
 export function taskClosedLabel(t: Pick<Task, "archivedAt" | "treeStatus">): string | null {
   if (t.archivedAt !== null) return "archived";
-  if (t.treeStatus === "done") return "tree done";
-  if (t.treeStatus === "archived") return "tree archived";
+  if (t.treeStatus === "completed") return "tree completed";
+  if (t.treeStatus === "closed") return "tree closed";
   return null;
 }
 

@@ -3,7 +3,7 @@ import { shortDate } from "../lib/format.ts";
 import { ErrorText, ListDivider, LoadMoreRow } from "./ui.tsx";
 
 /**
- * The tail of a Completed group: work completed before the window `since`, read a page at a time on request. Before
+ * The tail of a Completed group: work completed or closed before the window `since`, read a page at a time on request. Before
  * the first page it is only the Load older control; after, a "Before <date>" divider, the rows (`children`) and the
  * control while more remain. The control keeps its place in the tree across both, so keyboard focus stays on it.
  */
@@ -34,7 +34,7 @@ export function OlderCompleted({
   const date = shortDate(since);
   return (
     <>
-      {loaded ? <ListDivider>{count === 0 ? `Nothing completed before ${date}` : `Before ${date}`}</ListDivider> : null}
+      {loaded ? <ListDivider>{count === 0 ? `Nothing finished before ${date}` : `Before ${date}`}</ListDivider> : null}
       {loaded && count > 0 ? children : null}
       {!loaded && failed ? (
         <div className="border-t border-line px-3 py-2">

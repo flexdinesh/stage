@@ -249,7 +249,7 @@ Usage:
   stage next --claim [--shared] [reporter] [--project P | --all] [--tree ID]
                                       take the next ready task: claim it for your session in one atomic
                                       step and print its brief
-  stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--closed true|all] [--limit N]
+  stage task ls [--project P] [--state S,..] [--readiness ready|blocked] [-q TEXT] [--finished true|all] [--limit N]
   stage task show ID [--brief]        --brief adds the pickup text: how to reach Stage, the prompt,
                                       accepted handoffs and how to claim or report it from its state
   stage task add --title T [--prompt TEXT|-] [config] [--needs ID,..] [--tree ID]
@@ -270,10 +270,12 @@ Usage:
                                       are, shown on the task (sent with your harness's name and session id
                                       when omitted and that harness has no Stage connection)
   stage task attach ID [reporter]     list yourself (a subagent or another session) on a claimed task
-  stage task done ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
+  stage task complete ID --summary TEXT|- [--summary-file F] [--branch B] [--worktree W] [--pr URL]
                    [--commit SHA] [--link LABEL=URL]... [reporter] [--no-complete] [--request-id KEY]
-                                      report a task done, your own included; completes it unless --no-complete
+                                      report a task completed, your own included; completes it unless --no-complete
                                       (claimed, running, done for review, or ended work)
+  stage task close ID --reason TEXT|- [reporter] [--request-id KEY]  close a task: the work will not be done
+                                      (dependents stay blocked; a person's review holds an agent's close)
   stage task fail ID --reason TEXT|- [reporter] [--request-id KEY]   report a claimed, running or done task failed
   stage task ask ID --question TEXT|- [--option O]... [--wait [--timeout 1h]] [reporter] [--request-id KEY]
                                       ask the user on a claimed task: it needs input until answered;
@@ -284,11 +286,11 @@ Usage:
   stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after N]
                                       exit 3 on timeout; --question waits for its answer and
                                       --message-after for a new user message (agent-run)
-  stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed task, your own included
+  stage task reopen ID [--revision N] [--request-id KEY]   reopen a completed or closed task, your own included
   stage task requests ID              what the task's session waits on (the user answers in Stage)
   stage task activity ID [--attempt N] [--limit N] [--json]  read recent session activity
   stage task queue ID                 list native queued messages
-  stage tree ls [--status active|done|archived|all] [--all] [--project P]
+  stage tree ls [--status active|completed|closed|archived|finished|all] [--all] [--project P]
   stage tree show ID [--brief]        levels, states, needs, readiness; --brief adds the plan for
                                       running it yourself (order, prompts, accepted results)
   stage tree next ID                  the tree's ready members with their briefs (claim one to work it)
@@ -297,7 +299,10 @@ Usage:
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
   stage tree edit ID [--title T] [--run-by stage|agent]
   stage tree start ID                 start every ready member
-  stage tree done|archive ID [--undo] mark done / archive (--undo reopens)
+  stage tree complete|close ID [--reason TEXT]   finish a tree; members not completed or closed are
+                                      closed with it (close takes a reason)
+  stage tree reopen ID                reopen a finished tree and the members closed with it
+  stage tree archive ID [--undo]      archive (hide) a tree (--undo unarchives)
   stage tree rm-tree ID               delete a tree and its tasks (none started)
   stage tree dissolve ID              detach every task (needs go) and archive the tree
   stage schedule ls [--project P]

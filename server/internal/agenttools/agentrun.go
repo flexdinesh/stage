@@ -171,15 +171,15 @@ type ReportTaskArgs struct {
 	CallerArgs
 	ReporterArgs
 	TaskID    int64     `json:"taskId" jsonschema:"claimed (or running) task to report on"`
-	State     string    `json:"state" jsonschema:"done | failed | needs_input (ask the user a question; the claim stays open)"`
-	Summary   string    `json:"summary,omitempty" jsonschema:"done: required markdown outcome (up to 16 KiB); becomes the accepted result dependents receive"`
+	State     string    `json:"state" jsonschema:"completed | closed (the work will not be done; summary says why) | failed | needs_input (ask the user a question; the claim stays open)"`
+	Summary   string    `json:"summary,omitempty" jsonschema:"completed: required markdown outcome (up to 16 KiB); becomes the accepted result dependents receive. closed: required reason the work will not be done"`
 	Reason    string    `json:"reason,omitempty" jsonschema:"failed: required reason (up to 16 KiB)"`
-	Branch    *string   `json:"branch,omitempty" jsonschema:"done: branch the work is on"`
-	Worktree  *string   `json:"worktree,omitempty" jsonschema:"done: worktree path"`
-	PRURL     *string   `json:"prUrl,omitempty" jsonschema:"done: pull request link"`
-	Commit    *string   `json:"commit,omitempty" jsonschema:"done: commit the work is in"`
-	Links     []LinkArg `json:"links,omitempty" jsonschema:"done: up to 20 labelled links (CI run, deploy, doc); with the summary and references they become the accepted result dependents receive"`
-	Complete  *bool     `json:"complete,omitempty" jsonschema:"done: complete the task and release dependents (default true); false leaves it for review"`
+	Branch    *string   `json:"branch,omitempty" jsonschema:"completed: branch the work is on"`
+	Worktree  *string   `json:"worktree,omitempty" jsonschema:"completed: worktree path"`
+	PRURL     *string   `json:"prUrl,omitempty" jsonschema:"completed: pull request link"`
+	Commit    *string   `json:"commit,omitempty" jsonschema:"completed: commit the work is in"`
+	Links     []LinkArg `json:"links,omitempty" jsonschema:"completed: up to 20 labelled links (CI run, deploy, doc); with the summary and references they become the accepted result dependents receive"`
+	Complete  *bool     `json:"complete,omitempty" jsonschema:"completed: complete the task and release dependents (default true); false leaves it for review"`
 	RequestID string    `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
 	Question  string    `json:"question,omitempty" jsonschema:"needs_input: required question for the user (up to 16 KiB)"`
 	Options   []string  `json:"options,omitempty" jsonschema:"needs_input: up to 10 suggested answers; the user may also type one"`

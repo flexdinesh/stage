@@ -2,6 +2,7 @@ import type { HarnessConnection, Task, TreeSummary } from "../api/types.ts";
 import { isStaleClaim } from "./agentRun.ts";
 import type { ProjectLoad } from "./scope.ts";
 import type { StatusItem } from "./status.ts";
+import { outcomeAt } from "./tasks.ts";
 import { byTreeGroup, treeGroup } from "./trees.ts";
 
 /**
@@ -23,17 +24,18 @@ const QUIET_GROUPS: readonly GroupKey[] = ["running", "pickup"];
 
 export const parseGroupKey = (v: string | null): GroupKey | null => GROUP_KEYS.find((k) => k === v) ?? null;
 
-type Grouped = Pick<Task, "id" | "state" | "readiness" | "runBy" | "acceptanceId" | "completedAt" | "agentRun">;
+type Grouped = Pick<Task, "id" | "state" | "readiness" | "runBy" | "acceptanceId" | "completedAt" | "closedAt" | "agentRun">;
 
 /** Ready work an agent may take (ADR 0025): ready backlog run by agent. A person can still Start it. */
-export const readyForPickup = (t: Pick<Task, "state" | "readiness" | "runBy" | "acceptanceId">) =>
-  t.acceptanceId === null && t.state === "backlog" && t.readiness === "ready" && t.runBy === "agent";
+export const readyForPickup = (t: Pick<Task, "state" | "readiness" | "runBy" | "acceptanceId" | "closedAt">) =>
+  t.acceptanceId === null && t.closedAt === null && t.state === "backlog" && t.readiness === "ready" && t.runBy === "agent";
 
 /**
- * Whether a task lists in a group. Needs input and running hold every such task; the rest only work not yet completed
- * in Stage. Backlog splits into ready to start, ready for pickup (run by agent) and the rest. Stale holds open claims
+ * Whether a task lists in a group. Needs input and running hold every such task; the rest only work neither completed
+ * nor closed in Stage. Backlog splits into ready to start, ready for pickup (run by agent) and the rest. Stale holds open claims
  * quiet past their stale time at `now` (the Dashboard lists them instead of under Running). Scheduled lists schedules,
- * never tasks. Completed is the window since `since`; a task completed here lingers in Awaiting review instead.
+ * never tasks. Completed is the window since `since` and holds both outcomes, completed and closed; a task completed
+ * here lingers in Awaiting review instead.
  */
 export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: ReadonlySet<number>, now: number = Date.now()): boolean {
   switch (key) {
@@ -48,10 +50,11 @@ export function inGroup(key: GroupKey, t: Grouped, since: string, lingering: Rea
     case "completed":
       return completedSince(t, since, lingering);
   }
-  if (t.acceptanceId !== null) return false;
+  if (t.acceptanceId !== null || t.closedAt !== null) return false;
   switch (key) {
     case "failed":
-      return t.state === "failed" || t.state === "interrupted";
+      // Status failed: a failed, interrupted or cancelled run (ADR 0031).
+      return t.state === "failed" || t.state === "interrupted" || t.state === "cancelled";
     case "ready":
       return t.state === "backlog" && t.readiness === "ready" && t.runBy !== "agent";
     case "pickup":
@@ -74,7 +77,7 @@ function enteredGroup(key: GroupKey, t: Ordered): string {
     case "backlog":
       return t.createdAt;
     case "completed":
-      return t.completedAt ?? t.createdAt;
+      return outcomeAt(t) ?? t.createdAt;
     default:
       return t.stateSince ?? t.createdAt;
   }
@@ -201,13 +204,15 @@ export function pruneLinger(linger: Linger, now: number): Linger {
 /** When the next linger ends; null when none is running. */
 export const nextLingerEnd = (linger: Linger): number | null => (linger.size === 0 ? null : Math.min(...linger.values()));
 
-/** Awaiting review: a finished run without a current acceptance, or one completed here that still lingers. */
-export const awaitingReview = (t: Pick<Task, "id" | "state" | "acceptanceId">, lingering: ReadonlySet<number>) =>
-  t.state === "done" && (t.acceptanceId === null || lingering.has(t.id));
+/** Awaiting review: a finished run without a current acceptance (and not closed), or one completed here that still lingers. */
+export const awaitingReview = (t: Pick<Task, "id" | "state" | "acceptanceId" | "closedAt">, lingering: ReadonlySet<number>) =>
+  t.state === "done" && t.closedAt === null && (t.acceptanceId === null || lingering.has(t.id));
 
-/** Completed in the window, unless still lingering in Awaiting review. */
-export const completedSince = (t: Pick<Task, "id" | "completedAt">, since: string, lingering: ReadonlySet<number>) =>
-  !lingering.has(t.id) && t.completedAt !== null && t.completedAt >= since;
+/** Completed or closed in the window, unless still lingering in Awaiting review. */
+export function completedSince(t: Pick<Task, "id" | "completedAt" | "closedAt">, since: string, lingering: ReadonlySet<number>): boolean {
+  const at = outcomeAt(t);
+  return !lingering.has(t.id) && at !== null && at >= since;
+}
 
 /** Per-device Dashboard group disclosure, kept in preference storage. */
 export interface GroupFold {

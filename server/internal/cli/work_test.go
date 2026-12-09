@@ -30,12 +30,12 @@ func TestTaskDoneAndReopenOwnTask(t *testing.T) {
 	}
 	h.caller = agentctx.Caller{Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: *worker.ExternalSessionID}}
 	id := fmt.Sprint(worker.ID)
-	for _, v := range []string{"preview", "complete"} {
-		if code, _, stderr := h.run("", "task", v, id); code != 2 || !strings.Contains(stderr, "task done ID --summary") {
+	for _, v := range []string{"preview", "done"} {
+		if code, _, stderr := h.run("", "task", v, id); code != 2 || !strings.Contains(stderr, "task complete ID --summary") {
 			t.Fatalf("task %s: %d %s", v, code, stderr)
 		}
 	}
-	code, stdout, stderr := h.run("", "task", "done", id, "--summary", "Shipped.", "--json")
+	code, stdout, stderr := h.run("", "task", "complete", id, "--summary", "Shipped.", "--json")
 	if code != 0 || !strings.Contains(stdout, `"acceptanceId"`) || strings.Contains(stdout, `"acceptanceId":null`) {
 		t.Fatalf("done own task: %d %s %s", code, stdout, stderr)
 	}

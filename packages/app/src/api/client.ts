@@ -6,6 +6,8 @@ import type {
   CompletionPreview,
   AcceptanceRequest,
   AcceptanceResult,
+  CloseTaskResponse,
+  FinishRequest,
   AppendNoteInput,
   JournalEntry,
   JournalOwner,
@@ -107,7 +109,7 @@ function taskListParams(q: TaskListQuery): Record<string, QueryValue> {
     completedFrom: q.completedFrom,
     completedBefore: q.completedBefore,
     completed: q.completed,
-    closed: q.closed,
+    finished: q.finished,
     tree: q.tree,
   };
 }
@@ -309,7 +311,10 @@ export function createApi(transport: Transport) {
     taskSession: (id: number, attempt: number) => apiFetch<TaskSessionSnapshot>(`/tasks/${id}/sessions/${attempt}`),
     completionPreview: (id: number) => apiFetch<CompletionPreview>(`/tasks/${id}/completion-preview`),
     completeTask: (id: number, body: AcceptanceRequest) => apiFetch<AcceptanceResult>(`/tasks/${id}/complete`, post(body)),
+    /** Reopens a completed or closed task (a closed task's reopen ignores `revision`). */
     reopenTask: (id: number, body: AcceptanceRequest) => apiFetch<AcceptanceResult>(`/tasks/${id}/reopen`, post(body)),
+    /** Closes a task (ADR 0031): refused while running or needs input, or once completed (reopen first). */
+    closeTask: (id: number, body: FinishRequest) => apiFetch<CloseTaskResponse>(`/tasks/${id}/close`, post(body)),
     journal: (owner: JournalOwner, q: JournalQuery = {}) =>
       apiFetch<JournalPage>(`${journalPath(owner)}${toQuery({ ...q })}`),
     journalEntry: (id: number) => apiFetch<JournalEntry>(`/journal/${id}`),
@@ -372,6 +377,14 @@ export function createApi(transport: Transport) {
     treeBrief: (id: number) => apiFetch<TreeWithBrief>(`/trees/${id}?brief=1`),
     createTree: (body: CreateTreeRequest) => apiFetch<TreeDetail>("/trees", post(body)),
     updateTree: (id: number, body: UpdateTreeRequest) => apiFetch<TreeDetail>(`/trees/${id}`, patch(body)),
+    /** Completes or closes the tree: every member not completed or closed is closed with it (ADR 0031). */
+    completeTree: (id: number, body: FinishRequest) => apiFetch<TreeDetail>(`/trees/${id}/complete`, post(body)),
+    closeTree: (id: number, body: FinishRequest) => apiFetch<TreeDetail>(`/trees/${id}/close`, post(body)),
+    /** Reopens a finished tree and the members closed with it. */
+    reopenTree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}/reopen`, post({})),
+    /** Archive hides a tree from default lists and changes nothing else. */
+    archiveTree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}/archive`, post({})),
+    unarchiveTree: (id: number) => apiFetch<TreeDetail>(`/trees/${id}/unarchive`, post({})),
     /** Deletes a tree and its tasks only when no recorded work prevents it. */
     deleteTree: (id: number) => apiSend(`/trees/${id}`, del),
     /** Detaches tasks and archives the tree, retaining its notes and event history. */

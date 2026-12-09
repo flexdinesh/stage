@@ -279,6 +279,9 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
 		}
+		if err := taskClosed(ctx, tx, id); err != nil {
+			return err
+		}
 		e, err := tx.Tasks().EditState(ctx, id)
 		if err != nil {
 			return err
@@ -512,6 +515,10 @@ func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (Tr
 		}
 		// Launch claim: one attempt begins per task and attempt number.
 		if err := tx.Tasks().Lock(ctx, t.TaskID); err != nil {
+			return err
+		}
+		// A closed task refuses state changes (ADR 0031).
+		if err := taskClosed(ctx, tx, t.TaskID); err != nil {
 			return err
 		}
 		ls, err := tx.Tasks().LaunchState(ctx, t.TaskID)

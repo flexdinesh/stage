@@ -231,11 +231,14 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 	if t.AcceptanceID != nil {
 		return false, Conflict("Task is completed. Reopen it before claiming it.")
 	}
+	if err := taskClosed(ctx, tx, t.ID); err != nil {
+		return false, err
+	}
 	switch {
 	case t.State == StateLaunching:
 		return false, Conflict("Task #%d is launching. Wait for its launch or link its session before claiming it.", t.ID)
 	case t.State == StateDone && !report:
-		return false, Conflict("Task #%d already finished. Report it to complete it (report_task, stage task done %d).", t.ID, t.ID)
+		return false, Conflict("Task #%d already finished. Report it to complete it (report_task, stage task complete %d).", t.ID, t.ID)
 	}
 	if !slices.Contains(claimFrom, t.State) && !(report && t.State == StateDone) {
 		return false, Conflict("task is %s; cannot claim", t.State)
@@ -252,7 +255,7 @@ func claimable(ctx context.Context, tx store.Tx, t Task, report bool) (bool, err
 	if t.TreeID == nil {
 		return false, nil
 	}
-	if err := treeOpen(ctx, tx, *t.TreeID); err != nil {
+	if err := treeFinished(ctx, tx, *t.TreeID); err != nil {
 		return false, err
 	}
 	if !report && t.RunBy == RunByStage && t.State == StateBacklog {
@@ -301,8 +304,17 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 }
 
 // ReportInput is an agent's (or a person's) report on an agent-run task.
+// ReportClosed is the report state that closes the task (ADR 0031): the
+// summary is the reason. It is not a task state.
+const ReportClosed TaskState = "closed"
+
+// ReportCompleted is the wire state of a done report (ADR 0031); the API
+// maps it to StateDone.
+const ReportCompleted TaskState = "completed"
+
 type ReportInput struct {
-	// State: done, failed, or needs_input (a question for the user).
+	// State: done (on the wire "completed"), closed (ReportClosed), failed,
+	// or needs_input (a question for the user).
 	State    TaskState `json:"state"`
 	Summary  string    `json:"summary"`
 	Reason   string    `json:"reason"`
@@ -350,6 +362,9 @@ const SupersededMessage = "Stage no longer follows this session for the task: it
 // ReviewRequiredMessage tells a reporting agent its done report did not
 // complete the task.
 const ReviewRequiredMessage = "Review required: the task stays done until a person reviews and completes it in Stage."
+
+// CloseReviewMessage: review required held an agent's close for a person.
+const CloseReviewMessage = "Review required: the close is proposed in a note; the task stays open until a person closes it in Stage."
 
 const reportMaxBytes = 16 * 1024
 
@@ -419,10 +434,17 @@ func (in ReportInput) validate() error {
 	switch in.State {
 	case StateDone:
 		if strings.TrimSpace(in.Summary) == "" {
-			return Invalid("summary is required to report done")
+			return Invalid("summary is required to report completed")
 		}
 		if in.Reason != "" {
 			return Invalid("reason applies to failed reports only")
+		}
+	case ReportClosed:
+		if strings.TrimSpace(in.Summary) == "" {
+			return &InvalidError{Code: "reason_required", Msg: "summary is required to report closed: say why the work will not be done"}
+		}
+		if in.Reason != "" || in.Complete != nil {
+			return Invalid("reason and complete apply to failed and completed reports only")
 		}
 	case StateFailed:
 		if strings.TrimSpace(in.Reason) == "" {
@@ -434,7 +456,7 @@ func (in ReportInput) validate() error {
 	case StateNeedsInput:
 		return in.validateQuestion()
 	default:
-		return Invalid("state must be done, failed or needs_input")
+		return Invalid("state must be completed, closed, failed or needs_input")
 	}
 	if in.Question != "" || len(in.Options) > 0 {
 		return Invalid("question and options apply to needs_input reports only")
@@ -521,8 +543,21 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 			_, err := appendNote(ctx, tx, JournalOwner{TaskID: &id}, AppendNoteInput{Text: supersededNote(attempt, in), Category: supersededCategory(in.State), RequestID: "report:" + in.RequestID, SourceSession: caller})
 			return err
 		}
+		// A closed task, or a member of a finished tree, accepts no reports
+		// (ADR 0031).
+		if err := taskClosed(ctx, tx, id); err != nil {
+			return err
+		}
+		if t.TreeID != nil {
+			if err := treeFinished(ctx, tx, *t.TreeID); err != nil {
+				return err
+			}
+		}
+		if in.State == ReportClosed && t.AcceptanceID != nil {
+			return Conflict("Task #%d is completed. Reopen it before closing it.", id)
+		}
 		if in.State == StateNeedsInput && t.State == StateDone {
-			return Conflict("Task #%d already finished; report it done or failed instead of asking.", id)
+			return Conflict("Task #%d already finished; report it completed or failed instead of asking.", id)
 		}
 		claim, err := ac.Open(ctx, id)
 		self := false
@@ -589,6 +624,9 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		// The claim ends: a question still pending is withdrawn.
 		if err := tx.AgentQuestions().Close(ctx, id, store.QuestionReported); err != nil {
 			return err
+		}
+		if in.State == ReportClosed {
+			return s.reportClosedTx(ctx, tx, t, in, claim, caller, digest, &r)
 		}
 		// Review required holds an agent's report at done; a person's
 		// report (no caller session) is the review.
@@ -676,6 +714,50 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		r.ReviewRequired = r.AcceptanceID == nil && agentReport(ctx, caller)
 	}
 	return r, err
+}
+
+// reportClosedTx closes t on a closed report (ADR 0031): the summary is the
+// reason and a decision note; an active run is recorded cancelled first. The
+// claim ends. Review required holds an agent's close: the note proposes it
+// and the task stays open for a person.
+func (s *Store) reportClosedTx(ctx context.Context, tx store.Tx, t Task, in ReportInput, claim store.AgentClaim, caller *SessionRef, digest string, r *ReportResult) error {
+	id := t.ID
+	agent := agentReport(ctx, caller)
+	held := agent && t.EffectiveReview == ReviewRequired
+	by := ByUser
+	if agent {
+		by = ByAgent
+	}
+	reason := strings.TrimSpace(in.Summary)
+	text := reason
+	if held {
+		text = "Close proposed by agent: " + reason
+	}
+	if _, err := appendNote(ctx, tx, JournalOwner{TaskID: &id}, AppendNoteInput{Text: text, Category: "decision", RequestID: "report:" + in.RequestID, SourceSession: caller}); err != nil {
+		return err
+	}
+	if t.State.Active() {
+		detail := "reported closed by " + detailLabel(by)
+		if held {
+			detail += "; review required"
+		}
+		res, err := s.transitionTx(ctx, tx, Transition{TaskID: id, From: []TaskState{t.State}, To: StateCancelled, Detail: detail})
+		if err != nil {
+			return err
+		}
+		if res.Changed {
+			r.Change = &res
+		}
+	}
+	requestID := in.RequestID
+	if err := tx.AgentClaims().End(ctx, claim.ID, store.ClaimReported, &requestID, &digest); err != nil {
+		return err
+	}
+	if held {
+		r.ReviewRequired = true
+		return tx.Acceptances().JournalEvent(ctx, id, "task_close_proposed", "close proposed by agent; review required", ActingUser(ctx), ActingMachine(ctx), WorkAttribution(ctx))
+	}
+	return closeTaskTx(ctx, tx, id, by, &reason)
 }
 
 // supersededAttempt is the attempt of task t whose session caller is, when

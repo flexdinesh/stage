@@ -106,6 +106,7 @@ const task = (extra = {}) => ({
   connectionActive: false,
   connectionLabel: "desktop",
   acceptanceId: null,
+  closedAt: null,
   prompt: "Work",
   readiness: null,
   treeStatus: null,

@@ -1,4 +1,5 @@
 import type { Task, TreeSummary } from "../api/types.ts";
+import { outcomeAt } from "./tasks.ts";
 
 /** Days the Completed groups (Tasks and Trees) look back. */
 export const COMPLETED_DAYS = 7;
@@ -20,11 +21,11 @@ export function recentlyCompletedStart(now: number = Date.now()): string {
   return d.toISOString();
 }
 
-/** A completed task or tree. */
+/** A completed (or closed) task or tree. */
 export type CompletedItem = { kind: "task"; task: Task } | { kind: "tree"; tree: TreeSummary };
 
 const completedAt = (item: CompletedItem): string | null =>
-  item.kind === "task" ? item.task.completedAt : item.tree.completedAt;
+  item.kind === "task" ? outcomeAt(item.task) : item.tree.completedAt;
 
 const completedMs = (item: CompletedItem): number => {
   const iso = completedAt(item);
@@ -32,7 +33,7 @@ const completedMs = (item: CompletedItem): number => {
   return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
 };
 
-/** Tasks and trees interleaved, newest completion first. Entries without a completion time come last. */
+/** Tasks and trees interleaved, newest completion (or close) first. Entries without one come last. */
 export function mergeCompleted(tasks: readonly Task[], trees: readonly TreeSummary[] = []): CompletedItem[] {
   const items: CompletedItem[] = [
     ...tasks.map((task): CompletedItem => ({ kind: "task", task })),

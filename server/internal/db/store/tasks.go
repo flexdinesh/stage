@@ -40,20 +40,30 @@ var Reviews = []string{string(ReviewOptional), string(ReviewRequired)}
 
 func (r Review) Valid() bool { return slices.Contains(Reviews, string(r)) }
 
-// TreeStatus is a tree's lifecycle (docs/api.md "Done, archive and delete"):
-// open, done (marked done by hand) or archived. A tree that is not open
-// releases nothing, rejects structural changes and its members leave the
-// Dashboard; activity on a member reopens it.
+// TreeStatus is a tree's outcome (ADR 0031): open, completed or closed. A
+// finished (completed or closed) tree releases nothing and refuses changes
+// to it and its members; its members leave the Dashboard. Archive is a
+// separate flag.
 type TreeStatus string
 
 const (
-	TreeOpen     TreeStatus = "open"
-	TreeDone     TreeStatus = "done"
-	TreeArchived TreeStatus = "archived"
+	TreeOpen      TreeStatus = "open"
+	TreeCompleted TreeStatus = "completed"
+	TreeClosed    TreeStatus = "closed"
 )
 
 // TreeStatuses are the valid tree statuses.
-var TreeStatuses = []string{string(TreeOpen), string(TreeDone), string(TreeArchived)}
+var TreeStatuses = []string{string(TreeOpen), string(TreeCompleted), string(TreeClosed)}
+
+// By is who finished a task or tree (ADR 0031): a person, an agent, or
+// Stage itself (an inferred completion, a migration).
+type By string
+
+const (
+	ByUser   By = "user"
+	ByAgent  By = "agent"
+	BySystem By = "system"
+)
 
 func (s TreeStatus) Valid() bool { return slices.Contains(TreeStatuses, string(s)) }
 
@@ -67,21 +77,17 @@ const (
 	ReadinessReady   Readiness = "ready"
 )
 
-// TaskStatus is a task's one status (ADR 0030).
+// TaskStatus is a task's one status (ADR 0030, seven values since ADR 0031).
 type TaskStatus string
 
 const (
-	StatusBacklog     TaskStatus = "backlog"
-	StatusReady       TaskStatus = "ready"
-	StatusBlocked     TaskStatus = "blocked"
-	StatusLaunching   TaskStatus = "launching"
-	StatusRunning     TaskStatus = "running"
-	StatusNeedsInput  TaskStatus = "needs_input"
-	StatusToReview    TaskStatus = "to_review"
-	StatusFailed      TaskStatus = "failed"
-	StatusInterrupted TaskStatus = "interrupted"
-	StatusCancelled   TaskStatus = "cancelled"
-	StatusCompleted   TaskStatus = "completed"
+	StatusBacklog    TaskStatus = "backlog"
+	StatusRunning    TaskStatus = "running"
+	StatusNeedsInput TaskStatus = "needs_input"
+	StatusToReview   TaskStatus = "to_review"
+	StatusFailed     TaskStatus = "failed"
+	StatusCompleted  TaskStatus = "completed"
+	StatusClosed     TaskStatus = "closed"
 )
 
 // SessionActivity is a completed task's session working on after completion
@@ -93,25 +99,36 @@ const (
 	SessionNeedsInput SessionActivity = "needs_input"
 )
 
-// StatusOf is the one status of a task in state with acceptance (accepted)
-// and readiness: acceptance wins, an unaccepted done run reads to_review,
-// backlog reads its readiness.
-func StatusOf(state TaskState, accepted bool, readiness *Readiness) TaskStatus {
+// StatusOf is the one status of a task in state (ADR 0031): closed wins,
+// then acceptance; an unaccepted done run reads to_review, launching reads
+// running, and interrupted and cancelled read failed.
+func StatusOf(state TaskState, accepted, closed bool) TaskStatus {
 	switch {
+	case closed:
+		return StatusClosed
 	case accepted:
 		return StatusCompleted
-	case state == StateDone:
-		return StatusToReview
-	case state == StateBacklog && readiness != nil:
-		return TaskStatus(*readiness)
 	}
-	return TaskStatus(state)
+	switch state {
+	case StateDone:
+		return StatusToReview
+	case StateLaunching, StateRunning:
+		return StatusRunning
+	case StateNeedsInput:
+		return StatusNeedsInput
+	case StateFailed, StateInterrupted, StateCancelled:
+		return StatusFailed
+	}
+	return StatusBacklog
 }
 
 // Derive fills the read-only fields computed from the stored ones: Status
 // and SessionActivity.
 func (t *Task) Derive() {
-	t.Status = StatusOf(t.State, t.AcceptanceID != nil, t.Readiness)
+	t.Status = StatusOf(t.State, t.AcceptanceID != nil, t.ClosedAt != nil)
+	if t.AcceptanceID == nil {
+		t.CompletedBy = nil
+	}
 	t.SessionActivity = nil
 	if t.AcceptanceID == nil || t.SessionState == nil {
 		return
@@ -171,15 +188,24 @@ type Task struct {
 	AcceptanceRevision      int64       `json:"acceptanceRevision"`
 	CompletedAt             *time.Time  `json:"completedAt"`
 	CompletionProvenance    *string     `json:"completionProvenance"`
-	ID                      int64       `json:"id"`
-	ProjectID               int64       `json:"projectId"`
-	ProjectTitle            string      `json:"projectTitle"`
-	Title                   string      `json:"title"`
-	Prompt                  string      `json:"prompt"`
-	State                   TaskState   `json:"state"`
-	// Status is the task's one status (ADR 0030): completed while accepted,
-	// to_review for an unaccepted done run, readiness for backlog, else the
-	// execution state. Derived on read.
+	// CompletedBy: who completed it, while completed (ADR 0031).
+	CompletedBy *By `json:"completedBy"`
+	// ClosedAt: when the task was closed (nil: not closed; ADR 0031). Closed
+	// is not an acceptance: a closed need never releases its dependents.
+	ClosedAt       *time.Time `json:"closedAt"`
+	ClosedBy       *By        `json:"closedBy"`
+	CloseReason    *string    `json:"closeReason"`
+	ClosedWithTree bool       `json:"closedWithTree"`
+	// ClosedNeeds: the task's needs that are closed, by id.
+	ClosedNeeds  []int64   `json:"closedNeeds"`
+	ID           int64     `json:"id"`
+	ProjectID    int64     `json:"projectId"`
+	ProjectTitle string    `json:"projectTitle"`
+	Title        string    `json:"title"`
+	Prompt       string    `json:"prompt"`
+	State        TaskState `json:"state"`
+	// Status is the task's one status (ADR 0030, ADR 0031): closed, completed,
+	// to_review, running, needs_input, failed or backlog. Derived on read.
 	Status TaskStatus `json:"status"`
 	// SessionActivity: on a completed task, its session's follow-up turn
 	// (active | needs_input) as last observed; nil otherwise. Not a task
@@ -369,14 +395,15 @@ type TaskFilter struct {
 	Q             string
 	From, To      *time.Time
 	CompletedFrom *time.Time // accepted_at >= CompletedFrom
-	// Closed: "" or "false" (open only: not archived, tree open or none),
-	// "true" (archived, or in a done or archived tree) or "all".
-	Closed string
+	// Finished: "" or "false" (open only: not archived, tree open or none),
+	// "true" (archived, or in a completed or closed tree) or "all".
+	Finished string
 	// Readiness: only tasks with this readiness (ready | blocked).
 	Readiness Readiness
-	// Completed: only accepted (true) or unaccepted (false) tasks.
+	// Completed: only tasks completed or closed (true), or neither (false).
 	Completed *bool
-	// CompletedBefore: accepted_at < CompletedBefore.
+	// CompletedBefore: completion time (accepted_at, else closed_at) <
+	// CompletedBefore.
 	CompletedBefore *time.Time
 	// NoTree: only tasks outside a tree.
 	NoTree bool
@@ -563,10 +590,24 @@ type Tasks interface {
 	NoteBlocked(ctx context.Context, id int64, reason string) (bool, error)
 	// HoldScheduled holds a never launched backlog task (false: not one).
 	HoldScheduled(ctx context.Context, id int64, reason string) (bool, error)
+	// CloseState is the task's close (zero At: not closed; ErrNotFound).
+	CloseState(ctx context.Context, id int64) (TaskClose, error)
+	// Close closes the task (ADR 0031): closed now, by, with reason.
+	Close(ctx context.Context, id int64, by By, reason *string) error
+	// Reopen clears the task's close (false: it was not closed).
+	Reopen(ctx context.Context, id int64) (bool, error)
 	// DiscardRun marks a backlog task's run discarded (ADR 0029): it holds
 	// the task and clears its current session, which Stage stops following
 	// (the attempt keeps its recorded session).
 	DiscardRun(ctx context.Context, id int64) error
+}
+
+// TaskClose is when, by whom and why a task was closed (ADR 0031).
+type TaskClose struct {
+	At       *time.Time
+	By       *By
+	Reason   *string
+	WithTree bool
 }
 
 // TaskJournalState is a task's tree, session, launch attempt, title and

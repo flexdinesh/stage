@@ -53,12 +53,15 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	if f.CompletedFrom, err = queryCompletedFrom(q); err != nil {
 		return err
 	}
-	switch v := strings.TrimSpace(q.Get("closed")); v {
+	if q.Has("closed") {
+		return db.Invalid("closed was renamed finished (false|true|all)")
+	}
+	switch v := strings.TrimSpace(q.Get("finished")); v {
 	case "", "false":
 	case "true", "all":
-		f.Closed = v
+		f.Finished = v
 	default:
-		return db.Invalid("invalid closed %q (want false|true|all)", v)
+		return db.Invalid("invalid finished %q (want false|true|all)", v)
 	}
 	switch v := db.Readiness(strings.TrimSpace(q.Get("readiness"))); v {
 	case "", db.ReadinessReady, db.ReadinessBlocked:
@@ -465,6 +468,27 @@ func (s *server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 	}
 	s.treeChanged()
 	writeJSON(w, http.StatusOK, s.task(task))
+	return nil
+}
+
+// closeTask: POST /api/tasks/{id}/close {requestId?, reason?} closes the
+// task (ADR 0031). 200 {task, held}: held when review required kept an
+// agent's close for a person.
+func (s *server) closeTask(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in db.CloseRequest
+	if err := decodeStrict(r, &in); err != nil {
+		return err
+	}
+	res, err := s.Store.CloseTask(r.Context(), id, in)
+	if err != nil {
+		return err
+	}
+	s.treeChanged()
+	writeJSON(w, http.StatusOK, map[string]any{"task": s.task(res.Task), "held": res.Held})
 	return nil
 }
 

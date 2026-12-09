@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
+	"github.com/flexdinesh/stage/server/internal/client"
 )
 
 // treeMember parses a `tree new` member: ID or ID:NEED,NEED.
@@ -159,9 +160,10 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { printTreeStart(w, res) })
-	case "done", "archive":
-		var undo bool
-		c.fs.BoolVar(&undo, "undo", false, "reopen (done) or unarchive (archive)")
+	case "complete", "close":
+		var reason, requestID string
+		c.fs.StringVar(&reason, "reason", "", "why (required to close)")
+		c.fs.StringVar(&requestID, "request-id", "", "idempotency key")
 		if err := c.parse(rest); err != nil {
 			return err
 		}
@@ -169,18 +171,48 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		status := "done"
-		if v == "archive" {
-			status = "archived"
+		a := agenttools.FinishTreeArgs{ID: id, Reason: reason, RequestID: requestID}
+		var res client.TreeDetail
+		if v == "complete" {
+			res, err = c.ops().CompleteTree(ctx, a)
+		} else {
+			res, err = c.ops().CloseTree(ctx, a)
 		}
-		if undo {
-			status = "open"
-		}
-		res, err := c.ops().UpdateTree(ctx, agenttools.UpdateTreeArgs{ID: id, Status: &status})
 		if err != nil {
 			return err
 		}
 		return printTreeOut(res)
+	case "reopen":
+		if err := c.parse(rest); err != nil {
+			return err
+		}
+		id, err := c.oneID()
+		if err != nil {
+			return err
+		}
+		res, err := c.ops().ReopenTree(ctx, agenttools.TreeIDArgs{ID: id})
+		if err != nil {
+			return err
+		}
+		return printTreeOut(res)
+	case "archive":
+		var undo bool
+		c.fs.BoolVar(&undo, "undo", false, "unarchive")
+		if err := c.parse(rest); err != nil {
+			return err
+		}
+		id, err := c.oneID()
+		if err != nil {
+			return err
+		}
+		archived := !undo
+		res, err := c.ops().UpdateTree(ctx, agenttools.UpdateTreeArgs{ID: id, Archived: &archived})
+		if err != nil {
+			return err
+		}
+		return printTreeOut(res)
+	case "done":
+		return usagef("tree done was removed: finish a tree with `tree complete ID` or `tree close ID --reason TEXT`")
 	case "rm-tree":
 		if err := c.parse(rest); err != nil {
 			return err

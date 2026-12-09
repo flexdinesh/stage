@@ -11,6 +11,7 @@ export const LIVE_STATES: readonly TaskState[] = [
   "running",
   "failed",
   "interrupted",
+  "cancelled",
 ];
 
 /** What a task asks of the user (the Dashboard groups), or that it runs; null when neither. */
@@ -21,7 +22,8 @@ export function attentionOf(t: Pick<Task, "state" | "readiness" | "acceptanceId"
   if (t.state === "launching" || t.state === "running") return "run";
   if (t.acceptanceId !== null) return null;
   if (t.state === "done") return "review";
-  if (t.state === "failed" || t.state === "interrupted") return "failed";
+  // Status failed covers failed, interrupted and cancelled runs (ADR 0031).
+  if (t.state === "failed" || t.state === "interrupted" || t.state === "cancelled") return "failed";
   if (t.state === "backlog" && t.readiness === "ready") return "ready";
   return null;
 }

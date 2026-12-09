@@ -337,9 +337,9 @@ type TaskQuery struct {
 	Q             string
 	From, To      *time.Time // createdAt
 	CompletedFrom *time.Time
-	// Closed: "" (open only), "true" (archived or in a done/archived tree)
-	// or "all".
-	Closed string
+	// Finished: "" (open only), "true" (archived, or in a completed,
+	// closed or archived tree) or "all".
+	Finished string
 	// Readiness: ready | blocked.
 	Readiness string
 }
@@ -547,8 +547,8 @@ func (c *Client) Tasks(ctx context.Context, f TaskQuery) ([]Task, error) {
 			q.Set(key, t.UTC().Format(time.RFC3339Nano))
 		}
 	}
-	if f.Closed != "" {
-		q.Set("closed", f.Closed)
+	if f.Finished != "" {
+		q.Set("finished", f.Finished)
 	}
 	if f.Readiness != "" {
 		q.Set("readiness", f.Readiness)
@@ -731,6 +731,50 @@ func (c *Client) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error)
 func (c *Client) UpdateTree(ctx context.Context, id int64, p Patch) (TreeDetail, error) {
 	var out TreeDetail
 	err := c.do(ctx, http.MethodPatch, treePath(id, ""), p, &out)
+	return out, err
+}
+
+// CloseTask closes a task (ADR 0031); held: review required kept an
+// agent's close for a person.
+func (c *Client) CloseTask(ctx context.Context, id int64, in db.CloseRequest) (TaskClose, error) {
+	var out TaskClose
+	err := c.do(ctx, http.MethodPost, taskPath(id, "close"), in, &out)
+	return out, err
+}
+
+// TaskClose is POST /api/tasks/:id/close.
+type TaskClose struct {
+	Task Task `json:"task"`
+	Held bool `json:"held"`
+}
+
+// FinishTree completes (status completed) or closes a tree; members neither
+// completed nor closed are closed with it.
+func (c *Client) FinishTree(ctx context.Context, id int64, status db.TreeStatus, in db.FinishRequest) (TreeDetail, error) {
+	action := "close"
+	if status == db.TreeCompleted {
+		action = "complete"
+	}
+	var out TreeDetail
+	err := c.do(ctx, http.MethodPost, treePath(id, action), in, &out)
+	return out, err
+}
+
+// ReopenTree reopens a finished tree and the members closed with it.
+func (c *Client) ReopenTree(ctx context.Context, id int64) (TreeDetail, error) {
+	var out TreeDetail
+	err := c.do(ctx, http.MethodPost, treePath(id, "reopen"), struct{}{}, &out)
+	return out, err
+}
+
+// ArchiveTree sets (or, archived false, clears) a tree's archive flag.
+func (c *Client) ArchiveTree(ctx context.Context, id int64, archived bool) (TreeDetail, error) {
+	action := "unarchive"
+	if archived {
+		action = "archive"
+	}
+	var out TreeDetail
+	err := c.do(ctx, http.MethodPost, treePath(id, action), struct{}{}, &out)
 	return out, err
 }
 

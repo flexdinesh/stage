@@ -7,7 +7,8 @@ import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
 import { SessionComposer } from "../components/session/SessionComposer.tsx";
 import { ApiError } from "../api/client.ts";
-import type { ActionResult, AgentInbox, AgentQuestion, Capabilities, Delivery, ExecutionConfig, HarnessAction, SessionRequest } from "../api/types.ts";
+import { TASK_STATUSES, type ActionResult, type AgentInbox, type AgentQuestion, type Capabilities, type Delivery, type ExecutionConfig, type HarnessAction, type SessionRequest } from "../api/types.ts";
+import { OutcomeProvenance, StatusTag, statusChipView } from "../components/StateBadge.tsx";
 import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
 import { HarnessFields } from "../components/HarnessFields.tsx";
 import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
@@ -81,6 +82,16 @@ import {
 } from "../components/ui.tsx";
 
 const TONES: readonly ChipTone[] = ["need", "run", "done", "ok", "bad", "idle", "plain"];
+/** Each status chip with a tag or provenance line it can carry (ADR 0031). */
+const STATUS_DETAIL: Record<(typeof TASK_STATUSES)[number], { tag?: string; provenance?: string }> = {
+  backlog: { tag: "blocked · need #4 closed" },
+  running: { tag: "launching" },
+  needs_input: {},
+  to_review: {},
+  failed: { tag: "interrupted" },
+  completed: { provenance: "completed by agent" },
+  closed: { provenance: 'closed by you · "approach abandoned"' },
+};
 const BADGES: readonly (readonly [number, "plain" | "need" | "bad"])[] = [[3, "plain"], [55, "plain"], [120, "plain"], [7, "need"], [2, "bad"]];
 const COLORS = ["bg", "surface", "panel", "line", "line-strong", "fg", "muted", "accent", "need", "need-fg", "run", "done", "ok", "bad", "idle"] as const;
 const TYPE_ROLES = ["label", "meta-sm", "meta", "detail", "small", "ui", "body", "title", "headline"] as const;
@@ -276,7 +287,7 @@ function OverlayDemos() {
         </MenuItem>
         <MenuSeparator />
         <MenuItem onSelect={() => undefined} reason="Stop the running task first">
-          Mark done
+          Close tree
         </MenuItem>
         <MenuItem onSelect={() => undefined} danger>
           Delete
@@ -403,6 +414,21 @@ export function DevUiPage() {
                   {t}
                 </Chip>
               ))}
+            </div>
+            <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+              {TASK_STATUSES.map((status) => {
+                const view = statusChipView(status);
+                const detail = STATUS_DETAIL[status];
+                return (
+                  <div key={status} className="flex flex-col items-start gap-0.5">
+                    <Chip tone={view.tone} dot>
+                      {view.label}
+                    </Chip>
+                    <StatusTag tag={detail.tag ?? null} />
+                    <OutcomeProvenance line={detail.provenance ?? null} />
+                  </div>
+                );
+              })}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {TONES.map((t) => (

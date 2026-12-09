@@ -1,6 +1,6 @@
 import type { NotificationEvent, TaskState } from "../api/types.ts";
 import { notificationEventLabel, notificationEventTone, type NotificationSubject } from "../lib/notification-events.ts";
-import { REVIEW_MEANING, type StatusChip } from "../lib/tasks.ts";
+import { REVIEW_MEANING, statusTagTitle, type StatusChip } from "../lib/tasks.ts";
 import { Chip, cx, type ChipTone } from "./ui.tsx";
 
 const TASK_TONES: Record<TaskState, ChipTone> = {
@@ -28,20 +28,33 @@ const TASK_LABELS: Record<TaskState, string> = {
 export const taskStateLabel = (s: TaskState) => TASK_LABELS[s];
 export const taskStateTone = (s: TaskState) => TASK_TONES[s];
 
-/** Label and tone of a status chip (see `statusChip`). */
-export function statusChipView(c: StatusChip): { label: string; tone: ChipTone } {
-  switch (c) {
-    case "completed":
-      return { label: "completed", tone: "ok" };
-    case "to_review":
-      return { label: "to review", tone: "done" };
-    case "ready":
-    case "blocked":
-      return { label: c, tone: "idle" };
-    default:
-      return { label: taskStateLabel(c), tone: taskStateTone(c) };
-  }
-}
+const STATUS_VIEW: Record<StatusChip, { label: string; tone: ChipTone }> = {
+  backlog: { label: "backlog", tone: "idle" },
+  running: { label: "running", tone: "run" },
+  needs_input: { label: "needs input", tone: "need" },
+  to_review: { label: "to review", tone: "done" },
+  failed: { label: "failed", tone: "bad" },
+  completed: { label: "completed", tone: "ok" },
+  closed: { label: "closed", tone: "idle" },
+};
+
+/** Label and tone of a status chip (see `statusChip`): seven chips, color only on states (ADR 0031). */
+export const statusChipView = (c: StatusChip): { label: string; tone: ChipTone } => STATUS_VIEW[c];
+
+/**
+ * The detail beside a status chip (`statusTag`): Ink mono text, no box and no hue, so the chip keeps the state's
+ * color. Renders nothing without a tag.
+ */
+export const StatusTag = ({ tag, className }: { tag: string | null; className?: string | undefined }) =>
+  tag === null ? null : (
+    <span title={statusTagTitle(tag)} className={cx("font-mono text-meta text-fg", className)}>
+      {tag}
+    </span>
+  );
+
+/** Who finished it (`outcomeProvenance`): muted mono meta. Renders nothing while open. */
+export const OutcomeProvenance = ({ line, className }: { line: string | null; className?: string | undefined }) =>
+  line === null ? null : <span className={cx("font-mono text-meta break-words text-muted", className)}>{line}</span>;
 
 /** A notification event's chip (lib/notification-events.ts): `subject` tells a session's done from an older task's. */
 export const NotificationEventBadge = ({ event, subject }: { event: NotificationEvent; subject?: NotificationSubject }) => (

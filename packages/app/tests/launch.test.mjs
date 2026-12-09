@@ -133,7 +133,7 @@ test("Stop and Send check connection readiness independently of the task workspa
 });
 
 const member = (id, fields = {}) => ({
-  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, connectionActive: true, ...fields,
+  id, state: "backlog", treeStatus: "open", readiness: "ready", acceptanceId: null, closedAt: null, connectionActive: true, ...fields,
 });
 
 test("Start ready targets only launchable members of a mixed tree, in ID order", () => {

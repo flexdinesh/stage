@@ -28,7 +28,7 @@ type TaskReport struct {
 	Replayed     bool   `json:"replayed"`
 	// Question: what a needs_input report asked (nil otherwise).
 	Question *db.AgentQuestion `json:"question"`
-	// ReviewRequired: the done report left the task done for a person to
+	// ReviewRequired: the done report left the task complete for a person to
 	// review (ADR 0026); Message says so.
 	ReviewRequired bool `json:"reviewRequired"`
 	// Superseded: the caller's session belongs to an earlier or discarded
@@ -159,7 +159,7 @@ func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *db.Se
 	return out, err
 }
 
-// ReportTask reports a claimed (or running) task done or failed.
+// ReportTask reports a claimed (or running) task complete or failed.
 func (c *Client) ReportTask(ctx context.Context, id int64, in db.ReportInput, caller *db.SessionRef) (TaskReport, error) {
 	var out TaskReport
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "report"), in, caller, &out)

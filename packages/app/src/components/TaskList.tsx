@@ -5,8 +5,8 @@ import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
 import { age, dateTime, duration, relativeTime } from "../lib/format.ts";
 import type { CompletedItem } from "../lib/completed.ts";
-import { canStart, heldForReview, isWaiting, sessionActivityMeta, waitTarget } from "../lib/tasks.ts";
-import { ReviewRequiredMark } from "./StateBadge.tsx";
+import { canStart, heldForReview, isWaiting, outcomeAt, outcomeProvenance, sessionActivityMeta, waitTarget } from "../lib/tasks.ts";
+import { OutcomeProvenance, ReviewRequiredMark, StatusTag } from "./StateBadge.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
 import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
@@ -89,14 +89,19 @@ function ProjectCell({ projectId, title }: { projectId: number | null; title: st
   );
 }
 
-/** "completed 3h ago" (exact time on hover), provenance when inferred, then "ran 35m" when the run span is known. */
+/**
+ * "completed 3h ago" or "closed 1d ago" (exact time on hover), provenance when inferred, then "ran 35m" when the run
+ * span is known.
+ */
 function CompletedMeta({
-  completedAt,
+  outcome,
+  at,
   via,
   runStartedAt,
   runEndedAt,
 }: {
-  completedAt: string;
+  outcome: "completed" | "closed";
+  at: string;
   via: string | null;
   runStartedAt: string | null;
   runEndedAt: string | null;
@@ -104,8 +109,8 @@ function CompletedMeta({
   const ran = duration(runStartedAt, runEndedAt);
   return (
     <>
-      <span title={`Completed ${dateTime(completedAt)}`} className="tabular">
-        completed {relativeTime(completedAt)}
+      <span title={`${outcome === "completed" ? "Completed" : "Closed"} ${dateTime(at)}`} className="tabular">
+        {outcome} {relativeTime(at)}
         {via === null ? null : ` ${via}`}
       </span>
       {ran === null ? null : (
@@ -125,7 +130,7 @@ interface RowChip {
 }
 
 /**
- * The row's one chip: closed rows lead with "archived" / "tree done" / "tree archived"; then "needs #3 #5" while
+ * The row's one chip: finished rows lead with "archived" / "tree completed" / "tree closed"; then "needs #3 #5" while
  * blocked on its needs, else the schedule that spawned it, else the agent session that created it.
  */
 function rowChip(task: Task): RowChip | null {
@@ -235,7 +240,11 @@ export function TaskRow({
   const autoMeta = autoCompletedMeta(task.completionProvenance, descriptor(task.harness));
   // A completed task's session that went on after completion: neutral meta, never a second status.
   const activity = sessionActivityMeta(task);
-  const review = !justCompleted && task.acceptanceId === null && task.state === "done";
+  const review = !justCompleted && task.acceptanceId === null && task.closedAt === null && task.state === "done";
+  // Completed or closed: when, and who did it (the provenance line).
+  const outcome = task.status === "completed" || task.status === "closed" ? task.status : null;
+  const outcomeTime = outcomeAt(task);
+  const provenance = outcomeProvenance(task);
   const quick = useQuickComplete(task);
   const undo = useUndoComplete(task);
   const confirming = review ? quick.confirm : null;
@@ -267,8 +276,9 @@ export function TaskRow({
     <div
       className={cx("group/row", taskRowGrid(showProject), needEdgeClass(needsInput))}
     >
-      <div className="order-2 justify-self-end max-md:hidden md:order-1 md:justify-self-start">
+      <div className="order-2 flex flex-col items-start gap-0.5 justify-self-end max-md:hidden md:order-1 md:justify-self-start">
         <NodeChip task={task} />
+        <StatusTag tag={state.tag} />
       </div>
 
       {showProject ? <ProjectCell projectId={task.projectId} title={task.projectTitle} /> : null}
@@ -278,7 +288,7 @@ export function TaskRow({
           <IdTag id={task.id} title={`Task #${task.id}`} className="mr-1.5" />
           <TextLink
             to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
-            className="text-body font-medium break-words max-md:after:absolute max-md:after:inset-0"
+            className={cx("text-body font-medium break-words max-md:after:absolute max-md:after:inset-0", task.status === "closed" && "text-muted")}
           >
             {task.title}
           </TextLink>
@@ -286,14 +296,28 @@ export function TaskRow({
         {/* Phone: one meta line, cut at the end: state and time, project, the row chip, tree, then how it runs. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
           <StateLead tone={state.tone} hollow={state.hollow}>
-            {task.completedAt !== null ? (
-              <span title={`Completed ${dateTime(task.completedAt)}`}>completed {relativeTime(task.completedAt)}</span>
+            {outcome !== null && outcomeTime !== null ? (
+              <span title={dateTime(outcomeTime)}>
+                {outcome} {relativeTime(outcomeTime)}
+              </span>
             ) : (
               <span title={dateTime(since)}>
                 {state.label} {age(since)}
               </span>
             )}
           </StateLead>
+          {state.tag === null ? null : (
+            <>
+              {sep}
+              <StatusTag tag={state.tag} />
+            </>
+          )}
+          {provenance === null ? null : (
+            <>
+              {sep}
+              {provenance}
+            </>
+          )}
           {heldForReview(task) ? (
             <>
               {sep}
@@ -329,7 +353,7 @@ export function TaskRow({
               </TextLink>
             </>
           )}
-          {task.runBy === "agent" && task.acceptanceId === null ? (
+          {task.runBy === "agent" && outcome === null ? (
             <>
               {sep}
               run by agent
@@ -345,11 +369,12 @@ export function TaskRow({
             </TextLink>
           )}
           <TaskRunLine task={task} />
-          {task.completedAt !== null ? (
-            <CompletedMeta completedAt={task.completedAt} via={autoMeta} runStartedAt={task.runStartedAt} runEndedAt={task.runEndedAt} />
+          {outcome !== null && outcomeTime !== null ? (
+            <CompletedMeta outcome={outcome} at={outcomeTime} via={outcome === "completed" ? autoMeta : null} runStartedAt={task.runStartedAt} runEndedAt={task.runEndedAt} />
           ) : (
             <RelTime at={since} className="tabular" />
           )}
+          <OutcomeProvenance line={provenance} />
           {activity === null ? null : <span title="The session continued after completion. The accepted result stays.">{activity}</span>}
           {heldForReview(task) ? <ReviewRequiredMark /> : null}
           {treeLink === null ? null : (
@@ -363,7 +388,7 @@ export function TaskRow({
               <span className="max-w-[26ch] truncate">{task.treeTitle ?? `tree ${treeLink}`}</span>
             </TextLink>
           )}
-          {task.runBy === "agent" && task.acceptanceId === null ? (
+          {task.runBy === "agent" && outcome === null ? (
             <span title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
           ) : null}
         </div>

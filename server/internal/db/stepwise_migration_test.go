@@ -122,6 +122,38 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	72: {{"claims keep no reporter; sessions attach once per session", seedV0070ExclusiveClaims, checkV0072ClaimReporters}},
 	73: {{"existing tasks are not held by a discarded run", seedV0040SharedAccess, checkV0073RunDiscarded}},
 	74: {{"accepted tasks in an active state end at done", seedV0074CompletionTerminal, checkV0074CompletionTerminal}},
+	75: {{"done and archived trees read closed; their unaccepted members close with them", seedV0075TwoOutcomes, checkV0075TwoOutcomes}},
+}
+
+// seedV0075TwoOutcomes: tree 10 marked done (member 20 accepted, 21 in
+// backlog), tree 11 archived (member 22 failed), tree 12 open (member 23).
+func seedV0075TwoOutcomes(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0040SharedAccess(t, pool)
+	mustExec(t, pool, `INSERT INTO task_trees(id, title, status, closed_at) VALUES
+ (10, 'Marked', 'done', '2026-12-01T00:00:00.000000Z'), (11, 'Archived', 'archived', '2026-12-02T00:00:00.000000Z'), (12, 'Open', 'open', NULL)`)
+	mustExec(t, pool, `INSERT INTO tasks(id, project_id, title, prompt, connection_id, state, tree_id) VALUES
+ (20, 4, 'Accepted', 'p', 4, 'done', 10), (21, 4, 'Backlog', 'p', 4, 'backlog', 10),
+ (22, 4, 'Failed', 'p', 4, 'failed', 11), (23, 4, 'Open', 'p', 4, 'backlog', 12)`)
+	mustExec(t, pool, `INSERT INTO task_acceptances(id,task_id,provenance,evidence) VALUES(201,20,'user','{}')`)
+	mustExec(t, pool, `UPDATE tasks SET acceptance_id=201, acceptance_revision=1 WHERE id=20`)
+}
+
+// checkV0075TwoOutcomes: done and archived trees read closed by system
+// (archived keeps a flag), their members not accepted are closed with the
+// tree, and old statuses are refused.
+func checkV0075TwoOutcomes(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id, status, finished_at, archived_at IS NOT NULL, ifnull(finished_by,'NULL') FROM task_trees WHERE id >= 10 ORDER BY id`,
+		"10|closed|2026-12-01T00:00:00.000000Z|0|system", "11|closed|2026-12-02T00:00:00.000000Z|1|system", "12|open|NULL|0|NULL")
+	wantRows(t, pool, `SELECT id, ifnull(closed_at,'NULL'), ifnull(closed_by,'NULL'), closed_with_tree FROM tasks WHERE id >= 20 ORDER BY id`,
+		"20|NULL|NULL|0", "21|2026-12-01T00:00:00.000000Z|system|1", "22|2026-12-02T00:00:00.000000Z|system|1", "23|NULL|NULL|0")
+	if _, err := pool.Exec(`UPDATE task_trees SET status='done' WHERE id=12`); err == nil {
+		t.Fatal("status done accepted")
+	}
+	if _, err := pool.Exec(`UPDATE tasks SET closed_by='robot' WHERE id=23`); err == nil {
+		t.Fatal("unknown closed_by accepted")
+	}
 }
 
 // checkV0073RunDiscarded: existing tasks read no discarded run; the column

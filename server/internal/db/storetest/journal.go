@@ -220,7 +220,7 @@ func caseJournalMovesFreezeEventsAndInvalidateTreeCursors(t *testing.T, open Fac
 		}
 	}
 	oldTree, err := s.GetTree(ctx, old.ID)
-	if err != nil || oldTree.Status != db.TreeArchived || len(oldTree.Tasks) != 0 || oldTree.Deletable {
+	if err != nil || oldTree.ArchivedAt == nil || len(oldTree.Tasks) != 0 || oldTree.Deletable {
 		t.Fatalf("old tree: %+v %v", oldTree, err)
 	}
 	if err := s.DeleteTree(ctx, old.ID); !errors.As(err, &conflict) {
@@ -244,7 +244,7 @@ func caseJournalMovesFreezeEventsAndInvalidateTreeCursors(t *testing.T, open Fac
 		t.Fatalf("immutable note owner: %+v %v", e, err)
 	}
 	dissolved, err := s.GetTree(ctx, next.ID)
-	if err != nil || dissolved.Status != db.TreeArchived || len(dissolved.Tasks) != 0 || dissolved.Deletable {
+	if err != nil || dissolved.ArchivedAt == nil || len(dissolved.Tasks) != 0 || dissolved.Deletable {
 		t.Fatalf("dissolved %+v %v", dissolved, err)
 	}
 }
@@ -254,12 +254,12 @@ func caseJournalClosedWritesAndPermanentProtection(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "p")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	tr := mustTree(t, s, ctx, "tree", "", db.TreeMember{TaskID: a.ID})
-	if _, err := s.SetTreeStatus(ctx, tr.ID, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, tr.ID, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	e := note(t, s, ctx, db.JournalOwner{TaskID: &a.ID}, "closed checkpoint", "closed")
 	got, err := s.GetTree(ctx, tr.ID)
-	if err != nil || got.Status != db.TreeDone || got.LastActivityAt.Before(e.CreatedAt) || got.Deletable {
+	if err != nil || got.Status != db.TreeClosed || got.LastActivityAt.Before(e.CreatedAt) || got.Deletable {
 		t.Fatalf("closed note: %+v %v", got, err)
 	}
 	if project, err := s.GetProject(ctx, p.ID); err != nil || project.LastActivityAt == nil || project.LastActivityAt.Before(e.CreatedAt) {
@@ -269,7 +269,7 @@ func caseJournalClosedWritesAndPermanentProtection(t *testing.T, open Factory) {
 	if ids, err := s.LaunchableTasks(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("closed note released tasks: %v %v", ids, err)
 	}
-	if _, err := s.SetTreeStatus(ctx, tr.ID, db.TreeOpen); err != nil {
+	if _, err := s.ReopenTree(ctx, tr.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveFromTree(ctx, tr.ID, a.ID); err != nil {
@@ -490,10 +490,10 @@ func caseJournalTreeMutationEvents(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	launch(t, s, ctx, a.ID, "execution-session", db.StateDone)
-	if _, err := s.SetTreeStatus(ctx, tr.ID, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, tr.ID, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetTreeStatus(ctx, tr.ID, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, tr.ID, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	page := journal(t, s, ctx, db.JournalOwner{TreeID: &tr.ID}, db.JournalQuery{Kind: "events", Limit: 100})

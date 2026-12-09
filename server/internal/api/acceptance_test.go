@@ -115,19 +115,21 @@ func TestAcceptanceDoesNotReopenClosedTree(t *testing.T) {
 	p := e.project("/w/closed-acceptance")
 	a := e.task(p.ID, "source", nil)
 	b := e.task(p.ID, "dependent", map[string]any{"needs": []int64{a.ID}})
-	e.must("PATCH", fmt.Sprintf("/api/trees/%d", *b.TreeID), map[string]any{"status": "done"}, 200, nil)
 	e.complete(a.ID)
-	e.reopen(a.ID)
-	e.complete(a.ID)
+	e.must("POST", treePath(*b.TreeID, "/close"), map[string]any{"requestId": "close"}, 200, nil)
+	// A finished tree refuses reopening its completed member.
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/reopen", a.ID), nil, map[string]any{"requestId": "r"}, nil); rec.Code != 409 {
+		t.Fatalf("reopen in closed tree: %d %s", rec.Code, rec.Body)
+	}
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := e.store.GetTask(context.Background(), b.ID)
-	if err != nil || got.TreeStatus == nil || *got.TreeStatus != db.TreeDone || got.LaunchAttempt != 0 {
-		t.Fatal("acceptance reopened closed tree")
+	if err != nil || got.TreeStatus == nil || *got.TreeStatus != db.TreeClosed || got.Status != db.StatusClosed || got.LaunchAttempt != 0 {
+		t.Fatalf("closed tree released its member %+v %v", got, err)
 	}
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 409, nil)
-	e.must("PATCH", fmt.Sprintf("/api/trees/%d", *b.TreeID), map[string]any{"status": "open"}, 200, nil)
+	e.must("POST", treePath(*b.TreeID, "/reopen"), nil, 200, nil)
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}

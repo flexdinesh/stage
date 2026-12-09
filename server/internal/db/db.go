@@ -120,3 +120,12 @@ func DecodeStrict(raw []byte, v any) error {
 	}
 	return nil
 }
+
+// ForbiddenError: the caller may not do this (403). Code is a
+// machine-readable reason (error body "code").
+type ForbiddenError struct {
+	Msg  string
+	Code string
+}
+
+func (e *ForbiddenError) Error() string { return e.Msg }

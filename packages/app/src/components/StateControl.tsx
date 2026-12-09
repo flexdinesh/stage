@@ -1,27 +1,26 @@
 import { useState, type ReactNode } from "react";
 import { useHarnesses } from "../api/queries.ts";
-import type { Task, TreeDetail } from "../api/types.ts";
+import type { Task } from "../api/types.ts";
 import { stateMoves, stateSummary, type StateMove } from "../lib/completion.ts";
-import { statusChip } from "../lib/tasks.ts";
+import { outcomeProvenance, statusChip } from "../lib/tasks.ts";
 import { AgentRunLine, ReportDoneDrawer } from "./AgentRun.tsx";
+import { CloseTaskDrawer, ReopenClosedDrawer } from "./CloseTask.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
 import { DiscardRunDrawer } from "./DiscardRun.tsx";
-import { useReadyBlocked } from "./LaunchGate.tsx";
-import { statusChipView } from "./StateBadge.tsx";
+import { OutcomeProvenance, statusChipView } from "./StateBadge.tsx";
 import { Combobox, Marker, Muted } from "./ui.tsx";
 
 /**
  * The State picker: the task's current status and the manual changes it allows (Completed, accepted or reported
- * finished elsewhere, or back from it; backlog, discarding the run), each with its consequence on the same line. Picking a change opens its confirm
+ * finished elsewhere; Closed; back from either; backlog, discarding the run), each with its consequence on the same line. Picking a change opens its confirm
  * drawer; the picker always shows the current state. `action` holds buttons that act (Start, Retry, Open in T3), never
  * a state change. `reply` prefills a report's summary (else the task's last word). `small` for dense panels.
  */
-export function StateControl({ task, tree, action, reply, small = false }: { task: Task; tree: TreeDetail | null; action?: ReactNode; reply?: string | undefined; small?: boolean }) {
+export function StateControl({ task, action, reply, small = false }: { task: Task; action?: ReactNode; reply?: string | undefined; small?: boolean }) {
   const [confirming, setConfirming] = useState<StateMove | null>(null);
   const { descriptor } = useHarnesses();
-  const blocked = useReadyBlocked(task);
-  const current = statusChipView(statusChip(task, { blocked }));
-  const moves = stateMoves(task, new Set((tree?.tasks ?? []).flatMap((t) => (t.acceptanceId === null ? [] : [t.id]))));
+  const current = statusChipView(statusChip(task));
+  const moves = stateMoves(task);
   const close = () => setConfirming(null);
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -39,12 +38,17 @@ export function StateControl({ task, tree, action, reply, small = false }: { tas
         ]}
       />
       <Muted>{stateSummary(task, undefined, descriptor(task.harness))}</Muted>
+      <OutcomeProvenance line={outcomeProvenance(task)} />
       <AgentRunLine task={task} />
       {action}
       {confirming === null ? null : confirming.kind === "report" ? (
         <ReportDoneDrawer task={task} reply={reply ?? task.lastWordPreview} onClose={close} />
       ) : confirming.kind === "discard" ? (
         <DiscardRunDrawer task={task} onClose={close} />
+      ) : confirming.kind === "close" ? (
+        <CloseTaskDrawer task={task} onClose={close} />
+      ) : confirming.kind === "reopen" ? (
+        <ReopenClosedDrawer task={task} to={confirming.to} onClose={close} />
       ) : (
         <CompletionDrawer task={task} reopen={confirming.kind === "uncomplete"} to={confirming.to} onClose={close} />
       )}

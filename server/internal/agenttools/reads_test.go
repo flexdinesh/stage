@@ -137,7 +137,7 @@ func TestDissolveTreeTool(t *testing.T) {
 		t.Fatalf("dissolve_tree %+v", out)
 	}
 	mustCall(t, cs, "get_tree", map[string]any{"id": tree.ID}, &tree)
-	if tree.Status != db.TreeArchived || len(tree.Tasks) != 0 {
+	if tree.ArchivedAt == nil || len(tree.Tasks) != 0 {
 		t.Fatalf("dissolved tree %+v", tree)
 	}
 	var detail client.TaskDetail

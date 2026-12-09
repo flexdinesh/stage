@@ -164,14 +164,14 @@ func TestJournalMoveInvalidatesCursorAndPreservesOwnership(t *testing.T) {
 	e.must("DELETE", treePath(oldTree, fmt.Sprintf("/tasks/%d", b.ID)), nil, 204, nil)
 	var archived closeTree
 	e.must("GET", treePath(oldTree), nil, 200, &archived)
-	if archived.Status != "archived" || archived.Deletable {
+	if archived.ArchivedAt == nil || archived.Status != "open" || archived.Deletable {
 		t.Fatalf("emptied recorded tree %+v", archived)
 	}
 	e.must("DELETE", treePath(oldTree), nil, 409, nil)
 	e.note(oldPath, "late conclusion", "outcome", "late")
 	e.must("GET", treePath(oldTree), nil, 200, &archived)
-	if archived.Status != "archived" {
-		t.Fatal("note reopened tree")
+	if archived.ArchivedAt == nil {
+		t.Fatal("note unarchived tree")
 	}
 }
 

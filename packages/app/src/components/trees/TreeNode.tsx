@@ -1,10 +1,10 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
-import { canStart, heldForReview, notStarted, statusChip, type StatusChip } from "../../lib/tasks.ts";
+import { canStart, heldForReview, notStarted, outcomeProvenance, statusChip, statusTag, type StatusChip } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
-import { ReviewRequiredMark, statusChipView } from "../StateBadge.tsx";
+import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
 import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
@@ -25,14 +25,17 @@ function NeedIds({ needs, failed }: { needs: readonly number[]; failed: readonly
   ));
 }
 
-type ChipTask = Pick<Task, "status" | "connectionId" | "workspaceId">;
+type ChipTask = Pick<Task, "status" | "state" | "readiness" | "closedNeeds" | "connectionId" | "workspaceId">;
 
-/** The task's status chip, its label and tone, and whether it has not started (a hollow marker). */
-export function useNodeState(task: ChipTask): { chip: StatusChip; label: string; tone: ChipTone; hollow: boolean; blocked: boolean } {
-  // A ready task its connection cannot launch reads backlog.
+/**
+ * The task's status chip, its label and tone, whether it has not started (a hollow marker), and the tag beside it
+ * (`statusTag`).
+ */
+export function useNodeState(task: ChipTask): { chip: StatusChip; label: string; tone: ChipTone; hollow: boolean; blocked: boolean; tag: string | null } {
+  // A ready task its connection cannot launch carries no "ready" tag.
   const blocked = useReadyBlocked(task);
-  const chip = statusChip(task, { blocked });
-  return { chip, ...statusChipView(chip), hollow: notStarted(chip), blocked };
+  const chip = statusChip(task);
+  return { chip, ...statusChipView(chip), hollow: notStarted(chip), blocked, tag: statusTag(task, { blocked }) };
 }
 
 /**
@@ -48,29 +51,40 @@ export function StateLead({ tone, hollow, children }: { tone: ChipTone; hollow: 
   );
 }
 
-/** The task's status chip (see `statusChip`). `className` styles an open task's chip (a completed one ignores it). */
-export function NodeChip({ task, className }: { task: ChipTask; className?: string | undefined }) {
-  const { chip, label, tone } = useNodeState(task);
-  return (
-    <Chip tone={tone} dot className={chip === "completed" ? undefined : className}>
-      {label}
+/**
+ * The task's status chip (see `statusChip`). `className` styles an open task's chip (a finished one ignores it).
+ * `tag` adds the tag beside it (see `statusTag`).
+ */
+export function NodeChip({ task, className, tag = false }: { task: ChipTask; className?: string | undefined; tag?: boolean }) {
+  const state = useNodeState(task);
+  const chip = (
+    <Chip tone={state.tone} dot className={state.chip === "completed" || state.chip === "closed" ? undefined : className}>
+      {state.label}
     </Chip>
+  );
+  if (!tag || state.tag === null) return chip;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      {chip}
+      <StatusTag tag={state.tag} />
+    </span>
   );
 }
 
 /** Needs that keep a task blocked (not accepted yet), and those among them that failed. */
 export function pendingNeeds(task: Pick<Task, "needs">, byId: ReadonlyMap<number, Task>): { pending: number[]; failed: number[] } {
   const pending = task.needs.filter((id) => byId.get(id)?.acceptanceId == null);
+  // A closed need never releases its dependents: it reads red like a failed one.
   const failed = pending.filter((id) => {
-    const s = byId.get(id)?.state;
-    return s === "failed" || s === "interrupted" || s === "cancelled";
+    const need = byId.get(id);
+    return need !== undefined && (need.closedAt !== null || need.status === "failed");
   });
   return { pending, failed };
 }
 
 /** Whether the node's one action is Start or Retry: not an agent run, not waiting on the user or a review, open tree. */
 function offersStart(task: Task, review: boolean): boolean {
-  if (isAgentRun(task) || task.state === "needs_input") return false;
+  if (isAgentRun(task) || task.state === "needs_input" || task.closedAt !== null) return false;
   if (review && task.acceptanceId === null && task.state === "done") return false;
   return canStart(task) && (task.treeStatus === null || task.treeStatus === "open");
 }
@@ -78,7 +92,7 @@ function offersStart(task: Task, review: boolean): boolean {
 /**
  * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
  * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
- * (failed) > Open in T3 (not for a session an agent run took over). A done or archived tree offers no Start or Retry.
+ * (failed) > Open in T3 (not for a session an agent run took over). A completed or closed tree offers no Start or Retry.
  * In the side panel its State picker reports work finished elsewhere; Copy for agent sits in Who runs it.
  */
 export function NodeAction({
@@ -116,7 +130,7 @@ export function NodeAction({
           Open in {kindName(task.harness)}
         </AppButton>
       );
-  } else if (review && task.acceptanceId === null && task.state === "done") {
+  } else if (review && task.acceptanceId === null && task.closedAt === null && task.state === "done") {
     action = <CompletionButton task={task} review />;
   } else if (startable) {
     action = (
@@ -187,10 +201,12 @@ export function TreeNode({
   // A disabled Start's reason, printed under a narrow row rather than squeezing its title.
   const startReason = offersStart(task, true) ? (gate(task)?.reason ?? null) : null;
   const ran = task.state === "done" ? duration(task.runStartedAt, task.runEndedAt) : null;
-  const titleCls = "truncate text-ui font-medium after:absolute after:inset-0";
+  // A closed member's title reads muted, never struck through.
+  const titleCls = cx("truncate text-ui font-medium after:absolute after:inset-0", task.status === "closed" && "text-muted");
   const label = `#${task.id} ${task.title} · Project: ${task.projectTitle}`;
   const whenTitle = `${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`;
-  const needsTitle = task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed ${ids(failed)}` : ""}` };
+  const needsTitle = task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed or closed ${ids(failed)}` : ""}` };
+  const provenance = outcomeProvenance(task);
   const sep = (
     <span aria-hidden className="text-muted">
       {" · "}
@@ -207,8 +223,9 @@ export function TreeNode({
       )}
     >
       <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
-      <span className="@max-3xl/tree:hidden @3xl/tree:px-2">
-        <NodeChip task={task} className={task.state === "backlog" ? "border-dashed" : undefined} />
+      <span className="flex flex-col items-start gap-0.5 @max-3xl/tree:hidden @3xl/tree:px-2">
+        <NodeChip task={task} className={task.status === "backlog" ? "border-dashed" : undefined} />
+        <StatusTag tag={state.tag} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">
         <span className="flex min-w-0 items-baseline gap-1.5">
@@ -229,10 +246,10 @@ export function TreeNode({
           <span className="tabular @3xl/tree:hidden">
             <span title={whenTitle}>
               <StateLead tone={state.tone} hollow={state.hollow}>
-                {memberLeadText(state.chip, when.text)}
+                {memberLeadText(state.chip, state.tag, when.text)}
               </StateLead>
             </span>
-            {state.chip === "blocked" && task.needs.length > 0 ? (
+            {state.tag === "blocked" && task.needs.length > 0 ? (
               <>
                 {sep}
                 <span {...needsTitle} className="text-muted">
@@ -257,6 +274,7 @@ export function TreeNode({
           <TaskRunLine task={task} />
         </span>
         <AgentRunLine task={task} className="*:truncate @max-3xl/tree:hidden" />
+        <OutcomeProvenance line={provenance} className="truncate" />
       </span>
       <Meta className="tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2" {...needsTitle}>
         {task.needs.length === 0 ? "root" : <NeedIds needs={task.needs} failed={failed} />}

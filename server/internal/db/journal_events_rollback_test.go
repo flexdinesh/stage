@@ -20,7 +20,7 @@ func derivedState(t *testing.T, pool *sqlite.DB) string {
  (SELECT count(*) FROM task_events)||'|'||
  ifnull((SELECT group_concat(task_id||'-'||need_id) FROM task_needs), '')||'|'||
  ifnull((SELECT group_concat(id||':'||ifnull(tree_id,'')||':'||recorded_work||':'||updated_at) FROM tasks), '')||'|'||
- ifnull((SELECT group_concat(id||':'||title||run_by||status||recorded_work||membership_revision||updated_at||ifnull(closed_at,'')) FROM task_trees), '')||'|'||
+ ifnull((SELECT group_concat(id||':'||title||run_by||status||recorded_work||membership_revision||updated_at||ifnull(finished_at,'')||ifnull(archived_at,'')) FROM task_trees), '')||'|'||
  (SELECT count(*) FROM task_acceptances)||'|'||(SELECT count(*) FROM task_handoffs)||'|'||(SELECT count(*) FROM session_identities)`).Scan(&s)
 	if err != nil {
 		t.Fatal(err)
@@ -113,9 +113,6 @@ func TestDerivedWritesOnceAndRollBack(t *testing.T) {
 		}},
 		{"tree config", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
 			return updateTree(ctx, tx, f.tree, Optional[string]{Set: true, V: "renamed"}, Optional[RunBy]{}, Optional[Review]{})
-		}},
-		{"tree status", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
-			return setTreeStatus(ctx, tx, f.tree, TreeDone)
 		}},
 		{"archive dissolved", 1, func(ctx context.Context, tx store.Tx, f derivedFixture) error {
 			return archiveDissolved(ctx, tx, f.empty)

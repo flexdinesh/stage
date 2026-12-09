@@ -97,6 +97,11 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if task.State == db.StateBacklog {
 		return nil, false, nil
 	}
+	// Closed is terminal (ADR 0031): a closed task's session may work on;
+	// its samples are stored and change nothing.
+	if task.ClosedAt != nil {
+		return nil, false, nil
+	}
 	// Completion is terminal (ADR 0030): a completed task's session may
 	// work on, but its samples change neither the task's state nor its
 	// acceptance. A follow-up turn that newly needs input still notifies.

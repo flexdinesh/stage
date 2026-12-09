@@ -314,7 +314,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 		t.Fatalf("list %+v", rows)
 	}
 	// The caller reports its own claimed task done, which completes it.
-	mustCall(t, cs, "report_task", map[string]any{"taskId": me.ID, "state": "done", "summary": "planned", "requestId": "plan-done"}, nil)
+	mustCall(t, cs, "report_task", map[string]any{"taskId": me.ID, "state": "completed", "summary": "planned", "requestId": "plan-done"}, nil)
 	if err := e.runner.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestCreateTaskWithCallerContext(t *testing.T) {
 			States      map[string]int `json:"states"`
 		} `json:"trees"`
 	}
-	mustCall(t, cs, "list_trees", map[string]any{"status": "done"}, &listed)
+	mustCall(t, cs, "list_trees", map[string]any{"status": "completed"}, &listed)
 	if len(listed.Trees) != 1 || listed.Trees[0].CompletedAt == nil ||
 		len(listed.Trees[0].States) != 1 || listed.Trees[0].States["completed"] != 2 {
 		t.Fatalf("completed tree rows %+v", listed.Trees)

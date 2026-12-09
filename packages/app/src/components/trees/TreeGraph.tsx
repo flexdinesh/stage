@@ -121,7 +121,7 @@ function GraphNode({
 }) {
   const blocked = useReadyBlocked(task);
   const when = inState(task, undefined, { blocked });
-  const titleCls = "truncate text-ui font-medium after:absolute after:inset-0";
+  const titleCls = cx("truncate text-ui font-medium after:absolute after:inset-0", task.status === "closed" && "text-muted");
   const label = `Step ${step}: #${task.id} ${task.title} · Project: ${task.projectTitle}`;
   return (
     <li
@@ -129,14 +129,14 @@ function GraphNode({
       className={cx(
         "absolute flex flex-col justify-center gap-1 border bg-surface px-2",
         task.state === "running" || task.state === "launching" ? "border-run" : "border-line-strong",
-        task.state === "backlog" && "border-dashed",
+        task.status === "backlog" && "border-dashed",
         task.state === "needs_input" && needEdgeClass(true),
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
       style={{ left: x, top: y, width: SIZE.nodeW, height: SIZE.nodeH }}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <NodeChip task={task} className={task.state === "backlog" ? "border-dashed" : undefined} />
+        <NodeChip task={task} className={task.status === "backlog" ? "border-dashed" : undefined} />
         <span
           className={cx("ml-auto truncate font-mono text-meta-sm tabular", task.state === "needs_input" ? "text-need-fg" : "text-muted")}
           title={dateTime(when.at)}

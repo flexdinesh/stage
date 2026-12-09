@@ -101,7 +101,7 @@ export function TreeNodePanel({
         </MetaLine>
       </div>
       <Section label="State">
-        <StateControl small task={task} tree={tree} action={<NodeAction task={task} pending={[]} review={false} />} />
+        <StateControl small task={task} action={<NodeAction task={task} pending={[]} review={false} />} />
       </Section>
       <TreeNodeEditor tree={tree} task={task} onSelect={onSelect} onRemoved={onClose} />
     </Panel>
@@ -112,7 +112,7 @@ export function TreeNodePanel({
  * A member's tree controls (tree view side panel, task detail Tree panel): needs (remove, cycle-safe add),
  * dependents (stacked New task and Existing task buttons, each captioned: a task added from here waits for this one),
  * who runs it (its tree's run by, with Copy for agent when an agent runs it), review (its own or the tree's), then Remove from tree. Edits apply
- * at once; needs change only in backlog, review in any state. A done or archived tree is read-only (reopen it first). Member lines select
+ * at once; needs change only in backlog, review in any state. A completed or closed tree is read-only (reopen it first). Member lines select
  * (`onSelect`) or open the task.
  */
 export function TreeNodeEditor({
@@ -134,7 +134,7 @@ export function TreeNodeEditor({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [linking, setLinking] = useState(false);
   const closed = treeClosed(tree);
-  const editable = task.state === "backlog" && !closed;
+  const editable = task.state === "backlog" && !closed && task.closedAt === null;
   const byId = new Map(tree.tasks.map((t) => [t.id, t]));
   const needs = task.needs.flatMap((id) => byId.get(id) ?? []);
   const dependents = task.dependents.flatMap((id) => byId.get(id) ?? []);
@@ -188,7 +188,7 @@ export function TreeNodeEditor({
         {editable ? (
           <NeedsPicker candidates={candidates} disabled={setNeeds.isPending} onAdd={(id) => setNeeds.mutate([...task.needs, id])} />
         ) : (
-          <Hint>{closed ? "Reopen the tree to change needs." : "Needs change only while it is in backlog."}</Hint>
+          <Hint>{closed ? "Reopen the tree to change needs." : task.closedAt !== null ? "Reopen the task to change needs." : "Needs change only while it is in backlog."}</Hint>
         )}
       </Section>
 

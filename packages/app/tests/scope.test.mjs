@@ -30,7 +30,7 @@ test("attentionOf follows the Dashboard groups", () => {
   assert.equal(attentionOf(task(1, 1, "interrupted")), "failed");
   assert.equal(attentionOf(task(1, 1, "backlog", { readiness: "ready" })), "ready");
   assert.equal(attentionOf(task(1, 1, "backlog")), null);
-  assert.equal(attentionOf(task(1, 1, "cancelled")), null);
+  assert.equal(attentionOf(task(1, 1, "cancelled")), "failed", "status failed covers a cancelled run");
 });
 
 test("projectLoads counts open work per project and skips completed tasks", () => {

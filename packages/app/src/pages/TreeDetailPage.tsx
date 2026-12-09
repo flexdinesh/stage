@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { useInvalidateWork, useTree } from "../api/queries.ts";
-import type { Review, TreeDetail, TreeStatus } from "../api/types.ts";
+import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { IconBack, IconMore, IconPlus } from "../components/icons.tsx";
@@ -19,8 +19,9 @@ import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
 import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
-import { REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
-import { closeBlocker, closedLabel, countMembers, pickedTask, treeClosed, treeMeta, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
+import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
+import { closeBlocker, pickedTask, treeClosed, treeMeta, treeOutcomeChip, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
+import { FinishTreeDrawer } from "../components/trees/FinishTree.tsx";
 import { CopyLink, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
@@ -83,7 +84,7 @@ function TreeNotFound({ id }: { id: number }) {
   return (
     <>
       <PageHeader title="Tree not found" meta={`tree ${id}`} />
-      <Muted className="mb-3">This tree was deleted or does not exist. Empty and dissolved trees remain under Closed in Trees.</Muted>
+      <Muted className="mb-3">This tree was deleted or does not exist. Empty and dissolved trees remain under Finished in Trees.</Muted>
       <Link to="/trees" className={buttonClass("secondary")}>
         <IconBack /> Back to trees
       </Link>
@@ -91,14 +92,15 @@ function TreeNotFound({ id }: { id: number }) {
   );
 }
 
-type Drawer = "existing" | null;
+type Drawer = "existing" | "complete" | "close" | null;
 
-type TreeAction = "rename" | "existing" | "done" | "archive" | "dissolve" | "delete";
+type TreeAction = "rename" | "existing" | "complete" | "close" | "archive" | "dissolve" | "delete";
 
 /**
- * Overflow menu (a More icon in the header tools, popover): Rename, Add existing task, then Mark done, Archive tree, Dissolve tree and
- * Delete tree (only when no member started). Done and archive are disabled with the reason while a member is in
- * progress; a closed tree drops the structural items and the status it already has.
+ * Overflow menu (a More icon in the header tools, popover): Rename, Add existing task, then Complete tree, Close tree,
+ * Archive (or Unarchive) tree, Dissolve tree and Delete tree (only when no member started). Complete and Close are
+ * disabled with the reason while a member is in progress; a finished tree drops them and the structural items
+ * (Reopen tree is in the header).
  */
 function TreeMenu({ tree, onPick }: { tree: TreeDetail; onPick: (item: TreeAction) => void }) {
   const menu = useMenu();
@@ -111,16 +113,17 @@ function TreeMenu({ tree, onPick }: { tree: TreeDetail; onPick: (item: TreeActio
         <MenuItem onSelect={() => onPick("rename")}>Rename</MenuItem>
         {closed ? null : <MenuItem onSelect={() => onPick("existing")}>Add existing task</MenuItem>}
         <MenuSeparator />
-        {tree.status === "done" ? null : (
-          <MenuItem reason={blocker} onSelect={() => onPick("done")}>
-            Mark done
-          </MenuItem>
+        {closed ? null : (
+          <>
+            <MenuItem reason={blocker} onSelect={() => onPick("complete")}>
+              Complete tree
+            </MenuItem>
+            <MenuItem reason={blocker} onSelect={() => onPick("close")}>
+              Close tree
+            </MenuItem>
+          </>
         )}
-        {tree.status === "archived" ? null : (
-          <MenuItem reason={blocker} onSelect={() => onPick("archive")}>
-            Archive tree
-          </MenuItem>
-        )}
+        <MenuItem onSelect={() => onPick("archive")}>{tree.archivedAt === null ? "Archive tree" : "Unarchive tree"}</MenuItem>
         {tree.tasks.length === 0 ? null : (
           <MenuItem danger onSelect={() => onPick("dissolve")}>
             Dissolve tree
@@ -202,14 +205,17 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [confirming, setConfirming] = useState<"dissolve" | "delete" | null>(null);
   const selected = tree.tasks.find((t) => t.id === picked) ?? null;
-  const completed = treeCompleted(tree.tasks);
   const closed = treeClosed(tree);
-  const closedChip = closedLabel(tree, countMembers(tree.tasks));
+  const outcome = treeOutcomeChip(tree, treeCompleted(tree.tasks));
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
-  const status = useMutation({ mutationFn: (next: TreeStatus) => api.updateTree(tree.id, { status: next }), onSettled: invalidate });
+  const reopen = useMutation({ mutationFn: () => api.reopenTree(tree.id), onSettled: invalidate });
+  const archive = useMutation({
+    mutationFn: () => (tree.archivedAt === null ? api.archiveTree(tree.id) : api.unarchiveTree(tree.id)),
+    onSettled: invalidate,
+  });
   const leave = async () => {
     await navigate("/trees");
     await invalidate();
@@ -253,8 +259,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
 
   const onMenu = (item: TreeAction) => {
     if (item === "rename") setRenaming(true);
-    else if (item === "done") status.mutate("done");
-    else if (item === "archive") status.mutate("archived");
+    else if (item === "archive") archive.mutate();
     else if (item === "dissolve" || item === "delete") setConfirming(item);
     else setDrawer(item);
   };
@@ -277,12 +282,16 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
               <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className="text-fg">
                 active {relativeTime(tree.lastActivityAt)}
               </span>
-              {completed ? (
-                <Chip tone="ok" dot className="ml-2">
-                  completed
+              {outcome === null ? null : (
+                <Chip tone={outcome.tone} dot className="ml-2">
+                  {outcome.label}
                 </Chip>
-              ) : null}
-              {closedChip === null ? null : <Chip className="ml-2">{closedChip}</Chip>}
+              )}
+              {tree.archivedAt === null ? null : (
+                <span title={`Archived ${dateTime(tree.archivedAt)}`} className="ml-2">
+                  archived
+                </span>
+              )}
             </span>
           </>
         }
@@ -294,16 +303,20 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         }
         actions={
           closed ? (
-            <Button busy={status.isPending} onClick={() => status.mutate("open")}>
-              {tree.status === "archived" ? "Unarchive" : "Reopen"}
+            <Button busy={reopen.isPending} onClick={() => reopen.mutate()}>
+              Reopen tree
             </Button>
           ) : undefined
         }
       />
-      {tree.closedAt === null || !closed ? null : (
+      {tree.finishedAt === null || !closed ? null : (
         <Hint className="-mt-2 mb-4">
-          {tree.status === "archived" ? "Archived" : "Marked done"} <time dateTime={tree.closedAt} title={dateTime(tree.closedAt)}>{shortDate(tree.closedAt)}</time>.
-          Remaining tasks won&apos;t start.
+          {tree.status === "completed" ? "Completed" : "Closed"}
+          {tree.finishedBy === null ? "" : ` by ${finishedByLabel(tree.finishedBy)}`} on{" "}
+          <time dateTime={tree.finishedAt} title={dateTime(tree.finishedAt)}>
+            {shortDate(tree.finishedAt)}
+          </time>
+          {tree.finishReason === null || tree.finishReason.trim() === "" ? "" : `: "${tree.finishReason.trim()}"`}. It accepts no changes; notes are kept.
         </Hint>
       )}
 
@@ -329,7 +342,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             be undone.
           </ConfirmInline>
         ) : null}
-        <ErrorText error={review.error ?? start.error ?? status.error ?? dissolve.error ?? remove.error} />
+        <ErrorText error={review.error ?? start.error ?? reopen.error ?? archive.error ?? dissolve.error ?? remove.error} />
         {startFailures.length === 0 ? null : (
           <Alert tone="bad">
             {startFailures.map((f) => (
@@ -386,7 +399,11 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         </div>
       </div>
 
-      {drawer === "existing" ? <AddExistingTaskDrawer tree={tree} onClose={() => setDrawer(null)} /> : null}
+      {drawer === "existing" ? (
+        <AddExistingTaskDrawer tree={tree} onClose={() => setDrawer(null)} />
+      ) : drawer === "complete" || drawer === "close" ? (
+        <FinishTreeDrawer tree={tree} outcome={drawer} onClose={() => setDrawer(null)} />
+      ) : null}
     </>
   );
 }

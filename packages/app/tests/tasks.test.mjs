@@ -2,10 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
 import { TASK_STATUSES } from "../src/api/types.ts";
-import { canStart, canStop, heldForReview, isFullyEditable, isWaiting, notStarted, openStatus, sessionActivityMeta, statusChip, waitTarget } from "../src/lib/tasks.ts";
+import {
+  canStart,
+  canStop,
+  closeBlock,
+  heldForReview,
+  isFullyEditable,
+  isWaiting,
+  notStarted,
+  openStatus,
+  outcomeAt,
+  outcomeProvenance,
+  sessionActivityMeta,
+  statusChip,
+  statusTag,
+  waitTarget,
+} from "../src/lib/tasks.ts";
 
 const task = (id, extra = {}) => ({
-  acceptanceId: null, treeStatus: null, id, title: `t${id}`, state: "backlog", status: "backlog", sessionActivity: null, readiness: null, needs: [], ...extra,
+  acceptanceId: null, closedAt: null, closedBy: null, closeReason: null, closedWithTree: false, completedBy: null, closedNeeds: [],
+  treeStatus: null, id, title: `t${id}`, state: "backlog", status: "backlog", sessionActivity: null, readiness: null, needs: [], ...extra,
 });
 
 test("only backlog work is fully editable", () => {
@@ -32,6 +48,8 @@ test("start is offered for startable states, blocked excluded", () => {
   assert.equal(canStart(task(1, { needs: [3], readiness: "blocked" })), false);
   assert.equal(canStart(task(1, { state: "failed" })), true);
   assert.equal(canStart(task(1, { state: "running" })), false);
+  assert.equal(canStart(task(1, { state: "failed", status: "closed", closedAt: "2026-12-09T10:00:00Z" })), false, "a closed task refuses Start");
+  assert.equal(canStart(task(1, { treeStatus: "closed" })), false, "a finished tree starts nothing");
 });
 
 test("a blank prompt does not block start: Stage sends the title", () => {
@@ -52,12 +70,18 @@ test("HTTP contract: needs and trees calls", async () => {
   await api.addToTree(4, 9);
   await api.addToTree(4, 9, [7]);
   await api.startTree(4);
-  await api.updateTree(4, { status: "done" });
+  await api.completeTree(4, { requestId: "c1", reason: "shipped" });
+  await api.closeTree(4, { requestId: "c2" });
+  await api.reopenTree(4);
+  await api.archiveTree(4);
+  await api.unarchiveTree(4);
+  await api.closeTask(7, { requestId: "c3", reason: "superseded" });
+  await api.reopenTask(7, { requestId: "c4" });
   await api.deleteTree(4);
   await api.dissolveTree(5);
   await api.archiveTask(7);
   await api.unarchiveTask(7);
-  await api.tasks({ project: 2, closed: "true" });
+  await api.tasks({ project: 2, finished: "true" });
   await api.claimTask(7);
   await api.reportTask(7, { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" });
   await api.releaseTask(7);
@@ -69,12 +93,18 @@ test("HTTP contract: needs and trees calls", async () => {
     { path: "/trees/4/tasks", method: "POST", body: { taskId: 9 } },
     { path: "/trees/4/tasks", method: "POST", body: { taskId: 9, needs: [7] } },
     { path: "/trees/4/start", method: "POST", body: undefined },
-    { path: "/trees/4", method: "PATCH", body: { status: "done" } },
+    { path: "/trees/4/complete", method: "POST", body: { requestId: "c1", reason: "shipped" } },
+    { path: "/trees/4/close", method: "POST", body: { requestId: "c2" } },
+    { path: "/trees/4/reopen", method: "POST", body: {} },
+    { path: "/trees/4/archive", method: "POST", body: {} },
+    { path: "/trees/4/unarchive", method: "POST", body: {} },
+    { path: "/tasks/7/close", method: "POST", body: { requestId: "c3", reason: "superseded" } },
+    { path: "/tasks/7/reopen", method: "POST", body: { requestId: "c4" } },
     { path: "/trees/4", method: "DELETE", body: undefined },
     { path: "/trees/5/dissolve", method: "POST", body: undefined },
     { path: "/tasks/7/archive", method: "POST", body: undefined },
     { path: "/tasks/7/unarchive", method: "POST", body: undefined },
-    { path: "/tasks?project=2&closed=true", method: "GET", body: undefined },
+    { path: "/tasks?project=2&finished=true", method: "GET", body: undefined },
     { path: "/tasks/7/claim", method: "POST", body: undefined },
     { path: "/tasks/7/report", method: "POST", body: { state: "done", summary: "Shipped", prUrl: "https://x/pr/1", complete: true, requestId: "r1" } },
     { path: "/tasks/7/release", method: "POST", body: undefined },
@@ -99,18 +129,62 @@ test("stop is never offered for agent-run work: Stage follows no session of it",
   assert.equal(canStop(task(1, { ...live, agentRun: { active: false, tookOver: true } })), true);
 });
 
-test("a ready task its connection cannot launch reads backlog; other statuses stay", () => {
-  assert.equal(statusChip(task(1, { status: "ready" }), { blocked: true }), "backlog");
-  assert.equal(statusChip(task(1, { status: "ready" }), { blocked: false }), "ready");
-  for (const status of TASK_STATUSES.filter((s) => s !== "ready")) assert.equal(statusChip(task(1, { status }), { blocked: true }), status, status);
+test("seven statuses: readiness and the execution state's detail are tags, not statuses", () => {
+  assert.deepEqual([...TASK_STATUSES], ["backlog", "running", "needs_input", "to_review", "failed", "completed", "closed"]);
 });
 
-test("openStatus derives an open task's status as the server does", () => {
-  assert.equal(openStatus({ state: "done", readiness: null }), "to_review");
-  assert.equal(openStatus({ state: "backlog", readiness: "ready" }), "ready");
-  assert.equal(openStatus({ state: "backlog", readiness: "blocked" }), "blocked");
-  assert.equal(openStatus({ state: "backlog", readiness: null }), "backlog");
-  for (const state of ["launching", "running", "needs_input", "failed", "interrupted", "cancelled"]) assert.equal(openStatus({ state, readiness: null }), state);
+test("the tag beside a chip carries readiness, launching and how a failed run ended", () => {
+  assert.equal(statusTag(task(1, { readiness: "ready" })), "ready");
+  assert.equal(statusTag(task(1, { readiness: "blocked", needs: [3] })), "blocked");
+  assert.equal(statusTag(task(1)), null);
+  assert.equal(statusTag(task(1, { status: "running", state: "launching" })), "launching");
+  assert.equal(statusTag(task(1, { status: "running", state: "running" })), null);
+  assert.equal(statusTag(task(1, { status: "failed", state: "interrupted" })), "interrupted");
+  assert.equal(statusTag(task(1, { status: "failed", state: "cancelled" })), "cancelled");
+  assert.equal(statusTag(task(1, { status: "failed", state: "failed" })), null);
+  for (const status of ["needs_input", "to_review", "completed", "closed"]) assert.equal(statusTag(task(1, { status, readiness: "ready" })), null, status);
+});
+
+test("a closed need keeps its dependent blocked and the tag names it", () => {
+  assert.equal(statusTag(task(1, { readiness: "blocked", needs: [4], closedNeeds: [4] })), "blocked · need #4 closed");
+  assert.equal(statusTag(task(1, { readiness: "blocked", needs: [3, 5], closedNeeds: [3, 5] })), "blocked · needs #3, #5 closed");
+});
+
+test("a ready task its connection cannot launch carries no ready tag", () => {
+  assert.equal(statusTag(task(1, { readiness: "ready" }), { blocked: true }), null);
+  assert.equal(statusTag(task(1, { readiness: "blocked" }), { blocked: true }), "blocked");
+});
+
+test("openStatus derives an open task's status from its execution state as the server does", () => {
+  assert.equal(openStatus({ state: "done" }), "to_review");
+  assert.equal(openStatus({ state: "backlog" }), "backlog");
+  assert.equal(openStatus({ state: "needs_input" }), "needs_input");
+  for (const state of ["launching", "running"]) assert.equal(openStatus({ state }), "running", state);
+  for (const state of ["failed", "interrupted", "cancelled"]) assert.equal(openStatus({ state }), "failed", state);
+});
+
+test("close is refused while it runs or waits, and for completed work", () => {
+  assert.equal(closeBlock(task(1)), null);
+  assert.equal(closeBlock(task(1, { state: "failed" })), null);
+  assert.equal(closeBlock(task(1, { state: "done" })), null);
+  for (const state of ["launching", "running", "needs_input"]) assert.match(closeBlock(task(1, { state })) ?? "", /^Stop it first/, state);
+  assert.match(closeBlock(task(1, { acceptanceId: 3 })) ?? "", /^Reopen it first/);
+  assert.equal(closeBlock(task(1, { closedAt: "2026-12-09T10:00:00Z" })), "Already closed.");
+});
+
+test("the provenance line names who finished it, the reason, or that it closed with its tree", () => {
+  assert.equal(outcomeProvenance(task(1)), null);
+  assert.equal(outcomeProvenance(task(1, { status: "completed", completedBy: "agent" })), "completed by agent");
+  assert.equal(outcomeProvenance(task(1, { status: "completed", completedBy: "system" })), "completed by Stage");
+  assert.equal(outcomeProvenance(task(1, { status: "closed", closedBy: "user", closeReason: "superseded by #9" })), 'closed by you · "superseded by #9"');
+  assert.equal(outcomeProvenance(task(1, { status: "closed", closedBy: "agent", closeReason: "  " })), "closed by agent");
+  assert.equal(outcomeProvenance(task(1, { status: "closed", closedBy: "system", closedWithTree: true })), "closed with tree");
+});
+
+test("a task's outcome time is its acceptance, else its close", () => {
+  assert.equal(outcomeAt(task(1)), null);
+  assert.equal(outcomeAt(task(1, { completedAt: "2026-12-08T10:00:00Z" })), "2026-12-08T10:00:00Z");
+  assert.equal(outcomeAt(task(1, { closedAt: "2026-12-09T10:00:00Z" })), "2026-12-09T10:00:00Z");
 });
 
 test("a completed task's session activity is neutral row meta", () => {
@@ -131,5 +205,5 @@ test("a finished run is held for review only while uncompleted under a required 
 
 test("only work not started draws a hollow marker", () => {
   const hollow = TASK_STATUSES.filter(notStarted);
-  assert.deepEqual(hollow.toSorted(), ["backlog", "blocked"]);
+  assert.deepEqual(hollow, ["backlog"]);
 });

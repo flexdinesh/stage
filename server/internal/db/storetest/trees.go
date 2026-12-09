@@ -117,7 +117,7 @@ func caseCreateTreeAndLevels(t *testing.T, open Factory) {
 		!slices.Equal(got.Needs, []int64{a.ID, b.ID}) || !slices.Equal(got.Dependents, []int64{e.ID}) {
 		t.Fatalf("member c %+v", got)
 	}
-	if got, err := s.GetTree(ctx, old.ID); err != nil || got.Status != db.TreeArchived || len(got.Tasks) != 0 {
+	if got, err := s.GetTree(ctx, old.ID); err != nil || got.ArchivedAt == nil || len(got.Tasks) != 0 {
 		t.Fatalf("empty tree must remain archived: %+v %v", got, err)
 	}
 	var invalid *db.InvalidError
@@ -332,7 +332,7 @@ func caseDissolveAndEmptyTrees(t *testing.T, open Factory) {
 	if err := s.DissolveTree(ctx, *b.TreeID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.GetTree(ctx, *b.TreeID); err != nil || got.Status != db.TreeArchived || len(got.Tasks) != 0 {
+	if got, err := s.GetTree(ctx, *b.TreeID); err != nil || got.ArchivedAt == nil || len(got.Tasks) != 0 {
 		t.Fatalf("dissolved tree must remain archived: %+v %v", got, err)
 	}
 	for _, id := range []int64{a.ID, b.ID} {
@@ -357,7 +357,7 @@ func caseDissolveAndEmptyTrees(t *testing.T, open Factory) {
 	if err := s.DeleteTask(ctx, x.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.GetTree(ctx, tree); err != nil || got.Status != db.TreeArchived || len(got.Tasks) != 0 {
+	if got, err := s.GetTree(ctx, tree); err != nil || got.ArchivedAt == nil || len(got.Tasks) != 0 {
 		t.Fatalf("empty tree must remain archived: %+v %v", got, err)
 	}
 }

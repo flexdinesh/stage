@@ -108,7 +108,7 @@ func caseSearchTasks(t *testing.T, open Factory) {
 	if err != nil || !slices.Equal(taskIDs(open1), []int64{decoy.ID}) {
 		t.Fatalf("open only: %v %v", taskIDs(open1), err)
 	}
-	closed, err := s.ListTasks(ctx, db.TaskFilter{Q: "needle", Closed: "true"})
+	closed, err := s.ListTasks(ctx, db.TaskFilter{Q: "needle", Finished: "true"})
 	if err != nil || !slices.Equal(taskIDs(closed), []int64{ids[0]}) {
 		t.Fatalf("closed: %v %v", taskIDs(closed), err)
 	}

@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 74; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 74 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0074 `completion_terminal`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 75; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 75 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0075 `two_outcomes`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -328,9 +328,10 @@ migration 0026 (#399).
 | Task edit (`UpdateTask`) | `task_edited` and timeline event in the edit transaction. A start-time edit records the source of a later scheduled launch. |
 | Successful harness action on a linked session (`RecordSessionAction`, `RecordTaskOperation`) | `session_action`, `session_response` or `task_stopped` on the task and its tree. Session responses retain the request ID. Dispatch occurs outside the database transaction. |
 | Note (`insertNote`) | protects its task and tree; the tree's `updated_at` becomes the note's time |
-| Tree created, config, status (`insertTree`, `updateTree`, `setTreeStatus`, `archiveDissolved`) | `tree_created` (title), `tree_config_changed` (`Title: a -> b; run by: x -> y`, only when either changed; rows before 0066 name the start mode), `tree_status_changed` (`old -> new`, only on a change) |
-| Membership (`setMembership`, `detachMembers`) | `task_moved` (task title, from and to tree) in the old and the new tree; both trees' membership revision + 1, `updated_at` now, recorded work carried over; an emptied old tree is archived (closed now), with its status event |
+| Tree created, config, outcome, archive (`insertTree`, `updateTree`, `FinishTree`, `ReopenTree`, `SetTreeArchived`, `archiveDissolved`) | `tree_created` (title), `tree_config_changed` (`Title: a -> b; run by: x -> y`, only when either changed; rows before 0066 name the start mode), `tree_status_changed` (`open -> closed by you; 3 closed with it`, only on a change), `tree_archived` / `tree_unarchived` (`by you`, `dissolved`, `emptied`) |
+| Membership (`setMembership`, `detachMembers`) | `task_moved` (task title, from and to tree) in the old and the new tree; both trees' membership revision + 1, `updated_at` now, recorded work carried over; an emptied old tree is archived, with its `tree_archived` event (`emptied`) |
 | Needs (`addNeed`, `keepNeeds`, `inheritNeeds`, `dropNeeds`, `detachMembers`) | `needs_changed` (`Added` or `Removed need #N`) in the dependent's tree, by task then need; none for a standalone task |
+| Close and reopen (`closeTaskTx`, `ReopenTask`, `reportClosedTx`) | `task_closed` (`Closed by you: reason`), `task_reopened`, `task_close_proposed` (an agent's close held by review required, with its decision note) on the task and its tree |
 | Acceptance (`insertAcceptance`) | `task_acceptances.source_session_id` = the task's session |
 | Handoff (`recordHandoff`) | source session: the evidence's session, else none (a bare legacy thread id names no connection, #420) |
 
@@ -879,6 +880,24 @@ and paging. (Thread search was removed with API v3.)
   stored). Tests: the step-wise scenario and the
   `ExecutionNeverAcceptsNewWork` and `AgentReportOnDoneWork` contract
   cases on both engines.
+  Paired migration 0075 `two_outcomes` ([ADR
+  0031](adr/0031-two-outcomes.md)) adds `tasks.closed_at`, `closed_by`
+  (`user`, `agent` or `system`), `close_reason` and `closed_with_tree`
+  (closed by its tree's complete or close; tree reopen clears only those).
+  Trees: `status` becomes `open`, `completed` or `closed` (SQLite: add a
+  checked column, drop the old one, rename; Postgres: replace the check);
+  `closed_at` is renamed `finished_at`, with new `finished_by` and
+  `finish_reason`; archive becomes the separate `archived_at` flag. Backfill:
+  `done` and `archived` trees read `closed` by `system` (archived ones keep
+  `archived_at`), and their unaccepted members are closed with the tree by
+  `system`. It drops and replaces the tree status shape in one step: a
+  deliberate break of expand-then-contract (no deployed users; ADR 0031).
+  A closed task is not an acceptance, so `unacceptedNeedSQL` keeps its
+  dependents blocked; `readinessSQL`, `releasedSQL` and schedule spawns
+  exclude closed tasks and closed or archived trees. Tests: the step-wise
+  scenario on both engines, the copy round trip and the `CloseTree*`,
+  `ClosedTree*`, `CloseTaskAndReopen`, `ClosedNeedBlocksDependents`,
+  `CompleteTreeClosesTheRest` and `AgentOutcomeRules` contract cases.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

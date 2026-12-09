@@ -15,8 +15,13 @@ type (
 )
 
 const (
-	StatusCompleted   = store.StatusCompleted
+	StatusBacklog     = store.StatusBacklog
+	StatusRunning     = store.StatusRunning
+	StatusNeedsInput  = store.StatusNeedsInput
 	StatusToReview    = store.StatusToReview
+	StatusFailed      = store.StatusFailed
+	StatusCompleted   = store.StatusCompleted
+	StatusClosed      = store.StatusClosed
 	SessionActive     = store.SessionActive
 	SessionNeedsInput = store.SessionNeedsInput
 )

@@ -14,12 +14,12 @@ import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { completedWindowStart } from "../lib/completed.ts";
 import { TREE_GROUP_KEYS, byTreeGroup, parseTreeGroup, treeGroup, type TreeGroupKey } from "../lib/trees.ts";
 
-/** Open: trees with work left (with the last 7 days completed); Closed: done, completed or archived trees. */
-type View = "open" | "closed" | "all";
+/** Open: trees with work left (with the last 7 days completed); Finished: completed, closed or archived trees. */
+type View = "open" | "finished" | "all";
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
+  { value: "finished", label: "Finished" },
   { value: "all", label: "All" },
 ];
 
@@ -30,7 +30,7 @@ const TREE_GROUP_META: Record<TreeGroupKey, GroupMeta> = {
   needs: { title: "Needs input", stat: "Needs input", short: "need", tone: "need", empty: "No tree is waiting on you." },
   done: { title: "Awaiting review", stat: "Review", short: "review", tone: "done", empty: "No tree has finished runs to review." },
   ready: { title: "Ready", stat: "Ready", short: "ready", tone: "idle", empty: "No tree has tasks ready to start." },
-  failed: { title: "Failed / interrupted", stat: "Failed", short: "fail", tone: "bad", empty: "No tree has failed or interrupted tasks." },
+  failed: { title: "Failed", stat: "Failed", short: "fail", tone: "bad", empty: "No tree has failed, interrupted or cancelled tasks." },
   running: { title: "Running", stat: "Running", short: "run", tone: "run", empty: "No tree is running." },
   waiting: { title: "Waiting", stat: "Waiting", short: "wait", tone: "idle", empty: "No tree is waiting on needs." },
   completed: { title: "Completed · last 7 days", stat: "Completed", short: "done", tone: "ok", empty: "No tree completed in the last 7 days." },
@@ -72,7 +72,7 @@ export function TreesPage() {
       {view === "open" ? (
         <OpenTrees selected={parseTreeGroup(params.get("state"))} onSelect={(k) => setParam("state", k)} />
       ) : (
-        <ClosedTrees view={view} />
+        <FinishedTrees view={view} />
       )}
     </>
   );
@@ -172,15 +172,15 @@ function OlderCompletedTrees({ since }: { since: string }) {
   );
 }
 
-/** Closed or all trees in one panel, newest created first (the API's order), a page at a time. */
-function ClosedTrees({ view }: { view: "closed" | "all" }) {
+/** Finished or all trees in one panel, newest created first (the API's order), a page at a time. */
+function FinishedTrees({ view }: { view: "finished" | "all" }) {
   const scope = useScope();
-  // Closed trees: marked done, completed, or archived.
+  // Finished trees: completed, closed, archived, or every member completed or closed.
   const trees = useTreePages({ status: view, ...scope.query });
   const pages = trees.data?.pages ?? [];
   const list = pageRows(pages.map((p) => p.trees));
   const total = pages.at(-1)?.total ?? 0;
-  const empty = view === "closed" ? "Nothing closed. Done, completed and archived trees land here." : "No trees yet. Let an agent plan one.";
+  const empty = view === "finished" ? "Nothing finished. Completed, closed and archived trees land here." : "No trees yet. Let an agent plan one.";
   return (
     <QueryState
       isPending={trees.isPending}
