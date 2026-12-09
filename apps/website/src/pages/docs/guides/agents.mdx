@@ -10,20 +10,25 @@ Agents running in Claude Code, Codex, OpenCode or T3 can plan follow-up work in 
 
 ## Set up each machine
 
-Every Stage install puts `stage` on your `PATH`. On each machine where your agents run (the server's, or a [worker's](/docs/usage/workers)):
+Every Stage install puts `stage` on your `PATH`. On each machine where your agents run (the server's, or a [worker's](/docs/usage/workers)), set them up yourself: Stage installs no skill and writes no instruction file. `stage install` and `stage update` print these steps, `stage setup` prints them again, and Settings > General > Agents shows them with Copy buttons, naming the machines they belong on.
 
 :::steps
 
-### Run setup
+### Install the Stage skill
+
+```sh
+npx skills add flexdinesh/stage -g
+```
+
+The skill teaches the CLI and the workflow, and loads only when a session works with Stage. [`npx skills`](https://github.com/vercel-labs/skills) asks which agents to install it for (Claude Code, Codex, OpenCode and others). `-g` installs it for every project; drop it to install it for one. `npx skills update` refreshes it.
+
+### Add the instructions snippet
 
 ```sh
 stage setup
 ```
 
-It finds Claude Code, Codex and OpenCode and installs, for each one:
-
-- **The Stage skill**, which teaches the CLI and the workflow. It loads only when a session works with Stage.
-- **An instruction pointer**, a two-line block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` naming the skill and `stage guide`.
+prints a short block to add to your global instructions file, `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`: it names the skill, `stage guide` and the core commands, with the CLI this machine has (`stage-dev` on a Stage Dev install).
 
 ### Optional: register MCP
 
@@ -41,7 +46,7 @@ opencode mcp add stage -- stage mcp
 ### Check
 
 ```sh
-stage setup --check    # CLI on PATH, server, caller detection, per-agent skill and MCP
+stage setup --check    # CLI on PATH, server, caller detection, per-agent MCP
 ```
 
 :::

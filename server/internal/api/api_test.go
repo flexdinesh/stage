@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -448,6 +449,22 @@ func TestHealthPublicURL(t *testing.T) {
 	e.must("GET", "/api/health", nil, 200, &h)
 	if h.PublicURL == nil || *h.PublicURL != "https://stage.example.ts.net" {
 		t.Fatalf("publicUrl %v, want https://stage.example.ts.net", h.PublicURL)
+	}
+}
+
+// GET /api/agent-setup and health name the server machine's CLI; the
+// setup is the text the CLI prints (agenttools.NewAgentSetup).
+func TestAgentSetup(t *testing.T) {
+	e := newEnv(t)
+	var h api.Health
+	e.must("GET", "/api/health", nil, 200, &h)
+	if h.CLI == "" {
+		t.Fatalf("health cli empty")
+	}
+	var s agenttools.AgentSetup
+	e.must("GET", "/api/agent-setup", nil, 200, &s)
+	if want := agenttools.NewAgentSetup(h.CLI); s.CLI != h.CLI || s.Snippet != want.Snippet || s.SkillCommand != want.SkillCommand || s.MCPCommand != want.MCPCommand || len(s.InstructionFiles) != 2 {
+		t.Fatalf("agent setup %+v, want %+v", s, want)
 	}
 }
 

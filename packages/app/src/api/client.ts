@@ -1,5 +1,5 @@
 import type {
-  AccessStatus, Account, AccountRole, AgentCredential, GrantInfo, GrantKind, Invitation, IssuedLink,
+  AccessStatus, Account, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
@@ -217,6 +217,7 @@ export function createApi(transport: Transport) {
 
   return {
     health: () => apiFetch<Health>("/health"),
+    agentSetup: () => apiFetch<AgentSetup>("/agent-setup"),
     accessStatus: () => apiFetch<AccessStatus>("/auth/status"),
     account: () => apiFetch<Account>("/me"),
     login: (email: string, password: string) => apiFetch<Account>("/auth/login", post({ email, password })),

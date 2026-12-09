@@ -42,7 +42,7 @@ member paths, unpacks only the release's `stage`, and runs
 2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
 4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install (a fresh headless install starts it instead: [service](#service)), checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
-5. refreshes the Stage skills already installed for agents (`stage setup`'s `SKILL.md` under `~/.claude/skills` and `~/.agents/skills`): only files Stage wrote for this CLI name (frontmatter `name:`) that differ from the release's text, each reported as a note; it never adds a missing skill, and a file it cannot read or write is a warning that does not fail the install.
+5. after a successful install, without `--json`, prints how to set up agents on this machine: on a fresh install the Stage skill command (`npx skills add flexdinesh/stage -g`), the instructions snippet for `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` and `stage setup --mcp`; on an update (a previous version) a short reminder to make sure they are set up (`npx skills update` refreshes the skill). Stage installs no skill and writes no instruction file; skills it wrote before stay as they are. The text is `agenttools.NewAgentSetup`'s, the same `stage setup` prints and Settings shows.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
 
@@ -76,7 +76,7 @@ hand-edited entry) stops the install (exit 7) with the fix: remove it, or
 pick another `--cli-name`.
 
 Agent instructions (the launch `<stage-journal>` block, MCP server
-instructions, `stage guide`, the `stage setup` skill and instruction pointer) name the CLI by the
+instructions, `stage guide`, the agent setup guide and its snippet) name the CLI by the
 recorded CLI name, else the identity, so agents run the CLI on `PATH`. The
 server reads it at start; an install restarts the service, picking up a new
 `--cli-name`.
@@ -101,8 +101,8 @@ the release into the install root's staging dir (with `gh`'s login or
 `GH_TOKEN`/`GITHUB_TOKEN` through the GitHub API, else anonymously through
 `releases/latest`, which has no API rate limit), unpacks that release's CLI,
 and runs its `stage install --from` (above), so the new version's own logic
-installs it, including refreshing the Stage skills it wrote (step 5; never
-adding new ones). Rerunning the install script does the same.
+installs it, then reminds you to make sure your agents are set up (step 5).
+Rerunning the install script does the same.
 
 **What restarts.** The service restarts only if it was running this
 install's CLI (`stage service restart --exe <app>/bin/stage`, which drains

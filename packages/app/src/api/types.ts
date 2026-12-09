@@ -79,10 +79,32 @@ export interface Health {
   /** /api contract version; clients refuse a server on another one. */
   apiVersion: number;
   instanceId: string;
+  /** The Stage CLI on the server machine's PATH (`stage`, `stage-dev`, or the install's `--cli-name`); absent from an older server. */
+  cli?: string;
   /** Present on a server running in shared mode. */
   sharedAccess?: boolean;
   startedAt: string | null;
   harnesses: { kind: Harness; connectionId: number; configured: boolean; connected: boolean; lastError: string | null }[];
+}
+
+/**
+ * GET /api/agent-setup: how to set up agents on a machine with Stage, naming the server machine's CLI. The CLI prints
+ * the same text after install, update and `stage setup`. Stage installs none of it.
+ */
+export interface AgentSetup {
+  cli: string;
+  /** Installs the Stage skill globally (`npx skills add flexdinesh/stage -g`). */
+  skillCommand: string;
+  /** Refreshes an installed skill. */
+  skillUpdateCommand: string;
+  /** The block to add to a global agent instructions file. */
+  snippet: string;
+  /** Where the snippet goes (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`). */
+  instructionFiles: string[];
+  /** Registers stdio MCP with Claude Code and Codex. */
+  mcpCommand: string;
+  /** Registers stdio MCP with OpenCode. */
+  opencodeMcpCommand: string;
 }
 
 export interface SyncResult {

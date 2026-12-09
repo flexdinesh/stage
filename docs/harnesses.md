@@ -348,10 +348,11 @@ See the [action and facts API](api.md#declared-actions-and-facts).
   The UI boundary test currently derives kind literals from slot directory
   names and display names from Go descriptors. A generic-only kind's
   literal needs coverage without adding a custom slot directory.
-- `stage setup` for installing agent-side MCP, skills and instructions
-  still has per-agent CLI wiring and flags in
+- `stage setup` for registering agent-side MCP (skills and instructions are
+  the user's, through `npx skills` and the printed snippet) still has per-agent CLI wiring and flags in
   [`setup.go`](../server/internal/cli/setup.go) and
-  [`setup_agents.go`](../server/internal/cli/setup_agents.go). Those files
+  [`setup_agents.go`](../server/internal/cli/setup_agents.go), with the
+  printed guidance in [`agenttools/setup.go`](../server/internal/agenttools/setup.go). Those files
   are outside module registration and exempt from the Go harness-name
   check. Automatic agent-side installation for a new kind still requires
   edits there.

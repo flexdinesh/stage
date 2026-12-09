@@ -140,6 +140,7 @@ func NewRouter(deps Deps) http.Handler {
 	s.registerAuth(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)
 	h("GET /api/me", s.me)
+	h("GET /api/agent-setup", s.agentSetup)
 
 	h("POST /api/sync", s.runSync)
 
@@ -346,15 +347,18 @@ func (s *server) treeChanged() {
 // harness's last known state. A harness being offline does not make the
 // server unhealthy.
 type Health struct {
-	Status     string     `json:"status"` // ok | error (database unreachable)
-	DB         string     `json:"db"`     // ok | error
-	Service    string     `json:"service"`
-	Identity   string     `json:"identity"`
-	Version    string     `json:"version"`
-	Commit     string     `json:"commit"`
-	APIVersion int        `json:"apiVersion"`
-	InstanceID string     `json:"instanceId"`
-	StartedAt  *time.Time `json:"startedAt"`
+	Status     string `json:"status"` // ok | error (database unreachable)
+	DB         string `json:"db"`     // ok | error
+	Service    string `json:"service"`
+	Identity   string `json:"identity"`
+	Version    string `json:"version"`
+	Commit     string `json:"commit"`
+	APIVersion int    `json:"apiVersion"`
+	InstanceID string `json:"instanceId"`
+	// CLI is the Stage CLI on this server machine's PATH (stage, stage-dev
+	// or the install's --cli-name).
+	CLI       string     `json:"cli"`
+	StartedAt *time.Time `json:"startedAt"`
 	// Schema is the database's migration version (0 when unreachable).
 	Schema int64 `json:"schema"`
 	// Engine is the storage engine: sqlite | postgres (never its URL).
@@ -380,7 +384,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	h := Health{
 		Status: "ok", DB: "ok", Service: buildinfo.Service, Identity: buildinfo.Identity,
 		Version: buildinfo.Version, Commit: buildinfo.Revision(), APIVersion: buildinfo.APIVersion,
-		InstanceID: s.Instance.InstanceID, Engine: s.Config.Database.Engine(), SharedAccess: s.Access != nil,
+		InstanceID: s.Instance.InstanceID, CLI: s.cliName(), Engine: s.Config.Database.Engine(), SharedAccess: s.Access != nil,
 	}
 	if !s.Instance.StartedAt.IsZero() {
 		t := s.Instance.StartedAt

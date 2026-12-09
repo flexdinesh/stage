@@ -104,8 +104,9 @@ func scansHarnessNames(rel string) bool {
 	case "internal/harnesses/modules.go":
 		// The fixed registration list imports the individual setup modules.
 		return false
-	case "internal/cli/setup.go", "internal/cli/setup_agents.go":
-		// Stage setup installs skills and MCP configuration for coding agents.
+	case "internal/cli/setup.go", "internal/cli/setup_agents.go", "internal/agenttools/setup.go":
+		// Stage setup registers MCP with coding agents and prints how to set
+		// them up (skill, instructions snippet, MCP commands).
 		return false
 	default:
 		return true

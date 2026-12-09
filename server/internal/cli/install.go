@@ -58,8 +58,8 @@ func parseFlags(env Env, fs *flag.FlagSet, args []string) error {
 
 // runInstall is `stage install --from DIR`: scripts/install.sh,
 // scripts/install-dev.sh and `stage update` run it with the new release's
-// CLI (docs/install.md). After a successful install it refreshes the Stage
-// skills this CLI wrote.
+// CLI (docs/install.md). After a successful install it prints how to set up
+// agents (fresh) or to make sure they are (update); it installs no skill.
 func runInstall(ctx context.Context, env Env, args []string) error {
 	fs, asJSON := installFlags("install")
 	var o install.Options
@@ -83,19 +83,22 @@ func runInstall(ctx context.Context, env Env, args []string) error {
 	if o.From == "" {
 		return usagef("install: --from DIR is required (use scripts/install.sh to install a release)")
 	}
-	res := install.Install(ctx, env.installDeps(), o)
-	return printInstall(env, *asJSON, withSkillRefresh(env, res))
+	return finishInstall(env, *asJSON, install.Install(ctx, env.installDeps(), o))
 }
 
-// withSkillRefresh refreshes the Stage skills after a successful install:
-// rewrites are notes, failures warnings; the result's outcome is unchanged.
-func withSkillRefresh(env Env, r *install.Result) *install.Result {
-	if r.OK {
-		notes, warnings := refreshSkills(env)
-		r.Notes = append(r.Notes, notes...)
-		r.Warnings = append(r.Warnings, warnings...)
+// finishInstall prints an install's result, then, after a successful one
+// (not with --json), the agent setup guide: how to set agents up on a fresh
+// install, to make sure they are on an update (a previous version).
+func finishInstall(env Env, asJSON bool, r *install.Result) error {
+	err := printInstall(env, asJSON, r)
+	if r.OK && !asJSON {
+		kind := guideSetup
+		if r.Previous != "" {
+			kind = guideUpdate
+		}
+		printAgentGuide(env.stdout(), env.cliName(), kind)
 	}
-	return r
+	return err
 }
 
 // runUpdate is `stage update`: installs the latest stable release (or
