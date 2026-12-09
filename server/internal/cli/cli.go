@@ -178,7 +178,8 @@ Usage:
                                       a remote machine's update policy: auto updates a worker that is
                                       behind the main server when it connects (default notify)
   stage worker join LINK [--label L]  join this machine to the server in LINK (from stage machine pair)
-                                      as a remote worker; writes the worker config and token (0600)
+                                      as a remote worker; writes the worker config and token (0600);
+                                      refused (exit 7) while this identity's server service is installed
   stage worker run [--listen ADDR] [--local-harnesses]
                                       run the worker in the foreground: keep a channel to the server
                                       open, reconnecting, and serve the agent gateway (local /api and

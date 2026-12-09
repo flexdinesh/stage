@@ -102,6 +102,15 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	case "update":
 		return runWorkerUpdate(ctx, env, path, to, check, detached)
 	case "join":
+		// One role per identity: refuse before spending the one-time code.
+		if err := service.New(env.serviceDeps(service.RoleWorker)).RoleConflict(ctx); err != nil {
+			var se *service.Error
+			if !errors.As(err, &se) {
+				return err
+			}
+			printOutcome(env.stdout(), env.stderr(), outcome{message: se.Msg, fix: se.Fix})
+			return codeErr(se.Code)
+		}
 		c, err := worker.JoinMachine(ctx, worker.JoinOptions{Link: pos[0], ConfigPath: path, Label: label})
 		if err != nil {
 			return err

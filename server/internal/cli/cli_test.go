@@ -32,6 +32,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/opencodesetup"
+	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
 )
@@ -114,6 +115,15 @@ func (h *harness) run(stdin string, args ...string) (int, string, string) {
 			return h.env[k]
 		},
 		Caller: h.caller, Home: home, Executable: "/usr/local/bin/stage",
+		// The service layer sees HOME and no reachable manager: never this
+		// machine's definitions or service manager.
+		Service: func() service.Deps {
+			return service.Deps{
+				GOOS: "linux", UID: 1000, Getenv: func(k string) string { return map[string]string{"HOME": home}[k] },
+				Runner: &noManager{}, Self: func() string { return "/usr/local/bin/stage" },
+				Health: func(context.Context, string) (client.Health, error) { return client.Health{}, context.Canceled },
+			}
+		},
 		Exec: func(name string, args ...string) error {
 			h.execs = append(h.execs, append([]string{name}, args...))
 			return nil

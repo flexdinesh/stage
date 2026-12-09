@@ -144,8 +144,8 @@ func TestWorkerPublicURLMatch(t *testing.T) {
 	}
 }
 
-// TestJoinWorker: join, uninstall this machine's server service, start
-// the worker service; it keeps the server service's login startup
+// TestJoinWorker: uninstall this machine's server service (`worker join`
+// refuses while it is installed), join, start the worker service; it keeps the server service's login startup
 // (`--no-login-startup` when that was off), with no enable call.
 func TestJoinWorker(t *testing.T) {
 	for _, login := range []bool{true, false} {
@@ -169,11 +169,11 @@ func TestJoinWorker(t *testing.T) {
 				start = "worker service start --exe " + cli.exe + " --wait 30s --no-login-startup --json"
 			}
 			want := []string{
-				"worker join --json " + link,
 				"service uninstall --wait 30s --json",
+				"worker join --json " + link,
 				start,
 			}
-			if got := callsSince(cli, "worker join"); !slices.Equal(got, want) {
+			if got := callsSince(cli, "service uninstall"); !slices.Equal(got, want) {
 				t.Fatalf("calls\n%q\nwant\n%q", got, want)
 			}
 			s := h.l.State()
@@ -205,13 +205,14 @@ func TestJoinWorkerNeedsRemote(t *testing.T) {
 	}
 }
 
-// TestJoinWorkerUndo: when this machine's server cannot be stopped, or no
-// service manager can run the worker, the join is undone.
+// TestJoinWorkerUndo: when this machine's server cannot be stopped
+// nothing is joined; when no service manager can run the worker the join
+// is undone and the server service started again.
 func TestJoinWorkerUndo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		setup   func(cli *fakeCLI)
-		want    string
-		started bool
+		setup  func(cli *fakeCLI)
+		want   string
+		joined bool
 	}{
 		"server cannot stop": {
 			setup: func(cli *fakeCLI) {
@@ -223,8 +224,8 @@ func TestJoinWorkerUndo(t *testing.T) {
 			setup: func(cli *fakeCLI) {
 				cli.verb("worker-start", 0, 6, reportJSON(6, "systemd --user is not reachable", "", ""))
 			},
-			want:    "needs a per-user service manager",
-			started: true,
+			want:   "needs a per-user service manager",
+			joined: true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -232,6 +233,7 @@ func TestJoinWorkerUndo(t *testing.T) {
 			cli := newFakeCLI(t)
 			cfg, _, rt := withServers(t, rs.url(t), true, &targets{})
 			cli.verb("worker-status", 0, 0, notJoinedJSON)
+			cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, `"definition":{"present":true,"loginStartup":true}`))
 			tc.setup(cli)
 			h := newLauncher(t, cli, cfg)
 			h.start(t)
@@ -239,8 +241,17 @@ func TestJoinWorkerUndo(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err %v", err)
 			}
-			if !cli.called("worker leave --json") || cli.called("worker service start") != tc.started {
-				t.Fatalf("calls %v", cli.calls())
+			var want []string
+			if tc.joined {
+				want = []string{
+					"worker join --json " + rt.URL + "/join#c",
+					"worker service start --exe " + cli.exe + " --wait 30s --json",
+					"worker leave --json",
+					"service start --exe " + cli.exe + " --wait 30s --json",
+				}
+			}
+			if got := callsSince(cli, "worker join"); !slices.Equal(got, want) {
+				t.Fatalf("calls\n%q\nwant\n%q", got, want)
 			}
 			if h.l.Worker() != nil {
 				t.Fatalf("worker %+v", h.l.Worker())
@@ -249,12 +260,14 @@ func TestJoinWorkerUndo(t *testing.T) {
 	}
 }
 
-// TestJoinWorkerFails: a refused code changes nothing.
+// TestJoinWorkerFails: a refused code starts the server service again,
+// with its login startup.
 func TestJoinWorkerFails(t *testing.T) {
 	rs := newRemoteServer(t)
 	cli := newFakeCLI(t)
 	cfg, _, rt := withServers(t, rs.url(t), true, &targets{})
 	cli.verb("worker-status", 0, 0, notJoinedJSON)
+	cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, `"definition":{"present":true,"loginStartup":false}`))
 	cli.write("worker-join.code", "1")
 	cli.write("worker-join.err", "error: pairing code expired or already used\n")
 	h := newLauncher(t, cli, cfg)
@@ -263,8 +276,13 @@ func TestJoinWorkerFails(t *testing.T) {
 	if err == nil || err.Error() != "join: pairing code expired or already used" {
 		t.Fatalf("err %v", err)
 	}
-	if cli.called("service uninstall") || cli.called("worker service start") {
-		t.Fatalf("calls %v", cli.calls())
+	want := []string{
+		"service uninstall --wait 30s --json",
+		"worker join --json " + rt.URL + "/join#c",
+		"service start --exe " + cli.exe + " --wait 30s --no-login-startup --json",
+	}
+	if got := callsSince(cli, "service uninstall"); !slices.Equal(got, want) {
+		t.Fatalf("calls\n%q\nwant\n%q", got, want)
 	}
 }
 

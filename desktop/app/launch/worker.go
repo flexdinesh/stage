@@ -371,14 +371,15 @@ func (l *Launcher) workerOp() (func(), error) {
 }
 
 // JoinWorker makes this machine a worker of the main server in link (a
-// pairing link the page created on the active remote): `worker join`,
-// then this machine's own server service is uninstalled (one role per
-// identity; its data stays) and the worker service started. When the
-// server service cannot be uninstalled, or no service manager can run
-// the worker, the join is undone (`worker leave`). The worker service
-// keeps the server service's login startup: it starts with
-// `--no-login-startup` when that was off (a fresh definition's default is
-// on).
+// pairing link the page created on the active remote): this machine's own
+// server service is uninstalled first (one role per identity, so `worker
+// join` refuses while it is installed; its data stays), then `worker
+// join` and the worker service started. When the server service cannot
+// be uninstalled nothing is joined; when the join fails, or no service
+// manager can run the worker (the join is undone: `worker leave`), the
+// server service is started again. The worker service keeps the server
+// service's login startup: it starts with `--no-login-startup` when that
+// was off (a fresh definition's default is on).
 func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 	release, err := l.workerOp()
 	if err != nil {
@@ -392,14 +393,34 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 		return fmt.Errorf("this machine is already a worker of %s; leave it first", w.ServerName)
 	}
 	cli := l.cfg.CLI
-	if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "join", "--json", link); err != nil {
-		return fmt.Errorf("join: %w", err)
-	}
 	// Read before the uninstall removes it. Without a server definition, a
 	// leave's pending choice stands (its server service is not registered yet).
 	noLogin := l.pendingNoLogin()
-	if st, _, _ := l.status(ctx); st != nil && st.Definition.Present {
+	st, _, _ := l.status(ctx)
+	hadServer := st != nil && st.Definition.Present
+	if hadServer {
 		noLogin = !st.Definition.LoginStartup
+	}
+	if _, err := l.workerAction(ctx, l.t.Restart, false, "service", "uninstall", "--wait", "30s", "--json"); err != nil {
+		return fmt.Errorf("this machine's Stage server could not be stopped: %w", err)
+	}
+	// restore starts the server service the join replaced (with its login
+	// startup), for a join that did not happen or was undone.
+	restore := func(cause error) error {
+		if !hadServer {
+			return cause
+		}
+		args := []string{"service", "start", "--exe", cli, "--wait", "30s"}
+		if noLogin {
+			args = append(args, "--no-login-startup")
+		}
+		if _, err := l.workerAction(ctx, l.t.Start, true, append(args, "--json")...); err != nil {
+			l.cfg.Logf("launch: restore server service: %v", err)
+		}
+		return cause
+	}
+	if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "join", "--json", link); err != nil {
+		return restore(fmt.Errorf("join: %w", err))
 	}
 	undo := func(cause error) error {
 		if _, err := l.workerAction(ctx, l.t.Command, false, "worker", "leave", "--json"); err != nil {
@@ -407,10 +428,7 @@ func (l *Launcher) JoinWorker(ctx context.Context, link string) error {
 			_, _ = l.workerAction(ctx, l.t.Command, false, "worker", "leave", "--local", "--json")
 		}
 		l.refreshWorker(ctx)
-		return cause
-	}
-	if _, err := l.workerAction(ctx, l.t.Restart, false, "service", "uninstall", "--wait", "30s", "--json"); err != nil {
-		return undo(fmt.Errorf("this machine's Stage server could not be stopped: %w", err))
+		return restore(cause)
 	}
 	l.setWorker(l.workerFrom(l.workerStatus(ctx))) // joined: the local stream and probe stop
 	args := []string{"worker", "service", "start", "--exe", cli, "--wait", "30s"}
