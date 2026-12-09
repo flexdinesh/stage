@@ -212,7 +212,7 @@ management requires a browser session.
 
 ## Machines
 
-A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing. Hierarchy: user, machines, harness connections, sessions.
+A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing. A machine keeps its id across leave and join ([ADR 0032](adr/0032-machine-identity.md)): a join from a removed machine's host, or a code that re-pairs it, brings that machine back. Hierarchy: user, machines, harness connections, sessions.
 
 ```jsonc
 // Machine
@@ -225,6 +225,7 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   // statusReason, when present, explains negotiation or identifies which side to update
   "lastSeenAt": "2026-11-22T10:00:00Z",  // null for the local machine; remote: last worker contact (join, channel connect and disconnect, at most once a minute while connected)
   "version": "v1.5.0",           // the build it runs: the server's for local; null when unknown
+  "os": "macos",                 // macos | linux | other, as the machine reports it (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
   "createdBy": 1,                // the user who created its pairing code
   "createdAt": "2026-11-22T10:00:00Z",
   "connections": [{ "id": 7, "harness": "t3", "label": "env a" }],  // its active harness connections
@@ -248,6 +249,9 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 ### `GET /api/machines`
 200 `{ "machines": [Machine] }`, machines not removed, by id (local first).
 
+### `GET /api/machines/removed`
+200 `{ "machines": [{ "id": 2, "label": "work laptop", "os": "macos", "lastSeenAt": "…", "removedAt": "…" }] }`: removed remote machines a pairing code can re-pair, most recently removed first (`os` `""` when unknown). Refused through a worker's agent gateway like other human routes.
+
 ### `GET /api/machines/{id}`
 200 `Machine`. 404 unknown or removed.
 
@@ -255,7 +259,7 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 Body (strict) `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }`, at least one. `label`: trimmed, nonblank, at most 100 characters. `updatePolicy` on machine 1 is 409 `local_machine` (the server updates only when someone runs it); a changed policy is applied at once (auto may send an update). 200 `Machine`. 400 invalid. 404 unknown or removed.
 
 ### `DELETE /api/machines/{id}`
-Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label. 409 `local_machine` for machine 1. 404 unknown or already removed.
+Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label; a later join from its host, or a re-pairing code, restores it ([pairings](#post-apimachinespairings)). 409 `local_machine` for machine 1. 404 unknown or already removed.
 
 ### `POST /api/machines/{id}/ping`
 A round trip through the machine's worker channel. 200 `{ "machineId": 2, "latencyMs": 3, "version": "v1.5.0" }` (`version`: the build the worker reports). Machine 1 answers at once (`latencyMs` 0, the server's version). 409 `machine_offline` without a live channel, `machine_setup_starting` before ready, or `operation_unavailable` when the worker omits ping; 504 `lost_reply` when no reply came within 10s (the channel dropped or the worker did not answer); 502 with the worker's error `code` when it answered with an error. 404 unknown or removed.
@@ -264,7 +268,7 @@ A round trip through the machine's worker channel. 200 `{ "machineId": 2, "laten
 Body (strict) `{ "to"?: string, "check"?: bool }`. Asks a remote machine's worker to update itself (`worker.update`, [runtime.md](runtime.md#worker-updates)), regardless of policy. `to` defaults to the machine's `update.target`; otherwise a stable worker takes a published stable release (`X.Y.Z`) and a dev worker a full commit of `main`, either possibly older than what it runs. `check` runs `mise run check` before a dev build. 202 `{ "target": string }` once the worker started the update; its outcome arrives in `update.last`. 400 a malformed target, a commit not on `main` or an unpublished release; 409 `local_machine`, `machine_offline`, `machine_setup_starting`, `update_unavailable` (the worker cannot update itself, or does not report its build; message names the fix), `update_running`, `update_target_unknown` (no target and none known), `github_unavailable`, `operation_unavailable`; 504 `lost_reply` (unknown outcome); 404 unknown or removed. Refused through a worker's agent gateway.
 
 ### `POST /api/machines/pairings`
-Create a one-time pairing code that adds a machine. Body (strict, may be empty) `{ "label"?: string }` (the new machine's name; default: the name the worker suggests, else `Machine <id>`). 201, `Cache-Control: no-store`:
+Create a one-time pairing code that adds a machine, or re-pairs a removed one. Body (strict, may be empty) `{ "label"?: string, "machineId"?: number }` (`label`: the new machine's name, default the name the worker suggests, else `Machine <id>`; for a re-pair it renames the machine, default its label). `machineId` names a removed machine (`GET /api/machines/removed`): the join restores it with its id, tasks, schedules and retired connections, whatever host joins. 201, `Cache-Control: no-store`:
 ```json
 {
   "id": 12,                      // names the code in GET/DELETE /api/machines/pairings/{id}
@@ -278,13 +282,14 @@ Create a one-time pairing code that adds a machine. Body (strict, may be empty) 
 - The code works once, for 10 minutes. Only its SHA-256 is stored; this response is the only place it appears. The creating user (`GET /api/me`) becomes the machine's `createdBy`.
 - `link` is `STAGE_PUBLIC_URL` + `/join#` + code: the server address and the code in one value. The code is in the fragment, which browsers and HTTP clients never send, so it stays out of proxy logs.
 - 409 `public_url_required` when `STAGE_PUBLIC_URL` is unset: a worker needs an address it can reach. No code is created.
+- `machineId`: 409 `machine_active` when that machine is still joined (remove it first), 409 `local_machine` for machine 1, 404 unknown.
 - Like every route outside `/api/worker/*`, this sits behind the deployment's authenticating proxy.
 
 ### `GET /api/machines/pairings/{id}`
 Where a pairing code stands, so Settings can show when its worker joins. 200 (never the code):
 ```jsonc
 { "id": 12, "state": "waiting", "expiresAt": "2026-11-22T10:10:00Z", "machineId": null }
-// state: waiting (redeemable) | joined (machineId: the machine it added) | expired
+// state: waiting (redeemable) | joined (machineId: the machine it added or restored) | expired
 ```
 404 unknown, revoked, or pruned (codes used or expired over a day ago are deleted when the next code is created).
 
@@ -301,11 +306,12 @@ Called by `stage worker` on a remote machine, never by the UI. They are the only
 A machine token (`stage_mt_<id>_<secret>`, 256 random bits) identifies a machine principal. The server stores its SHA-256 and compares in constant time. Using it on a non-worker `/api` route or `/mcp` gets 401 `machine_token_not_accepted`. Personal mode passes other authorization schemes through for authenticating proxies.
 
 #### `POST /api/worker/join`
-Redeem a pairing code. Body (strict) `{ "code": string, "label"?: string, "version"?: string }` (`label`: the worker's suggested name, used when the pairing has none; `version`: its build). No `Authorization` header (400 if sent). 201, `Cache-Control: no-store`:
+Redeem a pairing code. Body (strict) `{ "code": string, "label"?: string, "version"?: string }` (`label`: the worker's suggested name, used when the pairing has none; `version`: its build). Header `Stage-Machine-Fingerprint` (optional): the worker host's fingerprint, 64 lowercase hex (an HMAC-SHA256 keyed by the OS machine id over the Stage identity and the worker directory; the raw id never leaves the host; [ADR 0032](adr/0032-machine-identity.md)); malformed is 400. No `Authorization` header (400 if sent). 201, `Cache-Control: no-store`:
 ```json
-{ "machineId": 2, "label": "desk", "token": "stage_mt_5_x7m..." }
+{ "machineId": 2, "label": "desk", "token": "stage_mt_5_x7m...", "restored": false }
 ```
-Creates the machine (`lastSeenAt` now, `version` as sent) and its token; the token appears only here. 401 `pairing_code_invalid` when the code is malformed, wrong, already used or expired (indistinguishable; a failed attempt does not use the code up). Concurrent redeems of one code: exactly one succeeds.
+- A code with a `machineId` restores that machine. Otherwise a fingerprint held by a removed machine restores it (`restored: true`): it keeps its id and label (the code's label renames it), gets a new token, and its retired connections revive when the same harness instance reconnects there. A fingerprint held by a machine still joined is 409 `machine_active` ("This host is already joined as …": remove it, or run `stage worker leave` there, then join again); the code stays unused.
+- Otherwise it creates the machine (`lastSeenAt` now, `version` as sent, the fingerprint kept) and its token; the token appears only here. 401 `pairing_code_invalid` when the code is malformed, wrong, already used or expired (indistinguishable; a failed attempt does not use the code up). Concurrent redeems of one code: exactly one succeeds.
 
 #### `GET /api/worker/machine`
 The machine the token names: 200 `Machine`. A worker uses it to check its token (401 `machine_token_invalid` means revoked).
@@ -323,7 +329,7 @@ The worker channel's down half is a `text/event-stream` ([runtime.md](runtime.md
 A newer stream replaces the old session. Removing the machine closes it.
 
 #### `POST /api/worker/channel`
-The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?}`. It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
+The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
 
 #### Worker observation
 

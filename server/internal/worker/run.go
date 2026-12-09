@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -642,6 +643,7 @@ func (c *channel) ready() error {
 		}
 		snapshot.Build = &b
 	}
+	snapshot.OS = workerchan.HostOS(runtime.GOOS)
 	slices.Sort(snapshot.ChannelKinds)
 	body, err := json.Marshal(snapshot)
 	if err != nil {

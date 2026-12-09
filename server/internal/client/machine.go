@@ -16,6 +16,7 @@ type Machine struct {
 	StatusReason string     `json:"statusReason,omitempty"`
 	LastSeenAt   *time.Time `json:"lastSeenAt"`
 	Version      *string    `json:"version"`
+	OS           *string    `json:"os"` // macos, linux or other; nil unknown
 	CreatedBy    int64      `json:"createdBy"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	Connections  []struct {
@@ -116,6 +117,32 @@ func (c *Client) PairMachine(ctx context.Context, label string) (Pairing, error)
 	var out Pairing
 	err := c.do(ctx, "POST", "/api/machines/pairings", map[string]string{"label": label}, &out)
 	return out, err
+}
+
+// RepairMachine creates a one-time pairing code that brings removed machine
+// id back on join (label optional renames it).
+func (c *Client) RepairMachine(ctx context.Context, id int64, label string) (Pairing, error) {
+	var out Pairing
+	err := c.do(ctx, "POST", "/api/machines/pairings", map[string]any{"label": label, "machineId": id}, &out)
+	return out, err
+}
+
+// RemovedMachine is an entry of GET /api/machines/removed.
+type RemovedMachine struct {
+	ID         int64      `json:"id"`
+	Label      string     `json:"label"`
+	OS         string     `json:"os"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	RemovedAt  time.Time  `json:"removedAt"`
+}
+
+// RemovedMachines lists removed machines a pairing code can re-pair.
+func (c *Client) RemovedMachines(ctx context.Context) ([]RemovedMachine, error) {
+	var out struct {
+		Machines []RemovedMachine `json:"machines"`
+	}
+	err := c.do(ctx, "GET", "/api/machines/removed", nil, &out)
+	return out.Machines, err
 }
 
 // Ping is POST /api/machines/{id}/ping.

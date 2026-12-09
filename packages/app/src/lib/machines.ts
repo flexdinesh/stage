@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineOS, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -70,8 +70,22 @@ export function removePrompt(
       "Backlog tasks and schedules on these connections stay until you move them to another harness.",
     );
   }
-  lines.push("Pair the machine again to bring it back as a new machine.");
+  lines.push("If its worker joins again, the machine comes back with its id and tasks; its connections return when it reconnects the same harnesses.");
   return lines;
+}
+
+const OS_LABEL: Record<MachineOS, string> = { macos: "macOS", linux: "Linux", other: "Other OS" };
+
+/** A machine's OS as text: "macOS", "Linux", "Other OS", or "OS unknown" (an older worker reports none). */
+export const osLabel = (os: MachineOS | "" | null): string => (os === null || os === "" ? "OS unknown" : OS_LABEL[os]);
+
+/** A removed machine in the re-pair picker: its name, and its OS and last contact as the detail. */
+export function removedMachineOption(m: RemovedMachine, now: number = Date.now()): ComboboxOption {
+  return {
+    value: String(m.id),
+    label: m.label,
+    detail: `${osLabel(m.os)} · ${m.lastSeenAt === null ? "never seen" : `last seen ${relativeTime(m.lastSeenAt, now)}`}`,
+  };
 }
 
 /** The connection's machine label when more than one machine exists (the picker's tag); undefined otherwise. */

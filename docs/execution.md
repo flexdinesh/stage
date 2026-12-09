@@ -995,6 +995,11 @@ A joined machine is a `remote.Machine` on the main server. Its worker
 serves `remote.Host` over the authenticated channel, dispatching calls to
 a `machine.Local` and its ops. The worker has no Stage database. The
 server keeps the store, task state and acceptance.
+A machine keeps its id across leave and join: a join from a removed
+machine's host (its fingerprint) or a re-pairing code restores it, and its
+retired connections revive when the same harness instance reconnects there
+([ADR 0032](adr/0032-machine-identity.md)). Its ready snapshot reports its
+OS (`macos`, `linux` or `other`), stored as the machine's `os`.
 [Worker channel](runtime.md#worker-channel)
 
 - **Adapter and ops calls.** The proxy scopes calls to ready connections

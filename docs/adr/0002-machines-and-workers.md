@@ -23,6 +23,9 @@
   matching rules in decisions 2, 3 and 7 (layer 07).
   [D12](0008-harness-foundation.md#d12) supersedes decision 4's exact API
   version check with worker protocol negotiation (layer 03).
+- **Amended by [ADR 0032](0032-machine-identity.md) (2026-12-09):** a join
+  from a removed machine's host (its fingerprint), or a re-pairing code,
+  restores that machine instead of adding one; machines record their OS.
 
 ## Context
 

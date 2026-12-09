@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -267,6 +268,9 @@ func Run(ctx context.Context, o Options) error {
 		profile.Kind = harness.ProfileServer
 	}
 	nameLocalMachine(ctx, store, profile, cfg.PublicURL, logger)
+	if _, err := store.SetMachineOS(ctx, db.LocalMachine, workerchan.HostOS(runtime.GOOS)); err != nil {
+		logger.Warn("local machine os", "err", err)
+	}
 	// The machine-runtime seam: the in-process local machine, plus a remote
 	// machine per joined worker (below, ADR 0002).
 	local = &localMachine{Local: machine.NewLocal(db.LocalMachine, profile, machine.LocalOps{})}
@@ -361,6 +365,9 @@ func Run(ctx context.Context, o Options) error {
 				return false
 			}
 		},
+	})
+	api.RecordMachineOS(channels, store, func(err error) {
+		logger.Warn("machine os", "err", err)
 	})
 	eng.ServeWorkers(channels)
 	// Remote machines: each joined machine's connections are proxied over

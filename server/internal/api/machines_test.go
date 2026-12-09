@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/guard"
+	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 const stagePublic = "https://stage.example.test"
@@ -28,6 +30,7 @@ type machineOut struct {
 	Online      bool    `json:"online"`
 	LastSeenAt  *string `json:"lastSeenAt"`
 	Version     *string `json:"version"`
+	OS          *string `json:"os"`
 	CreatedBy   int64   `json:"createdBy"`
 	CreatedAt   string  `json:"createdAt"`
 	Connections []struct {
@@ -50,6 +53,7 @@ type joinOut struct {
 	MachineID int64  `json:"machineId"`
 	Label     string `json:"label"`
 	Token     string `json:"token"`
+	Restored  bool   `json:"restored"`
 }
 
 type errOut struct {
@@ -178,6 +182,74 @@ func TestMachinesListRenameRemove(t *testing.T) {
 	if ms = list.Machines; len(ms) != 1 {
 		t.Fatalf("after removal %+v", ms)
 	}
+}
+
+// TestRejoinKeepsMachine: a join with a removed machine's fingerprint, or
+// a code that re-pairs it, brings that machine back (ADR 0032).
+func TestRejoinKeepsMachine(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	fp := strings.Repeat("c", 64)
+	joinWith := func(body map[string]any, headers map[string]string, status int, out any) {
+		t.Helper()
+		var p pairingOut
+		e.must("POST", "/api/machines/pairings", body, 201, &p)
+		h := workerHeaders("")
+		maps.Copy(h, headers)
+		if rec := raw(t, e.h, "POST", "/api/worker/join", h, map[string]any{"code": p.Code, "label": "host", "version": "1"}, out); rec.Code != status {
+			t.Fatalf("join %d %s; want %d", rec.Code, rec.Body, status)
+		}
+	}
+	fpHeader := map[string]string{workerchan.FingerprintHeader: fp}
+	var first joinOut
+	joinWith(map[string]any{"label": "mac-mini"}, fpHeader, 201, &first)
+	if first.Restored {
+		t.Fatalf("first join %+v", first)
+	}
+	var conflict errOut
+	joinWith(map[string]any{}, fpHeader, 409, &conflict)
+	if conflict.Code != "machine_active" || !strings.Contains(conflict.Error, "mac-mini") {
+		t.Fatalf("join from a joined host %+v", conflict)
+	}
+	e.must("POST", "/api/machines/pairings", map[string]any{"machineId": first.MachineID}, 409, &conflict)
+	if conflict.Code != "machine_active" {
+		t.Fatalf("re-pair a joined machine %+v", conflict)
+	}
+	var removed struct {
+		Machines []struct {
+			ID        int64  `json:"id"`
+			Label     string `json:"label"`
+			RemovedAt string `json:"removedAt"`
+		} `json:"machines"`
+	}
+	e.must("GET", "/api/machines/removed", nil, 200, &removed)
+	if len(removed.Machines) != 0 {
+		t.Fatalf("removed before removal %+v", removed)
+	}
+	e.must("DELETE", fmt.Sprintf("/api/machines/%d", first.MachineID), nil, 204, nil)
+	e.must("GET", "/api/machines/removed", nil, 200, &removed)
+	if len(removed.Machines) != 1 || removed.Machines[0].ID != first.MachineID || removed.Machines[0].Label != "mac-mini" || removed.Machines[0].RemovedAt == "" {
+		t.Fatalf("removed %+v", removed)
+	}
+	var again joinOut
+	joinWith(map[string]any{}, fpHeader, 201, &again)
+	if !again.Restored || again.MachineID != first.MachineID || again.Label != "mac-mini" {
+		t.Fatalf("rejoin %+v", again)
+	}
+	e.must("GET", fmt.Sprintf("/api/machines/%d", first.MachineID), nil, 200, nil)
+	// A host without a fingerprint comes back through a re-pairing code.
+	e.must("DELETE", fmt.Sprintf("/api/machines/%d", first.MachineID), nil, 204, nil)
+	var repaired joinOut
+	joinWith(map[string]any{"machineId": first.MachineID, "label": "studio"}, nil, 201, &repaired)
+	if !repaired.Restored || repaired.MachineID != first.MachineID || repaired.Label != "studio" {
+		t.Fatalf("re-paired %+v", repaired)
+	}
+	e.must("POST", "/api/machines/pairings", map[string]any{"machineId": 1}, 409, &conflict)
+	if conflict.Code != "local_machine" {
+		t.Fatalf("re-pair the local machine %+v", conflict)
+	}
+	e.must("POST", "/api/machines/pairings", map[string]any{"machineId": 999}, 404, nil)
+	var bad errOut
+	joinWith(map[string]any{}, map[string]string{workerchan.FingerprintHeader: "short"}, 400, &bad)
 }
 
 func TestPairingNeedsPublicURL(t *testing.T) {

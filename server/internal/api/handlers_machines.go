@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/guard"
 	"github.com/flexdinesh/stage/server/internal/principal"
+	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // Machines and worker auth (docs/api.md "Machines", docs/runtime.md
@@ -34,7 +35,10 @@ type machineInfoJSON struct {
 	StatusReason string     `json:"statusReason,omitempty"`
 	LastSeenAt   *time.Time `json:"lastSeenAt"`
 	// Version is the build the machine runs (null when unknown).
-	Version     *string                `json:"version"`
+	Version *string `json:"version"`
+	// OS is the OS the machine reports: macos, linux or other (null when
+	// unknown, ADR 0032).
+	OS          *string                `json:"os"`
 	CreatedBy   int64                  `json:"createdBy"`
 	CreatedAt   time.Time              `json:"createdAt"`
 	Connections []db.MachineConnection `json:"connections"`
@@ -92,6 +96,10 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 	}
 	if version != "" {
 		out.Version = &version
+	}
+	if m.OS != "" {
+		os := m.OS
+		out.OS = &os
 	}
 	s.machineUpdate(ctx, m, &out)
 	return out
@@ -176,6 +184,20 @@ func (s *server) removeMachine(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// removedMachines is GET /api/machines/removed: removed remote machines a
+// pairing code can re-pair (ADR 0032), most recently removed first.
+func (s *server) removedMachines(w http.ResponseWriter, r *http.Request) error {
+	ms, err := s.Store.ListRemovedMachines(r.Context())
+	if err != nil {
+		return err
+	}
+	if ms == nil {
+		ms = []db.RemovedMachine{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
+	return nil
+}
+
 // pairingJSON is POST /api/machines/pairings. Code is shown only here.
 type pairingJSON struct {
 	// ID names the code in GET/DELETE /api/machines/pairings/{id}.
@@ -202,11 +224,19 @@ func (s *server) createPairing(w http.ResponseWriter, r *http.Request) error {
 	}
 	var body struct {
 		Label string `json:"label"`
+		// MachineID re-pairs that removed machine (ADR 0032).
+		MachineID *int64 `json:"machineId"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
 	}
-	p, err := s.Store.CreatePairing(r.Context(), body.Label)
+	var p db.Pairing
+	var err error
+	if body.MachineID != nil {
+		p, err = s.Store.CreateRepairing(r.Context(), *body.MachineID, body.Label)
+	} else {
+		p, err = s.Store.CreatePairing(r.Context(), body.Label)
+	}
 	if err != nil {
 		return err
 	}
@@ -256,9 +286,12 @@ type joinJSON struct {
 	MachineID int64  `json:"machineId"`
 	Label     string `json:"label"`
 	Token     string `json:"token"`
+	// Restored: the join brought a removed machine back (ADR 0032).
+	Restored bool `json:"restored"`
 }
 
-// joinWorker redeems a pairing code for a new machine and its token.
+// joinWorker redeems a pairing code for a machine and its token: a new
+// machine, or a removed one its fingerprint header or the code names.
 func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Code    string `json:"code"`
@@ -268,7 +301,10 @@ func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeStrict(r, &body); err != nil {
 		return err
 	}
-	g, err := s.Store.RedeemPairing(r.Context(), body.Code, body.Label, body.Version)
+	g, err := s.Store.RedeemJoin(r.Context(), db.JoinRequest{
+		Code: body.Code, Label: body.Label, Version: body.Version,
+		Fingerprint: r.Header.Get(workerchan.FingerprintHeader),
+	})
 	if err != nil {
 		return err
 	}
@@ -276,7 +312,7 @@ func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 		s.Machines.Join(g.MachineID)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, joinJSON{MachineID: g.MachineID, Label: g.Label, Token: g.Token})
+	writeJSON(w, http.StatusCreated, joinJSON{MachineID: g.MachineID, Label: g.Label, Token: g.Token, Restored: g.Restored})
 	return nil
 }
 

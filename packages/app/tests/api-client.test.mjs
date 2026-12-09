@@ -194,6 +194,8 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   await api.removeMachine(2);
   await api.createPairing("");
   await api.createPairing("laptop");
+  await api.removedMachines();
+  await api.createPairing("", 3);
   await api.pairingStatus(7);
   await api.revokePairing(7);
   assert.deepEqual(seen, [
@@ -205,6 +207,8 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
     { path: "/machines/2", method: "DELETE", body: undefined },
     { path: "/machines/pairings", method: "POST", body: {} },
     { path: "/machines/pairings", method: "POST", body: { label: "laptop" } },
+    { path: "/machines/removed", method: "GET", body: undefined },
+    { path: "/machines/pairings", method: "POST", body: { machineId: 3 } },
     { path: "/machines/pairings/7", method: "GET", body: undefined },
     { path: "/machines/pairings/7", method: "DELETE", body: undefined },
   ]);

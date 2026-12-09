@@ -226,10 +226,10 @@ func casePortTimeMicroseconds(t *testing.T, open Factory) {
 	var pairing, machine int64
 	if err := e.Write(ctx, func(tx store.Tx) error {
 		var err error
-		if pairing, err = tx.Machines().InsertPairing(ctx, hash, "code", db.DefaultUser, in); err != nil {
+		if pairing, err = tx.Machines().InsertPairing(ctx, hash, "code", db.DefaultUser, in, nil); err != nil {
 			return err
 		}
-		if machine, err = tx.Machines().InsertMachine(ctx, "worker", db.DefaultUser, "v1"); err != nil {
+		if machine, err = tx.Machines().InsertMachine(ctx, "worker", db.DefaultUser, "v1", ""); err != nil {
 			return err
 		}
 		// Touch never moves back: one microsecond decides.
@@ -365,7 +365,7 @@ func casePortBlobs(t *testing.T, open Factory) {
 	hash := bytes.Repeat([]byte{0, 0xff}, 16)
 	var token int64
 	if err := e.Write(ctx, func(tx store.Tx) error {
-		machine, err := tx.Machines().InsertMachine(ctx, "worker", db.DefaultUser, "v1")
+		machine, err := tx.Machines().InsertMachine(ctx, "worker", db.DefaultUser, "v1", "")
 		if err != nil {
 			return err
 		}

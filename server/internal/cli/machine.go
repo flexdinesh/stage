@@ -16,11 +16,15 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 	v, rest := verb(args, "ls")
 	c := newCmd(env, "machine "+v)
 	var label, to string
-	var check bool
+	var check, removed bool
+	var repair int64
 	switch v {
-	case "ls", "list", "rename", "rm", "ping", "policy":
+	case "ls", "list":
+		c.fs.BoolVar(&removed, "removed", false, "list removed machines (re-pair one with machine pair --machine ID)")
+	case "rename", "rm", "ping", "policy":
 	case "pair":
 		c.fs.StringVar(&label, "label", "", "name for the machine it adds (default: the worker's host name)")
+		c.fs.Int64Var(&repair, "machine", 0, "re-pair this removed machine: it comes back with its id, tasks and connections")
 	case "update":
 		c.fs.StringVar(&to, "to", "", "release version (stable worker) or 40-hex commit of main (Stage Dev worker); default the main server's build")
 		c.fs.BoolVar(&check, "check", false, "Stage Dev: run mise run check before building")
@@ -35,6 +39,13 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 	case "ls", "list":
 		if len(c.pos) > 0 {
 			return usagef("machine ls: unexpected argument %q", c.pos[0])
+		}
+		if removed {
+			rs, err := cl.RemovedMachines(ctx)
+			if err != nil {
+				return err
+			}
+			return c.out(rs, func(w io.Writer) { printRemovedMachines(w, rs) })
 		}
 		ms, err := cl.Machines(ctx)
 		if err != nil {
@@ -106,7 +117,13 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		if len(c.pos) > 0 {
 			return usagef("machine pair: unexpected argument %q (name it with --label)", c.pos[0])
 		}
-		p, err := cl.PairMachine(ctx, label)
+		var p client.Pairing
+		var err error
+		if repair != 0 {
+			p, err = cl.RepairMachine(ctx, repair, label)
+		} else {
+			p, err = cl.PairMachine(ctx, label)
+		}
 		if err != nil {
 			return err
 		}
@@ -115,7 +132,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 }
 
 func printMachines(w io.Writer, ms []client.Machine) {
-	table(w, "ID\tLABEL\tKIND\tSTATUS\tVERSION\tUPDATE\tLAST SEEN\tCONNECTIONS", func(tw io.Writer) {
+	table(w, "ID\tLABEL\tKIND\tOS\tSTATUS\tVERSION\tUPDATE\tLAST SEEN\tCONNECTIONS", func(tw io.Writer) {
 		for _, m := range ms {
 			status := strings.ReplaceAll(m.Status, "_", " ")
 			if status == "" {
@@ -132,7 +149,23 @@ func printMachines(w io.Writer, ms []client.Machine) {
 			if list == "" {
 				list = "-"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Label, m.Kind, status, orDash(m.Version), updateCell(m.Update), ts(m.LastSeenAt), list)
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Label, m.Kind, orDash(m.OS), status, orDash(m.Version), updateCell(m.Update), ts(m.LastSeenAt), list)
+		}
+	})
+}
+
+func printRemovedMachines(w io.Writer, rs []client.RemovedMachine) {
+	if len(rs) == 0 {
+		fmt.Fprintln(w, dim("No removed machines."))
+		return
+	}
+	table(w, "ID\tLABEL\tOS\tLAST SEEN\tREMOVED", func(tw io.Writer) {
+		for _, m := range rs {
+			os := m.OS
+			if os == "" {
+				os = "-"
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Label, os, ts(m.LastSeenAt), ts(&m.RemovedAt))
 		}
 	})
 }

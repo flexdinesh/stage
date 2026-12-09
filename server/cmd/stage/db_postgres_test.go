@@ -34,7 +34,10 @@ func TestDBInvalidateAccessPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = source.Close() })
-	fixture := seedRestoredAccess(t, source)
+	fixture := seedRestoredAccess(t, source, func(query string, args ...any) error {
+		_, err := source.Pool().Exec(ctx, query, args...)
+		return err
+	})
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -123,6 +123,25 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	73: {{"existing tasks are not held by a discarded run", seedV0040SharedAccess, checkV0073RunDiscarded}},
 	74: {{"accepted tasks in an active state end at done", seedV0074CompletionTerminal, checkV0074CompletionTerminal}},
 	75: {{"done and archived trees read closed; their unaccepted members close with them", seedV0075TwoOutcomes, checkV0075TwoOutcomes}},
+	76: {{"machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seedV0058Machines, checkV0076MachineIdentity}},
+}
+
+// checkV0076MachineIdentity: existing machines have no fingerprint and an
+// unknown OS; OS values are checked; a non-empty fingerprint is unique; a
+// pairing code may name a target machine.
+func checkV0076MachineIdentity(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,fingerprint,os FROM machines ORDER BY id`, "1||", "2||")
+	if _, err := pool.Exec(`UPDATE machines SET os='windows' WHERE id=2`); err == nil {
+		t.Fatal("accepted an unknown os")
+	}
+	mustExec(t, pool, `UPDATE machines SET os='macos', fingerprint='fp' WHERE id=2`)
+	mustExec(t, pool, `INSERT INTO machines(id,label) VALUES(3,'other')`)
+	if _, err := pool.Exec(`UPDATE machines SET fingerprint='fp' WHERE id=3`); err == nil {
+		t.Fatal("accepted a duplicate fingerprint")
+	}
+	mustExec(t, pool, `INSERT INTO pairing_codes(secret_hash,created_by_user_id,expires_at,target_machine_id) VALUES(zeroblob(32),1,'2026-12-01T00:00:00.000000Z',2)`)
+	wantRows(t, pool, `SELECT target_machine_id FROM pairing_codes`, "2")
 }
 
 // seedV0075TwoOutcomes: tree 10 marked done (member 20 accepted, 21 in

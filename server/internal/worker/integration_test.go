@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -274,6 +275,10 @@ func TestMainAndWorker(t *testing.T) {
 	close(finishSetup)
 	waitState(worker.StateOnline)
 	eventually(t, "machine online", func() bool { x := m.machine(c.MachineID); return x.Online && x.Status == "online" })
+	eventually(t, "machine OS recorded", func() bool {
+		x := m.machine(c.MachineID)
+		return x.OS != nil && *x.OS == workerchan.HostOS(runtime.GOOS)
+	})
 	ping, err := m.client().PingMachine(ctx, c.MachineID)
 	if err != nil || ping.MachineID != c.MachineID {
 		t.Fatalf("ping: %+v %v", ping, err)
@@ -369,7 +374,8 @@ func TestLeaveRemovesMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(t.TempDir(), worker.ConfigFile)
-	c, err := worker.Join(ctx, worker.JoinOptions{Link: p.Link, ConfigPath: cfgPath, Label: "desk"})
+	hostID := func() string { return "test-host-machine-id" }
+	c, err := worker.Join(ctx, worker.JoinOptions{Link: p.Link, ConfigPath: cfgPath, Label: "desk", HostID: hostID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,6 +419,19 @@ func TestLeaveRemovesMachine(t *testing.T) {
 		if x.ID == c.MachineID {
 			t.Fatalf("machine %d still listed after leave", x.ID)
 		}
+	}
+	// The same host joins again: it gets its machine back (ADR 0032), with
+	// the OS its ready snapshot reported.
+	p2, err := m.client().PairMachine(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := worker.JoinMachine(ctx, worker.JoinOptions{Link: p2.Link, ConfigPath: cfgPath, Label: "renamed host", HostID: hostID})
+	if err != nil || !again.Restored || again.MachineID != c.MachineID || again.Label != "desk" {
+		t.Fatalf("rejoin %+v, %v; want machine %d desk restored", again, err, c.MachineID)
+	}
+	if got := m.machine(c.MachineID); got.OS == nil || *got.OS != workerchan.HostOS(runtime.GOOS) {
+		t.Fatalf("restored machine OS %v", got.OS)
 	}
 }
 

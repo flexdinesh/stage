@@ -12,6 +12,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/filelock"
+	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // JoinOptions configure Join.
@@ -25,6 +26,16 @@ type JoinOptions struct {
 	Label string
 	HTTP  *http.Client
 	Now   func() time.Time
+	// HostID is the OS machine id the host fingerprint is keyed by (nil:
+	// HostMachineID).
+	HostID func() string
+}
+
+// JoinResult is a join: the saved config and whether the main server
+// restored this host's removed machine (its id, tasks and connections).
+type JoinResult struct {
+	Config
+	Restored bool
 }
 
 // AlreadyJoinedError: worker.json exists; leave first.
@@ -40,17 +51,30 @@ func (e *AlreadyJoinedError) Error() string {
 // Join redeems the link's pairing code for a machine token and writes
 // worker.json (0600). It refuses when worker.json already exists.
 func Join(ctx context.Context, o JoinOptions) (Config, error) {
+	r, err := JoinMachine(ctx, o)
+	return r.Config, err
+}
+
+// JoinMachine is Join reporting whether the main server restored a removed
+// machine: it sends the host fingerprint (Fingerprint), so a host that left
+// gets its machine back.
+func JoinMachine(ctx context.Context, o JoinOptions) (JoinResult, error) {
+	c, restored, err := join(ctx, o)
+	return JoinResult{Config: c, Restored: restored}, err
+}
+
+func join(ctx context.Context, o JoinOptions) (Config, bool, error) {
 	base, code, err := ParseLink(o.Link)
 	if err != nil {
-		return Config{}, err
+		return Config{}, false, err
 	}
 	if c, err := LoadConfig(o.ConfigPath); err == nil {
-		return Config{}, &AlreadyJoinedError{Path: o.ConfigPath, Config: c}
+		return Config{}, false, &AlreadyJoinedError{Path: o.ConfigPath, Config: c}
 	} else if !errors.Is(err, ErrNotJoined) {
-		return Config{}, err
+		return Config{}, false, err
 	}
 	if _, err := os.Stat(o.ConfigPath); !errors.Is(err, fs.ErrNotExist) {
-		return Config{}, fmt.Errorf("%s exists but is unusable; remove it or run `stage worker leave --local`", o.ConfigPath)
+		return Config{}, false, fmt.Errorf("%s exists but is unusable; remove it or run `stage worker leave --local`", o.ConfigPath)
 	}
 	label := o.Label
 	if label == "" {
@@ -62,27 +86,39 @@ func Join(ctx context.Context, o JoinOptions) (Config, error) {
 	}
 	// Prove the directory is writable before spending the one-time code.
 	if err := os.MkdirAll(filepath.Dir(o.ConfigPath), 0o700); err != nil {
-		return Config{}, fmt.Errorf("worker dir: %w", err)
+		return Config{}, false, fmt.Errorf("worker dir: %w", err)
 	}
 	var out struct {
 		MachineID int64  `json:"machineId"`
 		Label     string `json:"label"`
 		Token     string `json:"token"`
+		Restored  bool   `json:"restored"`
 	}
 	a := newAPI(base, "", o.HTTP)
+	hostID := HostMachineID
+	if o.HostID != nil {
+		hostID = o.HostID
+	}
+	dir, err := filepath.Abs(filepath.Dir(o.ConfigPath))
+	if err != nil {
+		return Config{}, false, err
+	}
+	if fp := Fingerprint(hostID(), buildinfo.Identity, dir); fp != "" {
+		a.header = http.Header{workerchan.FingerprintHeader: {fp}}
+	}
 	if err := a.do(ctx, "POST", "/api/worker/join", map[string]string{"code": code, "label": label, "version": buildinfo.Version}, &out); err != nil {
-		return Config{}, joinError(err)
+		return Config{}, false, joinError(err)
 	}
 	c := Config{Schema: ConfigSchema, URL: base, MachineID: out.MachineID, Label: out.Label, Token: out.Token, JoinedAt: now().UTC()}
 	removeDetachedObservationFiles(o.ConfigPath)
 	if err := SaveConfig(o.ConfigPath, c); err != nil {
-		return Config{}, fmt.Errorf("joined as machine %d but could not save %s (remove the machine in Settings and pair again): %w", c.MachineID, o.ConfigPath, err)
+		return Config{}, false, fmt.Errorf("joined as machine %d but could not save %s (remove the machine in Settings and pair again): %w", c.MachineID, o.ConfigPath, err)
 	}
 	// A previous machine's final state (revoked, stopped) and harness
 	// credentials no longer apply.
 	_ = os.Remove(filepath.Join(Dir(o.ConfigPath), StateFile))
 	_ = os.Remove(filepath.Join(Dir(o.ConfigPath), CredentialsFile))
-	return c, nil
+	return c, out.Restored, nil
 }
 
 func joinError(err error) error {
@@ -93,7 +129,7 @@ func joinError(err error) error {
 	switch {
 	case he.Code == "pairing_code_invalid":
 		return errors.New("join: the pairing code is invalid, used or expired: create a new one (Settings > Machines > Add, or `stage machine pair`)")
-	case he.Code == "api_version_mismatch":
+	case he.Code == "api_version_mismatch", he.Code == "machine_active":
 		return fmt.Errorf("join: %s", he.Msg)
 	}
 	return fmt.Errorf("join: %w", err)

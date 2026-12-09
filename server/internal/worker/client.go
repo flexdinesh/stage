@@ -44,9 +44,10 @@ func VersionMismatch(err error) bool {
 
 // api calls the main server's worker routes.
 type api struct {
-	base  string
-	token string // "" for join
-	http  *http.Client
+	base   string
+	token  string // "" for join
+	http   *http.Client
+	header http.Header // extra request headers
 }
 
 func newAPI(base, token string, hc *http.Client) *api {
@@ -77,6 +78,11 @@ func (a *api) request(ctx context.Context, method, path string, body any) (*http
 	req.Header.Set("User-Agent", "stage-worker/"+buildinfo.Version)
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
+	for k, vs := range a.header {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
 	}
 	return req, nil
 }

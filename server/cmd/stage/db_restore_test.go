@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"net/netip"
 	"os"
@@ -32,7 +33,29 @@ type restoredAccessFixture struct {
 	credentials []auth.SignInResult
 }
 
-func seedRestoredAccess(t *testing.T, engine store.Engine) restoredAccessFixture {
+// seedRestoredWorker stores a joined worker as a Stage at restoredVersion
+// did (the machine, its redeemed pairing code and its token), in SQL: the
+// current store writes columns that schema does not have yet.
+func seedRestoredWorker(t *testing.T, exec func(query string, args ...any) error) db.MachineGrant {
+	t.Helper()
+	const secret = "restoredworkersecret"
+	sum := sha256.Sum256([]byte(secret))
+	for _, q := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO machines(id,label,created_by_user_id,last_seen_at,version) VALUES(2,'Restored worker',1,'2026-11-01T00:00:00.000000Z','test-worker')`, nil},
+		{`INSERT INTO pairing_codes(secret_hash,label,created_by_user_id,expires_at,redeemed_at,machine_id) VALUES($1,'Restored worker',1,'2026-11-01T00:10:00.000000Z','2026-11-01T00:00:00.000000Z',2)`, []any{sum[:]}},
+		{`INSERT INTO machine_tokens(id,machine_id,secret_hash) VALUES(1,2,$1)`, []any{sum[:]}},
+	} {
+		if err := exec(q.query, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.query, err)
+		}
+	}
+	return db.MachineGrant{MachineID: 2, Label: "Restored worker", Token: db.MachineTokenPrefix + "1_" + secret}
+}
+
+func seedRestoredAccess(t *testing.T, engine store.Engine, exec func(query string, args ...any) error) restoredAccessFixture {
 	t.Helper()
 	ctx := t.Context()
 	database := db.NewStore(engine)
@@ -40,14 +63,7 @@ func seedRestoredAccess(t *testing.T, engine store.Engine) restoredAccessFixture
 	if err != nil {
 		t.Fatal(err)
 	}
-	pairing, err := database.CreatePairing(ctx, "Restored worker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	machine, err := database.RedeemPairing(ctx, pairing.Code, "Restored worker", "test-worker")
-	if err != nil {
-		t.Fatal(err)
-	}
+	machine := seedRestoredWorker(t, exec)
 	svc := auth.New(database, "https://stage.example.test", nil)
 	shared := true
 	_, setup, err := svc.Start(ctx, &shared)
@@ -143,7 +159,10 @@ func TestDBInvalidateAccessSQLite(t *testing.T) {
 	if err := sqlite.MigrateTo(ctx, database, restoredVersion); err != nil {
 		t.Fatal(err)
 	}
-	fixture := seedRestoredAccess(t, database)
+	fixture := seedRestoredAccess(t, database, func(query string, args ...any) error {
+		_, err := database.ExecContext(ctx, query, args...)
+		return err
+	})
 	backup, err := sqlite.Backup(ctx, database, source, restoredVersion, time.Now())
 	if err != nil {
 		t.Fatal(err)

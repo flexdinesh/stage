@@ -102,13 +102,17 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	case "update":
 		return runWorkerUpdate(ctx, env, path, to, check, detached)
 	case "join":
-		c, err := worker.Join(ctx, worker.JoinOptions{Link: pos[0], ConfigPath: path, Label: label})
+		c, err := worker.JoinMachine(ctx, worker.JoinOptions{Link: pos[0], ConfigPath: path, Label: label})
 		if err != nil {
 			return err
 		}
-		return out(map[string]any{"machineId": c.MachineID, "label": c.Label, "url": c.URL, "config": path}, func(w io.Writer) {
+		return out(map[string]any{"machineId": c.MachineID, "label": c.Label, "url": c.URL, "config": path, "restored": c.Restored}, func(w io.Writer) {
 			cli := env.cliName()
-			success(w, "Joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+			if c.Restored {
+				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(its tasks come back; reconnect its harnesses to revive their connections)"))
+			} else {
+				success(w, "Joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+			}
 			kv(w, "config", "%s", path)
 			nextSteps(w,
 				step{cli + " worker service start", "run in the background, restarted by the OS"},
