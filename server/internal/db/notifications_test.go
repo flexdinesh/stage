@@ -75,8 +75,12 @@ func TestNotificationsInbox(t *testing.T) {
 		t.Fatalf("page %+v", page)
 	}
 
+	// Unread counts groups: the task and the session (two events).
+	if n, err := s.UnreadNotificationCount(ctx); err != nil || n != 2 {
+		t.Fatalf("unread groups %d %v", n, err)
+	}
 	// Read up to an id leaves newer ones unread.
-	if n, err := s.UnreadNotificationCount(ctx); err != nil || n != 3 {
+	if n, err := s.UnreadNotificationCount(ctx); err != nil || n != 2 {
 		t.Fatalf("unread %d %v", n, err)
 	}
 	if err := s.MarkNotificationsRead(ctx, id2); err != nil {
@@ -141,13 +145,13 @@ func TestNotificationGroups(t *testing.T) {
 			Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: thread}, Title: fmt.Sprintf("Renamed %d", i), URL: fmt.Sprintf("/tasks/%d", active.ID)}))
 	}
 	latest, unread, err := s.NotificationReadState(ctx)
-	if err != nil || latest != activeIDs[len(activeIDs)-1] || unread != 58 {
+	if err != nil || latest != activeIDs[len(activeIDs)-1] || unread != 4 { // groups: waiting, ext-1, ext-2, active
 		t.Fatalf("read boundary: %d %d %v", latest, unread, err)
 	}
 	// An insert after capturing the boundary must not leak into this snapshot.
 	futureID := insert(db.NewNotification{Event: db.EventDone, TaskID: &active.ID, Title: "Future",
 		URL: fmt.Sprintf("/tasks/%d", active.ID)})
-	groups, err := s.ListNotificationGroups(ctx, 2, nil, latest)
+	groups, err := s.ListNotificationGroups(ctx, 2, nil, latest, false)
 	if err != nil || len(groups) != 2 {
 		t.Fatalf("first page: %+v %v", groups, err)
 	}
@@ -157,12 +161,12 @@ func TestNotificationGroups(t *testing.T) {
 		t.Fatalf("priority, aggregation or live state: %+v", groups)
 	}
 	cursor := &db.NotificationCursor{Waiting: false, ID: groups[1].ID}
-	older, err := s.ListNotificationGroups(ctx, 2, cursor, latest)
+	older, err := s.ListNotificationGroups(ctx, 2, cursor, latest, false)
 	if err != nil || len(older) != 2 || older[0].Key != "session:1:ext-2" || older[1].Key != "session:1:ext-1" {
 		t.Fatalf("group pagination/identity: %+v %v", older, err)
 	}
 	waitingCursor := &db.NotificationCursor{Waiting: true, ID: waitingID}
-	afterWaiting, err := s.ListNotificationGroups(ctx, 1, waitingCursor, latest)
+	afterWaiting, err := s.ListNotificationGroups(ctx, 1, waitingCursor, latest, false)
 	if err != nil || len(afterWaiting) != 1 || afterWaiting[0].ID != latest {
 		t.Fatalf("priority cursor must reach newer recent items: %+v %v", afterWaiting, err)
 	}
@@ -177,13 +181,27 @@ func TestNotificationGroups(t *testing.T) {
 	if n, err := s.UnreadNotificationCount(ctx); err != nil || n != 1 {
 		t.Fatalf("new event must remain unread: %d %v", n, err)
 	}
+	// unreadOnly keeps unread groups and read groups still needing input; read sessions drop out.
+	filtered, err := s.ListNotificationGroups(ctx, 10, nil, futureID, true)
+	if err != nil || len(filtered) != 2 || filtered[0].ID != waitingID || filtered[0].UnreadCount != 0 ||
+		filtered[1].Key != key || filtered[1].UnreadCount != 1 {
+		t.Fatalf("unread filter: %+v %v", filtered, err)
+	}
+	firstUnread, err := s.ListNotificationGroups(ctx, 1, nil, futureID, true)
+	if err != nil || len(firstUnread) != 1 || firstUnread[0].ID != waitingID {
+		t.Fatalf("unread filter first page: %+v %v", firstUnread, err)
+	}
+	nextUnread, err := s.ListNotificationGroups(ctx, 10, &db.NotificationCursor{Waiting: true, ID: waitingID}, futureID, true)
+	if err != nil || len(nextUnread) != 1 || nextUnread[0].Key != key {
+		t.Fatalf("unread filter pagination: %+v %v", nextUnread, err)
+	}
 	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: active.ID, To: db.StateFailed}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ArchiveTask(ctx, active.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	groups, err = s.ListNotificationGroups(ctx, 10, nil, futureID)
+	groups, err = s.ListNotificationGroups(ctx, 10, nil, futureID, false)
 	if err != nil || len(groups) != 4 || groups[1].Key != key || groups[1].EventCount != 56 ||
 		groups[1].UnreadCount != 1 || groups[1].CurrentState == nil || *groups[1].CurrentState != db.StateFailed {
 		t.Fatalf("archived/restarted task must retain its group: %+v %v", groups, err)
@@ -196,7 +214,7 @@ func TestNotificationGroups(t *testing.T) {
 	if _, err := s.TransitionTask(ctx, db.Transition{TaskID: waiting.ID, To: db.StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	groups, err = s.ListNotificationGroups(ctx, 10, nil, futureID)
+	groups, err = s.ListNotificationGroups(ctx, 10, nil, futureID, false)
 	if err != nil || groups[0].Key != key || groups[len(groups)-1].ID != waitingID {
 		t.Fatalf("resolved input must leave priority: %+v %v", groups, err)
 	}
@@ -291,7 +309,7 @@ func TestNotificationKeyParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := s.ListNotificationGroups(ctx, 50, nil, latest)
+	groups, err := s.ListNotificationGroups(ctx, 50, nil, latest, false)
 	if err != nil || len(groups) != 11 {
 		t.Fatalf("groups %+v %v", groups, err)
 	}

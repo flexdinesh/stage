@@ -104,14 +104,18 @@ LIMIT $2`, after, limit, userID)
 	return out, err
 }
 
-const unreadNotificationCountSQL = `SELECT count(*) FROM notification_recipients WHERE user_id = $1 AND read_at IS NULL`
+// unreadNotificationCountSQL counts groups with unread entries: the bell,
+// badge and push badge match the inbox rows.
+const unreadNotificationCountSQL = `SELECT count(DISTINCT ` + notificationKeySQL + `)
+FROM notification_recipients r JOIN notifications n ON n.id = r.notification_id
+WHERE r.user_id = $1 AND r.read_at IS NULL`
 
 func (r notifications) ReadState(ctx context.Context, userID int64) (latestID int64, unread int, err error) {
 	err = r.QueryRow(ctx, `SELECT COALESCE(max(id), 0), (`+unreadNotificationCountSQL+`) FROM notifications`, userID).Scan(&latestID, &unread)
 	return
 }
 
-func (r notifications) Groups(ctx context.Context, userID int64, limit int, cursor *store.NotificationCursor, upToID int64) ([]store.NotificationGroup, error) {
+func (r notifications) Groups(ctx context.Context, userID int64, limit int, cursor *store.NotificationCursor, upToID int64, unreadOnly bool) ([]store.NotificationGroup, error) {
 	var waiting *bool
 	var beforeID *int64
 	if cursor != nil {
@@ -133,9 +137,10 @@ WITH keyed AS (
   LEFT JOIN notification_recipients r ON r.notification_id = n.id AND r.user_id = $5
 )
 SELECT * FROM resolved
-WHERE $2 IS NULL OR (COALESCE(current_state = 'needs_input', false), id) < ($2, $3)
+WHERE (NOT $6 OR unread_count > 0 OR COALESCE(current_state = 'needs_input', false))
+  AND ($2 IS NULL OR (COALESCE(current_state = 'needs_input', false), id) < ($2, $3))
 ORDER BY COALESCE(current_state = 'needs_input', false) DESC, id DESC
-LIMIT $1`, limit, waiting, beforeID, upToID, userID)
+LIMIT $1`, limit, waiting, beforeID, upToID, userID, unreadOnly)
 	if err != nil {
 		return nil, err
 	}
