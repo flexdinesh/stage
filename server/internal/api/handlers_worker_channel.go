@@ -19,7 +19,26 @@ import (
 // newChannelHub is the router's own hub when Deps.Channels is nil (tests):
 // presence is persisted through the store.
 func newChannelHub(ctx context.Context, store *db.Store) *workerchan.Hub {
-	return workerchan.NewHub(ctx, workerchan.Options{Version: buildinfo.Version, Seen: TouchMachineFunc(store, nil)})
+	h := workerchan.NewHub(ctx, workerchan.Options{Version: buildinfo.Version, Seen: TouchMachineFunc(store, nil)})
+	RecordMachineOS(h, store, nil)
+	return h
+}
+
+// RecordMachineOS persists the OS each worker's ready snapshot reports
+// (machines.os, ADR 0032). An older worker reports none and keeps the
+// stored value.
+func RecordMachineOS(hub *workerchan.Hub, store *db.Store, onErr func(error)) {
+	hub.OnReady(func(id int64) {
+		ready, _ := hub.Advertisement(id)
+		if ready == nil || ready.OS == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := store.SetMachineOS(ctx, id, ready.OS); err != nil && onErr != nil {
+			onErr(err)
+		}
+	})
 }
 
 // TouchMachineFunc persists channel presence (workerchan.Options.Seen).

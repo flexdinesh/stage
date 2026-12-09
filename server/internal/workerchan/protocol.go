@@ -62,6 +62,10 @@ const (
 	// (install.CLIName) on the stream request: agent instructions for
 	// sessions there name it (ADR 0028).
 	CLIHeader = "Stage-Worker-CLI"
+	// FingerprintHeader carries the worker host's fingerprint on join
+	// (worker.Fingerprint, ADR 0032): a join from a removed machine's host
+	// restores that machine. Absent when the host has no machine id.
+	FingerprintHeader = "Stage-Machine-Fingerprint"
 	// PrivateGatewayHeader attests that a forwarded request arrived through
 	// the worker's owner-private default socket.
 	PrivateGatewayHeader = "Stage-Private-Worker-Gateway"
@@ -186,6 +190,26 @@ type Ready struct {
 	Details      json.RawMessage `json:"details,omitempty"`
 	// Build is the worker's build and update ability (nil: an older worker).
 	Build *Build `json:"build,omitempty"`
+	// OS is the worker machine's OS (HostOS; "": an older worker).
+	OS string `json:"os,omitempty"`
+}
+
+// Machine OS values (ADR 0032).
+const (
+	OSMacOS = "macos"
+	OSLinux = "linux"
+	OSOther = "other"
+)
+
+// HostOS maps a GOOS to a machine OS: macos, linux or other.
+func HostOS(goos string) string {
+	switch goos {
+	case "darwin":
+		return OSMacOS
+	case "linux":
+		return OSLinux
+	}
+	return OSOther
 }
 
 type Connection struct {

@@ -21,6 +21,7 @@ type MachineInfo struct {
 	LastSeenAt   *time.Time
 	Version      string
 	UpdatePolicy string // worker update policy: off, notify or auto (migration 0058)
+	OS           string // macos, linux or other; "" unknown (migration 0076)
 	Connections  []MachineConnection
 }
 
@@ -43,6 +44,24 @@ type PairingSecret struct {
 	Hash      []byte
 	Label     string
 	CreatedBy int64
+	// Target is the removed machine the code re-pairs (nil: a new machine).
+	Target *int64
+}
+
+// RemovedMachine is a removed machine a pairing code can re-pair.
+type RemovedMachine struct {
+	ID         int64      `json:"id"`
+	Label      string     `json:"label"`
+	OS         string     `json:"os"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	RemovedAt  time.Time  `json:"removedAt"`
+}
+
+// FingerprintOwner is the machine that holds a fingerprint.
+type FingerprintOwner struct {
+	ID      int64
+	Label   string
+	Removed bool
 }
 
 // Machines is the machines repository: machines, pairing codes and
@@ -60,7 +79,9 @@ type Machines interface {
 	List(ctx context.Context, id int64) ([]MachineInfo, error)
 	// PrunePairings deletes codes redeemed or expired before t.
 	PrunePairings(ctx context.Context, before time.Time) error
-	InsertPairing(ctx context.Context, hash []byte, label string, createdBy int64, expiresAt time.Time) (int64, error)
+	// InsertPairing adds a code; target (nil: a new machine) names the
+	// removed machine it re-pairs.
+	InsertPairing(ctx context.Context, hash []byte, label string, createdBy int64, expiresAt time.Time, target *int64) (int64, error)
 	// Pairing reads a code (ErrNotFound when unknown).
 	Pairing(ctx context.Context, id int64) (PairingRow, error)
 	// DeleteUnredeemedPairing deletes a code not redeemed.
@@ -71,8 +92,23 @@ type Machines interface {
 	// MarkRedeemed redeems an unredeemed code for machine; false when it
 	// was already redeemed.
 	MarkRedeemed(ctx context.Context, id, machine int64) (bool, error)
-	// InsertMachine adds a remote machine heard from now.
-	InsertMachine(ctx context.Context, label string, createdBy int64, version string) (int64, error)
+	// InsertMachine adds a remote machine heard from now, with its host
+	// fingerprint ("" when none).
+	InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint string) (int64, error)
+	// Removed lists removed remote machines, most recently removed first
+	// (only id when nonzero).
+	Removed(ctx context.Context, id int64) ([]RemovedMachine, error)
+	// FingerprintOwner reads the machine holding a non-empty fingerprint
+	// (ErrNotFound when none).
+	FingerprintOwner(ctx context.Context, fingerprint string) (FingerprintOwner, error)
+	// ClearFingerprint drops a machine's fingerprint.
+	ClearFingerprint(ctx context.Context, id int64) error
+	// Restore brings a removed remote machine back, heard from now, with
+	// version and fingerprint (kept when ""); false when it is not removed.
+	Restore(ctx context.Context, id int64, version, fingerprint string) (bool, error)
+	// SetOS records the OS a machine reports; false when it is removed or
+	// unchanged.
+	SetOS(ctx context.Context, id int64, os string) (bool, error)
 	SetLabel(ctx context.Context, id int64, label string) error
 	// SetLabelIfEmpty sets an empty label; false when it was set.
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)

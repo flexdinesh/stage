@@ -263,7 +263,7 @@ An ink-and-paper neutral system with a strictly semantic state palette; beyond s
 - **On-state text** (`on-need`, `on-bad`): text on a solid need or bad fill (the corner badge). Ink on yellow in both themes; white on red in light, ink in dark.
 
 ### Named Rules
-**The State Earns Color Rule.** Hue appears on a state (a chip, a square marker, a stat count, an alert, the needs-input row edge, or the mark's top step while anything needs input) and on a harness's own mark, drawn in that harness's brand colors. Chrome, navigation, links and primary buttons stay ink.
+**The State Earns Color Rule.** Hue appears on a state (a chip, a square marker, a stat count, an alert, the needs-input row edge, or the mark's top step while anything needs input) and on a harness's own mark, drawn in that harness's brand colors. Chrome, navigation, links and primary buttons stay ink. OS marks carry no hue.
 
 **The Two-Token Tone Rule.** Every tone sets a marker/border color and a text color. Borders mix the tone at 45-55% into transparent, fills at 8-14%; the need chip fills at 14% so yellow reads at a glance. Never invent a tone outside the six.
 
@@ -420,6 +420,9 @@ Each harness draws its own mark (`Mark` in its `src/harnesses/<kind>/` registry 
 - **Any other harness:** a square terminal prompt in ink (1.33px stroke, square caps) on the 16-unit grid.
 
 Sizes: 12px in mono meta lines and mark rows (sidebar, Projects page, tree rows, palette), 14px on the Session tab, Settings Connections rows and the Connection combobox, 16px leading the Session header. A mark beside its harness's name is decorative; a mark alone carries the name as its title and accessible name. A row of marks (`HarnessMarks`) is an overlapped stack in the server's harness order: each mark after the first tucks 2px under the one before, its covered 3px masked off (`.mark-tucked`) for a 1px gap that reads on any ground, the first in front; deeper overlaps cut the OpenCode frame and the T3 tile's letters past recognition. Past 3 the rest fold into a mono `+n`, and the stack carries one label ("Runs on T3 Code, Codex"). Where marks appear: sidebar project rows, the run line on task rows and tree view rows (before the harness name), the tree view's selected-task panel, Session tab and header, tree rows, Projects page rows, Settings Connections rows, the New task Connection combobox, and the command palette's task and project results.
+
+### OS marks
+A machine's OS (macOS, Linux) is drawn as its logo in `OsMark` (`components/osMarks.tsx`, simple-icons paths): monochrome in `currentColor`, never hued, so it takes the color of the mono meta it sits in. The OS is a fact about the machine, not a state or an identity mark. 12px, inline with the OS name in Slate mono `Meta` (Settings Connections machine rows: `worker · [mark] macOS`). Always beside the OS name, or alone only inside an element whose title names it; decorative (`aria-hidden`). Other or unknown OS draws no mark, only its words (`Other OS`, `OS unknown`).
 
 ### Navigation
 

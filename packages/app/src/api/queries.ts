@@ -8,13 +8,14 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
   harnessStatus: ["harness-status"],
   connections: ["connections"],
   machines: ["machines"],
+  removedMachines: ["machines", "removed"],
   pairing: ["pairing"],
   harnesses: ["harnesses"],
   projects: ["projects"],
@@ -68,6 +69,15 @@ export function useMachines() {
       query.state.data?.machines.some((m) => m.status === "negotiating" || m.update?.last?.state === "running") ? POLL.live : POLL.slow,
   });
   return { ...q, machines: q.data?.machines ?? NO_MACHINES };
+}
+
+const NO_REMOVED: RemovedMachine[] = [];
+
+/** Removed machines a pairing code can re-pair (GET /api/machines/removed); refreshed with the machines. */
+export function useRemovedMachines() {
+  const api = useApi();
+  const q = useQuery({ queryKey: keys.removedMachines, queryFn: api.removedMachines });
+  return { ...q, machines: q.data?.machines ?? NO_REMOVED };
 }
 
 export function useRenameMachine() {

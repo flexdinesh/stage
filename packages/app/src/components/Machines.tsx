@@ -6,15 +6,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client.ts";
-import { keys, useHarnesses, useMachines, useRemoveMachine, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
+import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, pairingPhase, removePrompt, targetHint, updateView } from "../lib/machines.ts";
+import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, osLabel, pairingPhase, removePrompt, removedMachineOption, targetHint, updateView } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddConnection, ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
+import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Combobox, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
 /** The Machines panel: one group per machine, the main machine first. */
 export function MachinesPanel({ meta }: { meta?: string }) {
@@ -59,6 +60,10 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="min-w-0 truncate text-body font-medium text-fg">{m.label}</span>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
+              <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
+                <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
+                {osLabel(m.os)}
+              </Meta>
               <span className="font-mono text-meta wrap-anywhere text-muted tabular" title={m.lastSeenAt === null ? undefined : `Last seen ${dateTime(m.lastSeenAt)}`}>
                 {machineStatusLine(m)}
               </span>
@@ -222,6 +227,8 @@ const PAIRING_POLL_MS = 1500;
 export function AddMachineDrawer({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const [pairing, setPairing] = useState<MachinePairing | null>(null);
+  // The name of the removed machine the code re-pairs (null: a new machine).
+  const [repairing, setRepairing] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const status = useQuery({
     queryKey: [...keys.pairing, pairing?.id ?? 0],
@@ -285,48 +292,101 @@ export function AddMachineDrawer({ onClose }: { onClose: () => void }) {
       {pairing === null || phase === null ? (
         <PairingForm
           id={formId}
-          onCreated={(p) => {
+          onCreated={(p, repaired) => {
             setNow(Date.now());
+            setRepairing(repaired);
             setPairing(p);
           }}
         />
       ) : (
-        <PairingView pairing={pairing} status={status.data} phase={phase} now={now} />
+        <PairingView pairing={pairing} repair={repairing} status={status.data} phase={phase} now={now} />
       )}
     </Drawer>
   );
 }
 
-function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePairing) => void }) {
+type PairingKind = "new" | "repair";
+
+const PAIRING_KINDS: readonly { value: PairingKind; label: string; short: string }[] = [
+  { value: "new", label: "New machine", short: "New" },
+  { value: "repair", label: "Re-pair a removed machine", short: "Re-pair" },
+];
+
+function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePairing, repaired: string | null) => void }) {
   const api = useApi();
+  const removed = useRemovedMachines();
+  const [kind, setKind] = useState<PairingKind>("new");
+  const [picked, setPicked] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const canRepair = removed.machines.length > 0;
+  const repair = canRepair && kind === "repair";
+  // The removed machine to re-pair: the one picked, else the most recently removed.
+  const target = removed.machines.find((m) => String(m.id) === picked) ?? removed.machines[0];
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    const repaired = repair ? target : undefined;
     setBusy(true);
     setError(null);
     api
-      .createPairing(label.trim())
-      .then(onCreated, (err: unknown) => setError(err))
+      .createPairing(label.trim(), repaired?.id)
+      .then((p) => onCreated(p, repaired === undefined ? null : label.trim() || repaired.label), (err: unknown) => setError(err))
       .finally(() => setBusy(false));
   };
   const needsPublicURL = error instanceof ApiError && error.code === "public_url_required";
+  const stillJoined = error instanceof ApiError && error.code === "machine_active";
   return (
     <form id={id} onSubmit={submit} aria-busy={busy} className="flex flex-col gap-4">
-      <p className="text-small text-fg">
-        A worker runs its harnesses for the main machine. Stage creates a one-time link; run it with{" "}
-        <code className="font-mono text-detail">stage worker join</code> on the machine to add.
-      </p>
-      <Field label="Name" hint="Optional. Empty = the name its worker suggests.">
+      {canRepair ? (
+        <div className="md:self-start">
+          <Segmented<PairingKind>
+            fill
+            label="Machine to pair"
+            value={kind}
+            options={PAIRING_KINDS}
+            onChange={(next) => {
+              setKind(next);
+              setError(null);
+            }}
+          />
+        </div>
+      ) : null}
+      {repair ? (
+        <>
+          <p className="text-small text-fg">
+            It comes back with its id, tasks and connections. Reconnect its harnesses after it joins. Run the link with{" "}
+            <code className="font-mono text-detail">stage worker join</code> on that machine.
+          </p>
+          <Field label="Machine">
+            {(fieldId) => (
+              <Combobox
+                id={fieldId}
+                searchable={false}
+                value={target === undefined ? "" : String(target.id)}
+                onChange={setPicked}
+                options={removed.machines.map((m) => removedMachineOption(m))}
+                listLabel="Removed machines"
+              />
+            )}
+          </Field>
+        </>
+      ) : (
+        <p className="text-small text-fg">
+          A worker runs its harnesses for the main machine. Stage creates a one-time link; run it with{" "}
+          <code className="font-mono text-detail">stage worker join</code> on the machine to add. A machine that left and joins again from the
+          same host gets its id and tasks back.
+        </p>
+      )}
+      <Field label="Name" hint={repair ? "Optional. Empty = keeps its name." : "Optional. Empty = the name its worker suggests."}>
         {(fieldId) => (
           <Input
             id={fieldId}
             data-autofocus
             value={label}
             maxLength={100}
-            placeholder="work laptop"
+            placeholder={repair && target !== undefined ? target.label : "work laptop"}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setLabel(e.target.value)}
@@ -340,6 +400,10 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
             Set <code className="font-mono text-detail">STAGE_PUBLIC_URL</code> to the address the new machine reaches Stage at, restart Stage, then
             add the machine again.
           </p>
+        </Alert>
+      ) : stillJoined ? (
+        <Alert tone="plain">
+          <p className="font-medium">{error.message}</p>
         </Alert>
       ) : (
         <ErrorText error={error} />
@@ -355,7 +419,20 @@ const PHASE_ANNOUNCE: Record<PairingStatus["state"], string> = {
   expired: "The pairing link expired.",
 };
 
-function PairingView({ pairing, status, phase, now }: { pairing: MachinePairing; status: PairingStatus | undefined; phase: PairingStatus["state"]; now: number }) {
+function PairingView({
+  pairing,
+  repair,
+  status,
+  phase,
+  now,
+}: {
+  pairing: MachinePairing;
+  /** The name of the removed machine the code re-pairs (null: it adds a new machine). */
+  repair: string | null;
+  status: PairingStatus | undefined;
+  phase: PairingStatus["state"];
+  now: number;
+}) {
   const qc = useQueryClient();
   const { machines } = useMachines();
   const joinedId = status?.machineId ?? null;
@@ -368,7 +445,11 @@ function PairingView({ pairing, status, phase, now }: { pairing: MachinePairing;
     <div className="flex flex-col gap-4">
       <div className="border border-line">
         <Steps label="Pairing">
-          <Step label="link" status="ok" note={pairing.label === "" ? "created · one use" : `created for ${pairing.label} · one use`} />
+          <Step
+            label="link"
+            status="ok"
+            note={repair !== null ? `re-pairs ${repair} · one use` : pairing.label === "" ? "created · one use" : `created for ${pairing.label} · one use`}
+          />
           <Step
             label="worker"
             status={phase === "waiting" ? "active" : phase === "joined" ? "ok" : "bad"}
@@ -388,18 +469,24 @@ function PairingView({ pairing, status, phase, now }: { pairing: MachinePairing;
       {phase === "waiting" ? (
         <>
           <section className="flex flex-col gap-2" aria-label="Command">
-            <SubHeading title="On the machine to add, run" />
+            <SubHeading title={repair === null ? "On the machine to add, run" : `On ${repair}, run`} />
             <CommandBox command={pairing.command} />
           </section>
           <section className="flex flex-col gap-2" aria-label="Pairing link">
             <SubHeading title="Or give it the link" />
             <CommandBox command={pairing.link} />
           </section>
-          <Muted>Shown once. The link adds one machine and works for 10 minutes. Closing this drawer revokes it.</Muted>
+          <Muted>
+            Shown once. The link {repair === null ? "adds one machine" : `brings ${repair} back`} and works for 10 minutes. Closing this drawer revokes it.
+          </Muted>
         </>
       ) : null}
       {phase === "joined" ? (
-        <Muted>{name} is listed under Machines. It shows online once its worker connects; then add its harness connections there.</Muted>
+        <Muted>
+          {repair !== null
+            ? `${name} is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections.`
+            : `${name} is listed under Machines. It shows online once its worker connects; then add its harness connections there.`}
+        </Muted>
       ) : null}
       {phase === "expired" ? <Muted>The link was not used in time. Create a new link to try again.</Muted> : null}
     </div>

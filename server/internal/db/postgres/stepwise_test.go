@@ -89,6 +89,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	73: {{name: "existing tasks are not held by a discarded run", seed: seedV0040SharedAccess, check: checkV0073RunDiscarded}},
 	74: {{name: "accepted tasks in an active state end at done", seed: seedV0074CompletionTerminal, check: checkV0074CompletionTerminal}},
 	75: {{name: "done and archived trees read closed; their unaccepted members close with them", seed: seedV0075TwoOutcomes, check: checkV0075TwoOutcomes}},
+	76: {{name: "machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0076MachineIdentity}},
 }
 
 // seedV0075TwoOutcomes: tree 10 marked done (member 20 accepted, 21 in
@@ -415,6 +416,26 @@ func checkV0059AgentClaims(t *testing.T, pool *sql.DB) {
 	wantPGRows(t, pool, `SELECT launch_attempt || '|' || actor || '|' || took_over || '|' || COALESCE(end_reason,'NULL') FROM agent_claims ORDER BY id`, "0|agent|false|reported", "1|user|true|NULL")
 	seedV0032(`DELETE FROM tasks WHERE id=6`)(t, pool)
 	wantPGRows(t, pool, `SELECT count(*)::text FROM agent_claims`, "0")
+}
+
+// checkV0076MachineIdentity: existing machines have no fingerprint and an
+// unknown OS; OS values are checked; a non-empty fingerprint is unique; a
+// pairing code may name a target machine.
+func checkV0076MachineIdentity(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || fingerprint || '|' || os FROM machines ORDER BY id`, "1||", "2||")
+	if _, err := pool.Exec(`UPDATE machines SET os='windows' WHERE id=2`); err == nil {
+		t.Fatal("accepted an unknown os")
+	}
+	seedV0032(
+		`UPDATE machines SET os='macos', fingerprint='fp' WHERE id=2`,
+		`INSERT INTO machines(id,label) VALUES(3,'other')`,
+	)(t, pool)
+	if _, err := pool.Exec(`UPDATE machines SET fingerprint='fp' WHERE id=3`); err == nil {
+		t.Fatal("accepted a duplicate fingerprint")
+	}
+	seedV0032(`INSERT INTO pairing_codes(secret_hash,created_by_user_id,expires_at,target_machine_id) VALUES(decode(repeat('00',32),'hex'),1,now(),2)`)(t, pool)
+	wantPGRows(t, pool, `SELECT target_machine_id::text FROM pairing_codes`, "2")
 }
 
 func checkV0058UpdatePolicy(t *testing.T, pool *sql.DB) {

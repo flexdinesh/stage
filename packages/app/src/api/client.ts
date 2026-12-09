@@ -1,7 +1,7 @@
 import type {
   AccessStatus, Account, AccountRole, AgentCredential, GrantInfo, GrantKind, Invitation, IssuedLink,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
-  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus,
+  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
   AcceptanceRequest,
@@ -256,8 +256,14 @@ export function createApi(transport: Transport) {
       apiFetch<{target: string}>(`/machines/${id}/update`, post({...(to === "" ? {} : {to}), ...(check ? {check} : {})})),
     /** Revokes its token and retires its connections as history (409 `local_machine` for machine 1). */
     removeMachine: (id: number) => apiSend(`/machines/${id}`, del),
-    /** A one-time 10 minute code (409 `public_url_required` without STAGE_PUBLIC_URL). The code appears only here. */
-    createPairing: (label: string) => apiFetch<MachinePairing>("/machines/pairings", post(label === "" ? {} : {label})),
+    /** Removed machines a pairing code can re-pair, most recently removed first. */
+    removedMachines: () => apiFetch<{machines: RemovedMachine[]}>("/machines/removed"),
+    /**
+     * A one-time 10 minute code (409 `public_url_required` without STAGE_PUBLIC_URL). The code appears only here.
+     * `machineId` re-pairs that removed machine (409 `machine_active` while it is still joined).
+     */
+    createPairing: (label: string, machineId?: number) =>
+      apiFetch<MachinePairing>("/machines/pairings", post({...(label === "" ? {} : {label}), ...(machineId === undefined ? {} : {machineId})})),
     /** 404 when unknown, revoked or pruned. */
     pairingStatus: (id: number) => apiFetch<PairingStatus>(`/machines/pairings/${id}`),
     /** Revokes a code not yet redeemed (409 `pairing_redeemed` once it added a machine). */

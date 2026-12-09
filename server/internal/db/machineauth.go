@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base32"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,18 @@ type Pairing struct {
 // acting user. label (optional) names the machine it adds. Codes used or
 // expired over a day ago are pruned.
 func (s *Store) CreatePairing(ctx context.Context, label string) (Pairing, error) {
+	return s.createPairing(ctx, label, nil)
+}
+
+// CreateRepairing creates a pairing code that brings removed machine back
+// on join, with its id, tasks and retired connections (ADR 0032). label
+// (optional) renames it. A machine not removed is 409 machine_active: remove
+// it first.
+func (s *Store) CreateRepairing(ctx context.Context, machine int64, label string) (Pairing, error) {
+	return s.createPairing(ctx, label, &machine)
+}
+
+func (s *Store) createPairing(ctx context.Context, label string, target *int64) (Pairing, error) {
 	label, err := machineLabel(label, true)
 	if err != nil {
 		return Pairing{}, err
@@ -124,10 +137,15 @@ func (s *Store) CreatePairing(ctx context.Context, label string) (Pairing, error
 	now := time.Now()
 	p := Pairing{Label: label, ExpiresAt: now.Add(PairingTTL).UTC().Truncate(time.Microsecond)}
 	err = s.e.Write(ctx, func(tx store.Tx) error {
+		if target != nil {
+			if err := removedTarget(ctx, tx, *target); err != nil {
+				return err
+			}
+		}
 		if err := tx.Machines().PrunePairings(ctx, now.Add(-pairingKeep)); err != nil {
 			return err
 		}
-		p.ID, err = tx.Machines().InsertPairing(ctx, hash, label, ActingUser(ctx), p.ExpiresAt)
+		p.ID, err = tx.Machines().InsertPairing(ctx, hash, label, ActingUser(ctx), p.ExpiresAt, target)
 		return err
 	})
 	if err != nil {
@@ -187,22 +205,87 @@ type MachineGrant struct {
 	MachineID int64
 	Label     string
 	Token     string
+	// Restored: the join brought a removed machine back (its fingerprint
+	// or the code's target) instead of adding one.
+	Restored bool
+}
+
+// JoinRequest is a worker's join: the pairing code, its suggested label,
+// build version and host fingerprint ("" when the host has none).
+type JoinRequest struct {
+	Code, Label, Version, Fingerprint string
 }
 
 // RedeemPairing exchanges a pairing code for a new remote machine and its
-// token, once. The machine is named by the pairing's label, else label
-// (the worker's suggestion), else "Machine <id>"; its creator is the code's
-// creator. version is the worker's build version. Any unusable code is
-// ErrInvalidPairing.
+// token, once (RedeemJoin without a fingerprint).
 func (s *Store) RedeemPairing(ctx context.Context, code, label, version string) (MachineGrant, error) {
-	id, secret, ok := parseSecret(pairingCodePrefix, strings.TrimSpace(code))
+	return s.RedeemJoin(ctx, JoinRequest{Code: code, Label: label, Version: version})
+}
+
+// machineActive refuses a join for a machine that is still joined.
+func machineActive(label string) error {
+	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("This host is already joined as %s. Remove %s in Settings > Connections, or run `stage worker leave` there, then join again.", label, label)}
+}
+
+// removedTarget checks that machine can be re-paired: a removed remote
+// machine. A joined one is 409 machine_active.
+func removedTarget(ctx context.Context, tx store.Tx, machine int64) error {
+	if machine == LocalMachine {
+		return &ConflictError{Msg: "This computer runs the Stage server and cannot be re-paired.", Code: "local_machine"}
+	}
+	rs, err := tx.Machines().Removed(ctx, machine)
+	if err != nil {
+		return err
+	}
+	if len(rs) == 1 {
+		return nil
+	}
+	m, err := tx.Machines().Get(ctx, machine)
+	if err != nil {
+		return err
+	}
+	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("%s is still joined. Remove it in Settings > Connections first, then re-pair it.", m.Label)}
+}
+
+// validFingerprint: a host fingerprint is "" or 64 lowercase hex characters
+// (a SHA-256 HMAC).
+func validFingerprint(fp string) bool {
+	if fp == "" {
+		return true
+	}
+	if len(fp) != 64 {
+		return false
+	}
+	for _, c := range fp {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// RedeemJoin exchanges a pairing code for a machine token, once (ADR 0032).
+// A code with a target restores that removed machine. Otherwise a
+// fingerprint held by a removed machine restores it, and one held by a
+// joined machine is 409 machine_active (remove it first). Otherwise it adds
+// a machine named by the pairing's label, else the worker's suggestion, else
+// "Machine <id>"; its creator is the code's creator. A restored machine
+// keeps its label unless the code names one. Any unusable code is
+// ErrInvalidPairing; a refused join leaves the code unredeemed.
+func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, error) {
+	id, secret, ok := parseSecret(pairingCodePrefix, strings.TrimSpace(j.Code))
 	if !ok {
 		return MachineGrant{}, ErrInvalidPairing
 	}
-	label, err := machineLabel(label, true)
+	label, err := machineLabel(j.Label, true)
 	if err != nil {
 		return MachineGrant{}, err
 	}
+	fingerprint := strings.TrimSpace(j.Fingerprint)
+	if !validFingerprint(fingerprint) {
+		return MachineGrant{}, Invalid("A machine fingerprint is 64 lowercase hex characters.")
+	}
+	version := strings.TrimSpace(j.Version)
 	tokenSecret, tokenHash, err := newSecret(tokenSecretBytes)
 	if err != nil {
 		return MachineGrant{}, err
@@ -223,12 +306,53 @@ func (s *Store) RedeemPairing(ctx context.Context, code, label, version string) 
 		if !secretMatches(pair.Hash, secret) {
 			return ErrInvalidPairing
 		}
-		g.Label = pair.Label
-		if g.Label == "" {
-			g.Label = label
+		restore := pair.Target
+		if fingerprint != "" {
+			owner, err := m.FingerprintOwner(ctx, fingerprint)
+			switch {
+			case errors.Is(err, ErrNotFound):
+			case err != nil:
+				return err
+			case !owner.Removed:
+				return machineActive(owner.Label)
+			case restore == nil:
+				restore = &owner.ID
+			case owner.ID != *restore:
+				// The code names another machine: the fingerprint moves to it.
+				if err := m.ClearFingerprint(ctx, owner.ID); err != nil {
+					return err
+				}
+			}
 		}
-		if g.MachineID, err = m.InsertMachine(ctx, g.Label, pair.CreatedBy, strings.TrimSpace(version)); err != nil {
-			return err
+		if restore != nil {
+			if err := m.Lock(ctx, *restore); err != nil {
+				return err
+			}
+			if err := removedTarget(ctx, tx, *restore); err != nil {
+				return err
+			}
+			if _, err := m.Restore(ctx, *restore, version, fingerprint); err != nil {
+				return err
+			}
+			cur, err := m.Get(ctx, *restore)
+			if err != nil {
+				return err
+			}
+			g.MachineID, g.Label, g.Restored = cur.ID, cur.Label, true
+			if pair.Label != "" && pair.Label != cur.Label {
+				g.Label = pair.Label
+				if err := m.SetLabel(ctx, g.MachineID, g.Label); err != nil {
+					return err
+				}
+			}
+		} else {
+			g.Label = pair.Label
+			if g.Label == "" {
+				g.Label = label
+			}
+			if g.MachineID, err = m.InsertMachine(ctx, g.Label, pair.CreatedBy, version, fingerprint); err != nil {
+				return err
+			}
 		}
 		if g.Label == "" {
 			g.Label = "Machine " + strconv.FormatInt(g.MachineID, 10)
@@ -277,6 +401,33 @@ func (s *Store) AuthenticateMachine(ctx context.Context, token string) (int64, e
 		return 0, ErrInvalidMachineToken
 	}
 	return machine, nil
+}
+
+// Machine OS values (machines.os, ADR 0032); "" is unknown.
+const (
+	OSMacOS = "macos"
+	OSLinux = "linux"
+	OSOther = "other"
+)
+
+// SetMachineOS records the OS a machine reports (macos, linux or other).
+// It reports whether the stored OS changed; a removed machine is left alone.
+func (s *Store) SetMachineOS(ctx context.Context, id int64, os string) (bool, error) {
+	switch os {
+	case OSMacOS, OSLinux, OSOther:
+	default:
+		return false, Invalid("A machine OS is macos, linux or other.")
+	}
+	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetOS(ctx, id, os) })
+}
+
+// RemovedMachine is a removed remote machine a pairing code can re-pair.
+type RemovedMachine = store.RemovedMachine
+
+// ListRemovedMachines lists removed remote machines, most recently removed
+// first.
+func (s *Store) ListRemovedMachines(ctx context.Context) ([]RemovedMachine, error) {
+	return read(ctx, s, func(tx store.Tx) ([]RemovedMachine, error) { return tx.Machines().Removed(ctx, 0) })
 }
 
 // TouchMachine records that a remote machine's worker was heard from at

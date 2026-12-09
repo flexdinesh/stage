@@ -8,6 +8,8 @@ import {
   machineSetupAlert,
   machineSetupState,
   machineStatusLine,
+  osLabel,
+  removedMachineOption,
   machineTag,
   machineTone,
   pairingPhase,
@@ -67,7 +69,7 @@ test("remove prompt names each connection's usage and what happens to tasks", ()
   assert.match(lines[1], /^T3 env a \(12 tasks · 2 bindings\), OpenCode \(1 task · 0 bindings\) become read-only history/);
   assert.match(lines[1], /no longer launches on or follows them, including tasks running there/);
   assert.match(lines[2], /Backlog tasks and schedules .* stay until you move them/);
-  assert.match(lines.at(-1), /Pair the machine again/);
+  assert.match(lines.at(-1), /joins again, the machine comes back with its id and tasks/);
   const one = removePrompt(desk, [{ harness: "t3", label: "", tasks: 0, bindings: 1 }], kindName);
   assert.match(one[1], /^T3 \(0 tasks · 1 binding\) becomes read-only history: .* follows it,/);
   const unknown = removePrompt(desk, [{ harness: "t3", label: "env b" }], kindName);
@@ -183,4 +185,19 @@ test("refs and target hints", () => {
   assert.equal(shortRef("0.4.1"), "0.4.1");
   assert.match(targetHint("dev"), /40-hex commit/);
   assert.match(targetHint("stable"), /X\.Y\.Z/);
+});
+
+test("OS label names each OS and says when it is unknown", () => {
+  assert.equal(osLabel("macos"), "macOS");
+  assert.equal(osLabel("linux"), "Linux");
+  assert.equal(osLabel("other"), "Other OS");
+  assert.equal(osLabel(null), "OS unknown");
+  assert.equal(osLabel(""), "OS unknown");
+});
+
+test("removed machine option shows its OS and last contact", () => {
+  const seen = removedMachineOption({ id: 7, label: "mac-mini", os: "macos", lastSeenAt: new Date(NOW - 3 * 86_400_000).toISOString(), removedAt: new Date(NOW).toISOString() }, NOW);
+  assert.deepEqual(seen, { value: "7", label: "mac-mini", detail: "macOS · last seen 3d ago" });
+  const never = removedMachineOption({ id: 8, label: "box", os: "", lastSeenAt: null, removedAt: new Date(NOW).toISOString() }, NOW);
+  assert.equal(never.detail, "OS unknown · never seen");
 });

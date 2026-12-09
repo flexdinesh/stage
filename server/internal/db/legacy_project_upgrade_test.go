@@ -1,11 +1,13 @@
 package db
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,14 +32,25 @@ func checkLegacyProjectUpgrade(t *testing.T, pool *sql.DB, engine store.Engine) 
 	if err != nil || personal.Mode != store.AccessPersonal || personal.ID == "" {
 		t.Fatalf("legacy personal installation: %+v, %v", personal, err)
 	}
-	pairing, err := s.CreatePairing(ctx, "Worker")
-	if err != nil {
-		t.Fatal(err)
+	// A worker paired before the upgrade, stored as Stage at 0046 did (the
+	// current store writes columns that schema does not have yet).
+	const secret = "legacyworkersecret"
+	sum := sha256.Sum256([]byte(secret))
+	for _, q := range []string{
+		`INSERT INTO machines(id,label,created_by_user_id,last_seen_at,version) VALUES(2,'Worker',1,'2026-11-01T00:00:00.000000Z','legacy')`,
+		`INSERT INTO pairing_codes(id,secret_hash,label,created_by_user_id,expires_at,redeemed_at,machine_id) VALUES(1,$1,'Worker',1,'2026-11-01T00:10:00.000000Z','2026-11-01T00:00:00.000000Z',2)`,
+		`INSERT INTO machine_tokens(id,machine_id,secret_hash) VALUES(1,2,$1)`,
+	} {
+		var args []any
+		if strings.Contains(q, "$1") {
+			args = []any{sum[:]}
+		}
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
 	}
-	worker, err := s.RedeemPairing(ctx, pairing.Code, "", "legacy")
-	if err != nil || worker.MachineID != 2 {
-		t.Fatalf("pair legacy worker: machine %d, %v", worker.MachineID, err)
-	}
+	pairing := Pairing{ID: 1}
+	worker := MachineGrant{MachineID: 2, Token: MachineTokenPrefix + "1_" + secret}
 	migrationfixture.SeedLegacyProjectGroups(t, func(query string) error {
 		_, err := pool.ExecContext(ctx, query)
 		return err
@@ -68,14 +81,14 @@ func checkLegacyProjectUpgrade(t *testing.T, pool *sql.DB, engine store.Engine) 
 	if err != nil || claimed.Mode != store.AccessClaimed || claimed.ID != personal.ID || claimed.ClaimedAt == nil || !claimed.ClaimedAt.Equal(now) {
 		t.Fatalf("claimed upgraded installation: %+v, %v", claimed, err)
 	}
-	if got, err := s.AuthenticateMachine(ctx, worker.Token); err != nil || got != 2 {
+	if got, err := s.AuthenticateMachine(ctx, worker.Token); err != nil || got != worker.MachineID {
 		t.Errorf("authenticate pre-upgrade worker: machine %d, %v", got, err)
 	}
 	joined, err := s.PairingStatus(ctx, pairing.ID)
-	if err != nil || joined.State != "joined" || joined.MachineID == nil || *joined.MachineID != 2 {
+	if err != nil || joined.State != "joined" || joined.MachineID == nil || *joined.MachineID != worker.MachineID {
 		t.Errorf("pre-upgrade pairing: %+v, %v", joined, err)
 	}
-	if got, err := s.GetMachineInfo(ctx, 2); err != nil || got.CreatedBy != owner.ID || got.Label != "Worker" || got.Version != "legacy" {
+	if got, err := s.GetMachineInfo(ctx, worker.MachineID); err != nil || got.CreatedBy != owner.ID || got.Label != "Worker" || got.Version != "legacy" {
 		t.Errorf("pre-upgrade worker: %+v, %v", got, err)
 	}
 	checkUpgradedProjectHistory(t, s)

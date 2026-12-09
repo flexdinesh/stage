@@ -478,6 +478,8 @@ export interface Machine {
   lastSeenAt: string | null;
   /** The build it runs; null when unknown. */
   version: string | null;
+  /** The OS it reports (docs/adr/0032-machine-identity.md); null when unknown (an older worker). */
+  os: MachineOS | null;
   createdBy: number;
   createdAt: string;
   /** Its active harness connections. */
@@ -486,6 +488,17 @@ export interface Machine {
   build: MachineBuild | null;
   /** A remote machine's worker update state (docs/adr/0015-worker-updates.md); null for the local machine. */
   update: MachineUpdate | null;
+}
+/** A machine's OS. */
+export type MachineOS = "macos" | "linux" | "other";
+/** GET /api/machines/removed: a removed machine a pairing code can bring back with its id, tasks and connections. */
+export interface RemovedMachine {
+  id: number;
+  label: string;
+  /** "" when it never reported one. */
+  os: MachineOS | "";
+  lastSeenAt: string | null;
+  removedAt: string;
 }
 /** A machine's build. */
 export interface MachineBuild {

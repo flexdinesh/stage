@@ -174,6 +174,7 @@ func NewRouter(deps Deps) http.Handler {
 	h("POST /api/machines/{id}/harnesses/{kind}/actions/{action}", s.harnessAction)
 	h("DELETE /api/machines/{id}/harnesses/{kind}/connection", s.harnessDisconnect)
 	agent("GET /api/machines", s.listMachines)
+	h("GET /api/machines/removed", s.removedMachines)
 	h("POST /api/machines/pairings", s.createPairing)
 	// GET /api/machines/pairings/{id}, written so the mux can tell it from
 	// GET /api/machines/{id}/harnesses (the more specific pattern below).
