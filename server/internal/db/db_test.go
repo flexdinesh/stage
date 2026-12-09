@@ -34,6 +34,17 @@ func mustProject(t *testing.T, s *db.Store, ctx context.Context, t3id string) db
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The refresh grouped the row on its own; a bound project also owns its
+	// workspace's group, as a membership edit or grouping leaves it.
+	edit := db.GroupEditInput{ConnectionID: dbtest.T3Connection, WorkspaceID: db.WorkspaceID(dbtest.T3Connection, t3id, "/w/"+t3id), TargetProjectID: &p.ID}
+	preview, err := s.EditProjectGroup(ctx, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit.PreviewToken = preview.PreviewToken
+	if _, err := s.EditProjectGroup(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
 	return p
 }
 

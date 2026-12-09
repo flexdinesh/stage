@@ -62,9 +62,8 @@ func (s *server) destinations(ctx context.Context) ([]db.Destination, error) {
 		counts[key]++
 		keys = append(keys, key)
 		out = append(out, db.Destination{
-			ConnectionID: c.ID, WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID,
-			GroupProjectID: row.GroupProjectID,
-			Title:          key.title, ConnectionLabel: key.connection, MachineLabel: key.machine,
+			ConnectionID: c.ID, WorkspaceID: row.WorkspaceID, GroupProjectID: row.GroupProjectID,
+			Title: key.title, ConnectionLabel: key.connection, MachineLabel: key.machine,
 			Available: row.BlockedReason == "", Reason: row.BlockedReason,
 		})
 	}

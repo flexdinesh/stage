@@ -31,7 +31,6 @@ type Destination struct {
 	ConnectionLabel string `json:"connectionLabel"`
 	MachineLabel    string `json:"machineLabel"`
 	Discriminator   string `json:"discriminator,omitempty"`
-	ProjectID       *int64 `json:"projectId,omitempty"`
 	GroupProjectID  *int64 `json:"groupProjectId,omitempty"`
 	Available       bool   `json:"available"`
 	// Reason: why a listed workspace is not available, when Available is false.

@@ -170,6 +170,20 @@ func seedTask(t *testing.T, store *db.Store, state db.TaskState) db.Task {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A grouped workspace belongs to its bound project, as a membership edit
+	// leaves it; an uncatalogued one has no group to move.
+	edit := db.GroupEditInput{ConnectionID: 1, WorkspaceID: db.WorkspaceID(1, "proj-1", "/w/1"), TargetProjectID: &p.ID}
+	preview, err := store.EditProjectGroup(ctx, edit)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+	case err != nil:
+		t.Fatal(err)
+	case preview.Blocked == nil:
+		edit.PreviewToken = preview.PreviewToken
+		if _, err := store.EditProjectGroup(ctx, edit); err != nil {
+			t.Fatal(err)
+		}
+	}
 	task, err := store.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "Say OK", Prompt: "p"})
 	if err != nil {
 		t.Fatal(err)

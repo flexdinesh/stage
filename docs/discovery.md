@@ -22,7 +22,11 @@ them, so fresh evidence cannot undo a separation.
 Members can move an exact row into an existing project or separate it
 into a new one. Moving the row back restores its previous membership.
 The edit leaves all project IDs, history, snippets and execution
-selectors in place. Retired and forgotten connections retain grouped
+selectors in place. A legacy binding stays as recorded history, but the
+group decides the workspace's project: the destination summary names only
+the group, an unowned session's context resolves to it first, and a
+project-only legacy launch never pins a workspace that left the project.
+There is no binding editor; move the workspace instead. Retired and forgotten connections retain grouped
 rows as history. Groups with only retired rows and groups emptied by
 edits stay addressable. Group archive and harness eligibility remain
 independent.

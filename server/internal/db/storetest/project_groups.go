@@ -19,6 +19,51 @@ func init() {
 	register("ProjectGroupsKeepChoicesAndHistory", caseProjectGroupsKeepChoices)
 	register("ProjectGroupsSeparateAmbiguousMoves", caseProjectGroupsAmbiguousMoves)
 	register("ProjectGroupsConfirmConcurrentEdits", caseProjectGroupsConcurrentEdits)
+	register("ProjectGroupsOverrideLegacyBindings", caseProjectGroupsOverrideLegacyBindings)
+}
+
+// caseProjectGroupsOverrideLegacyBindings: once a workspace moves out of its
+// bound project's group, the legacy binding no longer names the session's
+// project or pins the workspace for project-only work.
+func caseProjectGroupsOverrideLegacyBindings(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	const connection = dbtest.T3Connection
+	legacy := mustProject(t, s, ctx, "legacy")
+	b := db.ProjectBinding{ConnectionID: connection, ExternalProjectID: "legacy", Workspace: "/w/legacy"}
+	selector := db.WorkspaceID(connection, "legacy", "/w/legacy")
+	planned := func(title string) db.Task {
+		t.Helper()
+		task, err := s.CreateTask(ctx, db.NewTask{ConnectionID: connection, ProjectID: legacy.ID, Title: title, Prompt: "p"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	if task := planned("Before the move"); task.WorkspaceID != selector {
+		t.Fatalf("bound project did not select its own workspace: %q", task.WorkspaceID)
+	}
+
+	edit := db.GroupEditInput{ConnectionID: connection, WorkspaceID: selector}
+	preview, err := s.EditProjectGroup(ctx, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit.PreviewToken = preview.PreviewToken
+	moved, err := s.EditProjectGroup(ctx, edit)
+	if err != nil || moved.Target == nil {
+		t.Fatalf("separate %+v: %v", moved, err)
+	}
+	if bound, err := s.BoundProject(ctx, b); err != nil || bound.ID != legacy.ID {
+		t.Fatalf("the move should leave the legacy binding in place: %+v, %v", bound, err)
+	}
+	for _, history := range []bool{false, true} {
+		if p, err := s.SessionProjectPreview(ctx, b, history); err != nil || p.ID != moved.Target.ID {
+			t.Fatalf("session project (history %v) = %+v, %v; want group %d", history, p, err, moved.Target.ID)
+		}
+	}
+	if task := planned("After the move"); task.WorkspaceID != "" || task.WorkspacePin != nil {
+		t.Fatalf("legacy binding pinned a workspace that left the project: %+v", task)
+	}
 }
 
 func refreshGroupWorkspaces(t *testing.T, s *db.Store, ctx context.Context, connection int64, rows ...execution.WorkspaceInfo) map[string]int64 {

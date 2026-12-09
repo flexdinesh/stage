@@ -73,7 +73,27 @@ func mustProject(t *testing.T, s *db.Store, ctx context.Context, t3id string) db
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The refresh grouped the row on its own; a bound project also owns its
+	// workspace's group, as a membership edit or grouping leaves it.
+	moveWorkspace(t, s, ctx, dbtest.T3Connection, db.WorkspaceID(dbtest.T3Connection, t3id, "/w/"+t3id), p.ID)
 	return p
+}
+
+// moveWorkspace groups one exact workspace into project, as Projects does.
+func moveWorkspace(t *testing.T, s *db.Store, ctx context.Context, connection int64, workspaceID string, project int64) {
+	t.Helper()
+	edit := db.GroupEditInput{ConnectionID: connection, WorkspaceID: workspaceID, TargetProjectID: &project}
+	preview, err := s.EditProjectGroup(ctx, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Blocked != nil && preview.Blocked.Code == "same_project" {
+		return
+	}
+	edit.PreviewToken = preview.PreviewToken
+	if _, err := s.EditProjectGroup(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mustTask(t *testing.T, s *db.Store, ctx context.Context, projectID int64, title string, needs []int64) db.Task {

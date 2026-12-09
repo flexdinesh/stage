@@ -133,6 +133,17 @@ func TestScopedCallerTransports(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The bound project also owns the workspace's group, as a
+			// membership edit leaves it.
+			edit := db.GroupEditInput{ConnectionID: 7, WorkspaceID: db.WorkspaceID(7, "external", "volume://remote/root"), TargetProjectID: &other.ID}
+			preview, err := e.store.EditProjectGroup(t.Context(), edit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edit.PreviewToken = preview.PreviewToken
+			if _, err := e.store.EditProjectGroup(t.Context(), edit); err != nil {
+				t.Fatal(err)
+			}
 			cs := mustTransport(t, e, transport, "")
 			ref := db.SessionRef{ConnectionID: 7, ExternalSessionID: id}
 			meta := mcp.Meta{"ai.opencode/sessionID": id}

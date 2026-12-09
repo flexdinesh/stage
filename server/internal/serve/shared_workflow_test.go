@@ -174,7 +174,7 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 	}
 	other := fixtureWorkspace(t, member, origin, spareHarness.ConnectionID, secondProject.ID, secondWorkspace)
 	target := fixtureWorkflowDestination(t, creator, origin, restored.ConnectionID, workspaceID)
-	if target.MachineLabel != "first" || target.ProjectID == nil || *target.ProjectID != project {
+	if target.MachineLabel != "first" || target.GroupProjectID == nil || *target.GroupProjectID != project {
 		t.Fatalf("first worker destination: %+v", target)
 	}
 	spare := fixtureWorkflowDestination(t, creator, origin, spareHarness.ConnectionID, other.WorkspaceID)
