@@ -49,6 +49,7 @@ type Workspace struct {
 	HarnessArchived bool                `json:"harnessArchived"`
 	BlockedReason   string              `json:"blockedReason"` // why the harness will not start a session here; "" when nothing stops it
 	ActiveAt        *time.Time          `json:"activeAt"`
+	LastTaskAt      *time.Time          `json:"lastTaskAt"` // newest pinned task's creation, scheduled runs excluded (catalog reads only)
 	ProjectID       *int64              `json:"projectId"`
 	GroupProjectID  *int64              `json:"groupProjectId"`
 	BindingID       *int64              `json:"bindingId"`
@@ -91,6 +92,13 @@ type IdentityBinding struct {
 type BindingState struct {
 	ProjectBinding
 	Active bool
+}
+
+// WorkspaceTaskActivity is when the newest task pinned to a workspace was created.
+type WorkspaceTaskActivity struct {
+	ExternalID string
+	Root       string
+	At         time.Time
 }
 
 type WorkspaceDecline struct {
@@ -167,6 +175,9 @@ type Projects interface {
 	SetHistoricalWorkspaceProject(ctx context.Context, b ProjectBinding, projectID int64) error
 	IdentityBindings(ctx context.Context) ([]IdentityBinding, error)
 	WorkspaceDeclines(ctx context.Context) ([]WorkspaceDecline, error)
+	// WorkspaceTaskActivity: per pinned workspace on the connection, the newest
+	// task's creation, archived tasks included and scheduled runs excluded.
+	WorkspaceTaskActivity(ctx context.Context, connection int64) ([]WorkspaceTaskActivity, error)
 	SetWorkspaceDecline(ctx context.Context, connection int64, key string, decline bool) error
 	SetWorkspaceResolution(ctx context.Context, connection int64, externalID, path string, v WorkspaceResolution) error
 	MarkUnavailable(ctx context.Context, connectionID int64) error

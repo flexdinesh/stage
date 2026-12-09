@@ -17,6 +17,15 @@ test("empty or blank query lists every option in the given order without spans",
   assert.ok(filterOptions(models, "").every((o) => o.labelMatch === undefined));
 });
 
+test("search ignores the aside (a workspace's last-task age)", () => {
+  const workspaces = [
+    { value: "a", label: "api", detail: "/w/api", aside: "2d" },
+    { value: "b", label: "docs", detail: "/w/docs", aside: "5h" },
+  ];
+  assert.deepEqual(values(filterOptions(workspaces, "d")), ["b"]);
+  assert.deepEqual(values(filterOptions(workspaces, "5h")), []);
+});
+
 test("ranks label prefix, label substring, tag, then detail; ties keep the given order", () => {
   // "gpt" prefixes two labels; "co" prefixes nothing, is inside "MAI Code 2" and in github-copilot tags.
   assert.deepEqual(values(filterOptions(models, "GPT")), ["gpt-sol", "copilot-sol"]);

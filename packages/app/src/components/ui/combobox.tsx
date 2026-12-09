@@ -284,13 +284,23 @@ export function Combobox({
                 <span className={cx("min-w-0 truncate text-ui", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
-                {o.chip === undefined && o.tag === undefined ? null : (
+                {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (
                   // Shrinks well before the label, so a long tag truncates instead of the label.
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
                     {o.chip === undefined ? null : <Chip className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
                       <span className="min-w-0 truncate font-mono text-meta text-muted">
                         <Highlight text={o.tag} range={o.tagMatch} />
+                      </span>
+                    )}
+                    {o.aside === undefined ? null : (
+                      <span className="shrink-0 font-mono text-meta text-muted tabular-nums">
+                        {o.asideLabel === undefined ? o.aside : (
+                          <>
+                            <span aria-hidden="true">{o.aside}</span>
+                            <span className="sr-only">{o.asideLabel}</span>
+                          </>
+                        )}
                       </span>
                     )}
                   </span>

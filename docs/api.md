@@ -601,8 +601,8 @@ recorded binding fields for provenance.
 
 ### Workspace discovery and project identity
 
-`Workspace` is `{connectionId, workspaceId, externalId, title, workspace, available, importable, harnessArchived, blockedReason, activeAt, projectId, groupProjectId, bindingId, primary, fileHost, canonicalPath, remote, subpath, identityKey, evidenceAt, evidenceSource, declined, resolution}`.
-An empty `workspace` is a valid pathless row. `blockedReason` says why the harness will not start a session in a listed row (`""` when nothing known stops it); such a row is not an eligible destination ([discovery](discovery.md#eligibility)). `projectId` and `bindingId`
+`Workspace` is `{connectionId, workspaceId, externalId, title, workspace, available, importable, harnessArchived, blockedReason, activeAt, lastTaskAt, projectId, groupProjectId, bindingId, primary, fileHost, canonicalPath, remote, subpath, identityKey, evidenceAt, evidenceSource, declined, resolution}`.
+An empty `workspace` is a valid pathless row. `blockedReason` says why the harness will not start a session in a listed row (`""` when nothing known stops it); such a row is not an eligible destination ([discovery](discovery.md#eligibility)). `lastTaskAt` is when Stage last created a task pinned to the row on that connection, archived tasks included and scheduled runs excluded; it is set only by `GET /api/connections/{id}/workspaces` (null elsewhere and for rows with no task), and the task form orders workspaces by it after the project's own. `projectId` and `bindingId`
 are null for unbound rows. `resolution` is `{outcome, reason, rule, candidates}`.
 Outcomes are `bound`, `join`, `new` and `review`. Review reasons are
 `suggested`, `ambiguous`, `declined` and `moved`. `candidates` lists project IDs.

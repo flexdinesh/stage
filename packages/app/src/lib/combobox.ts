@@ -18,6 +18,10 @@ export interface ComboboxOption {
   tag?: string | undefined;
   /** Span of `tag` to bold. */
   tagMatch?: MatchRange | null | undefined;
+  /** Muted mono text at the row's very end that search ignores (e.g. how long ago a workspace last got a task). */
+  aside?: string | undefined;
+  /** What `aside` means, for screen readers (e.g. "last task 2h ago"). */
+  asideLabel?: string | undefined;
   /** Listed but not choosable (e.g. a saved value the harness no longer offers). */
   disabled?: boolean | undefined;
   /** Plain line under the detail saying why a disabled option can't be chosen. */

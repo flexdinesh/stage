@@ -92,6 +92,20 @@ func (r projects) WorkspaceDeclines(ctx context.Context) ([]store.WorkspaceDecli
 	})
 }
 
+func (r projects) WorkspaceTaskActivity(ctx context.Context, connection int64) ([]store.WorkspaceTaskActivity, error) {
+	rows, err := r.Query(ctx, `SELECT COALESCE(workspace_pin->>'externalId',''),COALESCE(workspace_pin->>'root',''),max(created_at) FROM tasks
+ WHERE connection_id=$1 AND workspace_pin IS NOT NULL AND schedule_id IS NULL
+ GROUP BY 1,2`, connection)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, func(row rowScanner) (store.WorkspaceTaskActivity, error) {
+		var a store.WorkspaceTaskActivity
+		err := row.Scan(&a.ExternalID, &a.Root, &a.At)
+		return a, err
+	})
+}
+
 func (r projects) SetWorkspaceDecline(ctx context.Context, connection int64, key string, decline bool) error {
 	if decline {
 		_, err := r.Exec(ctx, `INSERT INTO workspace_declines(connection_id,identity_key) VALUES($1,$2)

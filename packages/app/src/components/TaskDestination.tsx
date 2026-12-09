@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { keys, useHarnesses, useMachines } from "../api/queries.ts";
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
+import { age } from "../lib/format.ts";
 import { POLL } from "../lib/polling.ts";
 import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../lib/taskForm.ts";
 import { addedChoice } from "../lib/workspaceAdd.ts";
@@ -80,7 +81,12 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const selected = rows.find((row) => row.workspaceId === (saved?.id ?? prefill?.workspaceId));
   const option = (row: Workspace & { workspaceId: string }): ComboboxOption => {
     const choice = workspaceChoice(row);
-    return { value: choice.id, label: choice.label, detail: choice.detail === choice.label ? undefined : choice.detail };
+    // How long since Stage last created a task here ("-" when the time can't be read).
+    const ago = row.lastTaskAt === null ? "-" : age(row.lastTaskAt);
+    return {
+      value: choice.id, label: choice.label, detail: choice.detail === choice.label ? undefined : choice.detail,
+      ...(ago === "-" ? {} : { aside: ago, asideLabel: ago === "now" ? "last task just now" : `last task ${ago} ago` }),
+    };
   };
   // The harness won't start sessions in these, so they are listed with its reason but can't be chosen.
   const workspaceOptions = [...rows.map(option), ...blocked.map((row): ComboboxOption => ({
