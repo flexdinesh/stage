@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/projectmatch"
@@ -181,9 +182,20 @@ func (s *Store) WorkspaceCatalog(ctx context.Context, connection int64) ([]Works
 		if err != nil {
 			return nil, err
 		}
+		activity, err := tx.Projects().WorkspaceTaskActivity(ctx, connection)
+		if err != nil {
+			return nil, err
+		}
+		lastTask := make(map[string]time.Time, len(activity))
+		for _, a := range activity {
+			lastTask[WorkspaceID(connection, a.ExternalID, a.Root)] = a.At
+		}
 		out := []Workspace{}
 		for _, row := range state.rows {
 			if row.ConnectionID == connection && row.Available && !row.HarnessArchived {
+				if at, ok := lastTask[row.WorkspaceID]; ok {
+					row.LastTaskAt = &at
+				}
 				out = append(out, row.Workspace)
 			}
 		}

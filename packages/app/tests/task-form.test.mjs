@@ -145,6 +145,27 @@ test("workspaces the harness won't start in are listed apart, never chosen or su
   assert.deepEqual(blockedTaskWorkspaces({ ...inventory, inventory: { state: "stale" } }, 3, 5), []);
 });
 
+const row = (id, title, groupProjectId, lastTaskAt, blockedReason = "") => ({
+  workspaceId: id, connectionId: 3, groupProjectId, title, workspace: `/w/${id}`, available: true, blockedReason, lastTaskAt,
+});
+
+test("workspaces list the project's first, then by their newest Stage task, then never-used A-Z", () => {
+  const quiet = row("quiet", "Alpha", 5, null);
+  const recent = row("recent", "Zeta", 5, "2026-12-09T10:00:00.5Z");
+  const older = row("older", "Beta", 5, "2026-12-09T10:00:00.25Z");
+  const otherRecent = row("other-recent", "Yak", 6, "2026-12-09T11:00:00Z");
+  const otherQuiet = row("other-quiet", "Bravo", 6, null);
+  const untrusted = row("untrusted", "Aardvark", 6, "2026-12-09T12:00:00Z", "Not trusted.");
+  const inventory = { workspaces: [quiet, otherQuiet, older, untrusted, otherRecent, recent], inventory: { state: "ready" } };
+
+  // Times compare as instants, not strings: ".5Z" is later than ".25Z" though it sorts first as text.
+  assert.deepEqual(availableTaskWorkspaces(inventory, 3, 5), [recent, older, quiet, otherRecent, otherQuiet]);
+  assert.deepEqual(availableTaskWorkspaces(inventory, 3, undefined), [otherRecent, recent, older, quiet, otherQuiet]);
+  assert.deepEqual(blockedTaskWorkspaces(inventory, 3, 5), [untrusted]);
+  // Recency never prefills: only a sole candidate does.
+  assert.equal(suggestedTaskWorkspace(availableTaskWorkspaces(inventory, 3, 5), 5), undefined);
+});
+
 test("task workspace display keeps the recorded path or pathless external identity", () => {
   const workspace = { bindingId: 42, path: "/original", externalId: "checkout-2", source: "pinned" };
   assert.equal(taskWorkspaceLocation(workspace), "/original");

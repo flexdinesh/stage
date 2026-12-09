@@ -301,6 +301,8 @@ export interface Workspace extends WorkspaceRef {
   /** Why the harness won't start a session here, in its own words ("" when nothing known stops it). */
   blockedReason: string;
   activeAt: string | null;
+  /** When the newest task pinned here was created in Stage, scheduled runs excluded; null when none. */
+  lastTaskAt: string | null;
   projectId: number | null;
   groupProjectId?: number | null;
   bindingId: number | null;

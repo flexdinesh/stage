@@ -17,15 +17,29 @@ export interface TaskTemplate {
 
 type SelectableWorkspace = Workspace & { workspaceId: string };
 
+/** When Stage last created a task in the workspace; -Infinity (after every dated one) with none or an unreadable time. */
+function lastTask(row: Workspace) {
+  const at = row.lastTaskAt === null ? Number.NaN : Date.parse(row.lastTaskAt);
+  return Number.isNaN(at) ? -Infinity : at;
+}
+
+/** Newest task first; workspaces without one tie. */
+function byLastTask(a: Workspace, b: Workspace) {
+  const x = lastTask(a);
+  const y = lastTask(b);
+  return x === y ? 0 : y > x ? 1 : -1;
+}
+
 function listedTaskWorkspaces(inventory: WorkspaceInventory | undefined, connectionId: number, projectId: number | undefined) {
   if (inventory?.inventory?.state !== "ready") return [];
   const inProject = (row: Workspace) => Number(row.groupProjectId === projectId);
   return inventory.workspaces.filter((row): row is SelectableWorkspace => (
     row.connectionId === connectionId && row.available && !row.harnessArchived && !!row.workspaceId
-  )).toSorted((a, b) => inProject(b) - inProject(a) || a.title.localeCompare(b.title) || a.workspace.localeCompare(b.workspace));
+  )).toSorted((a, b) => inProject(b) - inProject(a) || byLastTask(a, b) ||
+    a.title.localeCompare(b.title) || a.workspace.localeCompare(b.workspace));
 }
 
-/** Listed workspaces on the connection the harness will start sessions in, the project's first. */
+/** Listed workspaces on the connection the harness will start sessions in: the project's first, then the most recent task's, then A-Z. */
 export function availableTaskWorkspaces(inventory: WorkspaceInventory | undefined, connectionId: number, projectId: number | undefined) {
   return listedTaskWorkspaces(inventory, connectionId, projectId).filter((row) => !row.blockedReason);
 }
