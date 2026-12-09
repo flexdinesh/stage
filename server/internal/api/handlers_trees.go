@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -128,17 +129,24 @@ func (s *server) writeTree(w http.ResponseWriter, r *http.Request, status int, i
 	return nil
 }
 
-// updateTree: PATCH /api/trees/{id} {title?, runBy?, review?, status?} (status
-// first: open reopens, done marks done, archived archives).
+// updateTree: PATCH /api/trees/{id} {title?, runBy?, review?}. Outcomes and
+// archive have their own routes (ADR 0031).
 func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {
 		return err
 	}
-	var p db.TreePatch
-	if err := decode(r, &p); err != nil {
+	var body struct {
+		db.TreePatch
+		Status json.RawMessage `json:"status"`
+	}
+	if err := decode(r, &body); err != nil {
 		return err
 	}
+	if body.Status != nil {
+		return db.Invalid("status was removed: POST /api/trees/{id}/complete, close, reopen, archive or unarchive")
+	}
+	p := body.TreePatch
 	if err := requiredText("title", &p.Title); err != nil {
 		return err
 	}
@@ -147,14 +155,6 @@ func (s *server) updateTree(w http.ResponseWriter, r *http.Request) error {
 	}
 	if p.Review.Set && (p.Review.Null || !p.Review.V.Valid()) {
 		return db.Invalid("review must be optional or required")
-	}
-	if p.Status.Set {
-		if p.Status.Null || !p.Status.V.Valid() {
-			return db.Invalid("status must be open, done or archived")
-		}
-		if _, err := s.Store.SetTreeStatus(r.Context(), id, p.Status.V); err != nil {
-			return err
-		}
 	}
 	if _, err := s.Store.UpdateTree(r.Context(), id, p); err != nil {
 		return err
@@ -191,6 +191,75 @@ func (s *server) dissolveTree(w http.ResponseWriter, r *http.Request) error {
 	s.treeChanged()
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// completeTree, closeTree: POST /api/trees/{id}/complete|close {requestId?,
+// reason?} finish the tree; members neither completed nor closed are closed
+// with it (ADR 0031). 200 TreeDetail.
+func (s *server) completeTree(w http.ResponseWriter, r *http.Request) error {
+	return s.finishTree(w, r, db.TreeCompleted)
+}
+
+func (s *server) closeTree(w http.ResponseWriter, r *http.Request) error {
+	return s.finishTree(w, r, db.TreeClosed)
+}
+
+func (s *server) finishTree(w http.ResponseWriter, r *http.Request, status db.TreeStatus) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in db.FinishRequest
+	if err := decodeStrict(r, &in); err != nil {
+		return err
+	}
+	if _, err := s.Store.FinishTree(r.Context(), id, status, in); err != nil {
+		return err
+	}
+	s.treeChanged()
+	return s.writeTree(w, r, http.StatusOK, id)
+}
+
+// reopenTree: POST /api/trees/{id}/reopen reopens a finished tree and the
+// members closed with it. 200 TreeDetail.
+func (s *server) reopenTree(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := decodeStrict(r, &struct{}{}); err != nil {
+		return err
+	}
+	if _, err := s.Store.ReopenTree(r.Context(), id); err != nil {
+		return err
+	}
+	s.treeChanged()
+	return s.writeTree(w, r, http.StatusOK, id)
+}
+
+// archiveTree, unarchiveTree: POST /api/trees/{id}/archive|unarchive set the
+// archive flag. 200 TreeDetail.
+func (s *server) archiveTree(w http.ResponseWriter, r *http.Request) error {
+	return s.setTreeArchived(w, r, true)
+}
+
+func (s *server) unarchiveTree(w http.ResponseWriter, r *http.Request) error {
+	return s.setTreeArchived(w, r, false)
+}
+
+func (s *server) setTreeArchived(w http.ResponseWriter, r *http.Request, archived bool) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := decodeStrict(r, &struct{}{}); err != nil {
+		return err
+	}
+	if _, err := s.Store.SetTreeArchived(r.Context(), id, archived); err != nil {
+		return err
+	}
+	s.treeChanged()
+	return s.writeTree(w, r, http.StatusOK, id)
 }
 
 // addToTree: POST /api/trees/{id}/tasks {taskId, needs?} (needs omitted =

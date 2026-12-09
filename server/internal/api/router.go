@@ -237,6 +237,7 @@ func NewRouter(deps Deps) http.Handler {
 	h("GET /api/tasks/{id}/completion-preview", s.completionPreview)
 	h("POST /api/tasks/{id}/complete", s.completeTask)
 	agent("POST /api/tasks/{id}/reopen", s.reopenTask)
+	agent("POST /api/tasks/{id}/close", s.closeTask)
 	agent("PATCH /api/tasks/{id}", s.updateTask)
 	agent("DELETE /api/tasks/{id}", s.deleteTask)
 	agent("POST /api/tasks/{id}/start", s.startTask)
@@ -269,6 +270,11 @@ func NewRouter(deps Deps) http.Handler {
 	agent("PATCH /api/trees/{id}", s.updateTree)
 	agent("DELETE /api/trees/{id}", s.deleteTree)
 	agent("POST /api/trees/{id}/dissolve", s.dissolveTree)
+	agent("POST /api/trees/{id}/complete", s.completeTree)
+	agent("POST /api/trees/{id}/close", s.closeTree)
+	agent("POST /api/trees/{id}/reopen", s.reopenTree)
+	agent("POST /api/trees/{id}/archive", s.archiveTree)
+	agent("POST /api/trees/{id}/unarchive", s.unarchiveTree)
 	agent("POST /api/trees/{id}/tasks", s.addToTree)
 	agent("DELETE /api/trees/{id}/tasks/{taskId}", s.removeFromTree)
 	agent("POST /api/trees/{id}/start", s.startTree)
@@ -452,7 +458,10 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var self selfForbidden
 	var answered *db.AlreadyAnsweredError
 	var held *db.ClaimHeldError
+	var denied *db.ForbiddenError
 	switch {
+	case errors.As(err, &denied):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": denied.Msg, "code": denied.Code})
 	case errors.As(err, &held):
 		holder := db.Task{State: held.State, AgentRun: new(held.Holder)}
 		holder.MarkClaimStale(s.claimStaleAfter(), time.Now())

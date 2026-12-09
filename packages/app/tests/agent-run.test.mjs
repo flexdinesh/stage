@@ -28,7 +28,7 @@ const run = (extra = {}) => ({
   session: null, sessionTitle: null, viaTree: false, tookOver: false, exclusive: true, staleAt: "2026-11-20T13:48:00Z", stale: false, lastNote: null,
   reporter: null, sessions: [], ...extra,
 });
-const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, state: "backlog", treeStatus: null, ...extra });
+const task = (extra = {}) => ({ agentRun: null, acceptanceId: null, closedAt: null, state: "backlog", treeStatus: null, ...extra });
 
 test("Copy for agent's prompt names the task or tree and its link; a tree's defers to the Stage skill, coordinating where it can", () => {
   assert.equal(taskPickupText(link, 12), "Pick up Stage task #12 (http://localhost:7380/tasks/12): claim it, do the work, then report done with a summary.");
@@ -73,10 +73,12 @@ test("finished elsewhere is offered for open work that is agent-run, stuck or en
   for (const state of ["running", "needs_input", "failed", "interrupted", "cancelled"]) assert.equal(canFinishElsewhere(task({ state })), true, state);
   for (const state of ["backlog", "launching", "done"]) assert.equal(canFinishElsewhere(task({ state })), false, state);
   assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run() })), true);
-  // Accepted work is finished; closed trees cannot be taken over.
+  // Completed and closed work is finished; finished trees cannot be taken over.
   assert.equal(canFinishElsewhere(task({ state: "failed", acceptanceId: 3 })), false);
   assert.equal(canFinishElsewhere(task({ state: "running", agentRun: run(), acceptanceId: 3 })), false);
-  assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "done" })), false);
+  assert.equal(canFinishElsewhere(task({ state: "failed", closedAt: "2026-12-09T10:00:00Z" })), false);
+  assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "closed" })), false);
+  assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "completed" })), false);
   assert.equal(canFinishElsewhere(task({ state: "failed", treeStatus: "open" })), true);
 });
 
@@ -164,7 +166,9 @@ test("Hand to agent is offered on open work an agent could take, never on agent-
   assert.equal(canHandToAgent(open({ state: "failed", agentRun: run({ active: false, endReason: "reported" }) })), true, "a reported run that failed can go again");
   assert.equal(canHandToAgent(open({ acceptanceId: 3 })), false);
   assert.equal(canHandToAgent(open({ archivedAt: "2026-11-20T00:00:00Z" })), false);
-  assert.equal(canHandToAgent(open({ treeStatus: "done" })), false);
+  assert.equal(canHandToAgent(open({ closedAt: "2026-12-09T10:00:00Z" })), false, "a closed task");
+  assert.equal(canHandToAgent(open({ treeStatus: "closed" })), false);
+  assert.equal(canHandToAgent(open({ treeStatus: "completed" })), false);
   assert.equal(canHandToAgent(open({ treeStatus: "open" })), true);
 });
 

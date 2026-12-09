@@ -83,10 +83,10 @@ var seedSQL = []string{
 	`DELETE FROM project_events WHERE id = 9`,
 	`INSERT INTO project_merge_dismissals (project_id, other_id) VALUES (1, 2)`,
 	`INSERT INTO schedules (id, project_id, title, prompt, cron, tz, next_run_at, connection_id, origin_session_id, execution_config, binding_id, workspace_pin) VALUES (1, 1, 'Nightly', 'p', '0 0 * * *', 'UTC', '2026-11-07T00:00:00.000000Z', 1, 1, '{"model":"x","options":[]}', 2, '{"root":"/old/w2","externalId":"ext-1-secondary"}')`,
-	`INSERT INTO task_trees (id, title, run_by, status, closed_at, recorded_work, membership_revision) VALUES (1, 'Tree', 'agent', 'done', '2026-11-08T00:00:00.000000Z', 1, 2)`,
+	`INSERT INTO task_trees (id, title, run_by, status, finished_at, finished_by, finish_reason, archived_at, recorded_work, membership_revision) VALUES (1, 'Tree', 'agent', 'closed', '2026-11-08T00:00:00.000000Z', 'user', 'dropped', '2026-11-08T00:00:01.000000Z', 1, 2)`,
 	`INSERT INTO tasks (id, project_id, title, prompt, state, launch_attempt, launched_at, finished_at, schedule_id, tree_id, connection_id, session_id, execution_config, recorded_work, acceptance_revision, acceptance_id, binding_id) VALUES (1, 1, 'First', 'do it', 'done', 1, '2026-11-09T00:00:00.000001Z', '2026-11-09T01:00:00.999999Z', 1, 1, 1, 1, '{"permission":"full-access","options":[{"id":"worktree","value":true},{"id":"branch","value":"b"}]}', 1, 1, 1, 1)`,
-	`INSERT INTO tasks (id, project_id, title, prompt, tree_id, workspace_pin, launch_attempt) VALUES (2, 1, 'needle %_\ "quoted"', 'prompt with
-newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1)`,
+	`INSERT INTO tasks (id, project_id, title, prompt, tree_id, workspace_pin, launch_attempt, closed_at, closed_by, close_reason, closed_with_tree) VALUES (2, 1, 'needle %_\ "quoted"', 'prompt with
+newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1, '2026-11-08T00:00:00.000000Z', 'user', 'dropped', 1)`,
 	`INSERT INTO task_needs (task_id, need_id) VALUES (2, 1)`,
 	`INSERT INTO task_sessions(task_id, attempt, session_id, recorded_at) VALUES(1, 1, 1, '2026-11-09T00:00:00.000001Z')`,
 	`INSERT INTO task_events (task_id, from_state, to_state, detail, at) VALUES (1, NULL, 'backlog', 'created', '2026-11-09T00:00:00.000000Z'), (1, 'backlog', 'done', '', '2026-11-09T01:00:00.000000Z')`,
@@ -334,7 +334,9 @@ func TestRoundTrip(t *testing.T) {
 		"T3 status":             func(s *db.Store) (any, error) { return s.HarnessSyncStatus(ctx, one, "t3") },
 		"task 1":                func(s *db.Store) (any, error) { return s.GetTask(ctx, 1) },
 		"task 2":                func(s *db.Store) (any, error) { return s.GetTask(ctx, 2) },
-		"search":                func(s *db.Store) (any, error) { return s.ListTasks(ctx, db.TaskFilter{Q: "NEEDLE %_", Closed: "all"}) },
+		"search": func(s *db.Store) (any, error) {
+			return s.ListTasks(ctx, db.TaskFilter{Q: "NEEDLE %_", Finished: "all"})
+		},
 		"journal": func(s *db.Store) (any, error) {
 			return s.ReadJournal(ctx, store.JournalOwner{TaskID: &one}, store.JournalQuery{Kind: "all"})
 		},

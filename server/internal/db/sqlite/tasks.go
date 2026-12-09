@@ -27,22 +27,26 @@ const (
 	noHarnessSQL = `t.connection_id IS NULL`
 	// readinessSQL: a backlog tree member's readiness, and a standalone
 	// backlog task run by agent reads ready (ADR 0025: agents pull it).
-	readinessSQL = `CASE WHEN t.state <> 'backlog' OR t.acceptance_id IS NOT NULL THEN NULL
+	readinessSQL = `CASE WHEN t.state <> 'backlog' OR t.acceptance_id IS NOT NULL OR t.closed_at IS NOT NULL THEN NULL
  WHEN t.tree_id IS NULL THEN CASE WHEN t.run_by = 'agent' AND t.archived_at IS NULL AND t.run_discarded_at IS NULL THEN 'ready' END
- WHEN tr.status <> 'open' THEN NULL
+ WHEN tr.status <> 'open' OR tr.archived_at IS NOT NULL THEN NULL
  WHEN ` + unacceptedNeedSQL + ` THEN 'blocked'
  WHEN t.run_discarded_at IS NOT NULL THEN NULL
  WHEN (tr.run_by = 'agent' OR NOT ` + hasNeedsSQL + ` OR ` + noHarnessSQL + `) THEN 'ready'
  END`
 	// releasedSQL: a backlog task with needs, all accepted
 	// (run by Stage launches it; run by agent reads ready and notifies).
-	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.run_discarded_at IS NULL AND tr.status = 'open' AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
+	releasedSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.closed_at IS NULL AND t.run_discarded_at IS NULL AND tr.status = 'open' AND tr.archived_at IS NULL AND ` + hasNeedsSQL + ` AND NOT ` + unacceptedNeedSQL
 	// unstartedSQL: task t has no notes or execution history (deletable).
 	unstartedSQL = `(t.launch_attempt = 0 AND t.session_id IS NULL AND t.recorded_work = 0)`
 )
 
-// closedSQL: task t is archived or its tree tr is not open.
-const closedSQL = `(t.archived_at IS NOT NULL OR COALESCE(tr.status, 'open') <> 'open')`
+// finishedSQL: task t is archived, or its tree tr is completed, closed or
+// archived.
+const finishedSQL = `(t.archived_at IS NOT NULL OR COALESCE(tr.status, 'open') <> 'open' OR tr.archived_at IS NOT NULL)`
+
+// resolvedSQL: task t is completed or closed (ADR 0031).
+const resolvedSQL = `(t.acceptance_id IS NOT NULL OR t.closed_at IS NOT NULL)`
 
 var taskSelect = `
 SELECT t.id, t.project_id, p.title, t.title, t.prompt,
@@ -59,7 +63,8 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
   t.archived_at, t.run_discarded_at, tr.status, ` + unstartedSQL + `,
   t.connection_id,t.session_id,t.origin_session_id,
  (SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.session_id),
- (SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.origin_session_id),t.acceptance_id,t.acceptance_revision,t.state_revision,t.answered_revision,(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id),(SELECT provenance FROM task_acceptances a WHERE a.id=t.acceptance_id),t.execution_config,
+ (SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=t.origin_session_id),t.acceptance_id,t.acceptance_revision,t.state_revision,t.answered_revision,(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id),(SELECT provenance FROM task_acceptances a WHERE a.id=t.acceptance_id),(SELECT CASE WHEN json_extract(a.attribution,'$.actor.kind')='agent' THEN 'agent' WHEN a.provenance<>'user' THEN 'system' ELSE 'user' END FROM task_acceptances a WHERE a.id=t.acceptance_id),
+ t.closed_at,t.closed_by,t.close_reason,t.closed_with_tree,COALESCE((SELECT json_group_array(n.need_id ORDER BY n.need_id) FROM task_needs n JOIN tasks d ON d.id = n.need_id WHERE n.task_id = t.id AND d.closed_at IS NOT NULL), '[]'),t.execution_config,
  hc.harness,COALESCE(hc.active,0),COALESCE(hc.label,''),t.created_by_user_id,t.source_machine_id,t.binding_id,t.workspace_pin,
  CASE WHEN d.task_id IS NOT NULL THEN json_object('bindingId',COALESCE(d.binding_id,0),'path',d.workspace,'source','pinned','externalId',d.external_project_id)
       WHEN t.workspace_pin IS NOT NULL THEN json_object('bindingId',COALESCE(b.id,0),'path',json_extract(t.workspace_pin,'$.root'),
@@ -94,7 +99,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.RunDiscardedAt, &t.TreeStatus, &t.Deletable,
-		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun, &t.SessionState)
+		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.CompletedBy, &t.ClosedAt, &t.ClosedBy, &t.CloseReason, &t.ClosedWithTree, &t.ClosedNeeds, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun, &t.SessionState)
 	if err != nil {
 		return store.Task{}, notFound(err)
 	}
@@ -105,6 +110,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 	t.LastWordPreview = store.Preview(t.LastWordPreview)
 	t.AgentRun.FlattenLastNote()
 	t.Needs = nonNilIDs(t.Needs)
+	t.ClosedNeeds = nonNilIDs(t.ClosedNeeds)
 	t.Dependents = nonNilIDs(t.Dependents)
 	return t, nil
 }
@@ -161,27 +167,27 @@ func taskWhere(f store.TaskFilter) where {
 		w.add("t.created_at < " + w.arg(*f.To))
 	}
 	if f.CompletedFrom != nil {
-		w.add("(SELECT accepted_at FROM task_acceptances a WHERE a.id=t.acceptance_id) >= " + w.arg(*f.CompletedFrom))
+		w.add(completedAtSQL("t") + " >= " + w.arg(*f.CompletedFrom))
 	}
 	if f.Readiness != "" {
 		w.add("(" + readinessSQL + ") = " + w.arg(string(f.Readiness)))
 	}
-	switch f.Closed {
+	switch f.Finished {
 	case "all":
 	case "true":
-		w.add(closedSQL)
+		w.add(finishedSQL)
 	default:
-		w.add("NOT " + closedSQL)
+		w.add("NOT " + finishedSQL)
 	}
 	if f.Completed != nil {
 		if *f.Completed {
-			w.add("t.acceptance_id IS NOT NULL")
+			w.add(resolvedSQL)
 		} else {
-			w.add("t.acceptance_id IS NULL")
+			w.add("NOT " + resolvedSQL)
 		}
 	}
 	if f.CompletedBefore != nil {
-		w.add(acceptedAtSQL("t") + " < " + w.arg(*f.CompletedBefore))
+		w.add(completedAtSQL("t") + " < " + w.arg(*f.CompletedBefore))
 	}
 	if f.NoTree {
 		w.add("t.tree_id IS NULL")
@@ -189,15 +195,16 @@ func taskWhere(f store.TaskFilter) where {
 	return w
 }
 
-// acceptedAtSQL: task alias's acceptance time (NULL while not completed).
-func acceptedAtSQL(alias string) string {
-	return "(SELECT a.accepted_at FROM task_acceptances a WHERE a.id=" + alias + ".acceptance_id)"
+// completedAtSQL: task alias's completion time: its acceptance's, else when
+// it was closed (NULL while neither).
+func completedAtSQL(alias string) string {
+	return "COALESCE((SELECT a.accepted_at FROM task_acceptances a WHERE a.id=" + alias + ".acceptance_id), " + alias + ".closed_at)"
 }
 
 // taskSortKey: the expression a task list sorts on (newest first, then id).
 func taskSortKey(sort store.ListSort, alias string) string {
 	if sort == store.SortCompleted {
-		return acceptedAtSQL(alias)
+		return completedAtSQL(alias)
 	}
 	return alias + ".created_at"
 }
@@ -222,7 +229,6 @@ func (r tasks) Count(ctx context.Context, f store.TaskFilter) (int, error) {
 	return n, err
 }
 
-
 // readySinceSQL orders ready work: when its needs were completed, else
 // when it entered backlog, else its creation.
 const readySinceSQL = `COALESCE(t.ready_at, (SELECT max(e.at) FROM task_events e WHERE e.task_id = t.id AND e.to_state = t.state), t.created_at)`
@@ -232,7 +238,7 @@ func (r tasks) Ready(ctx context.Context, f store.ReadyFilter) ([]store.Task, er
 	w.add("t.state = 'backlog'")
 	w.add("(" + readinessSQL + ") = 'ready'")
 	w.add(runBySQL + " = 'agent'")
-	w.add("NOT " + closedSQL)
+	w.add("NOT " + finishedSQL)
 	w.add("NOT EXISTS (SELECT 1 FROM agent_claims c WHERE c.task_id = t.id AND c.ended_at IS NULL)")
 	if f.ProjectID != nil {
 		w.add("t.project_id = " + w.arg(*f.ProjectID))
@@ -483,6 +489,22 @@ func (r tasks) NoteBlocked(ctx context.Context, id int64, reason string) (bool, 
 
 func (r tasks) HoldScheduled(ctx context.Context, id int64, reason string) (bool, error) {
 	tag, err := r.Exec(ctx, `UPDATE tasks SET scheduled_hold=1,last_error=$2,updated_at=stage_now() WHERE id=$1 AND state='backlog' AND launch_attempt=0 AND scheduled_hold=0`, id, reason)
+	return err == nil && tag.RowsAffected() > 0, err
+}
+
+func (r tasks) CloseState(ctx context.Context, id int64) (store.TaskClose, error) {
+	var c store.TaskClose
+	err := r.QueryRow(ctx, `SELECT closed_at, closed_by, close_reason, closed_with_tree FROM tasks WHERE id = $1`, id).Scan(&c.At, &c.By, &c.Reason, &c.WithTree)
+	return c, notFound(err)
+}
+
+func (r tasks) Close(ctx context.Context, id int64, by store.By, reason *string) error {
+	_, err := r.Exec(ctx, `UPDATE tasks SET closed_at=`+nowSQL+`,closed_by=$2,close_reason=$3,closed_with_tree=0,ready_at=NULL,updated_at=`+nowSQL+` WHERE id=$1`, id, by, reason)
+	return err
+}
+
+func (r tasks) Reopen(ctx context.Context, id int64) (bool, error) {
+	tag, err := r.Exec(ctx, `UPDATE tasks SET closed_at=NULL,closed_by=NULL,close_reason=NULL,closed_with_tree=0,updated_at=`+nowSQL+` WHERE id=$1 AND closed_at IS NOT NULL`, id)
 	return err == nil && tag.RowsAffected() > 0, err
 }
 

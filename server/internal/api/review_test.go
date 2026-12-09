@@ -69,7 +69,7 @@ func TestReviewPolicy(t *testing.T) {
 		ReviewRequired bool       `json:"reviewRequired"`
 		Message        string     `json:"message"`
 	}
-	body := map[string]any{"state": "done", "summary": "Built.", "complete": true, "requestId": "held"}
+	body := map[string]any{"state": "completed", "summary": "Built.", "complete": true, "requestId": "held"}
 	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", root.ID), caller, body, &out); rec.Code != 200 {
 		t.Fatalf("report: %d %s", rec.Code, rec.Body)
 	}

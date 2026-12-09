@@ -49,7 +49,7 @@ func TestAgentRunCommands(t *testing.T) {
 	}
 
 	code, stdout, stderr = h.run("", "task", "claim", fmt.Sprint(a.ID))
-	if code != 0 || !strings.Contains(stdout, "Claimed task") || !strings.Contains(stdout, "build a") || !strings.Contains(stdout, "task done") {
+	if code != 0 || !strings.Contains(stdout, "Claimed task") || !strings.Contains(stdout, "build a") || !strings.Contains(stdout, "task complete") {
 		t.Fatalf("task claim: %d %s %s", code, stdout, stderr)
 	}
 	code, stdout, _ = h.run("", "task", "claim", fmt.Sprint(a.ID), "--json")
@@ -57,13 +57,13 @@ func TestAgentRunCommands(t *testing.T) {
 		t.Fatalf("second claim: %s", stdout)
 	}
 
-	code, stdout, stderr = h.run("Built a.\n", "task", "done", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
+	code, stdout, stderr = h.run("Built a.\n", "task", "complete", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
 	report := decode[client.TaskReport](t, stdout)
 	if code != 0 || report.AcceptanceID == nil || report.Task.AcceptanceID == nil || report.Replayed {
 		t.Fatalf("task done: %d %s %s", code, stdout, stderr)
 	}
 	// The same command replays: the default request id derives from it.
-	code, stdout, _ = h.run("Built a.\n", "task", "done", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
+	code, stdout, _ = h.run("Built a.\n", "task", "complete", fmt.Sprint(a.ID), "--summary", "-", "--branch", "feat/a", "--pr", "https://example.com/pr/1", "--json")
 	if again := decode[client.TaskReport](t, stdout); code != 0 || !again.Replayed {
 		t.Fatalf("task done replay: %s", stdout)
 	}
@@ -80,7 +80,7 @@ func TestAgentRunCommands(t *testing.T) {
 	if code, _, stderr := h.run("", "task", "fail", fmt.Sprint(b.ID)); code != 2 || !strings.Contains(stderr, "--reason") {
 		t.Fatalf("fail without --reason: %d %s", code, stderr)
 	}
-	if code, _, stderr := h.run("", "task", "done", fmt.Sprint(b.ID)); code != 2 || !strings.Contains(stderr, "--summary") {
+	if code, _, stderr := h.run("", "task", "complete", fmt.Sprint(b.ID)); code != 2 || !strings.Contains(stderr, "--summary") {
 		t.Fatalf("done without --summary: %d %s", code, stderr)
 	}
 
@@ -117,12 +117,12 @@ func TestSelfReportCommands(t *testing.T) {
 	}
 	h.caller = agentctx.Caller{Session: t3Session(*task.ExternalSessionID)}
 	id := fmt.Sprint(task.ID)
-	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "shipped", "--json")
+	code, stdout, stderr = h.run("", "task", "complete", id, "--summary", "shipped", "--json")
 	report := decode[client.TaskReport](t, stdout)
 	if code != 0 || report.AcceptanceID == nil || report.Task.AgentRun != nil {
 		t.Fatalf("self-report: %d %s %s", code, stdout, stderr)
 	}
-	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "follow-up shipped")
+	code, stdout, stderr = h.run("", "task", "complete", id, "--summary", "follow-up shipped")
 	if code != 0 || !strings.Contains(stdout, "already completed, so this replaced its accepted result") {
 		t.Fatalf("late self-report: %d %s %s", code, stdout, stderr)
 	}
@@ -301,10 +301,10 @@ func TestReporterFlags(t *testing.T) {
 		!strings.Contains(stdout, "also working: tests, connection 1 session sub-1 (user)") {
 		t.Fatalf("task show: %s", stdout)
 	}
-	if code, _, stderr := h.run("", "task", "done", id, "--summary", "s", "--link", "no-url"); code == 0 || !strings.Contains(stderr, "LABEL=URL") {
+	if code, _, stderr := h.run("", "task", "complete", id, "--summary", "s", "--link", "no-url"); code == 0 || !strings.Contains(stderr, "LABEL=URL") {
 		t.Fatalf("malformed --link: %d %s", code, stderr)
 	}
-	code, stdout, stderr = h.run("", "task", "done", id, "--summary", "Fixed.", "--commit", "abc1234", "--link", "CI run=https://ci.example/1?a=b", "--json")
+	code, stdout, stderr = h.run("", "task", "complete", id, "--summary", "Fixed.", "--commit", "abc1234", "--link", "CI run=https://ci.example/1?a=b", "--json")
 	if report := decode[client.TaskReport](t, stdout); code != 0 || report.AcceptanceID == nil {
 		t.Fatalf("done: %d %s %s", code, stdout, stderr)
 	}

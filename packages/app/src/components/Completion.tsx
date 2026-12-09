@@ -12,7 +12,6 @@ import { MAX_NOTE_BYTES, noteBytes, noteRequest } from "../lib/journal.ts";
 import { isActive, statusChip, type StatusChip } from "../lib/tasks.ts";
 import { IconArrowRight } from "./icons.tsx";
 import { ActorLabel } from "./ActorLabel.tsx";
-import { useReadyBlocked } from "./LaunchGate.tsx";
 import { statusChipView, taskStateLabel } from "./StateBadge.tsx";
 import {
   Alert,
@@ -91,7 +90,7 @@ export function CompletionButton({ task, review = false }: { task: Task; review?
   const completed = task.acceptanceId !== null;
   return <>
     <Button small={review} variant={completed || review || isActive(task) ? "secondary" : "primary"} disabled={!completed && isActive(task)} title={!completed && isActive(task) ? "Stop execution before completing this task." : undefined} onClick={() => setOpen(true)}>{completed ? "Change state" : review ? "Review" : "Complete task"}</Button>
-    {open ? <CompletionDrawer task={task} reopen={completed} to={completed ? (stateMoves(task, new Set())[0]?.to ?? "completed") : "completed"} onClose={() => setOpen(false)} /> : null}
+    {open ? <CompletionDrawer task={task} reopen={completed} to={completed ? (stateMoves(task)[0]?.to ?? "completed") : "completed"} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
@@ -126,7 +125,7 @@ export function CompletionDrawer({ task, reopen, to, onClose }: { task: Task; re
       <QueryState isPending={preview.isPending} error={preview.error} hasData={preview.data !== undefined}>
         {p === undefined ? null : <>
           {reopen ? <p className="text-small">Remove current acceptance. Previous results stay in the journal and accepted-result history. This does not start execution.</p> : <><Evidence evidence={p.evidence} /><Field label="Acceptance note (optional)">{(id) => <Textarea id={id} value={note} onChange={(event) => setNote(event.target.value)} rows={4} placeholder="Why you accept this work" />}</Field>{tooLong ? <InlineError>Keep the note under 16 KiB.</InlineError> : null}</>}
-          {task.treeStatus !== null && task.treeStatus !== "open" ? <Alert>The tree stays closed. Reopen the tree separately to resume scheduling.</Alert> : null}
+          {task.treeStatus !== null && task.treeStatus !== "open" ? <Alert>The tree stays {task.treeStatus}. Reopen the tree separately to resume scheduling.</Alert> : null}
           <section className="border-t border-line pt-3"><SubHeading title="Dependent tasks" className="mb-1" />
             {p.dependents.length === 0 ? <EmptyState>No dependent tasks.</EmptyState> : <ul className="divide-y divide-line">{p.dependents.map((d) => <li key={d.taskId} className="py-2 text-small"><TextLink to={`/tasks/${d.taskId}`} variant="rest">#{d.taskId} {d.title}</TextLink><Muted>{d.claimed ? "Already claimed or run. Existing work and accepted inputs stay unchanged." : reopen ? "Blocked until this task is completed again." : d.runBy === "stage" ? "Starts automatically when every prerequisite is completed and the tree is open." : "Becomes ready when every prerequisite is completed; its tree is run by agent."}</Muted></li>)}</ul>}
           </section>
@@ -141,8 +140,7 @@ export function CompletionDrawer({ task, reopen, to, onClose }: { task: Task; re
 
 /** "[to review] → [completed]": the state a confirm moves the task from and to. */
 export function StateChange({ task, to: toChip }: { task: Task; to: StatusChip }) {
-  const blocked = useReadyBlocked(task);
-  const from = statusChipView(statusChip(task, { blocked }));
+  const from = statusChipView(statusChip(task));
   const to = statusChipView(toChip);
   return (
     <p className="flex flex-wrap items-center gap-2">

@@ -41,7 +41,7 @@ func TestAgentClaimBriefAndReport(t *testing.T) {
 	if run := claim.Task.AgentRun; run == nil || !run.Active || run.Session == nil || run.Session.ExternalSessionID != "agent-desktop" {
 		t.Fatalf("agentRun %+v", run)
 	}
-	for _, want := range []string{"Build the importer.", "<stage-agent-run task=", fmt.Sprintf("task done %d --summary", tk.ID)} {
+	for _, want := range []string{"Build the importer.", "<stage-agent-run task=", fmt.Sprintf("task complete %d --summary", tk.ID)} {
 		if !strings.Contains(claim.Brief, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, claim.Brief)
 		}
@@ -51,14 +51,14 @@ func TestAgentClaimBriefAndReport(t *testing.T) {
 	}
 
 	var out reportOut
-	body := map[string]any{"state": "done", "summary": "Importer built.", "prUrl": "https://example.com/pr/7", "requestId": "r1"}
+	body := map[string]any{"state": "completed", "summary": "Importer built.", "prUrl": "https://example.com/pr/7", "requestId": "r1"}
 	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), caller, body, &out); rec.Code != 200 || out.AcceptanceID == nil {
 		t.Fatalf("report: %d %s", rec.Code, rec.Body)
 	}
 	if out.Task.State != "done" || out.Task.AcceptanceID == nil || out.Task.ExternalSessionID != nil {
 		t.Fatalf("reported task %+v", out.Task)
 	}
-	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), caller, map[string]any{"state": "done", "requestId": "r2"}, nil); rec.Code != 400 {
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), caller, map[string]any{"state": "completed", "requestId": "r2"}, nil); rec.Code != 400 {
 		t.Fatalf("report without summary: %d %s", rec.Code, rec.Body)
 	}
 }
@@ -78,7 +78,7 @@ func TestReportTakesLaunchedSessionOver(t *testing.T) {
 		t.Fatalf("state %s", got.State)
 	}
 	var out reportOut
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), map[string]any{"state": "done", "summary": "Finished in Desktop.", "requestId": "fin"}, 200, &out)
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", tk.ID), map[string]any{"state": "completed", "summary": "Finished in Desktop.", "requestId": "fin"}, 200, &out)
 	if out.Task.State != "done" || out.Task.AcceptanceID == nil || out.Task.AgentRun == nil || !out.Task.AgentRun.TookOver {
 		t.Fatalf("finished elsewhere %+v", out.Task)
 	}
@@ -124,7 +124,7 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 		}
 	}
 	var out reportOut
-	report(map[string]any{"state": "done", "summary": "Ready for review.", "complete": false, "requestId": "self-1"}, 200, &out)
+	report(map[string]any{"state": "completed", "summary": "Ready for review.", "complete": false, "requestId": "self-1"}, 200, &out)
 	if out.Task.State != "done" || out.Task.AcceptanceID != nil || out.Task.AgentRun != nil {
 		t.Fatalf("self-report %+v", out.Task)
 	}
@@ -140,7 +140,7 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 
 	// Completion is terminal (ADR 0030): a done report on completed work
 	// replaces the accepted result; the state stays.
-	report(map[string]any{"state": "done", "summary": "Follow-up shipped.", "requestId": "self-2"}, 200, &out)
+	report(map[string]any{"state": "completed", "summary": "Follow-up shipped.", "requestId": "self-2"}, 200, &out)
 	if out.AcceptanceID == nil || out.Task.AcceptanceID == nil || *out.AcceptanceID != *out.Task.AcceptanceID || out.Task.Status != "completed" {
 		t.Fatalf("late self-report %+v", out)
 	}
@@ -161,7 +161,7 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 	if got := e.getTask(tk.ID); got.SessionActivity == nil || *got.SessionActivity != "needs_input" {
 		t.Fatalf("follow-up question: activity %v", got.SessionActivity)
 	}
-	report(map[string]any{"state": "done", "summary": "Implemented.", "requestId": "self-4"}, 200, &out)
+	report(map[string]any{"state": "completed", "summary": "Implemented.", "requestId": "self-4"}, 200, &out)
 	if out.AcceptanceID == nil || out.Task.State != "done" || out.Task.Status != "completed" {
 		t.Fatalf("follow-up report %+v", out)
 	}
@@ -211,7 +211,7 @@ func TestTreeRunByAgentBrief(t *testing.T) {
 
 	var claim claimOut
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/claim", a.ID), nil, 201, &claim)
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", a.ID), map[string]any{"state": "done", "summary": "Foundation laid.", "requestId": "a"}, 200, nil)
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/report", a.ID), map[string]any{"state": "completed", "summary": "Foundation laid.", "requestId": "a"}, 200, nil)
 	if err := e.runner.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestTaskPickupBrief(t *testing.T) {
 	if brief := e.pickupBrief(t, pulled.ID); !strings.Contains(brief, "is failed. Claim it to run it yourself") {
 		t.Fatalf("failed brief:\n%s", brief)
 	}
-	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", pulled.ID), caller, map[string]any{"state": "done", "summary": "Fixed.", "requestId": "d1"}, nil); rec.Code != 200 {
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", pulled.ID), caller, map[string]any{"state": "completed", "summary": "Fixed.", "requestId": "d1"}, nil); rec.Code != 200 {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body)
 	}
 	if brief := e.pickupBrief(t, pulled.ID); !strings.Contains(brief, "is completed in Stage. Reopen it") {
@@ -466,7 +466,7 @@ func TestPickupBriefInterfaces(t *testing.T) {
 		"<stage-interfaces>", "never install one", "mcp --profile runner", "Stage-Caller-Session",
 		"Write the parser.",
 		fmt.Sprintf("<stage-pickup task=\"%d\">", tk.ID), fmt.Sprintf("claim_task {taskId: %d}", tk.ID), fmt.Sprintf("HTTP POST /api/tasks/%d/claim", tk.ID),
-		fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task done %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
+		fmt.Sprintf("Once you claim task #%d:", tk.ID), fmt.Sprintf("task complete %d --summary", tk.ID), fmt.Sprintf("POST /api/tasks/%d/report", tk.ID),
 		fmt.Sprintf("POST /api/tasks/%d/release", tk.ID),
 	} {
 		if !strings.Contains(out.Brief, want) {
@@ -525,7 +525,7 @@ func TestClaimReporterSessionsAndEvidence(t *testing.T) {
 	}
 
 	var out reportOut
-	report := map[string]any{"state": "done", "summary": "Fixed.", "commit": "abc1234", "requestId": "r1",
+	report := map[string]any{"state": "completed", "summary": "Fixed.", "commit": "abc1234", "requestId": "r1",
 		"links": []map[string]string{{"label": "CI run", "url": "https://ci.example/1"}}}
 	if rec := raw(t, e.h, "POST", path("report"), nil, report, &out); rec.Code != 200 || out.AcceptanceID == nil {
 		t.Fatalf("report: %d %s", rec.Code, rec.Body)

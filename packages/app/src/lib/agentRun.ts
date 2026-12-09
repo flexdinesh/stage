@@ -134,14 +134,14 @@ export const treePickupText = (link: StageLink, id: number) =>
 /** States an agent can take a task from: not run yet, or a run that ended without a result. */
 const HANDABLE: readonly TaskState[] = ["backlog", "failed", "interrupted", "cancelled"];
 
-type HandTask = Pick<Task, "state" | "acceptanceId" | "archivedAt" | "treeStatus" | "agentRun">;
+type HandTask = Pick<Task, "state" | "acceptanceId" | "closedAt" | "archivedAt" | "treeStatus" | "agentRun">;
 
 /**
  * Copy for agent is offered: open work an agent could claim (not run yet, or ended without a result), not archived,
  * not in a closed tree, and not already agent-run. A blocked member is offered too: its brief says what it waits on.
  */
 export const canHandToAgent = (t: HandTask) =>
-  t.acceptanceId === null && t.archivedAt === null && (t.treeStatus === null || t.treeStatus === "open") && !isAgentRun(t) && HANDABLE.includes(t.state);
+  t.acceptanceId === null && t.closedAt === null && t.archivedAt === null && (t.treeStatus === null || t.treeStatus === "open") && !isAgentRun(t) && HANDABLE.includes(t.state);
 
 /**
  * The Agent view's opening line: Stage follows no session for the task, and either the agent is on it or how its run
@@ -162,14 +162,14 @@ export const agentNotePreview = (t: Pick<Task, "agentRun">): string | null => t.
 /** States a report may take over without an open claim: a session that never reported back, or one that ended. */
 const TAKEOVER: readonly TaskState[] = ["running", "needs_input", "failed", "interrupted", "cancelled"];
 
-type FinishTask = Pick<Task, "agentRun" | "acceptanceId" | "state" | "treeStatus">;
+type FinishTask = Pick<Task, "agentRun" | "acceptanceId" | "closedAt" | "state" | "treeStatus">;
 
 /**
  * The State picker offers Completed "finished elsewhere": open work that is agent-run, or whose session is stuck or
  * ended. Never for a member of a closed tree (the server refuses those takeovers).
  */
 export function canFinishElsewhere(t: FinishTask): boolean {
-  if (t.acceptanceId !== null) return false;
+  if (t.acceptanceId !== null || t.closedAt !== null) return false;
   if (isAgentRun(t)) return true;
   return TAKEOVER.includes(t.state) && (t.treeStatus === null || t.treeStatus === "open");
 }

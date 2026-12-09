@@ -212,32 +212,13 @@ func updateTree(ctx context.Context, tx store.Tx, id int64, title Optional[strin
 	return treeEvent(ctx, tx, id, "tree_config_changed", text)
 }
 
-// setTreeStatus sets the tree's status, journaling a change.
-func setTreeStatus(ctx context.Context, tx store.Tx, id int64, status TreeStatus) error {
-	return changeTreeStatus(ctx, tx, id, status, func() (bool, error) {
-		return true, tx.Trees().SetStatus(ctx, id, status)
-	})
-}
-
 // archiveDissolved archives a dissolved tree, journaling a change.
 func archiveDissolved(ctx context.Context, tx store.Tx, id int64) error {
-	return changeTreeStatus(ctx, tx, id, TreeArchived, func() (bool, error) {
-		return true, tx.Trees().ArchiveDissolved(ctx, id)
-	})
-}
-
-// changeTreeStatus runs set (applied: it wrote status) and journals a
-// status change from the tree's previous status.
-func changeTreeStatus(ctx context.Context, tx store.Tx, id int64, status TreeStatus, set func() (bool, error)) error {
-	old, err := tx.Trees().Status(ctx, id)
-	if err != nil {
+	changed, err := tx.Trees().SetArchived(ctx, id, true)
+	if err != nil || !changed {
 		return err
 	}
-	applied, err := set()
-	if err != nil || !applied || old == status {
-		return err
-	}
-	return treeEvent(ctx, tx, id, "tree_status_changed", fmt.Sprintf("%s -> %s", old, status))
+	return treeEvent(ctx, tx, id, "tree_archived", "dissolved")
 }
 
 // setMembership puts the task in tree (nil: none). A change is journaled in
@@ -272,9 +253,11 @@ func setMembership(ctx context.Context, tx store.Tx, taskID int64, tree *int64) 
 	if old == nil {
 		return nil
 	}
-	return changeTreeStatus(ctx, tx, *old, TreeArchived, func() (bool, error) {
-		return tx.Trees().ArchiveIfEmpty(ctx, *old)
-	})
+	archived, err := tx.Trees().ArchiveIfEmpty(ctx, *old)
+	if err != nil || !archived {
+		return err
+	}
+	return treeEvent(ctx, tx, *old, "tree_archived", "emptied")
 }
 
 // needsChanged journals each edge in its dependent's tree ("Added" or

@@ -53,7 +53,7 @@ func TestReviewFlags(t *testing.T) {
 	if code, _, stderr := h.run("", "task", "claim", fmt.Sprint(a.ID)); code != 0 {
 		t.Fatalf("claim: %s", stderr)
 	}
-	code, stdout, stderr = h.run("", "task", "done", fmt.Sprint(a.ID), "--summary", "Built a.")
+	code, stdout, stderr = h.run("", "task", "complete", fmt.Sprint(a.ID), "--summary", "Built a.")
 	if code != 0 || !strings.Contains(stdout, "Review required") {
 		t.Fatalf("task done under review: %d %s %s", code, stdout, stderr)
 	}

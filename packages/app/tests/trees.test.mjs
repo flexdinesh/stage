@@ -4,7 +4,7 @@ import {
   bandState,
   byTreeGroup,
   closeBlocker,
-  closedLabel,
+  closedWithTree,
   countMembers,
   edgeState,
   graphLayout,
@@ -14,7 +14,6 @@ import {
   layoutLevels,
   needCandidates,
   nextActionText,
-  nodeState,
   parseTreeGroup,
   pickedTask,
   rollupLabel,
@@ -25,6 +24,8 @@ import {
   taskClosedLabel,
   treeClosed,
   treeGroup,
+  treeOutcomeChip,
+  treeProvenance,
   treeMeta,
   treeMetaParts,
   memberLeadText,
@@ -128,8 +129,12 @@ test("graph layout of an empty tree is empty", () => {
   assert.deepEqual(graphLayout([], size), { width: 0, height: 0, levels: [], nodes: [], edges: [] });
 });
 
-const member = (state, readiness = null, acceptanceId = null) => ({ state, readiness, acceptanceId });
+/** A member's status as the server derives it (ADR 0031). */
+const statusOf = (state, acceptanceId, closedAt) =>
+  closedAt !== null ? "closed" : acceptanceId !== null ? "completed" : ({ done: "to_review", launching: "running", interrupted: "failed", cancelled: "failed" })[state] ?? state;
+const member = (state, readiness = null, acceptanceId = null, closedAt = null) => ({ state, readiness, acceptanceId, closedAt, status: statusOf(state, acceptanceId, closedAt) });
 const acceptedMember = () => member("done", null, 1);
+const closedMember = (state = "failed") => member(state, null, null, "2026-11-20T10:00:00Z");
 
 test("band state: live or ready work is now, all completed is done, else waits", () => {
   assert.equal(bandState([acceptedMember(), member("running")]), "now");
@@ -137,16 +142,17 @@ test("band state: live or ready work is now, all completed is done, else waits",
   assert.equal(bandState([member("launching")]), "now");
   assert.equal(bandState([member("backlog", "ready")]), "now");
   assert.equal(bandState([acceptedMember(), acceptedMember()]), "done");
+  assert.equal(bandState([acceptedMember(), closedMember()]), "done", "a closed member is finished too");
   assert.equal(bandState([acceptedMember(), member("done")]), "waits");
   assert.equal(bandState([member("backlog", "blocked")]), "waits");
   assert.equal(bandState([member("failed")]), "waits");
   assert.equal(bandState([]), "waits");
 });
 
-test("edge state follows the need: completed met, failed kinds failed, else waiting", () => {
-  assert.equal(edgeState({ state: "done", acceptanceId: 1 }), "met");
-  for (const s of ["failed", "interrupted", "cancelled"]) assert.equal(edgeState({ state: s, acceptanceId: null }), "failed");
-  for (const s of ["backlog", "launching", "running", "needs_input", "done"]) assert.equal(edgeState({ state: s, acceptanceId: null }), "waiting");
+test("edge state follows the need: completed met, failed or closed failed (a closed need never releases), else waiting", () => {
+  assert.equal(edgeState({ status: "completed" }), "met");
+  for (const status of ["failed", "closed"]) assert.equal(edgeState({ status }), "failed", status);
+  for (const status of ["backlog", "running", "needs_input", "to_review"]) assert.equal(edgeState({ status }), "waiting", status);
 });
 
 test("counts split backlog into blocked and ready", () => {
@@ -156,13 +162,21 @@ test("counts split backlog into blocked and ready", () => {
     member("backlog", "blocked"),
     member("needs_input"),
     acceptedMember(),
+    member("done"),
+    member("launching"),
+    member("cancelled"),
+    closedMember("backlog"),
   ]);
-  assert.equal(c.total, 5);
+  assert.equal(c.total, 9);
   assert.equal(c.backlog, 3);
   assert.equal(c.blocked, 2);
   assert.equal(c.ready, 1);
   assert.equal(c.needsInput, 1);
   assert.equal(c.completed, 1);
+  assert.equal(c.toReview, 1);
+  assert.equal(c.running, 1, "launching counts as running");
+  assert.equal(c.failed, 1, "cancelled counts as failed");
+  assert.equal(c.closed, 1, "a closed member leaves backlog");
 });
 
 const counts = (members) => countMembers(members);
@@ -180,23 +194,26 @@ test("next action priority: answer > start > retry > complete > running > waitin
   for (let i = 0; i < all.length; i++) kinds.push(treeRollup(counts(all.slice(i))).next.kind);
   assert.deepEqual(kinds, ["answer", "start", "retry", "complete", "running", "waiting"]);
   assert.equal(treeRollup(counts([acceptedMember(), acceptedMember()])).next.kind, "done");
+  assert.deepEqual(treeRollup(counts([acceptedMember(), closedMember()])).next, { kind: "done", count: 2 });
   assert.equal(treeRollup(counts([member("interrupted")])).next.kind, "retry");
+  assert.equal(treeRollup(counts([member("cancelled")])).next.kind, "retry");
 });
 
 test("segments order finished work first and drop empty states", () => {
   const r = treeRollup(
-    counts([member("backlog", "blocked"), member("running"), acceptedMember(), acceptedMember(), member("backlog", "ready")]),
+    counts([member("backlog", "blocked"), member("running"), acceptedMember(), acceptedMember(), member("backlog", "ready"), closedMember()]),
   );
   assert.deepEqual(
     r.segments.map((s) => [s.key, s.count, s.hollow]),
     [
       ["completed", 2, false],
+      ["closed", 1, false],
       ["running", 1, false],
       ["ready", 1, false],
       ["waiting", 1, true],
     ],
   );
-  assert.equal(rollupLabel(r), "5 tasks: 2 completed, 1 running, 1 ready, 1 blocked");
+  assert.equal(rollupLabel(r), "6 tasks: 2 completed, 1 closed, 1 running, 1 ready, 1 blocked");
 });
 
 test("next action text", () => {
@@ -274,15 +291,10 @@ test("empty trees have no member projects", () => {
   }
 });
 
-test("node state reads readiness for backlog members", () => {
-  assert.equal(nodeState(member("backlog", "ready")), "ready");
-  assert.equal(nodeState(member("backlog", "blocked")), "blocked");
-  assert.equal(nodeState(member("backlog")), "backlog");
-  assert.equal(nodeState(member("running")), "running");
-});
-
-test("a tree is completed only when every member is", () => {
+test("a tree reads completed once every member is completed or closed, at least one completed", () => {
   assert.equal(treeCompleted([acceptedMember(), acceptedMember()]), true);
+  assert.equal(treeCompleted([acceptedMember(), closedMember()]), true);
+  assert.equal(treeCompleted([closedMember()]), false, "all closed is no completion");
   assert.equal(treeCompleted([acceptedMember(), member("done")]), false);
   assert.equal(treeCompleted([]), false);
 });
@@ -291,7 +303,7 @@ const nov = (d, h, m = 0) => new Date(2026, 10, d, h, m).toISOString();
 
 test("time in state reads per state from when it was entered", () => {
   const now = new Date(2026, 10, 16, 15, 0).getTime();
-  const base = { readiness: null, stateSince: null, readyAt: null, createdAt: nov(14, 9, 12), launchedAt: null, finishedAt: null };
+  const base = { readiness: null, stateSince: null, readyAt: null, createdAt: nov(14, 9, 12), launchedAt: null, finishedAt: null, closedAt: null };
   const t = (extra) => inState({ ...base, ...extra }, now);
   assert.deepEqual(t({ state: "running", stateSince: nov(16, 14, 42) }), { text: "running 18m", at: nov(16, 14, 42) });
   // No running event yet: falls back to the launch.
@@ -305,31 +317,35 @@ test("time in state reads per state from when it was entered", () => {
   assert.deepEqual(t({ state: "backlog", readiness: "blocked", acceptanceId: null }), { text: "queued 2d", at: nov(14, 9, 12) });
   // A ready task its connection cannot launch is queued, not ready.
   assert.equal(inState({ ...base, state: "backlog", readiness: "ready", readyAt: nov(16, 12, 0) }, now, { blocked: true }).text, "queued 2d");
+  // A closed member reads its close, whatever its execution state.
+  assert.deepEqual(t({ state: "failed", stateSince: nov(16, 12, 0), closedAt: nov(15, 15, 0) }), { text: "closed 1d ago", at: nov(15, 15, 0) });
 });
 
-test("closed trees: chip text, blocker and task label", () => {
-  const left = countMembers([
-    { state: "done", readiness: null, acceptanceId: 1 },
-    { state: "cancelled", readiness: null, acceptanceId: null },
-    { state: "backlog", readiness: "blocked", acceptanceId: null },
-    { state: "backlog", readiness: "blocked", acceptanceId: null },
-  ]);
-  assert.equal(closedLabel({ status: "open" }, left), null);
-  assert.equal(closedLabel({ status: "done" }, left), "done · 2 not run · 1 cancelled");
-  assert.equal(closedLabel({ status: "done" }, countMembers([{ state: "done", readiness: null, acceptanceId: 1 }])), "done");
-  assert.equal(closedLabel({ status: "archived" }, left), "archived");
+test("finished trees: outcome chip, provenance, blocker, members closed with it and task label", () => {
+  assert.equal(treeOutcomeChip({ status: "open" }), null);
+  assert.deepEqual(treeOutcomeChip({ status: "open" }, true), { label: "completed", tone: "ok" }, "every member finished reads completed");
+  assert.deepEqual(treeOutcomeChip({ status: "completed" }), { label: "completed", tone: "ok" });
+  assert.deepEqual(treeOutcomeChip({ status: "closed" }), { label: "closed", tone: "idle" });
   assert.equal(treeClosed({ status: "open" }), false);
-  assert.equal(treeClosed({ status: "done" }), true);
+  assert.equal(treeClosed({ status: "completed" }), true);
+  assert.equal(treeClosed({ status: "closed" }), true);
 
-  assert.equal(closeBlocker([{ id: 2, state: "cancelled" }, { id: 1, state: "backlog" }]), null);
-  assert.equal(closeBlocker([{ id: 5, state: "needs_input" }, { id: 4, state: "running" }]), "#4 is running");
-  assert.equal(closeBlocker([{ id: 5, state: "needs_input" }]), "#5 needs input");
+  assert.equal(treeProvenance({ status: "open", finishedBy: null, finishReason: null }), null);
+  assert.equal(treeProvenance({ status: "closed", finishedBy: "user", finishReason: "approach abandoned" }), 'closed by you · "approach abandoned"');
+  assert.equal(treeProvenance({ status: "completed", finishedBy: "agent", finishReason: null }), "completed by agent");
+
+  assert.equal(closeBlocker([{ id: 2, state: "cancelled", closedAt: null }, { id: 1, state: "backlog", closedAt: null }]), null);
+  assert.equal(closeBlocker([{ id: 5, state: "needs_input", closedAt: null }, { id: 4, state: "running", closedAt: null }]), "#4 is running");
+  assert.equal(closeBlocker([{ id: 5, state: "needs_input", closedAt: null }]), "#5 needs input");
+
+  const members = [{ id: 1, ...acceptedMember() }, { id: 2, ...closedMember() }, { id: 3, ...member("failed") }, { id: 4, ...member("backlog", "blocked") }];
+  assert.deepEqual(closedWithTree(members).map((t) => t.id), [3, 4]);
 
   assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: null }), null);
   assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "open" }), null);
   assert.equal(taskClosedLabel({ archivedAt: "2026-11-16T10:00:00Z", treeStatus: null }), "archived");
-  assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "done" }), "tree done");
-  assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "archived" }), "tree archived");
+  assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "completed" }), "tree completed");
+  assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "closed" }), "tree closed");
 });
 
 test("a member's position follows level order, not id order", () => {
@@ -371,7 +387,10 @@ test("joinSummary: parallel root without needs, runs after them with needs", () 
   assert.equal(joinSummary(9, [done], "agent"), "#9 runs after #3");
 });
 
-const m = (state, extra = {}) => ({ state, readiness: null, acceptanceId: null, ...extra });
+const m = (state, extra = {}) => {
+  const t = { state, readiness: null, acceptanceId: null, closedAt: null, ...extra };
+  return { ...t, status: statusOf(t.state, t.acceptanceId, t.closedAt) };
+};
 const summary = (id, members, completedAt = null) => ({ id, counts: countMembers(members), completedAt });
 
 test("treeGroup: a tree lists by its most pressing next step; completed trees are completed, empty ones wait", () => {
@@ -384,6 +403,8 @@ test("treeGroup: a tree lists by its most pressing next step; completed trees ar
   assert.equal(treeGroup(summary(6, [accepted, m("backlog", { readiness: "blocked" })])), "waiting");
   assert.equal(treeGroup(summary(7, [accepted], "2026-11-20T10:00:00Z")), "completed");
   assert.equal(treeGroup(summary(8, [])), "waiting");
+  assert.equal(treeGroup(summary(9, [m("cancelled"), m("running")])), "failed", "a cancelled member is failed");
+  assert.equal(treeGroup(summary(10, [accepted, m("failed", { closedAt: "2026-11-20T10:00:00Z" })], "2026-11-20T10:00:00Z")), "completed");
 });
 
 const at = (s, t) => ({ ...s, createdAt: t, lastActivityAt: "2026-11-29T12:00:00Z" });
@@ -474,10 +495,12 @@ test("member rows name the project only when the tree spans several", () => {
 });
 
 test("a narrow member row leads with its time in state, or the status where that says more", () => {
-  assert.equal(memberLeadText("ready", "ready 3h"), "ready 3h");
-  assert.equal(memberLeadText("needs_input", "waiting 6m"), "waiting 6m");
-  assert.equal(memberLeadText("running", "running 18m"), "running 18m");
-  assert.equal(memberLeadText("blocked", "queued 1h"), "blocked");
-  assert.equal(memberLeadText("to_review", "done 2h ago"), "to review");
-  assert.equal(memberLeadText("completed", "done 1d ago"), "completed");
+  assert.equal(memberLeadText("backlog", "ready", "ready 3h"), "ready 3h");
+  assert.equal(memberLeadText("needs_input", null, "waiting 6m"), "waiting 6m");
+  assert.equal(memberLeadText("running", "launching", "launching 2m"), "launching 2m");
+  assert.equal(memberLeadText("backlog", "blocked", "queued 1h"), "blocked");
+  assert.equal(memberLeadText("backlog", "blocked · need #4 closed", "queued 1h"), "blocked · need #4 closed");
+  assert.equal(memberLeadText("to_review", null, "done 2h ago"), "to review");
+  assert.equal(memberLeadText("completed", null, "done 1d ago"), "completed");
+  assert.equal(memberLeadText("closed", null, "closed 1d ago"), "closed");
 });

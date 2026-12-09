@@ -52,11 +52,11 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     empty: "Nothing ready for pickup. Work run by agent waits here until an agent claims it. Hand a task or tree to an agent to add some.",
   },
   failed: {
-    title: "Failed / interrupted",
+    title: "Failed",
     stat: "Failed",
     short: "fail",
     tone: "bad",
-    empty: "No failed or interrupted tasks.",
+    empty: "No failed, interrupted or cancelled tasks.",
   },
   running: {
     title: "Running",
@@ -84,7 +84,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Completed",
     short: "done",
     tone: "ok",
-    empty: "Nothing completed in the last 7 days.",
+    empty: "Nothing completed or closed in the last 7 days.",
   },
 };
 

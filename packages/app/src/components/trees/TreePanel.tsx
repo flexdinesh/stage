@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Task, TreeDetail } from "../../api/types.ts";
-import { closedLabel, countMembers, layoutLevels, nodeState, treePosition, treeTaskPath } from "../../lib/trees.ts";
+import { layoutLevels, treeOutcomeChip, treePosition, treeTaskPath } from "../../lib/trees.ts";
 import { IconBack, IconStep, IconTree } from "../icons.tsx";
-import { taskStateLabel, taskStateTone } from "../StateBadge.tsx";
+import { statusChipView } from "../StateBadge.tsx";
 import { Button, Chip, EmptyState, Marker, Meta, Panel, TextLink, buttonClass, cx } from "../ui.tsx";
 import { AddToTreeDrawer } from "./AddToTreeDrawer.tsx";
 import { TreeNodeEditor } from "./TreeNodePanel.tsx";
@@ -27,9 +27,7 @@ export function MiniLevels({ tree, current }: { tree: Pick<TreeDetail, "tasks">;
           {band.flatMap((id) => {
             const t = byId.get(id);
             if (t === undefined) return [];
-            const s = nodeState(t);
-            const label = s === "ready" || s === "blocked" ? s : taskStateLabel(s);
-            const tone = s === "ready" || s === "blocked" ? "idle" : taskStateTone(s);
+            const { label, tone } = statusChipView(t.status);
             const here = t.id === current;
             return [
               <Link
@@ -40,7 +38,7 @@ export function MiniLevels({ tree, current }: { tree: Pick<TreeDetail, "tasks">;
                 title={`#${id} ${t.title} · ${label}`}
                 className={cx(
                   "inline-flex h-control-sm items-center gap-1.5 border border-line-strong bg-surface px-2 font-mono text-meta text-fg tabular transition-colors duration-150 hover:bg-panel md:px-1.5",
-                  t.state === "backlog" && "border-dashed",
+                  t.status === "backlog" && "border-dashed",
                   here && "outline outline-1 outline-offset-1 outline-fg",
                 )}
               >
@@ -59,7 +57,7 @@ export function MiniLevels({ tree, current }: { tree: Pick<TreeDetail, "tasks">;
  * level order, the compact level view with this task outlined, and Back to tree (the tree view with this task selected).
  */
 export function TreeBar({ task, tree }: { task: Task; tree: TreeDetail }) {
-  const chip = closedLabel(tree, countMembers(tree.tasks));
+  const chip = treeOutcomeChip(tree);
   const position = treePosition(tree.tasks, task.id);
   const back = treeTaskPath(tree.id, task.id);
   return (
@@ -75,7 +73,12 @@ export function TreeBar({ task, tree }: { task: Task; tree: TreeDetail }) {
         <TextLink to={back} className="min-w-0 text-body font-medium break-words">
           {tree.title}
         </TextLink>
-        {chip === null ? null : <Chip>{chip}</Chip>}
+        {chip === null ? null : (
+          <Chip tone={chip.tone} dot>
+            {chip.label}
+          </Chip>
+        )}
+        {tree.archivedAt === null ? null : <Meta className="shrink-0">archived</Meta>}
         {position === null ? null : (
           <Meta className="shrink-0 whitespace-nowrap tabular">
             <span className="max-md:hidden">task </span>

@@ -5,7 +5,7 @@ import { useApi } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { taskSessionPath } from "../lib/taskSession.ts";
 import { keys } from "../api/queries.ts";
-import type { TreeStatus } from "../api/types.ts";
+import type { TaskStatus, TreeStatus } from "../api/types.ts";
 import {
   journalEntryUrl,
   parseStageRef,
@@ -19,7 +19,7 @@ import {
 } from "../lib/refs.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { IconChainLink, IconCheck } from "./icons.tsx";
-import { taskStateLabel, taskStateTone } from "./StateBadge.tsx";
+import { statusChipView, taskStateLabel, taskStateTone } from "./StateBadge.tsx";
 import { ExternalLink, IconButton, Marker, Meta, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
 
 /** What a copied link points at: a task, tree, schedule, project or journal entry. */
@@ -99,7 +99,13 @@ export function RowCopyLink({ subject, className }: { subject: LinkSubject; clas
 /** A chip's view: `tag` is the mono #id (or "session"), `name` heads the tooltip. */
 type Resolved = { name: string; tag: string; title: string; state: string; tone: ChipTone; href: string | null };
 
-const TREE_TONES: Record<TreeStatus, ChipTone> = { open: "plain", done: "done", archived: "idle" };
+const TREE_TONES: Record<TreeStatus, ChipTone> = { open: "plain", completed: "ok", closed: "idle" };
+
+/** A task chip reads its status (the seven chips). */
+function taskChip(status: TaskStatus): Pick<Resolved, "state" | "tone"> {
+  const v = statusChipView(status);
+  return { state: v.label, tone: v.tone };
+}
 
 function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } {
   const api = useApi();
@@ -145,7 +151,7 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
     case "task": {
       const d = task.data;
       return {
-        data: d === undefined ? null : { name: `Task #${d.id}`, tag: `#${d.id}`, title: d.title, state: taskStateLabel(d.state), tone: taskStateTone(d.state), href: `/tasks/${d.id}` },
+        data: d === undefined ? null : { name: `Task #${d.id}`, tag: `#${d.id}`, title: d.title, ...taskChip(d.status), href: `/tasks/${d.id}` },
         failed: task.isError,
       };
     }

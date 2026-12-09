@@ -76,6 +76,9 @@ func (s *Store) DiscardRun(ctx context.Context, id int64, in DiscardRunInput, st
 		if t.AcceptanceID != nil {
 			return Conflict("Task #%d is completed. Change its state back before discarding its run.", id)
 		}
+		if err := taskClosed(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.AgentClaims().Open(ctx, id); err == nil {
 			return Conflict("Task #%d is claimed by an agent. Release it instead.", id)
 		} else if !errors.Is(err, ErrNotFound) {

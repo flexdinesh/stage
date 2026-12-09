@@ -13,10 +13,15 @@ type Tree struct {
 	// Review: the members' review policy unless a task sets its own.
 	Review Review     `json:"review"`
 	Status TreeStatus `json:"status"`
-	// ClosedAt: when it was marked done or archived (nil while open).
-	ClosedAt  *time.Time `json:"closedAt"`
-	CreatedAt time.Time  `json:"createdAt"`
-	CreatedBy int64      `json:"createdBy"` // user who created it
+	// FinishedAt: when it was completed or closed (nil while open);
+	// FinishedBy and FinishReason say who and why.
+	FinishedAt   *time.Time `json:"finishedAt"`
+	FinishedBy   *By        `json:"finishedBy"`
+	FinishReason *string    `json:"finishReason"`
+	// ArchivedAt: hidden from default lists (nil: not archived).
+	ArchivedAt *time.Time `json:"archivedAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	CreatedBy  int64      `json:"createdBy"` // user who created it
 	// SourceMachineID: the machine whose agent gateway forwarded the create
 	// (nil: not through a gateway).
 	SourceMachineID *int64    `json:"sourceMachineId"`
@@ -26,29 +31,40 @@ type Tree struct {
 	JournalActivityAt time.Time `json:"-"`
 }
 
+// TreeFinish is a tree's outcome with who finished it, when and why, and
+// its archive flag.
+type TreeFinish struct {
+	Status   TreeStatus
+	At       *time.Time
+	By       *By
+	Reason   *string
+	Archived bool
+}
+
 // TreeEdge: TaskID needs NeedID.
 type TreeEdge struct {
 	TaskID int64 `json:"taskId"`
 	NeedID int64 `json:"needId"`
 }
 
-// TreeView picks trees by lifecycle: active (open with a member not
-// completed), done (marked done, or open with every member completed),
-// archived, closed (done or archived), completed (open with every member
-// completed), or all.
+// TreeView picks trees by lifecycle (ADR 0031): active (open, not archived,
+// with a member neither completed nor closed), completed (completed, or open
+// with every member completed or closed; not archived), closed (closed, not
+// archived), archived, finished (not open, archived, or every member
+// completed or closed), or all.
 type TreeView string
 
 const (
-	TreeViewActive   TreeView = "active"
-	TreeViewDone     TreeView = "done"
-	TreeViewArchived  TreeView = "archived"
-	TreeViewClosed    TreeView = "closed"
+	TreeViewActive    TreeView = "active"
 	TreeViewCompleted TreeView = "completed"
+	TreeViewClosed    TreeView = "closed"
+	TreeViewArchived  TreeView = "archived"
+	TreeViewFinished  TreeView = "finished"
 	TreeViewAll       TreeView = "all"
 )
 
 // TreeViews are the valid tree views.
-var TreeViews = []string{string(TreeViewActive), string(TreeViewDone), string(TreeViewArchived), string(TreeViewClosed), string(TreeViewCompleted), string(TreeViewAll)}
+var TreeViews = []string{string(TreeViewActive), string(TreeViewCompleted), string(TreeViewClosed), string(TreeViewArchived), string(TreeViewFinished), string(TreeViewAll)}
 
 // TreeFilter selects trees: View ("" = active); with active, open trees
 // completed at or after CompletedFrom are listed too.
@@ -108,15 +124,27 @@ type Trees interface {
 	Config(ctx context.Context, id int64) (string, RunBy, Review, error)
 	// Update sets the title, run-by and review when set, and updated_at.
 	Update(ctx context.Context, id int64, title Optional[string], runBy Optional[RunBy], review Optional[Review]) error
-	SetStatus(ctx context.Context, id int64, status TreeStatus) error
+	// Finish sets the tree's outcome (completed or closed) with who and why,
+	// finished now; open clears them.
+	Finish(ctx context.Context, id int64, status TreeStatus, by By, reason *string) error
+	// SetArchived sets or clears archived_at (false: no change).
+	SetArchived(ctx context.Context, id int64, archived bool) (bool, error)
+	// CloseMembers closes the tree's members neither completed nor closed,
+	// with the tree, and returns their ids.
+	CloseMembers(ctx context.Context, id int64, by By, reason *string) ([]int64, error)
+	// ReopenMembers reopens the members closed with the tree and returns
+	// their ids.
+	ReopenMembers(ctx context.Context, id int64) ([]int64, error)
+	// Finished is the tree's outcome, who finished it, when and why.
+	Finished(ctx context.Context, id int64) (TreeFinish, error)
 	// MarkRecordedWork protects the tree from deletion and, with touched,
 	// sets its updated_at.
 	MarkRecordedWork(ctx context.Context, id int64, touched *time.Time) error
 	// BumpMembership counts a membership change in each tree: revision + 1,
 	// updated_at now, recorded work when work is set.
 	BumpMembership(ctx context.Context, trees []int64, work bool) error
-	// ArchiveIfEmpty archives the tree, closed now, when it has no members
-	// (false: it has).
+	// ArchiveIfEmpty archives the tree when it has no members (false: it
+	// has).
 	ArchiveIfEmpty(ctx context.Context, id int64) (bool, error)
 	// ActiveMember is the tree's first member launching, running or
 	// needing input (ErrNotFound: none).

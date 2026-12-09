@@ -53,7 +53,7 @@ func TestReviewTools(t *testing.T) {
 		t.Fatalf("brief lacks review:\n%s", claimed.Brief)
 	}
 	var reported client.TaskReport
-	mustCall(t, cs, "report_task", map[string]any{"taskId": root.ID, "state": "done", "summary": "Built.", "requestId": "held"}, &reported)
+	mustCall(t, cs, "report_task", map[string]any{"taskId": root.ID, "state": "completed", "summary": "Built.", "requestId": "held"}, &reported)
 	if !reported.ReviewRequired || reported.Message != db.ReviewRequiredMessage || reported.AcceptanceID != nil || reported.Task.State != db.StateDone {
 		t.Fatalf("held report: %+v", reported)
 	}
@@ -62,7 +62,7 @@ func TestReviewTools(t *testing.T) {
 	if tree.Review != db.ReviewOptional {
 		t.Fatalf("update_tree review: %+v", tree.Tree)
 	}
-	mustCall(t, cs, "report_task", map[string]any{"taskId": root.ID, "state": "done", "summary": "Built.", "requestId": "completes"}, &reported)
+	mustCall(t, cs, "report_task", map[string]any{"taskId": root.ID, "state": "completed", "summary": "Built.", "requestId": "completes"}, &reported)
 	if reported.ReviewRequired || reported.AcceptanceID == nil {
 		t.Fatalf("optional report: %+v", reported)
 	}

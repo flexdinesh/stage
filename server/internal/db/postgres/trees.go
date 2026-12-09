@@ -23,12 +23,12 @@ func (t *tx) Trees() store.Trees { return trees{t.r} }
 const treeActivitySQL = `GREATEST(tr.created_at, tr.updated_at, (SELECT max(j.created_at) FROM journal_entries j WHERE j.tree_id = tr.id OR (j.kind = 'note' AND j.task_id IN (SELECT id FROM tasks WHERE tree_id = tr.id))), (SELECT max(GREATEST(m.updated_at, (o.observation->>'updatedAt')::timestamptz))
  FROM tasks m LEFT JOIN execution_observations o ON o.session_id = m.session_id WHERE m.tree_id = tr.id))`
 
-const treeColumns = `tr.id, tr.title, tr.run_by, tr.review, tr.status, tr.closed_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
+const treeColumns = `tr.id, tr.title, tr.run_by, tr.review, tr.status, tr.finished_at, tr.finished_by, tr.finish_reason, tr.archived_at, tr.created_at, tr.created_by_user_id, tr.source_machine_id, tr.updated_at,
   (NOT tr.recorded_work AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.tree_id = tr.id AND NOT ` + unstartedSQL + `)), ` + treeActivitySQL
 
 func scanTree(row rowScanner) (store.Tree, error) {
 	var t store.Tree
-	err := row.Scan(&t.ID, &t.Title, &t.RunBy, &t.Review, &t.Status, &t.ClosedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
+	err := row.Scan(&t.ID, &t.Title, &t.RunBy, &t.Review, &t.Status, &t.FinishedAt, &t.FinishedBy, &t.FinishReason, &t.ArchivedAt, &t.CreatedAt, &t.CreatedBy, &t.SourceMachineID, &t.UpdatedAt, &t.Deletable, &t.JournalActivityAt)
 	return t, notFound(err)
 }
 
@@ -48,23 +48,26 @@ func treeWhere(f store.TreeFilter) where {
 	if f.ProjectID != nil {
 		w.add("EXISTS (SELECT 1 FROM tasks m WHERE m.tree_id = tr.id AND m.project_id = " + w.arg(*f.ProjectID) + ")")
 	}
-	unaccepted := "EXISTS (SELECT 1 FROM tasks m WHERE m.tree_id = tr.id AND m.acceptance_id IS NULL)"
+	// unresolved: a member neither completed nor closed (ADR 0031).
+	unresolved := "EXISTS (SELECT 1 FROM tasks m WHERE m.tree_id = tr.id AND m.acceptance_id IS NULL AND m.closed_at IS NULL)"
 	switch f.View {
 	case store.TreeViewAll:
-	case store.TreeViewDone:
-		w.add("(tr.status = 'done' OR (tr.status = 'open' AND NOT " + unaccepted + "))")
-	case store.TreeViewArchived:
-		w.add("tr.status = 'archived'")
-	case store.TreeViewClosed:
-		w.add("(tr.status <> 'open' OR NOT " + unaccepted + ")")
 	case store.TreeViewCompleted:
-		w.add("tr.status = 'open' AND NOT " + unaccepted)
+		w.add("tr.archived_at IS NULL AND (tr.status = 'completed' OR (tr.status = 'open' AND NOT " + unresolved + "))")
+	case store.TreeViewClosed:
+		w.add("tr.archived_at IS NULL AND tr.status = 'closed'")
+	case store.TreeViewArchived:
+		w.add("tr.archived_at IS NOT NULL")
+	case store.TreeViewFinished:
+		w.add("(tr.status <> 'open' OR tr.archived_at IS NOT NULL OR NOT " + unresolved + ")")
 	default:
-		active := unaccepted
+		// Active, plus (with CompletedFrom) trees completed or closed since:
+		// every member finished, or the tree itself.
+		active := "tr.status = 'open' AND " + unresolved
 		if f.CompletedFrom != nil {
 			active = "(" + active + " OR " + treeCompletedAtSQL("tr") + " >= " + w.arg(*f.CompletedFrom) + ")"
 		}
-		w.add("tr.status = 'open' AND " + active)
+		w.add("tr.archived_at IS NULL AND " + active)
 	}
 	if f.CompletedBefore != nil {
 		w.add(treeCompletedAtSQL("tr") + " < " + w.arg(*f.CompletedBefore))
@@ -72,9 +75,10 @@ func treeWhere(f store.TreeFilter) where {
 	return w
 }
 
-// treeCompletedAtSQL: the newest acceptance among tree alias's members.
+// treeCompletedAtSQL: the newest completion (acceptance, else close) among
+// tree alias's members.
 func treeCompletedAtSQL(alias string) string {
-	return "(SELECT max((SELECT accepted_at FROM task_acceptances a WHERE a.id=m.acceptance_id)) FROM tasks m WHERE m.tree_id = " + alias + ".id)"
+	return "(SELECT max(COALESCE((SELECT accepted_at FROM task_acceptances a WHERE a.id=m.acceptance_id), m.closed_at)) FROM tasks m WHERE m.tree_id = " + alias + ".id)"
 }
 
 // treeSortKey: the expression a tree list sorts on (newest first, then id).
@@ -173,11 +177,57 @@ func (r trees) Update(ctx context.Context, id int64, title store.Optional[string
 	return err
 }
 
-func (r trees) SetStatus(ctx context.Context, id int64, status store.TreeStatus) error {
-	_, err := r.Exec(ctx, `UPDATE task_trees SET status = $2::text,
-  closed_at = CASE WHEN $2::text = 'open' THEN NULL WHEN status = $2::text THEN closed_at ELSE `+nowSQL+` END,
-  updated_at = `+nowSQL+` WHERE id = $1`, id, status)
+func (r trees) Finish(ctx context.Context, id int64, status store.TreeStatus, by store.By, reason *string) error {
+	if status == store.TreeOpen {
+		_, err := r.Exec(ctx, `UPDATE task_trees SET status = 'open', finished_at = NULL, finished_by = NULL, finish_reason = NULL,
+  updated_at = `+nowSQL+` WHERE id = $1`, id)
+		return err
+	}
+	_, err := r.Exec(ctx, `UPDATE task_trees SET status = $2, finished_at = `+nowSQL+`, finished_by = $3, finish_reason = $4,
+  updated_at = `+nowSQL+` WHERE id = $1`, id, status, by, reason)
 	return err
+}
+
+func (r trees) SetArchived(ctx context.Context, id int64, archived bool) (bool, error) {
+	q := `UPDATE task_trees SET archived_at = ` + nowSQL + `, updated_at = ` + nowSQL + ` WHERE id = $1 AND archived_at IS NULL`
+	if !archived {
+		q = `UPDATE task_trees SET archived_at = NULL, updated_at = ` + nowSQL + ` WHERE id = $1 AND archived_at IS NOT NULL`
+	}
+	res, err := r.Exec(ctx, q, id)
+	return err == nil && res.RowsAffected() > 0, err
+}
+
+func (r trees) CloseMembers(ctx context.Context, id int64, by store.By, reason *string) ([]int64, error) {
+	rows, err := r.Query(ctx, `UPDATE tasks SET closed_at = `+nowSQL+`, closed_by = $2, close_reason = $3, closed_with_tree = true,
+  ready_at = NULL, updated_at = `+nowSQL+`
+WHERE tree_id = $1 AND acceptance_id IS NULL AND closed_at IS NULL RETURNING id`, id, by, reason)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := collectRows(rows, rowTo[int64])
+	slices.Sort(ids)
+	return ids, err
+}
+
+func (r trees) ReopenMembers(ctx context.Context, id int64) ([]int64, error) {
+	rows, err := r.Query(ctx, `UPDATE tasks SET closed_at = NULL, closed_by = NULL, close_reason = NULL, closed_with_tree = false,
+  updated_at = `+nowSQL+`
+WHERE tree_id = $1 AND closed_with_tree = true RETURNING id`, id)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := collectRows(rows, rowTo[int64])
+	slices.Sort(ids)
+	return ids, err
+}
+
+func (r trees) Finished(ctx context.Context, id int64) (store.TreeFinish, error) {
+	var f store.TreeFinish
+	var archivedAt *time.Time
+	err := r.QueryRow(ctx, `SELECT status, finished_at, finished_by, finish_reason, archived_at FROM task_trees WHERE id = $1`, id).
+		Scan(&f.Status, &f.At, &f.By, &f.Reason, &archivedAt)
+	f.Archived = archivedAt != nil
+	return f, notFound(err)
 }
 
 func (r trees) Config(ctx context.Context, id int64) (string, store.RunBy, store.Review, error) {
@@ -200,7 +250,7 @@ func (r trees) BumpMembership(ctx context.Context, trees []int64, work bool) err
 }
 
 func (r trees) ArchiveIfEmpty(ctx context.Context, id int64) (bool, error) {
-	res, err := r.Exec(ctx, `UPDATE task_trees SET status = 'archived', closed_at = `+nowSQL+`
+	res, err := r.Exec(ctx, `UPDATE task_trees SET archived_at = `+nowSQL+`
 WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM tasks WHERE tree_id = $1)`, id)
 	return err == nil && res.RowsAffected() > 0, err
 }
@@ -281,7 +331,7 @@ func (r trees) DropMemberNeeds(ctx context.Context, id int64) ([]store.TreeEdge,
 }
 
 func (r trees) ArchiveDissolved(ctx context.Context, id int64) error {
-	_, err := r.Exec(ctx, `UPDATE task_trees SET status = 'archived', closed_at = COALESCE(closed_at, `+nowSQL+`), updated_at = `+nowSQL+` WHERE id = $1`, id)
+	_, err := r.Exec(ctx, `UPDATE task_trees SET archived_at = COALESCE(archived_at, `+nowSQL+`), updated_at = `+nowSQL+` WHERE id = $1`, id)
 	return err
 }
 

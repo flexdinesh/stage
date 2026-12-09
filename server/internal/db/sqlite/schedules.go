@@ -183,13 +183,13 @@ func (r schedules) Due(ctx context.Context, now time.Time, connection int64, run
 // unlaunchedSpawnSQL: backlog task t was spawned by a cron fire (run r,
 // outcome started) and never launched. Run now spawns are started by their
 // caller.
-const unlaunchedSpawnSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.launch_attempt = 0
+const unlaunchedSpawnSQL = `t.state = 'backlog' AND t.acceptance_id IS NULL AND t.closed_at IS NULL AND t.launch_attempt = 0
   AND r.schedule_id = t.schedule_id AND r.task_id = t.id AND r.outcome = 'started'`
 
 func (r schedules) PendingLaunches(ctx context.Context, connection int64) ([]store.DueTask, error) {
 	rows, err := r.Query(ctx, `
 SELECT t.id, r.fire_at FROM tasks t JOIN schedule_runs r ON r.task_id = t.id LEFT JOIN task_trees tr ON tr.id = t.tree_id
-WHERE `+unlaunchedSpawnSQL+` AND t.scheduled_hold=0 AND ($1=0 OR t.connection_id=$1) AND NOT `+closedSQL+` ORDER BY r.fire_at, t.id`, connection)
+WHERE `+unlaunchedSpawnSQL+` AND t.scheduled_hold=0 AND ($1=0 OR t.connection_id=$1) AND NOT `+finishedSQL+` ORDER BY r.fire_at, t.id`, connection)
 	if err != nil {
 		return nil, err
 	}

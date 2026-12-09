@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useTree } from "../../api/queries.ts";
 import type { TreeSummary } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
-import { closedLabel, nextActionText, rollupLabel, treeClosed, treeMetaParts, treeProjectLabel, treeRollup, treeShortProject, type Rollup } from "../../lib/trees.ts";
+import { nextActionText, rollupLabel, treeClosed, treeMetaParts, treeOutcomeChip, treeProjectLabel, treeRollup, treeShortProject, type Rollup } from "../../lib/trees.ts";
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
@@ -14,7 +14,7 @@ const CELL_LIMIT = 30;
 
 /**
  * Segmented state progress bar: one square cell per member in its state tone, finished work first. Not-started
- * members (blocked, backlog) are hollow. The whole bar carries one accessible label with the counts. `thinOnPhone`
+ * members (blocked, backlog) are hollow; closed ones a faded grey. The whole bar carries one accessible label with the counts. `thinOnPhone`
  * draws a 4px strip below 768px, not-started cells a Hairline fill (an outline needs more than 4px to read).
  */
 export function TreeStateBar({ rollup, thinOnPhone = false, className }: { rollup: Rollup; thinOnPhone?: boolean; className?: string }) {
@@ -34,7 +34,7 @@ export function TreeStateBar({ rollup, thinOnPhone = false, className }: { rollu
             toneClass(s.tone),
             s.hollow
               ? cx("border border-line-strong", thinOnPhone && "max-md:border-0 max-md:bg-line")
-              : s.key === "cancelled"
+              : s.key === "closed"
                 ? "bg-[color-mix(in_srgb,var(--c)_45%,transparent)]"
                 : "bg-[var(--c)]",
           )}
@@ -112,8 +112,8 @@ export function TreeRowsSkeleton({ count = 3 }: { count?: number }) {
 }
 
 /**
- * A tree in a ruled list: title and mono meta, its times, the state bar with its next step, and one action. A done or
- * archived tree carries its chip and only offers Open. With `tasks`, the task count folds the members in place (the
+ * A tree in a ruled list: title and mono meta, its times, the state bar with its next step, and one action. A
+ * completed or closed tree carries its chip (and an archived tag when archived) and only offers Open. With `tasks`, the task count folds the members in place (the
  * `controls` element holds them).
  */
 export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: boolean; onToggle: () => void; controls: string } }) {
@@ -122,7 +122,9 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const closed = treeClosed(tree);
   const detail = useTree(tree.id, !closed && next.kind === "start");
   const { start, count, reason: startBlock } = useStartReadyTasks(detail.data?.tasks, detail.error);
-  const chip = closedLabel(tree, tree.counts);
+  // An open tree whose every member is completed or closed still reads completed.
+  const outcome = treeOutcomeChip(tree, tree.completedAt !== null);
+  const outcomeAt = tree.finishedAt ?? tree.completedAt;
   const to = `/trees/${tree.id}`;
   const failures = start.data?.errors ?? [];
   const error = errorText(start.error) ?? (failures[0] === undefined ? null : `#${failures[0].taskId}: ${failures[0].error}`);
@@ -156,18 +158,19 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
           <TextLink to={to} className="min-w-0 text-body font-medium break-words max-md:truncate max-md:after:absolute max-md:after:inset-0">
             {tree.title}
           </TextLink>
-          {tree.completedAt === null ? null : (
-            <Chip tone="ok" dot title={`Completed ${dateTime(tree.completedAt)}`} className="max-md:hidden">
-              completed {relativeTime(tree.completedAt)}
+          {outcome === null ? null : (
+            <Chip tone={outcome.tone} dot {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className="max-md:hidden">
+              {outcome.label}
+              {outcomeAt === null ? null : ` ${relativeTime(outcomeAt)}`}
             </Chip>
           )}
-          {chip === null ? null : (
-            <Chip {...(tree.closedAt === null ? {} : { title: dateTime(tree.closedAt) })} className="max-md:hidden">
-              {chip}
-            </Chip>
+          {tree.archivedAt === null ? null : (
+            <span title={`Archived ${dateTime(tree.archivedAt)}`} className="font-mono text-meta text-muted max-md:hidden">
+              archived
+            </span>
           )}
         </div>
-        {/* Phone: one line, cut at the end: project and harnesses · task count · next step (or how it closed) · completed count. */}
+        {/* Phone: one line, cut at the end: project and harnesses · task count · next step (or its outcome) · completed count. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
           <span className="text-fg">{treeShortProject(tree)}</span>
           {marks.length === 0 ? null : (
@@ -179,12 +182,12 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
           {" · "}
           {countToggle}
           {" · "}
-          {tree.completedAt !== null ? (
-            <span title={`Completed ${dateTime(tree.completedAt)}`} className="text-fg">
-              completed {relativeTime(tree.completedAt)}
+          {outcome !== null ? (
+            <span {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className="text-fg">
+              {outcome.label}
+              {outcomeAt === null ? null : ` ${relativeTime(outcomeAt)}`}
+              {tree.archivedAt === null ? null : " · archived"}
             </span>
-          ) : chip !== null ? (
-            <span className="text-fg">{chip}</span>
           ) : (
             <span className={cx("text-fg", nextTone)}>{nextActionText(next)}</span>
           )}
@@ -210,6 +213,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
           <span className={cx("truncate", nextTone)}>{nextActionText(next)}</span>
           <span className="shrink-0">
             {tree.counts.completed}/{tree.counts.total} completed
+            {tree.counts.closed === 0 ? null : ` · ${tree.counts.closed} closed`}
           </span>
         </div>
       </div>

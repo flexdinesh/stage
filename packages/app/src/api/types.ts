@@ -33,24 +33,15 @@ export type Review = (typeof REVIEWS)[number];
 export type Readiness = "blocked" | "ready";
 
 /**
- * A task's one status, derived by the server: completed (current acceptance), else to_review (state done), else a
- * backlog task's readiness (or backlog), else its execution state. Completion is terminal: a completed task is never
- * launching, running or needs_input.
+ * A task's one status, derived by the server (ADR 0031): closed (closedAt set), else completed (current acceptance),
+ * else to_review (state done), else running (launching, running), failed (failed, interrupted, cancelled),
+ * needs_input, or backlog. Readiness and the execution state's detail read as tags beside it.
  */
-export const TASK_STATUSES = [
-  "backlog",
-  "ready",
-  "blocked",
-  "launching",
-  "running",
-  "needs_input",
-  "to_review",
-  "failed",
-  "interrupted",
-  "cancelled",
-  "completed",
-] as const;
+export const TASK_STATUSES = ["backlog", "running", "needs_input", "to_review", "failed", "completed", "closed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** Who completed or closed a task or finished a tree: a person, an agent, or Stage (an inferred completion, a migration). */
+export type FinishedBy = "user" | "agent" | "system";
 
 /** A completed task's current session observed running (active) or waiting (needs_input) after completion: not a task state. */
 export type SessionActivity = "active" | "needs_input";
@@ -727,6 +718,16 @@ export interface Task {
   completedAt: string | null;
   /** Provenance of the current acceptance; null while open. */
   completionProvenance: Provenance | null;
+  /** Who completed it; null unless completed. */
+  completedBy: FinishedBy | null;
+  /** When it was closed (ADR 0031); null unless closed. */
+  closedAt: string | null;
+  closedBy: FinishedBy | null;
+  closeReason: string | null;
+  /** Closed because its tree was completed or closed; reopening the tree reopens it. */
+  closedWithTree: boolean;
+  /** Needs that are closed: a closed need never releases its dependents, so the task stays blocked. */
+  closedNeeds: number[];
   id: number;
   projectId: number;
   projectTitle: string;
@@ -1152,8 +1153,8 @@ export interface Handoff {
 // ---- Trees ----
 
 /** A DAG of tasks: each member's needs are members that must be completed before it starts. */
-/** open; done (marked done by hand: nothing more starts); archived. Activity on a member reopens it. */
-export type TreeStatus = "open" | "done" | "archived";
+/** open; completed or closed (ADR 0031): finished, it refuses changes to it and its members until reopened. */
+export type TreeStatus = "open" | "completed" | "closed";
 
 export interface Tree {
   id: number;
@@ -1162,8 +1163,12 @@ export interface Tree {
   runBy: RunBy;
   review: Review;
   status: TreeStatus;
-  /** When it was marked done or archived; null while open. */
-  closedAt: string | null;
+  /** When it was completed or closed; null while open. */
+  finishedAt: string | null;
+  finishedBy: FinishedBy | null;
+  finishReason: string | null;
+  /** When it was archived (a hide flag, separate from status); null when not archived. */
+  archivedAt: string | null;
   createdAt: string;
   /** User id of its creator. */
   createdBy: number;
@@ -1197,20 +1202,18 @@ export interface TreeDetail extends Tree, TreeTimes {
   events: TaskEvent[];
 }
 
-/** Member counts by state; blocked and ready split backlog. */
+/** Member counts by status; blocked and ready split backlog. */
 export interface TreeCounts {
   total: number;
   backlog: number;
   blocked: number;
   ready: number;
-  launching: number;
   running: number;
   needsInput: number;
-  done: number;
-  completed: number;
+  toReview: number;
   failed: number;
-  interrupted: number;
-  cancelled: number;
+  completed: number;
+  closed: number;
 }
 
 export interface TreeSummary extends Tree, TreeTimes {
@@ -1220,7 +1223,7 @@ export interface TreeSummary extends Tree, TreeTimes {
   projects: string[];
   /** Member tasks' harness kinds, sorted. */
   harnesses: Harness[];
-  /** When the final member was completed; null while work remains. */
+  /** Latest completion or close once every member is completed or closed; null while work remains. */
   completedAt: string | null;
 }
 
@@ -1245,14 +1248,25 @@ export interface UpdateTreeRequest {
   title?: string;
   runBy?: RunBy;
   review?: Review;
-  status?: TreeStatus;
+}
+
+/** POST /trees/:id/complete|close and /tasks/:id/close: the reason is optional for a person. */
+export interface FinishRequest {
+  requestId: string;
+  reason?: string;
+}
+
+/** POST /tasks/:id/close: `held` when review required held an agent's close for a person. */
+export interface CloseTaskResponse {
+  task: Task;
+  held: boolean;
 }
 
 /**
- * Trees page and API view: active (open, with an incomplete member), done (marked done or all members completed),
- * archived, closed (done or archived), completed (open with all members completed), all.
+ * Trees page and API view: active (open, with unfinished work), completed, closed, archived, finished (not open, or
+ * archived), all. active, completed and closed leave out archived trees.
  */
-export type TreeView = "active" | "done" | "archived" | "closed" | "completed" | "all";
+export type TreeView = "active" | "completed" | "closed" | "archived" | "finished" | "all";
 
 export interface TreeListQuery {
   status?: TreeView;
@@ -1579,9 +1593,9 @@ export interface TaskListQuery {
   to?: string;
   /** completedAt >= this (ISO date or datetime). */
   completedFrom?: string;
-  /** Omitted: open tasks only; true: archived or in a done/archived tree; all: both. */
-  closed?: "true" | "all";
-  /** Completed (accepted) tasks only, or uncompleted only. */
+  /** Omitted: open tasks only; true: archived or in a finished tree; all: both. */
+  finished?: "true" | "all";
+  /** Completed or closed tasks only, or neither only. */
   completed?: boolean;
   /** completedAt < this. */
   completedBefore?: string;

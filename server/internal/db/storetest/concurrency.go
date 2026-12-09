@@ -295,7 +295,7 @@ func caseConcurrentScheduleFire(t *testing.T, open Factory) {
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %+v %v", runs, err)
 	}
-	spawned, err := s.ListTasks(ctx, db.TaskFilter{ProjectID: &p.ID, Closed: "all"})
+	spawned, err := s.ListTasks(ctx, db.TaskFilter{ProjectID: &p.ID, Finished: "all"})
 	if err != nil {
 		t.Fatal(err)
 	}

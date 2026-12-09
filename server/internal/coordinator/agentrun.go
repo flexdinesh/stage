@@ -173,10 +173,11 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 - Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
 - Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
 - Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
-- Done: report_task {taskId: %[1]d, state: "done", summary, branch?, worktree?, prUrl?, commit?, links?: [{label, url}], requestId} (%[2]s task done %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL] [--commit SHA] [--link LABEL=URL]...). %[5]s
+- Completed: report_task {taskId: %[1]d, state: "completed", summary, branch?, worktree?, prUrl?, commit?, links?: [{label, url}], requestId} (%[2]s task complete %[1]d --summary TEXT [--branch B] [--worktree W] [--pr URL] [--commit SHA] [--link LABEL=URL]...). %[5]s
+- Closed (the work will not be done; its dependents stay blocked): report_task {taskId: %[1]d, state: "closed", summary: why, requestId} (%[2]s task close %[1]d --reason TEXT).
 - Failed: report_task {taskId: %[1]d, state: "failed", reason, requestId} (%[2]s task fail %[1]d --reason TEXT).
 - Hand it back unfinished: release_task {taskId: %[1]d} (%[2]s task release %[1]d).
-- HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask, done and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
+- HTTP (%[7]s): notes POST /api/tasks/%[1]d/journal {text, requestId, category?}; ask, completed, closed and failed POST /api/tasks/%[1]d/report {state, ..., requestId} with the fields above; release POST /api/tasks/%[1]d/release; read GET /api/tasks/%[1]d. Send the header Stage-Caller-Session: <connectionId>:<externalSessionId> when your harness session has a Stage connection.
 </stage-agent-run>`, t.ID, cli, held, fresh, reportOutcome(t), lead, api)
 }
 
@@ -227,6 +228,8 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 	id := t.ID
 	claim := fmt.Sprintf("claim_task {taskId: %[1]d} (%[2]s task claim %[1]d; HTTP POST /api/tasks/%[1]d/claim)", id, cli)
 	switch {
+	case t.ClosedAt != nil:
+		return fmt.Sprintf("Task #%[1]d is closed in Stage: the work will not be done. It accepts no changes; tell the user rather than working it.", id), nil
 	case t.AcceptanceID != nil:
 		return fmt.Sprintf("Task #%[1]d is completed in Stage. Reopen it before working it again: reopen_task {taskId: %[1]d} (%[2]s task reopen %[1]d).", id, cli), nil
 	case t.AgentRun != nil && t.AgentRun.Active:
@@ -244,15 +247,15 @@ func (s *Service) pickupLine(ctx context.Context, t db.Task, cli string) (string
 		if t.AgentRun.Stale {
 			stale = " The claim is stale: no note or report for a while."
 		}
-		return fmt.Sprintf("Task #%[1]d is claimed by %[3]s.%[4]s Continue it only for that claim: report it when done (report_task, %[2]s task done %[1]d --summary TEXT | task fail %[1]d --reason TEXT), or hand it back (release_task {taskId: %[1]d}, %[2]s task release %[1]d) and claim it yourself.", id, cli, who, stale), nil
+		return fmt.Sprintf("Task #%[1]d is claimed by %[3]s.%[4]s Continue it only for that claim: report it when done (report_task, %[2]s task complete %[1]d --summary TEXT | task fail %[1]d --reason TEXT), or hand it back (release_task {taskId: %[1]d}, %[2]s task release %[1]d) and claim it yourself.", id, cli, who, stale), nil
 	}
 	switch t.State {
 	case db.StateDone:
-		return fmt.Sprintf("Task #%[1]d already finished and waits for review. Report it to complete it: report_task {taskId: %[1]d, state: \"done\", summary, requestId} (%[2]s task done %[1]d --summary TEXT).", id, cli), nil
+		return fmt.Sprintf("Task #%[1]d already finished and waits for review. Report it to complete it: report_task {taskId: %[1]d, state: \"completed\", summary, requestId} (%[2]s task complete %[1]d --summary TEXT).", id, cli), nil
 	case db.StateFailed, db.StateInterrupted, db.StateCancelled:
 		return fmt.Sprintf("Task #%d is %s. Claim it to run it yourself: %s. The claim takes over its attempt and returns how to report.", id, t.State, claim), nil
 	case db.StateRunning, db.StateNeedsInput:
-		return fmt.Sprintf("Task #%[1]d is %[3]s in a session Stage launched. Claiming it takes that session over (Stage stops following it): %[4]s. If the work finished elsewhere, report it instead (report_task, %[2]s task done %[1]d --summary TEXT).", id, cli, t.State, claim), nil
+		return fmt.Sprintf("Task #%[1]d is %[3]s in a session Stage launched. Claiming it takes that session over (Stage stops following it): %[4]s. If the work finished elsewhere, report it instead (report_task, %[2]s task complete %[1]d --summary TEXT).", id, cli, t.State, claim), nil
 	case db.StateLaunching:
 		return fmt.Sprintf("Task #%d is launching. Wait for its session, then claim it to take it over: %s.", id, claim), nil
 	case db.StateBacklog:
@@ -373,7 +376,7 @@ func humanDuration(d time.Duration) string {
 // policy (ADR 0026).
 func reportOutcome(t db.Task) string {
 	if t.EffectiveReview == db.ReviewRequired {
-		return "Review required: it records your summary and leaves the task done for a person to review and complete in Stage."
+		return "Review required: it records your summary and leaves the task complete for a person to review and complete in Stage."
 	}
 	return "It completes the task with your summary and evidence as its accepted result, which dependents receive, and releases them; complete: false (--no-complete) leaves it for review."
 }

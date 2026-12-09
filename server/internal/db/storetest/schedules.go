@@ -261,7 +261,7 @@ func caseTaskScheduleFilter(t *testing.T, open Factory) {
 	if got := ids(db.TaskFilter{ScheduleID: &a.ID}); !slices.Equal(got, []int64{runA.ID}) {
 		t.Fatalf("schedule a = %v, want [%d]", got, runA.ID)
 	}
-	if got := ids(db.TaskFilter{ScheduleID: &a.ID, ProjectID: &p.ID, Closed: "all"}); !slices.Equal(got, []int64{runA.ID}) {
+	if got := ids(db.TaskFilter{ScheduleID: &a.ID, ProjectID: &p.ID, Finished: "all"}); !slices.Equal(got, []int64{runA.ID}) {
 		t.Fatalf("schedule a in project = %v", got)
 	}
 	if got := ids(db.TaskFilter{ScheduleID: &a.ID, Q: "no such text"}); len(got) != 0 {

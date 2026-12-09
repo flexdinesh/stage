@@ -5,18 +5,19 @@ import { useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { useHarnesses, useInvalidateWork, useProjectGroups, useSchedules, useTasks, useTrees } from "../api/queries.ts";
+import type { TreeSummary } from "../api/types.ts";
 import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { paletteHits } from "../lib/palette.ts";
-import { taskClosedLabel, treeMeta } from "../lib/trees.ts";
+import { taskClosedLabel, treeMeta, treeOutcomeChip } from "../lib/trees.ts";
 import { IconSearch } from "./icons.tsx";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { subjectLinks, type LinkSubject } from "./StageLinks.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
 import { Button, Chip, EmptyState, Highlight, KeyHints, ModalLayer, activeRowClass, cx, rovingIndex, useCopy } from "./ui.tsx";
 
-/** A closed item's plain chip (archived, done, tree done) beside its other badge. */
+/** A finished item's plain chip (archived, tree completed, tree closed, paused) beside its other badge. */
 function ClosedBadge({ label, children }: { label: string | null; children?: ReactNode }) {
   if (label === null) return children ?? null;
   return (
@@ -24,6 +25,17 @@ function ClosedBadge({ label, children }: { label: string | null; children?: Rea
       <Chip>{label}</Chip>
       {children}
     </span>
+  );
+}
+
+/** A tree's outcome chip (completed green, closed grey), else "archived" when hidden; nothing while open. */
+function TreeBadge({ tree }: { tree: Pick<TreeSummary, "status" | "archivedAt"> }) {
+  const chip = treeOutcomeChip(tree);
+  if (chip === null) return <ClosedBadge label={tree.archivedAt === null ? null : "archived"} />;
+  return (
+    <Chip tone={chip.tone} dot>
+      {chip.label}
+    </Chip>
   );
 }
 
@@ -83,7 +95,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
   const [copiedName, setCopiedName] = useState("");
 
   const q = query.trim().toLowerCase();
-  const tasks = useTasks({ closed: "all" }, { live: false });
+  const tasks = useTasks({ finished: "all" }, { live: false });
   const projects = useProjectGroups();
   const trees = useTrees({ status: "all" }, { live: false });
   const schedules = useSchedules();
@@ -117,7 +129,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           label: tr.title,
           idTag: { id: tr.id, matched: byId },
           hint: treeMeta(tr),
-          badge: <ClosedBadge label={tr.status === "open" ? null : tr.status} />,
+          badge: <TreeBadge tree={tr} />,
           run: go(`/trees/${tr.id}`),
           link: { kind: "tree", id: tr.id },
         });

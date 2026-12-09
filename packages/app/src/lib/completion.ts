@@ -1,7 +1,7 @@
 import type { CompletionPreview, HarnessDescriptor, Provenance, Task } from "../api/types.ts";
 import { canFinishElsewhere } from "./agentRun.ts";
 import { relativeTime } from "./format.ts";
-import { openStatus, waitTarget, type StatusChip } from "./tasks.ts";
+import { closeBlock, openStatus, waitTarget, type StatusChip } from "./tasks.ts";
 
 type Dependent = CompletionPreview["dependents"][number];
 
@@ -43,23 +43,27 @@ export function autoCompletedMeta(provenance: Provenance | null, harness?: Pick<
   return closureFor(provenance, harness)?.via ?? "via harness";
 }
 
-type StateTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "sessionActivity" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun"> &
+type StateTask = Pick<
+  Task,
+  "state" | "readiness" | "acceptanceId" | "sessionActivity" | "needs" | "completedAt" | "finishedAt" | "completionProvenance" | "agentRun" | "closedAt" | "closedNeeds"
+> &
   Partial<Pick<Task, "runDiscardedAt" | "launchAttempt">>;
 
 /**
  * A manual state change the State picker offers after the current state: Completed for open work (accept it, or
- * report it finished elsewhere: a person's done report, and Stage stops following its session), and backlog for work
- * that ran (discard the run, ADR 0029); for completed work, back to the status it would show without acceptance
- * ("to review", "ready"...).
+ * report it finished elsewhere: a person's done report, and Stage stops following its session), Closed (a decision
+ * not to do it, ADR 0031), and backlog for work that ran (discard the run, ADR 0029); for completed or closed work,
+ * back to the status it would show without the outcome ("to review", "backlog"...).
  */
 export type StateMove =
   | { kind: "complete"; to: "completed"; detail: string; disabled: boolean }
   | { kind: "report"; to: "completed"; detail: string; disabled: false }
+  | { kind: "close"; to: "closed"; detail: string; disabled: boolean }
   | { kind: "discard"; to: "backlog"; detail: string; disabled: false }
-  | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false };
+  | { kind: "uncomplete"; to: StatusChip; detail: string; disabled: false }
+  | { kind: "reopen"; to: StatusChip; detail: string; disabled: false };
 
-type MoveTask = Pick<Task, "state" | "readiness" | "acceptanceId" | "treeId" | "treeStatus" | "needs" | "runBy" | "agentRun" | "archivedAt"> &
-  Partial<Pick<Task, "runDiscardedAt">>;
+type MoveTask = Pick<Task, "state" | "acceptanceId" | "closedAt" | "treeId" | "treeStatus" | "agentRun">;
 
 /** States whose run a person may discard (the server's discardFrom): not backlog, launching or completed work. */
 const DISCARD_FROM: readonly Task["state"][] = ["done", "failed", "interrupted", "cancelled", "running", "needs_input"];
@@ -70,37 +74,25 @@ export const canDiscardRun = (t: Pick<Task, "state" | "acceptanceId" | "agentRun
 
 /**
  * The task's State moves, in picker order. Work that is agent-run, running or waiting completes only by a report
- * (finished elsewhere); a run that ended offers both accepting it and reporting it. `accepted` holds the tree members
- * with current acceptance (the server clears a completed task's readiness).
+ * (finished elsewhere) and closes only once stopped; a run that ended offers both accepting it and reporting it.
  */
-export function stateMoves(t: MoveTask, accepted: ReadonlySet<number>): StateMove[] {
-  if (t.acceptanceId !== null) {
-    const to = openStatus({ state: t.state, readiness: readinessWithout(t, accepted) });
-    return [{ kind: "uncomplete", to, detail: "clears acceptance", disabled: false }];
-  }
+export function stateMoves(t: MoveTask): StateMove[] {
+  if (t.closedAt !== null) return [{ kind: "reopen", to: openStatus(t), detail: "clears the close", disabled: false }];
+  if (t.acceptanceId !== null) return [{ kind: "uncomplete", to: openStatus(t), detail: "clears acceptance", disabled: false }];
   const report: StateMove[] = canFinishElsewhere(t) ? [{ kind: "report", to: "completed", detail: "finished elsewhere", disabled: false }] : [];
   const discard: StateMove[] = canDiscardRun(t)
     ? [{ kind: "discard", to: "backlog", detail: isActiveState(t.state) ? "stop and discard this run" : "discard this run", disabled: false }]
     : [];
+  const claimed = t.agentRun?.active === true;
+  const blocked = claimed || closeBlock(t) !== null;
+  const close: StateMove[] = [{ kind: "close", to: "closed", detail: claimed ? "release it first" : blocked ? "stop execution first" : "will not be done", disabled: blocked }];
   if (t.agentRun?.active === true || isActiveState(t.state)) {
     const stopFirst: StateMove = { kind: "complete", to: "completed", detail: "stop execution first", disabled: true };
-    return [...(report.length > 0 ? report : [stopFirst]), ...discard];
+    return [...(report.length > 0 ? report : [stopFirst]), ...close, ...discard];
   }
   const detail =
     t.state === "backlog" ? "accept without a run" : t.state === "done" ? "review, then accept" : "accept as it ended";
-  return [{ kind: "complete", to: "completed", detail, disabled: false }, ...report, ...discard];
-}
-
-/** Readiness once acceptance clears, as the server computes it (`readinessSQL`). */
-function readinessWithout(t: MoveTask, accepted: ReadonlySet<number>): Task["readiness"] {
-  if (t.state !== "backlog") return null;
-  const held = (t.runDiscardedAt ?? null) !== null;
-  // A standalone task run by agent reads ready: agents pull it (ADR 0025). A discarded run holds it (ADR 0029).
-  if (t.treeId === null) return t.runBy === "agent" && t.archivedAt === null && !held ? "ready" : null;
-  if (t.treeStatus !== null && t.treeStatus !== "open") return null;
-  if (t.needs.some((id) => !accepted.has(id))) return "blocked";
-  if (held) return null;
-  return t.runBy === "agent" || t.needs.length === 0 ? "ready" : null;
+  return [{ kind: "complete", to: "completed", detail, disabled: false }, ...report, ...close, ...discard];
 }
 
 const isActiveState = (s: Task["state"]) => s === "launching" || s === "running" || s === "needs_input";
@@ -109,6 +101,8 @@ const isEndedState = (s: Task["state"]) => s === "failed" || s === "interrupted"
 
 /** One line under the State picker: what the current state means. `harness` is the task's descriptor (closure copy). */
 export function stateSummary(t: StateTask, now: number = Date.now(), harness?: Pick<HarnessDescriptor, "closures">): string {
+  // Who closed it and why is the provenance line under this one.
+  if (t.closedAt !== null) return `Closed ${relativeTime(t.closedAt, now)}. It accepts no changes; notes are kept. Reopen it to change course.`;
   if (t.acceptanceId !== null) {
     const via = autoCompletedMeta(t.completionProvenance, harness);
     const accepted = t.completedAt === null ? "Accepted" : `Accepted ${relativeTime(t.completedAt, now)}`;
@@ -124,6 +118,7 @@ export function stateSummary(t: StateTask, now: number = Date.now(), harness?: P
   if (t.agentRun?.active === true) return "Agent-run. Stage watches no session; it waits for a report.";
   switch (t.state) {
     case "backlog":
+      if (t.closedNeeds.length > 0) return `Blocked: ${t.closedNeeds.map((id) => `#${id}`).join(", ")} ${t.closedNeeds.length === 1 ? "is" : "are"} closed and never ${t.closedNeeds.length === 1 ? "releases" : "release"} this task. Remove the need or close it.`;
       if (t.readiness === "blocked") return `Waiting on ${waitTarget(t)}.`;
       if ((t.runDiscardedAt ?? null) !== null) {
         const next = t.launchAttempt === undefined ? "Start" : `Start, which runs attempt ${t.launchAttempt + 1}`;

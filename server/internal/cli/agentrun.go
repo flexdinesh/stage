@@ -12,6 +12,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/db"
 )
 
 // Agent-run tasks (ADR 0016): claim, attach, ask, done, fail and release.
@@ -43,7 +44,7 @@ func parseLinks(values []string) ([]agenttools.LinkArg, error) {
 	for _, v := range values {
 		label, url, ok := strings.Cut(v, "=")
 		if !ok || strings.TrimSpace(label) == "" || strings.TrimSpace(url) == "" {
-			return nil, usagef("task done: --link takes LABEL=URL, got %q", v)
+			return nil, usagef("task complete: --link takes LABEL=URL, got %q", v)
 		}
 		out = append(out, agenttools.LinkArg{Label: label, URL: url})
 	}
@@ -104,14 +105,16 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			return err
 		}
 		return c.out(res, func(w io.Writer) { success(w, "Listed on task %d's claim", id) })
-	case "done", "fail":
+	case "close":
+		return runTaskClose(ctx, c, rest, callerArgs)
+	case "complete", "fail":
 		var a agenttools.ReportTaskArgs
 		var summary, summaryFile, branch, worktree, pr, commit string
 		var links list
 		var noComplete bool
 		var rf reporterFlags
 		rf.register(c)
-		if v == "done" {
+		if v == "complete" {
 			c.fs.StringVar(&summary, "summary", "", "outcome summary (- = stdin); becomes the accepted result")
 			c.fs.StringVar(&summaryFile, "summary-file", "", "read the summary from a file")
 			c.fs.StringVar(&branch, "branch", "", "branch the work is on")
@@ -132,8 +135,8 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			return err
 		}
 		a.TaskID = id
-		if v == "done" {
-			a.State = "done"
+		if v == "complete" {
+			a.State = "completed"
 			switch {
 			case c.set("summary-file"):
 				b, err := os.ReadFile(summaryFile)
@@ -149,7 +152,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				summary = string(b)
 			}
 			if strings.TrimSpace(summary) == "" {
-				return usagef("task done: --summary (or --summary-file) is required")
+				return usagef("task complete: --summary (or --summary-file) is required")
 			}
 			a.Summary = summary
 			if c.set("branch") {
@@ -204,15 +207,15 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 			case res.Superseded:
 				warn(w, "%s", res.Message)
 			case res.Replaced:
-				success(w, "Reported task %d done; it was already completed, so this replaced its accepted result", id)
+				success(w, "Reported task %d completed; it was already completed, so this replaced its accepted result", id)
 			case res.AcceptanceID != nil:
-				success(w, "Reported task %d done and completed it", id)
-			case v == "done" && res.Task.AcceptanceID != nil:
+				success(w, "Reported task %d completed", id)
+			case v == "complete" && res.Task.AcceptanceID != nil:
 				warn(w, "Task %d already completed and its review is required; summary recorded as a note", id)
 			case res.ReviewRequired:
-				success(w, "Reported task %d done. Review required: it stays done until a person completes it in Stage", id)
-			case v == "done":
-				success(w, "Reported task %d done; it waits for review", id)
+				success(w, "Reported task %d completed. Review required: it stays done until a person completes it in Stage", id)
+			case v == "complete":
+				success(w, "Reported task %d completed; it waits for review", id)
 			default:
 				success(w, "Reported task %d failed", id)
 			}
@@ -507,4 +510,74 @@ func printTreeBrief(w io.Writer, t client.TreeBrief) {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, t.Brief)
 	}
+}
+
+// runTaskClose is `task close ID --reason TEXT` (ADR 0031): a task that ran
+// is reported closed (a claim or the launched session ends with it); one
+// that never ran is closed directly.
+func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() (agenttools.CallerArgs, error)) error {
+	var reason, requestID string
+	var rf reporterFlags
+	rf.register(c)
+	c.fs.StringVar(&reason, "reason", "", "why the work will not be done (- = stdin)")
+	c.fs.StringVar(&requestID, "request-id", "", "idempotency key (default: derived from the task and reason)")
+	if err := c.parse(rest); err != nil {
+		return err
+	}
+	id, err := c.oneID()
+	if err != nil {
+		return err
+	}
+	if reason == "-" {
+		b, err := io.ReadAll(c.env.Stdin)
+		if err != nil {
+			return err
+		}
+		reason = string(b)
+	}
+	if strings.TrimSpace(reason) == "" {
+		return usagef("task close: --reason is required")
+	}
+	if requestID == "" {
+		sum := sha256.Sum256([]byte(reason))
+		requestID = fmt.Sprintf("close-%d-%x", id, sum[:8])
+	}
+	t, err := c.ops().GetTask(ctx, agenttools.GetTaskArgs{ID: id})
+	if err != nil {
+		return err
+	}
+	if t.State == db.StateBacklog && (t.AgentRun == nil || !t.AgentRun.Active) {
+		res, err := c.ops().CloseTask(ctx, agenttools.CloseTaskArgs{ID: id, Reason: reason, RequestID: requestID})
+		if err != nil {
+			return err
+		}
+		return c.out(res, func(w io.Writer) {
+			if res.Held {
+				success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
+				return
+			}
+			success(w, "Closed task %d", id)
+		})
+	}
+	a := agenttools.ReportTaskArgs{TaskID: id, State: "closed", Summary: reason, RequestID: requestID}
+	a.Reporter = rf.arg(c)
+	if a.CallerArgs, err = callerArgs(); err != nil {
+		return err
+	}
+	res, err := c.ops().ReportTask(ctx, a)
+	if err != nil {
+		return err
+	}
+	return c.out(res, func(w io.Writer) {
+		switch {
+		case res.Replayed:
+			warn(w, "Report already recorded for task %d", id)
+		case res.Superseded:
+			warn(w, "%s", res.Message)
+		case res.ReviewRequired:
+			success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
+		default:
+			success(w, "Closed task %d", id)
+		}
+	})
 }

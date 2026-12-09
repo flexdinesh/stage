@@ -22,20 +22,21 @@ type TreeRow struct {
 	Tasks    int       `json:"tasks"`
 	Levels   int       `json:"levels"`
 	Projects []string  `json:"projects"`
-	// States counts members by state (blocked and ready split backlog);
+	// States counts members by status (blocked and ready split backlog);
 	// zero counts are left out.
 	States      map[string]int `json:"states"`
 	CompletedAt *time.Time     `json:"completedAt,omitempty"`
-	Status      db.TreeStatus  `json:"status"` // open | done | archived
+	Status      db.TreeStatus  `json:"status"` // open | completed | closed
+	Archived    bool           `json:"archived,omitempty"`
 }
 
 func treeRow(t db.TreeSummary) TreeRow {
 	c := t.Counts
 	states := map[string]int{}
 	for k, v := range map[string]int{
-		"blocked": c.Blocked, "ready": c.Ready, "launching": c.Launching, "running": c.Running,
-		"needs_input": c.NeedsInput, "done": c.Done, "completed": c.Completed, "failed": c.Failed,
-		"interrupted": c.Interrupted, "cancelled": c.Cancelled, "backlog": c.Backlog - c.Blocked - c.Ready,
+		"blocked": c.Blocked, "ready": c.Ready, "running": c.Running, "needs_input": c.NeedsInput,
+		"to_review": c.ToReview, "failed": c.Failed, "completed": c.Completed, "closed": c.Closed,
+		"backlog": c.Backlog - c.Blocked - c.Ready,
 	} {
 		if v > 0 {
 			states[k] = v
@@ -43,14 +44,14 @@ func treeRow(t db.TreeSummary) TreeRow {
 	}
 	return TreeRow{
 		ID: t.ID, Title: t.Title, RunBy: t.RunBy, Review: t.Review, Tasks: c.Total, Levels: t.Levels,
-		Projects: t.Projects, States: states, CompletedAt: t.CompletedAt, Status: t.Status,
+		Projects: t.Projects, States: states, CompletedAt: t.CompletedAt, Status: t.Status, Archived: t.ArchivedAt != nil,
 	}
 }
 
 // ListTreesArgs is list_trees.
 type ListTreesArgs struct {
 	All     bool   `json:"all,omitempty" jsonschema:"every tree (status all)"`
-	Status  string `json:"status,omitempty" jsonschema:"active (default: open with a member not accepted) | done (marked done, or every member accepted) | archived | all"`
+	Status  string `json:"status,omitempty" jsonschema:"active (default: open with a member neither completed nor closed) | completed (completed, or every member completed or closed) | closed | archived | finished (not open, archived, or every member finished) | all"`
 	Project string `json:"project,omitempty" jsonschema:"project id or title: trees with a member there; omitted = all projects"`
 	// CompletedFrom widens status active (REST completedFrom).
 	CompletedFrom string `json:"completedFrom,omitempty" jsonschema:"with status active: also open trees whose latest acceptance is at or after it; ISO date or RFC 3339 datetime (no zone = UTC)"`
@@ -145,11 +146,11 @@ func treeReview(s string) (*db.Review, error) {
 
 // UpdateTreeArgs is update_tree.
 type UpdateTreeArgs struct {
-	ID     int64   `json:"id" jsonschema:"tree id"`
-	Title  *string `json:"title,omitempty"`
-	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent (switch to agent before claiming members to run them yourself; back to stage resumes automatic starts)"`
-	Review *string `json:"review,omitempty" jsonschema:"optional | required (members' done reports wait for a person's review); inherited by members without their own"`
-	Status *string `json:"status,omitempty" jsonschema:"done (mark done: remaining tasks never start) | archived | open (reopen or unarchive); not while a member is launching, running or needs input"`
+	ID       int64   `json:"id" jsonschema:"tree id"`
+	Title    *string `json:"title,omitempty"`
+	RunBy    *string `json:"runBy,omitempty" jsonschema:"stage | agent (switch to agent before claiming members to run them yourself; back to stage resumes automatic starts)"`
+	Review   *string `json:"review,omitempty" jsonschema:"optional | required (members' done reports wait for a person's review); inherited by members without their own"`
+	Archived *bool   `json:"archived,omitempty" jsonschema:"true archives (hides from default lists), false unarchives; not while a member is launching, running or needs input"`
 }
 
 func (o *Ops) UpdateTree(ctx context.Context, a UpdateTreeArgs) (client.TreeDetail, error) {
@@ -177,14 +178,34 @@ func (o *Ops) UpdateTree(ctx context.Context, a UpdateTreeArgs) (client.TreeDeta
 		}
 		p["review"] = *rv
 	}
-	if a.Status != nil {
-		st := db.TreeStatus(*a.Status)
-		if !st.Valid() {
-			return client.TreeDetail{}, fmt.Errorf("invalid status %q (want open|done|archived)", *a.Status)
+	if a.Archived != nil {
+		if len(p) == 0 {
+			return o.Client.ArchiveTree(ctx, a.ID, *a.Archived)
 		}
-		p["status"] = st
+		if _, err := o.Client.ArchiveTree(ctx, a.ID, *a.Archived); err != nil {
+			return client.TreeDetail{}, err
+		}
 	}
 	return o.Client.UpdateTree(ctx, a.ID, p)
+}
+
+// FinishTreeArgs is complete_tree and close_tree (ADR 0031).
+type FinishTreeArgs struct {
+	ID        int64  `json:"id" jsonschema:"tree id"`
+	Reason    string `json:"reason,omitempty" jsonschema:"why (required to close: why the remaining work will not be done; up to 16 KiB)"`
+	RequestID string `json:"requestId,omitempty" jsonschema:"idempotency key"`
+}
+
+func (o *Ops) CompleteTree(ctx context.Context, a FinishTreeArgs) (client.TreeDetail, error) {
+	return o.Client.FinishTree(ctx, a.ID, db.TreeCompleted, db.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
+}
+
+func (o *Ops) CloseTree(ctx context.Context, a FinishTreeArgs) (client.TreeDetail, error) {
+	return o.Client.FinishTree(ctx, a.ID, db.TreeClosed, db.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
+}
+
+func (o *Ops) ReopenTree(ctx context.Context, a TreeIDArgs) (client.TreeDetail, error) {
+	return o.Client.ReopenTree(ctx, a.ID)
 }
 
 // DeleteTree deletes an unstarted tree and every member task.

@@ -19,14 +19,14 @@ import { pick } from "../lib/format.ts";
 import { useIdParam, useSearchParam } from "../lib/params.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
-/** Open: not archived and not in a done or archived tree; Closed: done or archived. */
-type Scope = "open" | "closed" | "all";
+/** Open: not archived and not in a completed or closed tree; Finished: archived, or in such a tree. */
+type Scope = "open" | "finished" | "all";
 
-const SCOPE_VALUES: readonly Scope[] = ["open", "closed", "all"];
+const SCOPE_VALUES: readonly Scope[] = ["open", "finished", "all"];
 
 const SCOPES: { value: Scope; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
+  { value: "finished", label: "Finished" },
   { value: "all", label: "All" },
 ];
 
@@ -104,11 +104,11 @@ function ProjectDetail({ id }: { id: number }) {
   const [stateFilter, setStateFilter] = useSearchParam("state", ["", ...TASK_STATES], "");
   const [scope, setScope] = useSearchParam("scope", SCOPE_VALUES, "open");
   const state = pick(TASK_STATES, stateFilter);
-  const closed: TaskListQuery["closed"] = scope === "closed" ? "true" : scope === "all" ? "all" : undefined;
+  const finished: TaskListQuery["finished"] = scope === "finished" ? "true" : scope === "all" ? "all" : undefined;
   const tasks = useTasks({
     project: projectId,
     ...(state === undefined ? {} : { state: [state] }),
-    ...(closed === undefined ? {} : { closed }),
+    ...(finished === undefined ? {} : { finished }),
   });
   const newTask = useNewTask();
   const taskCount = tasks.data?.tasks.length;
@@ -187,8 +187,8 @@ function ProjectDetail({ id }: { id: number }) {
                   emptyText={
                     state !== undefined
                       ? "No tasks in this state."
-                      : scope === "closed"
-                        ? "No done or archived tasks in this project."
+                      : scope === "finished"
+                        ? "No archived tasks or tasks of finished trees in this project."
                         : "No tasks in this project."
                   }
                 />

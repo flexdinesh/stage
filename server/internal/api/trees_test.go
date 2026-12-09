@@ -161,7 +161,7 @@ func TestTreesLifecycle(t *testing.T) {
 	e.must("POST", treePath(tr.ID, "/dissolve"), nil, 204, nil)
 	var dissolved closeTree
 	e.must("GET", treePath(tr.ID), nil, 200, &dissolved)
-	if dissolved.Status != "archived" || dissolved.ClosedAt == nil {
+	if dissolved.Status != "open" || dissolved.ArchivedAt == nil {
 		t.Fatalf("dissolved tree %+v", dissolved)
 	}
 	// It leaves with the tree's run by (agent): a standalone task run by
@@ -191,7 +191,7 @@ func TestTreeCompletionFilterAndSummary(t *testing.T) {
 		} `json:"trees"`
 	}
 	e.must("GET", "/api/trees?completedFrom=2999-01-01", nil, 200, &list)
-	if len(list.Trees) != 1 || list.Trees[0].CompletedAt != nil || list.Trees[0].Counts["done"] != 1 || list.Trees[0].Counts["completed"] != 0 {
+	if len(list.Trees) != 1 || list.Trees[0].CompletedAt != nil || list.Trees[0].Counts["toReview"] != 1 || list.Trees[0].Counts["completed"] != 0 {
 		t.Fatalf("unaccepted tree summary %+v", list)
 	}
 	e.complete(a.ID)

@@ -39,11 +39,7 @@ var Reviews = store.Reviews
 // TreeStatus is a tree's lifecycle.
 type TreeStatus = store.TreeStatus
 
-const (
-	TreeOpen     = store.TreeOpen
-	TreeDone     = store.TreeDone
-	TreeArchived = store.TreeArchived
-)
+const TreeOpen = store.TreeOpen
 
 // TreeStatuses are the valid tree statuses.
 var TreeStatuses = store.TreeStatuses
@@ -123,21 +119,19 @@ func treeTimes(t Tree, members []Task) TreeTimes {
 	return tt
 }
 
-// TreeCounts counts a tree's members by state; Blocked and Ready split
-// backlog by readiness.
+// TreeCounts counts a tree's members by status (ADR 0031); Blocked and
+// Ready split backlog by readiness.
 type TreeCounts struct {
-	Total       int `json:"total"`
-	Backlog     int `json:"backlog"`
-	Blocked     int `json:"blocked"`
-	Ready       int `json:"ready"`
-	Launching   int `json:"launching"`
-	Running     int `json:"running"`
-	NeedsInput  int `json:"needsInput"`
-	Done        int `json:"done"`
-	Completed   int `json:"completed"`
-	Failed      int `json:"failed"`
-	Interrupted int `json:"interrupted"`
-	Cancelled   int `json:"cancelled"`
+	Total      int `json:"total"`
+	Backlog    int `json:"backlog"`
+	Blocked    int `json:"blocked"`
+	Ready      int `json:"ready"`
+	Running    int `json:"running"`
+	NeedsInput int `json:"needsInput"`
+	ToReview   int `json:"toReview"`
+	Failed     int `json:"failed"`
+	Completed  int `json:"completed"`
+	Closed     int `json:"closed"`
 }
 
 // TreeSummary is a tree list row with its member roll-up.
@@ -149,7 +143,8 @@ type TreeSummary struct {
 	Projects []string   `json:"projects"` // member project titles, sorted
 	// Harnesses: member tasks' harness kinds, sorted (the list row's harness marks).
 	Harnesses []string `json:"harnesses"`
-	// CompletedAt: latest acceptance when every member is completed (nil otherwise).
+	// CompletedAt: the latest completion or close once every member is
+	// completed or closed (nil otherwise).
 	CompletedAt *time.Time `json:"completedAt"`
 }
 
@@ -158,10 +153,10 @@ type TreeView = store.TreeView
 
 const (
 	TreeViewActive    = store.TreeViewActive
-	TreeViewDone      = store.TreeViewDone
-	TreeViewArchived  = store.TreeViewArchived
-	TreeViewClosed    = store.TreeViewClosed
 	TreeViewCompleted = store.TreeViewCompleted
+	TreeViewClosed    = store.TreeViewClosed
+	TreeViewArchived  = store.TreeViewArchived
+	TreeViewFinished  = store.TreeViewFinished
 	TreeViewAll       = store.TreeViewAll
 )
 
@@ -191,8 +186,6 @@ type TreePatch struct {
 	Title  Optional[string] `json:"title"`
 	RunBy  Optional[RunBy]  `json:"runBy"`
 	Review Optional[Review] `json:"review"`
-	// Status is applied by SetTreeStatus (UpdateTree ignores it).
-	Status Optional[TreeStatus] `json:"status"`
 }
 
 // TreeLevels groups ids into levels: a task's level is the longest need path
@@ -375,13 +368,14 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 	var latest *time.Time
 	for _, m := range members {
 		c.Total++
-		switch {
-		case m.AcceptanceID != nil:
+		at := m.CompletedAt
+		switch m.Status {
+		case StatusClosed:
+			c.Closed++
+			at = m.ClosedAt
+		case StatusCompleted:
 			c.Completed++
-			if m.CompletedAt != nil && (latest == nil || m.CompletedAt.After(*latest)) {
-				latest = m.CompletedAt
-			}
-		case m.State == StateBacklog:
+		case StatusBacklog:
 			c.Backlog++
 			if m.Readiness != nil && *m.Readiness == ReadinessBlocked {
 				c.Blocked++
@@ -389,20 +383,17 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 			if m.Readiness != nil && *m.Readiness == ReadinessReady {
 				c.Ready++
 			}
-		case m.State == StateLaunching:
-			c.Launching++
-		case m.State == StateRunning:
+		case StatusRunning:
 			c.Running++
-		case m.State == StateNeedsInput:
+		case StatusNeedsInput:
 			c.NeedsInput++
-		case m.State == StateDone:
-			c.Done++
-		case m.State == StateFailed:
+		case StatusToReview:
+			c.ToReview++
+		case StatusFailed:
 			c.Failed++
-		case m.State == StateInterrupted:
-			c.Interrupted++
-		case m.State == StateCancelled:
-			c.Cancelled++
+		}
+		if (m.Status == StatusClosed || m.Status == StatusCompleted) && at != nil && (latest == nil || at.After(*latest)) {
+			latest = at
 		}
 		if !slices.Contains(sum.Projects, m.ProjectTitle) {
 			sum.Projects = append(sum.Projects, m.ProjectTitle)
@@ -413,7 +404,7 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 	}
 	slices.Sort(sum.Projects)
 	slices.Sort(sum.Harnesses)
-	if c.Total > 0 && c.Completed == c.Total {
+	if c.Total > 0 && c.Completed+c.Closed == c.Total {
 		sum.CompletedAt = latest
 	}
 	sum.Levels = len(TreeLevels(idsOf(members), edges))
@@ -431,7 +422,7 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 			return err
 		}
 		if p.RunBy.Set {
-			if err := treeOpen(ctx, tx, id); err != nil {
+			if err := treeFinished(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -447,30 +438,6 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 	return t, nil
 }
 
-// SetTreeStatus marks tree id done, archives it, or reopens it (open). Done
-// and archived need no member launching, running or needing input
-// (Conflict naming it); members keep their states.
-func (s *Store) SetTreeStatus(ctx context.Context, id int64, status TreeStatus) (TreeDetail, error) {
-	err := s.e.Write(ctx, func(tx store.Tx) error {
-		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
-			return err
-		}
-		if err := treeExists(ctx, tx, id); err != nil {
-			return err
-		}
-		if status != TreeOpen {
-			if err := noActiveTask(tx.Trees().ActiveMember(ctx, id)); err != nil {
-				return err
-			}
-		}
-		return setTreeStatus(ctx, tx, id, status)
-	})
-	if err != nil {
-		return TreeDetail{}, err
-	}
-	return s.GetTree(ctx, id)
-}
-
 // noActiveTask: Conflict naming the active task found (ErrNotFound: none).
 func noActiveTask(id int64, state TaskState, err error) error {
 	if errors.Is(err, ErrNotFound) {
@@ -480,25 +447,6 @@ func noActiveTask(id int64, state TaskState, err error) error {
 		return err
 	}
 	return Conflict("#%d is %s: stop it first", id, strings.ReplaceAll(string(state), "_", " "))
-}
-
-// treeOpen: Conflict unless tree id is open (structural changes need an open
-// tree). A missing tree is not checked here.
-func treeOpen(ctx context.Context, tx store.Tx, id int64) error {
-	status, err := tx.Trees().Status(ctx, id)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return nil
-		}
-		return err
-	}
-	switch status {
-	case TreeDone:
-		return Conflict("tree %d is done: reopen it first", id)
-	case TreeArchived:
-		return Conflict("tree %d is archived: unarchive it first", id)
-	}
-	return nil
 }
 
 // DeleteTree deletes a tree and its members only if neither the tree nor
@@ -617,7 +565,7 @@ func (s *Store) StartableInTree(ctx context.Context, treeID int64) ([]int64, err
 		if err := treeExists(ctx, tx, treeID); err != nil {
 			return nil, err
 		}
-		if err := treeOpen(ctx, tx, treeID); err != nil {
+		if err := treeFinished(ctx, tx, treeID); err != nil {
 			return nil, err
 		}
 		return tx.Trees().Startable(ctx, treeID)
@@ -774,7 +722,7 @@ func joinTree(ctx context.Context, tx store.Tx, id, tree int64) error {
 	if cur != nil && *cur == tree {
 		return nil
 	}
-	if err := treeOpen(ctx, tx, tree); err != nil {
+	if err := treeFinished(ctx, tx, tree); err != nil {
 		return err
 	}
 	archived, err := tx.Trees().IsArchived(ctx, id)
@@ -805,7 +753,7 @@ func spliceOutTo(ctx context.Context, tx store.Tx, id int64, destination *int64)
 		return fmt.Errorf("task %d: %w", id, err)
 	}
 	if tree != nil {
-		if err := treeOpen(ctx, tx, *tree); err != nil {
+		if err := treeFinished(ctx, tx, *tree); err != nil {
 			return err
 		}
 	}
@@ -847,7 +795,7 @@ func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
 		return nil
 	}
 	if tree != nil {
-		if err := treeOpen(ctx, tx, *tree); err != nil {
+		if err := treeFinished(ctx, tx, *tree); err != nil {
 			return err
 		}
 	}

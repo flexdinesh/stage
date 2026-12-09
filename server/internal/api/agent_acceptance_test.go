@@ -40,7 +40,7 @@ func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 	report := func(requestID string, complete bool) reportOut {
 		t.Helper()
 		var out reportOut
-		body := map[string]any{"state": "done", "summary": "Shipped " + requestID, "complete": complete, "requestId": requestID}
+		body := map[string]any{"state": "completed", "summary": "Shipped " + requestID, "complete": complete, "requestId": requestID}
 		if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, worker.ID), headers, body, &out); rec.Code != 200 {
 			t.Fatalf("report %s: %d %s", requestID, rec.Code, rec.Body)
 		}
@@ -168,7 +168,7 @@ func TestCompletionNotifiesForAgentsOnly(t *testing.T) {
 	var preview db.CompletionPreview
 	e.must("GET", fmt.Sprintf("/api/tasks/%d/completion-preview", mine.ID), nil, 200, &preview)
 	request := db.AcceptanceRequest{RequestID: "person", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}
-	body := map[string]any{"state": "done", "summary": "Done by the agent.", "requestId": "agent"}
+	body := map[string]any{"state": "completed", "summary": "Done by the agent.", "requestId": "agent"}
 	for range 2 { // an exact replay notifies nothing more
 		e.must("POST", fmt.Sprintf("/api/tasks/%d/complete", mine.ID), request, 200, nil)
 		if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, theirs.ID), workerHeaders(j.Token), body, nil); rec.Code != 200 {

@@ -87,7 +87,7 @@ func lastJournalID(t *testing.T, ctx context.Context) int64 {
 func treeRow(t *testing.T, ctx context.Context, id int64) string {
 	t.Helper()
 	var s string
-	if err := testDB.Pool.QueryRowContext(ctx, `SELECT status||' work='||recorded_work||' rev='||membership_revision||' closed='||(closed_at IS NOT NULL)
+	if err := testDB.Pool.QueryRowContext(ctx, `SELECT status||' work='||recorded_work||' rev='||membership_revision||' closed='||(finished_at IS NOT NULL)||' archived='||(archived_at IS NOT NULL)
  FROM task_trees WHERE id = $1`, id).Scan(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestJournalEventRowsExact(t *testing.T) {
 		"event needs_changed task=- tree=1 src=2 sess=- att=- from=- to=- by=1 m=- Added need #1",
 		"event needs_changed task=- tree=1 src=3 sess=- att=- from=- to=- by=1 m=- Added need #2",
 	})
-	if got := treeRow(t, ctx, tr.ID); got != "open work=0 rev=3 closed=0" {
+	if got := treeRow(t, ctx, tr.ID); got != "open work=0 rev=3 closed=0 archived=0" {
 		t.Fatalf("tree after create: %s", got)
 	}
 
@@ -157,7 +157,7 @@ func TestJournalEventRowsExact(t *testing.T) {
 	if err := testDB.Pool.QueryRowContext(ctx, `SELECT tr.updated_at = j.created_at FROM task_trees tr, journal_entries j WHERE tr.id = $1 AND j.id = $2`, tr.ID, n.ID).Scan(&touched); err != nil {
 		t.Fatal(err)
 	}
-	if !touched || !recordedWork(t, ctx, c.ID) || recordedWork(t, ctx, b.ID) || treeRow(t, ctx, tr.ID) != "open work=1 rev=3 closed=0" {
+	if !touched || !recordedWork(t, ctx, c.ID) || recordedWork(t, ctx, b.ID) || treeRow(t, ctx, tr.ID) != "open work=1 rev=3 closed=0 archived=0" {
 		t.Fatalf("note protection: touched=%v tree=%s", touched, treeRow(t, ctx, tr.ID))
 	}
 
@@ -185,14 +185,23 @@ func TestJournalEventRowsExact(t *testing.T) {
 	}
 
 	since = lastJournalID(t, ctx)
-	for _, st := range []db.TreeStatus{db.TreeDone, db.TreeDone, db.TreeOpen} {
-		if _, err := s.SetTreeStatus(ctx, tr.ID, st); err != nil {
+	for range 2 {
+		if _, err := s.FinishTree(ctx, tr.ID, db.TreeClosed, db.FinishRequest{}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if _, err := s.ReopenTree(ctx, tr.ID); err != nil {
+		t.Fatal(err)
+	}
 	wantRows(t, "tree status", journalRows(t, ctx, since), []string{
-		"event tree_status_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- open -> done",
-		"event tree_status_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- done -> open",
+		"event task_closed task=1 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Closed with its tree by you",
+		"event task_closed task=2 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Closed with its tree by you",
+		"event task_closed task=3 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Closed with its tree by you",
+		"event tree_status_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- open -> closed by you; 3 closed with it",
+		"event task_reopened task=1 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Reopened with its tree by you",
+		"event task_reopened task=2 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Reopened with its tree by you",
+		"event task_reopened task=3 tree=1 src=- sess=- att=- from=- to=- by=1 m=- Reopened with its tree by you",
+		"event tree_status_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- closed -> open by you; 3 reopened with it",
 	})
 
 	// Deleting b splices it out: c inherits a, b's needs go, b leaves.
@@ -220,7 +229,7 @@ func TestJournalEventRowsExact(t *testing.T) {
 		"event task_moved task=- tree=2 src=3 sess=- att=- from=1 to=2 by=1 m=- c",
 		"event needs_changed task=- tree=2 src=3 sess=- att=- from=- to=- by=1 m=- Added need #4",
 	})
-	if got := treeRow(t, ctx, tr2.ID); got != "open work=1 rev=2 closed=0" {
+	if got := treeRow(t, ctx, tr2.ID); got != "open work=1 rev=2 closed=0 archived=0" {
 		t.Fatalf("destination tree: %s", got)
 	}
 
@@ -231,9 +240,9 @@ func TestJournalEventRowsExact(t *testing.T) {
 	}
 	wantRows(t, "remove last", journalRows(t, ctx, since), []string{
 		"event task_moved task=- tree=1 src=1 sess=- att=- from=1 to=- by=1 m=- a",
-		"event tree_status_changed task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- open -> archived",
+		"event tree_archived task=- tree=1 src=- sess=- att=- from=- to=- by=1 m=- emptied",
 	})
-	if got := treeRow(t, ctx, tr.ID); got != "archived work=1 rev=6 closed=1" {
+	if got := treeRow(t, ctx, tr.ID); got != "open work=1 rev=6 closed=0 archived=1" {
 		t.Fatalf("emptied tree: %s", got)
 	}
 
@@ -245,7 +254,7 @@ func TestJournalEventRowsExact(t *testing.T) {
 		"event needs_changed task=- tree=2 src=3 sess=- att=- from=- to=- by=1 m=- Removed need #4",
 		"event task_moved task=- tree=2 src=3 sess=- att=- from=2 to=- by=1 m=- c",
 		"event task_moved task=- tree=2 src=4 sess=- att=- from=2 to=- by=1 m=- d",
-		"event tree_status_changed task=- tree=2 src=- sess=- att=- from=- to=- by=1 m=- open -> archived",
+		"event tree_archived task=- tree=2 src=- sess=- att=- from=- to=- by=1 m=- emptied",
 	})
 
 	// Deleting an unstarted tree writes nothing for it (the task_needs

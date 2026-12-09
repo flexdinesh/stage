@@ -330,7 +330,7 @@ type reportJSON struct {
 	Replayed     bool     `json:"replayed"`
 	// Question: what a needs_input report asked (null otherwise).
 	Question *db.AgentQuestion `json:"question"`
-	// ReviewRequired: the done report left the task done for a person to
+	// ReviewRequired: the done report left the task complete for a person to
 	// review (ADR 0026); Message says so.
 	ReviewRequired bool `json:"reviewRequired"`
 	// Superseded: the caller's session belongs to an earlier or discarded
@@ -353,6 +353,13 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeStrict(r, &in); err != nil {
 		return err
 	}
+	// The wire says completed for a done report (ADR 0031).
+	switch in.State {
+	case db.StateDone:
+		return db.Invalid("state done is now completed")
+	case db.ReportCompleted:
+		in.State = db.StateDone
+	}
 	result, err := s.Engine.Coordinator.ReportTask(r.Context(), id, in)
 	if err != nil {
 		return err
@@ -368,6 +375,8 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case result.Superseded:
 		out.Message = db.SupersededMessage
+	case result.ReviewRequired && in.State == db.ReportClosed:
+		out.Message = db.CloseReviewMessage
 	case result.ReviewRequired:
 		out.Message = db.ReviewRequiredMessage
 	}

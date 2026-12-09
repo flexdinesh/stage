@@ -69,7 +69,7 @@ func caseReviewInheritance(t *testing.T, open Factory) {
 	}
 
 	setState(t, s, ctx, a.ID, db.StateDone)
-	if _, err := s.SetTreeStatus(ctx, tree.ID, db.TreeArchived); err != nil {
+	if _, err := s.SetTreeArchived(ctx, tree.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := s.UpdateTree(ctx, tree.ID, db.TreePatch{Review: db.Optional[db.Review]{Set: true, V: db.ReviewOptional}})

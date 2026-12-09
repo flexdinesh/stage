@@ -262,7 +262,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&a.From, "from", "", "created at or after (ISO date or datetime, UTC)")
 		c.fs.StringVar(&a.To, "to", "", "created before (ISO date or datetime, UTC)")
 		c.fs.StringVar(&a.CompletedFrom, "completed-from", "", "completed (accepted) at or after (ISO date or datetime, UTC)")
-		c.fs.StringVar(&a.Closed, "closed", "", "false|true|all (default false: open tasks only)")
+		c.fs.StringVar(&a.Finished, "finished", "", "false|true|all (default false: open tasks only)")
 		c.fs.StringVar(&a.Readiness, "readiness", "", "ready|blocked: backlog tasks with this readiness")
 		c.fs.IntVar(&a.Limit, "limit", 50, "max rows")
 		if err := c.parse(rest); err != nil {
@@ -503,13 +503,13 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			return errTimeout
 		}
 		return nil
-	case "preview", "complete":
-		return usagef("task %s was removed: report your work with `task done ID --summary TEXT`, which completes it; people complete tasks in the app", v)
+	case "preview", "done":
+		return usagef("task %s was removed: report your work with `task complete ID --summary TEXT`, which completes it; people complete tasks in the app", v)
 	case "respond", "send":
 		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
-	case "claim", "attach", "done", "fail", "release", "ask", "discard-run":
+	case "claim", "attach", "complete", "close", "fail", "release", "ask", "discard-run":
 		return runTaskAgentRun(ctx, c, v, rest)
 	}
 	return missingf("task %s: unknown", v)

@@ -21,7 +21,7 @@ test("duration is null without both ends or for reversed spans", () => {
   assert.equal(duration("nope", "2026-11-10T00:00:00Z"), null);
 });
 
-const task = (id, completedAt) => ({ id, completedAt });
+const task = (id, completedAt, closedAt = null) => ({ id, completedAt, closedAt });
 test("completed trees interleave with completed tasks", () => {
   const merged = mergeCompleted(
     [task(1, "2026-11-10T01:00:00Z")],
@@ -30,5 +30,13 @@ test("completed trees interleave with completed tasks", () => {
   assert.deepEqual(
     merged.map((i) => (i.kind === "task" ? i.task.id : `tree ${i.tree.id}`)),
     ["tree 7", 1],
+  );
+});
+
+test("a closed task sorts by its close time among completed work", () => {
+  const merged = mergeCompleted([task(1, "2026-11-10T01:00:00Z"), task(2, null, "2026-11-10T03:00:00Z")], [{ id: 7, completedAt: "2026-11-10T02:00:00Z" }]);
+  assert.deepEqual(
+    merged.map((i) => (i.kind === "task" ? i.task.id : `tree ${i.tree.id}`)),
+    [2, "tree 7", 1],
   );
 });

@@ -51,6 +51,9 @@ func completionPreview(ctx context.Context, tx store.Tx, id int64) (CompletionPr
 	if task.AcceptanceID != nil {
 		p.BlockedReason = "This task is already completed. Change its state back to accept another result."
 	}
+	if task.ClosedAt != nil {
+		p.BlockedReason = "This task is closed. Reopen it before completing it."
+	}
 	if task.Session != nil {
 		var observed execution.Observation
 		if task.SessionIdentityID != nil {
@@ -301,7 +304,7 @@ func checkLaunchClaim(ctx context.Context, tx store.Tx, t Transition, attempt in
 		return Conflict("Task is completed. Reopen it before starting work.")
 	}
 	if c.TreeID != nil {
-		if err := treeOpen(ctx, tx, *c.TreeID); err != nil {
+		if err := treeFinished(ctx, tx, *c.TreeID); err != nil {
 			return err
 		}
 	}

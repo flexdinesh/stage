@@ -140,7 +140,7 @@ func caseListTaskPages(t *testing.T, open Factory) {
 	yes, no := true, false
 
 	// The walk matches the unpaged list, row for row, at every page size.
-	for _, f := range []db.TaskFilter{{}, {Closed: "all"}, {Closed: "true"}, {NoTree: true}, {Completed: &no}} {
+	for _, f := range []db.TaskFilter{{}, {Finished: "all"}, {Finished: "true"}, {NoTree: true}, {Completed: &no}} {
 		want := all(f)
 		for _, limit := range []int{1, 2, 3, 50} {
 			if got := walkTasks(t, s, ctx, f, limit); !slices.Equal(got, want) {
@@ -182,7 +182,10 @@ func caseListTaskPages(t *testing.T, open Factory) {
 	}
 	for name, call := range map[string]func() error{
 		"garbage cursor": func() error { _, err := s.ListTaskPage(ctx, db.TaskFilter{}, "garbage", 2); return err },
-		"other filter":   func() error { _, err := s.ListTaskPage(ctx, db.TaskFilter{Closed: "all"}, *first.NextCursor, 2); return err },
+		"other filter": func() error {
+			_, err := s.ListTaskPage(ctx, db.TaskFilter{Finished: "all"}, *first.NextCursor, 2)
+			return err
+		},
 		"other sort":     func() error { _, err := s.ListTaskPage(ctx, byCompletion, *first.NextCursor, 2); return err },
 		"limit 0":        func() error { _, err := s.ListTaskPage(ctx, db.TaskFilter{}, "", 0); return err },
 		"limit too big":  func() error { _, err := s.ListTaskPage(ctx, db.TaskFilter{}, "", db.MaxPageLimit+1); return err },
@@ -215,10 +218,10 @@ func caseListTreePages(t *testing.T, open Factory) {
 	marked := tree("marked", false)
 	archived := tree("archived", false)
 	second := tree("second", true)
-	if _, err := s.SetTreeStatus(ctx, marked, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, marked, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetTreeStatus(ctx, archived, db.TreeArchived); err != nil {
+	if _, err := s.SetTreeArchived(ctx, archived, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -232,13 +235,16 @@ func caseListTreePages(t *testing.T, open Factory) {
 	}
 	sorted := func(ids []int64) []int64 { out := slices.Clone(ids); slices.Sort(out); return out }
 
-	if got := sorted(list(db.TreeFilter{View: db.TreeViewClosed})); !slices.Equal(got, sorted([]int64{first, marked, archived, second})) {
+	if got := sorted(list(db.TreeFilter{View: db.TreeViewFinished})); !slices.Equal(got, sorted([]int64{first, marked, archived, second})) {
+		t.Fatalf("finished %v", got)
+	}
+	if got := list(db.TreeFilter{View: db.TreeViewClosed}); !slices.Equal(got, []int64{marked}) {
 		t.Fatalf("closed %v", got)
 	}
 	if got := sorted(list(db.TreeFilter{View: db.TreeViewCompleted})); !slices.Equal(got, sorted([]int64{first, second})) {
 		t.Fatalf("completed %v", got)
 	}
-	for _, f := range []db.TreeFilter{{View: db.TreeViewAll}, {View: db.TreeViewClosed}, {}} {
+	for _, f := range []db.TreeFilter{{View: db.TreeViewAll}, {View: db.TreeViewFinished}, {}} {
 		want := list(f)
 		for _, limit := range []int{1, 2, 50} {
 			if got := walkTrees(t, s, ctx, f, limit); !slices.Equal(got, want) {

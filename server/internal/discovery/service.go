@@ -208,7 +208,7 @@ func (s *Service) syncConnection(ctx context.Context, id int64, freshSessions bo
 	// Sync now can request a fresh session read in addition to inventory.
 	// Background discovery leaves session sampling to the watch runner.
 	if freshSessions {
-		tasks, err := s.store.ListTasks(ctx, db.TaskFilter{Closed: "all"})
+		tasks, err := s.store.ListTasks(ctx, db.TaskFilter{Finished: "all"})
 		if err != nil {
 			return r, errors.Join(append(errs, err)...)
 		}

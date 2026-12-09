@@ -13,9 +13,9 @@ import (
 )
 
 func init() {
-	register("MarkTreeDoneAndReopen", caseMarkTreeDoneAndReopen)
+	register("CloseTreeAndReopen", caseCloseTreeAndReopen)
 	register("ClosedTreeReleasesNothing", caseClosedTreeReleasesNothing)
-	register("ActivityReopensTreeAndUnarchivesTask", caseActivityReopensTreeAndUnarchivesTask)
+	register("ClosedTreeRefusesActivityAndUnarchivesTask", caseClosedTreeRefusesActivityAndUnarchivesTask)
 	register("ArchiveTaskRules", caseArchiveTaskRules)
 	register("DeleteOnlyUnstarted", caseDeleteOnlyUnstarted)
 }
@@ -42,9 +42,9 @@ func wantConflict(t *testing.T, err error, contains string) {
 	}
 }
 
-func listTasks(t *testing.T, s *db.Store, ctx context.Context, closed string) []int64 {
+func listTasks(t *testing.T, s *db.Store, ctx context.Context, finished string) []int64 {
 	t.Helper()
-	ts, err := s.ListTasks(ctx, db.TaskFilter{Closed: closed})
+	ts, err := s.ListTasks(ctx, db.TaskFilter{Finished: finished})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func lastEvent(t *testing.T, s *db.Store, ctx context.Context, id int64) string 
 	return evs[len(evs)-1].Detail
 }
 
-func caseMarkTreeDoneAndReopen(t *testing.T, open Factory) {
+func caseCloseTreeAndReopen(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-1")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
@@ -88,32 +88,46 @@ func caseMarkTreeDoneAndReopen(t *testing.T, open Factory) {
 	tree := *b.TreeID
 	solo := mustTask(t, s, ctx, p.ID, "solo", nil)
 
-	// A running member blocks done and archive (named in the error).
+	// A running member blocks close and archive (named in the error).
 	launch(t, s, ctx, a.ID, "th-a", db.StateRunning)
-	_, err := s.SetTreeStatus(ctx, tree, db.TreeDone)
+	_, err := s.FinishTree(ctx, tree, db.TreeClosed, db.FinishRequest{})
 	wantConflict(t, err, "#1 is running")
-	_, err = s.SetTreeStatus(ctx, tree, db.TreeArchived)
+	_, err = s.SetTreeArchived(ctx, tree, true)
 	wantConflict(t, err, "#1 is running")
 
-	// Cancelled a, unstarted b and c: done keeps member states.
+	// Cancelled a, unstarted b and c: closing closes every member with it.
 	setState(t, s, ctx, a.ID, db.StateCancelled)
-	got, err := s.SetTreeStatus(ctx, tree, db.TreeDone)
-	if err != nil || got.Status != db.TreeDone || got.ClosedAt == nil {
-		t.Fatalf("done %+v %v", got.Tree, err)
+	got, err := s.FinishTree(ctx, tree, db.TreeClosed, db.FinishRequest{Reason: "approach abandoned"})
+	if err != nil || got.Status != db.TreeClosed || got.FinishedAt == nil || got.FinishedBy == nil || *got.FinishedBy != db.ByUser ||
+		got.FinishReason == nil || *got.FinishReason != "approach abandoned" {
+		t.Fatalf("close %+v %v", got.Tree, err)
 	}
-	if st := getTask(t, s, ctx, b.ID); st.State != db.StateBacklog || st.TreeStatus == nil || *st.TreeStatus != db.TreeDone || readiness(st) != "-" {
-		t.Fatalf("member of done tree %+v", st)
+	for _, id := range []int64{a.ID, b.ID, c.ID} {
+		st := getTask(t, s, ctx, id)
+		if st.Status != db.StatusClosed || !st.ClosedWithTree || st.ClosedBy == nil || *st.ClosedBy != db.ByUser ||
+			st.TreeStatus == nil || *st.TreeStatus != db.TreeClosed || readiness(st) != "-" {
+			t.Fatalf("member %d of closed tree %+v", id, st)
+		}
+	}
+	if st := getTask(t, s, ctx, a.ID); st.State != db.StateCancelled {
+		t.Fatalf("closing changed a's execution state %s", st.State)
 	}
 	if got.Deletable {
 		t.Fatal("tree with a launched member is not deletable")
 	}
+	// Closing again replays; completing a closed tree needs a reopen.
+	if again, err := s.FinishTree(ctx, tree, db.TreeClosed, db.FinishRequest{}); err != nil || again.Status != db.TreeClosed {
+		t.Fatalf("close replay %+v %v", again.Tree, err)
+	}
+	_, err = s.FinishTree(ctx, tree, db.TreeCompleted, db.FinishRequest{})
+	wantConflict(t, err, "Reopen the tree first")
 
-	// Members leave the default (open) list; closed and all list them.
+	// Members leave the default (open) list; finished and all list them.
 	if ids := listTasks(t, s, ctx, ""); !slices.Equal(ids, []int64{solo.ID}) {
 		t.Fatalf("open tasks %v", ids)
 	}
 	if ids := listTasks(t, s, ctx, "true"); !slices.Equal(ids, []int64{a.ID, b.ID, c.ID}) {
-		t.Fatalf("closed tasks %v", ids)
+		t.Fatalf("finished tasks %v", ids)
 	}
 	if ids := listTasks(t, s, ctx, "all"); len(ids) != 4 {
 		t.Fatalf("all tasks %v", ids)
@@ -121,40 +135,58 @@ func caseMarkTreeDoneAndReopen(t *testing.T, open Factory) {
 	if ids := listTreeIDs(t, s, ctx, db.TreeViewActive); len(ids) != 0 {
 		t.Fatalf("active trees %v", ids)
 	}
-	if ids := listTreeIDs(t, s, ctx, db.TreeViewDone); !slices.Equal(ids, []int64{tree}) {
-		t.Fatalf("done trees %v", ids)
+	for _, view := range []db.TreeView{db.TreeViewClosed, db.TreeViewFinished} {
+		if ids := listTreeIDs(t, s, ctx, view); !slices.Equal(ids, []int64{tree}) {
+			t.Fatalf("%s trees %v", view, ids)
+		}
+	}
+	if ids := listTreeIDs(t, s, ctx, db.TreeViewCompleted); len(ids) != 0 {
+		t.Fatalf("completed trees %v", ids)
 	}
 
-	// Structural changes need an open tree; rename does not.
+	// A finished tree refuses changes, naming who closed it and why; rename
+	// does not.
 	d := mustTask(t, s, ctx, p.ID, "d", nil)
 	_, err = s.AddToTree(ctx, tree, d.ID, nil)
-	wantConflict(t, err, "is done: reopen it first")
+	wantConflict(t, err, `Tree 1 was closed by a person on `)
+	wantConflict(t, err, `: "approach abandoned". It accepts no changes; notes are kept.`)
 	_, err = s.SetNeeds(ctx, c.ID, []int64{a.ID})
-	wantConflict(t, err, "is done")
-	wantConflict(t, s.RemoveFromTree(ctx, tree, c.ID), "is done")
+	wantConflict(t, err, "accepts no changes")
+	wantConflict(t, s.RemoveFromTree(ctx, tree, c.ID), "accepts no changes")
 	_, err = s.StartableInTree(ctx, tree)
-	wantConflict(t, err, "is done")
+	wantConflict(t, err, "accepts no changes")
 	_, err = s.UpdateTree(ctx, tree, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}})
-	wantConflict(t, err, "is done")
+	wantConflict(t, err, "accepts no changes")
 	_, err = s.CreateTask(ctx, db.NewTask{ConnectionID: dbtest.T3Connection, ProjectID: p.ID, Title: "e", Prompt: "p",
 		TreeID: &tree})
-	wantConflict(t, err, "is done")
+	wantConflict(t, err, "accepts no changes")
 	if _, err := s.UpdateTree(ctx, tree, db.TreePatch{Title: db.Optional[string]{Set: true, V: "renamed"}}); err != nil {
-		t.Fatalf("rename done tree: %v", err)
+		t.Fatalf("rename closed tree: %v", err)
 	}
 
-	// Archive from done, then reopen by hand.
-	if got, err = s.SetTreeStatus(ctx, tree, db.TreeArchived); err != nil || got.Status != db.TreeArchived {
+	// Archive is a flag: the tree stays closed and leaves the closed view.
+	if got, err = s.SetTreeArchived(ctx, tree, true); err != nil || got.ArchivedAt == nil || got.Status != db.TreeClosed {
 		t.Fatalf("archive %+v %v", got.Tree, err)
 	}
 	if ids := listTreeIDs(t, s, ctx, db.TreeViewArchived); !slices.Equal(ids, []int64{tree}) {
 		t.Fatalf("archived trees %v", ids)
 	}
-	if got, err = s.SetTreeStatus(ctx, tree, db.TreeOpen); err != nil || got.Status != db.TreeOpen || got.ClosedAt != nil {
+	if ids := listTreeIDs(t, s, ctx, db.TreeViewClosed); len(ids) != 0 {
+		t.Fatalf("closed trees while archived %v", ids)
+	}
+	if got, err = s.SetTreeArchived(ctx, tree, false); err != nil || got.ArchivedAt != nil {
+		t.Fatalf("unarchive %+v %v", got.Tree, err)
+	}
+
+	// Reopen: the tree and the members closed with it.
+	if got, err = s.ReopenTree(ctx, tree); err != nil || got.Status != db.TreeOpen || got.FinishedAt != nil || got.FinishedBy != nil {
 		t.Fatalf("reopen %+v %v", got.Tree, err)
 	}
-	if st := getTask(t, s, ctx, b.ID); readiness(st) != "blocked" {
-		t.Fatalf("reopened member readiness %s", readiness(st))
+	if st := getTask(t, s, ctx, b.ID); st.ClosedAt != nil || readiness(st) != "blocked" {
+		t.Fatalf("reopened member %+v readiness %s", st, readiness(st))
+	}
+	if st := getTask(t, s, ctx, a.ID); st.Status != db.StatusFailed || st.ClosedAt != nil {
+		t.Fatalf("reopened cancelled member %+v", st)
 	}
 }
 
@@ -171,23 +203,23 @@ func caseClosedTreeReleasesNothing(t *testing.T, open Factory) {
 	if ids, err := s.LaunchableTasks(ctx); err != nil || !slices.Equal(ids, []int64{b.ID}) {
 		t.Fatalf("launchable while open %v %v", ids, err)
 	}
-	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, *b.TreeID, db.TreeCompleted, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	if ids, err := s.LaunchableTasks(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("launchable in done tree %v %v", ids, err)
+		t.Fatalf("launchable in completed tree %v %v", ids, err)
 	}
-	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{}); err != nil {
-		t.Fatal(err)
+	if st := getTask(t, s, ctx, a.ID); st.Status != db.StatusCompleted {
+		t.Fatalf("completed member %+v", st)
 	}
-	// Manual mode: no ready episode while closed.
-	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeOpen); err != nil {
+	// Run by agent: no ready episode while archived.
+	if _, err := s.ReopenTree(ctx, *b.TreeID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateTree(ctx, *b.TreeID, db.TreePatch{RunBy: db.Optional[db.RunBy]{Set: true, V: db.RunByAgent}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeArchived); err != nil {
+	if _, err := s.SetTreeArchived(ctx, *b.TreeID, true); err != nil {
 		t.Fatal(err)
 	}
 	if ids, err := s.MarkReady(ctx); err != nil || len(ids) != 0 {
@@ -195,27 +227,21 @@ func caseClosedTreeReleasesNothing(t *testing.T, open Factory) {
 	}
 }
 
-func caseActivityReopensTreeAndUnarchivesTask(t *testing.T, open Factory) {
+func caseClosedTreeRefusesActivityAndUnarchivesTask(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-1")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", []int64{a.ID})
 	launch(t, s, ctx, a.ID, "th-a", db.StateCancelled)
-	if _, err := s.SetTreeStatus(ctx, *b.TreeID, db.TreeDone); err != nil {
+	if _, err := s.FinishTree(ctx, *b.TreeID, db.TreeClosed, db.FinishRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	// Finishing execution leaves the tree closed.
-	setState(t, s, ctx, a.ID, db.StateDone)
-	if st := getTask(t, s, ctx, b.ID); *st.TreeStatus != db.TreeDone {
-		t.Fatalf("done transition reopened %+v", st)
-	}
-	setState(t, s, ctx, a.ID, db.StateRunning)
+	// A closed member refuses state changes; the tree stays closed.
+	_, err := s.TransitionTask(ctx, db.Transition{TaskID: a.ID, To: db.StateRunning})
+	wantConflict(t, err, "Task #1 was closed by a person")
 	tree, err := s.GetTree(ctx, *b.TreeID)
-	if err != nil || tree.Status != db.TreeDone || tree.ClosedAt == nil {
+	if err != nil || tree.Status != db.TreeClosed || tree.FinishedAt == nil {
 		t.Fatalf("activity reopened closed tree %+v %v", tree.Tree, err)
-	}
-	if ev := lastEvent(t, s, ctx, a.ID); ev == "tree reopened: became running" {
-		t.Fatalf("event %q", ev)
 	}
 
 	solo := mustTask(t, s, ctx, p.ID, "solo", nil)

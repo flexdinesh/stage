@@ -52,7 +52,7 @@ func (e *env) acceptSession(thread string) {
 	_ = e.fake.SetStatus(thread, t3.StatusCompleted)
 	_ = e.fake.Settle(thread)
 	e.poll()
-	tasks, err := e.store.ListTasks(context.Background(), db.TaskFilter{Closed: "all"})
+	tasks, err := e.store.ListTasks(context.Background(), db.TaskFilter{Finished: "all"})
 	if err != nil {
 		e.t.Fatal(err)
 	}
