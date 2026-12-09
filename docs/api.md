@@ -546,8 +546,9 @@ Refresh workspace catalogs, organize newly discovered rows and refresh task-owne
   `archivedAt` and `aliases`. The destination response on
   `GET /api/projects?view=destinations` and MCP `list_projects` includes
   these summaries in `groups`. Destination summaries and human catalog
-  rows include `groupProjectId`. The existing `projectId` identifies
-  the legacy binding's project.
+  rows include `groupProjectId`, the workspace's project. Destination
+  summaries omit the legacy binding's project, which a membership edit
+  leaves behind. Human catalog rows keep it as `projectId`.
 - `POST /api/project-groups/membership` lets an active member or a
   scoped agent preview an edit with `{connectionId, workspaceId, targetProjectId}`.
   Supply an existing project ID to group the row there. Use null to
@@ -590,7 +591,7 @@ Scoped agent reads return project summaries and the scoped destination
 projection. Human callers get the same projection with
 `GET /api/projects?view=destinations`. It includes `destinations`, an array
 of `{connectionId, workspaceId, title, connectionLabel, machineLabel,
-discriminator?, projectId?, groupProjectId?, available, reason?}`. Use the exact
+discriminator?, groupProjectId?, available, reason?}`. Use the exact
 pair of an available destination for selection. A listed workspace its harness
 will not launch in (for example, a folder not trusted in Claude Code) has
 `available: false` and `reason` in the harness's words. A short discriminator distinguishes repeated display
@@ -660,7 +661,7 @@ resolves the row by native ID and root, and groups it like any discovered
 workspace. 201 returns `{workspace, group: {id, title}, existing,
 message?, facts?}`. `workspace` is the destination projection
 (`connectionId`, `workspaceId`, `title`, `connectionLabel`,
-`machineLabel`, `projectId?`, `groupProjectId?`, `available`) plus `path`
+`machineLabel`, `groupProjectId?`, `available`) plus `path`
 for humans. `existing` is true when the harness already had the target.
 Agent responses omit `path`, `message` and `facts`.
 
@@ -1709,7 +1710,10 @@ uses its template's pair. A cron fire with an unavailable pin records a
 skipped run and its reason.
 
 Older clients should replace `bindingId` and project-only launch requests
-with an exact pair selected from the destination summary. Use
+with an exact pair selected from the destination summary. A project-only
+request still translates the project's primary legacy binding on that
+connection, unless its workspace now belongs to another project's group: a
+moved workspace is never pinned through the binding it left. Use
 `stage projects ls --json` or MCP `list_projects`, then pass
 `--connection ID --workspace-id ID` in the CLI or
 `{connectionId, workspaceId}` in MCP. Capabilities take `workspaceId`
@@ -1928,7 +1932,7 @@ Reply budget per need: `min(4000, max(1000, 8000 / sources))` Unicode characters
 - A caller-aware tool takes `callerSession: {connectionId, externalSessionId}`. Besides it, three generic channels name the caller, each in the form `<connectionId>:<externalSessionId>`: the `Stage-Caller-Session` header on an HTTP MCP request (malformed: 400), the `STAGE_CALLER_SESSION` environment variable for the CLI (one process, one session; a stdio MCP server ignores it, being shareable across sessions), and harness request metadata: a harness descriptor's `attribution.metaKeys` (OpenCode: `ai.opencode/sessionID`) in an MCP request's `_meta`, resolved to that harness's active configured connection on the caller's machine (`GET /api/connections/resolve`). The weakest source is the harness's session variable (`attribution.env`: T3 `T3CODE_THREAD_ID`, OpenCode `OPENCODE_SESSION_ID`), which the CLI and `stage mcp` read from their own environment (they run as the agent's child processes; HTTP MCP never does) and resolve the same way, cached per process. Several harness variables set resolve by each harness's `attribution.precedence`: a variable whose `owns` conditions match the environment wins (several owning: none wins); otherwise variables whose `yields` conditions match drop out and the one left wins. Several left, or none of the winner's connections on the machine, name no caller, and `get_context` says why in `callerWarning`; all yielding names none without a warning. Order: a per-call claim (metadata or header), then an explicit caller (which must agree with a claim; disagreeing is an error), then `STAGE_CALLER_SESSION` (CLI only), then the harness variable. `get_context` reports the winner in `sessionSource` (`request`, `argument`, `STAGE_CALLER_SESSION` or the variable's name). Unknown context leaves the origin empty. CLI also takes `--caller-connection ID --caller-session ID`. The launch instructions tell an agent how its harness names its session (the descriptor's caller hint).
 - Agents on a remote machine use the same interfaces unchanged through the worker's agent gateway ([runtime.md](runtime.md#agent-gateway)): it owns that machine's default socket, so `stage` and `stage mcp` find it with no `--url`, and an opt-in TCP listener serves HTTP MCP. Caller attribution works as above; the main server also records the forwarding machine (`sourceMachineId`). The launch instructions of a session on a remote machine name the gateway, never `STAGE_PUBLIC_URL`: its TCP listener when the worker reported one (`the HTTP API at http://127.0.0.1:7381/api (MCP at …/mcp) on this machine's Stage agent gateway`), else its socket with a `curl --unix-socket` hint, else the gateway without an address. Sessions on the main server's machine keep `STAGE_PUBLIC_URL`.
 - `GET /api/connections/resolve?harness=KIND` returns the active configured connection of KIND (the `GET /api/connections` row) on the request's machine: the forwarding machine of a request through a worker's agent gateway, else the server's. 400 unknown kind; 404 `{error, code: "no_active_connection"}` when the machine has none.
-- `GET /api/connections/:connectionId/sessions/:id/context` returns session, task, current project, title and available links. The task is the one the session runs, else the newest open claim it holds (create-and-claim, see "Agent-run tasks"); both read Stage storage. Otherwise the session is unowned: the route previews it, which requires explicit lookup and verified workspace evidence to resolve its project context.
+- `GET /api/connections/:connectionId/sessions/:id/context` returns session, task, current project, title and available links. The task is the one the session runs, else the newest open claim it holds (create-and-claim, see "Agent-run tasks"); both read Stage storage. Otherwise the session is unowned: the route previews it, which requires explicit lookup and verified workspace evidence to resolve its project context: the workspace's current group, else its active legacy binding (humans also get its historical project).
 - `get_context` returns the caller task's saved `workspaceId` when available. Its legacy `bindingId` is historical context.
 - Task and schedule writes accept the exact `connectionId` and `workspaceId`. The caller session supplies provenance. It grants no access or launch destination.
 - `list_projects` includes the scoped destination summary. `list_models {connectionId, workspaceId?}` returns capabilities. `executionConfig` uses the selected workspace's model, option values, permission and mode.

@@ -217,7 +217,6 @@ export interface GroupEdit {
 export interface Destination {
   connectionId: number;
   workspaceId: string;
-  projectId?: number;
   groupProjectId?: number;
   title: string;
   connectionLabel: string;

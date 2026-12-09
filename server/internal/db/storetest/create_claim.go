@@ -125,9 +125,8 @@ func caseCreateClaimedTaskRefusal(t *testing.T, open Factory) {
 	}
 }
 
-// caseSessionProjectPreview: the preview names the project actively bound
-// to the session's workspace; with history, also the workspace's current
-// group; else none.
+// caseSessionProjectPreview: the preview names the workspace's current
+// group, else the project actively bound to it; else none.
 func caseSessionProjectPreview(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	connection := int64(dbtest.T3Connection)
@@ -154,8 +153,8 @@ func caseSessionProjectPreview(t *testing.T, open Factory) {
 	if p, err := s.SessionProjectPreview(ctx, binding(grouped), true); err != nil || p.ID != groupID {
 		t.Fatalf("grouped preview: %+v %v", p, err)
 	}
-	if _, err := s.SessionProjectPreview(ctx, binding(grouped), false); !errors.Is(err, db.ErrNotFound) {
-		t.Fatalf("grouped preview without history: %v", err)
+	if p, err := s.SessionProjectPreview(ctx, binding(grouped), false); err != nil || p.ID != groupID {
+		t.Fatalf("grouped preview without history: %+v %v", p, err)
 	}
 	unknown := db.ProjectBinding{ConnectionID: connection, ExternalProjectID: "nowhere", Workspace: "/w/nowhere"}
 	if _, err := s.SessionProjectPreview(ctx, unknown, true); !errors.Is(err, db.ErrNotFound) {

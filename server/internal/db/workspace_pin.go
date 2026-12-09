@@ -125,6 +125,13 @@ func legacyDestination(ctx context.Context, tx store.Tx, project, connection int
 	var pin *WorkspacePin
 	for _, b := range p.Bindings {
 		if b.ConnectionID == connection && b.ConnectionActive && b.Primary && b.Status == "available" {
+			moved, err := groupedElsewhere(ctx, tx, project, b)
+			if err != nil {
+				return nil, err
+			}
+			if moved {
+				continue
+			}
 			if pin != nil {
 				return nil, nil
 			}
@@ -132,6 +139,20 @@ func legacyDestination(ctx context.Context, tx store.Tx, project, connection int
 		}
 	}
 	return pin, nil
+}
+
+// groupedElsewhere reports whether a binding's workspace now belongs to
+// another project's group (a person moved it, or grouping placed it there).
+// Such a legacy binding no longer selects the workspace for its project.
+func groupedElsewhere(ctx context.Context, tx store.Tx, project int64, b ProjectBinding) (bool, error) {
+	_, group, err := tx.Projects().WorkspaceProjectReferences(ctx, b)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return group != nil && *group != project, nil
 }
 
 // creationDestination runs under the identity lock. When the caller leaves

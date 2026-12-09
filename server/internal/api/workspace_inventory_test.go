@@ -180,8 +180,18 @@ func TestConnectionInventoryAccessAndProjection(t *testing.T) {
 		if dest.Title == "Build" && dest.Discriminator == "" {
 			t.Fatalf("same-name destination needs a discriminator: %+v", dest)
 		}
-		if dest.WorkspaceID == byRoot[privateRoot+"two"] && dest.ProjectID != nil {
-			t.Fatalf("unbound workspace became a binding: %+v", dest)
+	}
+	// Destinations name only the group: a legacy binding's project would
+	// steer agents to a project the workspace may have left.
+	var raw struct {
+		Destinations []map[string]json.RawMessage `json:"destinations"`
+	}
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, dest := range raw.Destinations {
+		if _, ok := dest["projectId"]; ok {
+			t.Fatalf("destination exposes the legacy binding project: %s", dest["workspaceId"])
 		}
 	}
 	var detail db.ProjectSummary

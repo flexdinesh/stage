@@ -254,7 +254,7 @@ func (s *server) addedResult(ctx context.Context, conn db.HarnessConnection, d h
 	return workspaceAddResult{
 		Workspace: addedWorkspace{
 			Destination: db.Destination{
-				ConnectionID: conn.ID, WorkspaceID: row.WorkspaceID, ProjectID: row.ProjectID, GroupProjectID: &project.ID,
+				ConnectionID: conn.ID, WorkspaceID: row.WorkspaceID, GroupProjectID: &project.ID,
 				Title:           db.WorkspaceTitle(row.Title, row.Workspace),
 				ConnectionLabel: db.SummarizeConnection(conn, d.Name).Label,
 				MachineLabel:    cmp.Or(m.Label, "This computer"), Available: true,
