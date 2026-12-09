@@ -27,6 +27,7 @@ export const keys = {
   preferences: ["preferences"],
   me: ["me"],
   health: ["health"],
+  agentSetup: ["agent-setup"],
   badge: ["badge"],
   notifications: ["notifications"],
   schedules: ["schedules"],

@@ -137,13 +137,11 @@ Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI ge
 
 | Command | Does |
 |---|---|
-| `stage setup [--claude] [--codex] [--opencode] [--mcp]` | the Stage skill and an instruction pointer for every agent found (or those named), then a check; `--mcp` also registers stdio MCP with Claude Code and Codex |
-| `stage setup --check` | report only: CLI on `PATH`, server, caller detection, per-agent skill and MCP; exit 1 on problems |
-| `stage setup skill [--claude] [--codex] [--opencode]` | the skill only |
+| `stage setup [--claude] [--codex] [--opencode] [--mcp]` | print how to set up agents on this machine (the Stage skill command and the instructions snippet; it writes neither), then a check; `--mcp` also registers stdio MCP with Claude Code and Codex |
+| `stage setup --check` | report only: CLI on `PATH`, server, caller detection, per-agent MCP; exit 1 on problems |
 | `stage setup mcp [--claude] [--codex] [--http \| --credential-file FILE] [--profile runner]` | register MCP only. Use a private credential file for shared stdio MCP over the network |
-| `stage setup instructions [--claude] [--codex] [--file PATH]` | the instruction pointer only |
 
-Agents are found by their command on `PATH` or their config directory. The skill is `SKILL.md` in `~/.claude/skills/stage/` (Claude Code) and `~/.agents/skills/stage/` (Codex and OpenCode). The instruction pointer is a two-line block in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`.
+Agents are found by their command on `PATH` or their config directory. Install the Stage skill yourself with `npx skills add flexdinesh/stage -g` (drop `-g` for one project; `npx skills update` refreshes it), and add the printed snippet to `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`. `stage install` and `stage update` print the same guide.
 
 ## Harness
 

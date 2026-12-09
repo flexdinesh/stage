@@ -72,64 +72,10 @@ const runnerGuide = `You work Stage tasks. Stage owns tasks, trees, accepted res
 - Planning tools (creating tasks, trees and schedules) are in the full profile.`
 
 // Guide is the agent workflow guidance naming cli, the CLI installed on
-// PATH (install.CLIName): MCP server instructions, `stage guide`, and the
-// block `stage setup instructions` writes.
+// PATH (install.CLIName): MCP server instructions and `stage guide`. The
+// Stage skill (skills/stage/SKILL.md) repeats it for the stage CLI.
 func Guide(cli string) string {
 	return strings.ReplaceAll(guide, "{cli}", cli)
-}
-
-// skill is the Agent Skill (SKILL.md) `stage setup` installs: the guide,
-// led by how to use it through the CLI; {cli} is the installed CLI's name.
-const skill = `---
-name: {cli}
-description: Use Stage, the task queue, through the {cli} CLI. Use when the user mentions Stage, a Stage task, tree, schedule or journal, a Stage link (…/tasks/<id>, …/trees/<id>), a <stage-journal> block, asks to queue, plan, fan out, schedule or track work for later or for other agents, or asks you to pick up, run or continue a Stage task or tree yourself, or what Stage work is ready to take.
----
-
-# Stage
-
-Stage owns projects, tasks, trees (dependencies), accepted results, schedules and journals. Drive it with the {cli} CLI:
-
-- ` + "`{cli} context`" + `: your session (detected from your harness), project, owning task and tree.
-- ` + "`{cli} task|tree|schedule ...`" + `, ` + "`{cli} task|tree notes ID [add]`" + `, ` + "`{cli} show REF`" + `: typed commands; ` + "`{cli} help`" + ` lists them.
-- ` + "`{cli} tools`" + ` lists every tool named below, ` + "`{cli} tools NAME`" + ` shows its input schema, and ` + "`{cli} call NAME '{\"id\": 12}'`" + ` (or ` + "`-`" + ` for stdin) runs it and prints JSON.
-- ` + "`{cli} next [--claim]`" + `, ` + "`{cli} tree next ID`" + `, ` + "`{cli} tree show ID --brief`" + `, ` + "`{cli} task show ID --brief`" + `, ` + "`{cli} tree edit ID --run-by agent`" + `, ` + "`{cli} task claim ID [--as LABEL --harness NAME --session-url URL]`" + `, ` + "`{cli} task attach ID`" + `, ` + "`{cli} task ask ID --question TEXT --wait`" + `, ` + "`{cli} task complete ID --summary TEXT`" + `, ` + "`{cli} task fail ID --reason TEXT`" + `, ` + "`{cli} task release ID`" + `: run tasks yourself and keep Stage's status current (see Workflow).
-- ` + "`{cli} mcp --profile runner`" + `: MCP with only the tools for working tasks; ` + "`{cli} task show ID --brief`" + ` is self-contained, to hand a task to an agent without this skill.
-- ` + "`{cli} status`" + `: which server the CLI reaches. If none is reachable, say so and continue; never install one.
-
-## Workflow
-
-`
-
-// runTree is the skill's Run a tree section, after the guide: how an agent
-// handed a tree (Copy for agent's prompt) coordinates it or works it solo.
-const runTree = `
-
-## Run a tree
-
-A person may hand you a tree with "Run Stage tree #N (link) with the Stage skill". Coordinate it when your harness can start other sessions or subagents; otherwise work it solo. Either way Stage records every claim and report, so the user follows the tree in Stage.
-
-Start
-- Read the tree: get_tree {id, brief: true} ({cli} tree show ID --brief): members, needs, levels (members on one level may run in parallel), prompts and accepted results.
-- It must be run by agent. If it is run by Stage, switch it (update_tree {id, runBy: "agent"}, {cli} tree edit ID --run-by agent) only when the user asked you to run it; otherwise ask.
-
-Coordinator (your harness can start sessions or subagents)
-- Don't claim or work the tasks yourself: you dispatch, watch and report to the user.
-- Loop: list the ready members (list_ready {treeId}, {cli} tree next ID). For each, start a new session or subagent and give it only that task's pickup line: "Pick up Stage task #N (<task link>): claim it, do the work, then report done with a summary." A worker without Stage's CLI, MCP or this skill gets the self-contained brief instead (get_task {id, brief: true}, {cli} task show ID --brief).
-- Each worker claims its task, works it and reports it (report_task, {cli} task complete|fail ID). Ask workers to pass a reporter label ({cli} task claim ID --as LABEL) so the user tells them apart; subagents that share your session especially. A second session helping on a claimed task lists itself with attach_session ({cli} task attach ID).
-- Run members on one level in parallel, a few at a time unless the user gives a limit. Start a member only once every task it needs is completed in Stage: list_ready only lists those.
-- Wait for what you started (wait_task {id}, {cli} task wait ID, or your harness's own wait), then list ready members again and dispatch the next ones.
-- Review required (the tree's or a task's): a done report leaves the task complete for a person to complete, and its dependents wait for that. Tell the user what awaits review rather than waiting silently.
-- A failed task or a worker's question: tell the user what happened and what you suggest. Don't retry blindly or answer a question meant for the user.
-- Record conclusions as a tree note (append_note {treeId, sourceTaskId}). Stop when every member is completed, or when what remains waits on the user, and say which.
-
-Solo (no way to start sessions)
-- Loop: take the next ready member (claim_next {treeId}, {cli} next --tree ID --claim), do the work, report it completed with a summary and evidence ({cli} task complete ID --summary TEXT), repeat.
-- Nothing ready while members still run elsewhere or await review: wait (wait_task) or stop and tell the user what remains.
-`
-
-// Skill is the SKILL.md `stage setup` writes for agents, naming cli.
-func Skill(cli string) string {
-	return strings.ReplaceAll(skill, "{cli}", cli) + Guide(cli) + strings.ReplaceAll(runTree, "{cli}", cli)
 }
 
 // RunnerGuide is the runner profile's MCP server instructions, naming cli.

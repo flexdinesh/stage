@@ -8,6 +8,7 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { invalidateWork, keys, useHarnesses, useMachines, useMe, usePreferences } from "../api/queries.ts";
 import { type NotificationEvent, type Preferences } from "../api/types.ts";
 import { harnessStatusKeys } from "../harnesses/index.ts";
+import { AgentsPanel } from "../components/AgentsPanel.tsx";
 import { InfoPanel } from "../components/InfoPanel.tsx";
 import { AddMachineDrawer, MachinesPanel } from "../components/Machines.tsx";
 import { useStatusAlert } from "../components/StatusRow.tsx";
@@ -318,7 +319,7 @@ function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: string
   );
 }
 
-/** /settings: the user, appearance and Info. New-task defaults live with each connection (Connections). */
+/** /settings: the user, appearance, Info and Agents. New-task defaults live with each connection (Connections). */
 export function SettingsGeneralPage() {
   const shared = useSharedAccount();
   return (
@@ -329,6 +330,7 @@ export function SettingsGeneralPage() {
         <ThemeCard />
         <ServersCard />
         <InfoPanel />
+        <AgentsPanel />
       </div>
     </>
   );

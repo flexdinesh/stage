@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,12 +12,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/harness"
-)
-
-// Instruction block markers (setup instructions replaces between them).
-const (
-	blockBegin = "<!-- stage:begin -->"
-	blockEnd   = "<!-- stage:end -->"
 )
 
 // mcpName is the MCP server name registered with agents (the harness
@@ -33,12 +25,8 @@ func runSetup(ctx context.Context, env Env, args []string) error {
 		return setupAgents(ctx, env, rest)
 	case "mcp":
 		return setupMCP(ctx, env, rest)
-	case "instructions":
-		return setupInstructions(env, rest)
-	case "skill":
-		return setupSkill(env, rest)
 	}
-	return usagef("setup: want no verb, skill, mcp or instructions")
+	return usagef("setup: want no verb or mcp")
 }
 
 // setupMCP registers the stdio server (or the HTTP endpoint with --http) in
@@ -203,101 +191,12 @@ func register(env Env, tool string, args []string) error {
 	return nil
 }
 
-// instructionsBlock is the marked block written to agent instruction
-// files: a pointer to the skill and the guide, so the full guide is not in
-// every session's context.
-func instructionsBlock(cli string) string {
-	return blockBegin + "\n## stage (task queue)\n\n" +
-		"Stage tracks tasks, trees, journals and schedules for agents. Use the `" + cli + "` skill, or run `" + cli + " guide` for the workflow and `" + cli + " help` for commands.\n" +
-		blockEnd + "\n"
-}
-
-// upsertBlock replaces the marked block in content, or appends it.
-func upsertBlock(content, cli string) string {
-	block := instructionsBlock(cli)
-	if i := strings.Index(content, blockBegin); i >= 0 {
-		if j := strings.Index(content[i:], blockEnd); j >= 0 {
-			end := i + j + len(blockEnd)
-			if end < len(content) && content[end] == '\n' {
-				end++
-			}
-			return content[:i] + block + content[end:]
-		}
-	}
-	if content != "" && !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-	if content != "" {
-		content += "\n"
-	}
-	return content + block
-}
-
-// setupInstructions writes the guide block into the global agent
-// instruction files (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md; default both)
-// or --file. A target whose directory does not exist is skipped.
-func setupInstructions(env Env, args []string) error {
-	c := newCmd(env, "setup instructions")
-	var claude, codex bool
-	var file string
-	c.fs.BoolVar(&claude, "claude", false, "~/.claude/CLAUDE.md")
-	c.fs.BoolVar(&codex, "codex", false, "~/.codex/AGENTS.md")
-	c.fs.StringVar(&file, "file", "", "write this file instead")
-	if err := c.parse(args); err != nil {
-		return err
-	}
-	var targets []string
-	if file != "" {
-		targets = []string{file}
-	} else {
-		if !claude && !codex {
-			claude, codex = true, true
-		}
-		if claude {
-			targets = append(targets, filepath.Join(env.Home, ".claude", "CLAUDE.md"))
-		}
-		if codex {
-			targets = append(targets, filepath.Join(env.Home, ".codex", "AGENTS.md"))
-		}
-	}
-	for _, path := range targets {
-		if st, err := os.Stat(filepath.Dir(path)); err != nil || !st.IsDir() {
-			warn(env.stdout(), "Skipped %s: directory missing", path)
-			continue
-		}
-		if err := upsertInstructions(env, path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// upsertInstructions writes the instruction pointer block into path.
-func upsertInstructions(env Env, path string) error {
-	cur, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	next := upsertBlock(string(cur), env.cliName())
-	if next == string(cur) {
-		unchanged(env.stdout(), path)
-		return nil
-	}
-	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
-		return err
-	}
-	success(env.stdout(), "Wrote %s", path)
-	return nil
-}
-
 const setupUsage = `  stage setup [--claude] [--codex] [--opencode] [--mcp [--profile runner]] [--check]
-                                      set up agents on this machine (default: those found): the
-                                      Stage skill and an instruction pointer (--mcp: also stdio MCP for
-                                      Claude Code and Codex), then check CLI, server and caller;
-                                      --check writes nothing (exit 1 on problems)
-  stage setup skill [--claude] [--codex] [--opencode]   the Stage skill only
+                                      print how to set up agents on this machine (the Stage skill
+                                      via npx skills, an instructions snippet), --mcp: register
+                                      stdio MCP for Claude Code and Codex; then check CLI, server,
+                                      caller and MCP; --check prints only the check (exit 1 on problems)
   stage setup mcp [--claude] [--codex] [--http | --credential-file FILE] [--profile runner]
                                       register Stage MCP; --profile runner lists only the tools for
                                       working tasks (default full)
-  stage setup instructions [--claude] [--codex] [--file PATH]
 `

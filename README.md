@@ -65,11 +65,12 @@ Stage starts in personal mode. Anyone who can reach a personal listener on your 
 
 ## For agents
 
-Set up your agents once per machine:
+Set up your agents once on each machine with Stage (the server's or a worker's). `stage install` prints the same steps; Stage installs neither the skill nor the snippet itself:
 
 ```sh
-stage setup                # the Stage skill for Claude Code, Codex and OpenCode, then a check
-stage setup --mcp          # optional: also register stdio MCP (Claude Code, Codex)
+npx skills add flexdinesh/stage -g   # the Stage skill (Claude Code, Codex, OpenCode, ...)
+stage setup                          # prints the snippet for ~/.claude/CLAUDE.md or ~/.codex/AGENTS.md, then a check
+stage setup --mcp                    # optional: also register stdio MCP (Claude Code, Codex)
 ```
 
 Then a session can queue and link work itself through the CLI (`stage call TOOL JSON` runs any MCP tool by name) or over MCP (`create_task`, `create_tree`, `start_tree`, ...):

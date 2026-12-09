@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
@@ -23,12 +21,6 @@ type agentTarget struct {
 	name, label string
 	// command and home detect the agent: on PATH, or its config dir exists.
 	command, home string
-	// skills is the user skills directory the agent loads SKILL.md from.
-	// Codex and OpenCode both load ~/.agents/skills (OpenCode also loads
-	// ~/.claude/skills).
-	skills string
-	// instructions is its global instruction file ("" none).
-	instructions string
 	// mcp: `stage setup --mcp` can register the stdio server with it, and
 	// mcpConfig is where that registration lives.
 	mcp       bool
@@ -36,13 +28,9 @@ type agentTarget struct {
 }
 
 var agentTargets = []agentTarget{
-	{name: "claude", label: "Claude Code", command: "claude", home: ".claude", skills: ".claude/skills", instructions: ".claude/CLAUDE.md", mcp: true, mcpConfig: ".claude.json"},
-	{name: "codex", label: "Codex", command: "codex", home: ".codex", skills: ".agents/skills", instructions: ".codex/AGENTS.md", mcp: true, mcpConfig: ".codex/config.toml"},
-	{name: "opencode", label: "OpenCode", command: "opencode", home: ".config/opencode", skills: ".agents/skills"},
-}
-
-func (a agentTarget) skillPath(env Env) string {
-	return filepath.Join(env.Home, a.skills, env.cliName(), "SKILL.md")
+	{name: "claude", label: "Claude Code", command: "claude", home: ".claude", mcp: true, mcpConfig: ".claude.json"},
+	{name: "codex", label: "Codex", command: "codex", home: ".codex", mcp: true, mcpConfig: ".codex/config.toml"},
+	{name: "opencode", label: "OpenCode", command: "opencode", home: ".config/opencode"},
 }
 
 func (a agentTarget) detected(env Env) bool {
@@ -79,118 +67,11 @@ func agentFlags(c *cmd, env Env) func(detectedOnly bool) []agentTarget {
 	}
 }
 
-// writeFile writes content to path (creating its directory) unless it is
-// already current; reports what it did.
-func writeFile(env Env, path, content string) error {
-	cur, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if string(cur) == content {
-		unchanged(env.stdout(), path)
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		return err
-	}
-	success(env.stdout(), "Wrote %s", path)
-	return nil
-}
-
-// installSkills writes the Stage skill for agents (once per shared
-// directory).
-func installSkills(env Env, agents []agentTarget) error {
-	content := agenttools.Skill(env.cliName())
-	var done []string
-	for _, a := range agents {
-		path := a.skillPath(env)
-		if slices.Contains(done, path) {
-			continue
-		}
-		done = append(done, path)
-		if err := writeFile(env, path, content); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// refreshSkills rewrites each existing, outdated Stage skill this CLI
-// wrote (frontmatter name is its name), once per shared directory: an
-// install or update refreshes the skill text; it never adds one.
-func refreshSkills(env Env) (notes, warnings []string) {
-	if env.Home == "" {
-		return nil, nil
-	}
-	cli := env.cliName()
-	content := agenttools.Skill(cli)
-	var done []string
-	for _, a := range agentTargets {
-		path := a.skillPath(env)
-		if slices.Contains(done, path) {
-			continue
-		}
-		done = append(done, path)
-		cur, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("skill %s not refreshed: %v", path, err))
-			continue
-		}
-		if skillName(string(cur)) != cli || string(cur) == content {
-			continue
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			warnings = append(warnings, fmt.Sprintf("skill %s not refreshed: %v", path, err))
-			continue
-		}
-		notes = append(notes, "Refreshed "+path)
-	}
-	return notes, warnings
-}
-
-// skillName is a SKILL.md's frontmatter name ("" none).
-func skillName(content string) string {
-	rest, ok := strings.CutPrefix(content, "---\n")
-	if !ok {
-		return ""
-	}
-	for l := range strings.SplitSeq(rest, "\n") {
-		if strings.TrimSpace(l) == "---" {
-			break
-		}
-		if v, ok := strings.CutPrefix(l, "name:"); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// setupSkill is `stage setup skill [--claude] [--codex] [--opencode]`:
-// the Stage skill only (default: every detected agent).
-func setupSkill(env Env, args []string) error {
-	c := newCmd(env, "setup skill")
-	agents := agentFlags(c, env)
-	if err := c.parse(args); err != nil {
-		return err
-	}
-	chosen := agents(true)
-	if len(chosen) == 0 {
-		warn(env.stdout(), "No agents found (Claude Code, Codex, OpenCode); pass --claude, --codex or --opencode")
-		return nil
-	}
-	return installSkills(env, chosen)
-}
-
 // setupAgents is `stage setup [--claude] [--codex] [--opencode] [--mcp]
-// [--check]`: for each chosen (default: detected) agent, the Stage skill and
-// the instruction pointer, the stdio MCP server with --mcp; then the check.
-// --check only reports (exit 1 on problems).
+// [--check]`: prints how to set up agents (the Stage skill through npx
+// skills and the instructions snippet; it installs neither), registers the
+// stdio MCP server with the chosen (default: detected) agents with --mcp,
+// then checks. --check only reports (exit 1 on problems).
 func setupAgents(ctx context.Context, env Env, args []string) error {
 	c := newCmd(env, "setup")
 	agents := agentFlags(c, env)
@@ -216,23 +97,11 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 	}
 	chosen := agents(true)
 	if !check {
-		if len(chosen) == 0 {
+		if !c.json {
+			printAgentGuide(env.stdout(), env.cliName(), guideSetup)
+		}
+		if mcp && len(chosen) == 0 {
 			warn(env.stdout(), "No agents found (Claude Code, Codex, OpenCode); pass --claude, --codex or --opencode")
-		}
-		if err := installSkills(env, chosen); err != nil {
-			return err
-		}
-		for _, a := range chosen {
-			if a.instructions == "" {
-				continue
-			}
-			path := filepath.Join(env.Home, a.instructions)
-			if st, err := os.Stat(filepath.Dir(path)); err != nil || !st.IsDir() {
-				continue
-			}
-			if err := upsertInstructions(env, path); err != nil {
-				return err
-			}
 		}
 		if mcp {
 			var mcpArgs []string
@@ -295,8 +164,6 @@ type setupReport struct {
 	Caller   checkLine    `json:"caller"`
 	Agents   []agentCheck `json:"agents"`
 	Problems int          `json:"problems"`
-	// setupFixes: running setup fixes a problem (a skill or Stage block).
-	setupFixes bool
 	// mcpOptional names the agents setup --mcp could register with.
 	mcpOptional []string
 }
@@ -309,10 +176,8 @@ type checkLine struct {
 }
 
 type agentCheck struct {
-	Agent        string    `json:"agent"`
-	Skill        checkLine `json:"skill"`
-	Instructions checkLine `json:"instructions"`
-	MCP          checkLine `json:"mcp"`
+	Agent string    `json:"agent"`
+	MCP   checkLine `json:"mcp"`
 }
 
 func info(format string, a ...any) checkLine { return checkLine{"info", fmt.Sprintf(format, a...)} }
@@ -361,24 +226,9 @@ func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents
 		r.Caller = info("not checked: no server")
 	}
 
-	skill := agenttools.Skill(cli)
 	for _, a := range agents {
-		ac := agentCheck{Agent: a.label}
-		path := a.skillPath(env)
-		switch cur, err := os.ReadFile(path); {
-		case err != nil:
-			ac.Skill = problem("missing %s: run %s setup", path, cli)
-		case string(cur) != skill:
-			ac.Skill = problem("outdated %s: run %s setup", path, cli)
-		default:
-			ac.Skill = ok("%s", path)
-		}
-		ac.Instructions = instructionsCheck(env, a)
-		ac.MCP = mcpCheck(env, a)
+		ac := agentCheck{Agent: a.label, MCP: mcpCheck(env, a)}
 		r.Agents = append(r.Agents, ac)
-		if ac.Skill.Status == "problem" || ac.Instructions.Status == "problem" {
-			r.setupFixes = true
-		}
 		if a.mcp && ac.MCP.Status != "ok" {
 			r.mcpOptional = append(r.mcpOptional, a.label)
 		}
@@ -420,24 +270,9 @@ func shellArg(s string) string {
 func (r setupReport) lines() []checkLine {
 	out := []checkLine{r.CLI, r.Server, r.Caller}
 	for _, a := range r.Agents {
-		out = append(out, a.Skill, a.Instructions, a.MCP)
+		out = append(out, a.MCP)
 	}
 	return out
-}
-
-func instructionsCheck(env Env, a agentTarget) checkLine {
-	if a.instructions == "" {
-		return info("not needed (%s loads the skill)", a.label)
-	}
-	path := filepath.Join(env.Home, a.instructions)
-	cur, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(cur), blockBegin) {
-		return info("none in %s (optional)", path)
-	}
-	if upsertBlock(string(cur), env.cliName()) != string(cur) {
-		return problem("old Stage block in %s: run %s setup to shrink it", path, env.cliName())
-	}
-	return ok("%s", path)
 }
 
 // mcpCheck reads the agent's MCP config for a server named mcpName.
@@ -512,7 +347,8 @@ func groupTone(lines ...checkLine) tone {
 
 // printSetupReport prints the server group, then one group per agent: a
 // heading with the group's worst glyph and a dim-labeled row per item.
-// Paths under home print as ~/; check adds `setup` to the next steps.
+// Paths under home print as ~/; check adds the skill command to the next
+// steps.
 func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) {
 	tilde := func(s string) string {
 		if home == "" || home == "/" {
@@ -537,23 +373,21 @@ func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) 
 	row("caller", r.Caller)
 	for _, a := range r.Agents {
 		fmt.Fprintln(w)
-		line(w, groupTone(a.Skill, a.Instructions, a.MCP), "%s", a.Agent)
-		row("skill", a.Skill)
-		row("pointer", a.Instructions)
+		line(w, groupTone(a.MCP), "%s", a.Agent)
 		row("mcp", a.MCP)
 	}
 	var steps []step
 	if len(r.Agents) == 0 {
 		fmt.Fprintln(w)
 		warn(w, "No agents found (Claude Code, Codex, OpenCode)")
-		steps = append(steps, step{cli + " setup --claude|--codex|--opencode", "pick agents"})
+		steps = append(steps, step{cli + " setup --claude|--codex|--opencode", "pick agents to check MCP for"})
 	}
 	if r.Problems > 0 {
 		fmt.Fprintln(w)
 		line(w, toneBad, "%d problem(s)", r.Problems)
 	}
-	if check && r.setupFixes {
-		steps = append(steps, step{cli + " setup", "install the skill and pointer"})
+	if check {
+		steps = append(steps, step{agenttools.SkillCommand, "the Stage skill (" + cli + " setup prints the instructions snippet)"})
 	}
 	if len(r.mcpOptional) > 0 {
 		steps = append(steps, step{cli + " setup --mcp", "optional: stdio MCP for " + strings.Join(r.mcpOptional, ", ")})
@@ -561,4 +395,44 @@ func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) 
 	if len(steps) > 0 {
 		nextSteps(w, steps...)
 	}
+}
+
+// guideKind picks printAgentGuide's wording.
+type guideKind int
+
+const (
+	// guideSetup: a fresh install and `stage setup`: how to set agents up.
+	guideSetup guideKind = iota
+	// guideUpdate: an update: make sure agents are set up.
+	guideUpdate
+)
+
+// printAgentGuide prints how to set up agents on this machine: the Stage
+// skill through npx skills and the instructions snippet (both left to the
+// user; Stage installs neither), and stdio MCP. The text is
+// agenttools.NewAgentSetup's, the same Settings shows.
+func printAgentGuide(w io.Writer, cli string, kind guideKind) {
+	s := agenttools.NewAgentSetup(cli)
+	files := strings.Join(s.InstructionFiles, " or ")
+	fmt.Fprintln(w)
+	if kind == guideUpdate {
+		fmt.Fprintf(w, "%s\n", boldStyle.Render("Make sure your agents on this machine are set up:"))
+		fmt.Fprintf(w, "  %s %s   %s\n", dim("skill:"), cmdText(s.SkillCommand), dim("(installed: "+s.SkillUpdateCommand+")"))
+		fmt.Fprintf(w, "  %s the Stage snippet in %s %s\n", dim("instructions:"), files, dim("("+cli+" setup prints it)"))
+		fmt.Fprintf(w, "  %s %s %s\n", dim("mcp:"), cmdText(s.MCPCommand), dim("(optional)"))
+		return
+	}
+	fmt.Fprintf(w, "%s\n", boldStyle.Render("Set up your agents on this machine:"))
+	fmt.Fprintf(w, "  1. Install the Stage skill: %s\n", cmdText(s.SkillCommand))
+	fmt.Fprintf(w, "     %s\n", dim("drop -g to install it for one project"))
+	fmt.Fprintf(w, "  2. Add to %s:\n\n", files)
+	for l := range strings.SplitSeq(strings.TrimRight(s.Snippet, "\n"), "\n") {
+		if l == "" {
+			fmt.Fprintln(w)
+			continue
+		}
+		fmt.Fprintf(w, "     %s\n", l)
+	}
+	fmt.Fprintf(w, "\n  3. Optional, stdio MCP: %s %s\n", cmdText(s.MCPCommand), dim("(Claude Code, Codex)"))
+	fmt.Fprintf(w, "     %s\n", dim("OpenCode: "+s.OpenCodeMCPCommand))
 }

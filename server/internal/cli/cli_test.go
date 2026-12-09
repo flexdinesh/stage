@@ -518,27 +518,13 @@ func TestScheduleAndContextCommands(t *testing.T) {
 	}
 }
 
-func TestSetupInstructionsIdempotent(t *testing.T) {
+// Stage writes no skill or instruction file: the old verbs are gone.
+func TestSetupRemovedVerbs(t *testing.T) {
 	h := newHarness(t)
-	path := filepath.Join(t.TempDir(), "AGENTS.md")
-	if err := os.WriteFile(path, []byte("# Mine\n\nkeep this\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if code, _, stderr := h.run("", "setup", "instructions", "--file", path); code != 0 {
-			t.Fatalf("setup: %s", stderr)
+	for _, v := range []string{"instructions", "skill"} {
+		if code, _, stderr := h.run("", "setup", v); code != 2 || !strings.Contains(stderr, "want no verb or mcp") {
+			t.Fatalf("setup %s: %d %s", v, code, stderr)
 		}
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(b)
-	if strings.Count(s, "<!-- stage:begin -->") != 1 || !strings.HasPrefix(s, "# Mine\n\nkeep this\n\n") || !strings.Contains(s, "`stage guide`") || strings.Contains(s, "afterMe") {
-		t.Fatalf("file:\n%s", s)
-	}
-	if code, stdout, _ := h.run("", "setup", "instructions", "--file", path); code != 0 || !strings.Contains(stdout, "✓ Unchanged "+path) {
-		t.Fatalf("rerun: %s", stdout)
 	}
 }
 
