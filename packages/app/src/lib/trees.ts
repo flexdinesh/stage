@@ -165,6 +165,12 @@ export function graphLayout<T extends Node>(nodes: readonly T[], size: GraphSize
   return { width, height, levels, nodes: placed, edges };
 }
 
+/** Fit both axes at the same scale, without enlarging a graph that already fits. */
+export function graphFitScale(width: number, height: number, availableWidth: number, availableHeight: number): number {
+  if (availableWidth <= 0 || availableHeight <= 0) return 1;
+  return Math.min(1, availableWidth / width, availableHeight / height);
+}
+
 // ---- Roll-up ----
 
 /** What a member needs to roll up. */

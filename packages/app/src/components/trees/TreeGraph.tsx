@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Task, TreeDetail } from "../../api/types.ts";
 import { dateTime } from "../../lib/format.ts";
-import { bandState, edgeState, graphLayout, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
+import { bandState, edgeState, graphFitScale, graphLayout, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
 import { IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
 import { useReadyBlocked } from "../LaunchGate.tsx";
 import { NodeChip } from "./TreeNode.tsx";
@@ -28,10 +28,12 @@ const EDGE_CLASS: Record<EdgeState, string> = {
  */
 export function TreeGraph({
   tree,
+  fit,
   selected,
   onSelect,
 }: {
   tree: TreeDetail;
+  fit: boolean;
   selected: number | null;
   onSelect: (id: number) => void;
 }) {
@@ -41,12 +43,49 @@ export function TreeGraph({
     () => layout.levels.map((ids) => ids.flatMap((id) => byId.get(id) ?? [])),
     [layout.levels, byId],
   );
+  const width = GUTTER + layout.width + PAD * 2;
   const height = layout.height + PAD * 2;
   const band = SIZE.nodeH + SIZE.gapY;
+  const viewport = useRef<HTMLDivElement>(null);
+  const fitBounds = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+
+  useLayoutEffect(() => {
+    const box = fitBounds.current;
+    if (!fit || box === null) return;
+    const measure = () => {
+      const availableWidth = box.clientWidth;
+      const availableHeight = box.clientHeight;
+      if (availableWidth > 0 && availableHeight > 0) setBounds({ width: availableWidth, height: availableHeight });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    // Reveal the overview after its fitted height has been applied.
+    const frame = requestAnimationFrame(() => viewport.current?.scrollIntoView({ block: "nearest" }));
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [fit]);
+
+  const scale = fit ? graphFitScale(width, height, bounds.width, bounds.height) : 1;
+  const scaled = scale < 1;
 
   return (
-    <div className="overflow-x-auto">
-      <div className="relative" style={{ height, minWidth: GUTTER + layout.width + PAD * 2 }}>
+    <div
+      ref={viewport}
+      className={cx("relative", fit ? "overflow-clip scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] lg:scroll-mb-4" : "overflow-x-auto")}
+      style={scaled ? { height: height * scale } : undefined}
+    >
+      {/* Measure the fit budget independently of the scaled content. */}
+      {fit ? <div ref={fitBounds} aria-hidden className="invisible absolute inset-x-0 top-0 h-[70dvh]" /> : null}
+      <div
+        className="relative origin-top"
+        style={scaled
+          ? { height, width, left: "50%", transform: `translateX(-50%) scale(${scale})` }
+          : { height, minWidth: width }}
+      >
         {bands.map((members, l) => {
           const state = bandState(members);
           return (

@@ -7,6 +7,7 @@ import {
   closedWithTree,
   countMembers,
   edgeState,
+  graphFitScale,
   graphLayout,
   inState,
   joinSummary,
@@ -127,6 +128,13 @@ test("graph layout spans skipped levels and ignores needs outside the tree", () 
 
 test("graph layout of an empty tree is empty", () => {
   assert.deepEqual(graphLayout([], size), { width: 0, height: 0, levels: [], nodes: [], edges: [] });
+});
+
+test("graph fit keeps wide and tall graphs within the viewport at the same scale on both axes", () => {
+  assert.equal(graphFitScale(1000, 500, 500, 400), 0.5);
+  assert.equal(graphFitScale(500, 1000, 400, 250), 0.25);
+  assert.equal(graphFitScale(100, 100, 500, 500), 1);
+  assert.equal(graphFitScale(100, 100, 0, 0), 1);
 });
 
 /** A member's status as the server derives it (ADR 0031). */
