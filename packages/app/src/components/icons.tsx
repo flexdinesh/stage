@@ -29,6 +29,7 @@ import {
   RefreshCwIcon,
   RepeatIcon,
   SearchIcon,
+  ScanIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
@@ -119,3 +120,4 @@ export const IconClock = sharp(ClockIcon, 12);
 export const IconRepeat = sharp(RepeatIcon, 12);
 /** Task tree: a need over its dependents. */
 export const IconTree = sharp(NetworkIcon);
+export const IconFitGraph = sharp(ScanIcon);

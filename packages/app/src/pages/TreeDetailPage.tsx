@@ -6,7 +6,7 @@ import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconMore, IconPlus } from "../components/icons.tsx";
+import { IconBack, IconFitGraph, IconMore, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -187,6 +187,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
     setParams(updated);
   };
   const layout = params.get("layout") === "graph" ? "graph" : "list";
+  const [fitGraph, setFitGraph] = useState(false);
   const setLayout = (next: "list" | "graph") => {
     const updated = new URLSearchParams(params);
     if (next === "graph") updated.set("layout", "graph");
@@ -378,6 +379,19 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
                     {selected === null ? "Add task" : `New task after #${selected.id}`}
                   </Button>
                 )}
+                {layout === "graph" && tree.tasks.length > 0 ? (
+                  <Button
+                    small
+                    variant={fitGraph ? "primary" : "secondary"}
+                    aria-label="Fit graph"
+                    aria-pressed={fitGraph}
+                    title={fitGraph ? "Show at actual size" : "Fit the entire graph"}
+                    onClick={() => setFitGraph((fit) => !fit)}
+                  >
+                    <IconFitGraph size={14} />
+                    <span>Fit<span className="max-md:hidden"> graph</span></span>
+                  </Button>
+                ) : null}
                 <Segmented label="Tree layout" small options={LAYOUT_OPTIONS} value={layout} onChange={setLayout} />
               </>
             }
@@ -385,7 +399,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
             {tree.tasks.length === 0 ? (
               <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>
             ) : layout === "graph" ? (
-              <TreeGraph tree={tree} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
+              <TreeGraph tree={tree} fit={fitGraph} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
             ) : (
               <TreeView tree={tree} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
             )}
