@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/instance"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // helperArgs runs main() with these args (tab-separated) in a subprocess.
@@ -144,6 +145,56 @@ func TestServeInvalidDatabaseURL(t *testing.T) {
 	code, stderr := runMain(t, append(environ, "STAGE_DATA_DIR="+filepath.Join(short, "data"), "STAGE_DATABASE_URL=mysql://u:s3cret-pw@db/stage"), "serve", "--listen", "unix:"+filepath.Join(short, "s.sock"))
 	if code != 78 || !strings.Contains(stderr, "STAGE_DATABASE_URL") || strings.Contains(stderr, "s3cret-pw") {
 		t.Fatalf("invalid database URL: %d %s", code, stderr)
+	}
+}
+
+func TestStartupTraceBeforeManagedConfig(t *testing.T) {
+	short, environ := env(t)
+	home := filepath.Join(short, "h")
+	s, err := startuptrace.ForHome(home, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Arm(); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := runMain(t, environ, "serve", "--listen", "invalid"); code != 78 {
+		t.Fatalf("foreground config exit: %d", code)
+	}
+	if err := s.WriteReport(&bytes.Buffer{}); !errors.Is(err, startuptrace.ErrNoReport) {
+		t.Fatalf("foreground consumed managed request: %v", err)
+	}
+	path, err := config.ServiceEnvPath(func(k string) string {
+		if k == "HOME" {
+			return home
+		}
+		return ""
+	}, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	workerEnv := filepath.Join(filepath.Dir(path), config.WorkerEnvFile)
+	if err := os.WriteFile(workerEnv, []byte("UNRECOGNIZED=worker-test-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr := runMain(t, environ, "worker", "run", "--managed"); !strings.Contains(stderr, "UNRECOGNIZED") {
+		t.Fatalf("expected worker configuration error: %s", stderr)
+	}
+	if err := s.WriteReport(&bytes.Buffer{}); !errors.Is(err, startuptrace.ErrNoReport) {
+		t.Fatalf("managed worker consumed server request: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("UNRECOGNIZED=private-test-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr := runMain(t, environ, "serve", "--managed"); !strings.Contains(stderr, "UNRECOGNIZED") {
+		t.Fatalf("expected managed configuration error: %s", stderr)
+	}
+	var report bytes.Buffer
+	if err := s.WriteReport(&report); err != nil || !strings.Contains(report.String(), `"path":"`+path+`"`) || strings.Contains(report.String(), "private-test-value") {
+		t.Fatalf("managed startup trace: %v %s", err, &report)
 	}
 }
 

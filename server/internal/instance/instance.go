@@ -5,6 +5,7 @@
 package instance
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/filelock"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // LockFile is the data dir's ownership lock (never deleted).
@@ -106,15 +108,27 @@ type Owner struct {
 // resolved, so one directory has one owner however it is spelled) and takes
 // its exclusive lock. Held by a live process: *LockedError.
 func Lock(dataDir string) (*Owner, error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	return LockContext(context.Background(), dataDir)
+}
+
+// LockContext makes the data dir operations visible to startup tracing.
+func LockContext(ctx context.Context, dataDir string) (*Owner, error) {
+	op := startuptrace.Begin(ctx, "storage", "create data directory", dataDir)
+	err := os.MkdirAll(dataDir, 0o700)
+	op.End(err, "")
+	if err != nil {
 		return nil, fmt.Errorf("data dir: %w", err)
 	}
+	op = startuptrace.Begin(ctx, "storage", "resolve data directory", dataDir)
 	canon, err := filepath.EvalSymlinks(dataDir)
+	op.End(err, canon)
 	if err != nil {
 		return nil, fmt.Errorf("data dir: %w", err)
 	}
 	path := filepath.Join(canon, LockFile)
+	op = startuptrace.Begin(ctx, "storage", "acquire data directory lock", path)
 	l, err := filelock.Acquire(path, 0o600)
+	op.End(err, "")
 	if errors.Is(err, filelock.ErrLocked) {
 		le := &LockedError{DataDir: canon}
 		if b, err := os.ReadFile(path); err == nil {

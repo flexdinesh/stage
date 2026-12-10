@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // noManager is a Runner with no reachable service manager.
@@ -80,6 +82,43 @@ func TestVersionJSON(t *testing.T) {
 	code, out, _ = runService(t, &noManager{}, "version")
 	if code != 0 || !strings.Contains(out, "engines "+strings.Join(config.Engines(), ",")+")") {
 		t.Fatalf("version text: %d %s", code, out)
+	}
+}
+
+func TestServiceTraceUsesLocalFilesWithoutServiceManager(t *testing.T) {
+	var out, stderr bytes.Buffer
+	env := cli.Env{Stdout: &out, Stderr: &stderr, Home: t.TempDir(), Getenv: func(string) string { return "" }, Service: func() service.Deps {
+		t.Fatal("startup trace attempted to use the service manager")
+		return service.Deps{}
+	}}
+	run := func(args ...string) int {
+		out.Reset()
+		stderr.Reset()
+		return cli.Run(t.Context(), args, env)
+	}
+	if run("service", "trace", "arm") != 0 {
+		t.Fatalf("arm: %s", &stderr)
+	}
+	if run("worker", "service", "trace", "show") != 2 {
+		t.Fatalf("worker service accepted server tracing: %s", &out)
+	}
+	s, err := startuptrace.ForHome(env.Home, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Start()
+	if err != nil || c == nil {
+		t.Fatalf("managed process could not claim trace: %v, %v", c, err)
+	}
+	defer c.Close()
+	if run("service", "trace", "show") != 0 || !strings.Contains(out.String(), `"event":"startup"`) {
+		t.Fatalf("offline show: %s %s", &out, &stderr)
+	}
+	if run("service", "trace", "arm") != 0 || run("service", "trace", "cancel") != 0 {
+		t.Fatalf("arm and cancel: %s", &stderr)
+	}
+	if next, err := s.Start(); next != nil || err != nil {
+		t.Fatalf("disarmed request was claimed: %v, %v", next, err)
 	}
 }
 

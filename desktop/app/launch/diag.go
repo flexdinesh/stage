@@ -99,6 +99,34 @@ func (l *Launcher) Diagnostics(ctx context.Context) string {
 	return b.String()
 }
 
+// TraceAction is a startup trace operation on this machine's server.
+type TraceAction string
+
+const (
+	TraceArm    TraceAction = "arm"
+	TraceCancel TraceAction = "cancel"
+	TraceShow   TraceAction = "show"
+)
+
+// StartupTrace runs the bundled CLI's offline trace command. Its output is
+// a short status message for arm and cancel, or the raw JSONL for show.
+func (l *Launcher) StartupTrace(ctx context.Context, action TraceAction) (string, error) {
+	if l.cfg.Dev {
+		return "", ErrServiceDev
+	}
+	res := l.run(ctx, l.t.Command, "service", "trace", string(action))
+	if res.Err != nil {
+		return "", res.Err
+	}
+	if res.Code != codeOK {
+		if msg := strings.TrimSpace(string(res.Stderr)); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", fmt.Errorf("stage service trace %s exited with status %d", action, res.Code)
+	}
+	return string(res.Stdout), nil
+}
+
 func orNone(s string) string {
 	if s == "" {
 		return "unknown"
@@ -148,8 +176,8 @@ func redactValue(v any) any {
 	return v
 }
 
-// ErrServiceDev is returned by "Run Stage in the background at login" in a
-// development run (no service is managed there).
+// ErrServiceDev is returned by actions on the background service that
+// are unavailable in a development run.
 var ErrServiceDev = errors.New("the background service is not managed in a development run")
 
 // AppAtLogin reports whether the app opens at login (MyGo's login item

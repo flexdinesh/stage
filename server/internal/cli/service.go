@@ -7,11 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // exitError ends a command with code after it printed its own output.
@@ -88,7 +90,42 @@ func (e Env) serviceDeps(role service.Role) service.Deps {
 // installation (docs/service.md). It always targets the local identity:
 // --url and STAGE_URL do not apply.
 func runService(ctx context.Context, env Env, args []string) error {
+	if len(args) > 0 && args[0] == "trace" {
+		return runStartupTrace(env, args[1:])
+	}
 	return runRoleService(ctx, env, args, service.RoleServer)
+}
+
+func runStartupTrace(env Env, args []string) error {
+	if len(args) != 1 {
+		return usagef("service trace: want arm|cancel|show")
+	}
+	s, err := startuptrace.ForHome(env.Home, runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "arm":
+		if err := s.Arm(); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(env.Stdout, "The next managed Stage server startup will be traced. This request expires in 24 hours.")
+	case "cancel":
+		removed, cancelErr := s.Cancel()
+		if cancelErr != nil {
+			return cancelErr
+		}
+		message := "No startup trace was pending."
+		if removed {
+			message = "Canceled the pending startup trace."
+		}
+		_, err = fmt.Fprintln(env.Stdout, message)
+	case "show":
+		return s.WriteReport(env.Stdout)
+	default:
+		return usagef("service trace: want arm|cancel|show")
+	}
+	return err
 }
 
 // runRoleService is `stage service VERB` (server) or `stage worker

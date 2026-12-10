@@ -75,6 +75,20 @@ The shell publishes one `HostState` (`packages/app/src/platform/index.ts`, mirro
 - **T3.** Never blocks startup. T3 offline or unpaired uses the app's existing settings menu status and Settings pairing.
 - **Diagnostics.** "Show details" lists the server log tail; "Copy diagnostics" (screen, Settings, Help menu) copies app, CLI and server versions, the identity, `service status --json` without secrets and the last 50 log lines.
 
+## Startup tracing
+
+The native **Help** menu in packaged macOS and Linux builds controls tracing for
+this machine's Stage server. The bundled CLI handles these actions locally, even
+when a remote server is selected or no server or service manager is reachable.
+
+- **Trace Next Startup** opts in to tracing the next managed server start with
+  `stage service trace arm`. The request expires after 24 hours. Each capture
+  is limited to 60 seconds and 1 MiB.
+- **Cancel Next Startup Trace** clears the pending request with
+  `stage service trace cancel`.
+- **Copy Startup Trace** copies the captured JSONL using
+  `stage service trace show`. Review it for private local paths before sharing.
+
 ## Servers
 
 Open **Settings → General → Servers** to add or switch to a saved server.
@@ -242,7 +256,7 @@ active remote whose `publicUrl` it is); otherwise the URL's host.
 - Linux: the first close shows a one-time dialog, "Stage keeps running. Reopen it from the tray or your app launcher.", with Keep running and Quit Stage. It shows whether or not a tray exists, because a missing tray host (GNOME without AppIndicator) is undetectable.
 - Tray (where available): Show Stage, Quit Stage. Notification controls live in Settings only.
 - Window size, position and maximized state persist (`StateKey "main"`). Minimum 720x520.
-- Menus: app menu (macOS) or File with Quit (Linux), Edit (so copy and paste work on macOS), View (Reload `Cmd/Ctrl+R`, zoom), Go (Back `Cmd+[` on macOS or `Alt+Left` elsewhere, Forward `Cmd+]` or `Alt+Right`: the webview's history, which the page's own back and forward arrows also walk), Window (Minimize, Close `Cmd/Ctrl+W`), Help (Copy Diagnostics, Show Logs). The page keeps its own shortcuts (`Ctrl/Cmd+K`, `N`). The desktop host maps the mouse side buttons to back and forward (the webview has no browser chrome) and cancels their default, so an engine that handles them itself does not move twice.
+- Menus: app menu (macOS) or File with Quit (Linux), Edit (so copy and paste work on macOS), View (Reload `Cmd/Ctrl+R`, zoom), Go (Back `Cmd+[` on macOS or `Alt+Left` elsewhere, Forward `Cmd+]` or `Alt+Right`: the webview's history, which the page's own back and forward arrows also walk), Window (Minimize, Close `Cmd/Ctrl+W`), Help (Copy Diagnostics, Show Logs, and [startup tracing](#startup-tracing) in packaged builds). The page keeps its own shortcuts (`Ctrl/Cmd+K`, `N`). The desktop host maps the mouse side buttons to back and forward (the webview has no browser chrome) and cancels their default, so an engine that handles them itself does not move twice.
 - MyGo's own folders (window state, cache, logs) use the app identifier, never the Stage data dir (`~/Library/Application Support/Stage` would collide with `.../stage` on case-insensitive APFS).
 
 ## Notifications

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,7 +23,8 @@ import (
 // `service <verb>` prints <verb>.out (or <verb>.<n>.out for its n-th call),
 // <verb>.err to stderr, sleeps <verb>.sleep seconds and exits with
 // <verb>.code; `worker service <verb>` and `worker <verb>` do the same
-// with worker-<verb>; `version --json` prints version.json. Once a call
+// with worker-<verb>; `service trace <action>` uses trace-<action>.
+// `version --json` prints version.json. Once a call
 // starting with the line in <verb>.after was made, <verb>.post.* answers
 // instead (state that changes with an action). Every call is appended to
 // calls.
@@ -37,7 +39,7 @@ d=$(dirname "$0")
 echo "$*" >> "$d/calls"
 case "$1" in
 version) cat "$d/version.json"; exit "$(cat "$d/version.code" 2>/dev/null || echo 0)";;
-service) v=$2; k="service $v";;
+service) if [ "$2" = trace ]; then v="trace-$3"; k="service trace $3"; else v=$2; k="service $v"; fi;;
 worker) if [ "$2" = service ]; then v="worker-$3"; k="worker service $3"; else v="worker-$2"; k="worker $2"; fi;;
 *) exit 2;;
 esac
@@ -655,6 +657,64 @@ func TestDiagnostics(t *testing.T) {
 		if strings.Contains(d, secret) {
 			t.Errorf("diagnostics leak %q:\n%s", secret, d)
 		}
+	}
+	if cli.called("service trace") {
+		t.Fatalf("diagnostics ran a trace command: %v", cli.calls())
+	}
+}
+
+func TestStartupTraceWithRemoteOffline(t *testing.T) {
+	cli := newFakeCLI(t)
+	cfg, _, remote := withServers(t, "https://offline.example", true, &targets{})
+	h := newLauncher(t, cli, func(c *Config) {
+		cfg(c)
+		c.Get = func(context.Context, target.Target, string, any) error {
+			return errors.New("offline")
+		}
+	})
+	h.l.ensure(false)
+	if s := h.l.State(); s.Phase != PhaseUnreachable || s.Target.ID != remote.ID {
+		t.Fatalf("expected an unreachable remote, got %+v", s)
+	}
+	for _, tc := range []struct {
+		action TraceAction
+		output string
+	}{
+		{TraceArm, "Startup trace armed.\n"},
+		{TraceCancel, "Startup trace canceled.\n"},
+		{TraceShow, "{\"phase\":\"start\"}\n{\"phase\":\"ready\"}\n"},
+	} {
+		cli.verb("trace-"+string(tc.action), 0, codeOK, tc.output)
+		got, err := h.l.StartupTrace(t.Context(), tc.action)
+		if err != nil || got != tc.output {
+			t.Errorf("%s = %q, %v, want %q", tc.action, got, err, tc.output)
+		}
+	}
+	want := []string{"version --json", "service trace arm", "service trace cancel", "service trace show"}
+	if got := cli.calls(); !slices.Equal(got, want) {
+		t.Fatalf("CLI calls = %v, want %v", got, want)
+	}
+}
+
+func TestStartupTraceError(t *testing.T) {
+	cli := newFakeCLI(t)
+	cli.verb("trace-show", 0, codeFailed, "partial output\n")
+	cli.write("trace-show.err", "No startup trace has been captured.\n")
+	h := newLauncher(t, cli, nil)
+	got, err := h.l.StartupTrace(t.Context(), TraceShow)
+	if got != "" || err == nil || err.Error() != "No startup trace has been captured." {
+		t.Fatalf("show = %q, %v, want an error from stderr and no output", got, err)
+	}
+}
+
+func TestStartupTraceDev(t *testing.T) {
+	cli := newFakeCLI(t)
+	h := newLauncher(t, cli, func(c *Config) { c.Dev = true })
+	if _, err := h.l.StartupTrace(t.Context(), TraceArm); !errors.Is(err, ErrServiceDev) {
+		t.Fatalf("arm = %v, want %v", err, ErrServiceDev)
+	}
+	if cli.called("service trace") {
+		t.Fatalf("development run used the trace CLI: %v", cli.calls())
 	}
 }
 

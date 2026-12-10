@@ -8,6 +8,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // Reader adds machine-local evidence to an adapter's workspace inventory.
@@ -79,7 +80,9 @@ func (s *Reader) Inventory(ctx context.Context, id int64) ([]execution.Workspace
 }
 
 func (s *Reader) inventory(ctx context.Context, id int64, a execution.Inventory) ([]execution.WorkspaceInfo, error) {
+	op := startuptrace.Begin(ctx, "discovery", "harness.Workspaces", "")
 	ws, err := a.Workspaces(ctx)
+	op.End(err, "")
 	if err != nil {
 		return nil, err
 	}
@@ -90,5 +93,8 @@ func (s *Reader) inventory(ctx context.Context, id int64, a execution.Inventory)
 	if !ok {
 		return ws, nil
 	}
-	return ops.Inventory(ctx, ws)
+	op = startuptrace.Begin(ctx, "discovery", "machine.Inventory", "")
+	ws, err = ops.Inventory(ctx, ws)
+	op.End(err, "")
+	return ws, err
 }

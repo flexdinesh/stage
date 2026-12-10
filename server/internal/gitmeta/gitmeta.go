@@ -4,11 +4,14 @@ package gitmeta
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // maxConfig bounds each metadata read.
@@ -25,15 +28,15 @@ type Info struct {
 
 // Inspect reads Git metadata for a canonical absolute workspace directory.
 // The first .git entry governs the workspace, even if it is unreadable.
-func Inspect(dir string) Info {
+func Inspect(ctx context.Context, dir string) Info {
 	if !filepath.IsAbs(dir) {
 		return Info{}
 	}
 	for top := dir; ; top = filepath.Dir(top) {
 		dotGit := filepath.Join(top, ".git")
-		fi, err := os.Stat(dotGit)
+		fi, err := stat(ctx, dotGit)
 		if err == nil {
-			common := commonDir(dotGit, fi)
+			common := commonDir(ctx, dotGit, fi)
 			if common == "" {
 				return Info{}
 			}
@@ -41,40 +44,45 @@ func Inspect(dir string) Info {
 			if err != nil {
 				return Info{}
 			}
-			b, _ := read(filepath.Join(common, "config"))
+			b, _ := read(ctx, filepath.Join(common, "config"))
 			return Info{Top: top, CommonDir: common, Remote: RemoteIdentity(originURL(b)), Subpath: filepath.ToSlash(rel)}
 		}
 		if !errors.Is(err, os.ErrNotExist) || top == filepath.Dir(top) {
 			return Info{}
 		}
 		// A dangling .git symlink still shadows any outer checkout.
-		if _, err := os.Lstat(dotGit); !errors.Is(err, os.ErrNotExist) {
+		if _, err := lstat(ctx, dotGit); !errors.Is(err, os.ErrNotExist) {
 			return Info{}
 		}
 	}
 }
 
 // read accepts small regular metadata files.
-func read(path string) ([]byte, error) {
-	fi, err := os.Stat(path)
+func read(ctx context.Context, path string) ([]byte, error) {
+	fi, err := stat(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > maxConfig {
 		return nil, errors.New("invalid Git metadata file")
 	}
+	op := startuptrace.Begin(ctx, "discovery", "gitmeta.Open", path)
 	f, err := os.Open(path)
+	op.End(err, "")
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, maxConfig))
+	op = startuptrace.Begin(ctx, "discovery", "gitmeta.Read", path)
+	b, err := io.ReadAll(io.LimitReader(f, maxConfig))
+	op.End(err, "")
+	return b, err
 }
 
-func commonDir(dotGit string, info os.FileInfo) string {
+func commonDir(ctx context.Context, dotGit string, info os.FileInfo) string {
 	gitDir := dotGit
 	if !info.IsDir() {
-		b, err := read(dotGit)
+		b, err := read(ctx, dotGit)
 		if err != nil {
 			return ""
 		}
@@ -87,11 +95,11 @@ func commonDir(dotGit string, info os.FileInfo) string {
 	}
 	// Resolve the gitdir first so that a relative commondir is interpreted
 	// on the same filesystem path as the rest of its metadata.
-	gitDir = canonicalDirectory(gitDir)
+	gitDir = canonicalDirectory(ctx, gitDir)
 	if gitDir == "" {
 		return ""
 	}
-	b, err := read(filepath.Join(gitDir, "commondir"))
+	b, err := read(ctx, filepath.Join(gitDir, "commondir"))
 	if errors.Is(err, os.ErrNotExist) {
 		return gitDir
 	}
@@ -99,7 +107,7 @@ func commonDir(dotGit string, info os.FileInfo) string {
 	if err != nil || target == "" {
 		return ""
 	}
-	return canonicalDirectory(resolve(gitDir, target))
+	return canonicalDirectory(ctx, resolve(gitDir, target))
 }
 
 // Main is the main root of the checkout whose top is top: the main working
@@ -107,8 +115,8 @@ func commonDir(dotGit string, info os.FileInfo) string {
 // linked worktree, else top itself. Like Claude Code, it trusts a linked
 // worktree only when its admin directory sits under the common directory's
 // worktrees and points back at this checkout.
-func Main(top string) string {
-	b, err := read(filepath.Join(top, ".git"))
+func Main(ctx context.Context, top string) string {
+	b, err := read(ctx, filepath.Join(top, ".git"))
 	if err != nil {
 		return top
 	}
@@ -118,7 +126,7 @@ func Main(top string) string {
 		return top
 	}
 	admin := resolve(top, target)
-	b, err = read(filepath.Join(admin, "commondir"))
+	b, err = read(ctx, filepath.Join(admin, "commondir"))
 	common := strings.TrimSpace(string(b))
 	if err != nil || common == "" {
 		return top
@@ -127,40 +135,61 @@ func Main(top string) string {
 	if filepath.Dir(admin) != filepath.Join(common, "worktrees") {
 		return top
 	}
-	b, err = read(filepath.Join(admin, "gitdir"))
+	b, err = read(ctx, filepath.Join(admin, "gitdir"))
 	back := strings.TrimSpace(string(b))
 	if err != nil || back == "" {
 		return top
 	}
-	self, err := filepath.EvalSymlinks(top)
+	self, err := evalSymlinks(ctx, top)
 	if err != nil {
 		return top
 	}
-	if p, err := filepath.EvalSymlinks(resolve(admin, back)); err != nil || p != filepath.Join(self, ".git") {
+	if p, err := evalSymlinks(ctx, resolve(admin, back)); err != nil || p != filepath.Join(self, ".git") {
 		return top
 	}
 	main := filepath.Dir(common)
 	if filepath.Base(common) != ".git" {
-		if _, err := os.Lstat(filepath.Join(common, ".git")); err == nil {
+		if _, err := lstat(ctx, filepath.Join(common, ".git")); err == nil {
 			return top
 		}
 		main = common
 	}
-	if p, err := filepath.EvalSymlinks(main); err == nil {
+	if p, err := evalSymlinks(ctx, main); err == nil {
 		return p
 	}
 	return main
 }
 
-func canonicalDirectory(dir string) string {
-	p, err := filepath.EvalSymlinks(dir)
+func canonicalDirectory(ctx context.Context, dir string) string {
+	p, err := evalSymlinks(ctx, dir)
 	if err != nil {
 		return ""
 	}
-	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+	if fi, err := stat(ctx, p); err != nil || !fi.IsDir() {
 		return ""
 	}
 	return p
+}
+
+func stat(ctx context.Context, path string) (os.FileInfo, error) {
+	op := startuptrace.Begin(ctx, "discovery", "gitmeta.Stat", path)
+	fi, err := os.Stat(path)
+	op.End(err, "")
+	return fi, err
+}
+
+func lstat(ctx context.Context, path string) (os.FileInfo, error) {
+	op := startuptrace.Begin(ctx, "discovery", "gitmeta.Lstat", path)
+	fi, err := os.Lstat(path)
+	op.End(err, "")
+	return fi, err
+}
+
+func evalSymlinks(ctx context.Context, path string) (string, error) {
+	op := startuptrace.Begin(ctx, "discovery", "gitmeta.EvalSymlinks", path)
+	resolved, err := filepath.EvalSymlinks(path)
+	op.End(err, resolved)
+	return resolved, err
 }
 
 func resolve(base, p string) string {

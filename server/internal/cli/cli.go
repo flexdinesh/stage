@@ -224,6 +224,7 @@ Usage:
   stage service stop|uninstall [--wait 2m]   uninstall keeps data and service.env
   stage service status                service, definition, data dir holder, Stage health, harnesses, problems
   stage service logs [-f] [-n 100]
+  stage service trace arm|cancel|show  capture one managed server startup, or print the latest trace
   stage service enable|disable        login startup on/off (does not start or stop it)
   stage service linger on|off         Linux: systemd lingering for your user (loginctl), so user
                                       services start at boot before login and survive logout

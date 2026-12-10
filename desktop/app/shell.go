@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 
 	"github.com/flexdinesh/stage/desktop/app/alerts"
 	"github.com/flexdinesh/stage/desktop/app/bridge"
@@ -432,6 +434,20 @@ func (h *host) menu() *mygo.Menu {
 		{Label: "Back", Accelerator: back, Click: page((*mygo.Page).GoBack)},
 		{Label: "Forward", Accelerator: forward, Click: page((*mygo.Page).GoForward)},
 	}
+	help := []*mygo.MenuItem{
+		{Label: "Copy Diagnostics", Click: click(func() { go h.copyDiagnostics() })},
+		{Label: "Show Logs", Click: click(func() { go h.showLogs() })},
+	}
+	if !h.dev && (runtime.GOOS == "darwin" || runtime.GOOS == "linux") {
+		traceItem := func(label string, action launch.TraceAction) *mygo.MenuItem {
+			return &mygo.MenuItem{Label: label, Click: click(func() { go h.startupTrace(label, action) })}
+		}
+		help = append(help, mygo.Separator(),
+			traceItem("Trace Next Startup", launch.TraceArm),
+			traceItem("Cancel Next Startup Trace", launch.TraceCancel),
+			traceItem("Copy Startup Trace", launch.TraceShow),
+		)
+	}
 	items = append(items,
 		&mygo.MenuItem{Role: mygo.RoleEditMenu},
 		&mygo.MenuItem{Label: "View", Submenu: view},
@@ -447,10 +463,7 @@ func (h *host) menu() *mygo.Menu {
 				}
 			}},
 		}},
-		&mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{
-			{Label: "Copy Diagnostics", Click: click(func() { go h.copyDiagnostics() })},
-			{Label: "Show Logs", Click: click(func() { go h.showLogs() })},
-		}},
+		&mygo.MenuItem{Label: "Help", Submenu: help},
 	)
 	return mygo.NewMenu(items)
 }
@@ -459,6 +472,30 @@ func (h *host) copyDiagnostics() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	mygo.Clipboard.WriteText(h.l.Diagnostics(ctx))
+}
+
+func (h *host) startupTrace(title string, action launch.TraceAction) {
+	out, err := h.l.StartupTrace(context.Background(), action)
+	if err == nil && action == launch.TraceShow {
+		err = mygo.Clipboard.Write(transfer.TextData(out))
+	}
+	opts := mygo.MessageOptions{Type: mygo.MessageInfo, Title: title}
+	switch {
+	case err != nil:
+		opts.Type = mygo.MessageError
+		opts.Message = err.Error()
+	case action == launch.TraceArm:
+		opts.Message = strings.TrimSpace(out)
+		opts.Detail = "Applies to this machine’s next managed server start within 24 hours. The trace may contain private local paths."
+	case action == launch.TraceShow:
+		opts.Message = "Startup trace copied."
+		opts.Detail = "Review it for private local paths before sharing."
+	default:
+		opts.Message = strings.TrimSpace(out)
+	}
+	if _, err := mygo.Dialog.Message(opts); err != nil {
+		log.Printf("stage desktop: %s: %v", title, err)
+	}
 }
 
 // showLogs writes the recent server log next to the app's own log and

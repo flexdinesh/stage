@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 type Engine struct {
@@ -69,7 +70,7 @@ func NewWithAdapters(store *db.Store, reg *harness.Registry, adapters map[int64]
 
 func (e *Engine) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Go(func() { e.Observe.Run(ctx) })
+	wg.Go(func() { e.Observe.Run(startuptrace.Without(ctx)) })
 	e.Discovery.Run(ctx)
 	wg.Wait()
 }

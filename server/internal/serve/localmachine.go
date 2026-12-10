@@ -11,6 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
@@ -32,7 +33,9 @@ func (m *localMachine) compose(ctx context.Context, store *db.Store, cfg config.
 		if !m.Allows(d).Available {
 			continue
 		}
+		op := startuptrace.Begin(ctx, "harness", "initialize "+d.Name, "")
 		installed, err := module.Compose(ctx, ports)
+		op.End(err, "")
 		if err != nil {
 			return fmt.Errorf("compose %s: %w", d.Name, err)
 		}

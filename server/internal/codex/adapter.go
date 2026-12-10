@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // Adapter is one Codex connection: the daemon a Client reaches, for the
@@ -275,7 +276,7 @@ func (a *Adapter) Workspaces(ctx context.Context) ([]execution.WorkspaceInfo, er
 	paths = slices.Compact(paths)
 	out := make([]execution.WorkspaceInfo, 0, len(paths))
 	for _, p := range paths {
-		out = append(out, workspace(p))
+		out = append(out, workspace(ctx, p))
 	}
 	return out, nil
 }
@@ -318,9 +319,12 @@ func projectTrust(config map[string]json.RawMessage) (map[string]string, error) 
 }
 
 // workspace describes a trusted directory.
-func workspace(dir string) execution.WorkspaceInfo {
+func workspace(ctx context.Context, dir string) execution.WorkspaceInfo {
 	w := execution.WorkspaceInfo{ID: dir, Title: title(dir), WorkspaceRoot: dir, Local: true, ImportIf: execution.ImportInCheckout}
-	if info, err := os.Stat(dir); err == nil {
+	op := startuptrace.Begin(ctx, "discovery", "codex.WorkspaceStat", dir)
+	info, err := os.Stat(dir)
+	op.End(err, "")
+	if err == nil {
 		t := info.ModTime().UTC()
 		w.CreatedAt, w.UpdatedAt = t, t
 	}
