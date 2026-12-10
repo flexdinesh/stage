@@ -41,12 +41,20 @@ func TestFinishInstallPrintsGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = out.String()
-	for _, w := range []string{"Make sure your agents on this machine are set up", agenttools.SkillCommand, agenttools.SkillUpdateCommand, "stage setup prints it"} {
+	for _, w := range []string{
+		"Make sure your agents on this machine are set up",
+		agenttools.SkillCommand,
+		agenttools.SkillUpdateCommand,
+		"Run stage setup and copy the “## Stage (task queue)” block.",
+		"Paste it into ~/.claude/CLAUDE.md (Claude Code)",
+		"or ~/.codex/AGENTS.md (Codex).",
+		"stage setup --mcp (optional)",
+	} {
 		if !strings.Contains(s, w) {
 			t.Errorf("update output missing %q:\n%s", w, s)
 		}
 	}
-	if strings.Contains(s, "## Stage (task queue)") {
+	if strings.Contains(s, "stage next --claim") {
 		t.Errorf("update output repeats the snippet:\n%s", s)
 	}
 }
