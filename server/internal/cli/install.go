@@ -148,7 +148,11 @@ func runUpdate(ctx context.Context, env Env, args []string) error {
 		return nil
 	}
 	if !newer && o.Version == "" && o.From == "" {
-		return printInstall(env, *asJSON, install.UpToDate(rec, version))
+		err := printInstall(env, *asJSON, install.UpToDate(rec, version))
+		if !*asJSON {
+			printAgentGuide(env.stdout(), rec.CLIName, guideUpdate)
+		}
+		return err
 	}
 	prep, err := install.Prepare(ctx, d, src, rec, version, o)
 	if err != nil {

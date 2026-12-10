@@ -103,6 +103,8 @@ the release into the install root's staging dir (with `gh`'s login or
 and runs its `stage install --from` (above), so the new version's own logic
 installs it, then reminds you to make sure your agents are set up (step 5).
 Rerunning the install script does the same.
+If no newer release is available, plain `stage update` prints the version
+status and the same agent setup reminder. `--check` and `--json` omit the reminder.
 
 **What restarts.** The service restarts only if it was running this
 install's CLI (`stage service restart --exe <app>/bin/stage`, which drains
