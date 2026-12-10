@@ -210,7 +210,7 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("logs: %d %q", code, out)
 	}
 
-	t.Log("worker: join a foreground main server")
+	t.Log("worker: prepare a pairing link from a foreground main server")
 	m := s.startMain("")
 	defer func() { m.stop() }()
 	code, out := s.runEnv([]string{"STAGE_URL=" + m.url}, "machine", "pair", "--label", "smoke", "--json")
@@ -220,11 +220,10 @@ func TestSmoke(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &pair) != nil || pair.Link == "" {
 		t.Fatalf("pair: %d %s", code, out)
 	}
-	if code, out := s.run("worker", "join", pair.Link); code != 0 {
-		t.Fatalf("worker join: %d %s", code, out)
-	}
-
 	t.Log("worker: refused while the server service is installed")
+	if code, out := s.run("worker", "join", pair.Link); code != service.CodeInvalid || !strings.Contains(out, "not both") {
+		t.Fatalf("worker join beside the server service: %d %s", code, out)
+	}
 	if r := s.workerReport("start", "--json"); r.OK || r.Code != service.CodeInvalid || !strings.Contains(r.Message, "not both") {
 		t.Fatalf("worker start beside the server service: %+v", r)
 	}
@@ -243,6 +242,11 @@ func TestSmoke(t *testing.T) {
 		if _, err := os.Stat(f); err != nil {
 			t.Fatalf("%s removed: %v", f, err)
 		}
+	}
+
+	t.Log("worker: join with the same pairing link after uninstall")
+	if code, out := s.run("worker", "join", pair.Link); code != 0 {
+		t.Fatalf("worker join: %d %s", code, out)
 	}
 
 	t.Log("worker service: start, online")
