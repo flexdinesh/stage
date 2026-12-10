@@ -26,6 +26,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/logfile"
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 func main() {
@@ -134,10 +135,16 @@ func run(args []string) (bool, error) {
 	}
 	var err error
 	if *managed {
-		opts.Config, err = loadManaged()
+		capture, captureErr := startStartupTrace()
+		if captureErr != nil {
+			slog.Warn("could not start startup trace", "err", captureErr)
+		}
+		defer capture.Close()
+		ctx = capture.Context(ctx)
+		opts.Config, err = loadManaged(ctx)
 		opts.Service = &serve.Service{Manager: service.ManagerKind(runtime.GOOS), Name: service.Name(runtime.GOOS)}
 		if runtime.GOOS == "darwin" {
-			opts.OnLocked = managedLog
+			opts.OnLocked = func() (*slog.Logger, error) { return managedLog(ctx) }
 		}
 	} else {
 		getenv := func(key string) string {
@@ -154,25 +161,42 @@ func run(args []string) (bool, error) {
 	return *managed, serve.Run(ctx, opts)
 }
 
+func startStartupTrace() (*startuptrace.Capture, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	trace, err := startuptrace.ForHome(home, runtime.GOOS)
+	if err != nil {
+		return nil, err
+	}
+	return trace.Start()
+}
+
 // loadManaged is the managed server's config: service.env over the
 // identity's defaults (docs/service.md).
-func loadManaged() (config.Config, error) {
+func loadManaged(ctx context.Context) (config.Config, error) {
 	path, err := config.ServiceEnvPath(os.Getenv, runtime.GOOS)
 	if err != nil {
 		return config.Config{}, err
 	}
 	env := harnesses.Env()
+	op := startuptrace.Begin(ctx, "config", "read service configuration", path)
 	vals, err := config.ReadServiceEnv(path, env)
+	op.End(err, "")
 	if err != nil {
 		return config.Config{}, err
 	}
-	return config.LoadManaged(os.Getenv, vals, env)
+	op = startuptrace.Begin(ctx, "config", "load managed configuration", "")
+	cfg, err := config.LoadManaged(os.Getenv, vals, env)
+	op.End(err, "")
+	return cfg, err
 }
 
 // managedLog (macOS) switches logging to the rotated ~/Library/Logs file
 // once the data dir lock is held, and trims launchd's stderr file (panics
 // only) when it grew past 1 MiB. Failing that, logs stay on stderr.
-func managedLog() (*slog.Logger, error) {
+func managedLog(ctx context.Context) (*slog.Logger, error) {
 	dir := config.ServiceLogDir(os.Getenv, runtime.GOOS)
 	if dir == "" {
 		return nil, nil
@@ -182,7 +206,10 @@ func managedLog() (*slog.Logger, error) {
 			_, _ = os.Stderr.Seek(0, 0)
 		}
 	}
-	r, err := logfile.Open(filepath.Join(dir, "stage.log"), logfile.DefaultMaxBytes, logfile.DefaultKeep)
+	path := filepath.Join(dir, "stage.log")
+	op := startuptrace.Begin(ctx, "storage", "open service log", path)
+	r, err := logfile.Open(path, logfile.DefaultMaxBytes, logfile.DefaultKeep)
+	op.End(err, "")
 	if err != nil {
 		slog.Warn("log file; logging to stderr", "err", err)
 		return nil, nil

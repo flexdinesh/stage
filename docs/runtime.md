@@ -172,6 +172,11 @@ Release builds use `stage`, developer builds (`mise run dist`) `stage-dev`
 The data dir is canonical: symlinks are resolved after the directory is
 created, so one directory has one identity however it is spelled.
 
+The managed server claims an armed [startup trace](service.md#startup-trace)
+before loading `service.env` and acquiring the data-dir lock. The report is
+scoped to installation identity and stored outside the data directory, so it
+can record a stalled data-directory check. Foreground servers do not claim it.
+
 The data dir is required on both storage engines: it holds `stage.lock`,
 the `<data dir>/run` sockets and logs, and on SQLite `stage.db` and
 `backups/`. `STAGE_DATABASE_URL` selects the engine: unset is SQLite at

@@ -51,7 +51,7 @@ func TestInspectCheckoutFamily(t *testing.T) {
 		{sub, Info{Top: wt, CommonDir: common, Remote: remote, Subpath: "packages/web"}},
 		{root, Info{}},
 	} {
-		if got := Inspect(tc.dir); got != tc.want {
+		if got := Inspect(t.Context(), tc.dir); got != tc.want {
 			t.Errorf("Inspect(%s) = %+v, want %+v", tc.dir, got, tc.want)
 		}
 	}
@@ -67,17 +67,17 @@ func TestInspectNearestCheckout(t *testing.T) {
 	modulesDir := filepath.Join(root, ".git", "modules", "lib")
 	write(t, filepath.Join(nested, ".git"), "gitdir: ../../.git/modules/lib\n")
 	write(t, filepath.Join(modulesDir, "config"), "[remote \"origin\"]\n\turl = https://github.com/o/lib.git\n")
-	if got, want := Inspect(nested), (Info{Top: nested, CommonDir: modulesDir, Remote: "github.com/o/lib", Subpath: "."}); got != want {
+	if got, want := Inspect(t.Context(), nested), (Info{Top: nested, CommonDir: modulesDir, Remote: "github.com/o/lib", Subpath: "."}); got != want {
 		t.Fatalf("submodule %+v, want %+v", got, want)
 	}
 	inner := filepath.Join(root, "inner")
 	write(t, filepath.Join(inner, ".git", "config"), "[remote \"upstream\"]\n\turl = https://github.com/o/lib.git\n")
-	if got, want := Inspect(inner), (Info{Top: inner, CommonDir: filepath.Join(inner, ".git"), Subpath: "."}); got != want {
+	if got, want := Inspect(t.Context(), inner), (Info{Top: inner, CommonDir: filepath.Join(inner, ".git"), Subpath: "."}); got != want {
 		t.Fatalf("checkout with no origin %+v, want %+v", got, want)
 	}
 	broken := filepath.Join(root, "broken")
 	write(t, filepath.Join(broken, ".git"), "gitdir: missing\n")
-	if got := Inspect(broken); got != (Info{}) {
+	if got := Inspect(t.Context(), broken); got != (Info{}) {
 		t.Fatalf("invalid nearest checkout borrowed evidence: %+v", got)
 	}
 }
@@ -96,7 +96,7 @@ func TestInspectCanonicalCommonDirectory(t *testing.T) {
 	if err := os.Symlink(common, filepath.Join(checkout, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if got := Inspect(checkout); got.CommonDir != common || got.Top != checkout || got.Remote != "github.com/Flex/Stage" {
+	if got := Inspect(t.Context(), checkout); got.CommonDir != common || got.Top != checkout || got.Remote != "github.com/Flex/Stage" {
 		t.Fatalf("symlinked common dir: %+v", got)
 	}
 }
@@ -180,7 +180,7 @@ func TestMainRoot(t *testing.T) {
 		{moved, moved}, // the admin directory points at another checkout
 		{sub, sub},     // a submodule has no common directory
 	} {
-		if got := Main(tc.top); got != tc.want {
+		if got := Main(t.Context(), tc.top); got != tc.want {
 			t.Errorf("Main(%s) = %s, want %s", tc.top, got, tc.want)
 		}
 	}

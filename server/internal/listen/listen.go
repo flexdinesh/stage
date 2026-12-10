@@ -4,6 +4,7 @@
 package listen
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/filelock"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // Default is the listen address when none is configured. Localhost only:
@@ -233,9 +235,16 @@ func (e *InUseError) Error() string {
 // opened (removing their sockets and releasing their locks) and returns the
 // error.
 func OpenAll(addrs []Addr) ([]*Listener, error) {
+	return OpenAllContext(context.Background(), addrs)
+}
+
+// OpenAllContext reports each listener open to an active startup trace.
+func OpenAllContext(ctx context.Context, addrs []Addr) ([]*Listener, error) {
 	var out []*Listener
 	for _, a := range addrs {
+		op := startuptrace.Begin(ctx, "listeners", "open "+a.Network+" listener", a.Address)
 		l, err := a.Listen()
+		op.End(err, "")
 		if err != nil {
 			for _, o := range out {
 				_ = o.Close()

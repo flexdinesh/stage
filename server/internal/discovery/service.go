@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 type Poller interface {
@@ -98,14 +99,19 @@ func (s *Service) Kick() {
 
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	loop := func(every time.Duration, kick <-chan struct{}, fn func(context.Context) error) {
+	untraced := startuptrace.Without(ctx)
+	loop := func(id int64, syncCtx context.Context, every time.Duration, kick <-chan struct{}) {
 		defer wg.Done()
 		timer := time.NewTicker(every)
 		defer timer.Stop()
 		for {
+			op := startuptrace.Begin(syncCtx, "discovery", "syncConnection", "")
+			_, err := s.syncConnection(syncCtx, id, false)
+			op.End(err, "")
+			syncCtx = untraced
 			// An uninstalled (disconnected) connection's workers idle quietly.
 			var unavailable *db.ConflictError
-			if err := fn(ctx); err != nil && ctx.Err() == nil && !(errors.As(err, &unavailable) && unavailable.Code == "connection_unavailable") {
+			if err != nil && ctx.Err() == nil && !(errors.As(err, &unavailable) && unavailable.Code == "connection_unavailable") {
 				s.log.Warn("execution sync", "err", err)
 			}
 			select {
@@ -118,18 +124,24 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	// Each connection owns its discovery timer, independent of other connections.
 	workers := map[int64]chan struct{}{}
-	ensure := func() {
+	local := s.conns.Machines().DefaultID()
+	ensure := func(initial bool) {
 		for id := range s.conns.All() {
 			if _, ok := workers[id]; ok {
 				continue
 			}
 			refresh := make(chan struct{}, 1)
 			workers[id] = refresh
+			// Only local connections in the initial snapshot get a traced first pass.
+			syncCtx := untraced
+			if initial && s.store.ConnectionMachine(id) == local {
+				syncCtx = startuptrace.WithConnection(ctx, id)
+			}
 			wg.Add(1)
-			go loop(s.FullSyncEvery, refresh, func(ctx context.Context) error { _, err := s.syncConnection(ctx, id, false); return err })
+			go loop(id, syncCtx, s.FullSyncEvery, refresh)
 		}
 	}
-	ensure()
+	ensure(true)
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -140,7 +152,7 @@ func (s *Service) Run(ctx context.Context) {
 				default:
 				}
 			}
-			ensure()
+			ensure(false)
 		}
 	}
 	wg.Wait()

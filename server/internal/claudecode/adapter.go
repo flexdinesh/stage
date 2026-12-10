@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // Options build an Adapter.
@@ -387,14 +388,18 @@ func (a *Adapter) Workspaces(ctx context.Context) ([]execution.WorkspaceInfo, er
 		return nil, err
 	}
 	path := a.cli.claudeJSON(au.ConfigDirectory)
+	op := startuptrace.Begin(ctx, "discovery", "claudecode.StateStat", path)
 	st, err := os.Stat(path)
+	op.End(err, "")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("run claude once to initialize its state: %w", err)
 	}
 	if err != nil {
 		return nil, err
 	}
+	op = startuptrace.Begin(ctx, "discovery", "claudecode.StateReadFile", path)
 	b, err := os.ReadFile(path)
+	op.End(err, "")
 	if err != nil {
 		return nil, err
 	}

@@ -40,6 +40,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/release"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/schedule"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/webui"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -123,7 +124,7 @@ func Run(ctx context.Context, o Options) error {
 	if len(cfg.Listen) == 0 {
 		return errors.New("serve: no listen address")
 	}
-	owner, err := instance.Lock(cfg.DataDir)
+	owner, err := instance.LockContext(ctx, cfg.DataDir)
 	if err != nil {
 		return err
 	}
@@ -138,10 +139,13 @@ func Run(ctx context.Context, o Options) error {
 		}
 	}
 	cfg.DataDir = owner.DataDir
-	if err := cfg.ResolveSockets(); err != nil {
+	op := startuptrace.Begin(ctx, "listeners", "resolve socket paths for data directory", cfg.DataDir)
+	err = cfg.ResolveSockets()
+	op.End(err, "")
+	if err != nil {
 		return config.Invalid(err)
 	}
-	lns, err := listen.OpenAll(cfg.Listen)
+	lns, err := listen.OpenAllContext(ctx, cfg.Listen)
 	if err != nil {
 		return err
 	}
@@ -175,7 +179,10 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer lease.Release()
 	errOwnershipLost := store.ErrOwnershipLost
-	if err := migrate(ctx, pool, logger); err != nil {
+	op = startuptrace.Begin(ctx, "storage", "migrate database", "")
+	err = migrate(ctx, pool, logger)
+	op.End(err, "")
+	if err != nil {
 		return err
 	}
 	database := db.NewStore(pool)
@@ -212,7 +219,9 @@ func Run(ctx context.Context, o Options) error {
 			return config.Invalid(err)
 		}
 		agentAddr := listen.Addr{Network: "unix", Address: agentSocket, Private: true}
+		op := startuptrace.Begin(ctx, "listeners", "open private agent listener", agentSocket)
 		localAgent, err = agentAddr.Listen()
+		op.End(err, "")
 		if err != nil {
 			return config.Invalid(fmt.Errorf("open private agent socket: %w", err))
 		}
@@ -430,7 +439,8 @@ func Run(ctx context.Context, o Options) error {
 		}
 		eng.ConnectionsChanged(old, next)
 	}
-	systemCtx := principal.With(ctx, principal.Actor{Kind: principal.System})
+	untracedCtx := startuptrace.Without(ctx)
+	systemCtx := principal.With(untracedCtx, principal.Actor{Kind: principal.System})
 	prepareWork = func(at time.Time) {
 		// Recover launching tasks before runners or product requests can act
 		// on them. The successful claim calls this once after commit.
@@ -452,7 +462,7 @@ func Run(ctx context.Context, o Options) error {
 		}
 		wg.Go(func() { notifier.Run(systemCtx) })
 		wg.Go(func() { pruneNotifications(systemCtx, store, logger, inbox.Signal) })
-		wg.Go(func() { eng.Run(systemCtx) })
+		wg.Go(func() { eng.Run(principal.With(ctx, principal.Actor{Kind: principal.System})) })
 		wg.Go(func() { releases.Run(systemCtx) })
 		wg.Go(func() { ready.Run(systemCtx) })
 		wg.Go(func() { schedules.Run(systemCtx) })
@@ -515,9 +525,9 @@ func Run(ctx context.Context, o Options) error {
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(l net.Listener) context.Context {
 			if localAgent != nil && l == localAgent {
-				return context.WithValue(ctx, agentListenerKey{}, struct{}{})
+				return context.WithValue(untracedCtx, agentListenerKey{}, struct{}{})
 			}
-			return ctx
+			return untracedCtx
 		}}
 	errCh := make(chan error, len(lns)+2)
 	for _, l := range lns {

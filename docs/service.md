@@ -21,12 +21,13 @@ unchanged. Code: `server/internal/service`, `server/internal/cli/service.go`,
 | `stage service stop [--wait 2m]` | Stops it through the manager and waits until the server exited (the data-dir lock is free). |
 | `stage service status` | State, definition, process, data-dir holder, Stage health, T3, log location and problems with fixes. |
 | `stage service logs [-f] [-n 100]` | Recent log lines (journald on Linux, the log file on macOS). |
+| `stage service trace arm\|cancel\|show` | Arm or cancel a trace of the next managed server startup, or print the latest capture. Works while the service is unavailable. |
 | `stage service enable` / `disable` | Login startup on/off. Neither starts nor stops it. |
 | `stage service linger on\|off` | Linux: systemd lingering for your user (`loginctl enable-linger\|disable-linger`), so user services with login startup on start at boot before login and keep running after logout. Opt-in; touches no service. Exit 6 on macOS. |
 | `stage service uninstall [--wait 2m]` | Stops it, turns login startup off and removes the definition. Keeps the data dir, `service.env` and logs. |
 | `stage version [--json]` | This binary's identity, version, commit, API version, unit and label; `build`, the release build stamp, when stamped ([release.md](release.md#build-stamp)). |
 
-Every command but `logs` takes `--json`. Service commands always target this
+Every command but `logs` and `trace` takes `--json`. Service commands always target this
 installation's local service: `--url` is refused and `STAGE_URL` is ignored.
 Agent commands (`stage task ...`, `stage mcp`) never start anything; when
 nothing answers, their error suggests `stage service start`.
@@ -446,6 +447,33 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   file under the service's data dir. Only the file location appears in
   managed output. Setup and recovery links stay out of journald, launchd
   logs, service status and desktop Copy Diagnostics.
+
+### Startup trace
+
+For startup or update problems, run `stage service trace arm` before the next
+managed server start. Arming leaves the running server alone. The next
+managed start consumes the request, which expires after 24 hours. Cancel an
+unused request with `stage service trace cancel`. Foreground servers and
+worker services leave the request available for the managed server.
+
+`stage service trace show` prints the latest capture as JSON Lines, including
+while it is being written. Stage records a startup header with the build and
+PID, and pairs attempts and results by `id`. Each attempt is written before
+the operation, so a filesystem call waiting on a permission dialog is
+visible immediately. Capture stops after 60 seconds, at 1 MiB, or when the
+process exits. The next capture replaces the latest one. Capture failures
+leave service startup free to continue.
+
+The private trace directory is `~/Library/Logs/<id>/startup-trace` on macOS
+and `~/.local/state/<id>/startup-trace` on Linux. These paths are based on the
+same home directory for the CLI and service, independent of their XDG
+settings. Reports include local paths and stay out of the regular service
+log and Copy Diagnostics. Review those paths before sharing a capture.
+
+Use OS tracing when a Stage event identifies an operation but cannot expose
+its underlying filesystem call. On macOS, `sudo fs_usage -w -f filesys stage`
+can show the Stage process's filesystem calls during the next reproduction.
+The macOS privacy log can help correlate the prompt by time and PID.
 
 ## Verification
 

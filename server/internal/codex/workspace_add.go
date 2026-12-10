@@ -80,7 +80,7 @@ func (a *Adapter) AddWorkspace(ctx context.Context, r execution.WorkspaceAddRequ
 			return out, err
 		}
 		if ok {
-			return execution.WorkspaceAdded{Workspace: workspace(dir), Existing: true, Message: "Codex already trusts this folder."}, nil
+			return execution.WorkspaceAdded{Workspace: workspace(ctx, dir), Existing: true, Message: "Codex already trusts this folder."}, nil
 		}
 		params := map[string]any{"edits": []map[string]any{{
 			"keyPath":       "projects",
@@ -132,7 +132,7 @@ func (a *Adapter) AddWorkspace(ctx context.Context, r execution.WorkspaceAddRequ
 		}
 		return out, &execution.Invalid{Reason: "Codex saved the trust, but " + override + "; Codex does not trust this folder."}
 	}
-	return execution.WorkspaceAdded{Workspace: workspace(dir), Message: "Codex trusts this folder now.", Facts: facts}, nil
+	return execution.WorkspaceAdded{Workspace: workspace(ctx, dir), Message: "Codex trusts this folder now.", Facts: facts}, nil
 }
 
 // trusts reports whether the effective config trusts dir, as Workspaces

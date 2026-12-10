@@ -9,6 +9,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
 // postgresStartTimeout bounds opening Postgres and taking its ownership
@@ -37,7 +38,9 @@ func openEngine(ctx context.Context, cfg config.Config, instanceID string, logge
 		return eng, nil
 	}
 	path := filepath.Join(cfg.DataDir, sqlite.DBFile)
+	op := startuptrace.Begin(ctx, "storage", "open database", path)
 	eng, err := sqlite.Open(ctx, path)
+	op.End(err, "")
 	if err != nil {
 		return nil, err
 	}
