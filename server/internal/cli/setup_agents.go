@@ -413,19 +413,20 @@ const (
 // agenttools.NewAgentSetup's, the same Settings shows.
 func printAgentGuide(w io.Writer, cli string, kind guideKind) {
 	s := agenttools.NewAgentSetup(cli)
-	files := strings.Join(s.InstructionFiles, " or ")
 	fmt.Fprintln(w)
 	if kind == guideUpdate {
 		fmt.Fprintf(w, "%s\n", boldStyle.Render("Make sure your agents on this machine are set up:"))
 		fmt.Fprintf(w, "  %s %s   %s\n", dim("skill:"), cmdText(s.SkillCommand), dim("(installed: "+s.SkillUpdateCommand+")"))
-		fmt.Fprintf(w, "  %s the Stage snippet in %s %s\n", dim("instructions:"), files, dim("("+cli+" setup prints it)"))
+		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (task queue)” block.\n", dim("instructions:"), cmdText(s.CLI+" setup"))
+		fmt.Fprintf(w, "                Paste it into %s (Claude Code)\n", s.InstructionFiles[0])
+		fmt.Fprintf(w, "                or %s (Codex).\n", s.InstructionFiles[1])
 		fmt.Fprintf(w, "  %s %s %s\n", dim("mcp:"), cmdText(s.MCPCommand), dim("(optional)"))
 		return
 	}
 	fmt.Fprintf(w, "%s\n", boldStyle.Render("Set up your agents on this machine:"))
 	fmt.Fprintf(w, "  1. Install the Stage skill: %s\n", cmdText(s.SkillCommand))
 	fmt.Fprintf(w, "     %s\n", dim("drop -g to install it for one project"))
-	fmt.Fprintf(w, "  2. Add to %s:\n\n", files)
+	fmt.Fprintf(w, "  2. Add to %s:\n\n", strings.Join(s.InstructionFiles, " or "))
 	for l := range strings.SplitSeq(strings.TrimRight(s.Snippet, "\n"), "\n") {
 		if l == "" {
 			fmt.Fprintln(w)
