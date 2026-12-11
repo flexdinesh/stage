@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 	"github.com/flexdinesh/stage/server/internal/workersetup"
@@ -177,14 +178,18 @@ func workerServiceInstalled(ctx context.Context, env Env) bool {
 // setup and adapters once the main server is reachable, and its fs and
 // process work (machine.LocalOps), over the worker channel. harnessEnv is
 // the machine's harness environment; credentials stay in the worker dir
-// of configPath.
-func workerHost(profile harness.Profile, harnessEnv func(string) string, configPath, cli string, logger *slog.Logger) func(int64, string, workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
+// of configPath. processEnv is the process environment: harness CLIs are
+// found through its HOME, PATH and login shell even when harnessEnv is
+// worker.env alone.
+func workerHost(profile harness.Profile, harnessEnv, processEnv func(string) string, configPath, cli string, logger *slog.Logger) func(int64, string, workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
+	tools := &toolpath.Resolver{Getenv: processEnv}
 	return func(machineID int64, identity string, call workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
 		h := remote.NewHost(machine.NewLocal(machineID, profile, machine.LocalOps{}))
 		setup := workersetup.Attach(workersetup.Options{
 			Host:   h,
 			Ports:  workersetup.Ports{Call: call, Creds: worker.NewCredentialStore(configPath, harnesses.LegacySecrets()...)},
 			Getenv: harnessEnv,
+			Tools:  tools,
 			// The worker dir of configPath (beside its credentials).
 			StateDir:      worker.Dir(configPath),
 			Logger:        logger,
@@ -262,7 +267,7 @@ func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHa
 			onOff = "on"
 		}
 		opts.Logger.Info("machine profile", "profile", profile.Kind, "localHarnesses", onOff)
-		opts.ScopedHost = workerHost(profile, harnessEnv, opts.ConfigPath, env.cliName(), opts.Logger)
+		opts.ScopedHost = workerHost(profile, harnessEnv, env.Getenv, opts.ConfigPath, env.cliName(), opts.Logger)
 		opts.Updater = workerUpdater(env, opts.ConfigPath, managed)
 		opts.CLIName = env.cliName()
 		err = worker.Run(ctx, opts)

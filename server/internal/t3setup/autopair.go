@@ -37,6 +37,9 @@ type Runner func(ctx context.Context, bin string, args []string) ([]byte, error)
 type Local interface {
 	// FindCLI is the t3 CLI ("" when none).
 	FindCLI() string
+	// Rescan re-reads where CLIs are found (rate limited), so a CLI
+	// installed after Stage started is found without a restart.
+	Rescan()
 	// Run runs bin with args (see Runner).
 	Run(ctx context.Context, bin string, args []string) ([]byte, error)
 }
@@ -68,8 +71,8 @@ type AutoPair struct {
 }
 
 // autoPair: available when the client is real, the T3 URL is loopback and
-// a t3 CLI is found.
-func (s *Service) autoPair() AutoPair {
+// a t3 CLI is found. rescan: look again after a rescan when none is found.
+func (s *Service) autoPair(rescan bool) AutoPair {
 	switch {
 	case s.o.Fake:
 		return AutoPair{Reason: ReasonFake}
@@ -77,6 +80,10 @@ func (s *Service) autoPair() AutoPair {
 		return AutoPair{Reason: ReasonNotLocal}
 	}
 	bin := s.o.Local.FindCLI()
+	if bin == "" && rescan {
+		s.o.Local.Rescan()
+		bin = s.o.Local.FindCLI()
+	}
 	if bin == "" {
 		return AutoPair{Reason: ReasonCLINotFound}
 	}
@@ -115,6 +122,9 @@ func (l *LocalCLI) FindCLI() string {
 	return path
 }
 
+// Rescan re-reads the login shell's PATH (see toolpath.Tools.Refresh).
+func (l *LocalCLI) Rescan() { l.tools().Refresh() }
+
 // PairingArgs are the `t3` arguments that mint a pairing code for stage.
 func PairingArgs(clientName string) []string {
 	args := []string{"auth", "pairing", "create", "--json", "--label", t3.PairingLabel(clientName), "--ttl", "5m"}
@@ -128,7 +138,7 @@ func PairingArgs(clientName string) []string {
 // Pair). 409 when auto-pair is unavailable; 502 when T3 is not answering
 // (nothing is minted) or the CLI or the pairing fails.
 func (s *Service) AutoPair(ctx context.Context) (Paired, error) {
-	ap := s.autoPair()
+	ap := s.autoPair(true)
 	if !ap.Available {
 		return Paired{}, db.Conflict("%s", unavailableMessage(ap.Reason, s.Endpoint().URL))
 	}

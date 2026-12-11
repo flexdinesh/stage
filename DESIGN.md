@@ -671,6 +671,14 @@ its tasks keep their last state and read as history:
   Open in T3 / OpenCode link anywhere for such a task.
 - **Task form:** pickers list active connections only; a task on a replaced one
   shows a disabled "T3 (replaced)" option so its value still reads.
+- **T3 pairing without the t3 CLI** (Settings Pair panel and Dashboard T3
+  setup, reason `cli_not_found`): under the muted reason naming the machine,
+  a collapsed `DisclosureButton` "Install the t3 CLI". Open, indented to its
+  label: "Install it on airbox, then check again.", a `CommandBox` with
+  `curl -fsSL https://t3.codes/install.sh | sh`, a Hint "Using the T3 desktop
+  app? Settings › About › t3 command › Add to PATH." and a small Check again;
+  a hairline closes it above the pairing code field. Once the CLI is found,
+  Pair automatically replaces it.
 - **Pairing another T3** (Settings or Dashboard pairing controls): a plain Alert
   where the user paired, "Paired. T3 'box a' was replaced; its 4 tasks stay
   read-only. Bind projects to continue."

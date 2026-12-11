@@ -1,7 +1,7 @@
 // T3 setup (Settings > Connections, in the Manage drawer): pairing, settings and
 // disconnect, and the status card once paired. Logic lives in onboarding.ts.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { invalidateConnectionChange } from "../../api/queries.ts";
 import type { HarnessFact, ReplacedConnection } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
@@ -11,9 +11,9 @@ import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
 import { Step, Steps } from "../../components/Steps.tsx";
 import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
-import { Alert, Button, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
+import { Alert, Button, CommandBox, DisclosureButton, cx, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { T3_KIND, t3Api } from "./api.ts";
-import { codeReason, disconnectAvailability, primaryAction, savedBrowserUrl, setupSteps, t3Configured, t3DisconnectPrompt, t3SettingsChanges } from "./onboarding.ts";
+import { T3_INSTALL_COMMAND, codeReason, disconnectAvailability, primaryAction, savedBrowserUrl, setupSteps, t3Configured, t3DisconnectPrompt, t3SettingsChanges } from "./onboarding.ts";
 import { T3_STATUS_KEY, useT3Status } from "./queries.ts";
 import type { T3SettingsRequest, T3Status } from "./types.ts";
 
@@ -78,6 +78,34 @@ function CodeForm({ primary, onPaired }: { primary: boolean; onPaired?: (s: T3St
 }
 
 /**
+ * No t3 CLI on the scope's machine: how to install it, folded. Check again
+ * rescans for it; once found, Pair automatically takes this section's place.
+ */
+function InstallCli() {
+  const api = t3Api(useHarnessApi());
+  const copy = useSetupCopy();
+  const setStatus = useSetStatus();
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  return (
+    <div className={cx("flex flex-col gap-2", open && "border-b border-line pb-3")}>
+      <DisclosureButton open={open} onClick={() => setOpen((o) => !o)} aria-controls={open ? bodyId : undefined} className="min-h-control self-start text-ui">
+        Install the t3 CLI
+      </DisclosureButton>
+      {open ? (
+        // Indented to the label, past the 12px chevron and its 6px gap.
+        <div id={bodyId} className="flex flex-col gap-2 pl-4.5">
+          <p className="text-small">Install it on {copy.machine}, then check again.</p>
+          <CommandBox command={T3_INSTALL_COMMAND} />
+          <Hint>Using the T3 desktop app? Settings › About › t3 command › Add to PATH.</Hint>
+          <CheckConnection run={() => api.status(true).then(setStatus)} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * Pairing: one click through the t3 CLI when T3 runs here (a pairing code is
  * the fallback), else the code field with the command that creates one.
  * `primary` is false where pairing is not the region's main action (Settings
@@ -103,8 +131,9 @@ export function PairActions({ status, primary = true, showFix = true }: { status
     return (
       <div className="flex flex-col gap-3">
         {notice}
-        <Muted>{codeReason(status.autoPair.reason)}</Muted>
+        <Muted>{codeReason(status.autoPair.reason, copy.machine)}</Muted>
         {!showFix || status.autoPair.reason === "fake" ? null : <HarnessFix fix={{ text: "Generate a pairing code on the T3 host.", command: "t3 pair" }} />}
+        {status.autoPair.reason === "cli_not_found" ? <InstallCli /> : null}
         <CodeForm primary={primary} onPaired={onPaired} />
       </div>
     );

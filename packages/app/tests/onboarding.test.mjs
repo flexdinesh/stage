@@ -76,7 +76,8 @@ test("one primary action per state", () => {
 
 test("code reasons name why auto-pair is unavailable", () => {
   assert.match(codeReason("not_local"), /another machine/);
-  assert.match(codeReason("cli_not_found"), /t3 CLI was not found/);
+  assert.match(codeReason("cli_not_found"), /t3 CLI was not found on this machine\. .*install it to pair in one click/);
+  assert.match(codeReason("cli_not_found", "airbox"), /not found on airbox\./);
   assert.match(codeReason("fake"), /any code/);
   assert.match(codeReason(null), /pairing code/);
 });

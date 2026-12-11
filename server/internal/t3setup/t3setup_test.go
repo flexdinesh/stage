@@ -263,6 +263,40 @@ func TestAutoPairAvailability(t *testing.T) {
 	}
 }
 
+// rescanTools finds t3 at bin only after a Refresh (a CLI installed after
+// the login-shell PATH was read).
+type rescanTools struct {
+	bin       string
+	refreshed bool
+}
+
+func (r *rescanTools) LookPath(file string) (string, error) {
+	if r.refreshed && file == "t3" {
+		return r.bin, nil
+	}
+	return "", errors.New("not found")
+}
+func (r *rescanTools) PATH() string { return "" }
+func (r *rescanTools) Refresh()     { r.refreshed = true }
+
+func TestStatusRefreshRescansForCLI(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "", false)
+	tools := &rescanTools{bin: "/home/u/.local/bin/t3"}
+	svc := t3setup.New(t3setup.Options{
+		Settings: e.ports.Settings(), Secrets: e.ports.Secrets(), Identity: e.ports,
+		Client: e.client, ClientName: "stage",
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Local:  &t3setup.LocalCLI{Tools: tools},
+	})
+	if ap := svc.Status(ctx, false).AutoPair; ap.Available || ap.Reason != "cli_not_found" || tools.refreshed {
+		t.Fatalf("memory status rescanned or found: %+v refreshed %v", ap, tools.refreshed)
+	}
+	if ap := svc.Status(ctx, true).AutoPair; !ap.Available || ap.Bin != tools.bin {
+		t.Fatalf("refreshed status: %+v", ap)
+	}
+}
+
 func TestAutoPairMintsAndRedeems(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "", false)

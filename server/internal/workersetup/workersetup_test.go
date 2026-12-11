@@ -31,6 +31,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 	"github.com/flexdinesh/stage/server/internal/workersetup"
@@ -65,6 +66,8 @@ type rigOptions struct {
 	codex         *codexsetup.Options
 	omittedKinds  []string
 	cacheIdentity string
+	// tools is workersetup.Options.Tools (nil: over the rig's env).
+	tools toolpath.Tools
 }
 
 // registry is the main server's harnesses.
@@ -152,7 +155,7 @@ func (r *rig) startWorkerWith(onHost func(context.Context, *remote.Host, *worker
 		}
 		setup := workersetup.Attach(workersetup.Options{
 			Host: h, Ports: workersetup.Ports{Call: call, Creds: worker.NewCredentialStore(r.cfgPath, harnesses.LegacySecrets()...)},
-			Getenv: func(k string) string { return r.env[k] }, Logger: quiet(),
+			Getenv: func(k string) string { return r.env[k] }, Tools: r.opts.tools, Logger: quiet(),
 			Overrides: map[string]any{t3.Kind: r.fake, claudecode.Kind: r.opts.claude, codex.Kind: r.opts.codex},
 			StateDir:  stateDir, CacheIdentity: r.opts.cacheIdentity,
 		})

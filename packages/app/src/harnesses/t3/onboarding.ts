@@ -139,13 +139,16 @@ export function t3SettingsChanges(s: Pick<T3Status, "publicUrl" | "t3Url">, d: T
   return body;
 }
 
-/** Why pairing needs a code, when auto-pair is unavailable. */
-export function codeReason(reason: AutoPairReason | null): string {
+/** Installs the `t3` command to ~/.local/bin (T3's own installer; macOS and Linux). */
+export const T3_INSTALL_COMMAND = "curl -fsSL https://t3.codes/install.sh | sh";
+
+/** Why pairing needs a code, when auto-pair is unavailable; `machine` names where Stage looked ("this machine" or a worker). */
+export function codeReason(reason: AutoPairReason | null, machine = "this machine"): string {
   switch (reason) {
     case "not_local":
       return "T3 runs on another machine. Create a pairing code there and paste it here.";
     case "cli_not_found":
-      return "The t3 CLI was not found on this machine. Create a pairing code where T3 runs and paste it here.";
+      return `The t3 CLI was not found on ${machine}. Create a pairing code where T3 runs and paste it here, or install it to pair in one click.`;
     case "fake":
       return "The fake T3 client pairs with any code.";
     case null:
