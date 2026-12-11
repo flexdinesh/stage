@@ -1,20 +1,23 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useConnectionCapabilities, useHarnesses } from "../../api/queries.ts";
 import type { Task, TreeDetail } from "../../api/types.ts";
 import { modelEffortSummary } from "../../lib/capabilities.ts";
 import { age, dateTime } from "../../lib/format.ts";
 import { NO_HARNESS } from "../../lib/harnesses.ts";
 import { statusTagTitle } from "../../lib/tasks.ts";
-import { bandState, edgeState, graphFitScale, graphLayout, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
+import { bandState, edgeState, GRAPH_MAX_ZOOM, graphLayout, graphMinZoom, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
 import { HarnessMark } from "../HarnessMark.tsx";
-import { Chip, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
+import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
+import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
 import { useNodeState } from "./TreeNode.tsx";
+import { useGraphZoom, type GraphZoom } from "./useGraphZoom.ts";
 
 const SIZE = { nodeW: 248, nodeH: 80, gapX: 16, gapY: 32 };
 /** Step label column on the left of every band. */
 const GUTTER = 88;
 /** Space around the graph inside the bands (half a level gap, so the first and last bands frame their row evenly). */
 const PAD = SIZE.gapY / 2;
+const ZOOM_STEP = 1.25;
 
 const BAND_TEXT: Record<BandState, string> = { now: "now", done: "done", waits: "waits" };
 
@@ -32,14 +35,18 @@ const EDGE_CLASS: Record<EdgeState, string> = {
  */
 export function TreeGraph({
   tree,
-  fit,
+  zoom,
   selected,
   onSelect,
+  onZoom,
+  renderPanel,
 }: {
   tree: TreeDetail;
-  fit: boolean;
+  zoom: GraphZoom;
   selected: number | null;
   onSelect: (id: number) => void;
+  onZoom: (zoom: GraphZoom) => void;
+  renderPanel: (graph: ReactNode, controls: ReactNode) => ReactNode;
 }) {
   const layout = useMemo(() => graphLayout(tree.tasks, SIZE), [tree.tasks]);
   const byId = useMemo(() => new Map(tree.tasks.map((t) => [t.id, t])), [tree.tasks]);
@@ -50,97 +57,105 @@ export function TreeGraph({
   const width = GUTTER + layout.width + PAD * 2;
   const height = layout.height + PAD * 2;
   const band = SIZE.nodeH + SIZE.gapY;
-  const viewport = useRef<HTMLDivElement>(null);
-  const fitBounds = useRef<HTMLDivElement>(null);
-  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const { viewport, budget, scale, fitScale, zoomBy, toggleFit } = useGraphZoom(width, height, zoom, onZoom);
+  const fit = zoom === "fit";
 
-  useLayoutEffect(() => {
-    const box = fitBounds.current;
-    if (!fit || box === null) return;
-    const measure = () => {
-      const availableWidth = box.clientWidth;
-      const availableHeight = box.clientHeight;
-      if (availableWidth > 0 && availableHeight > 0) setBounds({ width: availableWidth, height: availableHeight });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    // Reveal the overview after its fitted height has been applied.
-    const frame = requestAnimationFrame(() => viewport.current?.scrollIntoView({ block: "nearest" }));
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [fit]);
-
-  const scale = fit ? graphFitScale(width, height, bounds.width, bounds.height) : 1;
-  const scaled = scale < 1;
-
-  return (
-    <div
-      ref={viewport}
-      className={cx("relative", fit ? "overflow-clip scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] lg:scroll-mb-4" : "overflow-x-auto")}
-      style={scaled ? { height: height * scale } : undefined}
-    >
-      {/* Measure the fit budget independently of the scaled content. */}
-      {fit ? <div ref={fitBounds} aria-hidden className="invisible absolute inset-x-0 top-0 h-[70dvh]" /> : null}
-      <div
-        className="relative origin-top"
-        style={scaled
-          ? { height, width, left: "50%", transform: `translateX(-50%) scale(${scale})` }
-          : { height, minWidth: width }}
+  const controls = (
+    <div role="group" aria-label="Graph zoom" className="flex shrink-0 items-center gap-1.5">
+      <Button
+        small
+        variant={fit ? "primary" : "secondary"}
+        aria-label="Fit graph"
+        aria-pressed={fit}
+        title={fit ? "Show at actual size" : "Fit the entire graph"}
+        onClick={toggleFit}
       >
-        {bands.map((members, l) => {
-          const state = bandState(members);
-          return (
-            <div
-              key={l}
-              aria-hidden
-              className={cx("absolute inset-x-0 flex flex-col justify-center gap-0.5 pl-3", l > 0 && "border-t border-line", state === "now" && "bg-run/5")}
-              style={{ top: l * band, height: band }}
-            >
-              <span className="label-caps text-fg">Step {l + 1}</span>
-              <span className={cx("font-mono text-meta-sm", state === "now" ? "text-run" : "text-muted")}>{BAND_TEXT[state]}</span>
-              {members.length > 1 ? <Meta small className="tabular">{members.length} parallel</Meta> : null}
-            </div>
-          );
-        })}
-        <div className="absolute inset-y-0 right-0" style={{ left: GUTTER }}>
-          <div className="relative mx-auto h-full" style={{ width: layout.width + PAD * 2 }}>
-            <svg
-              aria-hidden
-              className="absolute overflow-visible"
-              style={{ left: PAD, top: PAD }}
-              width={layout.width}
-              height={layout.height}
-              fill="none"
-            >
-              {layout.edges.map((e) => {
-                const need = byId.get(e.from);
-                const state = need === undefined ? "waiting" : edgeState(need);
-                const dash = state === "met" ? undefined : "4 3";
-                return (
-                  <g key={`${e.from}-${e.to}`} className={EDGE_CLASS[state]} strokeWidth={state === "met" ? 1.5 : 1.25}>
-                    <path d={e.path} strokeDasharray={dash} />
-                    <path d={e.arrow} />
-                  </g>
-                );
-              })}
-            </svg>
-            <ol aria-label="Tree tasks as a graph, by step" className="absolute" style={{ left: PAD, top: PAD }}>
-              {layout.nodes.map((n) => {
-                const task = byId.get(n.id);
-                if (task === undefined) return null;
-                return (
-                  <GraphNode key={n.id} task={task} step={n.level + 1} x={n.x} y={n.y} selected={selected === n.id} onSelect={onSelect} />
-                );
-              })}
-            </ol>
+        <IconFitGraph size={14} />
+        <span>Fit<span className="max-md:hidden"> graph</span></span>
+      </Button>
+      <div className="flex items-center">
+        <IconButton small variant="secondary" icon={IconMinus} label="Zoom out" disabled={scale <= graphMinZoom(fitScale)} onClick={() => zoomBy(1 / ZOOM_STEP)} />
+        <span className="grid h-control-sm min-w-[5ch] place-items-center border-y border-line-strong bg-surface px-1 font-mono text-meta-sm text-fg tabular">
+          {Math.round(scale * 100)}%
+        </span>
+        <IconButton small variant="secondary" icon={IconPlus} label="Zoom in" disabled={scale >= GRAPH_MAX_ZOOM} onClick={() => zoomBy(ZOOM_STEP)} />
+      </div>
+    </div>
+  );
+
+  const content = (
+    <div className="relative origin-top-left" style={{ height, width, transform: scale === 1 ? undefined : `scale(${scale})` }}>
+      {bands.map((members, l) => {
+        const state = bandState(members);
+        return (
+          <div
+            key={l}
+            aria-hidden
+            className={cx("absolute inset-x-0 flex flex-col justify-center gap-0.5 pl-3", l > 0 && "border-t border-line", state === "now" && "bg-run/5")}
+            style={{ top: l * band, height: band }}
+          >
+            <span className="label-caps text-fg">Step {l + 1}</span>
+            <span className={cx("font-mono text-meta-sm", state === "now" ? "text-run" : "text-muted")}>{BAND_TEXT[state]}</span>
+            {members.length > 1 ? <Meta small className="tabular">{members.length} parallel</Meta> : null}
           </div>
+        );
+      })}
+      <div className="absolute inset-y-0 right-0" style={{ left: GUTTER }}>
+        <div className="relative mx-auto h-full" style={{ width: layout.width + PAD * 2 }}>
+          <svg
+            aria-hidden
+            className="absolute overflow-visible"
+            style={{ left: PAD, top: PAD }}
+            width={layout.width}
+            height={layout.height}
+            fill="none"
+          >
+            {layout.edges.map((e) => {
+              const need = byId.get(e.from);
+              const state = need === undefined ? "waiting" : edgeState(need);
+              const dash = state === "met" ? undefined : "4 3";
+              return (
+                <g key={`${e.from}-${e.to}`} className={EDGE_CLASS[state]} strokeWidth={state === "met" ? 1.5 : 1.25}>
+                  <path d={e.path} strokeDasharray={dash} />
+                  <path d={e.arrow} />
+                </g>
+              );
+            })}
+          </svg>
+          <ol aria-label="Tree tasks as a graph, by step" className="absolute" style={{ left: PAD, top: PAD }}>
+            {layout.nodes.map((n) => {
+              const task = byId.get(n.id);
+              if (task === undefined) return null;
+              return (
+                <GraphNode key={n.id} task={task} step={n.level + 1} x={n.x} y={n.y} selected={selected === n.id} onSelect={onSelect} />
+              );
+            })}
+          </ol>
         </div>
       </div>
     </div>
   );
+
+  const graph = (
+    <div className="relative">
+      {/* Measure the fit budget independently of the scrollbars and scaled content. */}
+      <div aria-hidden className="invisible absolute inset-0 overflow-clip">
+        <div ref={budget} className="h-[70dvh]" />
+      </div>
+      <div
+        ref={viewport}
+        role="region"
+        aria-label="Dependency graph"
+        tabIndex={0}
+        className="max-h-[70dvh] overflow-auto scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] [touch-action:pan-x_pan-y] lg:scroll-mb-4"
+      >
+        <div className="mx-auto overflow-clip" style={{ width: width * scale, height: height * scale }}>
+          {content}
+        </div>
+      </div>
+    </div>
+  );
+  return renderPanel(graph, controls);
 }
 
 /**

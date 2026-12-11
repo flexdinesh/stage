@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconFitGraph, IconMore, IconPlus } from "../components/icons.tsx";
+import { IconBack, IconMore, IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -16,6 +16,7 @@ import { TreeWhoRuns } from "../components/WhoRuns.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
+import type { GraphZoom } from "../components/trees/useGraphZoom.ts";
 import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
 import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
@@ -189,7 +190,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
     setParams(updated);
   };
   const layout = params.get("layout") === "graph" ? "graph" : "list";
-  const [fitGraph, setFitGraph] = useState(false);
+  const [graphZoom, setGraphZoom] = useState<GraphZoom>(1);
   const setLayout = (next: "list" | "graph") => {
     const updated = new URLSearchParams(params);
     if (next === "graph") updated.set("layout", "graph");
@@ -268,6 +269,35 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
     else if (item === "dissolve" || item === "delete") setConfirming(item);
     else setDrawer(item);
   };
+
+  const selectTask = (id: number) => setPicked(picked === id ? null : id);
+  const renderTreePanel = (body: ReactNode, graphControls?: ReactNode) => (
+    <Panel
+      title="Tree"
+      flush
+      meta={
+        <>
+          <span className="max-lg:hidden">{layout === "graph" ? "steps run top to bottom · click a task to edit" : "click a task to edit"}</span>
+          {/* Below lg the hint gives way to Add task on open trees. */}
+          {closed ? <span className="lg:hidden">tap a task to open it</span> : null}
+        </>
+      }
+      actions={
+        <>
+          {closed ? null : (
+            <Button small onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
+              <IconPlus size={14} />
+              {selected === null ? "Add task" : `New task after #${selected.id}`}
+            </Button>
+          )}
+          {graphControls}
+          <Segmented label="Tree layout" small options={LAYOUT_OPTIONS} value={layout} onChange={setLayout} />
+        </>
+      }
+    >
+      {body}
+    </Panel>
+  );
 
   return (
     <>
@@ -379,49 +409,11 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         {view === "activity" ? <TreeActivity tree={tree} /> : null}
         <div hidden={view !== "tasks"}>
         <div className={cx("grid grid-cols-1 items-start gap-3.5", selected !== null && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
-          <Panel
-            title="Tree"
-            flush
-            meta={
-              <>
-                <span className="max-lg:hidden">{layout === "graph" ? "steps run top to bottom · click a task to edit" : "click a task to edit"}</span>
-                {/* Below lg the hint gives way to Add task on open trees. */}
-                {closed ? <span className="lg:hidden">tap a task to open it</span> : null}
-              </>
-            }
-            actions={
-              <>
-                {closed ? null : (
-                  <Button small onClick={addTask} title={selected === null ? "New parallel root. Select a task to add after it." : `New task that runs after #${selected.id}`}>
-                    <IconPlus size={14} />
-                    {selected === null ? "Add task" : `New task after #${selected.id}`}
-                  </Button>
-                )}
-                {layout === "graph" && tree.tasks.length > 0 ? (
-                  <Button
-                    small
-                    variant={fitGraph ? "primary" : "secondary"}
-                    aria-label="Fit graph"
-                    aria-pressed={fitGraph}
-                    title={fitGraph ? "Show at actual size" : "Fit the entire graph"}
-                    onClick={() => setFitGraph((fit) => !fit)}
-                  >
-                    <IconFitGraph size={14} />
-                    <span>Fit<span className="max-md:hidden"> graph</span></span>
-                  </Button>
-                ) : null}
-                <Segmented label="Tree layout" small options={LAYOUT_OPTIONS} value={layout} onChange={setLayout} />
-              </>
-            }
-          >
-            {tree.tasks.length === 0 ? (
-              <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>
-            ) : layout === "graph" ? (
-              <TreeGraph tree={tree} fit={fitGraph} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
-            ) : (
-              <TreeView tree={tree} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
-            )}
-          </Panel>
+          {tree.tasks.length === 0 ? renderTreePanel(
+            <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>,
+          ) : layout === "graph" ? (
+            <TreeGraph tree={tree} zoom={graphZoom} selected={picked} onSelect={selectTask} onZoom={setGraphZoom} renderPanel={renderTreePanel} />
+          ) : renderTreePanel(<TreeView tree={tree} selected={picked} onSelect={selectTask} />)}
           {selected === null ? null : (
             <div className="flex min-w-0 flex-col gap-3.5 max-lg:hidden">
               <TreeNodePanel key={selected.id} tree={tree} task={selected} onSelect={setPicked} onClose={() => setPicked(null)} />

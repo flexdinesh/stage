@@ -3,12 +3,14 @@ import { test } from "node:test";
 import {
   bandState,
   byTreeGroup,
+  clampGraphZoom,
   closeBlocker,
   closedWithTree,
   countMembers,
   edgeState,
   graphFitScale,
   graphLayout,
+  graphZoomScroll,
   inState,
   joinSummary,
   launchList,
@@ -135,6 +137,23 @@ test("graph fit keeps wide and tall graphs within the viewport at the same scale
   assert.equal(graphFitScale(500, 1000, 400, 250), 0.25);
   assert.equal(graphFitScale(100, 100, 500, 500), 1);
   assert.equal(graphFitScale(100, 100, 0, 0), 1);
+});
+
+test("manual graph zoom can reach a small fit scale and stops at 200%", () => {
+  assert.equal(clampGraphZoom(0.1, 0.6), 0.35);
+  assert.equal(clampGraphZoom(0.1, 0.2), 0.2);
+  assert.equal(clampGraphZoom(1.25, 0.2), 1.25);
+  assert.equal(clampGraphZoom(3, 0.2), 2);
+});
+
+test("graph zoom keeps the same point under the pointer through centering and scrolling", () => {
+  assert.equal(graphZoomScroll(0, 350, 0.5, 1.5, 800, 600, true), 400);
+  assert.equal(graphZoomScroll(200, 100, 1, 1.5, 1000, 400), 350);
+});
+
+test("graph zoom clamps the anchor to the new scroll extent", () => {
+  assert.equal(graphZoomScroll(400, 350, 1.5, 0.5, 800, 600, true), 0);
+  assert.equal(graphZoomScroll(650, 150, 1, 0.6, 1000, 300), 300);
 });
 
 /** A member's status as the server derives it (ADR 0031). */
