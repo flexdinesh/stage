@@ -55,8 +55,13 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Docker runs the container outside the bounded slice (scripts/bounded.sh):
+# cap it to the same budget.
+cpus=()
+[ -z "${STAGE_CHECK_JOBS:-}" ] || cpus=(--cpus "$STAGE_CHECK_JOBS")
+
 echo "check:postgres: starting $name ($STAGE_PG_IMAGE)"
-docker run -d --rm --name "$name" --label stage-pgtest=1 \
+docker run -d --rm --name "$name" --label stage-pgtest=1 ${cpus[@]+"${cpus[@]}"} \
   -p 127.0.0.1::5432 \
   --tmpfs /var/lib/postgresql \
   -e POSTGRES_PASSWORD=stage \

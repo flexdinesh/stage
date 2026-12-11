@@ -29,6 +29,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/t3"
+	"github.com/flexdinesh/stage/server/internal/testport"
 )
 
 // countingT3 counts launches, to prove a restart relaunches nothing.
@@ -70,15 +71,10 @@ func isolate(t *testing.T) string {
 	return short
 }
 
+// freePort is a loopback port for a server to bind later (testport.Free).
 func freePort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-	return addr
+	return testport.Free(t)
 }
 
 func cfg(t *testing.T, dataDir string, listens ...string) config.Config {

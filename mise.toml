@@ -1,5 +1,8 @@
 # Dev uses a per-branch SQLite file under .scratch/dev; tests use temp files.
 # Only `up`/`down` touch the prod stack (compose.yaml).
+# Test and check tasks run through scripts/bounded.sh (shell, or the shebang of
+# raw scripts): one shared CPU budget across worktrees
+# (docs/development.md#bounded-checks).
 
 [tools]
 go = "1.27.3"   # server/go.mod
@@ -55,6 +58,7 @@ run = [
 
 [tasks.test]
 description = "Go tests + packages/app, apps/web and desktop UI tests, typecheck, lint (website: check:website)"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = [
   "cd server && go vet ./... && go test ./...",
   "pnpm -r --filter '!@stage/website' test && pnpm -r --filter '!@stage/website' typecheck && pnpm -r --filter '!@stage/website' lint",
@@ -66,24 +70,29 @@ depends = ["check:go", "check:storage", "check:postgres:changed", "check:web", "
 
 [tasks."check:go"]
 description = "go vet (plain, smoke and postgres tags) + go build -tags postgres of the server + go test"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && go vet ./... && go vet -tags smoke ./... && go vet -tags postgres ./... && CGO_ENABLED=0 go build -tags postgres -o /dev/null ./cmd/stage && go test ./..."
 
 # Storage (docs/storage.md). Gates not written yet report "not present yet".
 [tasks."check:storage"]
 description = "Storage gates: TestMigrationVersionParity, TestStepwiseMigrations, TestDriverImportBoundary (under internal/db) + internal/db/{store,sqlite,postgres,storetest} once present + examples/postgres image == STAGE_PG_IMAGE"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-storage.sh"
 
 [tasks."check:postgres"]
 description = "db, auth, api, serve, config + cmd/stage suites with -tags postgres against a throwaway stage-pgtest-* container (STAGE_PG_IMAGE, random port, tmpfs, always removed); needs Docker"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-postgres.sh"
 
 [tasks."check:postgres:changed"]
 description = "check:postgres when db, auth, engine config or copy code changed vs the merge-base with origin/main (run by check)"
+shell = "scripts/bounded.sh sh -c -o errexit"
 hide = true
 run = "scripts/check-postgres.sh --if-changed"
 
 [tasks."claude:live"]
 description = "Verify the Claude Code adapter against the real claude CLI (your login, haiku, one image; marks two scratch folders trusted, then purges them)"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = '''
 : "${STAGE_TEST_CLAUDE:?Set STAGE_TEST_CLAUDE to the absolute path of the claude executable}"
 cd server && go test -count=1 -v -timeout 15m -run TestLiveClaude ./internal/claudecode
@@ -91,10 +100,12 @@ cd server && go test -count=1 -v -timeout 15m -run TestLiveClaude ./internal/cla
 
 [tasks."codex:live"]
 description = "Approve, steer, send and read activity from Stage against the signed-in Codex daemon in a scratch folder"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && STAGE_CODEX_GATES=1 go test -tags codexlive -count=1 -v -timeout 6m -run '^TestLiveAdapterRoundTrip$' ./internal/codex"
 
 [tasks."opencode:live"]
 description = "Verify the adapter and mixed tree against an isolated OpenCode V2 server and local test model"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = '''
 : "${STAGE_TEST_OPENCODE:?Set STAGE_TEST_OPENCODE to the absolute path of the tested OpenCode executable}"
 cd server && go test -race -count=1 -v -timeout 3m ./internal/opencode
@@ -102,15 +113,18 @@ cd server && go test -race -count=1 -v -timeout 3m ./internal/opencode
 
 [tasks."opencode:workflow"]
 description = "Run the public CLI, HTTP and MCP workflow against an isolated OpenCode V2 service"
+shell = "scripts/bounded.sh sh -c -o errexit"
 depends = ["build"]
 run = "python3 scripts/opencode-workflow.py"
 
 [tasks."service:smoke"]
 description = "Real user-service smoke check (Linux systemd --user) with the isolated stage-svctest identity; never the installed service"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && STAGE_SERVICE_SMOKE=1 go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmoke$' ./internal/service"
 
 [tasks."check:web"]
 description = "Workspace install (frozen lockfile, product packages) + app, web host and desktop UI test/typecheck/lint"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "pnpm install --frozen-lockfile --filter '!@stage/website' && pnpm -r --filter '!@stage/website' test && pnpm -r --filter '!@stage/website' typecheck && pnpm -r --filter '!@stage/website' lint"
 
 # Website (apps/website, @stage/website): static marketing and public docs on
@@ -125,6 +139,7 @@ run = "pnpm install --frozen-lockfile --filter '@stage/website...' && pnpm --fil
 
 [tasks."website:check"]
 description = "Website: frontmatter (Ask AI off), typecheck, lint, vocs build (dead links), static output for every route"
+shell = "scripts/bounded.sh sh -c -o errexit"
 alias = "check:website"
 # Under `mise run check`, install after check:web's install, never concurrently.
 wait_for = ["check:web"]
@@ -140,10 +155,12 @@ run = "pnpm install --frozen-lockfile --filter '@stage/website...' && pnpm --fil
 
 [tasks."check:fixture"]
 description = "Desktop fixture (desktop/fixture): go vet (with and without e2e tag) + go test; no webview needed"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd desktop/fixture && go vet ./... && go vet -tags e2e ./... && go test ./..."
 
 [tasks."check:desktop"]
 description = "Desktop app (desktop/app): go vet (with and without e2e tag) + go test, incl. the headless integration test against a real stage serve; no webview needed"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd desktop/app && mkdir -p dist && touch dist/.gitkeep && go vet ./... && go vet -tags e2e ./... && go test ./..."
 
 [tasks."desktop:dev"]
@@ -181,6 +198,7 @@ wait
 # (tools/release) and verifies. Nothing uploads, tags or installs.
 [tasks.dist]
 description = "Developer build of the working tree (stage-dev, 0.0.0-dev.<branch>): CLI/server + desktop for this machine (TARGETS=all: every target), manifest, checksums, verify; out STAGE_DIST_OUT (.scratch/dist/<version>)"
+shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/release.sh dist"
 
 [tasks.release]
@@ -196,14 +214,15 @@ description = "Verify an asset directory (DIR=...): manifest, checksums, names, 
 run = 'scripts/release.sh verify "${DIR:?set DIR to an asset directory}"'
 
 [tasks."check:release"]
-description = "Release tool (tools/release) go vet + go test (incl. scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh)"
-run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh && shellcheck -s sh scripts/install.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
+description = "Release tool (tools/release) go vet + go test (incl. scripts/bounded.sh, scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh, bounded.sh)"
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
 
 [tasks."install:smoke"]
 description = "Installer smoke check: real binaries + systemd --user with the isolated stage-svctest identity (install, stage update, rollback, uninstall), then a real dist build installed into a temp home with no service manager"
 raw = true
 run = '''
-#!/usr/bin/env bash
+#!/usr/bin/env -S scripts/bounded.sh bash
 set -e
 OUT="$PWD/.scratch/installtest/dist"
 rm -rf "$OUT" && mkdir -p "$OUT"
@@ -216,7 +235,7 @@ STAGE_INSTALL_SMOKE=1 STAGE_INSTALL_SMOKE_DIST="$OUT" go test -tags smoke -count
 description = "Desktop app webview e2e: needs a display + WebKitGTK 4.1, or macOS; builds the UI first, uses a temp foreground server (no OS service)"
 raw = true
 run = '''
-#!/usr/bin/env bash
+#!/usr/bin/env -S scripts/bounded.sh bash
 set -e
 pnpm install --frozen-lockfile --filter '@stage/desktop...'
 pnpm --filter @stage/desktop build
@@ -228,7 +247,7 @@ go test -tags e2e -count=1 -v -timeout 10m ./e2e
 description = "Desktop fixture webview e2e: needs a display + WebKitGTK 4.1, or macOS. STAGE_FIXTURE_REAL_UI=1 adds the real Stage UI"
 raw = true
 run = '''
-#!/usr/bin/env bash
+#!/usr/bin/env -S scripts/bounded.sh bash
 set -e
 cd desktop/fixture
 find dist -mindepth 1 ! -name .gitkeep -delete
