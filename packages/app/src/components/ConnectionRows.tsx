@@ -4,7 +4,7 @@
 // A disconnected connection stays a row until it is removed or connected again.
 // A machine whose setup cannot run lists its connections on record, read-only.
 // Logic: lib/connectionRows.ts.
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { keys, useForgetConnection, useHarnesses, usePreferences, useScopedHarnessDescriptors } from "../api/queries.ts";
 import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, ReplacedConnection } from "../api/types.ts";
@@ -15,13 +15,14 @@ import { isDisconnected, removeConnectionPrompt, usageText } from "../lib/harnes
 import { useApi } from "../platform/context.tsx";
 import { machineSetupAlert, machineStatusLabel } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
+import { inventoryRefreshable } from "../lib/workspaceInventory.ts";
 import { ConnectionDeclaredActions } from "./ConnectionDeclaredActions.tsx";
 import { CheckConnection, ConfirmConnectionAction, HarnessFacts, ReplacedConnectionNotice, type ConnectionConfirmation } from "./HarnessPresentation.tsx";
-import { IconMore } from "./icons.tsx";
+import { IconMore, IconRefresh } from "./icons.tsx";
 import { ConnectionCapabilities } from "./ConnectionCapabilities.tsx";
 import { ConnectionRow, MachineScope } from "./ConnectionRow.tsx";
 import { WorkspaceInventoryStatus } from "./WorkspaceInventoryStatus.tsx";
-import { Button, Drawer, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, useMenu } from "./ui.tsx";
+import { Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, useMenu } from "./ui.tsx";
 
 export { MachineScope } from "./ConnectionRow.tsx";
 
@@ -256,11 +257,28 @@ function ConnectionInventory({ id }: { id: number }) {
     },
     retry: false,
   });
+  const qc = useQueryClient();
+  const refresh = useMutation({
+    mutationFn: () => api.workspaces(id),
+    onSuccess: async (data) => {
+      qc.setQueryData([...keys.workspaces, id, "status"], data);
+      await Promise.all([
+        // Other readers of this inventory (the task form's Workspace field).
+        qc.invalidateQueries({ queryKey: [...keys.workspaces, id] }),
+        qc.invalidateQueries({ queryKey: [...keys.projects, "destinations"] }),
+        qc.invalidateQueries({ queryKey: ["capabilities", id] }),
+      ]);
+    },
+  });
   if (inventory.data !== undefined && inventory.data.inventory === undefined) return null;
   return (
-    <Panel title="Workspace inventory">
+    <Panel title="Workspace inventory" actions={
+      <IconButton small variant="secondary" icon={IconRefresh} label="Refresh workspaces" busy={refresh.isPending}
+        disabled={!inventoryRefreshable(inventory.data?.inventory?.state)} onClick={() => refresh.mutate()} />
+    }>
       <QueryState isPending={inventory.isPending} error={inventory.error} hasData={inventory.data !== undefined}>
-        {inventory.data === undefined ? null : <WorkspaceInventoryStatus data={inventory.data} />}
+        {inventory.data === undefined ? null : <WorkspaceInventoryStatus data={inventory.data} refreshing={refresh.isPending} />}
+        <ErrorText error={refresh.error} />
         {inventory.data === undefined || inventory.data.workspaces.length === 0 ? null : (
           <details className="mt-2">
             <summary className="cursor-pointer text-small font-medium">Browse workspaces</summary>
