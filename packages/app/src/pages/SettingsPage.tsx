@@ -10,7 +10,7 @@ import { type NotificationEvent, type Preferences } from "../api/types.ts";
 import { harnessStatusKeys } from "../harnesses/index.ts";
 import { AgentsPanel } from "../components/AgentsPanel.tsx";
 import { InfoPanel } from "../components/InfoPanel.tsx";
-import { AddMachineDrawer, MachinesPanel } from "../components/Machines.tsx";
+import { AddMachineDrawer, MachinePanels } from "../components/Machines.tsx";
 import { useStatusAlert } from "../components/StatusRow.tsx";
 import { ServersCard } from "../components/Servers.tsx";
 import {
@@ -362,7 +362,7 @@ export function SettingsConnectionsPage() {
     },
   });
   const connections = machines.reduce((n, m) => n + connectedRows(connectionRows(m, harnesses.connection)).length, 0);
-  const counts = data === undefined ? "" : ` · ${count(machines.length, "machine")} · ${count(connections, "connection")}`;
+  const counts = data === undefined ? "" : ` · ${count(machines.length, "machine")} · ${count(connections, "connection")} · synced every 5 min`;
   return (
     <>
       <SettingsHeader
@@ -388,7 +388,7 @@ export function SettingsConnectionsPage() {
           </Alert>
         )}
         <ErrorText error={sync.error} />
-        <MachinesPanel meta="synced every 5 min" />
+        <MachinePanels />
         <PreviousConnections machines={machines} />
       </div>
       {adding ? <AddMachineDrawer onClose={() => setAdding(false)} /> : null}
