@@ -26,9 +26,14 @@ import (
 )
 
 type Options struct {
-	Host      *remote.Host
-	Ports     Ports
-	Getenv    func(string) string
+	Host  *remote.Host
+	Ports Ports
+	// Getenv reads the harness options (a managed worker: worker.env only).
+	Getenv func(string) string
+	// Tools finds harness CLIs and the PATH their processes get. Nil: a
+	// login-shell Resolver over Getenv. A managed worker passes one over the
+	// process environment, whose HOME, PATH and SHELL Getenv hides.
+	Tools     toolpath.Tools
 	Overrides map[string]any
 	StateDir  string
 	Logger    *slog.Logger
@@ -44,7 +49,7 @@ type Setup struct {
 	o   Options
 	log *slog.Logger
 	// All local harnesses on the worker share the cached login-shell PATH.
-	tools *toolpath.Resolver
+	tools toolpath.Tools
 
 	mu       sync.Mutex
 	composed map[string]*installed
@@ -71,9 +76,12 @@ func Attach(o Options) *Setup {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
+	if o.Tools == nil {
+		o.Tools = &toolpath.Resolver{Getenv: o.Getenv}
+	}
 	s := &Setup{
 		o: o, log: o.Logger.With("component", "workersetup"),
-		tools: &toolpath.Resolver{Getenv: o.Getenv}, composed: map[string]*installed{},
+		tools: o.Tools, composed: map[string]*installed{},
 	}
 	var removed []string
 	for _, key := range harnesses.Env().Removed {

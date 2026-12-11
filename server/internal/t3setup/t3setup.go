@@ -126,7 +126,7 @@ func (s *Service) Status(ctx context.Context, refresh bool) Status {
 	if refresh {
 		s.bindLegacy(ctx, st)
 	}
-	return Status{Conn: st, State: st.State(), Endpoint: s.Endpoint(), AutoPair: s.autoPair()}
+	return Status{Conn: st, State: st.State(), Endpoint: s.Endpoint(), AutoPair: s.autoPair(refresh)}
 }
 
 // SetURL saves the T3 URL setting (nil: back to the default) and points the

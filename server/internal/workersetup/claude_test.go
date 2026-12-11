@@ -20,6 +20,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/t3"
+	"github.com/flexdinesh/stage/server/internal/toolpath"
 	"github.com/flexdinesh/stage/server/internal/worker"
 )
 
@@ -144,6 +145,29 @@ func TestRemoteClaudeNeedsAWorkerThatAllowsLocalHarnesses(t *testing.T) {
 	}
 	if _, ok := conns.Get(r.id, t3.Kind); !ok {
 		t.Fatal("the connectors index left out T3")
+	}
+}
+
+// A managed worker's harness env is worker.env alone (no HOME or PATH);
+// harness CLIs are still found through the Tools it passes, over the
+// process environment.
+func TestRemoteClaudeFoundThroughToolsWhenHarnessEnvIsEmpty(t *testing.T) {
+	f := claudetest.New(t)
+	opts := claudeOptions(f)
+	opts.LookPath = nil
+	process := map[string]string{"SHELL": "/bin/false", "PATH": filepath.Dir(f.Bin)}
+	tools := &toolpath.Resolver{Getenv: func(k string) string { return process[k] }}
+	r := newRigWith(t, map[string]string{}, rigOptions{profile: localHarnesses, claude: opts, tools: tools})
+	ctx := t.Context()
+	c := r.connector(claudecode.Kind)
+	if _, err := c.Configure(ctx, json.RawMessage(`{"binary":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Run(ctx, claudecode.ActionConnect, nil); err != nil {
+		t.Fatalf("connect with claude only on the process PATH: %v", err)
+	}
+	if id := r.store.ActiveID(r.id, claudecode.Kind); id == 0 {
+		t.Fatal("no connection")
 	}
 }
 

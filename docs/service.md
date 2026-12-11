@@ -379,6 +379,10 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   `claude` command, login and config directory the service's environment
   sees; a launch starts Claude's daemon in its own systemd user scope
   (Linux), so restarting the worker leaves sessions running.
+- **Harness CLIs.** Harness options come from `worker.env` alone, but
+  harness CLIs (`t3`, `claude`, `codex`) are found through the service's
+  own `HOME`, `PATH` and login shell `PATH`, plus the usual install
+  directories (`~/.local/bin` and others), as under the server service.
 - **Join first.** `start` refuses (exit 7) until `stage worker join` wrote
   the config the service will use, and validates `worker.env` before
   starting.
