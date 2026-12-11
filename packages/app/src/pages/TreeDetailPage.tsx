@@ -11,16 +11,17 @@ import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
+import { CompactTreeCounts, TreeCountStrip, TreeStateBar } from "../components/trees/TreeCounts.tsx";
 import { TreeWhoRuns } from "../components/WhoRuns.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
 import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
-import { Alert, Button, Chip, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
+import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
-import { closeBlocker, pickedTask, treeClosed, treeMeta, treeOutcomeChip, treeProjectLabel, treeCompleted } from "../lib/trees.ts";
+import { closeBlocker, countMembers, pickedTask, runByLabel, treeClosed, treeCompleted, treeOutcomeChip, treeProjects, treeRollup, treeShortProject } from "../lib/trees.ts";
 import { FinishTreeDrawer } from "../components/trees/FinishTree.tsx";
 import { CopyLink, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
@@ -72,6 +73,7 @@ function TreeLoading() {
       <div className="skeleton-reveal mb-4 flex flex-col gap-2" aria-hidden>
         <SkeletonBar className="h-7 w-64" />
         <SkeletonBar className="h-3.5 w-80 max-w-full" />
+        <TreeCountStrip />
       </div>
       <Panel title="Tree" flush>
         <TreeViewSkeleton />
@@ -208,6 +210,8 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const selected = tree.tasks.find((t) => t.id === picked) ?? null;
   const closed = treeClosed(tree);
   const outcome = treeOutcomeChip(tree, treeCompleted(tree.tasks));
+  const progress = treeRollup(countMembers(tree.tasks));
+  const extraStates = progress.segments.filter(s => s.key === "needs_input" || s.key === "to_review" || s.key === "failed" || s.key === "closed");
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
 
   const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
@@ -275,27 +279,13 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       <PageHeader
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
-        trail={[{ label: treeProjectLabel(tree) }, { label: `tree ${tree.id}` }]}
-        meta={
-          <>
-            <span>
-              {treeMeta(tree)} · <span title={`Created ${dateTime(tree.createdAt)}`}>created {shortDate(tree.createdAt)}</span> ·{" "}
-              <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className="text-fg">
-                active {relativeTime(tree.lastActivityAt)}
-              </span>
-              {outcome === null ? null : (
-                <Chip tone={outcome.tone} dot className="ml-2">
-                  {outcome.label}
-                </Chip>
-              )}
-              {tree.archivedAt === null ? null : (
-                <span title={`Archived ${dateTime(tree.archivedAt)}`} className="ml-2">
-                  archived
-                </span>
-              )}
-            </span>
-          </>
-        }
+        trail={[{ label: treeShortProject(tree) }, { label: `Tree #${tree.id}` }]}
+        titleAction={outcome !== null || tree.archivedAt !== null ? (
+          <span className="flex flex-wrap items-center gap-1">
+            {outcome === null ? null : <Chip tone={outcome.tone} dot>{outcome.label}</Chip>}
+            {tree.archivedAt === null ? null : <Chip title={`Archived ${dateTime(tree.archivedAt)}`}>archived</Chip>}
+          </span>
+        ) : undefined}
         tools={
           <>
             <CopyLink subject={linkSubject} />
@@ -310,8 +300,36 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           ) : undefined
         }
       />
+      {/* The opaque full-size strip covers the sticky copy until it scrolls away. Both keep their natural heights. */}
+      <div aria-hidden className="sticky top-[calc(3.25rem+var(--inset-top))] z-10 h-0 lg:top-[var(--edge-band)]">
+        <div className="border-b border-line-strong bg-bg py-2"><CompactTreeCounts counts={progress.counts} /></div>
+      </div>
+      <div className="relative z-[11] bg-bg">
+        <TreeCountStrip counts={progress.counts} />
+        {progress.counts.total > 0 ? <TreeStateBar rollup={progress} className="mt-2" /> : null}
+      </div>
+      {extraStates.length === 0 ? null : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {extraStates.map(s => <Chip key={s.key} tone={s.tone} dot>{s.count} {s.label}</Chip>)}
+        </div>
+      )}
+      <div className="my-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <details className="min-w-0">
+          <summary className="w-fit cursor-pointer py-1 font-mono text-meta text-muted hover:text-fg">Tree details</summary>
+          <Details>
+            <Detail label="Projects">{treeProjects(tree).join(" · ") || "No member projects"}</Detail>
+            <Detail label="Levels">{tree.levels.length}</Detail>
+            <Detail label="Created"><time dateTime={tree.createdAt}>{dateTime(tree.createdAt)}</time></Detail>
+            {closed ? <Detail label="Run by">{runByLabel(tree.runBy)}</Detail> : null}
+            {closed ? <Detail label="Review">{REVIEW_LABELS[tree.review]}</Detail> : null}
+          </Details>
+        </details>
+        <time dateTime={tree.lastActivityAt} title={dateTime(tree.lastActivityAt)} className="font-mono text-meta text-muted">
+          Active {relativeTime(tree.lastActivityAt)}
+        </time>
+      </div>
       {tree.finishedAt === null || !closed ? null : (
-        <Hint className="-mt-2 mb-4">
+        <Hint className="mb-4">
           {tree.status === "completed" ? "Completed" : "Closed"}
           {tree.finishedBy === null ? "" : ` by ${finishedByLabel(tree.finishedBy)}`} on{" "}
           <time dateTime={tree.finishedAt} title={dateTime(tree.finishedAt)}>

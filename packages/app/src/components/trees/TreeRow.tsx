@@ -2,47 +2,13 @@ import { Link } from "react-router";
 import { useTree } from "../../api/queries.ts";
 import type { TreeSummary } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
-import { nextActionText, rollupLabel, treeClosed, treeMetaParts, treeOutcomeChip, treeProjectLabel, treeRollup, treeShortProject, type Rollup } from "../../lib/trees.ts";
+import { nextActionText, treeClosed, treeMetaParts, treeOutcomeChip, treeProjectLabel, treeRollup, treeShortProject } from "../../lib/trees.ts";
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
-import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, toneClass } from "../ui.tsx";
-
-/** Above this many members the bar draws one stretch per state instead of one cell per task. */
-const CELL_LIMIT = 30;
-
-/**
- * Segmented state progress bar: one square cell per member in its state tone, finished work first. Not-started
- * members (blocked, backlog) are hollow; closed ones a faded grey. The whole bar carries one accessible label with the counts. `thinOnPhone`
- * draws a 4px strip below 768px, not-started cells a Hairline fill (an outline needs more than 4px to read).
- */
-export function TreeStateBar({ rollup, thinOnPhone = false, className }: { rollup: Rollup; thinOnPhone?: boolean; className?: string }) {
-  const label = rollupLabel(rollup);
-  const perTask = rollup.counts.total <= CELL_LIMIT;
-  const cells = rollup.segments.flatMap((s) =>
-    perTask ? Array.from({ length: s.count }, (_, i) => ({ key: `${s.key}-${i}`, s, grow: 1 })) : [{ key: s.key, s, grow: s.count }],
-  );
-  return (
-    <div role="img" aria-label={label} title={label} className={cx("flex h-2 w-full gap-px", thinOnPhone && "max-md:h-1", className)}>
-      {cells.map(({ key, s, grow }) => (
-        <span
-          key={key}
-          style={{ flexGrow: grow }}
-          className={cx(
-            "min-w-0 basis-0",
-            toneClass(s.tone),
-            s.hollow
-              ? cx("border border-line-strong", thinOnPhone && "max-md:border-0 max-md:bg-line")
-              : s.key === "closed"
-                ? "bg-[color-mix(in_srgb,var(--c)_45%,transparent)]"
-                : "bg-[var(--c)]",
-          )}
-        />
-      ))}
-    </div>
-  );
-}
+import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText } from "../ui.tsx";
+import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 
 /** Last activity (relative) and creation (date anchor), exact times on hover. */
 function TreeWhen({ tree, inline = false }: { tree: TreeSummary; inline?: boolean }) {
@@ -69,7 +35,7 @@ function TreeWhen({ tree, inline = false }: { tree: TreeSummary; inline?: boolea
 
 /**
  * Tree row grid: title block, times (laptop), state bar, action. Shared with its skeleton. Phone: title and meta beside
- * the action, the bar a thin strip under both.
+ * the action, followed by the thin state bar and wrapping counts across the row.
  */
 const TREE_ROW_GRID =
   "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2 md:grid-cols-[minmax(0,1fr)_240px_128px] md:gap-x-5 lg:grid-cols-[minmax(0,1fr)_auto_240px_128px]";
@@ -95,10 +61,7 @@ export function TreeRowsSkeleton({ count = 3 }: { count?: number }) {
               </div>
               <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
                 <SkeletonBar className="h-2 w-full max-md:h-1" />
-                <div className="flex justify-between gap-2 max-md:hidden">
-                  <SkeletonBar className="h-3 w-20" />
-                  <SkeletonBar className="h-3 w-16" />
-                </div>
+                <SkeletonBar className="h-3 w-56 max-w-full" />
               </div>
               <div className="flex justify-end">
                 <SkeletonBar className="h-control-sm w-14" />
@@ -134,6 +97,8 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   // Phone keeps Start ready and View tasks; the row itself opens the tree, so Open drops.
   const phoneAction = !closed && (next.kind === "answer" || next.kind === "start");
   const nextTone = cx(next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad");
+  // Running and finished work are already represented in the counts.
+  const nextStep = next.kind === "running" || next.kind === "done" ? null : <span className={nextTone}>{nextActionText(next)}</span>;
   const countToggle =
     tasks === undefined ? (
       memberCount
@@ -170,38 +135,29 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </span>
           )}
         </div>
-        {/* Phone: one line, cut at the end: project and harnesses · task count · next step (or its outcome) · completed count. */}
-        <p className="truncate font-mono text-meta text-muted tabular md:hidden">
-          <span className="text-fg">{treeShortProject(tree)}</span>
-          {marks.length === 0 ? null : (
-            <>
-              {" "}
-              <HarnessMarks kinds={marks} className="align-[-1px]" />
-            </>
-          )}
-          {" · "}
-          {countToggle}
-          {" · "}
+        <MetaLine className="text-fg tabular [overflow-wrap:anywhere] md:hidden">
+          <span>
+            {treeShortProject(tree)}
+            {marks.length === 0 ? null : (
+              <>
+                {" "}
+                <HarnessMarks kinds={marks} className="align-[-1px]" />
+              </>
+            )}
+          </span>
           {outcome !== null ? (
-            <span {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className="text-fg">
+            <span {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })}>
               {outcome.label}
               {outcomeAt === null ? null : ` ${relativeTime(outcomeAt)}`}
               {tree.archivedAt === null ? null : " · archived"}
             </span>
-          ) : (
-            <span className={cx("text-fg", nextTone)}>{nextActionText(next)}</span>
-          )}
-          {" · "}
-          {tree.counts.completed}/{tree.counts.total}
-        </p>
+          ) : nextStep}
+        </MetaLine>
         <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
           <span className="min-w-0">{treeProjectLabel(tree)}</span>
           <HarnessMarks kinds={marks} />
         </p>
-        <MetaLine className="mt-0.5 tabular max-md:hidden">
-          {countToggle}
-          {meta}
-        </MetaLine>
+        <MetaLine className="mt-0.5 tabular max-md:hidden">{meta}</MetaLine>
         <TreeWhen tree={tree} inline />
       </div>
 
@@ -209,13 +165,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
 
       <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
         <TreeStateBar rollup={rollup} thinOnPhone />
-        <div className="flex justify-between gap-2 font-mono text-meta-sm text-muted tabular max-md:hidden">
-          <span className={cx("truncate", nextTone)}>{nextActionText(next)}</span>
-          <span className="shrink-0">
-            {tree.counts.completed}/{tree.counts.total} completed
-            {tree.counts.closed === 0 ? null : ` · ${tree.counts.closed} closed`}
-          </span>
-        </div>
+        <CompactTreeCounts counts={tree.counts} total={countToggle} />
+        {nextStep !== null || tree.counts.closed > 0 ? (
+          <MetaLine className="text-meta-sm tabular max-md:hidden">
+            {nextStep}
+            {tree.counts.closed > 0 ? `${tree.counts.closed} closed` : null}
+          </MetaLine>
+        ) : null}
       </div>
 
       <div className={cx("relative z-[2] flex items-center justify-end gap-1.5", !phoneAction && "max-md:hidden")}>
