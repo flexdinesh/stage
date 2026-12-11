@@ -1,5 +1,6 @@
 // Settings > Connections: a machine's harness connections as one-line rows (name, where, state, Manage,
-// Disconnect), its Add connection menu, and the Manage drawer holding the harness's setup panel. Rows never expand;
+// Disconnect), its closing Add connection row (a menu, with its reason when disabled), and the Manage drawer holding
+// the harness's setup panel. Rows never expand;
 // Disconnect confirms inline under its row. On phone the whole row opens Manage (Disconnect lives in the drawer).
 // A disconnected connection stays a row until it is removed or connected again.
 // A machine whose setup cannot run lists its connections on record, read-only.
@@ -18,7 +19,7 @@ import { POLL } from "../lib/polling.ts";
 import { inventoryRefreshable } from "../lib/workspaceInventory.ts";
 import { ConnectionDeclaredActions } from "./ConnectionDeclaredActions.tsx";
 import { CheckConnection, ConfirmConnectionAction, HarnessFacts, ReplacedConnectionNotice, type ConnectionConfirmation } from "./HarnessPresentation.tsx";
-import { IconMore, IconRefresh } from "./icons.tsx";
+import { IconMore, IconPlus, IconRefresh } from "./icons.tsx";
 import { ConnectionCapabilities } from "./ConnectionCapabilities.tsx";
 import { ConnectionRow, MachineScope } from "./ConnectionRow.tsx";
 import { WorkspaceInventoryStatus } from "./WorkspaceInventoryStatus.tsx";
@@ -41,17 +42,18 @@ export function useMachineConnections(machine: Machine) {
 /** The Manage (or Add) drawer's subject: a harness on the machine; `disconnected` when its row is a disconnected one. */
 export type ManageTarget = { descriptor: HarnessDescriptor; disconnected?: ConnectionRowModel; actionId?: string; connectionId?: number };
 
-/** Add connection: a menu of the machine's connectable harnesses; connected ones are listed disabled. */
-export function AddConnection({ machine, connections, onPick }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onPick: (t: ManageTarget) => void }) {
+/** The machine's last row: Add connection, a menu of its connectable harnesses (connected ones listed disabled); disabled, its reason beside it. */
+function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onPick: (t: ManageTarget) => void }) {
   const menu = useMenu();
   const trigger = useRef<HTMLButtonElement>(null);
   const reason = connections.addReason;
   return (
-    <>
-      <Button ref={trigger} small disabled={reason !== null} title={reason ?? undefined} aria-label={`Add connection on ${machine.label}`} {...menu.triggerProps}>
-        Add connection
+    <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 md:min-h-control">
+      <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={`Add connection on ${machine.label}`} {...menu.triggerProps}>
+        <IconPlus size={14} /> Add connection
       </Button>
-      <Menu menu={menu} label={`Add connection on ${machine.label}`} align="right" className="w-64">
+      {reason === null ? null : <Hint className="wrap-anywhere">{reason}</Hint>}
+      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="w-64">
         {(connections.options ?? []).map((o) => (
           <MenuItem
             key={o.kind}
@@ -69,17 +71,26 @@ export function AddConnection({ machine, connections, onPick }: { machine: Machi
           </MenuItem>
         ))}
       </Menu>
+    </div>
+  );
+}
+
+/** The machine's connection rows, then Add connection; a live machine without any offers a Connect button per harness it can add. */
+export function ConnectionRowList({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
+  return (
+    <>
+      <ConnectionRowItems machine={machine} connections={connections} onManage={onManage} />
+      <AddConnectionRow machine={machine} connections={connections} onPick={onManage} />
     </>
   );
 }
 
-/** The machine's connection rows; a live machine without any offers a Connect button per harness it can add. */
-export function ConnectionRowList({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
+function ConnectionRowItems({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
   const defaultId = usePreferences().data?.defaultConnectionId ?? null;
   if (connections.rows.length === 0) {
-    if (!connections.live) return <Hint className="border-t border-line py-2 pr-3 pl-[30px]">No harness connections.</Hint>;
+    if (!connections.live) return <Hint className="px-3 py-2">No harness connections.</Hint>;
     return (
-      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-2 pr-3 pl-[30px] md:min-h-control">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 md:min-h-control">
         <Hint>{emptyConnectionsHint(machine)}</Hint>
         {connectShortcuts(connections.options).map((o) => (
           <Button
@@ -99,7 +110,7 @@ export function ConnectionRowList({ machine, connections, onManage }: { machine:
     );
   }
   return (
-    <RowList label={`${machine.label} connections`} className="border-t border-line">
+    <RowList label={`${machine.label} connections`}>
       {connections.rows.map((r) => {
         const descriptor = connections.descriptor(r.harness);
         const isDefault = r.id === defaultId;

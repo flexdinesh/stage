@@ -52,7 +52,7 @@ export function ConnectionRow({
   const statusDescription = useId();
   const action = disconnect?.label ?? "Disconnect";
   const state = (
-    <Chip tone={chip.tone} dot className="shrink-0">
+    <Chip tone={chip.tone} dot className="shrink-0 justify-self-start">
       {chip.label}
     </Chip>
   );
@@ -70,12 +70,12 @@ export function ConnectionRow({
       <div className="flex items-start gap-1 pr-3 md:items-center md:gap-0">
         <div className="flex min-w-0 flex-1 items-start gap-1 md:hidden">
           {onManage === undefined ? (
-            <div className="flex min-h-11 min-w-0 flex-1 flex-col gap-1 py-2 pr-3 pl-[30px]">
+            <div className="flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-3 py-2">
               <span className="flex flex-wrap items-center justify-between gap-2">{title}{state}</span>
               {reason}
             </div>
           ) : (
-            <RowButton className="min-w-0 flex-1 items-start gap-2 pl-[30px]" onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName} aria-describedby={detail ? `${statusDescription}-state ${statusDescription}-reason` : `${statusDescription}-state`}>
+            <RowButton className="min-w-0 flex-1 items-start gap-2" onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName} aria-describedby={detail ? `${statusDescription}-state ${statusDescription}-reason` : `${statusDescription}-state`}>
               <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
                 <span className="flex flex-wrap items-center justify-between gap-2">{title}<span id={`${statusDescription}-state`}>{state}</span></span>
                 {reason === null ? null : <span id={`${statusDescription}-reason`}>{reason}</span>}
@@ -84,7 +84,7 @@ export function ConnectionRow({
             </RowButton>
           )}
         </div>
-        <div className="grid min-h-control min-w-0 flex-1 grid-cols-[minmax(6rem,1fr)_auto_minmax(0,2fr)_auto] items-center gap-x-3 py-1.5 pl-[30px] max-md:hidden">
+        <div className="grid min-h-control min-w-0 flex-1 grid-cols-[minmax(8rem,12rem)_8rem_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pl-3 max-md:hidden">
           {title}
           {state}
           {reason ?? <span />}
@@ -105,7 +105,7 @@ export function ConnectionRow({
         {overflow === undefined ? null : <div className="shrink-0 max-md:pt-1 md:pl-1.5">{overflow}</div>}
       </div>
       {confirm && disconnect !== null ? (
-        <div className="pr-3 pb-2.5 pl-[30px] max-md:hidden">
+        <div className="px-3 pb-2.5 max-md:hidden">
           <ConfirmInline danger confirmLabel={action} busy={disconnect.busy} error={disconnect.error} onConfirm={() => {
             if (!disconnect.busy) disconnect.run(() => setConfirm(false));
           }} onCancel={() => {

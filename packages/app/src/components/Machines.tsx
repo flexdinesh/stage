@@ -1,45 +1,49 @@
-// Settings > Connections: every machine as a group, its header (presence, role, build; inline rename, remove for a
-// worker, Add connection), a worker's update line (status against the main machine, policy, Update now) over its
-// harness connection rows (components/ConnectionRows.tsx). Add machine opens a
-// drawer that creates a one-time pairing link and waits for the worker to join. Logic: lib/machines.ts,
-// lib/connectionRows.ts. API: docs/api.md "Machines".
+// Settings > Connections: one panel per machine. Its header bar is the machine (presence, role, build, connection
+// count; inline rename, remove for a worker), its rows are its harness connections ending in Add connection
+// (components/ConnectionRows.tsx), and a worker's footer is its update line (status against the main machine, policy,
+// Update now). Add machine opens a drawer that creates a one-time pairing link and waits for the worker to join.
+// Logic: lib/machines.ts, lib/connectionRows.ts. API: docs/api.md "Machines".
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client.ts";
 import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
-import { machineRole } from "../lib/connectionRows.ts";
+import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
-import { AddConnection, ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
+import { ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
-/** The Machines panel: one group per machine, the main machine first. */
-export function MachinesPanel({ meta }: { meta?: string }) {
+/** Every machine as its own panel, the main machine first; place inside a 14px-gap column. */
+export function MachinePanels() {
   const machines = useMachines();
   const cli = machines.machines.find((m) => m.kind === "local")?.cli ?? "stage";
   return (
-    <Panel title="Machines" {...(meta === undefined ? {} : { meta })} flush>
+    <>
       <QueryState isPending={machines.isPending} error={machines.error} hasData={machines.data !== undefined}>
-        <RowList label="Machines">
+        <ul aria-label="Machines" className="flex flex-col gap-3.5">
           {machines.machines.map((m) => (
-            <MachineScope key={m.id} machine={m}>
-              <MachineGroup machine={m} />
-            </MachineScope>
+            <li key={m.id} className="min-w-0">
+              <MachineScope machine={m}>
+                <MachinePanel machine={m} />
+              </MachineScope>
+            </li>
           ))}
-        </RowList>
+        </ul>
       </QueryState>
-      <Hint className="border-t border-line px-3 py-2">
+      <Hint>
         Workers run <code className="font-mono text-fg">{cli} worker</code> and connect out to the main machine. Harness credentials stay on each machine.
       </Hint>
-    </Panel>
+    </>
   );
 }
 
-function MachineGroup({ machine: m }: { machine: Machine }) {
+const connectionCount = (n: number) => `${n} connection${n === 1 ? "" : "s"}`;
+
+function MachinePanel({ machine: m }: { machine: Machine }) {
   const harnesses = useHarnesses();
   const connections = useMachineConnections(m);
   const [mode, setMode] = useState<"view" | "rename" | "remove">("view");
@@ -52,15 +56,15 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
   const alert = m.status === "negotiating" || m.status === "needs_update" ? machineSetupAlert(m) : null;
   const offline = offlineGuide(m);
   return (
-    <Row bare>
-      <div className="flex flex-col gap-2 bg-panel px-3 py-2">
+    <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
+      <div className="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
         {mode === "rename" ? (
           <RenameForm machine={m} onDone={() => setMode("view")} />
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Marker tone={machineTone(m)} />
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="min-w-0 truncate text-body font-medium text-fg">{m.label}</span>
+              <h2 className="min-w-0 truncate text-body font-semibold text-fg">{m.label}</h2>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
               <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
                 <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
@@ -71,10 +75,10 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 max-md:w-full max-md:pl-[18px]">
+              <Meta small className="tabular max-md:order-last max-md:ml-auto md:mr-1.5">{connectionCount(connectedRows(connections.rows).length)}</Meta>
               <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
                 Rename
               </Button>
-              <AddConnection machine={m} connections={connections} onPick={setManage} />
               {remote ? (
                 <Button
                   small
@@ -110,11 +114,11 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
         ) : null}
         {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]">{alert}</Hint>}
         {offline === null ? null : <OfflineGuideView key={m.id} guide={offline} machine={m.label} />}
-        {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
+      {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
-    </Row>
+    </section>
   );
 }
 
@@ -149,7 +153,7 @@ function OfflineGuideView({ guide, machine }: { guide: OfflineGuide; machine: st
   );
 }
 
-/** A worker's update line: its status against the main machine, the policy, Update now and another version. */
+/** A worker's update footer: its status against the main machine, the policy, Update now and another version. */
 function MachineUpdateRow({ machine: m }: { machine: Machine }) {
   const view = updateView(m);
   const setPolicy = useSetMachineUpdatePolicy();
@@ -160,10 +164,11 @@ function MachineUpdateRow({ machine: m }: { machine: Machine }) {
   const policy = m.update.policy;
   const send = (target: string) => update.mutate({ id: m.id, to: target }, { onSuccess: () => setPicking(false) });
   return (
-    <div className="flex flex-col gap-1.5 pl-[18px]">
+    <div className="flex flex-col gap-1.5 border-t border-line bg-panel px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="label-caps shrink-0 md:w-[4.5rem]">updates</span>
         <Marker tone={view.tone} />
-        <span className="min-w-0 flex-1 text-detail wrap-anywhere text-muted">{view.line}</span>
+        <span className="min-w-0 flex-1 text-detail wrap-anywhere text-muted max-md:basis-full">{view.line}</span>
         <Segmented<MachineUpdatePolicy>
           small
           label={`Update policy for ${m.label}`}
