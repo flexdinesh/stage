@@ -10,7 +10,7 @@ import type { HarnessStatus, SetupField } from "../../api/types.ts";
 import { initialValues, settingsBody, type SetupValues } from "../../lib/connectionSetup.ts";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, InlineCommand, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Button, ErrorText, Field, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { CODEX_KIND as KIND, parseCodexStatus } from "./codex.ts";
 import { CODEX_STATUS_KEY, useCodexStatus } from "./queries.ts";
@@ -73,6 +73,12 @@ export function CodexSetup() {
 function CodexBody({ status, check }: { status: CodexStatus; check: () => Promise<unknown> }) {
   return (
     <div className="flex flex-col gap-3">
+      {status.configured ? null : (
+        <SetupPrerequisites items={[
+          <>Install Codex and sign in: <InlineCommand>codex login</InlineCommand></>,
+          <>Trust each project in Codex. Stage's workspaces are the projects Codex trusts.</>,
+        ]} />
+      )}
       <HarnessFacts facts={status.facts} />
       <Connection status={status} check={check} />
       <SettingsForm status={status} />

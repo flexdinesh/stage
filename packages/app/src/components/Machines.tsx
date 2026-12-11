@@ -10,16 +10,17 @@ import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, 
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, osLabel, pairingPhase, removePrompt, removedMachineOption, targetHint, updateView } from "../lib/machines.ts";
+import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddConnection, ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Combobox, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, Panel, QueryState, Row, RowList, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
 /** The Machines panel: one group per machine, the main machine first. */
 export function MachinesPanel({ meta }: { meta?: string }) {
   const machines = useMachines();
+  const cli = machines.machines.find((m) => m.kind === "local")?.cli ?? "stage";
   return (
     <Panel title="Machines" {...(meta === undefined ? {} : { meta })} flush>
       <QueryState isPending={machines.isPending} error={machines.error} hasData={machines.data !== undefined}>
@@ -32,7 +33,7 @@ export function MachinesPanel({ meta }: { meta?: string }) {
         </RowList>
       </QueryState>
       <Hint className="border-t border-line px-3 py-2">
-        Workers run <code className="font-mono text-fg">stage worker</code> and connect out to the main machine. Harness credentials stay on each machine.
+        Workers run <code className="font-mono text-fg">{cli} worker</code> and connect out to the main machine. Harness credentials stay on each machine.
       </Hint>
     </Panel>
   );
@@ -49,6 +50,7 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
   // Usage counts come from GET /connections (which lists only connections this server can reach); unknown ones show none.
   const usage = m.connections.map((c) => harnesses.connection(c.id) ?? c);
   const alert = m.status === "negotiating" || m.status === "needs_update" ? machineSetupAlert(m) : null;
+  const offline = offlineGuide(m);
   return (
     <Row bare>
       <div className="flex flex-col gap-2 bg-panel px-3 py-2">
@@ -107,11 +109,43 @@ function MachineGroup({ machine: m }: { machine: Machine }) {
           </ConfirmInline>
         ) : null}
         {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]">{alert}</Hint>}
+        {offline === null ? null : <OfflineGuideView key={m.id} guide={offline} machine={m.label} />}
         {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
       {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
     </Row>
+  );
+}
+
+/** How to bring an offline worker back: the start command, and checks under "Still offline?". */
+function OfflineGuideView({ guide, machine }: { guide: OfflineGuide; machine: string }) {
+  const [open, setOpen] = useState(guide.open);
+  const moreId = useId();
+  return (
+    <section className="flex flex-col gap-2 pl-[18px]" aria-label={`Bring ${machine} online`}>
+      <p className="text-small text-fg">{guide.lead}</p>
+      <CommandBox command={guide.start} />
+      {guide.caveat === null ? null : <Hint>{guide.caveat}</Hint>}
+      <DisclosureButton open={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
+        Still offline?
+      </DisclosureButton>
+      {open ? (
+        <div id={moreId} className="flex flex-col gap-2">
+          <Details>
+            {guide.more.map((c) => (
+              <Detail key={c.label} label={c.label}>
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="min-w-0 wrap-anywhere text-fg">{c.command}</span>
+                  <CopyButton text={c.command} label="Copy" accessibleLabel={`Copy ${c.command}`} variant="ghost" />
+                </span>
+              </Detail>
+            ))}
+          </Details>
+          <Hint>{guide.reach}</Hint>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -413,6 +447,40 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
   );
 }
 
+/** Step 1: install a worker pinned to this server's build, or how to install one when it cannot be pinned. */
+function InstallStep({ install, target }: { install: string | null; target: string }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label="Install">
+      <SubHeading title={`1. Install Stage on ${target}`} />
+      {install === null ? (
+        <Hint>
+          Install Stage on it headless, without its own server (<code className="font-mono text-detail">--headless --no-service</code>). A machine runs the
+          Stage server or a worker, not both.
+        </Hint>
+      ) : (
+        <>
+          <CommandBox command={install} />
+          <Hint>Skip if Stage is already installed there. Headless, without its own server: a machine runs the Stage server or a worker, not both.</Hint>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Step 3: start the worker service, which keeps it running and restarts it with the machine. */
+function StartStep({ steps }: { steps: ReturnType<typeof pairingSteps> }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label="Start the worker">
+      <SubHeading title="3. Start the worker" />
+      <CommandBox command={steps.start} />
+      <Hint>
+        Runs in the background and starts with the machine. On Linux, <code className="font-mono text-detail">{steps.linger}</code> keeps it running
+        after you log out.
+      </Hint>
+    </section>
+  );
+}
+
 const PHASE_ANNOUNCE: Record<PairingStatus["state"], string> = {
   waiting: "Waiting for the worker to join.",
   joined: "The machine joined.",
@@ -441,6 +509,10 @@ function PairingView({
   }, [phase, qc]);
   const joined = joinedId === null ? undefined : machines.find((m) => m.id === joinedId);
   const name = joined?.label ?? (pairing.label === "" ? `machine #${joinedId ?? ""}` : pairing.label);
+  const steps = pairingSteps(pairing);
+  // The machine the commands run on, as the steps name it.
+  const target = repair ?? (pairing.label === "" ? "the new machine" : pairing.label);
+  const [showLink, setShowLink] = useState(false);
   return (
     <div className="flex flex-col gap-4">
       <div className="border border-line">
@@ -453,7 +525,7 @@ function PairingView({
           <Step
             label="worker"
             status={phase === "waiting" ? "active" : phase === "joined" ? "ok" : "bad"}
-            note={phase === "waiting" ? "waiting for stage worker join" : phase === "joined" ? `joined as ${name}` : "not joined"}
+            note={phase === "waiting" ? `waiting for ${pairing.cli} worker join` : phase === "joined" ? `joined as ${name}` : "not joined"}
           />
           <Step
             label="expires"
@@ -468,25 +540,30 @@ function PairingView({
       </p>
       {phase === "waiting" ? (
         <>
-          <section className="flex flex-col gap-2" aria-label="Command">
-            <SubHeading title={repair === null ? "On the machine to add, run" : `On ${repair}, run`} />
+          <InstallStep install={steps.install} target={target} />
+          <section className="flex flex-col gap-2" aria-label="Join">
+            <SubHeading title={`2. Join from ${target}`} />
             <CommandBox command={pairing.command} />
+            <DisclosureButton open={showLink} onClick={() => setShowLink((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
+              Or give it the link
+            </DisclosureButton>
+            {showLink ? <CommandBox command={pairing.link} /> : null}
           </section>
-          <section className="flex flex-col gap-2" aria-label="Pairing link">
-            <SubHeading title="Or give it the link" />
-            <CommandBox command={pairing.link} />
-          </section>
+          <StartStep steps={steps} />
           <Muted>
             Shown once. The link {repair === null ? "adds one machine" : `brings ${repair} back`} and works for 10 minutes. Closing this drawer revokes it.
           </Muted>
         </>
       ) : null}
       {phase === "joined" ? (
-        <Muted>
-          {repair !== null
-            ? `${name} is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections.`
-            : `${name} is listed under Machines. It shows online once its worker connects; then add its harness connections there.`}
-        </Muted>
+        <>
+          <Muted>
+            {repair !== null
+              ? `${name} is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections.`
+              : `${name} is listed under Machines. It shows online once its worker connects; then add its harness connections there.`}
+          </Muted>
+          <StartStep steps={steps} />
+        </>
       ) : null}
       {phase === "expired" ? <Muted>The link was not used in time. Create a new link to try again.</Muted> : null}
     </div>

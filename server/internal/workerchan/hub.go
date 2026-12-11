@@ -27,8 +27,9 @@ type Options struct {
 	PersistEvery time.Duration
 	// Seen persists that a machine's worker was heard from (connect,
 	// disconnect, and at most every PersistEvery in between); version is
-	// its build when known. Called outside the hub's lock; may be nil.
-	Seen func(machineID int64, at time.Time, version string)
+	// its build and cli its Stage CLI name (CLIHeader) when known. Called
+	// outside the hub's lock; may be nil.
+	Seen func(machineID int64, at time.Time, version, cli string)
 	// Now is the clock (time.Now).
 	Now func() time.Time
 	// Version is this server's build, reported in pong replies.
@@ -246,7 +247,7 @@ func (h *Hub) attachWorker(machineID int64, version string, gateway []string, cl
 		h.Detach(s)
 		return s
 	}
-	h.seen(machineID, now, version)
+	h.seen(machineID, now, version, cli)
 	go h.watch(s)
 	return s
 }
@@ -285,7 +286,7 @@ func (h *Hub) Detach(s *Session) {
 		s.mu.Lock()
 		last := s.lastSeen
 		s.mu.Unlock()
-		h.seen(s.MachineID, last, s.Version)
+		h.seen(s.MachineID, last, s.Version, s.CLI)
 	}
 }
 
@@ -401,9 +402,9 @@ func ParseGateway(v string) []string {
 	return out
 }
 
-func (h *Hub) seen(machineID int64, at time.Time, version string) {
+func (h *Hub) seen(machineID int64, at time.Time, version, cli string) {
 	if h.opts.Seen != nil {
-		h.opts.Seen(machineID, at, version)
+		h.opts.Seen(machineID, at, version, cli)
 	}
 }
 
@@ -725,7 +726,7 @@ func (s *Session) touch() {
 	}
 	s.mu.Unlock()
 	if persist {
-		h.seen(s.MachineID, now, "")
+		h.seen(s.MachineID, now, "", "")
 	}
 }
 

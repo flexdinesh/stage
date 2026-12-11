@@ -9,7 +9,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { keys, useForgetConnection, useHarnesses, usePreferences, useScopedHarnessDescriptors } from "../api/queries.ts";
 import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, ReplacedConnection } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
-import { addConnectionOptions, addConnectionReason, connectShortcuts, connectionRows, machineLive, type ConnectionRowModel } from "../lib/connectionRows.ts";
+import { addConnectionOptions, addConnectionReason, connectShortcuts, connectionRows, emptyConnectionsHint, machineLive, type ConnectionRowModel } from "../lib/connectionRows.ts";
 import { availableSetupActions } from "../lib/connectionSetup.ts";
 import { isDisconnected, removeConnectionPrompt, usageText } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
@@ -80,7 +80,7 @@ export function ConnectionRowList({ machine, connections, onManage }: { machine:
     if (!connections.live) return <Hint className="border-t border-line py-2 pr-3 pl-[30px]">No harness connections.</Hint>;
     return (
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-2 pr-3 pl-[30px] md:min-h-control">
-        <Hint>No connections. Connect a harness to run tasks here.</Hint>
+        <Hint>{emptyConnectionsHint(machine)}</Hint>
         {connectShortcuts(connections.options).map((o) => (
           <Button
             key={o.kind}

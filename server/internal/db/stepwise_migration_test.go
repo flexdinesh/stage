@@ -124,6 +124,17 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	74: {{"accepted tasks in an active state end at done", seedV0074CompletionTerminal, checkV0074CompletionTerminal}},
 	75: {{"done and archived trees read closed; their unaccepted members close with them", seedV0075TwoOutcomes, checkV0075TwoOutcomes}},
 	76: {{"machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seedV0058Machines, checkV0076MachineIdentity}},
+	77: {{"machines read no reported CLI; the rest of the row kept", seedV0058Machines, checkV0077MachineCLI}},
+}
+
+// checkV0077MachineCLI: existing machines read no reported CLI and keep
+// their label and version; a CLI name can be stored.
+func checkV0077MachineCLI(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,cli FROM machines ORDER BY id`, "1|", "2|")
+	wantRows(t, pool, `SELECT label,version FROM machines WHERE id=2`, "worker|1.2.3")
+	mustExec(t, pool, `UPDATE machines SET cli='stage-dev' WHERE id=2`)
+	wantRows(t, pool, `SELECT cli FROM machines WHERE id=2`, "stage-dev")
 }
 
 // checkV0076MachineIdentity: existing machines have no fingerprint and an

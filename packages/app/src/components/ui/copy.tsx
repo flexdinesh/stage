@@ -66,7 +66,7 @@ export function CopyButton({
 export function CommandBox({ command }: { command: string }) {
   return (
     <div className="flex items-start gap-2 border border-line bg-panel px-3 py-2">
-      <code className="min-w-0 flex-1 font-mono text-detail break-all text-fg">{command}</code>
+      <code className="min-w-0 flex-1 font-mono text-detail wrap-anywhere text-fg">{command}</code>
       <CopyButton text={command} label="Copy" />
     </div>
   );

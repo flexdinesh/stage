@@ -38,7 +38,12 @@ type machineInfoJSON struct {
 	Version *string `json:"version"`
 	// OS is the OS the machine reports: macos, linux or other (null when
 	// unknown, ADR 0032).
-	OS          *string                `json:"os"`
+	OS *string `json:"os"`
+	// CLI is the Stage CLI on the machine's PATH: the server's own for the
+	// local machine, the name its worker last reported for a remote one,
+	// else inferred from its version (CLIInferred).
+	CLI         string                 `json:"cli"`
+	CLIInferred bool                   `json:"cliInferred"`
 	CreatedBy   int64                  `json:"createdBy"`
 	CreatedAt   time.Time              `json:"createdAt"`
 	Connections []db.MachineConnection `json:"connections"`
@@ -100,6 +105,14 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 	if m.OS != "" {
 		os := m.OS
 		out.OS = &os
+	}
+	switch {
+	case out.Kind == "local":
+		out.CLI = s.cliName()
+	case m.CLI != "":
+		out.CLI = m.CLI
+	default:
+		out.CLI, out.CLIInferred = inferredCLI(version, buildinfo.Identity), true
 	}
 	s.machineUpdate(ctx, m, &out)
 	return out
@@ -210,6 +223,12 @@ type pairingJSON struct {
 	Link string `json:"link"`
 	// Command joins a machine as a worker with Link.
 	Command string `json:"command"`
+	// CLI is the Stage CLI name a worker installed with Install has (this
+	// server's identity).
+	CLI string `json:"cli"`
+	// Install installs a headless worker pinned to this server's build on
+	// the machine to add ("" when the build cannot be pinned).
+	Install string `json:"install"`
 }
 
 // PairingLink is the join link for code on the server at publicURL.
@@ -242,7 +261,8 @@ func (s *server) createPairing(w http.ResponseWriter, r *http.Request) error {
 	}
 	link := PairingLink(public, p.Code)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, pairingJSON{ID: p.ID, Code: p.Code, Label: p.Label, ExpiresAt: p.ExpiresAt, Link: link, Command: "stage worker join " + link})
+	writeJSON(w, http.StatusCreated, pairingJSON{ID: p.ID, Code: p.Code, Label: p.Label, ExpiresAt: p.ExpiresAt, Link: link,
+		Command: buildinfo.Identity + " worker join " + link, CLI: buildinfo.Identity, Install: workerInstall(s.Updates.Main())})
 	return nil
 }
 

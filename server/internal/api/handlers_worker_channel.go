@@ -42,11 +42,11 @@ func RecordMachineOS(hub *workerchan.Hub, store *db.Store, onErr func(error)) {
 }
 
 // TouchMachineFunc persists channel presence (workerchan.Options.Seen).
-func TouchMachineFunc(store *db.Store, onErr func(error)) func(int64, time.Time, string) {
-	return func(id int64, at time.Time, version string) {
+func TouchMachineFunc(store *db.Store, onErr func(error)) func(int64, time.Time, string, string) {
+	return func(id int64, at time.Time, version, cli string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := store.TouchMachine(ctx, id, at, version); err != nil && onErr != nil {
+		if err := store.TouchMachine(ctx, id, at, version, cli); err != nil && onErr != nil {
 			onErr(err)
 		}
 	}

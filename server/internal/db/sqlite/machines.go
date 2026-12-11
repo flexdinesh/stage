@@ -18,13 +18,13 @@ func (r machines) Get(ctx context.Context, id int64) (store.Machine, error) {
 }
 
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -130,8 +130,8 @@ func (r machines) Token(ctx context.Context, id int64) (int64, []byte, error) {
 	return machine, stored, notFound(err)
 }
 
-func (r machines) Touch(ctx context.Context, id int64, at time.Time, version string) error {
-	_, err := r.Exec(ctx, `UPDATE machines SET last_seen_at=CASE WHEN last_seen_at IS NULL OR last_seen_at<$2 THEN $2 ELSE last_seen_at END, version=CASE WHEN $3<>'' THEN $3 ELSE version END WHERE id=$1 AND id<>1 AND removed_at IS NULL`, id, at, version)
+func (r machines) Touch(ctx context.Context, id int64, at time.Time, version, cli string) error {
+	_, err := r.Exec(ctx, `UPDATE machines SET last_seen_at=CASE WHEN last_seen_at IS NULL OR last_seen_at<$2 THEN $2 ELSE last_seen_at END, version=CASE WHEN $3<>'' THEN $3 ELSE version END, cli=CASE WHEN $4<>'' THEN $4 ELSE cli END WHERE id=$1 AND id<>1 AND removed_at IS NULL`, id, at, version, cli)
 	return err
 }
 

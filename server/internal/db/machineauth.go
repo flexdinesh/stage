@@ -431,11 +431,12 @@ func (s *Store) ListRemovedMachines(ctx context.Context) ([]RemovedMachine, erro
 }
 
 // TouchMachine records that a remote machine's worker was heard from at
-// at (never moving last_seen_at back) and, when version is not empty, the
-// build it runs. Removed machines and the local machine are left alone.
-func (s *Store) TouchMachine(ctx context.Context, id int64, at time.Time, version string) error {
+// at (never moving last_seen_at back) and, when not empty, the build it
+// runs and its Stage CLI name. Removed machines and the local machine are
+// left alone.
+func (s *Store) TouchMachine(ctx context.Context, id int64, at time.Time, version, cli string) error {
 	return s.e.Write(ctx, func(tx store.Tx) error {
-		return tx.Machines().Touch(ctx, id, at, strings.TrimSpace(version))
+		return tx.Machines().Touch(ctx, id, at, strings.TrimSpace(version), strings.TrimSpace(cli))
 	})
 }
 

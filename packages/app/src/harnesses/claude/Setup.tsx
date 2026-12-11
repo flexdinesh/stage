@@ -9,7 +9,7 @@ import { useApplyHarnessStatus, useDisconnectHarness, useHarnessStatus, useHarne
 import type { HarnessFact, HarnessStatus } from "../../api/types.ts";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, InlineCommand, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Button, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { CLAUDE, CLAUDE_DISCONNECT_PROMPT, approvalsText, claudeDetails, commandText, updatesText } from "./claude.ts";
 
@@ -59,6 +59,10 @@ function NotConnected({ status, check }: { status: HarnessStatus; check: () => P
         Stage runs each task as a Claude Code background session on {copy.machine}, signed in with Claude's own login. Stage stores no Claude
         credentials.
       </Muted>
+      <SetupPrerequisites items={[
+        <>Install Claude Code and log in: <InlineCommand>claude auth login</InlineCommand></>,
+        <>Run <InlineCommand>claude</InlineCommand> once in each project folder so Claude trusts it. Stage's workspaces are the folders Claude knows.</>,
+      ]} />
       <HarnessFix fix={status.fix} reason={status.reason} />
       <HarnessFacts facts={status.facts} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

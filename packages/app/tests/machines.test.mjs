@@ -12,7 +12,9 @@ import {
   removedMachineOption,
   machineTag,
   machineTone,
+  offlineGuide,
   pairingPhase,
+  pairingSteps,
   removePrompt,
   resumeLabel,
   resumeMachine,
@@ -200,4 +202,51 @@ test("removed machine option shows its OS and last contact", () => {
   assert.deepEqual(seen, { value: "7", label: "mac-mini", detail: "macOS · last seen 3d ago" });
   const never = removedMachineOption({ id: 8, label: "box", os: "", lastSeenAt: null, removedAt: new Date(NOW).toISOString() }, NOW);
   assert.equal(never.detail, "OS unknown · never seen");
+});
+
+test("an offline worker's guide starts its service with the CLI it reported", () => {
+  const airbox = { ...desk, label: "airbox", os: "linux", cli: "stage-dev", cliInferred: false };
+  const guide = offlineGuide(airbox);
+  assert.equal(guide.lead, "airbox is offline. If its worker stopped, start it on airbox:");
+  assert.equal(guide.start, "stage-dev worker service start");
+  assert.deepEqual(guide.more.map((c) => c.command), [
+    "stage-dev worker service status",
+    "stage-dev worker service logs",
+    "stage-dev worker run",
+    "stage-dev worker service linger on",
+  ]);
+  assert.match(guide.reach, /can't reach the main machine\. It reconnects on its own\.$/);
+  assert.equal(guide.caveat, null);
+  assert.equal(guide.open, false, "a worker that connected before keeps Still offline? closed");
+});
+
+test("the offline guide opens for a worker that never connected, flags a guessed CLI and skips linger off Linux", () => {
+  const mac = { ...desk, lastSeenAt: null, os: "macos", cli: "stage", cliInferred: true };
+  const guide = offlineGuide(mac);
+  assert.equal(guide.open, true);
+  // Joined (lastSeenAt set) but never connected: no OS reported yet.
+  assert.equal(offlineGuide({ ...desk, os: null, cli: "stage", cliInferred: true }).open, true);
+  assert.match(guide.caveat, /^Assumes Stage's CLI is stage on desk\./);
+  assert.equal(guide.more.some((c) => c.command.includes("linger")), false);
+  // An OS never reported may be Linux: linger stays.
+  assert.equal(offlineGuide({ ...mac, os: null }).more.some((c) => c.command.includes("linger")), true);
+});
+
+test("only an offline worker has an offline guide", () => {
+  const base = { cli: "stage", cliInferred: false, os: "linux" };
+  assert.equal(offlineGuide({ ...local, ...base }), null);
+  assert.equal(offlineGuide({ ...desk, ...base, status: "online" }), null);
+  assert.equal(offlineGuide({ ...desk, ...base, status: "needs_update" }), null);
+  assert.notEqual(offlineGuide({ ...desk, ...base }), null);
+});
+
+test("pairing steps install the pinned worker when the server gives one, then start it", () => {
+  const install = "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15";
+  assert.deepEqual(pairingSteps({ cli: "stage", install }), {
+    install,
+    start: "stage worker service start",
+    linger: "stage worker service linger on",
+  });
+  assert.equal(pairingSteps({ cli: "stage-dev", install: "" }).install, null);
+  assert.equal(pairingSteps({ cli: "stage-dev", install: "" }).start, "stage-dev worker service start");
 });

@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, MachineOS, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -150,12 +150,64 @@ export function machineSetupAlert(m: Pick<Machine, "kind" | "status" | "label" |
     case "ready":
       return null;
     case "offline":
-      return `${m.label} is offline. Its harness setup returns when its worker reconnects (stage worker run, or its service).`;
+      return `${m.label} is offline. Its harness setup returns when its worker reconnects.`;
     case "negotiating":
       return m.statusReason || "Waiting for the worker to finish connecting before harness setup is available.";
     case "needs_update":
       return m.statusReason || "The worker and main machine need compatible Stage versions before harness setup is available.";
   }
+}
+
+/** A command to run on a worker machine, with what it does. */
+export interface WorkerCommand {
+  label: string;
+  command: string;
+}
+
+/** How to bring an offline worker back, run on that machine (Settings Connections). */
+export interface OfflineGuide {
+  lead: string;
+  /** Starts the worker service: the usual fix. */
+  start: string;
+  /** Checks and alternatives under "Still offline?". */
+  more: WorkerCommand[];
+  /** Why a running worker can stay offline. */
+  reach: string;
+  /** Says the CLI name is a guess; null when the worker reported it. */
+  caveat: string | null;
+  /** "Still offline?" starts open: its worker likely never connected (joined, service never started). */
+  open: boolean;
+}
+
+/** The offline guide of a remote machine that is offline; null otherwise. */
+export function offlineGuide(m: Pick<Machine, "kind" | "status" | "label" | "cli" | "cliInferred" | "os" | "lastSeenAt">): OfflineGuide | null {
+  if (m.kind !== "remote" || m.status !== "offline") return null;
+  const cli = m.cli;
+  const more: WorkerCommand[] = [
+    { label: "check", command: `${cli} worker service status` },
+    { label: "logs", command: `${cli} worker service logs` },
+    { label: "foreground", command: `${cli} worker run` },
+  ];
+  // Lingering is a systemd user manager setting: Linux, or an OS the worker never reported.
+  if (m.os === null || m.os === "linux") more.push({ label: "after logout", command: `${cli} worker service linger on` });
+  return {
+    lead: `${m.label} is offline. If its worker stopped, start it on ${m.label}:`,
+    start: `${cli} worker service start`,
+    more,
+    reach: `If it runs but stays offline, ${m.label} can't reach the main machine. It reconnects on its own.`,
+    caveat: m.cliInferred ? `Assumes Stage's CLI is ${cli} on ${m.label}. If you installed it under another name, use that.` : null,
+    // A join records lastSeenAt; the OS arrives only once the worker connects (an older worker never reports one).
+    open: m.lastSeenAt === null || m.os === null,
+  };
+}
+
+/** The Add machine steps on the machine to add, from the pairing (POST /api/machines/pairings). */
+export function pairingSteps(p: Pick<MachinePairing, "cli" | "install">): { install: string | null; start: string; linger: string } {
+  return {
+    install: p.install === "" ? null : p.install,
+    start: `${p.cli} worker service start`,
+    linger: `${p.cli} worker service linger on`,
+  };
 }
 
 /** Setup copy that names the machine where its CLIs run (`remote`: a remote machine's label, null for the local machine). */

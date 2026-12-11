@@ -1,9 +1,33 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSetupCopy } from "../api/harnessScope.tsx";
 import type { HarnessFact, HarnessStatus, ReplacedConnection } from "../api/types.ts";
 import { connectionStatusChip } from "../lib/connections.ts";
 import { usageText } from "../lib/harnesses.ts";
 import { Alert, Button, Chip, CommandBox, ConfirmInline, CopyButton, ErrorText, ExternalLink, Hint, cx } from "./ui.tsx";
+
+/** What a harness needs on its machine before Connect (its own list), naming the machine it runs on. */
+export function SetupPrerequisites({ items }: { items: readonly ReactNode[] }) {
+  const copy = useSetupCopy();
+  return (
+    <section className="flex flex-col gap-1.5" aria-label="Before you connect">
+      <p className="text-small font-medium text-fg">Before you connect, on {copy.machine}</p>
+      <ul className="flex flex-col gap-1 text-small text-fg">
+        {items.map((item, i) => (
+          <li key={i} className="flex gap-2">
+            <span aria-hidden className="mt-[0.55em] size-1.5 shrink-0 bg-muted" />
+            <span className="min-w-0">{item}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** An inline command in setup copy. */
+export function InlineCommand({ children }: { children: string }) {
+  return <code className="font-mono text-detail break-words">{children}</code>;
+}
 
 export function HarnessStatusChip({ status }: { status: Pick<HarnessStatus, "phase" | "state"> }) {
   const { tone, label } = connectionStatusChip(status);

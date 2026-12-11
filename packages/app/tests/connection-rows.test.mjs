@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedRows, connectionRows, machineLive, machineRole } from "../src/lib/connectionRows.ts";
+import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedRows, connectionRows, emptyConnectionsHint, machineLive, machineRole } from "../src/lib/connectionRows.ts";
 
 const main = { id: 1, label: "deebox", kind: "local", status: "online", connections: [] };
 const studio = { id: 2, label: "studio", kind: "remote", status: "online", connections: [] };
@@ -104,4 +104,12 @@ test("empty machine: a Connect button per harness it can add, none while options
   assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3" }])), [{ kind: "opencode", label: "Connect OpenCode" }], "a connected harness is not offered");
   assert.deepEqual(connectShortcuts(null), [], "options loading: text only");
   assert.deepEqual(connectShortcuts([]), []);
+});
+
+test("an empty worker says its harnesses are set up here and run on it", () => {
+  assert.equal(emptyConnectionsHint(main), "No connections. Connect a harness to run tasks here.");
+  assert.equal(
+    emptyConnectionsHint(studio),
+    "No connections. studio has no Stage screen: set up its harnesses here. Each one runs, and logs in, on studio.",
+  );
 });
