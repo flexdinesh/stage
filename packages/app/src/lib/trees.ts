@@ -171,6 +171,32 @@ export function graphFitScale(width: number, height: number, availableWidth: num
   return Math.min(1, availableWidth / width, availableHeight / height);
 }
 
+export const GRAPH_MAX_ZOOM = 2;
+
+export function graphMinZoom(fitScale: number): number {
+  return Math.min(0.35, fitScale);
+}
+
+export function clampGraphZoom(scale: number, fitScale: number): number {
+  return Math.max(graphMinZoom(fitScale), Math.min(GRAPH_MAX_ZOOM, scale));
+}
+
+/** Find the scroll offset that keeps the same point under the zoom anchor, accounting for centered content. */
+export function graphZoomScroll(
+  scroll: number,
+  anchor: number,
+  previousScale: number,
+  scale: number,
+  contentSize: number,
+  viewportSize: number,
+  centered = false,
+): number {
+  const offset = (zoom: number) => centered ? Math.max(0, (viewportSize - contentSize * zoom) / 2) : 0;
+  const point = (scroll + anchor - offset(previousScale)) / previousScale;
+  const maxScroll = Math.max(0, Math.ceil(contentSize * scale) - viewportSize);
+  return Math.max(0, Math.min(maxScroll, point * scale + offset(scale) - anchor));
+}
+
 // ---- Roll-up ----
 
 /** What a member needs to roll up. */

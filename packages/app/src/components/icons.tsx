@@ -19,6 +19,7 @@ import {
   InboxIcon,
   LinkIcon,
   ListChecksIcon,
+  MinusIcon,
   MessageSquareIcon,
   MonitorIcon,
   MoonIcon,
@@ -85,6 +86,7 @@ export const IconMore = sharp(EllipsisIcon);
 export const IconPencil = sharp(PencilIcon);
 export const IconSearch = sharp(SearchIcon);
 export const IconPlus = sharp(PlusIcon);
+export const IconMinus = sharp(MinusIcon);
 export const IconCheck = sharp(CheckIcon);
 export const IconClose = sharp(XIcon);
 export const IconBack = sharp(ChevronLeftIcon);
