@@ -36,6 +36,19 @@ Development-only environment variables (user configuration: `.env.example`):
 
 Guards: with `STAGE_ENV=dev` the server refuses the default data dir. Launches send a unique `clientRequestId` per attempt (`task-<id>-<uuid>`), so dev, test or restored databases that share one T3 cannot collide with a deployed instance's launches ([api.md](api.md)).
 
+### Bounded checks
+
+Test and check tasks (`test`, `check` and every `check:*`, `website:check`, the `*:live`, `*:smoke` and `*:e2e` tasks, `opencode:workflow`, `dist`) run through `scripts/bounded.sh` (the task's `shell`, or the shebang of a raw script), so checks in several worktrees at once cannot take every core. Dev servers, `build`, `release` and the website dev tasks are not bounded.
+
+- Budget: `STAGE_CHECK_CPUS` cores (a positive integer), default a quarter of the machine's cores, at least 1.
+- Linux with a systemd user manager that has the cpu controller: each run gets its own scope under `stagechecks.slice`, a slice with one `CPUQuota` (budget x 100%) shared by every bounded run in every worktree, and `CPUWeight=20`, so checks yield to interactive work. The wrapper sets both with `systemctl --user set-property --runtime stagechecks.slice` (a runtime drop-in, gone on reboot); the last run to start sets the quota. Inspect with `systemctl --user status stagechecks.slice` or `systemd-cgtop`. It never touches the `stage`, `stage-dev` or `stage-svctest` units.
+- Elsewhere (macOS, containers, no user manager): per-run caps only, so several worktrees still add up.
+- Both: `GOMAXPROCS` and `GOFLAGS` `-p` (Go ignores a parent slice's quota), `PNPM_CONFIG_WORKSPACE_CONCURRENCY`, and `STAGE_CHECK_JOBS` (the workspace `test` scripts pass it to `node --test --test-concurrency`) are the budget; the command runs at nice 10 and the lowest best-effort I/O priority. `check:postgres` gives its container `--cpus` of the budget (Docker runs it outside the slice).
+- A command already under a bounded run (`STAGE_CHECK_JOBS` set, e.g. `install:smoke` running `dist`) runs in its parent's budget.
+- `STAGE_CHECK_UNBOUNDED=1` runs unbounded. `STAGE_CHECK_DRY_RUN=1` prints the mode, budget and command and runs nothing.
+
+Tests stay hermetic across worktrees: temp data dirs, `isolate()` (temp `HOME` and `XDG_RUNTIME_DIR`), sockets in short temp dirs, random `stage-pgtest-*` containers, and loopback ports from `internal/testport` (below the kernel's ephemeral range, so no other process's port-0 bind can take one before the server binds it). Source-scanning tests skip `.` and `_` directories such as `.scratch`.
+
 ## Stage Dev installs
 
 Stage Dev is the developer identity (`stage-dev`): its own app ("Stage

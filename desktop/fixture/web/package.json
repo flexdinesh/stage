@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
-    "test": "node --test src/*.test.ts",
+    "test": "node --test ${STAGE_CHECK_JOBS:+--test-concurrency=$STAGE_CHECK_JOBS} src/*.test.ts",
     "build": "tsc && vite build",
     "typecheck": "tsc",
     "lint": "oxlint --deny-warnings"

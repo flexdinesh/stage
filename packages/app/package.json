@@ -9,7 +9,7 @@
     "./index.css": "./src/index.css"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test ${STAGE_CHECK_JOBS:+--test-concurrency=$STAGE_CHECK_JOBS} tests/*.test.mjs",
     "typecheck": "tsc",
     "lint": "oxlint --deny-warnings"
   },

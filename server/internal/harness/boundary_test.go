@@ -166,8 +166,16 @@ func checkHarnessNames(t *testing.T, adapters bool, advice string) {
 	modules := namesOfModules(harnesses.Modules())
 	root := filepath.Clean("../..")
 	err := filepath.WalkDir(root, func(filename string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
+		}
+		if d.IsDir() {
+			// Like the go command, skip directories starting with . or _
+			// (local scratch such as .scratch is not product code).
+			if filename != root && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")) {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		rel, err := filepath.Rel(root, filename)
 		if err != nil {
