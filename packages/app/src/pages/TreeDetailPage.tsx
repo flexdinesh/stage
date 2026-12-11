@@ -408,15 +408,25 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         </div>
         {view === "activity" ? <TreeActivity tree={tree} /> : null}
         <div hidden={view !== "tasks"}>
-        <div className={cx("grid grid-cols-1 items-start gap-3.5", selected !== null && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
+        {/* --tree-pane-top: the side panel's sticky top on lg+, the compact counts strip (34px) plus the 14px column gap. */}
+        <div className={cx("grid grid-cols-1 items-start gap-3.5 [--tree-pane-top:calc(var(--edge-band)+3rem)]", selected !== null && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
           {tree.tasks.length === 0 ? renderTreePanel(
             <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>,
           ) : layout === "graph" ? (
             <TreeGraph tree={tree} zoom={graphZoom} selected={picked} onSelect={selectTask} onZoom={setGraphZoom} renderPanel={renderTreePanel} />
-          ) : renderTreePanel(<TreeView tree={tree} selected={picked} onSelect={selectTask} />)}
+          ) : renderTreePanel(<TreeView tree={tree} selected={picked} onSelect={selectTask} onReview={setPicked} />)}
           {selected === null ? null : (
-            <div className="flex min-w-0 flex-col gap-3.5 max-lg:hidden">
-              <TreeNodePanel key={selected.id} tree={tree} task={selected} onSelect={setPicked} onClose={() => setPicked(null)} />
+            // Sticks under the compact counts strip so the selected node stays in view however far the list scrolled.
+            <div className="flex min-w-0 flex-col gap-3.5 max-lg:hidden lg:sticky lg:top-[var(--tree-pane-top)]">
+              <TreeNodePanel
+                key={selected.id}
+                tree={tree}
+                task={selected}
+                onSelect={setPicked}
+                onClose={() => setPicked(null)}
+                // Fits between the strip and the page's 2.5rem bottom padding, so at the page end the list's bottom never pushes its header under the strip.
+                className="max-h-[calc(100dvh-var(--tree-pane-top)-2.5rem)]"
+              />
             </div>
           )}
         </div>

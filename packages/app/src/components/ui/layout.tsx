@@ -11,6 +11,7 @@ export function Panel({
   flush = false,
   fill = false,
   collapsed = false,
+  scroll = false,
   className,
   children,
 }: {
@@ -22,14 +23,18 @@ export function Panel({
   fill?: boolean;
   /** Header only; the body is not rendered. */
   collapsed?: boolean;
+  /** Under a max height (set via `className`), the header stays and the body scrolls. */
+  scroll?: boolean;
   className?: string | undefined;
   children: ReactNode;
 }) {
   const hasHeader = title !== undefined || actions !== undefined || meta !== undefined;
   return (
-    <section className={cx("min-w-0 border border-line bg-surface", fill && "flex flex-col", className)}>
-      {hasHeader ? <PanelHeader title={title} meta={meta} actions={actions} ruled={!collapsed} /> : null}
-      {collapsed ? null : <div className={cx(!flush && "p-3", fill && "flex flex-1 flex-col")}>{children}</div>}
+    <section className={cx("min-w-0 border border-line bg-surface", (fill || scroll) && "flex flex-col", className)}>
+      {hasHeader ? <PanelHeader title={title} meta={meta} actions={actions} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
+      {collapsed ? null : (
+        <div className={cx(!flush && "p-3", fill && "flex flex-1 flex-col", scroll && "min-h-0 overflow-y-auto overscroll-contain")}>{children}</div>
+      )}
     </section>
   );
 }

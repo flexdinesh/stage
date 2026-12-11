@@ -100,11 +100,14 @@ export function NodeAction({
   className,
   review = true,
   reasonOnPhone = true,
+  onReview,
 }: {
   task: Task;
   pending: readonly number[];
   className?: string;
   review?: boolean;
+  /** Review opened the Complete drawer. */
+  onReview?: (() => void) | undefined;
   /** False leaves a disabled Start's reason to the caller below 768px (a narrow tree row prints it under the row). */
   reasonOnPhone?: boolean;
 }) {
@@ -131,7 +134,7 @@ export function NodeAction({
         </AppButton>
       );
   } else if (review && task.acceptanceId === null && task.closedAt === null && task.state === "done") {
-    action = <CompletionButton task={task} review />;
+    action = <CompletionButton task={task} review onOpen={onReview} />;
   } else if (startable) {
     action = (
       <BlockedReason reason={block?.reason} className={cls} showOnPhone={reasonOnPhone}>
@@ -170,7 +173,7 @@ export function NodeAction({
  * never breaks a row: wide lists sit on the list's subgrid; narrow ones print two lines (title, then the state lead,
  * needs while blocked, project when `showProject`, run line) with the action right. Needs input takes the yellow
  * edge; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task below
- * lg; its hit area covers the row.
+ * lg; its hit area covers the row. Review (`onReview`) selects the row too, behind its Complete drawer.
  */
 export function TreeNode({
   task,
@@ -180,6 +183,7 @@ export function TreeNode({
   endsLevel,
   selected,
   onSelect,
+  onReview,
   showProject = true,
 }: {
   task: Task;
@@ -191,6 +195,8 @@ export function TreeNode({
   endsLevel: boolean;
   selected: boolean;
   onSelect: (id: number) => void;
+  /** The row's Review opened its Complete drawer. */
+  onReview?: ((id: number) => void) | undefined;
   /** Narrow rows name the project (a tree with members in several projects); wide rows always do. */
   showProject?: boolean;
 }) {
@@ -287,7 +293,7 @@ export function TreeNode({
         {heldForReview(task) ? <ReviewRequiredMark className="block" /> : null}
       </span>
       <span className="flex shrink-0 justify-end @3xl/tree:pr-3 @3xl/tree:pl-2">
-        <NodeAction task={task} pending={pending} reasonOnPhone={false} />
+        <NodeAction task={task} pending={pending} reasonOnPhone={false} onReview={onReview === undefined ? undefined : () => onReview(task.id)} />
       </span>
       {startReason === null ? null : <Hint className="mt-1 basis-full md:hidden @3xl/tree:hidden">{startReason}</Hint>}
     </li>

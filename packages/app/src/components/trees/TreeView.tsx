@@ -21,10 +21,13 @@ export function TreeView({
   tree,
   selected,
   onSelect,
+  onReview,
 }: {
   tree: TreeDetail;
   selected: number | null;
   onSelect: (id: number) => void;
+  /** A row's Review opened its Complete drawer (the tree view selects that row behind it). */
+  onReview?: (id: number) => void;
 }) {
   const levels = useMemo(() => layoutLevels(tree.tasks), [tree.tasks]);
   const byId = useMemo(() => new Map(tree.tasks.map((t) => [t.id, t])), [tree.tasks]);
@@ -54,6 +57,7 @@ export function TreeView({
                 endsLevel={i === band.length - 1 && l < levels.length - 1}
                 selected={selected === id}
                 onSelect={onSelect}
+                onReview={onReview}
                 showProject={showProject}
               />
             );

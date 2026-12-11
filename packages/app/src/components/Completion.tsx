@@ -85,11 +85,11 @@ export function AcceptedResult({ acceptance, current, harness }: { acceptance: A
   </Panel>;
 }
 
-export function CompletionButton({ task, review = false }: { task: Task; review?: boolean }) {
+export function CompletionButton({ task, review = false, onOpen }: { task: Task; review?: boolean; onOpen?: (() => void) | undefined }) {
   const [open, setOpen] = useState(false);
   const completed = task.acceptanceId !== null;
   return <>
-    <Button small={review} variant={completed || review || isActive(task) ? "secondary" : "primary"} disabled={!completed && isActive(task)} title={!completed && isActive(task) ? "Stop execution before completing this task." : undefined} onClick={() => setOpen(true)}>{completed ? "Change state" : review ? "Review" : "Complete task"}</Button>
+    <Button small={review} variant={completed || review || isActive(task) ? "secondary" : "primary"} disabled={!completed && isActive(task)} title={!completed && isActive(task) ? "Stop execution before completing this task." : undefined} onClick={() => { setOpen(true); onOpen?.(); }}>{completed ? "Change state" : review ? "Review" : "Complete task"}</Button>
     {open ? <CompletionDrawer task={task} reopen={completed} to={completed ? (stateMoves(task)[0]?.to ?? "completed") : "completed"} onClose={() => setOpen(false)} /> : null}
   </>;
 }
