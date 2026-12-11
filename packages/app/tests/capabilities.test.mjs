@@ -1,6 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OPERATION_LABELS, capabilityLines, configParts, launchParts, optionsFor, prefillConfig, runSummary } from "../src/lib/capabilities.ts";
+import { OPERATION_LABELS, capabilityLines, configParts, launchParts, modelEffortSummary, optionsFor, prefillConfig, runSummary } from "../src/lib/capabilities.ts";
+
+test("tree card model and effort distinguish a saved choice from an inherited default", () => {
+  const caps = {
+    models: [{ id: "m1", label: "Model One", options: [{ id: "effort", label: "Reasoning effort", values: ["medium"], valueLabels: { medium: "Medium" }, default: "medium" }] }],
+  };
+  const config = { model: "m1", options: [{ id: "worktree", value: true }], permission: "full", mode: "plan" };
+  assert.deepEqual(modelEffortSummary(config, caps), {
+    model: "Model One", effort: null, detail: "Model: Model One · Reasoning effort: Medium (default)",
+  });
+  assert.deepEqual(modelEffortSummary({ ...config, options: [{ id: "effort", value: "medium" }] }, caps), {
+    model: "Model One", effort: "Medium", detail: "Model: Model One · Reasoning effort: Medium",
+  });
+  assert.deepEqual(modelEffortSummary({ ...config, model: "" }, caps), {
+    model: null, effort: null, detail: "Model: Harness default · Effort: Harness default",
+  });
+});
+
+test("tree card model and effort work with harness-wide choices and unavailable capabilities", () => {
+  const config = { model: "", options: [{ id: "effort", value: "xhigh" }], permission: "", mode: "" };
+  assert.deepEqual(modelEffortSummary(config, { options: [{ id: "effort", label: "Effort", values: ["xhigh"], valueLabels: { xhigh: "Extra high" } }] }), {
+    model: null, effort: "Extra high", detail: "Model: Harness default · Effort: Extra high",
+  });
+  assert.deepEqual(modelEffortSummary({ ...config, model: '["provider","model"]', options: [{ id: "variant", value: "high" }] }, undefined), {
+    model: "model", effort: "high", detail: "Model: model · Variant: high",
+  });
+  assert.deepEqual(modelEffortSummary(null, undefined), {
+    model: null, effort: null, detail: "Model: Harness default · Effort: Harness default",
+  });
+});
 
 test("config parts: the launch parts, led by the harness default when no model was chosen", () => {
   const caps = {

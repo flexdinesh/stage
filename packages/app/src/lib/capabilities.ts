@@ -69,6 +69,23 @@ export function launchParts(config: ExecutionConfig | null | undefined, caps: La
 
 type LaunchCaps = Pick<Capabilities, "models" | "options" | "permissions" | "modes" | "modeLabel">;
 
+/** The saved model and effort (or model variant) for a compact task card. */
+export function modelEffortSummary(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined) {
+  const modelId = config?.model ?? "";
+  const model = caps?.models?.find((m) => m.id === modelId);
+  const modelLabel = model?.label || modelName(modelId);
+  const pick = config?.options?.find((o) => (o.id === "effort" || o.id === "variant") && typeof o.value === "string" && o.value !== "");
+  const effort = optionsFor(caps, model).find((o) => pick === undefined ? o.id === "effort" || o.id === "variant" : o.id === pick.id);
+  const label = effort === undefined ? (pick?.id === "variant" ? "Variant" : "Effort") : optionLabel(effort);
+  const effortLabel = pick === undefined ? null : optionValueLabel(effort, pick.value);
+  const inherited = typeof effort?.default === "string" ? `${optionValueLabel(effort, effort.default)} (default)` : "Harness default";
+  return {
+    model: modelLabel,
+    effort: effortLabel,
+    detail: `Model: ${modelLabel ?? "Harness default"} · ${label}: ${effortLabel ?? inherited}`,
+  };
+}
+
 /** launchParts, each marking whether it is a boolean option (its value alone, On or Off, names nothing). */
 function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): (LaunchPart & { flag: boolean })[] {
   if (config === null || config === undefined) return [];

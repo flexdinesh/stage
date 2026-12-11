@@ -1,12 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useConnectionCapabilities, useHarnesses } from "../../api/queries.ts";
 import type { Task, TreeDetail } from "../../api/types.ts";
-import { dateTime } from "../../lib/format.ts";
+import { modelEffortSummary } from "../../lib/capabilities.ts";
+import { age, dateTime } from "../../lib/format.ts";
+import { NO_HARNESS } from "../../lib/harnesses.ts";
+import { statusTagTitle } from "../../lib/tasks.ts";
 import { bandState, edgeState, graphFitScale, graphLayout, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
-import { IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
-import { useReadyBlocked } from "../LaunchGate.tsx";
-import { NodeChip } from "./TreeNode.tsx";
+import { HarnessMark } from "../HarnessMark.tsx";
+import { Chip, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
+import { useNodeState } from "./TreeNode.tsx";
 
-const SIZE = { nodeW: 224, nodeH: 80, gapX: 16, gapY: 32 };
+const SIZE = { nodeW: 248, nodeH: 80, gapX: 16, gapY: 32 };
 /** Step label column on the left of every band. */
 const GUTTER = 88;
 /** Space around the graph inside the bands (half a level gap, so the first and last bands frame their row evenly). */
@@ -140,8 +144,7 @@ export function TreeGraph({
 }
 
 /**
- * One member box: state chip and time in state, then `#id` and title, then project. Running takes the Sky border, unstarted backlog
- * a dashed one, needs input the One Yellow Edge, the selected box the inset Ink outline.
+ * One member box: specific state and elapsed time, then `#id` and title, then project and execution settings.
  */
 function GraphNode({
   task,
@@ -158,15 +161,66 @@ function GraphNode({
   selected: boolean;
   onSelect: (id: number) => void;
 }) {
-  const blocked = useReadyBlocked(task);
-  const when = inState(task, undefined, { blocked });
-  const titleCls = cx("truncate text-ui font-medium after:absolute after:inset-0", task.status === "closed" && "text-muted");
-  const label = `Step ${step}: #${task.id} ${task.title} · Project: ${task.projectTitle}`;
+  const state = useNodeState(task);
+  const when = inState(task, undefined, { blocked: state.blocked });
+  const status = state.chip === "backlog" ? (state.tag === "ready" ? "ready" : "queued") : state.tag ?? state.label;
+  const statusHelp = state.tag === null ? undefined : statusTagTitle(state.tag);
+  const config = task.executionConfig;
+  const { kindName } = useHarnesses();
+  const caps = useConnectionCapabilities(
+    task.connectionId,
+    task.harness !== null && (Boolean(config?.model) || Boolean(config?.options?.some((o) => o.id === "effort" || o.id === "variant"))),
+    task.workspaceId ? { workspaceId: task.workspaceId } : undefined,
+  );
+  const run = modelEffortSummary(config, caps.data);
+  const metadata = `Project: ${task.projectTitle} · ${task.harness === null ? NO_HARNESS : `Harness: ${kindName(task.harness)} · ${run.detail}`}`;
+  const elapsed = age(when.at);
+  const label = `Step ${step}: #${task.id} ${task.title} · ${status} · ${elapsed} · ${metadata}`;
+  const controlClass = "group h-full w-full flex-col justify-center gap-1 px-2 text-left hover:no-underline!";
+  const separator = <span aria-hidden className="shrink-0 text-muted">·</span>;
+  const content = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <Chip tone={state.tone} dot className={state.chip === "backlog" ? "border-dashed" : undefined} {...(statusHelp === undefined ? {} : { title: statusHelp })}>
+          {status}
+        </Chip>
+        <span
+          className={cx("ml-auto truncate font-mono text-meta-sm tabular", task.state === "needs_input" ? "text-need-fg" : "text-muted")}
+          title={dateTime(when.at)}
+        >
+          {elapsed}
+        </span>
+      </span>
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <IdTag id={task.id} />
+        <span className={cx("truncate text-ui font-medium underline-offset-2 group-hover:underline", task.status === "closed" && "text-muted")} title={task.title}>
+          {task.title}
+        </span>
+      </span>
+      <span className="flex min-w-0 items-center gap-1 font-mono text-meta-sm" title={metadata}>
+        <span className="min-w-[3ch] truncate">{task.projectTitle}</span>
+        <span aria-hidden className="shrink-0 text-muted">/</span>
+        {task.harness === null ? <span className="truncate text-muted">{NO_HARNESS}</span> : (
+          <>
+            <HarnessMark kind={task.harness} />
+            {separator}
+            {run.model === null && run.effort === null ? <span className="text-muted">Defaults</span> : (
+              <>
+                <span className={cx("max-w-[40%] shrink-0 truncate", run.model === null && "text-muted")}>{run.model ?? "Default"}</span>
+                {separator}
+                <span className={cx("max-w-[25%] shrink-0 truncate", run.effort === null && "text-muted")}>{run.effort ?? "Default"}</span>
+              </>
+            )}
+          </>
+        )}
+      </span>
+    </>
+  );
   return (
     <li
       data-node={task.id}
       className={cx(
-        "absolute flex flex-col justify-center gap-1 border bg-surface px-2",
+        "absolute border bg-surface",
         task.state === "running" || task.state === "launching" ? "border-run" : "border-line-strong",
         task.status === "backlog" && "border-dashed",
         task.state === "needs_input" && needEdgeClass(true),
@@ -174,25 +228,12 @@ function GraphNode({
       )}
       style={{ left: x, top: y, width: SIZE.nodeW, height: SIZE.nodeH }}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <NodeChip task={task} className={task.status === "backlog" ? "border-dashed" : undefined} />
-        <span
-          className={cx("ml-auto truncate font-mono text-meta-sm tabular", task.state === "needs_input" ? "text-need-fg" : "text-muted")}
-          title={dateTime(when.at)}
-        >
-          {when.text}
-        </span>
-      </span>
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <IdTag id={task.id} />
-        <TextButton aria-pressed={selected} aria-label={label} title={task.title} onClick={() => onSelect(task.id)} className={cx(titleCls, "max-lg:hidden")}>
-          {task.title}
-        </TextButton>
-        <TextLink to={`/tasks/${task.id}`} aria-label={label} title={task.title} className={cx(titleCls, "min-w-0 text-left lg:hidden")}>
-          {task.title}
-        </TextLink>
-      </span>
-      <span className="truncate font-mono text-meta text-fg" title={task.projectTitle}>{task.projectTitle}</span>
+      <TextButton aria-pressed={selected} aria-label={label} onClick={() => onSelect(task.id)} className={cx(controlClass, "hidden lg:flex")}>
+        {content}
+      </TextButton>
+      <TextLink to={`/tasks/${task.id}`} aria-label={label} className={cx(controlClass, "flex lg:hidden")}>
+        {content}
+      </TextLink>
     </li>
   );
 }
