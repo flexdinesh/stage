@@ -1265,6 +1265,8 @@ export interface TreeSummary extends Tree, TreeTimes {
   projects: string[];
   /** Member tasks' harness kinds, sorted. */
   harnesses: Harness[];
+  /** Member tasks' harness connections, ascending; absent from an older server. */
+  connectionIds?: number[];
   /** Latest completion or close once every member is completed or closed; null while work remains. */
   completedAt: string | null;
 }

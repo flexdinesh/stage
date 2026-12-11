@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
-  canRunProjectActions, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
+  canRunProjectActions, connectionMachines, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
   renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
@@ -51,6 +51,13 @@ test("a workspace's machines read this machine first, then by label; an unlisted
   assert.deepEqual(workspaceMachines([{ machineId: 2 }, { machineId: 3 }, { machineId: 1 }, { machineId: 2 }], machines), ["studio", "attic", "controlbox"]);
   assert.deepEqual(workspaceMachines([{ machineId: 9 }], machines), ["Machine #9"]);
   assert.deepEqual(workspaceMachines([], machines), []);
+});
+
+const machineOf = (id) => ({ 4: 2, 5: 1, 6: 2 })[id];
+
+test("connections name their machines once, this machine first; unknown connections drop out", () => {
+  assert.deepEqual(connectionMachines([4, 5, 6, 99], machineOf, machines), ["studio", "controlbox"]);
+  assert.deepEqual(connectionMachines([], machineOf, machines), []);
 });
 
 test("copies on different connections show their connection labels", () => {

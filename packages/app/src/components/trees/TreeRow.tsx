@@ -5,6 +5,7 @@ import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
 import { nextActionText, treeClosed, treeMetaParts, treeOutcomeChip, treeProjectLabel, treeRollup, treeShortProject } from "../../lib/trees.ts";
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
+import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText } from "../ui.tsx";
@@ -94,6 +95,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const [memberCount, ...meta] = treeMetaParts(tree);
   const order = useHarnessOrder();
   const marks = harnessSet(tree.harnesses, order);
+  const machines = useConnectionMachines()(tree.connectionIds ?? []);
   // Phone keeps Start ready and View tasks; the row itself opens the tree, so Open drops.
   const phoneAction = !closed && (next.kind === "answer" || next.kind === "start");
   const nextTone = cx(next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad");
@@ -144,6 +146,12 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
                 <HarnessMarks kinds={marks} className="align-[-1px]" />
               </>
             )}
+            {machines.length === 0 ? null : (
+              <>
+                {" "}
+                <MachinesLabel machines={machines} className="align-[-1px]" />
+              </>
+            )}
           </span>
           {outcome !== null ? (
             <span {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })}>
@@ -156,6 +164,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
           <span className="min-w-0">{treeProjectLabel(tree)}</span>
           <HarnessMarks kinds={marks} />
+          <MachinesLabel machines={machines} className="text-meta-sm" />
         </p>
         <MetaLine className="mt-0.5 tabular max-md:hidden">{meta}</MetaLine>
         <TreeWhen tree={tree} inline />
