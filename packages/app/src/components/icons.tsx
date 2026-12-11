@@ -96,6 +96,32 @@ export const IconStep = sharp(ChevronRightIcon, 12);
 export const IconArrowRight = sharp(ArrowRightIcon);
 export const IconChevronDown = sharp(ChevronDownIcon);
 export const IconChevronUp = sharp(ChevronUpIcon);
+/**
+ * A machine (where a project's workspaces or a task run): a square-cornered screen on a stand, drawn here because
+ * Lucide's monitor rounds its corners. 1.33px stroke like the sharpened set.
+ */
+export function IconMachine({ size = 11, label }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.33}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      role={label === undefined ? undefined : "img"}
+      aria-hidden={label === undefined ? true : undefined}
+      aria-label={label}
+      className="shrink-0"
+    >
+      <rect x="1.5" y="2" width="9" height="6.2" vectorEffect="non-scaling-stroke" />
+      <path d="M4 10.4h4M6 8.2v2.2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 /** Folder browser: a folder row, and Up to the parent folder. */
 export const IconFolder = sharp(FolderIcon, 14);
 export const IconFolderUp = sharp(CornerLeftUpIcon);

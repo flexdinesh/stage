@@ -4,13 +4,14 @@ import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
   canRunProjectActions, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
-  renamedTitle, requestGroupEdit, sidebarProjectFacts,
+  renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 
-const facts = (id, over = {}) => ({ id, title: "stage", connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
+const facts = (id, over = {}) => ({ id, title: "stage", machines: ["studio"], connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
 const hintsOf = (projects) => Object.fromEntries(duplicateHints(projects));
-const groupMember = (connectionId, path, catalogState = "listed") => ({ connectionId, path, catalogState });
+const groupMember = (connectionId, path, catalogState = "listed", machineId = 1) => ({ connectionId, path, catalogState, machineId });
+const machines = [{ id: 2, label: "controlbox", kind: "remote" }, { id: 3, label: "attic", kind: "remote" }, { id: 1, label: "studio", kind: "local" }];
 
 test("same-title current groups remain distinct from each other and from project history", () => {
   const first = { id: 1, title: "Build", state: "current", archivedAt: null };
@@ -31,6 +32,25 @@ test("a unique title gets no hint; titles differing only in case are copies", ()
     1: { kind: "connection", text: "laptop" },
     2: { kind: "connection", text: "worker" },
   });
+});
+
+test("copies on different machines rely on their meta line's machines", () => {
+  assert.deepEqual(hintsOf([facts(1), facts(2, { machines: ["controlbox"], connections: ["worker"] })]), {
+    1: { kind: "machine", text: "studio" },
+    2: { kind: "machine", text: "controlbox" },
+  });
+  // Machine sets, not lists: the same machines in another order tie, so the next factor decides.
+  assert.deepEqual(hintsOf([facts(1, { machines: ["studio", "attic"] }), facts(2, { machines: ["attic", "studio"], connections: ["worker"] })]), {
+    1: { kind: "connection", text: "laptop" },
+    2: { kind: "connection", text: "worker" },
+  });
+  assert.equal(duplicateHintText({ kind: "machine", text: "studio, attic" }, []), "studio, attic");
+});
+
+test("a workspace's machines read this machine first, then by label; an unlisted one by its id", () => {
+  assert.deepEqual(workspaceMachines([{ machineId: 2 }, { machineId: 3 }, { machineId: 1 }, { machineId: 2 }], machines), ["studio", "attic", "controlbox"]);
+  assert.deepEqual(workspaceMachines([{ machineId: 9 }], machines), ["Machine #9"]);
+  assert.deepEqual(workspaceMachines([], machines), []);
 });
 
 test("copies on different connections show their connection labels", () => {
@@ -83,10 +103,12 @@ test("three copies need a factor that sets every one apart", () => {
 
 test("facts come from live members, else from replaced ones", () => {
   const connection = { label: (id) => (id === 7 ? "worker" : "laptop"), active: (id) => id === 7 };
-  assert.deepEqual(groupDuplicateFacts({ id: 3, title: "stage", members: [groupMember(4, "/old"), groupMember(7, "/new")] }, connection, ["t3"]), {
-    id: 3, title: "stage", connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
+  assert.deepEqual(groupDuplicateFacts({ id: 3, title: "stage", members: [groupMember(4, "/old", "listed", 1), groupMember(7, "/new", "listed", 2)] }, connection, ["t3"], machines), {
+    id: 3, title: "stage", machines: ["controlbox"], connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
   });
-  assert.equal(groupDuplicateFacts({ id: 4, title: "stage", members: [groupMember(7, "/gone", "retired")] }, connection, []).live, false);
+  const gone = groupDuplicateFacts({ id: 4, title: "stage", members: [groupMember(7, "/gone", "retired", 3)] }, connection, [], machines);
+  assert.equal(gone.live, false);
+  assert.deepEqual(gone.machines, ["attic"]);
 });
 
 test("a hint reads as words for accessible names", () => {
@@ -106,19 +128,39 @@ const splitProjects = [
 test("sidebar facts follow group workspaces, not legacy bindings", () => {
   const groups = [
     { id: 39815, members: [] },
-    { id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed" }] },
+    { id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed", machineId: 2 }] },
   ];
-  const { kinds, hints } = sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"]);
+  const { kinds, machines: places, hints, ready } = sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines);
+  assert.equal(ready, true);
   assert.deepEqual(Object.fromEntries(kinds), { 39815: [], 75914: ["t3"] });
+  assert.deepEqual(Object.fromEntries(places), { 39815: [], 75914: ["controlbox"] });
   assert.deepEqual(Object.fromEntries(hints), { 39815: { kind: "empty" } });
 });
 
-test("sidebar facts are empty until groups load; a project missing from them has no workspace", () => {
-  const loading = sidebarProjectFacts(splitProjects, undefined, sidebarConnection, ["t3"]);
-  assert.equal(loading.kinds.size, 0);
-  assert.equal(loading.hints.size, 0);
-  const groups = [{ id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed" }] }];
-  assert.deepEqual(Object.fromEntries(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"]).hints), { 39815: { kind: "empty" } });
+test("sidebar facts are empty until groups and machines load; a project missing from them has no workspace", () => {
+  const groups = [{ id: 75914, members: [{ connectionId: 4, path: "/home/dee/workspace/stage", catalogState: "listed", machineId: 2 }] }];
+  for (const loading of [
+    sidebarProjectFacts(splitProjects, undefined, sidebarConnection, ["t3"], machines),
+    sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], undefined),
+  ]) {
+    assert.equal(loading.ready, false);
+    assert.equal(loading.kinds.size, 0);
+    assert.equal(loading.machines.size, 0);
+    assert.equal(loading.hints.size, 0);
+  }
+  const loaded = sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines);
+  assert.deepEqual(Object.fromEntries(loaded.hints), { 39815: { kind: "empty" } });
+  assert.deepEqual(loaded.machines.get(39815), []);
+});
+
+test("sidebar machines name every machine a project's live workspaces are on", () => {
+  const groups = [{ id: 75914, members: [
+    { connectionId: 4, path: "/a/stage", catalogState: "listed", machineId: 2 },
+    { connectionId: 4, path: "/b/stage", catalogState: "listed", machineId: 1 },
+    { connectionId: 9, path: "/c/stage", catalogState: "listed", machineId: 3 },
+  ] }];
+  // Connection 9 is not live, so its workspace on attic does not count while live ones exist.
+  assert.deepEqual(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines).machines.get(75914), ["studio", "controlbox"]);
 });
 
 test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {
