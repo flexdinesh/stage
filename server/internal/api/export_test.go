@@ -8,3 +8,6 @@ func SetStreamPing(d time.Duration) func() {
 	streamPing = d
 	return func() { streamPing = old }
 }
+
+// WorkerInstall is workerInstall: the pinned worker install command.
+var WorkerInstall = workerInstall

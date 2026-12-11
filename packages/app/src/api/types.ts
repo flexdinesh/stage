@@ -502,6 +502,10 @@ export interface Machine {
   version: string | null;
   /** The OS it reports (docs/adr/0032-machine-identity.md); null when unknown (an older worker). */
   os: MachineOS | null;
+  /** The Stage CLI on its PATH: the server's own (local), its worker's last report (remote), else inferred from its version. */
+  cli: string;
+  /** `cli` is a guess from its version: its worker never reported one. */
+  cliInferred: boolean;
   createdBy: number;
   createdAt: string;
   /** Its active harness connections. */
@@ -566,8 +570,12 @@ export interface MachinePairing {
   expiresAt: string;
   /** STAGE_PUBLIC_URL/join#<code>. */
   link: string;
-  /** `stage worker join <link>`, run on the machine to add. */
+  /** `<cli> worker join <link>`, run on the machine to add. */
   command: string;
+  /** The Stage CLI name the installed worker has (this server's identity). */
+  cli: string;
+  /** Installs a headless worker pinned to this server's build; "" when the build cannot be pinned. */
+  install: string;
 }
 /** GET /api/machines/pairings/{id}: where a pairing code stands (never the code). */
 export interface PairingStatus {

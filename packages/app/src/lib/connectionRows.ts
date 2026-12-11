@@ -64,6 +64,15 @@ export function addConnectionOptions(
   return descriptors.filter((d) => d.connectable || d.localProcesses).map(option);
 }
 
+/**
+ * A live machine without connections. A worker has no Stage screen of its own, so its harnesses are set up here and
+ * run, and log in, on it.
+ */
+export function emptyConnectionsHint(m: Pick<Machine, "kind" | "label">): string {
+  if (m.kind === "local") return "No connections. Connect a harness to run tasks here.";
+  return `No connections. ${m.label} has no Stage screen: set up its harnesses here. Each one runs, and logs in, on ${m.label}.`;
+}
+
 /** The empty machine's shortcuts: a Connect button per harness it can add now. */
 export function connectShortcuts(options: readonly AddConnectionOption[] | null): { kind: Harness; label: string }[] {
   return (options ?? []).filter((o) => o.reason === null).map((o) => ({ kind: o.kind, label: `Connect ${o.name}` }));

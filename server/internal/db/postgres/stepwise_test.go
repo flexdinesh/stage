@@ -90,6 +90,17 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	74: {{name: "accepted tasks in an active state end at done", seed: seedV0074CompletionTerminal, check: checkV0074CompletionTerminal}},
 	75: {{name: "done and archived trees read closed; their unaccepted members close with them", seed: seedV0075TwoOutcomes, check: checkV0075TwoOutcomes}},
 	76: {{name: "machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0076MachineIdentity}},
+	77: {{name: "machines read no reported CLI; the rest of the row kept", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0077MachineCLI}},
+}
+
+// checkV0077MachineCLI: existing machines read no reported CLI and keep
+// their label and version; a CLI name can be stored.
+func checkV0077MachineCLI(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || cli FROM machines ORDER BY id`, "1|", "2|")
+	wantPGRows(t, pool, `SELECT label || '|' || version FROM machines WHERE id=2`, "worker|1.2.3")
+	seedV0032(`UPDATE machines SET cli='stage-dev' WHERE id=2`)(t, pool)
+	wantPGRows(t, pool, `SELECT cli FROM machines WHERE id=2`, "stage-dev")
 }
 
 // seedV0075TwoOutcomes: tree 10 marked done (member 20 accepted, 21 in

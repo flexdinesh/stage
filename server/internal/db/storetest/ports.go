@@ -232,11 +232,12 @@ func casePortTimeMicroseconds(t *testing.T, open Factory) {
 		if machine, err = tx.Machines().InsertMachine(ctx, "worker", db.DefaultUser, "v1", ""); err != nil {
 			return err
 		}
-		// Touch never moves back: one microsecond decides.
-		if err := tx.Machines().Touch(ctx, machine, in.Add(time.Microsecond), ""); err != nil {
+		// Touch never moves back: one microsecond decides. An empty CLI
+		// keeps the one reported before.
+		if err := tx.Machines().Touch(ctx, machine, in.Add(time.Microsecond), "", "stage-dev"); err != nil {
 			return err
 		}
-		return tx.Machines().Touch(ctx, machine, in, "")
+		return tx.Machines().Touch(ctx, machine, in, "", "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +261,9 @@ func casePortTimeMicroseconds(t *testing.T, open Factory) {
 	}
 	if len(info) != 1 || info[0].LastSeenAt == nil || !info[0].LastSeenAt.Equal(want.Add(time.Microsecond)) {
 		t.Fatalf("lastSeenAt %+v, want %v", info, want.Add(time.Microsecond))
+	}
+	if info[0].CLI != "stage-dev" || info[0].Version != "v1" {
+		t.Fatalf("cli %q version %q, want stage-dev v1", info[0].CLI, info[0].Version)
 	}
 
 	// Through the Store: a spawned task's fire time.

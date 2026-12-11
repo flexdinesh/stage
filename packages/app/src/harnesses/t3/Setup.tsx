@@ -10,7 +10,7 @@ import { useApi } from "../../platform/context.tsx";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
 import { Step, Steps } from "../../components/Steps.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Alert, Button, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { T3_KIND, t3Api } from "./api.ts";
 import { codeReason, disconnectAvailability, primaryAction, savedBrowserUrl, setupSteps, t3Configured, t3DisconnectPrompt, t3SettingsChanges } from "./onboarding.ts";
@@ -395,6 +395,9 @@ function PairCard({ status }: { status: T3Status }) {
   return (
     <Panel title="Pair" meta={paired ? "paired · pair again to replace the token" : status.state === "unpaired" ? "not paired" : status.state}>
       <div className="flex flex-col gap-4">
+        {paired ? null : (
+          <SetupPrerequisites items={[<>Run T3 Code there, or on a machine it can reach.</>]} />
+        )}
         <PairActions status={status} primary={!paired} showFix={false} />
         <section className="flex flex-col gap-3 border-t border-line pt-3">
           <T3SettingsForm status={status} />

@@ -514,7 +514,9 @@ adapters and delivers batches to the main server.
   `needs_update` with `statusReason` in Machines until compatible
   negotiation begins. Presence and capabilities are process-local.
   `machines.last_seen_at` and `version` are written on connect, on
-  disconnect and at most once a minute while connected (never moved back).
+  disconnect and at most once a minute while connected (never moved back);
+  `machines.cli` (the `Stage-Worker-CLI` header) on connect and disconnect,
+  so Settings names an offline worker's CLI in the commands that restart it.
 - **Shutdown.** Server shutdown closes every stream; workers reconnect to the
   next instance with backoff.
 

@@ -243,6 +243,8 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   "lastSeenAt": "2026-11-22T10:00:00Z",  // null for the local machine; remote: last worker contact (join, channel connect and disconnect, at most once a minute while connected)
   "version": "v1.5.0",           // the build it runs: the server's for local; null when unknown
   "os": "macos",                 // macos | linux | other, as the machine reports it (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
+  "cli": "stage",                // the Stage CLI on its PATH: the server's own (local); the name its worker last reported (Stage-Worker-CLI); else inferred from version (stage-dev for a dev build, stage otherwise; the server's identity when no version)
+  "cliInferred": false,          // true: cli is that guess (its worker never reported one); Settings says so beside the commands it names
   "createdBy": 1,                // the user who created its pairing code
   "createdAt": "2026-11-22T10:00:00Z",
   "connections": [{ "id": 7, "harness": "t3", "label": "env a" }],  // its active harness connections
@@ -293,9 +295,13 @@ Create a one-time pairing code that adds a machine, or re-pairs a removed one. B
   "label": "desk",
   "expiresAt": "2026-11-22T10:10:00Z",
   "link": "https://stage.example.com/join#stage_pc_12_kq3...",
-  "command": "stage worker join https://stage.example.com/join#stage_pc_12_kq3..."
+  "command": "stage worker join https://stage.example.com/join#stage_pc_12_kq3...",
+  "cli": "stage",
+  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15"
 }
 ```
+- `cli` is this server's identity (`stage`, or `stage-dev` for Stage Dev): the CLI name a worker installed with `install` has. `command` is `<cli> worker join <link>`.
+- `install` installs a headless worker pinned to this server's build, without its own server service (`stage worker join` refuses while that is installed, [install.md](install.md#service)): `install.sh … --version X.Y.Z` on a stable server, `install-dev.sh … <commit>` on a dev one. `""` when the build cannot be pinned (an unstamped version or a modified tree).
 - The code works once, for 10 minutes. Only its SHA-256 is stored; this response is the only place it appears. The creating user (`GET /api/me`) becomes the machine's `createdBy`.
 - `link` is `STAGE_PUBLIC_URL` + `/join#` + code: the server address and the code in one value. The code is in the fragment, which browsers and HTTP clients never send, so it stays out of proxy logs.
 - 409 `public_url_required` when `STAGE_PUBLIC_URL` is unset: a worker needs an address it can reach. No code is created.

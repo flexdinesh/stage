@@ -10,7 +10,7 @@ import { usePlatform } from "../../platform/context.tsx";
 import { useHarnessApi, useScopeMachineId, useScopedKey, useSetupCopy } from "../../api/harnessScope.tsx";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Alert, Button, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { OPENCODE_KIND, openCodeApi, openCodeDetails } from "./api.ts";
 import {
@@ -100,6 +100,7 @@ export function OpenCodeSetup() {
                 : presentation?.facts} />
               {info.state === "unconfigured" ? (
                 <>
+                  <SetupPrerequisites items={[<>Run OpenCode's service there, or on another machine it can reach.</>]} />
                   <NotConnected info={info} />
                   <CheckConnection run={check} />
                 </>

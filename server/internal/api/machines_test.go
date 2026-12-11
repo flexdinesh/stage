@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,10 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/guard"
+	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -31,6 +34,8 @@ type machineOut struct {
 	LastSeenAt  *string `json:"lastSeenAt"`
 	Version     *string `json:"version"`
 	OS          *string `json:"os"`
+	CLI         string  `json:"cli"`
+	CLIInferred bool    `json:"cliInferred"`
 	CreatedBy   int64   `json:"createdBy"`
 	CreatedAt   string  `json:"createdAt"`
 	Connections []struct {
@@ -47,6 +52,8 @@ type pairingOut struct {
 	ExpiresAt string `json:"expiresAt"`
 	Link      string `json:"link"`
 	Command   string `json:"command"`
+	CLI       string `json:"cli"`
+	Install   string `json:"install"`
 }
 
 type joinOut struct {
@@ -252,6 +259,44 @@ func TestRejoinKeepsMachine(t *testing.T) {
 	joinWith(map[string]any{}, map[string]string{workerchan.FingerprintHeader: "short"}, 400, &bad)
 }
 
+// A pairing names the worker's CLI and installs a worker pinned to this
+// server's build, without its own server service.
+func TestPairingInstallsAPinnedWorker(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	var p pairingOut
+	e.must("POST", "/api/machines/pairings", map[string]any{}, 201, &p)
+	if p.CLI != buildinfo.Identity || p.Command != buildinfo.Identity+" worker join "+p.Link {
+		t.Fatalf("pairing cli %q command %q", p.CLI, p.Command)
+	}
+	if want := api.WorkerInstall(updates.Build{Version: buildinfo.Version, Commit: buildinfo.Revision()}); p.Install != want {
+		t.Fatalf("install %q, want %q", p.Install, want)
+	}
+}
+
+// A machine's CLI: the server's for the local machine, the worker's last
+// report for a remote one, else inferred from its version.
+func TestMachineCLI(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	var m machineOut
+	e.must("GET", "/api/machines/1", nil, 200, &m)
+	if m.CLI != "stage" || m.CLIInferred {
+		t.Fatalf("local cli %q inferred %v", m.CLI, m.CLIInferred)
+	}
+	j := e.join("laptop") // reports version 9.9.9
+	path := fmt.Sprintf("/api/machines/%d", j.MachineID)
+	e.must("GET", path, nil, 200, &m)
+	if m.CLI != "stage" || !m.CLIInferred {
+		t.Fatalf("unreported cli %q inferred %v", m.CLI, m.CLIInferred)
+	}
+	if err := e.store.TouchMachine(context.Background(), j.MachineID, time.Now(), "", "my-stage"); err != nil {
+		t.Fatal(err)
+	}
+	e.must("GET", path, nil, 200, &m)
+	if m.CLI != "my-stage" || m.CLIInferred {
+		t.Fatalf("reported cli %q inferred %v", m.CLI, m.CLIInferred)
+	}
+}
+
 func TestPairingNeedsPublicURL(t *testing.T) {
 	e := newEnv(t)
 	var out errOut
@@ -268,7 +313,7 @@ func TestPairingAndJoin(t *testing.T) {
 	if rec.Code != 201 || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("pairing %d %v", rec.Code, rec.Header())
 	}
-	if p.Label != "desk" || !strings.HasPrefix(p.Code, "stage_pc_") || p.Link != stagePublic+"/join#"+p.Code || p.Command != "stage worker join "+p.Link || p.ExpiresAt == "" {
+	if p.Label != "desk" || !strings.HasPrefix(p.Code, "stage_pc_") || p.Link != stagePublic+"/join#"+p.Code || p.Command != buildinfo.Identity+" worker join "+p.Link || p.ExpiresAt == "" {
 		t.Fatalf("pairing %+v", p)
 	}
 	var j joinOut

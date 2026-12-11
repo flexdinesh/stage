@@ -31,7 +31,7 @@ type seenLog struct {
 	got []string
 }
 
-func (s *seenLog) seen(id int64, at time.Time, version string) {
+func (s *seenLog) seen(id int64, at time.Time, version, cli string) {
 	s.mu.Lock()
 	s.got = append(s.got, version)
 	s.mu.Unlock()

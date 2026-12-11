@@ -22,6 +22,7 @@ type MachineInfo struct {
 	Version      string
 	UpdatePolicy string // worker update policy: off, notify or auto (migration 0058)
 	OS           string // macos, linux or other; "" unknown (migration 0076)
+	CLI          string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
 	Connections  []MachineConnection
 }
 
@@ -123,7 +124,8 @@ type Machines interface {
 	// MarkRemoved hides a machine not removed; false when none.
 	MarkRemoved(ctx context.Context, id int64) (bool, error)
 	DeleteTokens(ctx context.Context, machine int64) error
-	// Touch records a remote machine heard from at (never moving back) and
-	// version when not empty; removed and local machines are left alone.
-	Touch(ctx context.Context, id int64, at time.Time, version string) error
+	// Touch records a remote machine heard from at (never moving back), and
+	// version and cli (its Stage CLI name) when not empty; removed and local
+	// machines are left alone.
+	Touch(ctx context.Context, id int64, at time.Time, version, cli string) error
 }
