@@ -1,5 +1,6 @@
 import type { GroupWorkspace, ProjectGroup } from "../api/types.ts";
 import { groupWorkspaceBlocked } from "../lib/projectGroups.ts";
+import { IconMachine } from "./icons.tsx";
 import { Chip, Meta, type ChipTone } from "./ui.tsx";
 import type { WorkspaceConnections } from "./WorkspaceDisplay.tsx";
 
@@ -23,10 +24,12 @@ export function groupStateLabel(group: ProjectGroup): string | null {
   return null;
 }
 
-export function GroupSummary({ group, connections, disambiguate = false }: {
+export function GroupSummary({ group, connections, disambiguate = false, hint = null }: {
   group: ProjectGroup;
   connections: WorkspaceConnections;
   disambiguate?: boolean;
+  /** A duplicate hint's words the line does not already carry (an id). */
+  hint?: string | null;
 }) {
   const distinct = new Map(group.members.map((workspace) => [workspace.connectionId, workspace]));
   const labels = Array.from(distinct.values(), (workspace) => groupWorkspaceLabel(workspace, connections));
@@ -34,7 +37,15 @@ export function GroupSummary({ group, connections, disambiguate = false }: {
   const state = groupStateLabel(group);
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-      {labels.length === 0 ? null : <Meta className="wrap-anywhere">{labels.slice(0, 2).join(" / ")}</Meta>}
+      {labels.length === 0 ? null : (
+        <Meta className="wrap-anywhere">
+          {/* Each label leads with its machine; the glyph marks the line as where the project lives. */}
+          <span className="mr-1 inline-block align-[-1px]">
+            <IconMachine />
+          </span>
+          {labels.slice(0, 2).join(" / ")}
+        </Meta>
+      )}
       {labels.length <= 2 ? null : <Meta>+{labels.length - 2} more</Meta>}
       {group.members.length < 2 ? null : <Meta>{group.members.length} workspaces</Meta>}
       {first !== undefined && (disambiguate || group.members.length === 1)
@@ -42,6 +53,7 @@ export function GroupSummary({ group, connections, disambiguate = false }: {
       {first !== undefined && state === null && group.members.length === 1
         ? <GroupWorkspaceState workspace={first} connections={connections} /> : null}
       {state === null ? null : <Chip tone="idle">{state}</Chip>}
+      {hint === null ? null : <Meta>{hint}</Meta>}
     </span>
   );
 }

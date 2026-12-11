@@ -8,7 +8,6 @@ import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../components/HarnessMark.tsx";
 import type { AddedWorkspace, Harness, ProjectGroup, Task } from "../api/types.ts";
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
-import { DuplicateHintLabel } from "../components/DuplicateHint.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
 import { HarnessFacts } from "../components/HarnessPresentation.tsx";
 import { IconPencil, IconPlus } from "../components/icons.tsx";
@@ -198,11 +197,11 @@ function ProjectRow({ project: p, counts: c, kinds, hint, connections }: {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
               aria-label={hint === undefined ? undefined : `${p.title}, ${duplicateHintText(hint, kinds.map(kindName))}`}>{p.title}</TextLink>
-            <DuplicateHintLabel hint={hint} />
             <HarnessMarks kinds={kinds} />
           </div>
         )}
-        <GroupSummary group={p} connections={connections} disambiguate={hint !== undefined} />
+        {/* Its machines, harness labels and path tell same-named copies apart; only an id hint adds words. */}
+        <GroupSummary group={p} connections={connections} disambiguate={hint !== undefined} hint={hint?.kind === "id" ? hint.text : null} />
       </div>
       <Meta className={cx(ROW_COUNTS, "flex flex-col tabular")}>
         <span>
@@ -253,7 +252,8 @@ export function ProjectsPage() {
   const order = useHarnessOrder();
   const harnessOf = (id: number) => (harnesses.active(id) ? harnesses.harness(id) : null);
   const kinds = new Map(list.map((g) => [g.id, groupHarnesses(g.members, harnessOf, order)]));
-  const hints = duplicateHints(list.map((g) => groupDuplicateFacts(g, harnesses, kinds.get(g.id) ?? [])));
+  const connections = useWorkspaceConnections();
+  const hints = duplicateHints(list.map((g) => groupDuplicateFacts(g, harnesses, kinds.get(g.id) ?? [], connections.machines.machines)));
   const title = filter === "history" ? "Project history" : filter === "all" ? "All projects" : "Current projects";
   const empty = filter === "active" ? <>No projects with current workspaces. <TextLink to="/projects?archived=history">View project history</TextLink> or <TextLink to="/settings/connections">connect a harness</TextLink>.</>
     : filter === "history" ? "No empty, retired or archived projects." : "No projects yet.";
@@ -263,7 +263,6 @@ export function ProjectsPage() {
     storage.set(SORT_KEY, next);
   };
   const counts = tasks.data === undefined ? null : countByProject(tasks.data.tasks);
-  const connections = useWorkspaceConnections();
   // The added row in the refreshed groups, for Move to project.
   const addedGroup = added === null ? undefined : groups.find((g) => g.id === added.result.group.id);
   const addedWorkspace = added === null ? undefined : addedGroup?.members.find((m) =>

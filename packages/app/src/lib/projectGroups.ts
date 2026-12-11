@@ -1,5 +1,5 @@
 import type { Api } from "../api/client.ts";
-import type { Destination, GroupEditInput, GroupWorkspace, Harness, Project, ProjectGroup } from "../api/types.ts";
+import type { Destination, GroupEditInput, GroupWorkspace, Harness, Machine, Project, ProjectGroup } from "../api/types.ts";
 import type { HostConnection } from "../platform/index.ts";
 import { groupHarnesses } from "./harnessSets.ts";
 import { hostAccessScope } from "./host.ts";
@@ -41,6 +41,8 @@ export function renamedTitle(input: string, current: string): string | null {
 export interface DuplicateFacts {
   id: number;
   title: string;
+  /** Labels of the machines its live workspaces are on (of its replaced ones when none is live), this machine first. */
+  machines: readonly string[];
   /** Labels of its live connections; of its replaced ones when none is live. */
   connections: readonly string[];
   /** The harnesses it runs on now, as its marks show them. */
@@ -52,11 +54,12 @@ export interface DuplicateFacts {
 }
 
 /**
- * The one thing that tells a project from its same-named copies: its connection's label, its harness (the marks
- * already say it, so no text), the shortest folder that differs, `empty` on a copy with no listed workspace on a live
- * connection, else its id.
+ * The one thing that tells a project from its same-named copies: its machines (its meta line already names them, so no
+ * extra text), its connection's label, its harness (the marks already say it, so no text), the shortest folder that
+ * differs, `empty` on a copy with no listed workspace on a live connection, else its id.
  */
 export type DuplicateHint =
+  | { kind: "machine"; text: string }
   | { kind: "connection"; text: string }
   | { kind: "harness" }
   | { kind: "folder"; text: string }
@@ -65,7 +68,7 @@ export type DuplicateHint =
 
 /**
  * Hints for projects whose title (ignoring case) is shared. Within each set of copies, the first factor that is known
- * and different for every copy wins: connection, harness, folder, liveness, then id. Unique titles get none; with
+ * and different for every copy wins: machine, connection, harness, folder, liveness, then id. Unique titles get none; with
  * liveness, only the empty copies get one.
  */
 export function duplicateHints(projects: readonly DuplicateFacts[]): Map<number, DuplicateHint> {
@@ -83,6 +86,8 @@ export function duplicateHints(projects: readonly DuplicateFacts[]): Map<number,
 }
 
 function copyHints(copies: readonly DuplicateFacts[]): [number, DuplicateHint][] {
+  if (allDistinct(copies.map((c) => setKey(c.machines))))
+    return copies.map((c) => [c.id, { kind: "machine", text: unique(c.machines).join(", ") }]);
   if (allDistinct(copies.map((c) => setKey(c.connections))))
     return copies.map((c) => [c.id, { kind: "connection", text: unique(c.connections).join(", ") }]);
   if (allDistinct(copies.map((c) => setKey(c.harnesses)))) return copies.map((c) => [c.id, { kind: "harness" }]);
@@ -116,46 +121,86 @@ function distinctFolders(paths: readonly string[]): string[] | null {
   return null;
 }
 
+/** The machines Stage knows, for naming a workspace's machine. */
+export type MachineNames = readonly Pick<Machine, "id" | "label" | "kind">[];
+
+/**
+ * The labels of the machines these workspaces are on, once each: this machine first, then by label. A machine Stage
+ * does not list (removed, or the list failed) reads `Machine #id`.
+ */
+export function workspaceMachines(members: readonly Pick<GroupWorkspace, "machineId">[], machines: MachineNames): string[] {
+  const named = (id: number): MachineNames[number] => machines.find((m) => m.id === id) ?? { id, label: `Machine #${id}`, kind: "remote" };
+  return [...new Set(members.map((m) => m.machineId))]
+    .map(named)
+    .toSorted((a, b) => Number(b.kind === "local") - Number(a.kind === "local") || a.label.localeCompare(b.label))
+    .map((m) => m.label);
+}
+
+/** The workspaces that speak for a group: its listed ones on a live connection, else all of them. */
+function heldMembers<M extends Pick<GroupWorkspace, "connectionId" | "catalogState">>(
+  members: readonly M[],
+  active: (id: number) => boolean,
+): { held: readonly M[]; live: boolean } {
+  const live = members.filter((m) => m.catalogState === "listed" && active(m.connectionId));
+  return live.length > 0 ? { held: live, live: true } : { held: members, live: false };
+}
+
 /** A project group's facts from its workspaces (the Projects page and the sidebar); `harnesses` are its marks. */
 export function groupDuplicateFacts(
   group: Pick<ProjectGroup, "id" | "title" | "members">,
   connection: { label: (id: number) => string; active: (id: number) => boolean },
   harnesses: readonly string[],
+  machines: MachineNames,
 ): DuplicateFacts {
-  const live = group.members.filter((m) => m.catalogState === "listed" && connection.active(m.connectionId));
-  const held = live.length > 0 ? live : group.members;
+  const { held, live } = heldMembers(group.members, connection.active);
   return {
     id: group.id,
     title: group.title,
+    machines: workspaceMachines(held, machines),
     connections: held.map((m) => connection.label(m.connectionId)).filter((label) => label !== ""),
     harnesses,
     path: held[0]?.path ?? "",
-    live: live.length > 0,
+    live,
   };
 }
 
+/** What the sidebar shows per project, once its groups, connections and machines load. */
+export interface SidebarProjectFacts {
+  /** Its harness marks. */
+  kinds: Map<number, Harness[]>;
+  /** The machines its meta line names; empty for a project with no workspace. */
+  machines: Map<number, string[]>;
+  hints: Map<number, DuplicateHint>;
+  /** False while groups, connections or machines load: rows hold their meta line's space. */
+  ready: boolean;
+}
+
 /**
- * The sidebar's harness marks and duplicate hints per project, from its group's workspaces as the Projects page reads
- * them (a legacy binding is history, not liveness). None until the groups and connections load, so a row never
- * flashes a wrong hint or mark; a project without a group counts as having no workspace.
+ * The sidebar's harness marks, machines and duplicate hints per project, from its group's workspaces as the Projects
+ * page reads them (a legacy binding is history, not liveness). None until the groups, connections and machines load,
+ * so a row never flashes a wrong hint, mark or machine; a project without a group counts as having no workspace.
  */
 export function sidebarProjectFacts(
   projects: readonly Pick<Project, "id" | "title">[],
   groups: readonly Pick<ProjectGroup, "id" | "members">[] | undefined,
   connection: { label: (id: number) => string; active: (id: number) => boolean; harness: (id: number) => Harness | null },
   order: readonly Harness[],
-): { kinds: Map<number, Harness[]>; hints: Map<number, DuplicateHint> } {
-  if (groups === undefined) return { kinds: new Map(), hints: new Map() };
+  machines: MachineNames | undefined,
+): SidebarProjectFacts {
+  if (groups === undefined || machines === undefined) return { kinds: new Map(), machines: new Map(), hints: new Map(), ready: false };
   const members = new Map(groups.map((g) => [g.id, g.members]));
   const harnessOf = (id: number) => (connection.active(id) ? connection.harness(id) : null);
   const kinds = new Map<number, Harness[]>();
+  const places = new Map<number, string[]>();
   const facts = projects.map((p) => {
     const group = { id: p.id, title: p.title, members: members.get(p.id) ?? [] };
     const marks = groupHarnesses(group.members, harnessOf, order);
     kinds.set(p.id, marks);
-    return groupDuplicateFacts(group, connection, marks);
+    const fact = groupDuplicateFacts(group, connection, marks, machines);
+    places.set(p.id, [...fact.machines]);
+    return fact;
   });
-  return { kinds, hints: duplicateHints(facts) };
+  return { kinds, machines: places, hints: duplicateHints(facts), ready: true };
 }
 
 /** The hint as words, for an accessible name ("stage, worker"). */
