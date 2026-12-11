@@ -62,23 +62,29 @@ function MemberLine({ task, onSelect, trailing }: { task: Task; onSelect?: ((id:
 
 /**
  * lg+ side column for the selected node: Open (to the task page) in the header, the task, its State picker with its
- * one action (Start, Retry, Open in T3), then its tree controls. Edits apply at once.
+ * one action (Start, Retry, Open in T3), then its tree controls. Edits apply at once. Under a capped height the header
+ * stays and the body scrolls.
  */
 export function TreeNodePanel({
   tree,
   task,
   onSelect,
   onClose,
+  className,
 }: {
   tree: TreeDetail;
   task: Task;
   onSelect: (id: number) => void;
   onClose: () => void;
+  /** Caps the panel's height; its body scrolls under the header. */
+  className?: string;
 }) {
   return (
     <Panel
       title={`Task #${task.id}`}
       flush
+      scroll
+      className={className}
       actions={
         <>
           <TextLink
