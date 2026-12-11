@@ -136,6 +136,18 @@ export function workspaceMachines(members: readonly Pick<GroupWorkspace, "machin
     .map((m) => m.label);
 }
 
+/** The labels of the machines these connections run on, ordered as `workspaceMachines`; unknown connections drop out. */
+export function connectionMachines(
+  connectionIds: readonly number[],
+  machineOf: (connectionId: number) => number | undefined,
+  machines: MachineNames,
+): string[] {
+  return workspaceMachines(connectionIds.flatMap((id) => {
+    const machineId = machineOf(id);
+    return machineId === undefined ? [] : [{ machineId }];
+  }), machines);
+}
+
 /** The workspaces that speak for a group: its listed ones on a live connection, else all of them. */
 function heldMembers<M extends Pick<GroupWorkspace, "connectionId" | "catalogState">>(
   members: readonly M[],

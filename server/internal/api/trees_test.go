@@ -91,16 +91,21 @@ func TestTreesLifecycle(t *testing.T) {
 			Levels         int      `json:"levels"`
 			Projects       []string `json:"projects"`
 			Harnesses      []string `json:"harnesses"`
+			ConnectionIDs  []int64  `json:"connectionIds"`
 			LastActivityAt string   `json:"lastActivityAt"`
 		} `json:"trees"`
 	}
 	e.must("GET", "/api/trees", nil, 200, &list)
 	var member struct {
-		Harness string `json:"harness"`
+		Harness      string `json:"harness"`
+		ConnectionID int64  `json:"connectionId"`
 	}
 	e.must("GET", fmt.Sprintf("/api/tasks/%d", a.ID), nil, 200, &member)
 	if member.Harness == "" || len(list.Trees) != 1 || !slices.Equal(list.Trees[0].Harnesses, []string{member.Harness}) {
 		t.Fatalf("tree harnesses %+v, want the members' one harness %q", list, member.Harness)
+	}
+	if member.ConnectionID == 0 || !slices.Equal(list.Trees[0].ConnectionIDs, []int64{member.ConnectionID}) {
+		t.Fatalf("tree connections %+v, want the members' one connection %d", list.Trees[0].ConnectionIDs, member.ConnectionID)
 	}
 	if len(list.Trees) != 1 || list.Trees[0].ID != tr.ID || list.Trees[0].Counts.Total != 3 || list.Trees[0].Counts.Backlog != 3 ||
 		list.Trees[0].Counts.Ready != 1 || list.Trees[0].Counts.Blocked != 2 || list.Trees[0].Levels != 3 ||

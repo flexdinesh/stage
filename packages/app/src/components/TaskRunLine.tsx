@@ -1,6 +1,7 @@
 // Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark and name, the
 // connection's label when another live connection runs the same harness, then the model and each non-default choice
-// in the harness's own labels (lib/capabilities.ts runSummary). A default model reads muted; chosen values in Ink.
+// in the harness's own labels (lib/capabilities.ts runSummary), then "on <machine>" for its connection's machine. A
+// default model reads muted; chosen values in Ink.
 // The whole launch config is the line's tooltip. The line is inline text, not a wrapping flex row, so a row can wrap
 // it or cut it to one line with an ellipsis (the tree list does on wide lists).
 import type { ReactNode } from "react";
@@ -9,6 +10,7 @@ import type { Harness, Task } from "../api/types.ts";
 import { runSummary, type RunSummary } from "../lib/capabilities.ts";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
+import { useConnectionMachines } from "./MachineLabel.tsx";
 import { ReplacedChip } from "./HarnessName.tsx";
 import { cx } from "./ui.tsx";
 
@@ -41,10 +43,13 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
   const chosen = config != null && (config.model !== "" || (config.options ?? []).length > 0 || config.permission !== "" || config.mode !== "");
   const caps = useConnectionCapabilities(task.connectionId, chosen);
   const shared = activeList.filter((c) => c.harness === task.harness).length > 1;
+  const [machine] = useConnectionMachines()(task.connectionId === null ? [] : [task.connectionId]);
+  // A machine runs at most one active connection per harness, so its name already tells shared harnesses apart.
   return (
     <RunLine
       harness={task.harness}
-      connection={shared && task.connectionLabel !== "" ? task.connectionLabel : null}
+      connection={shared && machine === undefined && task.connectionLabel !== "" ? task.connectionLabel : null}
+      machine={machine ?? null}
       run={runSummary(config, caps.data)}
       className={className}
       trailing={<ReplacedChip task={task} />}
@@ -59,6 +64,7 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
 export function RunLine({
   harness,
   connection,
+  machine = null,
   run,
   className,
   trailing,
@@ -66,6 +72,8 @@ export function RunLine({
   harness: Harness | null;
   /** Shown only when another live connection runs the same harness; null otherwise. */
   connection: string | null;
+  /** The machine its connection runs on, read "on studio" at the end; null when unknown. */
+  machine?: string | null;
   run: RunSummary;
   className?: string | undefined;
   trailing?: ReactNode;
@@ -80,7 +88,8 @@ export function RunLine({
     );
   }
   const name = kindName(harness);
-  const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ");
+  const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ") +
+    (machine === null ? "" : ` on ${machine}`);
   return (
     <span title={title} className={cx("min-w-0", className)}>
       <span className="inline-flex items-center gap-[5px] align-top whitespace-nowrap text-fg">
@@ -97,6 +106,16 @@ export function RunLine({
       {run.values.map((v, i) => (
         <Part key={i}>{v}</Part>
       ))}
+      {machine === null ? null : (
+        <>
+          {" "}
+          <span className="break-words">
+            <span className="text-muted">on</span>
+            {NBSP}
+            <span className="text-fg">{machine}</span>
+          </span>
+        </>
+      )}
       {trailing === undefined ? null : <> {trailing}</>}
     </span>
   );
