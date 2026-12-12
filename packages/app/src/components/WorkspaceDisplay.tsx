@@ -1,6 +1,7 @@
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { ProjectBinding } from "../api/types.ts";
 import { machineStatusLabel } from "../lib/machines.ts";
+import { connectionName } from "../lib/projectGroups.ts";
 import { orderedWorkspaces, workspaceLocation } from "../lib/projects.ts";
 import { HarnessFacts } from "./HarnessPresentation.tsx";
 import { Chip, CopyButton, ErrorText, Meta, type ChipTone } from "./ui.tsx";
@@ -24,8 +25,8 @@ export function useWorkspaceConnections() {
       const disconnected = connection?.active === true && !connection.configured;
       const live = connection?.active === true && connection.configured && machine?.online === true;
       return {
-        machineName, machineStatus, machineReason: machine?.statusReason, retired, disconnected, live,
-        harness: label && label !== name ? `${name} · ${label}` : name,
+        kind, machineName, machineStatus, machineReason: machine?.statusReason, retired, disconnected, live,
+        harness: connectionName(name, label, machineName),
         hint: kind === undefined ? undefined : harnesses.descriptor(kind)?.discoveryHint,
       };
     },

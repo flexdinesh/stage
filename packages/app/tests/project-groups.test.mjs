@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
-  canRunProjectActions, connectionMachines, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
+  canRunProjectActions, connectionMachines, connectionName, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
   renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
@@ -279,4 +279,13 @@ test("closing a shared account aborts a preview and rejects a queued confirmatio
   await assert.rejects(preview, { name: "AbortError" });
   await assert.rejects(requestGroupEdit(api, undefined, hostAccessScope(null), input, signal, "old-account"), { name: "AbortError" });
   assert.deepEqual(requests, ["/project-groups/membership"]);
+});
+
+test("a connection's label follows its harness only when it names neither the harness nor the machine", () => {
+  // The default label is the machine's name: "controlbox · T3 · controlbox" repeated the machine.
+  assert.equal(connectionName("T3", "controlbox", "controlbox"), "T3");
+  assert.equal(connectionName("T3", "T3", "controlbox"), "T3");
+  assert.equal(connectionName("T3", "", "controlbox"), "T3");
+  assert.equal(connectionName("T3", undefined, "controlbox"), "T3");
+  assert.equal(connectionName("T3", "work", "controlbox"), "T3 · work");
 });

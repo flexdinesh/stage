@@ -201,9 +201,12 @@ export function PageHeader({
   tabRoot?: boolean;
   /** False hides the `//` meta line below 768px (a static page description that only costs phone space). */
   metaOnPhone?: boolean;
-  /** A control beside the heading, outside it (a rename pencil), so the heading's name stays the title. */
+  /**
+   * Controls beside the heading, outside it (a rename pencil, copy link, flag chips), so the heading's name stays the
+   * title. They follow the heading's last word when it wraps.
+   */
   titleAction?: ReactNode;
-  /** Small page-level controls pinned top right of the title block (copy link, a More icon); they never wrap under it. */
+  /** Small page-level controls pinned top right of the title block (a More icon); they never wrap under it. */
   tools?: ReactNode;
   name?: string;
   meta?: ReactNode;
@@ -217,17 +220,16 @@ export function PageHeader({
   useEffect(() => {
     if (name !== undefined) nameEntry?.(name);
   }, [name, nameEntry]);
-  const heading = (
-    <h1 className="min-w-0 text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance">
-      {title}
-    </h1>
-  );
+  const headingType = "min-w-0 text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance";
   const block = (
     <div className={cx(tools === undefined ? "min-w-0" : "min-w-0 flex-1", tabRoot && "max-lg:sr-only")}>
-      {titleAction === undefined ? heading : (
-        <div className="flex min-w-0 items-center gap-1.5">
-          {heading}
-          {titleAction}
+      {titleAction === undefined ? <h1 className={headingType}>{title}</h1> : (
+        // Inline, so the actions follow the title's last word when it wraps instead of the heading box's edge.
+        <div className={headingType}>
+          <h1 className="inline">{title}</h1>
+          <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-base leading-none font-normal tracking-normal whitespace-nowrap">
+            {titleAction}
+          </span>
         </div>
       )}
       {line === undefined && trail === undefined ? null : (

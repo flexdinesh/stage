@@ -42,7 +42,7 @@ export function subjectLinks(s: LinkSubject, link: StageLink): { url: string; na
   }
 }
 
-/** Detail-page header tool: a link icon that copies the bare URL (shown in its tooltip). */
+/** Detail-page title action: a ghost link icon beside the H1 that copies the bare URL (shown in its tooltip). */
 export function CopyLink({ subject }: { subject: LinkSubject }) {
   const { links } = usePlatform();
   const { url, name } = subjectLinks(subject, (path) => links.stageLink(path));
@@ -52,7 +52,6 @@ export function CopyLink({ subject }: { subject: LinkSubject }) {
     <>
       <IconButton
         small
-        variant="secondary"
         label={label}
         title={status === "idle" ? url : label}
         icon={status === "copied" ? IconCheck : IconChainLink}

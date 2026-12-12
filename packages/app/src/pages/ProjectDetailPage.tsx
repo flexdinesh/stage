@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ProjectGroupWorkspaces } from "../components/ProjectGroupWorkspaces.tsx";
 import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { Navigate, useLocation } from "react-router";
-import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
+import { ProjectPlace } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
 import { isNotFound, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
 import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
@@ -61,12 +61,15 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
       ) : null}
       <PageHeader
         title={renaming ? <span className="sr-only">{group.title}</span> : group.title}
-        titleAction={renaming ? undefined
-          : <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${group.title}`} title="Rename" onClick={() => setRenaming(true)} />}
+        titleAction={renaming ? undefined : (
+          <>
+            <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${group.title}`} title="Rename" onClick={() => setRenaming(true)} />
+            <CopyLink subject={{ kind: "project", id: group.id }} />
+          </>
+        )}
         name={group.title}
         trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
         meta={meta}
-        tools={<CopyLink subject={{ kind: "project", id: group.id }} />}
         actions={
           <>
             <PickerButton {...menu.triggerProps}>More</PickerButton>
@@ -127,7 +130,7 @@ function ProjectDetail({ id }: { id: number }) {
           <ProjectHeader
             group={project.data}
             meta={
-              <GroupSummary group={project.data} connections={connections} />
+              <ProjectPlace group={project.data} connections={connections} />
             }
             actions={
               <>
