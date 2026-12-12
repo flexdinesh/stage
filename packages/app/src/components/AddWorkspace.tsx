@@ -12,6 +12,8 @@ import {
 } from "../lib/workspaceAdd.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
+import { IconMachine } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import {
   Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, TextLink,
 } from "./ui.tsx";
@@ -47,7 +49,7 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const sources = current?.available === true ? current.sources : [];
   const source = pickSource(sources, chosenSource);
   const machineLabel = (c: HarnessConnection) => machines.find((m) => m.id === c.machineId)?.label || `Machine #${c.machineId}`;
-  const connectionName = (c: HarnessConnection) => `${harnesses.kindName(c.harness)} · ${machineLabel(c)}`;
+  const connectionName = (c: HarnessConnection) => <>{harnesses.kindName(c.harness)} · <MachineName name={machineLabel(c)} /></>;
 
   const mutation = useMutation({
     mutationFn: ({ connectionId, body }: { connectionId: number; body: ReturnType<typeof addRequest> }) => api.addWorkspace(connectionId, body),
@@ -114,6 +116,7 @@ function connectionOption(add: WorkspaceAdd, o: AddConnection) {
     value: String(c.id),
     label: add.harnesses.kindName(c.harness),
     tag: add.machineLabel(c),
+    tagIcon: <IconMachine />,
     detail: o.available ? c.label || undefined : o.reason ?? undefined,
     disabled: !o.available,
   };
@@ -234,7 +237,7 @@ export function AddWorkspaceFields({ add, fixed, nested = false, onRetry }: {
 export function AddWorkspaceDrawer({ projectId, onClose, onAdded, done = null }: {
   projectId?: number;
   onClose: () => void;
-  onAdded: (result: AddedWorkspace, connectionName: string) => void;
+  onAdded: (result: AddedWorkspace, connectionName: ReactNode) => void;
   done?: { body: ReactNode; footer: ReactNode } | null;
 }) {
   const add = useWorkspaceAdd(projectId === undefined ? {} : { projectId });

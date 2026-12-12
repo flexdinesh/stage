@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import { useHarnesses, useSessionRequests } from "../api/queries.ts";
 import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
@@ -16,6 +15,7 @@ import { LastWordLine } from "./LastWord.tsx";
 import { taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
+import { MachineText } from "./MachineText.tsx";
 import { NodeChip, StateLead, useNodeState } from "./trees/TreeNode.tsx";
 import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
@@ -168,13 +168,15 @@ function rowChip(task: Task): RowChip | null {
  * Waiting tasks get no Start here (Start now, which unlinks, lives on task detail).
  */
 /**
- * Task row grid (laptop columns: chip, project, title, actions, copy), shared with its skeleton. Phone: title and one
- * meta line beside the row's one action (below them, beside the reply line, when the row has one).
+ * Task row grid (laptop columns: chip, project, title block, actions with copy), shared with its skeleton. The title
+ * block is three lines on both sizes: laptop title, run line, then when, row chip, flags and tree; phone title, state
+ * with project and a tree glyph, then the run line. Phone puts the row's one action beside them (beside the reply
+ * line under them, when the row has one).
  */
 function taskRowGrid(showProject: boolean): string {
   return cx(
     "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3 py-row max-md:gap-y-1 max-md:py-2 md:gap-x-3.5",
-    showProject ? "md:grid-cols-[118px_150px_minmax(0,1fr)_auto_auto]" : "md:grid-cols-[118px_minmax(0,1fr)_auto_auto]",
+    showProject ? "md:grid-cols-[118px_150px_minmax(0,1fr)_auto]" : "md:grid-cols-[118px_minmax(0,1fr)_auto]",
   );
 }
 
@@ -198,7 +200,7 @@ export function TaskRowsSkeleton({ count = 3, showProject = false }: { count?: n
             <div className="order-1 flex min-w-0 flex-col gap-1.5 py-0.5 md:order-2">
               <SkeletonBar className={cx("h-4", TITLE_WIDTHS[i % TITLE_WIDTHS.length])} />
               <SkeletonBar className="h-3 w-56 max-w-full" />
-              <SkeletonBar className="hidden h-3 w-4/5 md:block" />
+              <SkeletonBar className="h-3 w-4/5" />
             </div>
             <div className="order-2 flex justify-end md:order-4 md:col-span-1">
               <SkeletonBar className="h-control-sm w-16 md:w-24" />
@@ -268,9 +270,13 @@ export function TaskRow({
   const phonePreview = preview !== null && (needsInput || (notes && task.acceptanceId === null));
   const phoneLine = phoneRequest || phonePreview;
   // Full-width lines under the title start at the title column.
-  const underTitle = showProject ? "md:col-span-3 md:col-start-3" : "md:col-span-3 md:col-start-2";
+  const underTitle = showProject ? "md:col-span-2 md:col-start-3" : "md:col-span-2 md:col-start-2";
   const state = useNodeState(task);
   const sep = <span aria-hidden>{" · "}</span>;
+  // Phone: a task blocked on its needs says what it waits on in place of its state and age.
+  const [firstNeed] = task.needs;
+  const blockedOn = outcome === null && isWaiting(task) && firstNeed !== undefined ? `blocked on #${firstNeed}${task.needs.length > 1 ? ` +${task.needs.length - 1}` : ""}` : null;
+  const treeTitle = treeLink === null ? "" : `In tree: ${task.treeTitle ?? treeLink}. Open it with this task selected`;
 
   return (
     <div
@@ -293,104 +299,83 @@ export function TaskRow({
             {task.title}
           </TextLink>
         </div>
-        {/* Phone: one meta line, cut at the end: state and time, project, the row chip, tree, then how it runs. */}
+        {/* Phone line two, cut at the end: state and time (or what blocks it), project, a tree glyph for members. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
           <StateLead tone={state.tone} hollow={state.hollow}>
             {outcome !== null && outcomeTime !== null ? (
               <span title={dateTime(outcomeTime)}>
                 {outcome} {relativeTime(outcomeTime)}
               </span>
+            ) : blockedOn !== null ? (
+              <span title={`Ready after user completion of ${waitTarget(task)}`}>{blockedOn}</span>
             ) : (
               <span title={dateTime(since)}>
                 {state.label} {age(since)}
               </span>
             )}
           </StateLead>
-          {state.tag === null ? null : (
+          {state.tag === null || blockedOn !== null ? null : (
             <>
               {sep}
               <StatusTag tag={state.tag} />
-            </>
-          )}
-          {provenance === null ? null : (
-            <>
-              {sep}
-              {provenance}
-            </>
-          )}
-          {heldForReview(task) ? (
-            <>
-              {sep}
-              <ReviewRequiredMark />
-            </>
-          ) : null}
-          {activity === null ? null : (
-            <>
-              {sep}
-              {activity}
             </>
           )}
           {sep}
           <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
             {task.projectTitle}
           </TextLink>
-          {chip === null ? null : (
-            <>
-              {sep}
-              <TextLink to={chip.to} variant="muted" title={chip.title} className="relative z-[2]">
-                {chip.label}
-              </TextLink>
-            </>
-          )}
           {treeLink === null ? null : (
             <>
               {sep}
-              <TextLink to={treeTaskPath(treeLink, task.id)} variant="muted" title={`In tree: ${task.treeTitle ?? treeLink}. Open it with this task selected`} className="relative z-[2]">
-                <span className="mr-1 inline-block align-[-2px]">
-                  <IconTree />
-                </span>
-                {task.treeTitle ?? `tree ${treeLink}`}
+              <TextLink
+                to={treeTaskPath(treeLink, task.id)}
+                variant="rest"
+                title={treeTitle}
+                aria-label={treeTitle}
+                className="relative z-[2] inline-block align-[-2px] text-fg before:absolute before:-inset-2"
+              >
+                <IconTree />
               </TextLink>
             </>
           )}
-          {task.runBy === "agent" && outcome === null ? (
-            <>
-              {sep}
-              run by agent
-            </>
-          ) : null}
-          {sep}
-          <TaskRunLine task={task} />
         </p>
-        <div className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-meta text-muted max-md:hidden">
+        {/* Phone line three, laptop line two: how and where it runs (a scoped laptop list leads with the project). */}
+        <p className="mt-0.5 truncate font-mono text-meta text-muted">
           {showProject ? null : (
-            <TextLink to={`/projects/${task.projectId}`} variant="muted">
-              {task.projectTitle}
-            </TextLink>
+            <span className="max-md:hidden">
+              <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
+                {task.projectTitle}
+              </TextLink>
+              {sep}
+            </span>
           )}
           <TaskRunLine task={task} />
+        </p>
+        {/* Laptop line three, cut at the end: when, the row chip, flags, then the tree with the rest of the width. */}
+        <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 overflow-hidden font-mono text-meta whitespace-nowrap text-muted max-md:hidden">
           {outcome !== null && outcomeTime !== null ? (
             <CompletedMeta outcome={outcome} at={outcomeTime} via={outcome === "completed" ? autoMeta : null} runStartedAt={task.runStartedAt} runEndedAt={task.runEndedAt} />
           ) : (
             <RelTime at={since} className="tabular" />
           )}
+          {chip === null ? null : (
+            <TextLink to={chip.to} variant="rest" title={chip.title} className="inline-flex items-center gap-1 text-fg tabular">
+              {chip.icon}
+              {chip.label}
+            </TextLink>
+          )}
           <OutcomeProvenance line={provenance} />
           {activity === null ? null : <span title="The session continued after completion. The accepted result stays.">{activity}</span>}
           {heldForReview(task) ? <ReviewRequiredMark /> : null}
-          {treeLink === null ? null : (
-            <TextLink
-              to={treeTaskPath(treeLink, task.id)}
-              variant="rest"
-              title={`In tree: ${task.treeTitle ?? treeLink}. Open it with this task selected`}
-              className="inline-flex min-w-0 items-center gap-1 text-fg"
-            >
-              <IconTree />
-              <span className="max-w-[26ch] truncate">{task.treeTitle ?? `tree ${treeLink}`}</span>
-            </TextLink>
-          )}
           {task.runBy === "agent" && outcome === null ? (
             <span title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
           ) : null}
+          {treeLink === null ? null : (
+            <TextLink to={treeTaskPath(treeLink, task.id)} variant="rest" title={treeTitle} className="inline-flex min-w-0 items-center gap-1 text-fg">
+              <IconTree />
+              <span className="min-w-0 truncate">{task.treeTitle ?? `tree ${treeLink}`}</span>
+            </TextLink>
+          )}
         </div>
         <AgentRunLine task={task} className="mt-0.5 max-md:hidden" />
         <RowRequestLine action={answer.action} className="mt-1 max-md:hidden" />
@@ -406,17 +391,6 @@ export function TaskRow({
           )}
         </div>
       ) : null}
-
-      <div className="hidden md:order-3 md:block">
-        {chip === null ? null : (
-          <Link to={chip.to} title={chip.title} className="hover:opacity-80">
-            <Chip tone="plain" className="max-w-[22ch] tabular">
-              {chip.icon}
-              <span className="min-w-0 truncate">{chip.label}</span>
-            </Chip>
-          </Link>
-        )}
-      </div>
 
       <div
         className={cx(
@@ -455,7 +429,7 @@ export function TaskRow({
           </>
         ) : null}
         {showStart ? (
-          <BlockedReason reason={block?.reason}>
+          <BlockedReason reason={block?.reason} machine={block?.machine}>
             <Button small variant="primary" busy={start.isPending} disabled={block !== null} onClick={() => start.mutate()}>
               {task.state !== "backlog" ? "Restart" : "Start"}
             </Button>
@@ -485,7 +459,7 @@ export function TaskRow({
       {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx("order-5 col-span-2 max-md:hidden", underTitle)} />}
 
       {/* Phone: why Start is disabled, under the row so the reason never squeezes the title. */}
-      {showStart && block !== null ? <Hint className="order-5 col-span-2 md:hidden">{block.reason}</Hint> : null}
+      {showStart && block !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={block.reason} machine={block.machine} /></Hint> : null}
 
       {task.lastError === null ? null : (
         <InlineError truncate className={cx("order-5 col-span-2", underTitle)}>

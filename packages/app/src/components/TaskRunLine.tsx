@@ -1,7 +1,7 @@
-// Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark and name, the
-// connection's label when another live connection runs the same harness, then the model and each non-default choice
-// in the harness's own labels (lib/capabilities.ts runSummary), then "on <machine>" for its connection's machine. A
-// default model reads muted; chosen values in Ink.
+// Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark (the name only
+// for screen readers and in the tooltip), the connection's label when another live connection runs the same harness,
+// then the model and each non-default choice in the harness's own labels (lib/capabilities.ts runSummary), then the
+// machine glyph and its connection's machine. A default model says nothing; chosen values in Ink.
 // The whole launch config is the line's tooltip. The line is inline text, not a wrapping flex row, so a row can wrap
 // it or cut it to one line with an ellipsis (the tree list does on wide lists).
 import type { ReactNode } from "react";
@@ -10,7 +10,7 @@ import type { Harness, Task } from "../api/types.ts";
 import { configChosen, runSummary, runTitle, type RunSummary } from "../lib/capabilities.ts";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
-import { useConnectionMachines } from "./MachineLabel.tsx";
+import { MachineName, useConnectionMachines } from "./MachineLabel.tsx";
 import { ReplacedChip } from "./HarnessName.tsx";
 import { cx } from "./ui.tsx";
 
@@ -19,16 +19,20 @@ type RunTask = Pick<Task, "harness" | "connectionId" | "connectionActive" | "con
 /** Keeps a separator on the line of the value it introduces. */
 const NBSP = " ";
 
-/** One value after the harness; its separator travels with it when the line wraps. */
-function Part({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
+/** One value after the mark; its separator (none for the first) travels with it when the line wraps. */
+function Part({ children, first = false }: { children: ReactNode; first?: boolean }) {
   return (
     <>
       {" "}
-      <span className={cx("break-words", muted ? "text-muted" : "text-fg")}>
-        <span aria-hidden className="text-muted">
-          ·
-        </span>
-        {NBSP}
+      <span className="break-words text-fg">
+        {first ? null : (
+          <>
+            <span aria-hidden className="text-muted">
+              ·
+            </span>
+            {NBSP}
+          </>
+        )}
         {children}
       </span>
     </>
@@ -57,8 +61,8 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
 }
 
 /**
- * The run line itself: mark and harness name, the connection label when given, then the summary's values. A null
- * harness (no harness yet) reads one muted "No harness yet": no mark, no model.
+ * The run line itself: the harness mark, the connection label when given, the summary's values, then the machine. A
+ * null harness (no harness yet) reads one muted "No harness yet": no mark, no model.
  */
 export function RunLine({
   harness,
@@ -71,7 +75,7 @@ export function RunLine({
   harness: Harness | null;
   /** Shown only when another live connection runs the same harness; null otherwise. */
   connection: string | null;
-  /** The machine its connection runs on, read "on studio" at the end; null when unknown. */
+  /** The machine its connection runs on, its glyph and name at the end; null when unknown. */
   machine?: string | null;
   run: RunSummary;
   className?: string | undefined;
@@ -90,28 +94,23 @@ export function RunLine({
   const title = runTitle({ harness: name, connection, detail: run.detail, machine });
   return (
     <span title={title} className={cx("min-w-0", className)}>
-      <span className="inline-flex items-center gap-[5px] align-top whitespace-nowrap text-fg">
-        <HarnessMark kind={harness} label={false} />
-        {name}
-      </span>
+      <HarnessMark kind={harness} label={false} className="align-[-2px]" />
+      <span className="sr-only">{name}</span>
       {connection === null ? null : (
         <>
           {" "}
           <span className="break-words text-muted">{connection}</span>
         </>
       )}
-      {run.defaultModel ? <Part muted>default model</Part> : null}
       {run.values.map((v, i) => (
-        <Part key={i}>{v}</Part>
+        <Part key={i} first={i === 0 && connection === null}>
+          {v}
+        </Part>
       ))}
       {machine === null ? null : (
         <>
           {" "}
-          <span className="break-words">
-            <span className="text-muted">on</span>
-            {NBSP}
-            <span className="text-fg">{machine}</span>
-          </span>
+          <MachineName name={machine} srPrefix="on" className={cx("text-fg", (connection !== null || run.values.length > 0) && "ml-1.5")} />
         </>
       )}
       {trailing === undefined ? null : <> {trailing}</>}

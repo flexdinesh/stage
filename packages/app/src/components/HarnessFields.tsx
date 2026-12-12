@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from "../api/types.ts";
 import {
   hasOverrides,
@@ -44,7 +45,7 @@ export function HarnessFields({
   /** Model and its options only (a connection's new-task pin: mode and permission start at the harness default). */
   modelOnly?: boolean;
   /** Wraps the fields and load state in a ruled group under this label ("Harness · T3"). */
-  title?: string;
+  title?: ReactNode;
   loading?: boolean;
   error?: unknown;
   onRetry?: () => void;

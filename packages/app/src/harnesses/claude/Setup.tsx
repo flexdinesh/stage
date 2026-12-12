@@ -4,12 +4,12 @@
 // GET /harnesses/claude/status (shared cache with the settings menu status). Logic: claude.ts.
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useHarnessApi, useSetupCopy } from "../../api/harnessScope.tsx";
+import { useHarnessApi } from "../../api/harnessScope.tsx";
 import { useApplyHarnessStatus, useDisconnectHarness, useHarnessStatus, useHarnesses } from "../../api/queries.ts";
 import type { HarnessFact, HarnessStatus } from "../../api/types.ts";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, InlineCommand, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, InlineCommand, ReplacedConnectionNotice, SetupMachine, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Button, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { CLAUDE, CLAUDE_DISCONNECT_PROMPT, approvalsText, claudeDetails, commandText, updatesText } from "./claude.ts";
 
@@ -50,13 +50,12 @@ function useConnect() {
 
 /** Not set up (or disconnected): what Stage does with Claude Code, what stops it here, and Connect. */
 function NotConnected({ status, check }: { status: HarnessStatus; check: () => Promise<unknown> }) {
-  const copy = useSetupCopy();
   const connect = useConnect();
   const availability = status.actions.find((action) => action.id === "connect");
   return (
     <div className="flex flex-col gap-3">
       <Muted>
-        Stage runs each task as a Claude Code background session on {copy.machine}, signed in with Claude's own login. Stage stores no Claude
+        Stage runs each task as a Claude Code background session on <SetupMachine />, signed in with Claude's own login. Stage stores no Claude
         credentials.
       </Muted>
       <SetupPrerequisites items={[

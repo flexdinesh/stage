@@ -61,6 +61,8 @@ export function operationReason(op: SessionOperation, capabilities: Capabilities
 export interface LaunchBlock {
   kind: LaunchBlockKind;
   reason: string;
+  /** The machine `reason` names, so the UI can draw it with its glyph (MachineText). */
+  machine?: string | undefined;
   /** The page that fixes it; null when waiting for the machine to connect. */
   fix: { label: string; to: string } | null;
 }
@@ -91,17 +93,19 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
   const { connection, machine, live, name, where, settings } = c;
   const target = operationTarget[op];
   const action = target.charAt(0).toUpperCase() + target.slice(1);
+  // The machine `name` and `where` name (two or more machines).
+  const named = where === "" ? undefined : machine?.label;
   if (connection === undefined || !connection.active) return null;
   if (!connection.configured) {
-    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, fix: { label: "Connect in Settings", to: settings } };
+    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, machine: named, fix: { label: "Connect in Settings", to: settings } };
   }
   if (machine !== undefined) {
     const state = machineSetupState(machine);
     switch (state) {
       case "offline":
-        return { kind: "offline", reason: `${machine.label} is offline. ${action} once it is back.`, fix: null };
+        return { kind: "offline", reason: `${machine.label} is offline. ${action} once it is back.`, machine: machine.label, fix: null };
       case "negotiating":
-        return { kind: state, reason: `${machine.label} is connecting. ${action} when it is online.`, fix: null };
+        return { kind: state, reason: `${machine.label} is connecting. ${action} when it is online.`, machine: machine.label, fix: null };
       case "needs_update":
         return { kind: state, reason: machine.statusReason || (op === "launch" ? "A Stage update is required before this task can start." : `Update Stage to ${target}.`), fix: { label: "Open Settings", to: settings } };
       case "ready":
@@ -110,7 +114,7 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
   }
   if (live !== undefined && (live.tone === "bad" || live.tone === "need")) {
     const reason = op === "launch" ? "this task cannot start" : `Stage cannot ${target}`;
-    return { kind: "unreachable", reason: `${live.label}${where === "" ? "" : ` ${where}`}, so ${reason}.`, fix: { label: "Fix in Settings", to: settings } };
+    return { kind: "unreachable", reason: `${live.label}${where === "" ? "" : ` ${where}`}, so ${reason}.`, machine: named, fix: { label: "Fix in Settings", to: settings } };
   }
   return null;
 }

@@ -13,6 +13,7 @@ import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
+import { MachineText } from "./MachineText.tsx";
 import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 
 /** The block on launching a task on its saved destination, or null. */
@@ -81,7 +82,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
       : connections.isSuccess && c.connection === undefined
         ? "Connect a harness in Settings."
         : operationReason(op, c.machine === undefined ? undefined : caps?.data, caps?.error ?? connections.error);
-    return reason === null ? null : { kind: "operation", reason, fix: null };
+    return reason === null ? null : { kind: "operation", reason, machine: c.where === "" ? undefined : c.machine?.label, fix: null };
   };
   const launch: LaunchGate = (t) => {
     const id = t.connectionId;
@@ -137,6 +138,8 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
   const invalidate = useInvalidateWork();
   const { tasks: eligible, readyCount, firstBlock } = readyTreeStarts(tasks ?? [], gate);
   const reason = errorText(readError) ?? (eligible.length > 0 ? null : tasks === undefined ? "Checking ready tasks." : firstBlock?.reason ?? "No task is ready");
+  // The machine `reason` names, when it is the first block's.
+  const machine = reason === firstBlock?.reason ? firstBlock?.machine : undefined;
   const start = useMutation({
     mutationFn: async (): Promise<StartTreeResponse> => {
       if (reason !== null) throw new Error(reason);
@@ -153,7 +156,7 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
     },
     onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.notifications })]),
   });
-  return { start, count: eligible.length, readyCount, reason };
+  return { start, count: eligible.length, readyCount, reason, machine };
 }
 
 /** A blocked Start's notice: the reason, then the link that fixes it as the Alert's action; `after` follows the reason. */
@@ -171,7 +174,7 @@ export function LaunchBlockAlert({ block, tone, after }: { block: LaunchBlock; t
             ),
           })}
     >
-      {block.reason}
+      <MachineText text={block.reason} machine={block.machine} />
       {after === undefined ? null : ` ${after}`}
     </Alert>
   );
@@ -179,13 +182,14 @@ export function LaunchBlockAlert({ block, tone, after }: { block: LaunchBlock; t
 
 /**
  * A disabled button's reason. The wrapper receives hover since the button cannot, and can show the reason on phones.
+ * `machine`: the machine the reason names, drawn with its glyph on the phone line (the tooltip stays text).
  */
-export function BlockedReason({ reason, className, showOnPhone, children }: { reason: string | undefined; className?: string; showOnPhone?: boolean; children: ReactNode }) {
+export function BlockedReason({ reason, machine, className, showOnPhone, children }: { reason: string | undefined; machine?: string | undefined; className?: string; showOnPhone?: boolean; children: ReactNode }) {
   if (reason === undefined) return children;
   return (
     <span title={reason} className={cx("inline-flex min-w-0", showOnPhone && "max-md:flex-col max-md:items-start max-md:gap-1", className)}>
       {children}
-      {showOnPhone ? <Hint inline className="max-w-[24ch] wrap-anywhere md:hidden">{reason}</Hint> : null}
+      {showOnPhone ? <Hint inline className="max-w-[24ch] wrap-anywhere md:hidden"><MachineText text={reason} machine={machine} /></Hint> : null}
     </span>
   );
 }

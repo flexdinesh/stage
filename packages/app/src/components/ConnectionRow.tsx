@@ -36,7 +36,7 @@ export function ConnectionRow({
   kind: Harness;
   name: string;
   machine: Machine;
-  detail: string;
+  detail: ReactNode;
   chip: { tone: ChipTone; label: string };
   onManage?: () => void;
   /** The primary button's label: Manage, or Reconnect on a disconnected row. */

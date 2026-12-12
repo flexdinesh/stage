@@ -289,8 +289,9 @@ export function Combobox({
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
                     {o.chip === undefined ? null : <Chip className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
-                      <span className="min-w-0 truncate font-mono text-meta text-muted">
-                        <Highlight text={o.tag} range={o.tagMatch} />
+                      <span className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
+                        {o.tagIcon}
+                        <span className="min-w-0 truncate"><Highlight text={o.tag} range={o.tagMatch} /></span>
                       </span>
                     )}
                     {o.aside === undefined ? null : (
@@ -306,9 +307,14 @@ export function Combobox({
                   </span>
                 )}
               </span>
-              {renderDetail === undefined ? (o.detail === undefined ? null : (
+              {renderDetail === undefined ? (o.detail === undefined ? null : o.detailIcon === undefined ? (
                 <span className="truncate font-mono text-meta text-muted">
                   <Highlight text={o.detail} range={o.detailMatch} />
+                </span>
+              ) : (
+                <span className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
+                  {o.detailIcon}
+                  <span className="min-w-0 truncate"><Highlight text={o.detail} range={o.detailMatch} /></span>
                 </span>
               )) : renderDetail(o)}
               {o.note === undefined ? null : <span className="text-small text-muted wrap-anywhere">{o.note}</span>}
@@ -399,7 +405,10 @@ export function Combobox({
             <span className="flex min-w-0 items-baseline gap-2">
               {lead === undefined ? null : <span className="flex self-center">{lead}</span>}
               <span className="min-w-0 truncate">{selected.label}</span>
-              <span className="ml-auto min-w-0 truncate font-mono text-meta text-muted">{selected.tag}</span>
+              <span className="ml-auto flex min-w-0 items-center gap-1 self-center font-mono text-meta text-muted">
+                {selected.tagIcon}
+                <span className="min-w-0 truncate">{selected.tag}</span>
+              </span>
             </span>
           ) : lead === undefined ? (
             selected.label

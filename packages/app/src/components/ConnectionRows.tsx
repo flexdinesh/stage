@@ -20,6 +20,8 @@ import { inventoryRefreshable } from "../lib/workspaceInventory.ts";
 import { ConnectionDeclaredActions } from "./ConnectionDeclaredActions.tsx";
 import { CheckConnection, ConfirmConnectionAction, HarnessFacts, ReplacedConnectionNotice, type ConnectionConfirmation } from "./HarnessPresentation.tsx";
 import { IconMore, IconPlus, IconRefresh } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
+import { MachineText } from "./MachineText.tsx";
 import { ConnectionCapabilities } from "./ConnectionCapabilities.tsx";
 import { ConnectionRow, MachineScope } from "./ConnectionRow.tsx";
 import { WorkspaceInventoryStatus } from "./WorkspaceInventoryStatus.tsx";
@@ -52,7 +54,7 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
       <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={`Add connection on ${machine.label}`} {...menu.triggerProps}>
         <IconPlus size={14} /> Add connection
       </Button>
-      {reason === null ? null : <Hint className="wrap-anywhere">{reason}</Hint>}
+      {reason === null ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
       <Menu menu={menu} label={`Add connection on ${machine.label}`} className="w-64">
         {(connections.options ?? []).map((o) => (
           <MenuItem
@@ -91,7 +93,7 @@ function ConnectionRowItems({ machine, connections, onManage }: { machine: Machi
     if (!connections.live) return <Hint className="px-3 py-2">No harness connections.</Hint>;
     return (
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 md:min-h-control">
-        <Hint>{emptyConnectionsHint(machine)}</Hint>
+        <Hint><MachineText text={emptyConnectionsHint(machine)} machine={machine.label} /></Hint>
         {connectShortcuts(connections.options).map((o) => (
           <Button
             key={o.kind}
@@ -176,7 +178,7 @@ function ConnectionActionItems({ descriptor, machine, status, onPick }: {
 /** The harness's setup, or a scoped action selected from the invoking row. */
 export function ManageDrawer({ machine, target, onClose }: { machine: Machine; target: ManageTarget; onClose: () => void }) {
   return (
-    <Drawer title={`${target.descriptor.name} on ${machine.label}`} onClose={onClose}>
+    <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<>{target.descriptor.name} on <MachineName name={machine.label} /></>} onClose={onClose}>
       <MachineScope machine={machine}>
         <ManageBody machine={machine} target={target} onClose={onClose} />
       </MachineScope>
@@ -246,7 +248,7 @@ function RecordedConnection({ machine, descriptor, id, retry }: {
     <Presentation kind={descriptor.kind} enabled={false}>
       {(status) => (
         <div className="flex flex-col gap-3">
-          <Hint className="wrap-anywhere">{reason}</Hint>
+          <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>
           <HarnessFacts facts={saved.data?.facts ?? (status?.connectionId === id ? status?.facts : undefined)}
             offline={machine.status === "offline"} />
           {id === undefined ? null : <ConnectionInventory id={id} />}
@@ -383,7 +385,7 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
               <RemoveConnection connection={connection} machine={machine}>
                 <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-ui font-medium wrap-anywhere">{harnesses.kindName(connection.harness)} · {connection.label || `#${connection.id}`}</p>
-                  <Hint className="wrap-anywhere">{machine} · {usageText(connection)}</Hint>
+                  <Hint className="wrap-anywhere"><MachineName name={machine} /> · {usageText(connection)}</Hint>
                 </div>
               </RemoveConnection>
             </Row>
@@ -397,12 +399,13 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
 /** A connection on a machine whose setup cannot run now: as Stage last recorded it, no actions. */
 function RecordedRow({ machine, row, isDefault, descriptor, onManage }: { machine: Machine; row: ConnectionRowModel; isDefault: boolean; descriptor: HarnessDescriptor | undefined; onManage: (() => void) | undefined }) {
   const { kindName } = useHarnesses();
+  const alert = machineSetupAlert(machine);
   return (
     <ConnectionRow
       kind={row.harness}
       name={kindName(row.harness)}
       machine={machine}
-      detail={machineSetupAlert(machine) || descriptor?.reason || row.label || `Connection #${row.id}`}
+      detail={alert ? <MachineText text={alert} machine={machine.label} /> : descriptor?.reason || row.label || `Connection #${row.id}`}
       chip={{ tone: "idle", label: machineLive(machine) ? "Unavailable" : machineStatusLabel(machine.status) }}
       {...(onManage === undefined ? {} : { onManage })}
       disconnect={null}

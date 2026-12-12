@@ -10,6 +10,8 @@ export interface ComboboxOption {
   detail?: string | undefined;
   /** Span of `detail` to bold. */
   detailMatch?: MatchRange | null | undefined;
+  /** Art before the detail (e.g. the machine glyph when the detail starts with a machine). */
+  detailIcon?: ReactNode;
   /** Plain chip after the label (e.g. "archived"). */
   chip?: string | undefined;
   /** Decorative art before the label, in the list and the closed trigger (e.g. a connection's harness mark). */
@@ -18,6 +20,8 @@ export interface ComboboxOption {
   tag?: string | undefined;
   /** Span of `tag` to bold. */
   tagMatch?: MatchRange | null | undefined;
+  /** Art before the tag, in the list and a `showTag` trigger (e.g. the machine glyph on a connection's machine). */
+  tagIcon?: ReactNode;
   /** Muted mono text at the row's very end that search ignores (e.g. how long ago a workspace last got a task). */
   aside?: string | undefined;
   /** What `aside` means, for screen readers (e.g. "last task 2h ago"). */

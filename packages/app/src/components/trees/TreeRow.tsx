@@ -8,6 +8,7 @@ import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
+import { MachineText } from "../MachineText.tsx";
 import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText } from "../ui.tsx";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 
@@ -85,7 +86,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const next = rollup.next;
   const closed = treeClosed(tree);
   const detail = useTree(tree.id, !closed && next.kind === "start");
-  const { start, count, reason: startBlock } = useStartReadyTasks(detail.data?.tasks, detail.error);
+  const { start, count, reason: startBlock, machine: startBlockMachine } = useStartReadyTasks(detail.data?.tasks, detail.error);
   // An open tree whose every member is completed or closed still reads completed.
   const outcome = treeOutcomeChip(tree, tree.completedAt !== null);
   const outcomeAt = tree.finishedAt ?? tree.completedAt;
@@ -193,7 +194,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             View tasks
           </Link>
         ) : next.kind === "start" ? (
-          <BlockedReason reason={startBlock ?? undefined}>
+          <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine}>
             <Button small variant="primary" disabled={startBlock !== null} busy={start.isPending} onClick={() => start.mutate()}>
               Start ready <span className="font-mono tabular">{detail.data === undefined ? next.count : count}</span>
             </Button>
@@ -207,7 +208,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
       </div>
 
       {/* Phone: why Start ready is disabled, under the bar so the reason never squeezes the title. */}
-      {!closed && next.kind === "start" && startBlock !== null ? <Hint className="order-4 col-span-2 md:hidden">{startBlock}</Hint> : null}
+      {!closed && next.kind === "start" && startBlock !== null ? <Hint className="order-4 col-span-2 md:hidden"><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
 
       {error === null ? null : (
         <InlineError truncate className="order-4 col-span-2 md:col-span-3">

@@ -187,12 +187,16 @@ export function ModalLayer({
 /** Side drawer (laptop) / full-screen sheet (phone). Esc closes, focus is trapped and restored. */
 export function Drawer({
   title,
+  heading,
   onClose,
   wide = false,
   footer,
   children,
 }: {
+  /** Names the dialog; shown as its heading unless `heading` is given. */
   title: string;
+  /** The visible heading when it carries art `title` cannot (e.g. a machine glyph). */
+  heading?: ReactNode;
   onClose: () => void;
   wide?: boolean;
   footer?: ReactNode;
@@ -208,7 +212,7 @@ export function Drawer({
       )}
     >
       <div className="flex h-[calc(3.25rem+var(--inset-top))] shrink-0 items-center gap-3 border-b border-line pt-[var(--inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] md:h-12 md:pt-0 md:pr-4 md:pl-4">
-        <h2 className="text-title font-semibold">{title}</h2>
+        <h2 className="text-title font-semibold">{heading ?? title}</h2>
         <div className="ml-auto flex items-center gap-3">
           <Kbd className="max-md:hidden">Esc</Kbd>
           <IconButton label="Close" icon={IconClose} small onClick={onClose} title="" />

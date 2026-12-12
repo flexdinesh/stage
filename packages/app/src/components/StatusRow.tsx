@@ -5,6 +5,7 @@ import { machineSetupState } from "../lib/machines.ts";
 import { connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
 import { statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
 import { IconStep } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, cx, linkClass } from "./ui.tsx";
 
 /** Detail per item key, for the panel. */
@@ -103,7 +104,7 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
       ) : (
         groups.map(({ group, items }) => (
           <section key={group} aria-label={group}>
-            <PanelHeader as="h3" title={group} meta={items.length} />
+            <PanelHeader as="h3" title={items[0]?.machine === group ? <MachineName name={group} /> : group} meta={items.length} />
             <StatusItems items={items} details={details} onPick={onPick} />
           </section>
         ))

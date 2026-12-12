@@ -79,7 +79,7 @@ function StartButton({ taskId, onStarted }: { taskId: number; onStarted?: () => 
           {error}
         </InlineError>
       )}
-      <BlockedReason reason={reason} showOnPhone>
+      <BlockedReason reason={reason} machine={reason === block?.reason ? block?.machine : undefined} showOnPhone>
         <Button small variant="primary" disabled={reason !== undefined} busy={start.isPending} onClick={() => start.mutate()} title={`Start task #${taskId}`}>
           Start
         </Button>

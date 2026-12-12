@@ -11,12 +11,14 @@ const machines = [
 test("names the server machine and the workers; never claims this device in a browser", () => {
   const v = agentSetupView({ machines, shared: false, desktopLocal: false, mcpLink: "https://stage.example.ts.net/mcp" });
   assert.equal(v.where, "the server's machine (dee-desktop) or a worker (vps-1, mini)");
+  assert.deepEqual(v.machines, ["dee-desktop", "vps-1", "mini"]);
   assert.equal(v.thisMachine, false);
 });
 
 test("the desktop app on its local server is this machine", () => {
   const v = agentSetupView({ machines: machines.slice(0, 1), shared: false, desktopLocal: true, mcpLink: "stage://mcp" });
   assert.equal(v.where, "this machine");
+  assert.deepEqual(v.machines, []);
   assert.equal(v.thisMachine, true);
   assert.equal(v.http, null, "a deep link is no HTTP MCP address");
 });

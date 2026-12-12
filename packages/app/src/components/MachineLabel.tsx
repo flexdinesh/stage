@@ -15,6 +15,21 @@ export function useConnectionMachines(): (connectionIds: readonly number[]) => s
 }
 
 /**
+ * One machine's name as the UI shows it anywhere, prose included: the machine glyph, then the name, kept together on
+ * one line. It takes the surrounding color and font. `srPrefix` gives screen readers the word the glyph stands for
+ * (the run line's "on").
+ */
+export function MachineName({ name, srPrefix, className }: { name: string; srPrefix?: string; className?: string }) {
+  return (
+    <span className={cx("inline-flex max-w-full items-center gap-1 align-[-1px] whitespace-nowrap", className)}>
+      <IconMachine />
+      {srPrefix === undefined ? null : <span className="sr-only">{srPrefix} </span>}
+      <span className="min-w-0 truncate">{name}</span>
+    </span>
+  );
+}
+
+/**
  * Machine glyph then `studio` or `studio +1` in muted mono; the full list is its title, unless `title` is false (an
  * enclosing element carries the tooltip). Nothing for none.
  */

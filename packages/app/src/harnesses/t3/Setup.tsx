@@ -10,7 +10,8 @@ import { useApi } from "../../platform/context.tsx";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
 import { Step, Steps } from "../../components/Steps.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupMachine, SetupPrerequisites, useSetupMachine } from "../../components/HarnessPresentation.tsx";
+import { MachineText } from "../../components/MachineText.tsx";
 import { Alert, Button, CommandBox, DisclosureButton, cx, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { T3_KIND, t3Api } from "./api.ts";
 import { T3_INSTALL_COMMAND, codeReason, disconnectAvailability, primaryAction, savedBrowserUrl, setupSteps, t3Configured, t3DisconnectPrompt, t3SettingsChanges } from "./onboarding.ts";
@@ -83,7 +84,6 @@ function CodeForm({ primary, onPaired }: { primary: boolean; onPaired?: (s: T3St
  */
 function InstallCli() {
   const api = t3Api(useHarnessApi());
-  const copy = useSetupCopy();
   const setStatus = useSetStatus();
   const [open, setOpen] = useState(false);
   const bodyId = useId();
@@ -95,7 +95,7 @@ function InstallCli() {
       {open ? (
         // Indented to the label, past the 12px chevron and its 6px gap.
         <div id={bodyId} className="flex flex-col gap-2 pl-4.5">
-          <p className="text-small">Install it on {copy.machine}, then check again.</p>
+          <p className="text-small">Install it on <SetupMachine />, then check again.</p>
           <CommandBox command={T3_INSTALL_COMMAND} />
           <Hint>Using the T3 desktop app? Settings › About › t3 command › Add to PATH.</Hint>
           <CheckConnection run={() => api.status(true).then(setStatus)} />
@@ -114,6 +114,7 @@ function InstallCli() {
 export function PairActions({ status, primary = true, showFix = true }: { status: T3Status; primary?: boolean; showFix?: boolean }) {
   const api = t3Api(useHarnessApi());
   const copy = useSetupCopy();
+  const remote = useSetupMachine();
   const setStatus = useSetStatus();
   const [showCode, setShowCode] = useState(false);
   // Pairing another T3 retires the previous connection: say so once, where the user paired.
@@ -131,7 +132,7 @@ export function PairActions({ status, primary = true, showFix = true }: { status
     return (
       <div className="flex flex-col gap-3">
         {notice}
-        <Muted>{codeReason(status.autoPair.reason, copy.machine)}</Muted>
+        <Muted><MachineText text={codeReason(status.autoPair.reason, copy.machine)} machine={remote} /></Muted>
         {!showFix || status.autoPair.reason === "fake" ? null : <HarnessFix fix={{ text: "Generate a pairing code on the T3 host.", command: "t3 pair" }} />}
         {status.autoPair.reason === "cli_not_found" ? <InstallCli /> : null}
         <CodeForm primary={primary} onPaired={onPaired} />
@@ -147,7 +148,7 @@ export function PairActions({ status, primary = true, showFix = true }: { status
         <Button variant={primary ? "primary" : "secondary"} busy={auto.isPending} onClick={() => auto.mutate()}>
           Pair automatically
         </Button>
-        <span className="font-mono text-meta text-muted">uses the t3 CLI on {copy.machine}</span>
+        <span className="font-mono text-meta text-muted">uses the t3 CLI on <SetupMachine /></span>
       </div>
       <ErrorText error={auto.error} />
       {codeOpen ? (
@@ -323,10 +324,12 @@ function SyncNow() {
 
 /** Unreachable: the command that starts T3, Retry (when the region has none), and the URL to point stage elsewhere. */
 function ReachFix({ status, retry }: { status: T3Status; retry: ReturnType<typeof useRetry> | null }) {
-  const copy = useSetupCopy();
   return (
     <div className="flex flex-col gap-3">
-      <HarnessFix fix={{ text: `Start T3 on ${copy.machine}, or update the T3 URL.`, command: "t3 serve" }} />
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="text-small wrap-anywhere">Start T3 on <SetupMachine />, or update the T3 URL.</p>
+        <CommandBox command="t3 serve" />
+      </div>
       {retry === null ? null : <CheckConnection run={() => retry.mutateAsync()} />}
       <div className="border-t border-line pt-3">
         <T3SettingsForm status={status} urlOnly />

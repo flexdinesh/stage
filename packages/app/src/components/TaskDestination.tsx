@@ -8,7 +8,8 @@ import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace,
 import { addedChoice } from "../lib/workspaceAdd.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddWorkspacePanel } from "./AddWorkspace.tsx";
-import { IconClose, IconPlus, IconRefresh } from "./icons.tsx";
+import { IconClose, IconMachine, IconPlus, IconRefresh } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { Combobox, ErrorText, Field, IconButton, TextLink, type ComboboxOption } from "./ui.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
@@ -100,7 +101,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
 
   const machineLabel = (c: HarnessConnection) => machines.find((m) => m.id === c.machineId)?.label || `Machine #${c.machineId}`;
   const describe = (c: HarnessConnection): ComboboxOption => ({
-    value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), detail: c.label || undefined,
+    value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: c.label || undefined,
     icon: <HarnessMark kind={c.harness} size={14} label={false} />,
     chip: c.id === initialConnection && allowPrefill ? "default" : !c.configured ? "disconnected" : undefined,
   });
@@ -140,7 +141,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     refreshing,
     canPlan: picked?.active === true,
     workspacePlaceholder: connection === null ? "Choose a harness first" : loading ? "Discovering workspaces…" : "Choose a workspace…",
-    connectionName: picked === undefined ? harnesses.name(connection) : `${harnesses.kindName(picked.harness)} · ${machineLabel(picked)}`,
+    connectionName: picked === undefined ? harnesses.name(connection) : <>{harnesses.kindName(picked.harness)} · <MachineName name={machineLabel(picked)} /></>,
     /** Null: no harness yet. */
     chooseConnection(id: number | null) {
       refresh.reset();
