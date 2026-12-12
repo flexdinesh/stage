@@ -364,23 +364,16 @@ export function memberProjectCount(tasks: Iterable<Pick<Task, "projectId">>): nu
   return new Set(Array.from(tasks, (t) => t.projectId)).size;
 }
 
-/** "7 tasks · 3 levels · 2 projects · run by Stage" (then "review required" when it is) for a tree list row or a tree detail. */
+/** "7 tasks · 2 projects · run by Stage" (then "review required" when it is) for a tree list row or a tree detail. */
 export function treeMeta(tree: TreeSummary | TreeDetail): string {
   return treeMetaParts(tree).join(" · ");
 }
 
 /** The parts of `treeMeta`, the task count first (a tree list row makes it the members toggle). */
 export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, ...rest: string[]] {
-  const shape: { tasks: number; levels: number; projects: number; runBy: RunBy } =
-    "tasks" in tree
-      ? {
-          tasks: tree.tasks.length,
-          levels: tree.levels.length,
-          projects: new Set(tree.tasks.map((t) => t.projectId)).size,
-          runBy: tree.runBy,
-        }
-      : { tasks: tree.counts.total, levels: tree.levels, projects: tree.projects.length, runBy: tree.runBy };
-  const parts: [string, ...string[]] = [plural(shape.tasks, "task"), plural(shape.levels, "level"), plural(shape.projects, "project"), `run by ${runByLabel(shape.runBy)}`];
+  const tasks = "tasks" in tree ? tree.tasks.length : tree.counts.total;
+  const projects = "tasks" in tree ? memberProjectCount(tree.tasks) : tree.projects.length;
+  const parts: [string, ...string[]] = [plural(tasks, "task"), plural(projects, "project"), `run by ${runByLabel(tree.runBy)}`];
   // Agent may complete is the default, so only the exception is said.
   return tree.review === "required" ? [...parts, "review required"] : parts;
 }
