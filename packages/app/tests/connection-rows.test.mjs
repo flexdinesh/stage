@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedRows, connectionRows, emptyConnectionsHint, machineLive, machineRole } from "../src/lib/connectionRows.ts";
+import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedElsewhere, connectedRows, connectionRows, emptyConnectionsHint, listNames, machineLive, machineRole } from "../src/lib/connectionRows.ts";
 
 const main = { id: 1, label: "deebox", kind: "local", status: "online", connections: [] };
 const studio = { id: 2, label: "studio", kind: "remote", status: "online", connections: [] };
@@ -52,11 +52,11 @@ test("rows: set-up connections, and disconnected ones that were set up or hold h
 
 test("add options: connectable harnesses are listed and existing ones are disabled", () => {
   assert.deepEqual(addConnectionOptions(KINDS, [{ harness: "t3" }]), [
-    { kind: "t3", name: "T3 Code", reason: "already connected", detail: null },
-    { kind: "opencode", name: "OpenCode", reason: null, detail: null },
+    { kind: "t3", name: "T3 Code", reason: "already connected", detail: null, note: null, localReason: null },
+    { kind: "opencode", name: "OpenCode", reason: null, detail: null, note: null, localReason: null },
   ]);
-  assert.deepEqual(addConnectionOptions(KINDS, [{ harness: "t3", disconnected: true }])[0], { kind: "t3", name: "T3 Code", reason: "disconnected; reconnect it", detail: null });
-  assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3", disconnected: true }])), [{ kind: "opencode", label: "Connect OpenCode" }]);
+  assert.deepEqual(addConnectionOptions(KINDS, [{ harness: "t3", disconnected: true }])[0], { kind: "t3", name: "T3 Code", reason: "disconnected; reconnect it", detail: null, note: null, localReason: null });
+  assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3", disconnected: true }])), [{ kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null }]);
 });
 
 test("Add connection is disabled when a machine cannot serve setup or has nothing to add", () => {
@@ -72,19 +72,19 @@ test("Add connection is disabled when a machine cannot serve setup or has nothin
 });
 
 test("add options: harnesses requiring local processes are listed in either session placement", () => {
-  assert.deepEqual(addConnectionOptions([hosted()], []), [{ kind: "proc", name: "Proc", reason: null, detail: null }], "allowed and set up: connect it");
-  assert.deepEqual(addConnectionOptions([hosted({ sessions: "cloud", available: false, connectable: false, reason: WHY })], []), [{ kind: "proc", name: "Proc", reason: "unavailable here", detail: WHY }]);
+  assert.deepEqual(addConnectionOptions([hosted()], []), [{ kind: "proc", name: "Proc", reason: null, detail: null, note: null, localReason: null }], "allowed and set up: connect it");
+  assert.deepEqual(addConnectionOptions([hosted({ sessions: "cloud", available: false, connectable: false, reason: WHY })], []), [{ kind: "proc", name: "Proc", reason: "unavailable here", detail: WHY, note: null, localReason: null }]);
   assert.deepEqual(
     addConnectionOptions([hosted({ available: false, connectable: false })], [])[0].detail,
     "Proc can't run on this machine.",
     "a missing server reason still explains it",
   );
-  assert.deepEqual(addConnectionOptions([hosted({ connectable: false })], []), [{ kind: "proc", name: "Proc", reason: "no connection setup here", detail: null }]);
+  assert.deepEqual(addConnectionOptions([hosted({ connectable: false })], []), [{ kind: "proc", name: "Proc", reason: "no connection setup here", detail: null, note: null, localReason: null }]);
   // Unavailable wins over a row left from a machine profile that allowed it.
   assert.equal(addConnectionOptions([hosted({ available: false, connectable: false, reason: WHY })], [{ harness: "proc" }])[0].reason, "unavailable here");
   assert.deepEqual(connectShortcuts(addConnectionOptions([...KINDS, hosted({ available: false, connectable: false, reason: WHY })], [])), [
-    { kind: "t3", label: "Connect T3 Code" },
-    { kind: "opencode", label: "Connect OpenCode" },
+    { kind: "t3", name: "T3 Code", label: "Connect T3 Code", reason: null },
+    { kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null },
   ], "an unavailable harness gets no shortcut");
 });
 
@@ -98,10 +98,10 @@ test("Add connection stays openable while an unavailable harness explains itself
 
 test("empty machine: a Connect button per harness it can add, none while options load", () => {
   assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [])), [
-    { kind: "t3", label: "Connect T3 Code" },
-    { kind: "opencode", label: "Connect OpenCode" },
+    { kind: "t3", name: "T3 Code", label: "Connect T3 Code", reason: null },
+    { kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null },
   ]);
-  assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3" }])), [{ kind: "opencode", label: "Connect OpenCode" }], "a connected harness is not offered");
+  assert.deepEqual(connectShortcuts(addConnectionOptions(KINDS, [{ harness: "t3" }])), [{ kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null }], "a connected harness is not offered");
   assert.deepEqual(connectShortcuts(null), [], "options loading: text only");
   assert.deepEqual(connectShortcuts([]), []);
 });
@@ -110,6 +110,68 @@ test("an empty worker says its harnesses are set up here and run on it", () => {
   assert.equal(emptyConnectionsHint(main), "No connections. Connect a harness to run tasks here.");
   assert.equal(
     emptyConnectionsHint(studio),
-    "No connections. studio has no Stage screen: set up its harnesses here. Each one runs, and logs in, on studio.",
+    "Set up connections here. Harnesses run and sign in on studio.",
   );
+});
+
+const LOCAL_WHY = "auto-pair needs the t3 CLI, which was not found on this machine (set T3_BIN); pair with a code from `t3 pair`";
+const elsewhere = (kind) => (kind === "t3" ? ["controlbox", "airbox"] : []);
+const local = (kind, available, reason) => KINDS.map((k) => (k.kind === kind ? { ...k, localSetup: available ? { available } : { available, reason } } : k));
+
+test("names list with and/or", () => {
+  assert.equal(listNames([]), "");
+  assert.equal(listNames(["a"]), "a");
+  assert.equal(listNames(["a", "b"]), "a and b");
+  assert.equal(listNames(["a", "b", "c"], "or"), "a, b or c");
+});
+
+test("local setup: a harness whose one-click setup can't run here stays addable, noted manual setup, its shortcut disabled with the reason", () => {
+  const opts = addConnectionOptions(local("t3", false, LOCAL_WHY), []);
+  assert.deepEqual(opts[0], { kind: "t3", name: "T3 Code", reason: null, detail: LOCAL_WHY, note: "manual setup", localReason: LOCAL_WHY });
+  assert.deepEqual(connectShortcuts(opts), [
+    { kind: "t3", name: "T3 Code", label: "Connect T3 Code", reason: LOCAL_WHY },
+    { kind: "opencode", name: "OpenCode", label: "Connect OpenCode", reason: null },
+  ]);
+  assert.equal(addConnectionOptions(local("t3", false, ""), [])[0].localReason, "T3 Code can't connect automatically on this machine.", "a missing reason still explains it");
+  assert.deepEqual(addConnectionOptions(local("t3", true), [])[0], { kind: "t3", name: "T3 Code", reason: null, detail: null, note: null, localReason: null });
+  assert.equal(addConnectionOptions(local("t3", false, LOCAL_WHY), [{ harness: "t3" }])[0].localReason, null, "a row here wins: no shortcut to disable");
+});
+
+test("elsewhere: an addable harness names the other machines it is already connected on, alongside setup restrictions", () => {
+  const opts = addConnectionOptions(local("t3", false, LOCAL_WHY), [], elsewhere);
+  assert.deepEqual(opts[0], {
+    kind: "t3",
+    name: "T3 Code",
+    reason: null,
+    detail: `${LOCAL_WHY} T3 Code is already connected on controlbox and airbox.`,
+    note: "manual setup · on controlbox and airbox",
+    localReason: LOCAL_WHY,
+  });
+  assert.equal(opts[1].note, null);
+  assert.equal(addConnectionOptions(KINDS, [{ harness: "t3" }], elsewhere)[0].reason, "already connected", "connected here: the row reason, not elsewhere");
+  assert.equal(addConnectionReason(main, opts), null);
+});
+
+test("other machines exclude this one, disconnected history and never-configured rows", () => {
+  const machines = ["main", "controlbox", "airbox", "studio"].map((label, i) => ({
+    id: i + 1, label, connections: [{ id: i + 1, harness: "t3", label }],
+  }));
+  const configured = new Set([1, 2]);
+  const lookup = (id) => ({ active: true, configured: configured.has(id), label: "", tasks: id === 3 ? 1 : 0, bindings: 0 });
+  assert.deepEqual(connectedElsewhere(machines, 1, lookup, "t3"), ["controlbox"]);
+  assert.deepEqual(connectedElsewhere(machines, 1, lookup, "opencode"), []);
+});
+
+test("container offers remote pairing even when another machine already has the harness", () => {
+  const opts = addConnectionOptions(local("t3", false, "Local setup is unavailable."), [], elsewhere, true);
+  assert.equal(opts[0].note, "remote only · on controlbox and airbox");
+  assert.equal(opts[0].reason, null);
+  assert.equal(connectShortcuts(opts)[0].reason, "Local setup is unavailable.");
+  assert.equal(emptyConnectionsHint(main, true, ["controlbox", "airbox"]), "Local setup is unavailable in this container. Use controlbox or airbox, or pair a remote service from Add connection.");
+  assert.equal(emptyConnectionsHint(main, true), "Local setup is unavailable in this container. Add a worker, or pair a remote service from Add connection.");
+});
+
+test("automatic setup failures name only affected harnesses without claiming they are missing", () => {
+  assert.equal(emptyConnectionsHint(studio, false, [], ["T3", "OpenCode"]), "Automatic setup for T3 and OpenCode is unavailable on studio. Use Add connection to pair manually.");
+  assert.equal(emptyConnectionsHint(main, false, [], ["OpenCode"]), "Automatic setup for OpenCode is unavailable on deebox. Use Add connection to pair manually.");
 });

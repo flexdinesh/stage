@@ -2,7 +2,7 @@ import { keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQuery
 import { useEffect, useMemo, useRef } from "react";
 import { useApi } from "../platform/context.tsx";
 import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
-import { useHarnessApi, useHarnessScope, useScopedKey } from "./harnessScope.tsx";
+import { useHarnessApi, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
@@ -141,9 +141,8 @@ export function useHarnessDescriptors() {
 export function useScopedHarnessDescriptors(enabled: boolean) {
   const api = useHarnessApi();
   const key = useScopedKey();
-  const local = useHarnessScope().machineId === null;
-  // A remote machine's kinds follow what its worker hosts: re-read after a while, refreshed by connection changes.
-  return useQuery({ queryKey: key(keys.harnesses), queryFn: api.harnesses, enabled, staleTime: local ? Infinity : 30_000 });
+  // Settings needs fresh local setup availability, including when a service starts outside Stage.
+  return useQuery({ queryKey: key(keys.harnesses), queryFn: api.harnesses, enabled, staleTime: POLL.pushed, refetchInterval: POLL.pushed });
 }
 
 /** Harness lookups by connection id (name, harness, active, label), by kind (descriptor) and the active connection per harness. */

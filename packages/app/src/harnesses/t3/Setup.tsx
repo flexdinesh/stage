@@ -111,7 +111,7 @@ function InstallCli() {
  * `primary` is false where pairing is not the region's main action (Settings
  * while connected).
  */
-export function PairActions({ status, primary = true, showFix = true }: { status: T3Status; primary?: boolean; showFix?: boolean }) {
+export function PairActions({ status, primary = true, showFix = true, remoteOnly = false }: { status: T3Status; primary?: boolean; showFix?: boolean; remoteOnly?: boolean }) {
   const api = t3Api(useHarnessApi());
   const copy = useSetupCopy();
   const remote = useSetupMachine();
@@ -128,6 +128,7 @@ export function PairActions({ status, primary = true, showFix = true }: { status
     },
   });
   const notice = <ReplacedConnectionNotice replaced={replaced} />;
+  if (remoteOnly) return <>{notice}<CodeForm primary={primary} onPaired={onPaired} /></>;
   if (!status.autoPair.available) {
     return (
       <div className="flex flex-col gap-3">
@@ -383,7 +384,7 @@ export function T3SetupPanel({ status }: { status: T3Status }) {
 const when = (iso: string | null) => (iso === null ? "-" : `${dateTime(iso)} (${relativeTime(iso)})`);
 
 /** The T3 setup panel in Settings (its registry entry's Setup); the status card once T3 is set up. */
-export function T3ConnectionPanel() {
+export function T3ConnectionPanel({ remoteOnly }: { remoteOnly: boolean }) {
   const status = useT3Status();
   const api = t3Api(useHarnessApi());
   const setStatus = useSetStatus();
@@ -393,7 +394,7 @@ export function T3ConnectionPanel() {
       {status.data === undefined ? null : (
         <>
           <StatusCard status={status.data} check={check} />
-          <PairCard status={status.data} />
+          <PairCard status={status.data} remoteOnly={remoteOnly} />
           <NewTaskDefaults harness={T3_KIND} />
         </>
       )}
@@ -422,18 +423,19 @@ function StatusCard({ status, check }: { status: T3Status; check: () => Promise<
 }
 
 /** Pairing (auto through the t3 CLI, or a code) and the T3 settings. */
-function PairCard({ status }: { status: T3Status }) {
+function PairCard({ status, remoteOnly }: { status: T3Status; remoteOnly: boolean }) {
   const paired = status.state === "connected";
   return (
     <Panel title="Pair" meta={paired ? "paired · pair again to replace the token" : status.state === "unpaired" ? "not paired" : status.state}>
       <div className="flex flex-col gap-4">
-        {paired ? null : (
+        {remoteOnly ? <Hint>Save a T3 URL this container can reach, then enter a pairing code from the T3 host.</Hint> : paired ? null : (
           <SetupPrerequisites items={[<>Run T3 Code there, or on a machine it can reach.</>]} />
         )}
-        <PairActions status={status} primary={!paired} showFix={false} />
+        {remoteOnly ? null : <PairActions status={status} primary={!paired} showFix={false} />}
         <section className="flex flex-col gap-3 border-t border-line pt-3">
           <T3SettingsForm status={status} />
         </section>
+        {remoteOnly ? <PairActions status={status} primary={!paired} showFix={false} remoteOnly /> : null}
       </div>
     </Panel>
   );

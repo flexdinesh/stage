@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/discovery"
@@ -27,6 +28,26 @@ type harnessJSON struct {
 	// Connectable: the machine has connection setup for the kind
 	// (.../harnesses/{kind}/status and friends).
 	Connectable bool `json:"connectable"`
+	// LocalSetup is the availability of automatic setup for a new connection.
+	LocalSetup *execution.Availability `json:"localSetup,omitempty"`
+}
+
+// Only network harnesses have a choice between local and manual pairing.
+// Skip full status (including health probes) for existing connections.
+func localSetup(ctx context.Context, profile harness.Profile, d harness.Descriptor, c harness.Connector) *execution.Availability {
+	i := slices.IndexFunc(d.Setup.Actions, func(a harness.Action) bool { return a.Primary })
+	if d.LocalProcesses || i < 0 || c.Summary(ctx).Configured {
+		return nil
+	}
+	if profile.Kind == harness.ProfileContainer {
+		return &execution.Availability{Reason: "Stage runs in a container. Use Add connection to pair with a remote service."}
+	}
+	site := actionSite{connector: c}
+	actions, _, err := site.liveSetupActions(ctx, d.Setup.Actions[i:i+1])
+	if err != nil {
+		return &execution.Availability{Reason: "Stage couldn't check local setup on this machine. Try again shortly."}
+	}
+	return &actions[0].Availability
 }
 
 // harnessMachine is the {id} path value's machine (none: the local
@@ -67,6 +88,10 @@ func (s *server) listHarnesses(w http.ResponseWriter, r *http.Request) error {
 	if hosted {
 		allows = hm.Allows
 	}
+	// Bound all setup checks together so a slow worker cannot hold up the list.
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	connectors := s.connectors()
 	out := []harnessJSON{}
 	for _, d := range s.registry().All() {
 		if d.Closures == nil {
@@ -82,9 +107,13 @@ func (s *server) listHarnesses(w http.ResponseWriter, r *http.Request) error {
 			d.Setup.Actions = []harness.Action{}
 		}
 		// The connectors index leaves out kinds the machine does not allow.
-		_, connectable := s.connectors().Get(m.ID, d.Kind)
+		c, connectable := connectors.Get(m.ID, d.Kind)
 		d.Setup.Actions = visibleActions(d.Setup.Actions, execution.TargetConnection, actionCaller(r))
-		out = append(out, harnessJSON{Descriptor: d, Availability: allows(d), Connectable: connectable})
+		h := harnessJSON{Descriptor: d, Availability: allows(d), Connectable: connectable}
+		if connectable && h.Available {
+			h.LocalSetup = localSetup(ctx, profile, d, c)
+		}
+		out = append(out, h)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machine": machineJSON{machineInfoJSON: s.toMachineJSON(r.Context(), m), Profile: profile}, "harnesses": out})
 	return nil

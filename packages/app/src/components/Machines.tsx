@@ -31,7 +31,7 @@ export function MachinePanels() {
           {machines.machines.map((m) => (
             <li key={m.id} className="min-w-0">
               <MachineScope machine={m}>
-                <MachinePanel machine={m} />
+                <MachinePanel machine={m} machines={machines.machines} />
               </MachineScope>
             </li>
           ))}
@@ -46,9 +46,9 @@ export function MachinePanels() {
 
 const connectionCount = (n: number) => `${n} connection${n === 1 ? "" : "s"}`;
 
-function MachinePanel({ machine: m }: { machine: Machine }) {
+function MachinePanel({ machine: m, machines }: { machine: Machine; machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
-  const connections = useMachineConnections(m);
+  const connections = useMachineConnections(m, machines);
   const [mode, setMode] = useState<"view" | "rename" | "remove">("view");
   const [manage, setManage] = useState<ManageTarget | null>(null);
   const remove = useRemoveMachine();
@@ -69,6 +69,7 @@ function MachinePanel({ machine: m }: { machine: Machine }) {
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
+              {connections.container ? <Meta title="Stage runs in a container. Pair remote services by URL.">container</Meta> : null}
               <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
                 <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
                 {osLabel(m.os)}

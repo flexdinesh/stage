@@ -448,6 +448,8 @@ export interface HarnessDescriptor {
   reason?: string;
   /** This server has connection setup for it (/harnesses/{kind}/status and friends). */
   connectable: boolean;
+  /** Automatic setup for an unconfigured network harness. Manual pairing remains available. */
+  localSetup?: { available: boolean; reason?: string };
   discoveryHint?: string;
 }
 /** Full sync progress and the last completed sync, when the harness reports them. */
