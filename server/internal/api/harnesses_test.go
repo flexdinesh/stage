@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/opencode"
+	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -31,16 +33,18 @@ type harnessesReply struct {
 		Profile harness.Profile `json:"profile"`
 	} `json:"machine"`
 	Harnesses []struct {
-		Kind           string            `json:"kind"`
-		Name           string            `json:"name"`
-		LocalProcesses bool              `json:"localProcesses"`
-		Sessions       harness.Sessions  `json:"sessions"`
-		StateReasons   []string          `json:"stateReasons"`
-		Available      bool              `json:"available"`
-		Reason         string            `json:"reason"`
-		Closures       []harness.Closure `json:"closures"`
-		LinkSchemes    []string          `json:"linkSchemes"`
-		DiscoveryHint  *string           `json:"discoveryHint"`
+		Kind           string                  `json:"kind"`
+		Name           string                  `json:"name"`
+		LocalProcesses bool                    `json:"localProcesses"`
+		Sessions       harness.Sessions        `json:"sessions"`
+		StateReasons   []string                `json:"stateReasons"`
+		Available      bool                    `json:"available"`
+		Reason         string                  `json:"reason"`
+		Closures       []harness.Closure       `json:"closures"`
+		LinkSchemes    []string                `json:"linkSchemes"`
+		DiscoveryHint  *string                 `json:"discoveryHint"`
+		Connectable    bool                    `json:"connectable"`
+		LocalSetup     *execution.Availability `json:"localSetup"`
 	} `json:"harnesses"`
 }
 
@@ -66,6 +70,9 @@ func TestHarnessesListDescriptorsAndMachineAvailability(t *testing.T) {
 				// The local machine hosts with the case's profile.
 				d.Engine = engine.NewForMachines(d.Store, nil, machine.MustSet(machine.NewLocal(db.LocalMachine, tc.profile, nil)), nil)
 			})
+			if err := e.fake.Unpair(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			var out harnessesReply
 			if code := e.do(http.MethodGet, "/api/harnesses", nil, &out); code != http.StatusOK {
 				t.Fatalf("status %d", code)
@@ -93,7 +100,71 @@ func TestHarnessesListDescriptorsAndMachineAvailability(t *testing.T) {
 			if !hosted.LocalProcesses || hosted.Sessions != harness.SessionsMachine || hosted.Available != tc.hosted || (hosted.Reason == "") != tc.hosted || hosted.Closures == nil {
 				t.Fatalf("hosted %+v", hosted)
 			}
+			// Local setup: the primary setup action's live state (the fake T3 client cannot auto-pair), or the
+			// container reason; none for a kind the machine cannot set up.
+			wantLocal := "fake T3 client"
+			if tc.profile.Kind == harness.ProfileContainer {
+				wantLocal = "runs in a container"
+			}
+			if !t3h.Connectable || t3h.LocalSetup == nil || t3h.LocalSetup.Available || !strings.Contains(t3h.LocalSetup.Reason, wantLocal) {
+				t.Fatalf("t3 local setup %+v", t3h.LocalSetup)
+			}
+			if oc.Connectable || oc.LocalSetup != nil || hosted.LocalSetup != nil {
+				t.Fatalf("local setup without connection setup: opencode %+v, hosted %+v", oc.LocalSetup, hosted.LocalSetup)
+			}
 		})
+	}
+}
+
+type setupConnector struct {
+	harness.Connector
+	actions []harness.ActionState
+}
+
+func (setupConnector) Summary(context.Context) harness.Summary { return harness.Summary{} }
+
+func (c setupConnector) Status(context.Context, bool) (harness.Status, error) {
+	return harness.Status{Actions: c.actions}, nil
+}
+
+func TestHarnessListLocalSetupOnWorker(t *testing.T) {
+	var rig *remotetest.Rig
+	e := newEnv(t, func(d *api.Deps) {
+		if _, err := testDB.Pool.ExecContext(t.Context(), `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
+			t.Fatal(err)
+		}
+		rig = remotetest.NewWithConnectors(t, 2, nil, map[string]harness.Connector{
+			t3.Kind: setupConnector{actions: []harness.ActionState{
+				{ID: t3.ActionPair, Available: true},
+				{ID: t3.ActionAutoPair, Reason: "Missing CLI on worker."},
+			}},
+			opencode.Kind: setupConnector{actions: []harness.ActionState{
+				{ID: opencode.ActionConnectLocal, Available: true},
+			}},
+		})
+		d.Engine = engine.NewForMachines(d.Store, testHarnesses, rig.Set(), d.Logger)
+		connectors, err := rig.Set().Connectors(testHarnesses)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.LiveConnectors = func() harness.Connectors { return connectors }
+	})
+	var out harnessesReply
+	e.must("GET", "/api/machines/2/harnesses", nil, 200, &out)
+	if len(out.Harnesses) != 2 {
+		t.Fatalf("worker harnesses %+v", out)
+	}
+	auto, local := out.Harnesses[0].LocalSetup, out.Harnesses[1].LocalSetup
+	if auto == nil || auto.Available || auto.Reason != "Missing CLI on worker." || local == nil || !local.Available || local.Reason != "" {
+		t.Fatalf("worker setup: T3 %+v, OpenCode %+v", auto, local)
+	}
+	rig.StopWorker()
+	var offline harnessesReply
+	e.must("GET", "/api/machines/2/harnesses", nil, 200, &offline)
+	for _, h := range offline.Harnesses {
+		if h.LocalSetup == nil || h.LocalSetup.Available || !strings.Contains(h.LocalSetup.Reason, "couldn't check") {
+			t.Fatalf("offline %s setup %+v", h.Kind, h.LocalSetup)
+		}
 	}
 }
 
@@ -113,9 +184,10 @@ func TestHarnessConnectionRoutes(t *testing.T) {
 	})
 	var list struct {
 		Harnesses []struct {
-			Kind        string        `json:"kind"`
-			Connectable bool          `json:"connectable"`
-			Setup       harness.Setup `json:"setup"`
+			Kind        string                  `json:"kind"`
+			Connectable bool                    `json:"connectable"`
+			LocalSetup  *execution.Availability `json:"localSetup"`
+			Setup       harness.Setup           `json:"setup"`
 			Attribution struct {
 				MetaKeys []string `json:"metaKeys"`
 				Env      string   `json:"env"`
@@ -124,6 +196,9 @@ func TestHarnessConnectionRoutes(t *testing.T) {
 	}
 	e.must("GET", "/api/harnesses", nil, 200, &list)
 	t3h, oc, hosted := list.Harnesses[0], list.Harnesses[1], list.Harnesses[2]
+	if t3h.LocalSetup != nil {
+		t.Fatalf("already configured: %+v", t3h.LocalSetup)
+	}
 	if !t3h.Connectable || len(t3h.Setup.Fields) != 3 || t3h.Setup.Fields[0].ID != "url" || t3h.Setup.Fields[1].ID != "publicUrl" || t3h.Setup.Fields[2].ID != "adminToken" || len(t3h.Setup.Actions) != 2 || !t3h.Setup.Disconnect {
 		t.Fatalf("t3 setup %+v", t3h)
 	}

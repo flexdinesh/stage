@@ -377,15 +377,16 @@ export function Menu({
 }
 
 /**
- * One menu action. `reason` disables it and says why; `danger` sets it in Fault Red. `detail` is the full reason
- * behind a short one: the hover title and screen-reader text, and shown in place of the short reason on a phone (no
- * hover there). `checked` makes it one choice of a group in a `MenuGroup` (`menuitemradio`): the current one
- * leads with an Ink check, the others keep its space.
+ * One menu action. `reason` disables it and says why; `note` keeps it enabled with a short caveat under it; `danger`
+ * sets it in Fault Red. `detail` is the full text behind a short reason or note: the hover title and screen-reader
+ * text, and shown in place of the short one on a phone (no hover there). `checked` makes it one choice of a group in
+ * a `MenuGroup` (`menuitemradio`): the current one leads with an Ink check, the others keep its space.
  */
 export function MenuItem({
   onSelect,
   danger = false,
   reason,
+  note,
   detail,
   leading,
   checked,
@@ -394,6 +395,7 @@ export function MenuItem({
   onSelect: () => void;
   danger?: boolean;
   reason?: string | null;
+  note?: ReactNode;
   detail?: string | null;
   /** Mono Slate text before the label (a history entry's kind). */
   leading?: ReactNode;
@@ -402,7 +404,8 @@ export function MenuItem({
   children: ReactNode;
 }) {
   const disabled = reason !== undefined && reason !== null;
-  const full = disabled && detail !== undefined && detail !== null ? detail : null;
+  const short = disabled ? reason : (note ?? null);
+  const full = short !== null && detail !== undefined && detail !== null ? detail : null;
   const item = (
     <button
       type="button"
@@ -423,12 +426,12 @@ export function MenuItem({
         {leading === undefined ? null : <span className="shrink-0 font-mono text-meta-sm text-muted">{leading}</span>}
         <span className="min-w-0 truncate">{children}</span>
       </span>
-      {disabled ? (
-        <span aria-hidden={full !== null ? true : undefined} className={cx("font-mono text-meta-sm text-muted", full !== null && "max-md:hidden")}>
-          {reason}
+      {short !== null ? (
+        <span aria-hidden={full !== null ? true : undefined} className={cx("max-w-full font-mono text-meta-sm wrap-anywhere text-muted", full !== null && "max-md:hidden")}>
+          {short}
         </span>
       ) : null}
-      {full === null ? null : <span className="font-mono text-meta-sm text-muted md:sr-only">{full}</span>}
+      {full === null ? null : <span className="font-mono text-meta-sm wrap-anywhere text-muted md:sr-only">{full}</span>}
     </button>
   );
   // Not every browser shows a disabled button's title, so the hover title sits on a wrapper.
