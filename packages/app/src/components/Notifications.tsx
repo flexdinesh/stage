@@ -8,11 +8,15 @@ import {
   useNotificationHistory,
   useNotificationInbox,
   useNotifications,
+  useConnectionCapabilities,
   useHarnesses,
   useSessionRequests,
   useTask,
 } from "../api/queries.ts";
-import type { Badge, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
+import { configChosen, runSummary, runTitle } from "../lib/capabilities.ts";
+import { HarnessMark } from "./HarnessMark.tsx";
+import { MachinesLabel, useConnectionMachines } from "./MachineLabel.tsx";
+import type { Badge, Harness, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
 import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
@@ -50,7 +54,7 @@ import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { canStart } from "../lib/tasks.ts";
-import { inboxRows, mergeInboxPages, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
 
 const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
@@ -85,6 +89,57 @@ function StartButton({ taskId, onStarted }: { taskId: number; onStarted?: () => 
 }
 
 const projectOf = (n: Notification) => n.projectTitle ?? (notificationSubject(n) === "session" ? "external session" : "");
+
+/** Where a notification's session runs: its connection's harness and machine, and whether that connection was replaced. */
+type Where = { harness: Harness; name: string; machine: string; retired: boolean };
+
+/** The connection's harness and machine; null for an unknown connection (tree and schedule rows) or until connections and machines load. */
+function useWhere(connectionId: number): Where | null {
+  const harnesses = useHarnesses();
+  const connection = harnesses.connection(connectionId);
+  const [machine] = useConnectionMachines()([connectionId]);
+  if (connection === undefined || machine === undefined) return null;
+  return { harness: connection.harness, name: harnesses.kindName(connection.harness), machine, retired: harnesses.retired(connectionId) };
+}
+
+/**
+ * Where a notification's session runs (DESIGN.md "Notifications drawer"), after a separator when `separated`: the
+ * harness mark, then the machine glyph and name; a replaced connection adds an idle `replaced` chip. The tooltip names
+ * harness and machine. Hovering a task's segment reads the task, so the tooltip gains its run config in the harness's
+ * labels ("T3 Code · Model: Opus 5.5 on studio"); the read stops when the pointer leaves, the cached task stays.
+ */
+function NotificationWhere({ where, taskId, separated }: { where: Where; taskId: number | null; separated: boolean }) {
+  const [hovered, setHovered] = useState(false);
+  const task = useTask(taskId ?? 0, hovered && taskId !== null);
+  const config = task.data?.executionConfig;
+  const caps = useConnectionCapabilities(task.data?.connectionId ?? null, configChosen(config));
+  const detail = task.data === undefined ? "" : runSummary(config, caps.data).detail;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {separated ? <MetaDot /> : null}
+      <span
+        title={runTitle({ harness: where.name, detail, machine: where.machine })}
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        className="inline-flex min-w-0 items-center gap-[5px]"
+      >
+        <HarnessMark kind={where.harness} label={false} />
+        <span className="sr-only">{where.name}</span>
+        <MachinesLabel machines={[where.machine]} title={false} />
+      </span>
+      {where.retired ? (
+        <Chip tone="idle" title={`Ran on ${where.name}, which was replaced.`}>
+          replaced
+        </Chip>
+      ) : null}
+    </span>
+  );
+}
+
+/** A task notification's number before its title: unlinked mono Slate `#850`, as on task rows. */
+function TaskNumber({ taskId }: { taskId: number | null }) {
+  return taskId === null ? null : <span className="shrink-0 font-mono text-meta text-muted tabular">#{taskId}</span>;
+}
 
 // ---- Delivered notification → app ----
 
@@ -304,6 +359,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
   }, [sticky, paused]);
 
   const project = projectOf(n);
+  const where = useWhere(n.connectionId);
   return (
     <div
       onMouseEnter={() => setPaused(true)}
@@ -316,17 +372,24 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <TextLink to={notificationPath(n)} onClick={onDismiss} title={n.title} className="min-w-0 truncate text-body font-medium">
-          {n.title}
-        </TextLink>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <TaskNumber taskId={n.taskId} />
+          <TextLink to={notificationPath(n)} onClick={onDismiss} title={n.title} className="min-w-0 truncate text-body font-medium">
+            {n.title}
+          </TextLink>
+        </span>
         <IconButton variant="ghost" small onClick={onDismiss} label="Dismiss notification" icon={IconClose} className="-my-1 -mr-1.5" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
         <div className="flex min-w-0 items-center gap-2">
           <NotificationEventBadge event={n.event} subject={notificationSubject(n)} />
-          <Meta className="min-w-0 truncate">
-            {project === "" ? "" : `${project} · `}
-            <RelTime at={n.createdAt} className="tabular" />
+          <Meta className="flex min-w-0 flex-wrap items-center gap-x-2">
+            {project === "" ? null : <span className="min-w-0 truncate">{project}</span>}
+            {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
+            <span className="flex shrink-0 items-center gap-2">
+              {project === "" && where === null ? null : <MetaDot />}
+              <RelTime at={n.createdAt} className="tabular" />
+            </span>
           </Meta>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -556,6 +619,8 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   const answer = useRowRequest(n.taskId, requests);
   const resume = rowResume({ action, waiting, answered: answer.action !== null, agentRun: n.agentRun });
   const project = projectOf(n);
+  const where = useWhere(n.connectionId);
+  const fresh = newCount({ group: n, unread });
   // A ready task still in backlog reads "ready", and a completed task whose run stays done reads "completed":
   // that is its current state, not a change.
   const ready = startable(n);
@@ -564,11 +629,12 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   return (
     <div className={cx(needEdgeClass(waiting), "group/notification grid grid-cols-[8px_minmax(0,1fr)] gap-x-2.5 px-3 py-row")}>
       <div className="flex h-control-sm items-center">
-        {unread ? <span className="size-2 bg-fg" role="img" aria-label="Unread" /> : null}
+        {unread ? <span className="size-1.5 bg-fg" role="img" aria-label="Unread" /> : null}
       </div>
       <div className="min-w-0">
         <div className="flex min-h-control-sm items-center justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <TaskNumber taskId={n.taskId} />
             <TextLink
               to={notificationPath(n)}
               onClick={() => {
@@ -604,9 +670,11 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
         <RowRequestLine action={answer.action} className="mt-1" />
         <div className="mt-1 flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
-            <span className="flex min-w-0 items-center gap-2">
-              {project === "" ? null : <><span className="min-w-0 truncate">{project}</span><MetaDot /></>}
-              <RelTime at={n.createdAt} className="shrink-0 tabular" />
+            {project === "" ? null : <span className="min-w-0 truncate">{project}</span>}
+            {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
+            <span className="flex shrink-0 items-center gap-2">
+              {project === "" && where === null ? null : <MetaDot />}
+              <RelTime at={n.createdAt} className="tabular" />
             </span>
             {changed ? (
               <>
@@ -620,7 +688,12 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
                 </span>
               </>
             ) : null}
-            {unread && n.unreadCount > 0 ? <span className="text-fg tabular">{n.unreadCount} new</span> : null}
+            {fresh === null ? null : (
+              <span className="flex items-center gap-2">
+                <MetaDot />
+                <span className="text-fg tabular">{fresh} new</span>
+              </span>
+            )}
             {n.eventCount > 1 ? (
               <Button
                 small
@@ -765,14 +838,18 @@ function SilentWaitingRow({ session }: { session: WaitingSession }) {
   const place = session.projectTitle ?? folderName(session.directory) ?? harness;
   const showPlace = place !== title;
   const showButton = resume === null;
+  const where = useWhere(session.connectionId);
   return <div className={cx(needEdgeClass(true), "px-3 py-row")}>
     <div className="flex items-center justify-between gap-2.5">
       <p title={session.directory ?? title} className="min-w-0 truncate text-body font-medium">{title}</p>
       <div className="shrink-0"><TaskStateBadge state="needs_input" /></div>
     </div>
-    {showPlace || showButton ? (
+    {showPlace || showButton || where !== null ? (
       <div className="mt-1 flex items-center justify-between gap-2.5">
-        {showPlace ? <Meta className="min-w-0 truncate" title={session.directory ?? place}>{place}</Meta> : <span />}
+        <Meta className="flex min-w-0 flex-wrap items-center gap-x-2">
+          {showPlace ? <span className="min-w-0 truncate" title={session.directory ?? place}>{place}</span> : null}
+          {where === null ? null : <NotificationWhere where={where} taskId={null} separated={showPlace} />}
+        </Meta>
         {showButton ? (
           <div className="flex shrink-0 items-center gap-1.5">
             <RowSessionButton action={action} harness={harness} waiting connectionId={session.connectionId} />

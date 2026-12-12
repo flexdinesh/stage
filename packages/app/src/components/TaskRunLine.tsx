@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { useConnectionCapabilities, useHarnesses } from "../api/queries.ts";
 import type { Harness, Task } from "../api/types.ts";
-import { runSummary, type RunSummary } from "../lib/capabilities.ts";
+import { configChosen, runSummary, runTitle, type RunSummary } from "../lib/capabilities.ts";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { useConnectionMachines } from "./MachineLabel.tsx";
@@ -40,8 +40,7 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
   const { activeList } = useHarnesses();
   const config = task.executionConfig;
   // Labels come from the harness; a config with no choices has nothing to label.
-  const chosen = config != null && (config.model !== "" || (config.options ?? []).length > 0 || config.permission !== "" || config.mode !== "");
-  const caps = useConnectionCapabilities(task.connectionId, chosen);
+  const caps = useConnectionCapabilities(task.connectionId, configChosen(config));
   const shared = activeList.filter((c) => c.harness === task.harness).length > 1;
   const [machine] = useConnectionMachines()(task.connectionId === null ? [] : [task.connectionId]);
   // A machine runs at most one active connection per harness, so its name already tells shared harnesses apart.
@@ -88,8 +87,7 @@ export function RunLine({
     );
   }
   const name = kindName(harness);
-  const title = [connection === null ? name : `${name} '${connection}'`, run.detail].filter((s) => s !== "").join(" · ") +
-    (machine === null ? "" : ` on ${machine}`);
+  const title = runTitle({ harness: name, connection, detail: run.detail, machine });
   return (
     <span title={title} className={cx("min-w-0", className)}>
       <span className="inline-flex items-center gap-[5px] align-top whitespace-nowrap text-fg">

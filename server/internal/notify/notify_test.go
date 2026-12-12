@@ -269,7 +269,7 @@ func TestPayload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := PayloadFor(notificationFrom(recs[0]), badge)
+		got := PayloadFor(notificationFrom(recs[0]), badge, "")
 		if got != tc.want {
 			t.Fatalf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}
@@ -312,9 +312,59 @@ func TestPayloadFor(t *testing.T) {
 			Payload{Title: "Needs input", Body: "Old", URL: "/?inbox", Tag: "", Badge: 3}},
 	}
 	for _, tc := range tests {
-		if got := PayloadFor(tc.n, 3); got != tc.want {
+		if got := PayloadFor(tc.n, 3, ""); got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}
+	}
+	// A machine closes the body.
+	n := db.Notification{ID: 1, Event: db.EventNeedsInput, TaskID: &task, ExternalSessionID: &sessionID, Title: "Say OK", ProjectTitle: &project, URL: "/tasks/7"}
+	if got := PayloadFor(n, 0, "studio").Body; got != "Say OK · stage · on studio" {
+		t.Errorf("body with machine = %q", got)
+	}
+	n.ProjectTitle = nil
+	if got := PayloadFor(n, 0, "studio").Body; got != "Say OK · on studio" {
+		t.Errorf("body with machine, no project = %q", got)
+	}
+}
+
+// MachineNames names a connection's machine only once Stage has more than
+// one machine; no connection, an unknown one, or a removed machine read "".
+func TestMachineNames(t *testing.T) {
+	_, store := newNotifier(t)
+	ctx := t.Context()
+	if got := MachineNames(ctx, store)(dbtest.T3Connection); got != "" {
+		t.Fatalf("one machine: got %q, want none", got)
+	}
+	p, err := store.CreatePairing(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := store.RedeemPairing(ctx, p.Code, "controlbox", "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw, err := store.SwitchInstance(ctx, grant.MachineID, t3.Descriptor, "remote", t3.Descriptor.Name, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := store.GetMachine(ctx, db.LocalMachine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := MachineNames(ctx, store)
+	for _, tc := range []struct {
+		connection int64
+		want       string
+	}{{dbtest.T3Connection, local.Label}, {sw.New, "controlbox"}, {0, ""}, {9999, ""}} {
+		if got := names(tc.connection); got != tc.want {
+			t.Errorf("connection %d: got %q, want %q", tc.connection, got, tc.want)
+		}
+	}
+	if err := store.RemoveMachine(ctx, grant.MachineID); err != nil {
+		t.Fatal(err)
+	}
+	if got := MachineNames(ctx, store)(dbtest.T3Connection); got != "" {
+		t.Errorf("back to one machine: got %q, want none", got)
 	}
 }
 
@@ -647,7 +697,7 @@ func (n *Notifier) payload(ctx context.Context, e event) (Payload, db.NewNotific
 	if err != nil {
 		return Payload{}, db.NewNotification{}, err
 	}
-	return PayloadFor(notificationFrom(recs[0]), badge), recs[0], nil
+	return PayloadFor(notificationFrom(recs[0]), badge, ""), recs[0], nil
 }
 
 // jwtSub decodes the sub claim of the VAPID JWT in an Authorization header.
@@ -777,7 +827,7 @@ func TestCompletionNotifications(t *testing.T) {
 		rows[0].URL != fmt.Sprintf("/tasks/%d", first.ID) || db.NotificationKey(rows[0]) != fmt.Sprintf("task:%d", first.ID) {
 		t.Fatalf("completed row %+v", rows)
 	}
-	if p := PayloadFor(rows[0], 0); p.Title != "Task completed" || p.Body != "Say OK · stage" {
+	if p := PayloadFor(rows[0], 0, ""); p.Title != "Task completed" || p.Body != "Say OK · stage" {
 		t.Fatalf("completed payload %+v", p)
 	}
 	// A stale acceptance id (replaced since) records nothing.
@@ -795,7 +845,7 @@ func TestCompletionNotifications(t *testing.T) {
 		got[1].URL != fmt.Sprintf("/trees/%d", tree.ID) || db.NotificationKey(got[1]) != fmt.Sprintf("tree:%d", tree.ID) {
 		t.Fatalf("last member rows %+v", got)
 	}
-	if p := PayloadFor(got[1], 0); p.Title != "Tree completed" || p.URL != fmt.Sprintf("/trees/%d", tree.ID) || p.Tag != fmt.Sprintf("tree-%d", tree.ID) {
+	if p := PayloadFor(got[1], 0, ""); p.Title != "Tree completed" || p.URL != fmt.Sprintf("/trees/%d", tree.ID) || p.Tag != fmt.Sprintf("tree-%d", tree.ID) {
 		t.Fatalf("tree payload %+v", p)
 	}
 	if len(srv.requests()) != 3 {
@@ -870,10 +920,10 @@ func TestScheduleRunNotifications(t *testing.T) {
 			t.Fatalf("schedule row %d: %+v", i, r)
 		}
 	}
-	if p := PayloadFor(rows[0], 0); p.Title != "Schedule started" || p.URL != fmt.Sprintf("/schedules/%d", sc.ID) || p.Tag != fmt.Sprintf("schedule-%d", sc.ID) {
+	if p := PayloadFor(rows[0], 0, ""); p.Title != "Schedule started" || p.URL != fmt.Sprintf("/schedules/%d", sc.ID) || p.Tag != fmt.Sprintf("schedule-%d", sc.ID) {
 		t.Fatalf("started payload %+v", p)
 	}
-	if p := PayloadFor(rows[1], 0); p.Title != "Schedule skipped" || p.Body != "Nightly · stage" {
+	if p := PayloadFor(rows[1], 0, ""); p.Title != "Schedule skipped" || p.Body != "Nightly · stage" {
 		t.Fatalf("skipped payload %+v", p)
 	}
 
@@ -885,7 +935,7 @@ func TestScheduleRunNotifications(t *testing.T) {
 	if len(ready) != 1 || ready[0].Event != db.EventReady || ready[0].TaskID == nil || *ready[0].TaskID != task.ID || ready[0].ScheduleID != nil {
 		t.Fatalf("ready rows %+v", ready)
 	}
-	if p := PayloadFor(ready[0], 0); p.URL != fmt.Sprintf("/tasks/%d", task.ID) {
+	if p := PayloadFor(ready[0], 0, ""); p.URL != fmt.Sprintf("/tasks/%d", task.ID) {
 		t.Fatalf("ready payload %+v", p)
 	}
 	rows = append(rows, ready...)

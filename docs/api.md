@@ -1799,6 +1799,7 @@ The display payload is built from the stored inbox row, using the same fields as
 ```json
 { "title": "Needs input", "body": "Say OK · stage", "url": "/tasks/7", "tag": "task-7", "badge": 2 }
 ```
+`body` is the row's title, then its project, then `on <machine>` while Stage lists more than one machine and the row's session connection runs on one of them ("Say OK · stage · on controlbox"); tree and schedule rows, and tasks with no session yet, name no machine.
 Needs-input payloads open their task or the inbox. Open in T3 continues the conversation.
 `tag` replaces an older notification for the same task (`task-<id>`), tree (`tree-<id>`), schedule (`schedule-<id>`) or external session (`session-<connectionId>:<externalSessionId>`). The service worker sets `renotify` to alert again and closes shown notifications with the same tag on iOS. TTL is 24 hours. Urgency is `high` for needs input and `normal` otherwise. The push service retains the latest pending message for a topic, derived from the tag and, in shared access, the binding.
 
