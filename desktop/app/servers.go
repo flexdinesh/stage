@@ -112,8 +112,12 @@ func (h *host) switchTo(id string) error {
 	if h.l == nil {
 		return errNotRunning
 	}
+	other := id != h.activeID()
 	if err := h.l.Switch(id); err != nil {
 		return err
+	}
+	if other {
+		h.appID.reset(appName)
 	}
 	_ = StateChanged.Broadcast(h.l.State())
 	h.serversChanged()

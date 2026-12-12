@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "react-router";
-import { useBadge } from "../api/queries.ts";
+import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
 import { moreDestinations } from "./destinations.ts";
@@ -74,10 +74,22 @@ function useAttention(count: number | undefined) {
   useEffect(() => attention.setNeedsInput(count), [attention, count]);
 }
 
+/** Shows the server's app icon and name in host chrome (tab icon; desktop Dock icon and window title). */
+function useAppIdentity() {
+  const { appIdentity } = usePlatform();
+  const icon = useAppIcon().data;
+  const version = icon?.version;
+  const name = icon?.name;
+  useEffect(() => {
+    if (appIdentity !== undefined && version !== undefined && name !== undefined) appIdentity.set({ iconVersion: version, name });
+  }, [appIdentity, version, name]);
+}
+
 function Shell() {
   const admin = useSharedAccount()?.account.role === "admin";
   const badge = useBadge().data;
   useAttention(badge?.unread ?? badge?.needsInput);
+  useAppIdentity();
   usePushRefresh();
   useSystemNotificationSync();
   const needsInput = badge?.needsInput ?? 0;

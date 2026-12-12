@@ -162,6 +162,14 @@ func (d *Desktop) SetAppAtLogin(on bool) error {
 	return d.h.l.SetAppAtLogin(on)
 }
 
+// SetAppIdentity shows the active server's app identity outside the page:
+// name as the main window's title, and its app icon (fetched from the
+// server when iconVersion changed) as the Dock icon on macOS (the default
+// window icon on Linux). Errors only log.
+func (d *Desktop) SetAppIdentity(ctx context.Context, iconVersion string, name string) {
+	d.h.appID.set(ctx, iconVersion, name)
+}
+
 // TakeNavigation returns the app path of a deep link the UI has not shown
 // yet, and forgets it; "" when there is none.
 func (d *Desktop) TakeNavigation() string { return d.h.takeNavigation() }

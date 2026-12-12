@@ -1693,6 +1693,46 @@ export interface Preferences {
   sharedNotifications?: boolean;
 }
 
+// ---- App icon (GET/PUT /api/appearance/icon) ----
+
+/** How the server's app icon is drawn: the stock icon, a colored tile, an initials badge on ink, or both. */
+export type AppIconStyle = "default" | "tile" | "badge" | "tile_badge";
+
+/** One tile color. `fg` draws the bars and badge text on the tile; `step` the top step at `stepOpacity`. */
+export interface AppIconSwatch {
+  id: string;
+  name: string;
+  tile: string;
+  fg: string;
+  step: string;
+  stepOpacity: number;
+}
+
+/** The stored choice; `initials` "" derives them from the machine label. */
+export interface AppIconSettings {
+  style: AppIconStyle;
+  color: string;
+  initials: string;
+}
+
+export interface AppIcon extends AppIconSettings {
+  autoInitials: string;
+  /** What the icon draws now (the default resolved; never `default`). */
+  drawn: { style: AppIconStyle; color: string; initials: string };
+  /** What the default style draws on this server (Lemon with a DEV badge on a development server). */
+  defaultDrawn: { style: AppIconStyle; color: string; initials: string };
+  /** A style other than the default: titles and the app name carry the machine label. */
+  customized: boolean;
+  label: string;
+  /** "stage", or "stage · <label>" while customized. */
+  name: string;
+  version: string;
+  /** Anyone on a personal server; an admin on a shared one. */
+  canEdit: boolean;
+  styles: AppIconStyle[];
+  palette: AppIconSwatch[];
+}
+
 // ---- Notifications (Web Push) ----
 
 export interface PushConfig {

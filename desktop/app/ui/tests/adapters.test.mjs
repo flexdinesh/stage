@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { desktopAppIdentity } from "../src/platform/appIdentity.ts";
 import { desktopHost } from "../src/platform/host.ts";
 import { desktopLinks } from "../src/platform/links.ts";
 import { INITIAL_STATE } from "../src/platform/native.ts";
@@ -293,4 +294,20 @@ test("local and remote desktop targets open the configured OpenCode web client",
     const links = desktopLinks(fakeNative().native, () => ({ ...INITIAL_STATE, target: { ...INITIAL_STATE.target, kind } }));
     assert.equal(links.executionDestination({ native: null, web: primary }), primary);
   }
+});
+
+test("app identity: set() reaches the shell and swallows its failure", async () => {
+  const calls = [];
+  const identity = desktopAppIdentity({ setAppIdentity: async (version, name) => void calls.push([version, name]) });
+  identity.set({ iconVersion: "v1", name: "stage · studio" });
+  assert.deepEqual(calls, [["v1", "stage · studio"]]);
+  let rejected = false;
+  desktopAppIdentity({
+    setAppIdentity: () => {
+      rejected = true;
+      return Promise.reject(new Error("down"));
+    },
+  }).set({ iconVersion: "v2", name: "stage" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(rejected, true);
 });

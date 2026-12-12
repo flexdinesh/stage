@@ -10,6 +10,34 @@ import (
 
 func init() {
 	register("NotifyEvents", caseNotifyEvents)
+	register("AppIcon", caseAppIcon)
+}
+
+// caseAppIcon: the installation starts on the stock icon; a choice is
+// stored whole and read back; an unknown style is refused.
+func caseAppIcon(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	icon, err := s.GetAppIcon(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if icon != (db.AppIcon{Style: "default", Color: "ink"}) {
+		t.Fatalf("default icon %+v", icon)
+	}
+	want := db.AppIcon{Style: "tile_badge", Color: "teal", Initials: "CB"}
+	if icon, err = s.SetAppIcon(ctx, want); err != nil || icon != want {
+		t.Fatalf("set %+v, %v", icon, err)
+	}
+	want = db.AppIcon{Style: "tile", Color: "ember"}
+	if icon, err = s.SetAppIcon(ctx, want); err != nil || icon != want {
+		t.Fatalf("reset initials %+v, %v", icon, err)
+	}
+	if _, err := s.SetAppIcon(ctx, db.AppIcon{Style: "round", Color: "ink"}); err == nil {
+		t.Fatal("stored an unknown style")
+	}
+	if icon, err = s.GetAppIcon(ctx); err != nil || icon != want {
+		t.Fatalf("a refused write changed %+v, %v", icon, err)
+	}
 }
 
 func caseNotifyEvents(t *testing.T, open Factory) {

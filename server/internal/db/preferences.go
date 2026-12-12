@@ -82,3 +82,22 @@ func (s *Store) SetDefaultConnection(ctx context.Context, id *int64) (Preference
 		return getPreferences(ctx, tx)
 	})
 }
+
+// AppIcon is the installation's app icon choice (docs/storage.md
+// "Migrations", 0078). The API validates it against the palette.
+type AppIcon = store.AppIconRow
+
+// GetAppIcon reads the app icon choice.
+func (s *Store) GetAppIcon(ctx context.Context) (AppIcon, error) {
+	return read(ctx, s, func(tx store.Tx) (AppIcon, error) { return tx.Preferences().AppIcon(ctx) })
+}
+
+// SetAppIcon stores the app icon choice and reads it back.
+func (s *Store) SetAppIcon(ctx context.Context, icon AppIcon) (AppIcon, error) {
+	return write(ctx, s, func(tx store.Tx) (AppIcon, error) {
+		if err := tx.Preferences().SetAppIcon(ctx, icon); err != nil {
+			return AppIcon{}, err
+		}
+		return tx.Preferences().AppIcon(ctx)
+	})
+}

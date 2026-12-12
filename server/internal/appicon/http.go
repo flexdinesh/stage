@@ -1,0 +1,139 @@
+package appicon
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+)
+
+// Paths are the public files Handler serves, ahead of the embedded UI.
+var Paths = []string{
+	"/manifest.webmanifest",
+	"/favicon.svg",
+	"/favicon-need.svg",
+	"/icons/icon-192.png",
+	"/icons/icon-512.png",
+	"/icons/icon-maskable-512.png",
+	"/icons/apple-touch-icon.png",
+}
+
+type pngSpec struct {
+	size     int
+	maskable bool
+}
+
+var pngs = map[string]pngSpec{
+	"/icons/icon-192.png":          {192, false},
+	"/icons/icon-512.png":          {512, false},
+	"/icons/icon-maskable-512.png": {512, true},
+	"/icons/apple-touch-icon.png":  {180, false},
+}
+
+// Handler serves Paths from the icon load resolves now. They are public
+// (browsers fetch manifests and icons without credentials) and revalidate
+// on every use: an ETag per version, no-cache.
+func Handler(load func(context.Context) (Icon, error)) http.Handler {
+	var (
+		mu      sync.Mutex
+		version string
+		cache   = map[string][]byte{}
+	)
+	cached := func(v, path string, render func() ([]byte, error)) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if v != version {
+			version, cache = v, map[string][]byte{}
+		}
+		if b, ok := cache[path]; ok {
+			return b, nil
+		}
+		b, err := render()
+		if err != nil {
+			return nil, err
+		}
+		cache[path] = b
+		return b, nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		ic, err := load(r.Context())
+		if err != nil {
+			http.Error(w, "icon unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		v := ic.Version()
+		var (
+			body        []byte
+			contentType string
+		)
+		switch path := r.URL.Path; path {
+		case "/manifest.webmanifest":
+			body, err = ic.Manifest()
+			contentType = "application/manifest+json"
+		case "/favicon.svg", "/favicon-need.svg":
+			body = ic.FaviconSVG(path == "/favicon-need.svg")
+			contentType = "image/svg+xml"
+		default:
+			spec, ok := pngs[path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			body, err = cached(v, path, func() ([]byte, error) { return ic.PNG(spec.size, spec.maskable) })
+			contentType = "image/png"
+		}
+		if err != nil {
+			http.Error(w, "icon unavailable", http.StatusInternalServerError)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", contentType)
+		h.Set("Cache-Control", "no-cache")
+		h.Set("ETag", `"`+v+`"`)
+		if r.Header.Get("If-None-Match") == `"`+v+`"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if r.Method == http.MethodHead {
+			return
+		}
+		_, _ = w.Write(body)
+	})
+}
+
+type manifestIcon struct {
+	Src     string `json:"src"`
+	Sizes   string `json:"sizes"`
+	Type    string `json:"type"`
+	Purpose string `json:"purpose"`
+}
+
+// Manifest is the web app manifest: the app name and versioned icon URLs,
+// so an installed app sees a changed icon as new files.
+func (ic Icon) Manifest() ([]byte, error) {
+	q := "?v=" + ic.Version()
+	name := ic.Name()
+	return json.MarshalIndent(struct {
+		Name            string         `json:"name"`
+		ShortName       string         `json:"short_name"`
+		StartURL        string         `json:"start_url"`
+		Scope           string         `json:"scope"`
+		Display         string         `json:"display"`
+		BackgroundColor string         `json:"background_color"`
+		ThemeColor      string         `json:"theme_color"`
+		Icons           []manifestIcon `json:"icons"`
+	}{
+		Name: name, ShortName: name, StartURL: "/", Scope: "/", Display: "standalone",
+		BackgroundColor: "#ffffff", ThemeColor: "#ffffff",
+		Icons: []manifestIcon{
+			{Src: "/icons/icon-192.png" + q, Sizes: "192x192", Type: "image/png", Purpose: "any"},
+			{Src: "/icons/icon-512.png" + q, Sizes: "512x512", Type: "image/png", Purpose: "any"},
+			{Src: "/icons/icon-maskable-512.png" + q, Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
+		},
+	}, "", "  ")
+}

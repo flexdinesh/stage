@@ -75,9 +75,14 @@ export function scopedPageName(page: string, project: string | null): string {
   return project === null ? page : `${page} · ${project}`;
 }
 
-/** The document title for a page name ("Tasks · stage"); the bare product name when there is none. */
-export function documentTitle(name: string | null): string {
-  return name === null ? "stage" : `${name} · stage`;
+/**
+ * The document title for a page name ("Tasks · stage"); the bare product name when there is none. `machine` (the
+ * server's machine label while its app icon is customized) leads it, so tabs of several servers tell apart
+ * ("controlbox · Tasks · stage").
+ */
+export function documentTitle(name: string | null, machine: string | null = null): string {
+  const title = name === null ? "stage" : `${name} · stage`;
+  return machine === null || machine === "" ? title : `${machine} · ${title}`;
 }
 
 export const canGoBack = (h: NavHistory): boolean => h.idx > 0;

@@ -1,5 +1,5 @@
 import type {
-  AccessStatus, Account, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
+  AccessStatus, Account, AppIcon, AppIconSettings, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
@@ -435,6 +435,8 @@ export function createApi(transport: Transport) {
       apiFetch<Preferences>("/preferences/default-connection", { method: "PUT", body: { connectionId } }),
     setNotifyEvents: (events: NotificationEvent[]) =>
       apiFetch<Preferences>("/preferences/notifications", { method: "PUT", body: { events } }),
+    appIcon: () => apiFetch<AppIcon>("/appearance/icon"),
+    setAppIcon: (body: AppIconSettings) => apiFetch<AppIcon>("/appearance/icon", { method: "PUT", body }),
 
 
     pushConfig: () => apiFetch<PushConfig>("/push/config"),

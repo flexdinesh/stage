@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 77; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 77 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0077 `machine_cli`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 78; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 78 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0078 `app_icon`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
@@ -915,6 +915,14 @@ and paging. (Thread search was removed with API v3.)
   existing machines read `''` until their worker connects, and the API
   infers a name meanwhile. Tests: the step-wise scenario on both engines
   and the `PortTimeMicroseconds` contract case.
+  Paired migration 0078 `app_icon` adds the installation's app icon to the
+  singleton `preferences` row: `icon_style` (text, default `default`,
+  checked `default`, `tile`, `badge` or `tile_badge`), `icon_color` (text,
+  default `ink`; a palette id the API checks, so the palette can grow) and
+  `icon_initials` (text, default `''`: derived from the local machine's
+  label). Expand only; every installation keeps the stock icon; copies
+  carry them. Tests: the step-wise scenario on both engines, the `AppIcon`
+  contract case and the data copy round trip.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

@@ -31,6 +31,19 @@ func (r preferences) SetDefaultConnection(ctx context.Context, id *int64) error 
 	return err
 }
 
+func (r preferences) AppIcon(ctx context.Context) (store.AppIconRow, error) {
+	var a store.AppIconRow
+	err := r.QueryRow(ctx, `SELECT icon_style, icon_color, icon_initials FROM preferences WHERE id = 1`).
+		Scan(&a.Style, &a.Color, &a.Initials)
+	return a, err
+}
+
+func (r preferences) SetAppIcon(ctx context.Context, a store.AppIconRow) error {
+	_, err := r.Exec(ctx, `UPDATE preferences SET icon_style = $1, icon_color = $2, icon_initials = $3, updated_at = `+nowSQL+` WHERE id = 1`,
+		a.Style, a.Color, a.Initials)
+	return err
+}
+
 type users struct{ *runner }
 
 func (t *tx) Users() store.Users { return users{t.r} }

@@ -38,6 +38,7 @@ type host struct {
 	l         *launch.Launcher
 	alerts    *alerts.Service
 	servers   *target.Store
+	appID     *identityShell
 	dev       bool
 	devOrigin string // MYGO_DEV_URL in a development build
 

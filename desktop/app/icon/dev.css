@@ -1,8 +1,0 @@
-/* Recolor the shared SVG at rasterization time. Its first rectangle is the tile. */
-rect {
-  fill: #0b0d14;
-}
-
-svg > rect:first-child {
-  fill: #f8e05e;
-}

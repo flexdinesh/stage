@@ -13,6 +13,7 @@ import {
   startHistory,
   type HistoryJump,
 } from "../lib/history.ts";
+import { useAppIcon } from "../api/queries.ts";
 import { IconBack, IconForward } from "./icons.tsx";
 import { NavLabelContext } from "./navContext.ts";
 import { IconButton, Menu, MenuItem, cx, useMenu } from "./ui.tsx";
@@ -42,8 +43,10 @@ export function NavHistoryProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback((delta: number) => void navigate(delta), [navigate]);
   const label = useCallback((name: string) => setHistory((h) => labelCurrent(h, path, name)), [path]);
-  // The tab title names the page as the history list does; browser history and tab strips show it.
-  const title = documentTitle(currentName(history));
+  // The tab title names the page as the history list does; browser history and tab strips show it. A customized app
+  // icon also names the server's machine.
+  const icon = useAppIcon().data;
+  const title = documentTitle(currentName(history), icon?.customized === true ? icon.label : null);
   useEffect(() => {
     document.title = title;
   }, [title]);

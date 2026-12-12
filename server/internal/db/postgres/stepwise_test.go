@@ -91,6 +91,19 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	75: {{name: "done and archived trees read closed; their unaccepted members close with them", seed: seedV0075TwoOutcomes, check: checkV0075TwoOutcomes}},
 	76: {{name: "machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0076MachineIdentity}},
 	77: {{name: "machines read no reported CLI; the rest of the row kept", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0077MachineCLI}},
+	78: {{name: "the installation keeps the stock app icon; styles checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0078AppIcon}},
+}
+
+// checkV0078AppIcon: the installation reads the stock icon (Ink, derived
+// initials); only known styles store.
+func checkV0078AppIcon(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || icon_style || '|' || icon_color || '|' || icon_initials FROM preferences`, "1|default|ink|")
+	if _, err := pool.Exec(`UPDATE preferences SET icon_style='round' WHERE id=1`); err == nil {
+		t.Fatal("accepted an unknown icon style")
+	}
+	seedV0032(`UPDATE preferences SET icon_style='tile_badge',icon_color='teal',icon_initials='CB' WHERE id=1`)(t, pool)
+	wantPGRows(t, pool, `SELECT icon_style || '|' || icon_color || '|' || icon_initials FROM preferences`, "tile_badge|teal|CB")
 }
 
 // checkV0077MachineCLI: existing machines read no reported CLI and keep

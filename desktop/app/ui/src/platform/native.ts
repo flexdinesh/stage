@@ -62,6 +62,12 @@ export interface NativeNotifications {
   onNotificationDelivered(listener: () => void): () => void;
 }
 
+/** The Go side's app identity (desktop/app/appidentity.go), as the app identity adapter uses it. */
+export interface NativeAppIdentity {
+  /** Window title and, when iconVersion changed, the Dock icon from the active server. Errors only log there. */
+  setAppIdentity(iconVersion: string, name: string): Promise<void>;
+}
+
 /** Before the shell's first answer: starting, nothing known yet. */
 export const INITIAL_STATE: HostState = {
   phase: "starting",

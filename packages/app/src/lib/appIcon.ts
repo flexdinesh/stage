@@ -1,0 +1,75 @@
+// The server's app icon as Settings previews it: the same geometry the server draws (server/internal/appicon), from
+// the palette and the resolved choice the API returns, so a pick shows before the server answers.
+import type { AppIcon, AppIconSettings, AppIconStyle, AppIconSwatch } from "../api/types.ts";
+
+/** What an icon draws: never the `default` style (that resolves to one of the others). */
+export interface DrawnIcon {
+  style: Exclude<AppIconStyle, "default">;
+  /** The tile's swatch (Ink under the `badge` style). */
+  tile: AppIconSwatch;
+  /** Badge fill and text; null without a badge. */
+  badge: { fill: string; text: string; initials: string } | null;
+}
+
+export const STYLE_OPTIONS: readonly { value: AppIconStyle; label: string; short: string }[] = [
+  { value: "default", label: "Default", short: "Default" },
+  { value: "tile", label: "Tile", short: "Tile" },
+  { value: "badge", label: "Badge", short: "Badge" },
+  { value: "tile_badge", label: "Tile + badge", short: "Both" },
+];
+
+export const MAX_INITIALS = 3;
+
+/** Initials as typed: uppercase A-Z and 0-9 only, at most three. */
+export function cleanInitials(input: string): string {
+  return input
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, MAX_INITIALS);
+}
+
+export const hasBadge = (style: AppIconStyle): boolean => style === "badge" || style === "tile_badge";
+
+const asDrawnStyle = (style: AppIconStyle): DrawnIcon["style"] => (style === "default" ? "tile" : style);
+
+function swatchOf(palette: readonly AppIconSwatch[], id: string): AppIconSwatch | undefined {
+  return palette.find((s) => s.id === id) ?? palette[0];
+}
+
+/** Resolves `choice` the way the server does: the default draws `icon.defaultDrawn`; "" initials derive from the label. */
+export function drawIcon(icon: Pick<AppIcon, "palette" | "defaultDrawn" | "autoInitials">, choice: AppIconSettings): DrawnIcon | null {
+  const drawn =
+    choice.style === "default"
+      ? icon.defaultDrawn
+      : { style: choice.style, color: choice.color, initials: hasBadge(choice.style) ? choice.initials || icon.autoInitials : "" };
+  const style = asDrawnStyle(drawn.style);
+  const ink = icon.palette[0];
+  const swatch = swatchOf(icon.palette, drawn.color);
+  if (ink === undefined || swatch === undefined) return null;
+  const tile = style === "badge" ? ink : swatch;
+  let badge: DrawnIcon["badge"] = null;
+  if (style === "tile_badge") badge = { fill: swatch.fg, text: swatch.tile, initials: drawn.initials };
+  if (style === "badge") {
+    const paper = swatchOf(icon.palette, "paper");
+    const on = swatch.id === ink.id && paper !== undefined ? paper : swatch;
+    badge = { fill: on.tile, text: on.fg, initials: drawn.initials };
+  }
+  return { style, tile, badge };
+}
+
+/** Light tiles, where the needs-input yellow does not read: the tab icon gives way to Ink while anything waits. */
+export const isLightTile = (s: AppIconSwatch): boolean => s.id === "lemon" || s.id === "paper";
+
+/** Badge text size in icon units: the server fits the widest initials to 74% of the 170-unit badge, at most 92. */
+export function badgeFontSize(initials: string): number {
+  // Geist Black capitals and digits average about 0.68em wide.
+  return Math.min(92, (170 * 0.74) / (Math.max(initials.length, 1) * 0.68));
+}
+
+/** The picks a style change implies: a badge cannot sit on Ink-on-Ink, and leaving the default shows a color. */
+export function withStyle(current: AppIconSettings, style: AppIconStyle, palette: readonly AppIconSwatch[]): AppIconSettings {
+  const ink = palette[0]?.id;
+  const firstColor = palette[3]?.id ?? palette[1]?.id;
+  const needsColor = style !== "default" && current.color === ink && (style === "badge" || current.style === "default");
+  return { ...current, style, color: needsColor && firstColor !== undefined ? firstColor : current.color };
+}
