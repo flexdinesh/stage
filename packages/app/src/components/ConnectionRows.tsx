@@ -61,7 +61,7 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
         <IconPlus size={14} /> Add connection
       </Button>
       {reason === null ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
-      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
+      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="bottom-auto max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
         {(connections.options ?? []).map((o) => (
           <MenuItem
             key={o.kind}
