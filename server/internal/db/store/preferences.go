@@ -12,11 +12,22 @@ type PreferencesRow struct {
 	NotifyEvents        []string
 }
 
-// Preferences stores the installation default connection and per-user notification filters.
+// AppIconRow is the installation's app icon choice: a style, a palette color
+// id and badge initials ("" derives them from the local machine's label).
+type AppIconRow struct {
+	Style    string
+	Color    string
+	Initials string
+}
+
+// Preferences stores the installation default connection and app icon, and
+// per-user notification filters.
 type Preferences interface {
 	Get(ctx context.Context, userID int64) (PreferencesRow, error)
 	SetNotifyEvents(ctx context.Context, userID int64, events []string) error
 	SetDefaultConnection(ctx context.Context, id *int64) error
+	AppIcon(ctx context.Context) (AppIconRow, error)
+	SetAppIcon(ctx context.Context, icon AppIconRow) error
 }
 
 // User is a person who creates work. Sign-in identities (identities table)

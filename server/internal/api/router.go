@@ -136,6 +136,9 @@ func NewRouter(deps Deps) http.Handler {
 	passive := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
 		handle(passiveHumanRoute, pattern, fn)
 	}
+	admin := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
+		handle(adminRoute, pattern, fn)
+	}
 
 	s.registerAuth(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)
@@ -309,6 +312,8 @@ func NewRouter(deps Deps) http.Handler {
 	agent("GET /api/preferences", s.getPreferences)
 	h("PUT /api/preferences/default-connection", s.putDefaultConnection)
 	h("PUT /api/preferences/notifications", s.putNotifyEvents)
+	h("GET /api/appearance/icon", s.getAppIcon)
+	admin("PUT /api/appearance/icon", s.putAppIcon)
 
 	h("GET /api/push/config", s.pushConfig)
 	h("POST /api/push/subscriptions", s.subscribePush)

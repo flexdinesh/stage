@@ -7,10 +7,17 @@ import "@stage/app/index.css";
 import type { Platform } from "@stage/app/platform";
 import { createRoot } from "react-dom/client";
 import { Desktop, events } from "./mygo.ts";
+import { desktopAppIdentity } from "./platform/appIdentity.ts";
 import { desktopClipboard } from "./platform/clipboard.ts";
 import { desktopHost } from "./platform/host.ts";
 import { desktopLinks } from "./platform/links.ts";
-import type { DesktopNative, NativeNotifications, NativeServers, NativeWorker } from "./platform/native.ts";
+import type {
+  DesktopNative,
+  NativeAppIdentity,
+  NativeNotifications,
+  NativeServers,
+  NativeWorker,
+} from "./platform/native.ts";
 import { desktopNotifications } from "./platform/notifications.ts";
 import { desktopStorage } from "./platform/storage.ts";
 import { desktopTransport } from "./platform/transport.ts";
@@ -60,6 +67,10 @@ const nativeWorker: NativeWorker = {
   restartWorker: () => Desktop.restartWorker(),
 };
 
+const nativeAppIdentity: NativeAppIdentity = {
+  setAppIdentity: (iconVersion, name) => Desktop.setAppIdentity(iconVersion, name),
+};
+
 const host = desktopHost(native, nativeServers, nativeWorker);
 const platform: Platform = {
   transport: desktopTransport(undefined, host.current),
@@ -68,6 +79,7 @@ const platform: Platform = {
   notifications: desktopNotifications(nativeNotifications),
   // The Go process sets the badge from the notification stream (one writer, also while the window is closed).
   attention: { setNeedsInput: () => {} },
+  appIdentity: desktopAppIdentity(nativeAppIdentity),
   storage: desktopStorage(host.current),
   host,
 };

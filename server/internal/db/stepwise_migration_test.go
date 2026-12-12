@@ -125,6 +125,19 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	75: {{"done and archived trees read closed; their unaccepted members close with them", seedV0075TwoOutcomes, checkV0075TwoOutcomes}},
 	76: {{"machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seedV0058Machines, checkV0076MachineIdentity}},
 	77: {{"machines read no reported CLI; the rest of the row kept", seedV0058Machines, checkV0077MachineCLI}},
+	78: {{"the installation keeps the stock app icon; styles checked", seedV0058Machines, checkV0078AppIcon}},
+}
+
+// checkV0078AppIcon: the installation reads the stock icon (Ink, derived
+// initials) and keeps its default connection; only known styles store.
+func checkV0078AppIcon(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,icon_style,icon_color,icon_initials FROM preferences`, "1|default|ink|")
+	if _, err := pool.Exec(`UPDATE preferences SET icon_style='round' WHERE id=1`); err == nil {
+		t.Fatal("accepted an unknown icon style")
+	}
+	mustExec(t, pool, `UPDATE preferences SET icon_style='tile_badge',icon_color='teal',icon_initials='CB' WHERE id=1`)
+	wantRows(t, pool, `SELECT icon_style,icon_color,icon_initials FROM preferences`, "tile_badge|teal|CB")
 }
 
 // checkV0077MachineCLI: existing machines read no reported CLI and keep

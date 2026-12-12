@@ -67,7 +67,8 @@ var seedSQL = []string{
 	`INSERT INTO harness_sync_status (machine_id, kind, last_error, last_full_sync_at) VALUES
 	  (1, 't3', 'once', '2026-11-05T10:00:00.123456Z'),
 	  (2, 't3', NULL, NULL)`,
-	`UPDATE preferences SET default_connection_id = 2, notify_events = '["done", "failed"]' WHERE id = 1`,
+	`UPDATE preferences SET default_connection_id = 2, notify_events = '["done", "failed"]',
+	  icon_style = 'tile_badge', icon_color = 'teal', icon_initials = 'CB' WHERE id = 1`,
 	`INSERT INTO projects (id, title, origin, imported_connection_id, imported_at, created_by_user_id, source_machine_id)
 	  VALUES (1, 'Proj ✓', 'discovered', 2, '2026-11-06T00:00:00.000000Z', 2, 2)`,
 	`INSERT INTO projects (id, title, archived_at) VALUES (2, 'Separate', '2026-11-06T01:03:00.123456Z')`,
@@ -344,6 +345,7 @@ func TestRoundTrip(t *testing.T) {
 		"attachment":  func(s *db.Store) (any, error) { return s.GetAttachment(ctx, 1) },
 		"snippets":    func(s *db.Store) (any, error) { return s.ListSnippets(ctx) },
 		"preferences": func(s *db.Store) (any, error) { return s.GetPreferences(ctx) },
+		"app icon":    func(s *db.Store) (any, error) { return s.GetAppIcon(ctx) },
 		"inbox":       func(s *db.Store) (any, error) { return s.ListNotifications(ctx, 10, nil) },
 		"acceptances": func(s *db.Store) (any, error) { return s.Acceptances(ctx, 1) },
 		"schedule":    func(s *db.Store) (any, error) { return s.GetSchedule(ctx, 1) },

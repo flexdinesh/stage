@@ -82,6 +82,17 @@ func main() {
 		log.Fatal(err)
 	}
 	h := &host{api: api, dev: mygo.IsDev()}
+	h.appID = &identityShell{
+		target:  api.Target,
+		fetch:   fetchAppIcon,
+		setIcon: mygo.App.Dock.SetIcon,
+		setTitle: func(title string) {
+			if w := h.win.Load(); w != nil {
+				w.SetTitle(windowTitle(title))
+			}
+		},
+		logf: log.Printf,
+	}
 	mygo.Bind(&Desktop{h: h})
 
 	// `mygo generate` (and `mygo build`) run the app with MYGO_GENERATE to

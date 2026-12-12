@@ -93,6 +93,19 @@ export interface Attention {
   setNeedsInput(count: number | undefined): void;
 }
 
+/** This server's app identity outside the page (DESIGN.md "Brand mark"). */
+export interface AppIdentityInfo {
+  /** Changes whenever the server's icon files change (`GET /api/appearance/icon` `version`). */
+  iconVersion: string;
+  /** The app name: "stage", or "stage · <machine>" while the icon is customized. */
+  name: string;
+}
+
+/** Shows the server's app icon and name in host chrome: the tab icon (browser), the Dock icon and window title (desktop). */
+export interface AppIdentity {
+  set(identity: AppIdentityInfo): void;
+}
+
 /** Per-device preferences. Never throws: unavailable storage reads as null and drops writes. */
 export interface PreferenceStorage {
   get(key: string): string | null;
@@ -360,6 +373,8 @@ export interface Platform {
   /** System notification delivery; absent when the host has none (yet). */
   notifications?: NotificationDelivery;
   attention: Attention;
+  /** Host chrome that shows the server's app icon and name; absent where the host has none. */
+  appIdentity?: AppIdentity;
   storage: PreferenceStorage;
   sessionLifecycle?: SessionLifecycle;
   /**

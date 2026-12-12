@@ -227,3 +227,49 @@ export function Segmented<T extends string>({
     </div>
   );
 }
+
+/**
+ * Square color swatches, one pick (an app icon's tile color). Each swatch fills with its color and shows a check in
+ * its own foreground when picked, so the choice never rests on color alone; `name` is its accessible name and title.
+ */
+export function SwatchPicker({
+  label,
+  options,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  options: readonly { value: string; name: string; fill: string; fg: string; disabled?: boolean }[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map((o) => {
+        const picked = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={picked}
+            aria-label={o.name}
+            title={o.name}
+            disabled={disabled || o.disabled === true}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              "hit-xy flex size-control items-center justify-center border p-[3px] transition-colors duration-150",
+              "disabled:cursor-not-allowed disabled:opacity-35",
+              picked ? "border-accent" : "border-line-strong enabled:hover:border-fg",
+            )}
+          >
+            <span className="flex size-full items-center justify-center shadow-[inset_0_0_0_1px_var(--line)]" style={{ background: o.fill, color: o.fg }}>
+              {picked ? <IconCheck size={14} /> : null}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/appicon"
 	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -509,6 +510,13 @@ func Run(ctx context.Context, o Options) error {
 	// Machine tokens are worker-route credentials only (api.RejectMachineTokens;
 	// /api applies it itself).
 	mux.Handle("/mcp", policy.Wrap(mcpHandler))
+	// The app icon files and manifest are drawn from this server's icon
+	// choice (DESIGN.md "Brand mark"), ahead of the embedded UI's copies.
+	// Public like the UI: browsers fetch them without credentials.
+	icons := appicon.Handler(api.LoadAppIcon(database, api.DevServer(cfg)))
+	for _, p := range appicon.Paths {
+		mux.Handle(p, icons)
+	}
 	mux.Handle("/", webui.Handler())
 
 	handler := http.Handler(mux)

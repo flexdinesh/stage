@@ -32,6 +32,7 @@ const platform: Platform = {
   links: browserLinks(),
   notifications: webPushNotifications(createApi(transport)),
   attention,
+  appIdentity: attention,
   storage: browserStorage(),
   sessionLifecycle: browserSessionLifecycle(() => void clearPushSession()),
   hostHistoryControls: browserHistoryControls(),

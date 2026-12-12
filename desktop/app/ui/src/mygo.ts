@@ -339,6 +339,15 @@ export const Desktop = {
     return call("Desktop.SetAppAtLogin", on);
   },
   /**
+   * SetAppIdentity shows the active server's app identity outside the page:
+   * name as the main window's title, and its app icon (fetched from the
+   * server when iconVersion changed) as the Dock icon on macOS (the default
+   * window icon on Linux). Errors only log.
+   */
+  setAppIdentity(iconVersion: string, name: string): Promise<void> {
+    return call("Desktop.SetAppIdentity", iconVersion, name);
+  },
+  /**
    * SetBackgroundAtLogin turns "Run Stage in the background at login" on or
    * off: the login startup of this machine's service (the worker service
    * while it is a worker), not the app's; an error in a development run, and

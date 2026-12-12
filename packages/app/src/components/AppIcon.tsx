@@ -1,0 +1,222 @@
+// Settings > General > App icon: this server's icon in the dock, tab strip and desktop app (DESIGN.md "Brand mark").
+// Picks apply at once; the preview draws them before the server answers, with the server's own geometry.
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { keys, useAppIcon, useSetAppIcon } from "../api/queries.ts";
+import type { AppIcon, AppIconSettings, AppIconStyle } from "../api/types.ts";
+import { badgeFontSize, cleanInitials, drawIcon, hasBadge, isLightTile, MAX_INITIALS, STYLE_OPTIONS, withStyle, type DrawnIcon } from "../lib/appIcon.ts";
+import { useSharedAccount } from "./access/SessionContext.ts";
+import { ErrorText, Field, FieldGroup, Hint, Input, Panel, QueryState, Segmented, SwatchPicker } from "./ui.tsx";
+
+const NEED = "#e3c341";
+/** Initials typed apply after this pause (or on blur). */
+const INITIALS_DELAY_MS = 450;
+
+/** The app icon at `size` px: the tile, the three steps and the optional initials badge (512-unit geometry). */
+export function AppIconArt({ drawn, size }: { drawn: DrawnIcon; size: number }) {
+  const { tile, badge } = drawn;
+  return (
+    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden className="block shrink-0">
+      <rect width="512" height="512" fill={tile.tile} />
+      <rect x="96" y="308" width="320" height="56" fill={tile.fg} />
+      <rect x="146" y="228" width="220" height="56" fill={tile.fg} opacity={0.72} />
+      <rect x="196" y="148" width="120" height="56" fill={tile.step} opacity={tile.stepOpacity} />
+      {badge === null ? null : (
+        <>
+          <rect x="272" y="272" width="198" height="198" fill={tile.tile} />
+          <rect x="286" y="286" width="170" height="170" fill={badge.fill} />
+          <text
+            x="371"
+            y="371"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={badge.text}
+            fontWeight={800}
+            fontSize={badgeFontSize(badge.initials)}
+            style={{ fontFamily: "var(--font-sans)" }}
+          >
+            {badge.initials}
+          </text>
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** The 16-unit tab icon; `need` turns the top step yellow (a light tile gives way to Ink so it reads). */
+export function FaviconArt({ drawn, ink, need, size }: { drawn: DrawnIcon; ink: DrawnIcon["tile"]; need: boolean; size: number }) {
+  const tile = need && isLightTile(drawn.tile) ? ink : drawn.tile;
+  const badgeFill = drawn.badge === null ? null : need && isLightTile(drawn.tile) ? "#ffffff" : drawn.badge.fill;
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className="block shrink-0">
+      <rect width="16" height="16" fill={tile.tile} />
+      <rect x="2" y="11" width="12" height="2" fill={tile.fg} />
+      <rect x="4" y="7" width="8" height="2" fill={tile.fg} opacity={0.72} />
+      <rect x="6" y="3" width="4" height="2" fill={need ? NEED : tile.fg} opacity={need ? 1 : 0.44} />
+      {badgeFill === null ? null : (
+        <>
+          <rect x="8" y="8" width="8" height="8" fill={tile.tile} />
+          <rect x="9" y="9" width="7" height="7" fill={badgeFill} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function Preview({ icon, choice }: { icon: AppIcon; choice: AppIconSettings }) {
+  const drawn = drawIcon(icon, choice);
+  const ink = icon.palette[0];
+  if (drawn === null || ink === undefined) return null;
+  const figure = "flex flex-col items-center gap-1.5";
+  const caption = "font-mono text-meta-sm text-muted";
+  return (
+    <div className="flex items-end gap-5 border border-line bg-panel p-4" role="img" aria-label={previewLabel(drawn)}>
+      <figure className={figure}>
+        <AppIconArt drawn={drawn} size={96} />
+        <figcaption className={caption}>app</figcaption>
+      </figure>
+      <figure className={figure}>
+        <AppIconArt drawn={drawn} size={48} />
+        <figcaption className={caption}>dock</figcaption>
+      </figure>
+      <figure className={figure}>
+        <FaviconArt drawn={drawn} ink={ink} need={false} size={16} />
+        <figcaption className={caption}>tab</figcaption>
+      </figure>
+      <figure className={figure}>
+        <FaviconArt drawn={drawn} ink={ink} need size={16} />
+        <figcaption className={caption}>needs input</figcaption>
+      </figure>
+    </div>
+  );
+}
+
+function previewLabel(d: DrawnIcon): string {
+  const badge = d.badge === null ? "" : ` with a ${d.badge.initials} badge`;
+  return `${d.tile.name} tile${badge}`;
+}
+
+function styleHint(style: AppIconStyle, icon: AppIcon): string {
+  switch (style) {
+    case "default":
+      return icon.defaultDrawn.style === "tile_badge" ? "This development server's Lemon tile with a DEV badge." : "The ink tile.";
+    case "tile":
+      return "Colors the tile.";
+    case "badge":
+      return "Keeps the ink tile and adds a colored badge with initials.";
+    case "tile_badge":
+      return "Colors the tile and adds a badge with initials.";
+  }
+}
+
+/** The App icon panel. Every pick saves at once; a later pick wins over an earlier one still on its way. */
+export function AppIconCard() {
+  const q = useAppIcon();
+  const set = useSetAppIcon();
+  const qc = useQueryClient();
+  const shared = useSharedAccount() !== null;
+  const [draft, setDraft] = useState<AppIconSettings | null>(null);
+  const seq = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const icon = q.data;
+  const choice: AppIconSettings | null = draft ?? (icon === undefined ? null : { style: icon.style, color: icon.color, initials: icon.initials });
+
+  const apply = (next: AppIconSettings) => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    seq.current += 1;
+    const mine = seq.current;
+    setDraft(next);
+    set.mutate(next, {
+      onSettled: () => {
+        if (seq.current !== mine) return;
+        setDraft(null);
+        void qc.invalidateQueries({ queryKey: keys.appIcon });
+      },
+    });
+  };
+  const typeInitials = (next: AppIconSettings) => {
+    clearTimeout(timer.current);
+    setDraft(next);
+    timer.current = setTimeout(() => apply(next), INITIALS_DELAY_MS);
+  };
+
+  const editable = icon?.canEdit === true;
+  return (
+    <Panel title="App icon" meta="this server · every device">
+      <QueryState isPending={q.isPending} error={q.error} hasData={icon !== undefined}>
+        {icon === undefined || choice === null ? null : (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+              <Preview icon={icon} choice={choice} />
+              <div className="flex min-w-0 flex-1 basis-64 flex-col gap-3.5">
+                <FieldGroup label="Style" start disabled={!editable} hint={styleHint(choice.style, icon)}>
+                  <Segmented
+                    label="Icon style"
+                    options={STYLE_OPTIONS}
+                    value={choice.style}
+                    onChange={(style) => apply(withStyle(choice, style, icon.palette))}
+                  />
+                </FieldGroup>
+                {choice.style === "default" ? null : (
+                  <FieldGroup label={choice.style === "badge" ? "Badge color" : "Tile color"} disabled={!editable}>
+                    <SwatchPicker
+                      label={choice.style === "badge" ? "Badge color" : "Tile color"}
+                      value={choice.color}
+                      disabled={!editable}
+                      onChange={(color) => apply({ ...choice, color })}
+                      options={icon.palette.map((s, i) => ({
+                        value: s.id,
+                        name: s.name,
+                        fill: s.tile,
+                        fg: s.fg,
+                        // A badge on the ink tile needs a color of its own.
+                        disabled: choice.style === "badge" && i === 0,
+                      }))}
+                    />
+                  </FieldGroup>
+                )}
+                {hasBadge(choice.style) ? (
+                  <Field label="Initials" hint={`Blank uses ${icon.autoInitials} from ${icon.label || "the machine name"}.`}>
+                    {(id) => (
+                      <div className="w-24">
+                        <Input
+                          id={id}
+                          className="font-mono uppercase"
+                          value={choice.initials}
+                          placeholder={icon.autoInitials}
+                          maxLength={MAX_INITIALS}
+                          autoComplete="off"
+                          spellCheck={false}
+                          disabled={!editable}
+                          onChange={(e) => typeInitials({ ...choice, initials: cleanInitials(e.target.value) })}
+                          onBlur={() => {
+                            if (timer.current !== undefined && draft !== null) apply(draft);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
+              </div>
+            </div>
+            <Hint>
+              {icon.customized ? (
+                <>
+                  Tabs and the installed app read <span className="font-mono text-fg">{icon.name}</span>.{" "}
+                </>
+              ) : null}
+              Changes apply at once to every tab, installed app and desktop window of this server. An installed app takes a
+              new icon when the browser next checks it; on iPhone and iPad, add stage to the Home Screen again.
+              {shared ? " On a shared server the icon and machine name are public." : ""}
+            </Hint>
+            {editable ? null : <Hint>Only admins can change the app icon.</Hint>}
+            <ErrorText error={set.error} />
+          </div>
+        )}
+      </QueryState>
+    </Panel>
+  );
+}

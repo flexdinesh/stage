@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -25,6 +25,7 @@ export const keys = {
   task: ["task"],
   snippets: ["snippets"],
   preferences: ["preferences"],
+  appIcon: ["app-icon"],
   me: ["me"],
   health: ["health"],
   agentSetup: ["agent-setup"],
@@ -86,7 +87,8 @@ export function useRenameMachine() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, label }: { id: number; label: string }) => api.renameMachine(id, label),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines }),
+    // The local machine's label names the app and derives its badge initials.
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.machines }), qc.invalidateQueries({ queryKey: keys.appIcon })]),
   });
 }
 
@@ -617,6 +619,22 @@ export const usePreferences = () => {
   const api = useApi();
   return useQuery({ queryKey: keys.preferences, queryFn: api.preferences, refetchInterval: false, staleTime: 30_000 });
 };
+
+/** The server's app icon (Settings > General); changes only from Settings or a machine rename, so no polling. */
+export const useAppIcon = () => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.appIcon, queryFn: api.appIcon, refetchInterval: false, staleTime: 60_000 });
+};
+
+/** Applies an app icon choice at once; the response is the new state. */
+export function useSetAppIcon() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: AppIconSettings) => api.setAppIcon(settings),
+    onSuccess: (icon) => qc.setQueryData(keys.appIcon, icon),
+  });
+}
 
 // The acting user (GET /api/me); fixed until sign-in exists, so no polling.
 export const useMe = () => {

@@ -1,0 +1,74 @@
+package serve_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// The app icon files and manifest are drawn by the server (ahead of the
+// embedded UI's copies), public, and follow the stored icon choice.
+func TestAppIconRoutes(t *testing.T) {
+	isolate(t)
+	data := t.TempDir()
+	i := start(t, cfg(t, data, freePort(t)), newT3())
+	a := i.ready.Listeners[0]
+	hc, base := httpFor(a)
+	get := func(path string) *http.Response {
+		t.Helper()
+		res, err := hc.Get(base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	for path, typ := range map[string]string{
+		"/favicon.svg":                 "image/svg+xml",
+		"/favicon-need.svg":            "image/svg+xml",
+		"/icons/icon-192.png":          "image/png",
+		"/icons/icon-maskable-512.png": "image/png",
+		"/icons/apple-touch-icon.png":  "image/png",
+	} {
+		if res := get(path); res.StatusCode != 200 || res.Header.Get("Content-Type") != typ || res.Header.Get("ETag") == "" {
+			t.Fatalf("%s: %d %v", path, res.StatusCode, res.Header)
+		}
+	}
+	manifest := func() (name, src string) {
+		t.Helper()
+		var m struct {
+			Name  string `json:"name"`
+			Icons []struct {
+				Src string `json:"src"`
+			} `json:"icons"`
+		}
+		body, err := io.ReadAll(get("/manifest.webmanifest").Body)
+		if err != nil || json.Unmarshal(body, &m) != nil || len(m.Icons) == 0 {
+			t.Fatalf("manifest %s, %v", body, err)
+		}
+		return m.Name, m.Icons[0].Src
+	}
+	name, src := manifest()
+	if name != "stage" || !strings.Contains(src, "?v=") {
+		t.Fatalf("stock manifest %q %q", name, src)
+	}
+	req, _ := http.NewRequest(http.MethodPut, base+"/api/appearance/icon", strings.NewReader(`{"style":"tile","color":"teal","initials":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("PUT icon %d", res.StatusCode)
+	}
+	if name2, src2 := manifest(); !strings.HasPrefix(name2, "stage · ") || src2 == src {
+		t.Fatalf("customized manifest %q %q", name2, src2)
+	}
+	if err := i.stop(t); err != nil {
+		t.Fatal(err)
+	}
+	free(t, data)
+}
