@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentSetupView } from "../src/lib/agentSetup.ts";
+import { agentSetupTabs, agentSetupView } from "../src/lib/agentSetup.ts";
 
 const machines = [
   { kind: "local", label: "dee-desktop" },
@@ -46,4 +46,58 @@ test("shared mode hides HTTP MCP", () => {
 test("an address with shell characters is quoted", () => {
   const v = agentSetupView({ machines, shared: false, desktopLocal: false, mcpLink: "https://host/a b/mcp" });
   assert.equal(v.http?.claudeCommand, "claude mcp add --scope user --transport http stage 'https://host/a b/mcp'");
+});
+
+const hostsAt = (ms, desktopLocal) => agentSetupView({ machines: ms, shared: false, desktopLocal, mcpLink: "http://h/mcp" }).hosts;
+
+test("the method list's short where: server, this machine, and workers when any", () => {
+  assert.equal(hostsAt(machines, false), "server · workers");
+  assert.equal(hostsAt(machines.slice(0, 1), false), "server");
+  assert.equal(hostsAt([], false), "server");
+  assert.equal(hostsAt(machines.slice(0, 1), true), "this machine");
+  assert.equal(hostsAt(machines, true), "this machine · workers");
+});
+
+const setup = {
+  cli: "stage",
+  skillCommand: "npx skills add flexdinesh/stage -g",
+  skillUpdateCommand: "npx skills update",
+  snippet: "## Stage (task queue)\n",
+  instructionFiles: ["~/.claude/CLAUDE.md", "~/.codex/AGENTS.md"],
+  mcpCommand: "stage setup --mcp",
+  opencodeMcpCommand: "opencode mcp add stage -- stage mcp",
+};
+
+const pairs = (tabs) => tabs.map((t) => [t.label, t.command]);
+
+test("tabs list each distinct command once, named by who it serves", () => {
+  const view = agentSetupView({ machines, shared: false, desktopLocal: false, mcpLink: "https://stage.example.ts.net/mcp" });
+  const tabs = agentSetupTabs(setup, view);
+  assert.deepEqual(pairs(tabs.instructions), [
+    ["~/.claude/CLAUDE.md", setup.snippet],
+    ["~/.codex/AGENTS.md", setup.snippet],
+  ]);
+  assert.deepEqual(pairs(tabs.http ?? []), [
+    ["Claude Code", "claude mcp add --scope user --transport http stage https://stage.example.ts.net/mcp"],
+    ["Codex", "codex mcp add stage --url https://stage.example.ts.net/mcp"],
+    ["URL", "https://stage.example.ts.net/mcp"],
+  ]);
+  assert.deepEqual(pairs(tabs.stdio), [
+    ["Claude Code + Codex", "stage setup --mcp"],
+    ["OpenCode", "opencode mcp add stage -- stage mcp"],
+  ]);
+  for (const block of [tabs.instructions, tabs.http ?? [], tabs.stdio]) {
+    assert.equal(new Set(block.map((t) => t.id)).size, block.length, "tab ids are unique within a block");
+  }
+});
+
+test("no HTTP tabs without an HTTP address; stdio stays", () => {
+  for (const input of [
+    { shared: true, desktopLocal: false, mcpLink: "https://stage.example.com/mcp" },
+    { shared: false, desktopLocal: true, mcpLink: "stage://mcp" },
+  ]) {
+    const tabs = agentSetupTabs(setup, agentSetupView({ machines, ...input }));
+    assert.equal(tabs.http, null);
+    assert.equal(tabs.stdio.length, 2);
+  }
 });

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { usePlatform } from "../../platform/context.tsx";
 import { IconCheck } from "../icons.tsx";
 import { Button, type IconComponent, type Variant } from "./button.tsx";
+import { cx } from "./cx.ts";
+import { rovingIndex } from "./overlay.tsx";
 
 export type CopyStatus = "idle" | "copied" | "failed";
 
@@ -68,6 +70,64 @@ export function CommandBox({ command }: { command: string }) {
     <div className="flex items-start gap-2 border border-line bg-panel px-3 py-2">
       <code className="min-w-0 flex-1 font-mono text-detail wrap-anywhere text-fg">{command}</code>
       <CopyButton text={command} label="Copy" />
+    </div>
+  );
+}
+
+/**
+ * A command that differs by tool, one tab per variant (like npm | pnpm | bun in package docs), in the CommandBox well.
+ * The header holds the tabs (arrow keys, Home and End move between them) and Copy for the shown command.
+ */
+export function CommandTabs({ label, tabs }: { label: string; tabs: readonly { id: string; label: string; command: string }[] }) {
+  const base = useId();
+  const [picked, setPicked] = useState(tabs[0]?.id);
+  const list = useRef<HTMLDivElement>(null);
+  const at = Math.max(0, tabs.findIndex((t) => t.id === picked));
+  const current = tabs[at];
+  if (current === undefined) return null;
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const key = e.key === "ArrowRight" ? "ArrowDown" : e.key === "ArrowLeft" ? "ArrowUp" : e.key;
+    const next = rovingIndex(key, at, tabs.length);
+    if (next === null) return;
+    const tab = tabs[next];
+    if (tab === undefined) return;
+    e.preventDefault();
+    setPicked(tab.id);
+    list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
+  return (
+    <div className="min-w-0 border border-line bg-panel">
+      <div className="flex items-center border-b border-line bg-surface">
+        <div ref={list} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 self-stretch overflow-x-auto [scrollbar-width:none]">
+          {tabs.map((t, i) => {
+            const selected = i === at;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`${base}-tab-${i}`}
+                aria-selected={selected}
+                aria-controls={`${base}-panel`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setPicked(t.id)}
+                className={cx(
+                  "min-h-control shrink-0 border-r border-line px-2.5 font-mono text-meta-sm whitespace-nowrap transition-colors duration-150",
+                  selected ? "text-fg shadow-[inset_0_-2px_var(--accent)]" : "text-muted hover:bg-panel hover:text-fg",
+                )}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex shrink-0 items-center px-1">
+          <CopyButton text={current.command} label="Copy" accessibleLabel={`Copy ${label}, ${current.label}`} />
+        </div>
+      </div>
+      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${at}`} className="px-3 py-2">
+        <code className="block font-mono text-detail whitespace-pre-wrap wrap-anywhere text-fg">{current.command}</code>
+      </div>
     </div>
   );
 }

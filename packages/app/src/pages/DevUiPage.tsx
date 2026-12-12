@@ -23,6 +23,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  ChoiceList,
   ChoiceRow,
   Chip,
   Combobox,
@@ -30,6 +31,7 @@ import {
   CornerBadge,
   CopyButton,
   CommandBox,
+  CommandTabs,
   Detail,
   Details,
   DisclosureButton,
@@ -341,6 +343,7 @@ export function DevUiPage() {
   const [folded, setFolded] = useState(false);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
+  const [way, setWay] = useState<"cli" | "mcp">("cli");
 
   return (
     <div className="flex flex-col gap-8 pb-12">
@@ -489,6 +492,17 @@ export function DevUiPage() {
               <ChoiceRow control={<Radio name="dev-ui-radio" checked={radio === "b"} onChange={() => setRadio("b")} />} detail="auto · same path">
                 New worktree
               </ChoiceRow>
+            </FieldGroup>
+            <FieldGroup label="ChoiceList" hint="Ways to do one thing; the picked row opens its body.">
+              <ChoiceList
+                label="Method"
+                value={way}
+                onChange={setWay}
+                options={[
+                  { value: "cli", label: "CLI + skill", description: "Recommended. Agents learn the full workflow.", meta: "server · workers", body: <CommandBox command="npx skills add flexdinesh/stage -g" /> },
+                  { value: "mcp", label: "MCP", description: "Stage tools in any MCP client.", meta: "any machine", body: <CommandBox command="stage setup --mcp" /> },
+                ]}
+              />
             </FieldGroup>
           </div>
         </Panel>
@@ -716,6 +730,14 @@ export function DevUiPage() {
               <CopyButton text="stage worker" label="Copy" />
             </div>
             <CommandBox command="t3 pair" />
+            <CommandTabs
+              label="Install"
+              tabs={[
+                { id: "npm", label: "npm", command: "npm install stage" },
+                { id: "pnpm", label: "pnpm", command: "pnpm add stage" },
+                { id: "bun", label: "bun", command: "bun add stage" },
+              ]}
+            />
           </div>
         </Panel>
         <Panel title="Resume command" meta="components/SessionAction.tsx · a waiting row's terminal handoff" flush>

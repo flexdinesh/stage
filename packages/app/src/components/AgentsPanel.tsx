@@ -1,17 +1,19 @@
-// Settings > General > Agents: how to set up coding agents with this Stage, by where the agent runs (lib/agentSetup.ts).
-// The commands and snippet come from the server (GET /api/agent-setup), the same text the CLI prints; Stage installs
-// none of it.
+// Settings > General > Agents: how to connect coding agents to this Stage, by method (CLI + skill, or MCP), each with
+// where it runs (lib/agentSetup.ts). The commands and snippet come from the server (GET /api/agent-setup), the same
+// text the CLI prints; Stage installs none of it.
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { keys, useMachines } from "../api/queries.ts";
-import { agentSetupView } from "../lib/agentSetup.ts";
+import { agentSetupTabs, agentSetupView } from "../lib/agentSetup.ts";
 import { useHostState } from "../lib/hostState.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { MachineText } from "./MachineText.tsx";
-import { CommandBox, CopyButton, ExternalLink, Hint, Panel, QueryState } from "./ui.tsx";
+import { ChoiceList, CommandBox, CommandTabs, ExternalLink, Hint, Panel, QueryState, SubHeading } from "./ui.tsx";
 
 const AGENTS_DOCS_URL = "https://stage.hoplabs.dev/docs/guides/agents";
 const WORKERS_DOCS_URL = "https://stage.hoplabs.dev/docs/usage/workers";
+
+type Method = "cli" | "mcp";
 
 export function AgentsPanel() {
   const api = useApi();
@@ -20,6 +22,7 @@ export function AgentsPanel() {
   const setup = useQuery({ queryKey: keys.agentSetup, queryFn: api.agentSetup, refetchInterval: false });
   const health = useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: false });
   const { machines } = useMachines();
+  const [method, setMethod] = useState<Method>("cli");
   const s = setup.data;
   const view = agentSetupView({
     machines,
@@ -27,54 +30,84 @@ export function AgentsPanel() {
     desktopLocal: host !== null && host.target.kind === "local",
     mcpLink: links.stageLink("/mcp"),
   });
+  const tabs = s === undefined ? null : agentSetupTabs(s, view);
+  const elsewhere = (
+    <>
+      {view.shared
+        ? "Agents on other machines join it as a worker, or connect with an agent credential."
+        : "Agents on other machines join it as a worker."}{" "}
+      <ExternalLink href={WORKERS_DOCS_URL}>Workers</ExternalLink>
+    </>
+  );
   return (
-    <Panel title="Agents">
+    <Panel title="Connect your agents to Stage">
       <QueryState isPending={setup.isPending} error={setup.error} hasData={s !== undefined}>
-        {s === undefined ? null : (
-          <div className="flex flex-col gap-4">
-            <section className="flex flex-col gap-2.5">
-              <h3 className="text-small font-medium text-fg">On a machine with Stage</h3>
-              <Hint>
-                Run these on <MachineText text={view.where} machine={view.machines} />, where your agents run with the <code className="font-mono">{s.cli}</code> CLI.
-                {view.thisMachine ? null : " Not on the device you are viewing this from, unless it is one of them."}
-              </Hint>
-              <Step label="Stage skill">
-                <CommandBox command={s.skillCommand} />
-                <Hint>Drop -g to install it for one project. {s.skillUpdateCommand} refreshes it.</Hint>
-              </Step>
-              <Step label={`Add to ${s.instructionFiles.join(" or ")}`}>
-                <div className="flex items-start gap-2 border border-line bg-panel px-3 py-2">
-                  <pre className="min-w-0 flex-1 font-mono text-detail whitespace-pre-wrap break-words text-fg">{s.snippet}</pre>
-                  <CopyButton text={s.snippet} label="Copy" accessibleLabel="Copy instructions snippet" />
-                </div>
-              </Step>
-              <Step label="Stdio MCP, optional">
-                <CommandBox command={s.mcpCommand} />
-                <Hint>Registers it with Claude Code and Codex. OpenCode:</Hint>
-                <CommandBox command={s.opencodeMcpCommand} />
-              </Step>
-            </section>
-            <section className="flex flex-col gap-2.5 border-t border-line pt-3">
-              <h3 className="text-small font-medium text-fg">On any other machine</h3>
-              {view.http === null ? (
-                <Hint>
-                  {view.shared
-                    ? "Join it as a worker, or connect with an agent credential."
-                    : "Join it as a worker to give its agents the CLI, the skill and stdio MCP."}{" "}
-                  <ExternalLink href={WORKERS_DOCS_URL}>Workers</ExternalLink>
-                </Hint>
-              ) : (
-                <>
-                  <Hint>Connect over HTTP MCP to the address this page uses, or join it as a worker for the CLI and the skill.</Hint>
-                  <Step label="HTTP MCP">
-                    <CommandBox command={view.http.url} />
-                    <CommandBox command={view.http.claudeCommand} />
-                    <CommandBox command={view.http.codexCommand} />
-                    <Hint>Add ?profile=runner for only the tools that work tasks.</Hint>
-                  </Step>
-                </>
-              )}
-            </section>
+        {s === undefined || tabs === null ? null : (
+          <div className="flex flex-col gap-3">
+            <Hint>Agents reach Stage through the CLI and skill, or over MCP. Pick how.</Hint>
+            <ChoiceList<Method>
+              label="How agents connect"
+              value={method}
+              onChange={setMethod}
+              options={[
+                {
+                  value: "cli",
+                  label: "CLI + skill",
+                  description: "Recommended. Agents learn the full Stage workflow.",
+                  meta: view.hosts,
+                  body: (
+                    <div className="flex flex-col gap-3.5">
+                      <Hint>
+                        Run on <MachineText text={view.where} machine={view.machines} />, where your agents run with the{" "}
+                        <code className="font-mono">{s.cli}</code> CLI.
+                        {view.thisMachine ? null : " Not on the device you are viewing this from, unless it is one of them."}
+                      </Hint>
+                      <ol className="flex flex-col gap-3.5">
+                        <NumberedStep n={1} title="Install the Stage skill">
+                          <CommandBox command={s.skillCommand} />
+                          <Hint>
+                            Drop -g to install it for one project. <code className="font-mono">{s.skillUpdateCommand}</code> refreshes it.
+                          </Hint>
+                        </NumberedStep>
+                        <NumberedStep n={2} title="Add to your agent's global instructions">
+                          <CommandTabs label="Instructions snippet" tabs={tabs.instructions} />
+                        </NumberedStep>
+                      </ol>
+                      <Hint>
+                        Agent on another machine? {view.http === null ? "Join it as a worker." : "Join it as a worker, or use MCP."}{" "}
+                        <ExternalLink href={WORKERS_DOCS_URL}>Workers</ExternalLink>
+                      </Hint>
+                    </div>
+                  ),
+                },
+                {
+                  value: "mcp",
+                  label: "MCP",
+                  description:
+                    view.http === null ? "Stage tools in any MCP client, over stdio." : "Stage tools in any MCP client. Nothing to install over HTTP.",
+                  meta: view.http === null ? view.hosts : "any machine",
+                  body: (
+                    <div className="flex flex-col gap-3.5">
+                      {tabs.http === null ? (
+                        <Hint>{elsewhere}</Hint>
+                      ) : (
+                        <section className="flex flex-col gap-2">
+                          <SubHeading title="From any machine" meta="HTTP" />
+                          <CommandTabs label="HTTP MCP" tabs={tabs.http} />
+                          <Hint>
+                            Add <code className="font-mono">?profile=runner</code> to the URL for only the tools that work tasks.
+                          </Hint>
+                        </section>
+                      )}
+                      <section className="flex flex-col gap-2 border-t border-line pt-3">
+                        <SubHeading title="On a machine with Stage" meta="stdio" />
+                        <CommandTabs label="Stdio MCP" tabs={tabs.stdio} />
+                      </section>
+                    </div>
+                  ),
+                },
+              ]}
+            />
             <Hint>
               <ExternalLink href={AGENTS_DOCS_URL}>Agents that queue work</ExternalLink>
             </Hint>
@@ -85,11 +118,16 @@ export function AgentsPanel() {
   );
 }
 
-function Step({ label, children }: { label: string; children: ReactNode }) {
+function NumberedStep({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-meta text-muted">{label}</span>
-      {children}
-    </div>
+    <li className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5">
+      <span aria-hidden className="grid size-5 place-items-center border border-line-strong font-mono text-meta text-fg">
+        {n}
+      </span>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <span className="text-small leading-5 font-medium text-fg">{title}</span>
+        {children}
+      </div>
+    </li>
   );
 }

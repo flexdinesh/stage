@@ -151,6 +151,42 @@ export function ChoiceRow({
   );
 }
 
+/**
+ * Ways to do one thing, as square radio rows in one ruled box: each names the way, says when to pick it and where it
+ * applies (mono meta); the picked row opens its `body` below it.
+ */
+export function ChoiceList<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { value: T; label: string; description?: ReactNode; meta?: ReactNode; body: ReactNode }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 border border-line">
+      <legend className="sr-only">{label}</legend>
+      {options.map((o, i) => (
+        <div key={o.value} className={cx(i > 0 && "border-t border-line")}>
+          <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors duration-150 hover:bg-panel">
+            <Radio name={name} className="mt-0.5" checked={o.value === value} onChange={() => onChange(o.value)} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-small font-medium text-fg">{o.label}</span>
+              {o.description === undefined ? null : <span className="block text-small text-muted">{o.description}</span>}
+            </span>
+            {o.meta === undefined ? null : <span className="mt-0.5 shrink-0 font-mono text-meta text-muted">{o.meta}</span>}
+          </label>
+          {o.value === value ? <div className="border-t border-line p-3">{o.body}</div> : null}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Joined button group for small enumerations (runtime mode, time window). */
 export function Segmented<T extends string>({
   options,
