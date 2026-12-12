@@ -1,9 +1,12 @@
-import { PreviousConnections } from "../components/ConnectionRows.tsx";
+import { PreviousConnections, useTargetConnection } from "../components/ConnectionRows.tsx";
+import { useConnectionAvailability } from "../components/LaunchGate.tsx";
+import { connectionSettingsPath } from "../lib/connectionAvailability.ts";
 // Settings: three tabs, each its own route (lib/settings.ts). General: user, theme, Info.
 // Connections: machines and their harness connections (components/Machines.tsx), each with its new-task defaults.
 // Notifications: events and this device's delivery.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { invalidateWork, keys, useHarnesses, useMachines, useMe, usePreferences } from "../api/queries.ts";
 import { type NotificationEvent, type Preferences } from "../api/types.ts";
@@ -34,6 +37,7 @@ import {
   Segmented,
   SubHeading,
   TabNav,
+  TextLink,
   type ChipTone,
 } from "../components/ui.tsx";
 import { HTTPS_DOCS_URL, type PushState } from "../lib/push.ts";
@@ -303,7 +307,7 @@ function ThemeCard() {
 }
 
 /** Settings' title, meta and tabs; each tab is its own route. */
-function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: string; actions?: ReactNode }) {
+function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: ReactNode; actions?: ReactNode }) {
   const alert = useStatusAlert();
   const shared = useSharedAccount();
   const items = settingsTabs(shared !== null).map((t) => ({
@@ -363,13 +367,45 @@ export function SettingsConnectionsPage() {
       await Promise.all([invalidateWork(qc), qc.invalidateQueries({ queryKey: keys.projects }), ...statuses]);
     },
   });
-  const connections = machines.reduce((n, m) => n + connectedRows(connectionRows(m, harnesses.connection)).length, 0);
-  const counts = data === undefined ? "" : ` · ${count(machines.length, "machine")} · ${count(connections, "connection")} · synced every 5 min`;
+  const { broken: attention } = useConnectionAvailability();
+  const rows = machines.flatMap((m) => connectionRows(m, harnesses.connection));
+  const connections = connectedRows(rows).length;
+  const firstAttention = attention[0];
+  // A link (a picker's Fix in Settings, this header) outlines its row until the page is used.
+  const targetId = useTargetConnection();
+  const [, setParams] = useSearchParams();
+  useEffect(() => {
+    if (targetId === null) return;
+    const clear = () => setParams((params) => {
+      params.delete("connection");
+      return params;
+    }, { replace: true });
+    window.addEventListener("pointerdown", clear, { once: true });
+    window.addEventListener("keydown", clear, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", clear);
+      window.removeEventListener("keydown", clear);
+    };
+  }, [targetId, setParams]);
+  const meta = data === undefined ? settingsTabLabel("connections") : (
+    <>
+      {settingsTabLabel("connections")} · {count(machines.length, "machine")} · {count(connections, "connection")}
+      {firstAttention === undefined ? null : (
+        <>
+          {" · "}
+          <TextLink to={connectionSettingsPath(firstAttention)} variant="rest" className="text-need-fg">
+            {attention.length} {attention.length === 1 ? "needs" : "need"} attention
+          </TextLink>
+        </>
+      )}
+      {" · synced every 5 min"}
+    </>
+  );
   return (
     <>
       <SettingsHeader
         tab="connections"
-        meta={`${settingsTabLabel("connections")}${counts}`}
+        meta={meta}
         actions={
           <>
             <Button busy={sync.isPending} onClick={() => sync.mutate()} title="Refresh workspace inventory and tracked sessions (also every 5 minutes)">

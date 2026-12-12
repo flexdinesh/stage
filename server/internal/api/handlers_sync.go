@@ -51,7 +51,9 @@ func (s *server) inventoryStatus(c db.HarnessConnection, refresh db.WorkspaceRef
 	switch {
 	case !c.Active:
 		state = "retired"
-	case !s.Engine.Connections.Online(c.MachineID) || adapterErr != nil:
+	case !s.Engine.Connections.Online(c.MachineID):
+		state = "offline"
+	case adapterErr != nil:
 		state = "unavailable"
 	case s.Engine.Discovery.RefreshingInventory(c.ID):
 		state = "refreshing"
@@ -87,7 +89,10 @@ func (s *server) workspaces(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	status := s.inventoryStatus(c, refresh)
-	if status.State != "ready" {
+	// An offline machine keeps its last complete inventory choosable: work can
+	// be planned there and starts once the machine is back.
+	lastKnown := status.State == "offline" && refresh.LastError == nil && refresh.RefreshedAt != nil
+	if status.State != "ready" && !lastKnown {
 		for i := range ws {
 			ws[i].Available = false
 		}

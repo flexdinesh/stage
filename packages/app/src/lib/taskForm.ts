@@ -31,7 +31,9 @@ function byLastTask(a: Workspace, b: Workspace) {
 }
 
 function listedTaskWorkspaces(inventory: WorkspaceInventory | undefined, connectionId: number, projectId: number | undefined) {
-  if (inventory?.inventory?.state !== "ready") return [];
+  // Offline: the machine's last complete inventory (the server marks it unavailable when that refresh failed).
+  const state = inventory?.inventory?.state;
+  if (inventory === undefined || (state !== "ready" && state !== "offline")) return [];
   const inProject = (row: Workspace) => Number(row.groupProjectId === projectId);
   return inventory.workspaces.filter((row): row is SelectableWorkspace => (
     row.connectionId === connectionId && row.available && !row.harnessArchived && !!row.workspaceId
@@ -192,6 +194,11 @@ export function taskUpdateBody(s: {
   const body: UpdateTaskRequest = { ...taskEditChanges(baseline, { ...s.template, attachmentIds: s.attachmentIds }), ...review };
   if (s.runBy !== null && s.runBy !== s.before.runBy) body.runBy = s.runBy;
   return body;
+}
+
+/** Going offline parks a new task. A schedule can still be saved for a future run. */
+export function planningMode(mode: "now" | "backlog" | "repeat", offline: boolean) {
+  return offline && mode === "now" ? "backlog" : mode;
 }
 
 /**

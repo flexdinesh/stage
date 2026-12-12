@@ -5,14 +5,14 @@ import { createContext, useContext, type ReactNode } from "react";
 import { connectionCapabilityOptions, keys, useConnections, useDestinations, useHarnesses, useInvalidateWork, useMachines } from "../api/queries.ts";
 import { useApi } from "../platform/context.tsx";
 import { useConnectionStatuses } from "../harnesses/index.ts";
-import type { StartTreeResponse, Task } from "../api/types.ts";
+import type { HarnessConnection, StartTreeResponse, Task } from "../api/types.ts";
+import { connectionAvailability, connectionChoices, connectionSettingsPath, type ConnectionAvailability } from "../lib/connectionAvailability.ts";
 import { statusTargets, type HarnessSummary } from "../lib/connections.ts";
 import { NO_HARNESS_BLOCK, connectionBlock, launchBlock, operationReason, readyBlocked, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
 import { canStart, canStop } from "../lib/tasks.ts";
 import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
-import { SETTINGS_PATH } from "../lib/settings.ts";
 import { MachineText } from "./MachineText.tsx";
 import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 
@@ -21,16 +21,22 @@ export type LaunchGate = (t: LaunchTarget) => LaunchBlock | null;
 
 /** Null `connectionId`: no harness yet, so every operation is blocked. */
 type OperationGate = (connectionId: number | null, operation: SessionOperation) => LaunchBlock | null;
+type Availability = (connection: HarnessConnection | undefined) => ConnectionAvailability;
+type Picker = ReturnType<typeof connectionChoices<HarnessConnection>> & { availability: Availability };
 const CHECKING: LaunchBlock = { kind: "operation", reason: "Checking harness capabilities.", fix: null };
-const LaunchGateContext = createContext<{ launch: LaunchGate; operation: OperationGate }>({
+const LaunchGateContext = createContext<{ launch: LaunchGate; operation: OperationGate; picker: Picker }>({
   launch: () => CHECKING,
   operation: () => CHECKING,
+  picker: { availability: () => ({ kind: "hidden" }), choices: [], broken: [], sole: undefined },
 });
 
 export const useLaunchGate = (): LaunchGate => useContext(LaunchGateContext).launch;
 export const useOperationGate = (): OperationGate => useContext(LaunchGateContext).operation;
 /** A ready task its connection cannot launch reads backlog; one with no harness yet stays ready (readyBlocked). */
 export const useReadyBlocked = (task: LaunchTarget): boolean => readyBlocked(task, useLaunchGate()(task));
+
+/** Each connection's availability for new work (connectionAvailability), from the live statuses the gate reads. */
+export const useConnectionAvailability = (): Picker => useContext(LaunchGateContext).picker;
 
 export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -46,6 +52,9 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     { poll: false },
   );
   const byId = new Map<number, HarnessSummary>(reads.map(({ connection, view }) => [connection.connectionId, view.summary]));
+  const availability: Availability = (c) => c === undefined ? { kind: "hidden" }
+    : connectionAvailability(c, machines.find((m) => m.id === c.machineId), byId.get(c.id));
+  const picker = { availability, ...connectionChoices(harnesses.activeList, availability, loaded ? machines : []) };
   const configured = connections.data?.connections.filter((c) => c.active && c.configured) ?? [];
   const capabilities = useQueries({
     queries: configured.map((c) => {
@@ -68,7 +77,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
       live: byId.get(id),
       name: withMachine(harnesses.name(id), tag),
       where: tag === undefined ? "" : `on ${tag}`,
-      settings: SETTINGS_PATH.connections,
+      settings: connectionSettingsPath(id),
     };
   };
   const operation: OperationGate = (id, op) => {
@@ -93,7 +102,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
       destinationError: destinations.data?.destinations === undefined && !destinations.isPending,
     }) ?? operation(id, "launch");
   };
-  return <LaunchGateContext.Provider value={{ launch, operation }}>{children}</LaunchGateContext.Provider>;
+  return <LaunchGateContext.Provider value={{ launch, operation, picker }}>{children}</LaunchGateContext.Provider>;
 }
 
 export function useStartTask(task: Task | undefined, onStarted?: () => void) {

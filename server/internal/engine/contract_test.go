@@ -45,7 +45,11 @@ func (f *documentHarness) Features(context.Context) (execution.Capabilities, err
 			execution.OpQueue:    {Reason: "Documents do not queue messages."},
 			execution.OpActivity: {Reason: "Recent activity is in Documents."},
 		}),
-		Models: []execution.Model{{Choice: execution.Choice{ID: "brain-7", Label: "Brain seven", Availability: execution.Availability{Available: true}}, Permissions: []execution.Choice{{ID: "reviewed"}}}},
+		Modes: []execution.Choice{{ID: "compose", Availability: execution.Availability{Available: true}}},
+		Models: []execution.Model{{
+			Choice:      execution.Choice{ID: "brain-7", Label: "Brain seven", Availability: execution.Availability{Available: true}},
+			Permissions: []execution.Choice{{ID: "reviewed", Availability: execution.Availability{Available: true}}},
+		}},
 	}, nil
 }
 
@@ -308,6 +312,16 @@ func TestContractOptionalCapabilitiesAndOfflineDoNotClaim(t *testing.T) {
 		fake.offline = true
 		if _, err := svc.Coordinator.StartTask(t.Context(), task.ID); err == nil {
 			t.Fatal("offline launch allowed")
+		}
+		fake.offline = false
+		// A choice saved without a live catalog must be checked before dispatch,
+		// even when the harness has no workspace-specific capabilities.
+		patch := db.TaskPatch{ExecutionConfig: db.Optional[execution.Config]{Set: true, V: execution.Config{Mode: "unknown"}}}
+		if _, err := store.UpdateTask(t.Context(), task.ID, patch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Coordinator.StartTask(t.Context(), task.ID); err == nil || !strings.Contains(err.Error(), "interaction mode unknown") {
+			t.Fatalf("unsupported mode: %v", err)
 		}
 		got, _ := store.GetTask(t.Context(), task.ID)
 		if got.State != db.StateBacklog || got.LaunchAttempt != 0 || fake.created != 0 {

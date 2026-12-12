@@ -41,11 +41,12 @@ function Part({ children, first = false }: { children: ReactNode; first?: boolea
 
 /** The task's run line, its labels read from its connection's capabilities. */
 export function TaskRunLine({ task, className }: { task: RunTask; className?: string }) {
-  const { activeList } = useHarnesses();
+  const { connectedList } = useHarnesses();
   const config = task.executionConfig;
   // Labels come from the harness; a config with no choices has nothing to label.
   const caps = useConnectionCapabilities(task.connectionId, configChosen(config));
-  const shared = activeList.filter((c) => c.harness === task.harness).length > 1;
+  // Set-up connections only: a placeholder never set up shares no harness name with anything.
+  const shared = connectedList.filter((c) => c.harness === task.harness).length > 1;
   const [machine] = useConnectionMachines()(task.connectionId === null ? [] : [task.connectionId]);
   // A machine runs at most one active connection per harness, so its name already tells shared harnesses apart.
   return (

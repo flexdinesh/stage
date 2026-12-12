@@ -12,6 +12,7 @@ import {
 } from "../lib/workspaceAdd.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
+import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { IconMachine } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import {
@@ -21,7 +22,7 @@ import {
 const NO_CONNECTIONS: readonly HarnessConnection[] = [];
 
 /**
- * One add-workspace flow: the capable connections (every active one, or just `fixedConnection`), the chosen source and
+ * One add-workspace flow: the capable connections (every one that runs now, or just `fixedConnection`), the chosen source and
  * its input, and the request. `projectId` puts the new workspace in that project; omitted, Stage groups it.
  */
 export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnection?: number; projectId?: number }) {
@@ -29,9 +30,10 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const harnesses = useHarnesses();
   const { machines } = useMachines();
   const refresh = useInvalidateProjects();
-  const candidates = fixedConnection === undefined
-    ? harnesses.activeList
-    : harnesses.activeList.filter((c) => c.id === fixedConnection);
+  const { availability } = useConnectionAvailability();
+  // Adding asks the harness now: only connections that run now (a broken or offline one can't answer).
+  const candidates = harnesses.activeList.filter((c) =>
+    (fixedConnection === undefined || c.id === fixedConnection) && availability(c).kind === "runnable");
   const reads = useQueries({
     queries: (harnesses.loaded ? candidates : NO_CONNECTIONS).map((c) => ({
       ...connectionCapabilityOptions(api, c.id),

@@ -649,9 +649,16 @@ different root or connection has its own selector.
 
 `ready` means a complete refresh succeeded, including an empty result.
 `pending` means the connection has no refresh result yet. `refreshing` means
-a refresh is running. `stale`, `unavailable` and `retired` distinguish
-refresh failure, loss of access and replacement. These states can carry
-last-known rows with `available: false`. `refreshedAt` records the most
+a refresh is running. `stale`, `offline`, `unavailable` and `retired` distinguish
+refresh failure, an offline machine, loss of access and replacement. These
+states can carry last-known rows with `available: false`, except `offline`:
+its rows keep their availability from the last complete refresh (all
+unavailable when a refresh failed before the machine went offline), so work
+can be planned there. A failed refresh while the machine is offline is not
+recorded in `lastError`. A task or schedule pinned to an offline workspace
+defers model, mode, permission and option validation until launch. Adding
+images still requires a live capability check. Starting a pinned task returns
+409 `connection_unavailable` until the machine is back. `refreshedAt` records the most
 recent complete refresh and `lastError` records the most recent failure
 until a refresh succeeds. Live refresh can return 409 `connection_retired`
 or `connection_unavailable`, or 502 on a harness inventory failure.

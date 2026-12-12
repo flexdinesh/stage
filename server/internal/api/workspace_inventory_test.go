@@ -287,11 +287,35 @@ func TestWorkerInventoryKeepsLastGoodOnNegotiationFailureAndOffline(t *testing.T
 		}
 	}
 	rig.StopWorker()
-	checkCached("unavailable")
+	// Offline is not a refresh failure: the last complete inventory stays
+	// choosable, so work can be planned there and starts once it is back.
+	for range 2 {
+		var offline workspaceInventory
+		e.must("GET", path, nil, 200, &offline)
+		if offline.Inventory.State != "offline" || offline.Inventory.LastError != nil || len(offline.Workspaces) != 1 ||
+			!offline.Workspaces[0].Available || offline.Workspaces[0].WorkspaceID != row.WorkspaceID {
+			t.Fatalf("offline inventory %+v", offline)
+		}
+	}
+	var planned db.Task
+	e.must("POST", "/api/tasks", map[string]any{"connectionId": conn, "workspaceId": row.WorkspaceID,
+		"title": "Planned offline", "prompt": "Wait for the worker",
+		"executionConfig": map[string]any{"model": "checked-at-launch"}}, 201, &planned)
+	if planned.Connection() != conn || planned.WorkspaceID != row.WorkspaceID || planned.State != db.StateBacklog {
+		t.Fatalf("offline task %+v", planned)
+	}
+	var refused struct{ Code string }
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", planned.ID), nil, 409, &refused)
+	if refused.Code != "connection_unavailable" {
+		t.Fatalf("offline start: %+v", refused)
+	}
+	e.must("POST", "/api/schedules", map[string]any{"connectionId": conn, "workspaceId": row.WorkspaceID,
+		"title": "Repeat offline", "cron": "0 10 * * *", "tz": "UTC"}, 201, nil)
 	rig.SetMissingRequestKinds(remote.KindInventory)
 	rig.StartWorker()
 	checkCached("stale")
 	rig.StopWorker()
+	checkCached("offline")
 	rig.SetMissingRequestKinds()
 	rig.StartWorker()
 	stateFile := filepath.Join(fake.Home, ".claude.json")
@@ -309,6 +333,12 @@ func TestWorkerInventoryKeepsLastGoodOnNegotiationFailureAndOffline(t *testing.T
 	if recovered.Inventory.State != "ready" || recovered.Inventory.LastError != nil || len(recovered.Workspaces) != 1 ||
 		!recovered.Workspaces[0].Available || recovered.Workspaces[0].WorkspaceID != row.WorkspaceID {
 		t.Fatalf("recovered inventory %+v", recovered)
+	}
+	// A model saved while offline must be checked before any launch attempt.
+	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", planned.ID), nil, 400, nil)
+	after, err := e.store.GetTask(ctx, planned.ID)
+	if err != nil || after.State != db.StateBacklog || after.LaunchAttempt != 0 {
+		t.Fatalf("invalid model after reconnect: %+v, %v", after, err)
 	}
 }
 

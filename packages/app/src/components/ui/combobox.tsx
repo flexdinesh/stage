@@ -63,6 +63,7 @@ export function Combobox({
   leading,
   showTag = false,
   renderDetail,
+  footer,
   "aria-label": ariaLabel,
 }: {
   id?: string | undefined;
@@ -91,12 +92,15 @@ export function Combobox({
   /** A select-only trigger also shows the selected option's tag (e.g. a connection's machine). */
   showTag?: boolean | undefined;
   renderDetail?: (option: ComboboxOption) => ReactNode;
+  /** A line under the options, above the key hints, e.g. a link to manage what the list offers. */
+  footer?: ReactNode;
   "aria-label"?: string | undefined;
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /** Set on a pointer press that focuses the input, so its mouseup does not clear the text selection. */
   const focusingClick = useRef(false);
@@ -205,7 +209,15 @@ export function Combobox({
       close();
       return true;
     }
-    if (e.key === "Tab" && open) close();
+    if (e.key === "Tab" && open) {
+      const link = footerRef.current?.querySelector("a");
+      if (!e.shiftKey && link) {
+        e.preventDefault();
+        link.focus();
+        return true;
+      }
+      close();
+    }
     return false;
   };
 
@@ -323,6 +335,20 @@ export function Combobox({
         ))}
       </div>
       {items.length === 0 ? <p className="px-3 py-3 text-small text-muted md:py-2">{emptyText}</p> : null}
+      {footer === undefined ? null : (
+        <div ref={footerRef}
+          className="flex min-h-11 shrink-0 items-center gap-2 border-t border-line px-3 py-1.5 font-mono text-meta-sm text-muted md:min-h-0"
+          onKeyDown={(e) => {
+            if (e.key !== "Tab" && e.key !== "Escape") return;
+            // The popup is portalled. Resume the drawer's tab order from the control.
+            if (e.shiftKey || e.key === "Escape") e.preventDefault();
+            (search ? inputRef : buttonRef).current?.focus();
+            if (!e.shiftKey || e.key === "Escape") close();
+          }}
+        >
+          {footer}
+        </div>
+      )}
       <KeyHints
         hints={[
           ["↑↓", "move"],
@@ -373,9 +399,9 @@ export function Combobox({
             e.currentTarget.select();
             openList();
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             focusingClick.current = false;
-            close();
+            if (!footerRef.current?.contains(e.relatedTarget)) close();
           }}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -396,7 +422,9 @@ export function Combobox({
             className,
           )}
           onClick={() => (open ? close() : openList())}
-          onBlur={close}
+          onBlur={(e) => {
+            if (!footerRef.current?.contains(e.relatedTarget)) close();
+          }}
           onKeyDown={onButtonKeyDown}
         >
           {selected === undefined ? (

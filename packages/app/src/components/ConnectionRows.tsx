@@ -7,6 +7,7 @@
 // Logic: lib/connectionRows.ts.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { keys, useForgetConnection, useHarnesses, usePreferences, useScopedHarnessDescriptors } from "../api/queries.ts";
 import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, ReplacedConnection } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
@@ -23,9 +24,9 @@ import { IconMore, IconPlus, IconRefresh } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { ConnectionCapabilities } from "./ConnectionCapabilities.tsx";
-import { ConnectionRow, MachineScope } from "./ConnectionRow.tsx";
+import { ConnectionRow, ConnectionRowTarget, MachineScope, targetedRowClass } from "./ConnectionRow.tsx";
 import { WorkspaceInventoryStatus } from "./WorkspaceInventoryStatus.tsx";
-import { Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, useMenu } from "./ui.tsx";
+import { Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Panel, QueryState, Row, RowList, cx, useMenu } from "./ui.tsx";
 
 export { MachineScope } from "./ConnectionRow.tsx";
 
@@ -138,29 +139,41 @@ function EmptyMachine({ machine, connections, onManage }: { machine: Machine; co
   );
 }
 
+/** The connection a link targets (`?connection=id`, as pickers and launch alerts link here); null when none. */
+export function useTargetConnection(): number | null {
+  const [params] = useSearchParams();
+  const raw = params.get("connection");
+  const id = raw === null ? Number.NaN : Number(raw);
+  return Number.isInteger(id) ? id : null;
+}
+
 function ConnectionRowItems({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
   const defaultId = usePreferences().data?.defaultConnectionId ?? null;
+  const targetId = useTargetConnection();
   if (connections.rows.length === 0) {
     if (!connections.live) return <Hint className="px-3 py-2">No harness connections.</Hint>;
     return <EmptyMachine machine={machine} connections={connections} onManage={onManage} />;
   }
+  const row = (r: ConnectionRowModel) => {
+    const descriptor = connections.descriptor(r.harness);
+    const isDefault = r.id === defaultId;
+    const target = descriptor === undefined ? undefined : { descriptor, connectionId: r.id };
+    if (!connections.live || descriptor === undefined || !descriptor.available || !descriptor.connectable) {
+      return <RecordedRow machine={machine} row={r} isDefault={isDefault} descriptor={descriptor}
+        onManage={target === undefined ? undefined : () => onManage(target)} />;
+    }
+    if (r.disconnected) return <DisconnectedRow machine={machine} row={r} isDefault={isDefault}
+      onManage={() => onManage({ descriptor, connectionId: r.id, disconnected: r })} />;
+    const { Row: HarnessRow } = harnessSlots(r.harness);
+    return <HarnessRow descriptor={descriptor} machine={machine} onManage={() => onManage({ descriptor, connectionId: r.id })}
+      overflow={<ConnectionActionMenu descriptor={descriptor} machine={machine} onPick={(actionId) => onManage({ descriptor, connectionId: r.id, actionId })} />}
+      isDefault={isDefault} />;
+  };
   return (
     <RowList label={`${machine.label} connections`}>
-      {connections.rows.map((r) => {
-        const descriptor = connections.descriptor(r.harness);
-        const isDefault = r.id === defaultId;
-        const target = descriptor === undefined ? undefined : { descriptor, connectionId: r.id };
-        if (!connections.live || descriptor === undefined || !descriptor.available || !descriptor.connectable) {
-          return <RecordedRow key={r.id} machine={machine} row={r} isDefault={isDefault} descriptor={descriptor}
-            onManage={target === undefined ? undefined : () => onManage(target)} />;
-        }
-        if (r.disconnected) return <DisconnectedRow key={r.id} machine={machine} row={r} isDefault={isDefault}
-          onManage={() => onManage({ descriptor, connectionId: r.id, disconnected: r })} />;
-        const { Row: HarnessRow } = harnessSlots(r.harness);
-        return <HarnessRow key={r.id} descriptor={descriptor} machine={machine} onManage={() => onManage({ descriptor, connectionId: r.id })}
-          overflow={<ConnectionActionMenu descriptor={descriptor} machine={machine} onPick={(actionId) => onManage({ descriptor, connectionId: r.id, actionId })} />}
-          isDefault={isDefault} />;
-      })}
+      {connections.rows.map((r) => (
+        <ConnectionRowTarget key={r.id} value={{ id: r.id, targeted: r.id === targetId }}>{row(r)}</ConnectionRowTarget>
+      ))}
     </RowList>
   );
 }
@@ -413,15 +426,17 @@ function RemoveConnection({ connection, machine, onRemoved, children }: {
 export function PreviousConnections({ machines }: { machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
   const previous = harnesses.list.filter((connection) => !connection.active && connection.forgottenAt === null);
+  const targetId = useTargetConnection();
   if (previous.length === 0) return null;
   return (
-    <details className="border border-line bg-surface">
+    <details className="border border-line bg-surface" open={previous.some((c) => c.id === targetId) || undefined}>
       <summary className="cursor-pointer bg-panel px-3 py-2 text-ui font-medium">Previous connections ({previous.length})</summary>
       <RowList label="Previous connections" className="border-t border-line">
         {previous.map((connection) => {
           const machine = machines.find((m) => m.id === connection.machineId)?.label || `Machine #${connection.machineId}`;
           return (
-            <Row key={connection.id}>
+            <Row key={connection.id} id={`connection-${connection.id}`} className={cx(connection.id === targetId && targetedRowClass)}
+              ref={connection.id === targetId ? (row) => row?.scrollIntoView({ block: "center" }) : undefined}>
               <RemoveConnection connection={connection} machine={machine}>
                 <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-ui font-medium wrap-anywhere">{harnesses.kindName(connection.harness)} · {connection.label || `#${connection.id}`}</p>

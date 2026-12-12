@@ -21,7 +21,12 @@ test("no inventory status: no summary", () => {
   assert.equal(inventorySummary({ workspaces: [] }), null);
 });
 
-test("refresh is offered on any active connection, including a failed or unreachable one; never retired or unloaded", () => {
+test("offline inventory describes the last refresh and cannot be refreshed until reconnect", () => {
+  assert.match(inventorySummary(inventory("offline")), /offline/);
+  assert.equal(inventoryRefreshable("offline"), false);
+});
+
+test("refresh is offered on a failed or unreachable connection, never retired or unloaded", () => {
   for (const state of ["pending", "refreshing", "ready", "stale", "unavailable"]) assert.equal(inventoryRefreshable(state), true, state);
   assert.equal(inventoryRefreshable("retired"), false);
   assert.equal(inventoryRefreshable(undefined), false);

@@ -190,6 +190,13 @@ func (s *server) validateWorkspaceSelection(ctx context.Context, d taskDestinati
 	if c == nil || (c.Model == "" && c.Permission == "" && c.Mode == "" && len(c.Options) == 0) {
 		return nil
 	}
+	// An offline machine cannot answer for its harness: the selection is
+	// checked at launch (coordinator), which waits for the machine anyway.
+	if d.workspaceID != "" {
+		if m := s.Store.ConnectionMachine(d.connectionID); m != 0 && !s.Engine.Connections.Online(m) {
+			return nil
+		}
+	}
 	caps, err := s.capabilities(ctx, d)
 	if err != nil {
 		return err

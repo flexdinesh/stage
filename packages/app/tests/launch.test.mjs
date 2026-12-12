@@ -99,10 +99,11 @@ test("launchBlock keeps the saved workspace unavailable when another workspace i
   });
 });
 
-test("launchBlock checks in order: disconnected, machine, live status, workspace", () => {
+test("launchBlock checks in order: machine, disconnected, live status, workspace", () => {
+  // An offline worker's connection can read not set up after a main server restart: it is offline, not disconnected.
   const all = { connection: { active: true, configured: false }, machine: { kind: "remote", status: "offline", label: "desk" }, live: { tone: "bad", label: "T3 unreachable" }, destinations: [] };
-  assert.equal(launchBlock(subject, ctx(all))?.kind, "disconnected");
-  assert.equal(launchBlock(subject, ctx({ ...all, connection: { active: true, configured: true } }))?.kind, "offline");
+  assert.equal(launchBlock(subject, ctx(all))?.kind, "offline");
+  assert.equal(launchBlock(subject, ctx({ ...all, machine: undefined }))?.kind, "disconnected");
   assert.equal(launchBlock(subject, ctx({ ...all, connection: { active: true, configured: true }, machine: undefined }))?.kind, "unreachable");
 });
 

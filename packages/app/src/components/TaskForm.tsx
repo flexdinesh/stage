@@ -28,6 +28,7 @@ import {
 import { REVIEW_LABELS, isFullyEditable } from "../lib/tasks.ts";
 import {
   blockedStartModes,
+  planningMode,
   reviewChoice,
   scheduleBody,
   scheduleUpdateBody,
@@ -270,9 +271,9 @@ function TaskFormDrawer({
   const original = keepOriginalConfig && source !== undefined ? source.executionConfig : prefilled;
   const effectiveConfig = draftConfig ?? (original == null ? harnessDefaults : { ...original, options: original.options ?? [] });
   const configEdited = destinationChanged || draftConfig !== null;
-  const caps = useConnectionCapabilities(connection, full && bound, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
-  const issues = bound && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
-  const acceptsImages = caps.data === undefined || caps.data.operations.images?.available === true;
+  const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
+  const issues = bound && !destination.offline && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
+  const acceptsImages = !destination.offline && (caps.data === undefined || caps.data.operations.images?.available === true);
   const images = useImageSet(source?.attachments);
   const isNew = existing === undefined;
   // The API verifies images when the destination changes or when a draft adds an image.
@@ -290,12 +291,14 @@ function TaskFormDrawer({
   // Still reading the chosen workspace's launch support: the Workspace line says so, so the form does not move. Only
   // a final answer (unsupported or an error) takes a Hint row of its own.
   const checkingLaunch = block === null && scopedBlock !== null && caps.data === undefined && caps.error === null;
-  const mode = s.mode;
+  // An offline machine's connection plans work: it saves to backlog and is started once the machine is back.
+  const mode = planningMode(s.mode, destination.offline);
+  if (mode !== s.mode) set({ mode });
   // A schedule run by agent launches nothing: its harness and workspace are optional, but a harness needs its workspace.
   const agentRepeat = mode === "repeat" && s.runBy === "agent";
-  const requiresLaunch = mode === "now" || (mode === "repeat" && !agentRepeat && connection !== null && (isNew || destinationChanged));
+  const requiresLaunch = mode === "now" || (mode === "repeat" && !destination.offline && !agentRepeat && connection !== null && (isNew || destinationChanged));
   // With no harness yet, Repeat stays open: the schedule saves paused (run by Stage) or waits for agents.
-  const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || (connection !== null && s.runBy === "stage"));
+  const offModes = blockedStartModes(modes, !launchable, mode).filter((m) => m !== "repeat" || (!destination.offline && connection !== null && s.runBy === "stage"));
   const planning = full && !bound && (mode === "backlog" || (mode === "repeat" && connection === null));
   const chosenProject = s.projectId === "" ? undefined : Number(s.projectId);
   const workspaceProject = selected?.groupProjectId ?? undefined;
@@ -385,7 +388,7 @@ function TaskFormDrawer({
     // A blank prompt is fine: Stage sends the title when it launches the task.
     full && (isNew || destinationChanged) && connection !== null && !destination.canPlan && "connection",
     full && requiresLaunch && !bound && (connection === null ? "harness and workspace" : "workspace"),
-    full && agentRepeat && connection !== null && !bound && (isNew || destinationChanged) && "workspace",
+    full && mode === "repeat" && !requiresLaunch && connection !== null && !bound && (isNew || destinationChanged) && "workspace",
     full && requiresLaunch && bound && !launchable && "available launch connection",
     full && !bound && workspaceId !== null && (isNew || destinationChanged) && "choose or clear workspace",
     full && issues.length > 0 && `resolve ${issues.join(", ")}`,
@@ -462,6 +465,7 @@ function TaskFormDrawer({
         )}
         <TaskDestinationFields
           destination={destination}
+          onClose={onClose}
           readOnly={!full}
           canClear={mode === "backlog"}
           checkingLaunch={checkingLaunch}
@@ -505,10 +509,10 @@ function TaskFormDrawer({
                     projectId={snippetProject}
                   />
                 </ImageDropzone>
-                {!acceptsImages && images.items.length > 0 ? (
+                {checksImages && !acceptsImages && images.items.length > 0 ? (
                   <Alert>
                     <span className="break-words">
-                      {caps.data?.operations.images?.reason || "This harness cannot receive these images."}
+                      {destination.offline ? "Remove images or wait for the machine to reconnect so Stage can check image support." : caps.data?.operations.images?.reason || "This harness cannot receive these images."}
                     </span>
                   </Alert>
                 ) : null}
@@ -521,7 +525,7 @@ function TaskFormDrawer({
             )
           }
         </Field>
-        {full && bound ? (
+        {full && bound && !destination.offline ? (
           <HarnessFields
             title={<>Harness · {connectionName}</>}
             config={effectiveConfig}
