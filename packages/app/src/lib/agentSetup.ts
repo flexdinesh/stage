@@ -1,3 +1,5 @@
+import type { AgentSetup } from "../api/types.ts";
+
 /**
  * Settings > General > Agents: where each agent setup step belongs. The skill, the instructions snippet and stdio MCP
  * need Stage's CLI, so they go on a machine with Stage (the server's or a worker's), never simply "here": a browser
@@ -19,6 +21,8 @@ export interface AgentSetupView {
   where: string;
   /** The machine labels `where` names, drawn with their glyph. */
   machines: string[];
+  /** Short form of `where` for the method list: `server`, `this machine`, plus ` · workers` when any. */
+  hosts: string;
   /** The device showing Settings is the server's machine (the desktop app on its local server). */
   thisMachine: boolean;
   /** HTTP MCP for agents elsewhere; null in shared mode or without an http(s) address. */
@@ -61,5 +65,41 @@ export function agentSetupView({ machines, shared, desktopLocal, mcpLink }: Agen
           codexCommand: `codex mcp add stage --url ${shellArg(url)}`,
         };
   const named = [...(desktopLocal || local === undefined ? [] : [local.label]), ...workers];
-  return { where, machines: named, thisMachine: desktopLocal, http, shared };
+  const hosts = `${desktopLocal ? "this machine" : "server"}${workers.length === 0 ? "" : " · workers"}`;
+  return { where, hosts, machines: named, thisMachine: desktopLocal, http, shared };
+}
+
+/** One tab of a tabbed command block: one distinct command, named by who it serves. */
+export interface CommandTab {
+  id: string;
+  label: string;
+  command: string;
+}
+
+export interface AgentSetupTabs {
+  /** The instructions snippet, one tab per global instructions file. */
+  instructions: CommandTab[];
+  /** HTTP MCP from any machine; null when the view has no HTTP address. */
+  http: CommandTab[] | null;
+  /** Stdio MCP on a machine with Stage. */
+  stdio: CommandTab[];
+}
+
+/** The tabbed command blocks: a tab per distinct command, or per file the same snippet goes in. */
+export function agentSetupTabs(setup: AgentSetup, view: AgentSetupView): AgentSetupTabs {
+  return {
+    instructions: setup.instructionFiles.map((file) => ({ id: file, label: file, command: setup.snippet })),
+    http:
+      view.http === null
+        ? null
+        : [
+            { id: "http-claude-code", label: "Claude Code", command: view.http.claudeCommand },
+            { id: "http-codex", label: "Codex", command: view.http.codexCommand },
+            { id: "http-url", label: "URL", command: view.http.url },
+          ],
+    stdio: [
+      { id: "stdio-claude-code-codex", label: "Claude Code + Codex", command: setup.mcpCommand },
+      { id: "stdio-opencode", label: "OpenCode", command: setup.opencodeMcpCommand },
+    ],
+  };
 }
