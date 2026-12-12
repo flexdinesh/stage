@@ -51,6 +51,11 @@ func (s *Reader) WithInventory(ctx context.Context, id int64, apply func([]execu
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// An offline machine is not an inventory failure: its last complete
+	// inventory stays valid for planning until the machine answers again.
+	if m := s.store.ConnectionMachine(id); m != 0 && !s.conns.Online(m) {
+		return &db.HarnessError{Err: err}
+	}
 	if saveErr := s.store.RecordWorkspaceRefreshFailure(ctx, id, err.Error()); saveErr != nil {
 		return saveErr
 	}

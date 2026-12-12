@@ -1,13 +1,13 @@
 // One Settings > Connections row (name and where, state chip, Manage and a confirmed Disconnect; on phone the whole
 // row opens Manage) and the harness scope of a machine. A harness's own row (src/harnesses/) fills it in.
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HarnessScopeProvider, LOCAL_SCOPE, type HarnessScope } from "../api/harnessScope.tsx";
 import type { Harness, Machine } from "../api/types.ts";
 import { machineScopeId } from "../lib/machines.ts";
 import type { ConnectionConfirmation } from "./HarnessPresentation.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
-import { Button, Chip, ConfirmInline, Row, RowButton, type ChipTone } from "./ui.tsx";
+import { Button, Chip, ConfirmInline, Row, RowButton, cx, type ChipTone } from "./ui.tsx";
 
 /** The harness scope of a machine: the local routes for the main machine, its worker's for a remote one. */
 export function MachineScope({ machine, children }: { machine: Pick<Machine, "id" | "kind" | "label">; children: ReactNode }) {
@@ -18,6 +18,12 @@ export function MachineScope({ machine, children }: { machine: Pick<Machine, "id
   }, [id, kind, label]);
   return <HarnessScopeProvider scope={scope}>{children}</HarnessScopeProvider>;
 }
+
+/** The connection a row shows, and whether a link targets it (Settings › Connections ?connection=id). */
+export const ConnectionRowTarget = createContext<{ id: number; targeted: boolean } | null>(null);
+
+/** Outlines the targeted row (ink, so it reads on any state) until the page is used. */
+export const targetedRowClass = "shadow-[inset_0_0_0_2px_var(--fg)]";
 
 /** One connection: name (and the default chip) and where, state chip, Manage and Disconnect (laptop) or a whole-row button (phone). */
 export function ConnectionRow({
@@ -49,8 +55,17 @@ export function ConnectionRow({
 }) {
   const [confirm, setConfirm] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLLIElement>(null);
   const statusDescription = useId();
   const action = disconnect?.label ?? "Disconnect";
+  const target = useContext(ConnectionRowTarget);
+  const targeted = target?.targeted === true;
+  useEffect(() => {
+    if (targeted) row.current?.scrollIntoView({ block: "center" });
+  }, [targeted]);
+  // A row in trouble (needs login, unreachable, ...) leads with Fix: its setup is where it is repaired.
+  const fix = manageLabel === "Manage" && (chip.tone === "need" || chip.tone === "bad");
+  const primaryLabel = fix ? "Fix" : manageLabel;
   const state = (
     <Chip tone={chip.tone} dot className="shrink-0 justify-self-start">
       {chip.label}
@@ -64,9 +79,9 @@ export function ConnectionRow({
     </span>
   );
   const reason = detail ? <span className="min-w-0 font-mono text-meta wrap-anywhere text-muted">{detail}</span> : null;
-  const manageName = `${manageLabel} ${name} on ${machine.label}`;
+  const manageName = `${primaryLabel} ${name} on ${machine.label}`;
   return (
-    <Row bare>
+    <Row bare ref={row} id={target === null ? undefined : `connection-${target.id}`} className={cx(targeted && targetedRowClass)}>
       <div className="flex items-start gap-1 pr-3 md:items-center md:gap-0">
         <div className="flex min-w-0 flex-1 items-start gap-1 md:hidden">
           {onManage === undefined ? (
@@ -89,7 +104,7 @@ export function ConnectionRow({
           {state}
           {reason ?? <span />}
           <div className="flex items-center gap-1.5">
-            {onManage === undefined ? null : <Button small onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName}>{manageLabel}</Button>}
+            {onManage === undefined ? null : <Button small variant={fix ? "primary" : "secondary"} onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName}>{primaryLabel}</Button>}
             {disconnect === null ? null : (
               <Button ref={trigger} small variant="danger" aria-expanded={confirm} aria-label={`${action} ${name} on ${machine.label}`}
                 onClick={() => {

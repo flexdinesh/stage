@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedStartModes, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../src/lib/taskForm.ts";
+import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../src/lib/taskForm.ts";
+
+test("going offline parks immediate work and leaves schedules intact", () => {
+  assert.equal(planningMode("now", true), "backlog");
+  assert.equal(planningMode("repeat", true), "repeat");
+  assert.equal(planningMode("now", false), "now");
+  assert.equal(planningMode("backlog", false), "backlog");
+});
 import { setOption } from "../src/lib/options.ts";
 
 const config = { model: "m", options: [], permission: "", mode: "" };
@@ -131,6 +138,8 @@ test("workspace choices use only ready, eligible rows on the selected connection
   for (const state of ["pending", "refreshing", "stale", "unavailable", "retired"]) {
     assert.deepEqual(availableTaskWorkspaces({ ...inventory, inventory: { state } }, 3, 5), []);
   }
+  // Offline: the last complete refresh stays choosable (rows the server marked unavailable stay out).
+  assert.deepEqual(availableTaskWorkspaces({ ...inventory, inventory: { state: "offline" } }, 3, 5), [linked, unbound]);
 });
 
 test("workspaces the harness won't start in are listed apart, never chosen or suggested", () => {

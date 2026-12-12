@@ -12,6 +12,7 @@ export function inventorySummary(data: WorkspaceInventory, refreshing = false): 
     refreshing: "Refreshing workspaces…",
     ready: `${n} ${n === 1 ? "workspace" : "workspaces"} reported.`,
     stale: "Workspace refresh failed.",
+    offline: "Its machine is offline. Showing the last workspace refresh.",
     unavailable: "The connection is unavailable.",
     retired: "This connection was retired.",
   }[refreshing ? "refreshing" : data.inventory.state];
@@ -19,5 +20,5 @@ export function inventorySummary(data: WorkspaceInventory, refreshing = false): 
 
 /** The server refreshes only an active connection; a failed or unreachable one can retry. */
 export function inventoryRefreshable(state: InventoryState | undefined): boolean {
-  return state !== undefined && state !== "retired";
+  return state !== undefined && state !== "retired" && state !== "offline";
 }

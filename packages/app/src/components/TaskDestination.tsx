@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { keys, useHarnesses, useMachines } from "../api/queries.ts";
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
-import { age } from "../lib/format.ts";
+import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
+import { age, relativeTime } from "../lib/format.ts";
 import { POLL } from "../lib/polling.ts";
 import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../lib/taskForm.ts";
 import { addedChoice } from "../lib/workspaceAdd.ts";
@@ -10,7 +11,8 @@ import { useApi } from "../platform/context.tsx";
 import { AddWorkspacePanel } from "./AddWorkspace.tsx";
 import { IconClose, IconMachine, IconPlus, IconRefresh } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
-import { Combobox, ErrorText, Field, IconButton, TextLink, type ComboboxOption } from "./ui.tsx";
+import { useConnectionAvailability } from "./LaunchGate.tsx";
+import { Combobox, ErrorText, Field, IconButton, Marker, TextLink, type ComboboxOption } from "./ui.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 
@@ -42,27 +44,30 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const api = useApi();
   const client = useQueryClient();
   const harnesses = useHarnesses();
-  const { machines } = useMachines();
+  const { machines, isPending: loadingMachines } = useMachines();
   // Undefined: a new form without a default, until connections load and the only connected one is picked.
   const [draft, setDraft] = useState<{
     connection: number | null | undefined;
     workspace: WorkspaceChoice | null | undefined;
   }>(() => ({
-    connection: allowPrefill && initialConnection === null ? undefined : initialConnection,
+    connection: allowPrefill ? undefined : initialConnection,
     workspace: allowPrefill ? undefined : initialWorkspace,
   }));
   const connection = draft.connection ?? null;
   const picked = harnesses.connection(connection);
-  const selectable = harnesses.connectedList;
-  const sole = selectable.length === 1 ? selectable[0] : undefined;
-  if (draft.connection === undefined && harnesses.loaded) {
-    setDraft({ connection: sole?.id ?? null, workspace: undefined });
+  const { availability, choices, broken, sole } = useConnectionAvailability();
+  const pickedState = availability(picked);
+  const offline = pickedState.kind === "offline";
+  const usable = pickedState.kind === "runnable" || offline;
+  if (draft.connection === undefined && harnesses.loaded && !loadingMachines) {
+    const preferred = choices.find((c) => c.id === initialConnection);
+    setDraft({ connection: preferred?.id ?? sole ?? null, workspace: undefined });
   }
   const queryKey = [...keys.workspaces, connection, "task-form"];
   const inventory = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.workspaces(connection ?? 0, false, signal),
-    enabled: enabled && picked?.active === true,
+    enabled: enabled && usable,
     retry: false,
     refetchInterval: (q) => {
       const state = q.state.data?.inventory?.state;
@@ -72,7 +77,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const refresh = useMutation({ mutationFn: (id: number) => api.workspaces(id) });
   const refreshing = refresh.isPending;
   const state = inventory.data?.inventory?.state;
-  const ready = !refreshing && !refresh.isError && !inventory.isError && picked?.active === true && picked.configured && state === "ready";
+  const ready = !refreshing && !refresh.isError && !inventory.isError && usable && (state === "ready" || offline && state === "offline");
   const rows = ready && connection !== null ? availableTaskWorkspaces(inventory.data, connection, projectId) : [];
   const blocked = ready && connection !== null ? blockedTaskWorkspaces(inventory.data, connection, projectId) : [];
   const prefill = draft.workspace !== undefined ? undefined : suggestedTaskWorkspace(rows, projectId);
@@ -99,27 +104,40 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     workspaceOptions.push({ value: saved.id, label: lastKnown?.title || saved.label, detail: saved.detail, disabled: true });
   }
 
-  const machineLabel = (c: HarnessConnection) => machines.find((m) => m.id === c.machineId)?.label || `Machine #${c.machineId}`;
-  const describe = (c: HarnessConnection): ComboboxOption => ({
-    value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: c.label || undefined,
-    icon: <HarnessMark kind={c.harness} size={14} label={false} />,
-    chip: c.id === initialConnection && allowPrefill ? "default" : !c.configured ? "disconnected" : undefined,
-  });
+  const machineOf = (c: HarnessConnection) => machines.find((m) => m.id === c.machineId);
+  const machineLabel = (c: HarnessConnection) => machineOf(c)?.label || `Machine #${c.machineId}`;
+  const describe = (c: HarnessConnection): ComboboxOption => {
+    const now = availability(c);
+    const seen = now.kind === "offline" && now.lastSeenAt !== null ? `last seen ${relativeTime(now.lastSeenAt)}` : null;
+    const detail = [c.label, seen].filter((part) => part !== null && part !== "").join(" · ");
+    return {
+      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: detail || undefined,
+      icon: <HarnessMark kind={c.harness} size={14} label={false} />,
+      chip: now.kind === "offline" ? "offline" : c.id === initialConnection && allowPrefill ? "default" : undefined,
+    };
+  };
   const connectionOptions = [
     { value: NONE, label: NO_HARNESS },
-    ...harnesses.activeList.map(describe),
+    ...choices.map(describe),
   ];
-  if (connection !== null && picked?.active !== true) {
+  // A saved connection that can't take new work stays shown (never swapped silently), with why.
+  if (connection !== null && !usable) {
     connectionOptions.push(picked === undefined
       ? { value: String(connection), label: harnesses.loaded ? "Saved connection" : "Loading connection…", disabled: true }
-      : { ...describe(picked), chip: "retired", disabled: true });
+      : !picked.active ? { ...describe(picked), chip: "retired", disabled: true }
+      : { ...describe(picked), chip: pickedState.kind === "broken" ? pickedState.label : "not set up", disabled: true });
   }
 
-  const loading = connection !== null && (!harnesses.loaded || refreshing || (picked?.active === true && picked.configured && (inventory.isPending || state === "pending" || state === "refreshing")));
+  const loading = connection !== null && (!harnesses.loaded || refreshing || (usable && (inventory.isPending || state === "pending" || state === "refreshing")));
+  const machine = picked === undefined ? undefined : machineLabel(picked);
   let status: string | null = null;
   if (loading) status = "Discovering workspaces…";
-  else if (connection !== null && (picked?.active !== true || !picked.configured || state === "unavailable" || state === "retired")) {
+  else if (connection !== null && pickedState.kind === "broken" && picked !== undefined) {
+    status = `${harnesses.kindName(picked.harness)} on ${machine} is ${pickedState.label}.`;
+  } else if (connection !== null && (!usable || state === "unavailable" || state === "retired")) {
     status = saved == null ? "Connection unavailable." : "Connection unavailable. The saved workspace needs verification.";
+  } else if (offline && rows.length === 0 && blocked.length === 0) {
+    status = `${machine} is offline. Its workspaces show once it is back.`;
   } else if (inventory.isError || refresh.isError || state === "stale") {
     status = "Couldn’t verify the workspace inventory. Refresh workspaces to try again.";
   } else if (savedBlocked !== undefined) {
@@ -130,16 +148,25 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
     status = "No workspace on this connection can start work yet. Open the list to see why.";
   } else if (ready && rows.length === 0) {
     status = inventory.data?.workspaces.length === 0 ? "This connection has no known workspaces." : "This connection has no eligible workspaces.";
+  } else if (offline) {
+    const when = inventory.data?.inventory?.refreshedAt ?? null;
+    status = `Last-known workspaces from ${machine}${when == null ? "" : `, refreshed ${relativeTime(when)}`}.`;
   }
 
   return {
     harnesses, picked, connection, connectionOptions, workspaceOptions, selected, status, loading, projectId,
+    /** The chosen connection's machine is offline: work saves to backlog and starts once it is back. */
+    offline,
+    /** No connection can take new work (none set up, or every one needs repair). */
+    noChoices: harnesses.loaded && choices.length === 0,
+    footer: pickerFooter(broken),
+    repair: connection !== null && broken.includes(connection) ? connectionSettingsPath(connection) : null,
     /** Blocked rows stay browsable so their reasons can be read. */
     canBrowse: rows.length > 0 || blocked.length > 0,
     workspaceId: saved?.id ?? prefill?.workspaceId ?? null,
-    canRefresh: picked?.active === true,
+    canRefresh: pickedState.kind === "runnable",
     refreshing,
-    canPlan: picked?.active === true,
+    canPlan: usable,
     workspacePlaceholder: connection === null ? "Choose a harness first" : loading ? "Discovering workspaces…" : "Choose a workspace…",
     connectionName: picked === undefined ? harnesses.name(connection) : <>{harnesses.kindName(picked.harness)} · <MachineName name={machineLabel(picked)} /></>,
     /** Null: no harness yet. */
@@ -166,7 +193,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   };
 }
 
-export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, repeat, onConnection, onWorkspace, onAdded }: {
+export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, repeat, onConnection, onWorkspace, onAdded, onClose }: {
   destination: ReturnType<typeof useTaskDestination>;
   readOnly: boolean;
   canClear: boolean;
@@ -181,6 +208,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   onWorkspace: (id: string) => void;
   /** The inline Add workspace panel added one on this connection. */
   onAdded: (result: AddedWorkspace) => void;
+  onClose: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const addTrigger = useRef<HTMLButtonElement>(null);
@@ -198,18 +226,31 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   // Read-only shows the path alone. Editable always keeps one line under the workspace (see workspaceLine) and fixed
   // refresh/clear buttons, so picking a connection or workspace never moves the form.
   const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, ...(repeat === undefined ? {} : { repeat }) });
+  // The global New task drawer survives navigation. Leave it open only for a modified click into another tab.
+  const leaveForSettings = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) onClose();
+  };
   const workspaceHint = readOnly
     ? pathText === null ? undefined : <span className="font-mono wrap-anywhere">{pathText}</span>
-    : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>{line.text}</span>;
-  const noHarness = !readOnly && d.harnesses.activeList.length === 0 && d.harnesses.loaded;
-  const settings = <TextLink to="/settings/connections" variant="rest">Settings</TextLink>;
+    : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>
+        {line.text}
+        {d.repair === null ? null : <> <TextLink to={d.repair} onClick={leaveForSettings} variant="rest">Fix in Settings</TextLink> or choose another connection.</>}
+      </span>;
+  const noHarness = !readOnly && d.noChoices && d.repair === null;
+  const settings = <TextLink to={d.footer.to} onClick={leaveForSettings} variant="rest">Settings</TextLink>;
+  const footer = (
+    <span className="inline-flex w-full min-w-0 items-center gap-2">
+      {d.footer.text === null ? null : <><Marker tone="idle" />{d.footer.text}</>}
+      <TextLink to={d.footer.to} onClick={leaveForSettings} variant="rest" className="ml-auto shrink-0 font-sans text-small text-fg">{d.footer.link}</TextLink>
+    </span>
+  );
   return (
     <div className="flex flex-col gap-2">
       <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
         <Field label="Connection" hint={!noHarness ? undefined : <>Connect a harness in {settings} to let Stage run it.</>}>
           {(id) => <Combobox id={id} value={d.connection === null ? NONE : String(d.connection)} options={d.connectionOptions}
             onChange={(next) => onConnection(next === NONE ? null : Number(next))} listLabel="Connections" placeholder="Choose a connection…"
-            searchable={false} showTag autoFocus={!readOnly} disabled={readOnly || d.connectionOptions.length === 0} />}
+            searchable={false} showTag autoFocus={!readOnly} disabled={readOnly || d.connectionOptions.length === 0} footer={footer} />}
         </Field>
         <Field label="Workspace" hint={workspaceHint}>
           {(id) => (
@@ -234,7 +275,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
           )}
         </Field>
       </div>
-      {adding && !readOnly && d.connection !== null ? (
+      {adding && !readOnly && d.canRefresh && d.connection !== null ? (
         <AddWorkspacePanel connectionId={d.connection} projectId={d.projectId} onClose={closeAdd}
           onAdded={(result) => { onAdded(result); closeAdd(); }} />
       ) : null}

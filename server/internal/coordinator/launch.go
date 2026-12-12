@@ -73,16 +73,17 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	var features execution.Capabilities
 	if scoped, ok := execution.As[execution.WorkspaceFeatures](a); ok {
 		features, e = scoped.FeaturesForWorkspace(ctx, pin.ExternalID, pin.Root)
-		if e == nil && (config.Model != "" || config.Mode != "" || config.Permission != "" || len(config.Options) > 0) {
-			if invalid := features.ValidateConfig(*config); invalid != nil {
-				return t, db.Invalid("%s", invalid)
-			}
-		}
 	} else {
 		features, e = a.Features(ctx)
 	}
 	if e != nil {
 		return t, harnessErr(e)
+	}
+	// Tasks planned offline may have never had their selection checked.
+	if config.Model != "" || config.Mode != "" || config.Permission != "" || len(config.Options) > 0 {
+		if invalid := features.ValidateConfig(*config); invalid != nil {
+			return t, db.Invalid("%s", invalid)
+		}
 	}
 	if op := features.Operations[execution.OpLaunch]; !op.Available {
 		return t, &db.ConflictError{Code: "operation_unavailable", Msg: "Launch unavailable: " + op.Reason}

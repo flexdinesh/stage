@@ -333,7 +333,8 @@ export interface Workspace extends WorkspaceRef {
 export interface WorkspaceInventory {
   workspaces: Workspace[];
   inventory?: {
-    state: "pending" | "refreshing" | "ready" | "stale" | "unavailable" | "retired";
+    /** offline: its machine is offline; rows are the last complete refresh (available unless that refresh failed). */
+    state: "pending" | "refreshing" | "ready" | "stale" | "offline" | "unavailable" | "retired";
     refreshedAt: string | null;
     lastError: string | null;
   };

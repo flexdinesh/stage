@@ -96,9 +96,7 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
   // The machine `name` and `where` name (two or more machines).
   const named = where === "" ? undefined : machine?.label;
   if (connection === undefined || !connection.active) return null;
-  if (!connection.configured) {
-    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, machine: named, fix: { label: "Connect in Settings", to: settings } };
-  }
+  // The machine first: an offline worker's connection can read not set up (after a main server restart) and is offline.
   if (machine !== undefined) {
     const state = machineSetupState(machine);
     switch (state) {
@@ -111,6 +109,9 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
       case "ready":
         break;
     }
+  }
+  if (!connection.configured) {
+    return { kind: "disconnected", reason: `${name} is disconnected. Connect it to ${target}.`, machine: named, fix: { label: "Connect in Settings", to: settings } };
   }
   if (live !== undefined && (live.tone === "bad" || live.tone === "need")) {
     const reason = op === "launch" ? "this task cannot start" : `Stage cannot ${target}`;
