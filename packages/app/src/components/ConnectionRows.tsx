@@ -61,7 +61,7 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
         <IconPlus size={14} /> Add connection
       </Button>
       {reason === null ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
-      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="w-64">
+      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
         {(connections.options ?? []).map((o) => (
           <MenuItem
             key={o.kind}
@@ -130,7 +130,7 @@ function EmptyMachine({ machine, connections, onManage }: { machine: Machine; co
       {blocked.length === 0 ? null : (
         <ul aria-label={`Why ${machine.label} can't connect these automatically`} className="flex flex-col gap-0.5">
           {blocked.map((o) => (
-            <li key={o.kind} id={`${hintId}-${o.kind}`}><Hint inline className="wrap-anywhere"><span className="font-medium text-fg">{o.name}</span> {o.reason}</Hint></li>
+            <li key={o.kind} id={`${hintId}-${o.kind}`}><Hint inline className="wrap-anywhere"><span className="mr-2 font-medium text-fg">{o.name}</span>{o.reason}</Hint></li>
           ))}
         </ul>
       )}
@@ -250,7 +250,7 @@ function ManageBody({ machine, target, onClose }: {
                 <MachineText text={`${descriptor.name} is already connected on ${listNames(elsewhere)}. Check whether you need another connection.`} machine={elsewhere} />
               </Hint>
             )}
-            {actionId === undefined ? <Setup descriptor={descriptor} /> : (
+            {actionId === undefined ? <Setup descriptor={descriptor} remoteOnly={descriptors.data?.machine.profile.kind === "container"} /> : (
               <div><Button small onClick={() => select(undefined)}>Back to Manage</Button></div>
             )}
             {changed ? <Hint>This connection changed. Open its current row to run an action.</Hint> : null}

@@ -153,9 +153,11 @@ test("elsewhere: an addable harness names the other machines it is already conne
 });
 
 test("other machines exclude this one, disconnected history and never-configured rows", () => {
-  const machine = (id, label) => ({ id, label, connections: [{ id, harness: "t3", label }] });
-  const machines = [machine(1, "main"), machine(2, "controlbox"), machine(3, "airbox"), machine(4, "studio")];
-  const lookup = (id) => ({ active: true, configured: id < 3, label: "", tasks: id === 3 ? 1 : 0, bindings: 0 });
+  const machines = ["main", "controlbox", "airbox", "studio"].map((label, i) => ({
+    id: i + 1, label, connections: [{ id: i + 1, harness: "t3", label }],
+  }));
+  const configured = new Set([1, 2]);
+  const lookup = (id) => ({ active: true, configured: configured.has(id), label: "", tasks: id === 3 ? 1 : 0, bindings: 0 });
   assert.deepEqual(connectedElsewhere(machines, 1, lookup, "t3"), ["controlbox"]);
   assert.deepEqual(connectedElsewhere(machines, 1, lookup, "opencode"), []);
 });

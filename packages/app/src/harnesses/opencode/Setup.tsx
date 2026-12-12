@@ -74,7 +74,7 @@ function ConnectOutcome({ address, connect, confirm }: { address: string; connec
   );
 }
 
-export function OpenCodeSetup() {
+export function OpenCodeSetup({ remoteOnly }: { remoteOnly: boolean }) {
   const status = useOpenCodeStatus();
   const [editing, setEditing] = useState(false);
   const info = status.data;
@@ -95,13 +95,15 @@ export function OpenCodeSetup() {
             <div className="flex min-w-0 flex-col gap-3">
               <ReplacedConnectionNotice replaced={replaced} />
               <HarnessFix fix={info.state === "unconfigured" ? undefined : presentation?.fix} reason={presentation?.reason} />
-              <HarnessFacts facts={info.state === "unconfigured" && info.local.available
+              <HarnessFacts facts={info.state === "unconfigured" && !remoteOnly && info.local.available
                 ? [{ id: "localService", label: "Local service", value: info.local.url, copyable: true }, ...(presentation?.facts ?? [])]
                 : presentation?.facts} />
               {info.state === "unconfigured" ? (
                 <>
-                  <SetupPrerequisites items={[<>Run OpenCode's service there, or on another machine it can reach.</>]} />
-                  <NotConnected info={info} />
+                  {remoteOnly ? <Hint>Use a pairing link or an OpenCode address this container can reach.</Hint> : (
+                    <SetupPrerequisites items={[<>Run OpenCode's service there, or on another machine it can reach.</>]} />
+                  )}
+                  <NotConnected info={info} remoteOnly={remoteOnly} />
                   <CheckConnection run={check} />
                 </>
               ) : <Connection info={info} check={check} advanced={() => setEditing(true)} />}
@@ -118,12 +120,12 @@ export function OpenCodeSetup() {
 }
 
 /** A1/A2: Connect to the local service when one answers, then a pairing link or address for another machine. */
-function NotConnected({ info }: { info: OpenCodeStatus }) {
+function NotConnected({ info, remoteOnly }: { info: OpenCodeStatus; remoteOnly: boolean }) {
   const api = openCodeApi(useHarnessApi());
   const refresh = useRefresh();
   const connect = useConnect((_: null, newInstance: boolean) => api.connectLocal(newInstance), refresh);
-  const note = localNote(info);
-  if (info.local.available) {
+  const note = remoteOnly ? null : localNote(info);
+  if (!remoteOnly && info.local.available) {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-small font-medium text-fg">OpenCode is running on <SetupMachine /></p>

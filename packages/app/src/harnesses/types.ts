@@ -57,7 +57,7 @@ export interface HarnessSlots {
   Mark: ComponentType<MarkProps>;
   session?: SessionSlots;
   /** The Manage drawer's setup panel(s) on the harness scope's machine; each places its NewTaskDefaults. */
-  Setup: ComponentType<{ descriptor: HarnessDescriptor }>;
+  Setup: ComponentType<{ descriptor: HarnessDescriptor; remoteOnly: boolean }>;
   /** Its Settings > Connections row (name, where, state, Manage, Disconnect). */
   Row: ComponentType<ConnectionRowProps>;
   /** Each connection's live status view on its own machine, in input order (one query per connection; call with a stable count). */
