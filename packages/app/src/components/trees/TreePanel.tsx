@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Task, TreeDetail } from "../../api/types.ts";
+import { isLive } from "../../lib/tasks.ts";
 import { layoutLevels, treeOutcomeChip, treePosition, treeTaskPath } from "../../lib/trees.ts";
 import { IconBack, IconStep, IconTree } from "../icons.tsx";
 import { statusChipView } from "../StateBadge.tsx";
@@ -42,7 +43,7 @@ export function MiniLevels({ tree, current }: { tree: Pick<TreeDetail, "tasks">;
                   here && "outline outline-1 outline-offset-1 outline-fg",
                 )}
               >
-                <Marker tone={tone} />#{id}
+                <Marker tone={tone} live={isLive(t.status)} />#{id}
               </Link>,
             ];
           })}

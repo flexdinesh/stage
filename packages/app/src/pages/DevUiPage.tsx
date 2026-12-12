@@ -15,6 +15,7 @@ import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
 import { ResumeCommand } from "../components/SessionAction.tsx";
 import { LaunchMeta } from "../components/LaunchMeta.tsx";
 import { launchParts, runSummary } from "../lib/capabilities.ts";
+import { isLive } from "../lib/tasks.ts";
 import { RunLine } from "../components/TaskRunLine.tsx";
 import { AGENT_TARGET, harnessTarget, rowRequestAction } from "../lib/requests.ts";
 import { composerDelivery } from "../lib/sessionComposer.ts";
@@ -424,7 +425,7 @@ export function DevUiPage() {
                 const detail = STATUS_DETAIL[status];
                 return (
                   <div key={status} className="flex flex-col items-start gap-0.5">
-                    <Chip tone={view.tone} dot>
+                    <Chip tone={view.tone} dot live={isLive(status)}>
                       {view.label}
                     </Chip>
                     <StatusTag tag={detail.tag ?? null} />
@@ -437,6 +438,7 @@ export function DevUiPage() {
               {TONES.map((t) => (
                 <Marker key={t} tone={t} />
               ))}
+              <Marker tone="run" live={isLive("running")} />
               <Kbd>Ctrl K</Kbd>
             </div>
           </div>

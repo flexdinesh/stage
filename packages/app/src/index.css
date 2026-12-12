@@ -391,6 +391,14 @@
     flex-shrink: 0;
   }
 
+  /* Only the running square pulses. syncLive keeps newly visible squares in phase. */
+  @media (prefers-reduced-motion: no-preference) {
+    .marker-live,
+    .chip-live::before {
+      animation: live-breathe 1.6s ease-in-out infinite;
+    }
+  }
+
   /* Uppercase mono label used for panel headers and field labels. */
   .label-caps {
     font-family: var(--font-mono);
@@ -524,6 +532,12 @@
     background-size: 14px;
     background-position: right 8px center;
     background-repeat: no-repeat;
+  }
+}
+
+@keyframes live-breathe {
+  50% {
+    opacity: 0.25;
   }
 }
 

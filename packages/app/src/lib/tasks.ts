@@ -54,6 +54,9 @@ export const statusChip = (t: Pick<Task, "status">): StatusChip => t.status;
 /** A status chip for work not started yet (backlog): phone rows draw its marker hollow. */
 export const notStarted = (c: StatusChip): boolean => c === "backlog";
 
+/** Running includes unconfirmed launches and agent claims. Other uses of the run tone stay still. */
+export const isLive = (c: StatusChip): boolean => c === "running";
+
 /** The status an open (neither completed nor closed) task has, as the server derives it from its execution state. */
 export function openStatus(t: Pick<Task, "state">): TaskStatus {
   switch (t.state) {

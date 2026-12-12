@@ -12,6 +12,8 @@ export interface GroupMeta {
   stat: string;
   short: string;
   tone: ChipTone;
+  /** Work running now: the header and stat squares breathe (see `isLive`). */
+  live?: true;
   empty: string;
 }
 
@@ -63,6 +65,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Running",
     short: "run",
     tone: "run",
+    live: true,
     empty: "Nothing running. Start a task from the backlog.",
   },
   backlog: {
@@ -125,7 +128,7 @@ export function GroupPanel({
   // self-baseline: flex baseline comes from the text, not the square/chevron, so Panel's cap-trimmed h2 centers the caps.
   const label = (
     <span className="inline-flex items-center gap-2 self-baseline">
-      <Marker tone={g.tone} />
+      <Marker tone={g.tone} live={g.live === true && count > 0} />
       <span className="self-baseline">{g.title}</span>
     </span>
   );
@@ -171,9 +174,10 @@ export function GroupPanelSkeleton({ rows = 3, showProject = false }: { rows?: n
 
 /**
  * A stat cell's count: the tone square (only while non-zero) and the bold tabular number, Slate at zero. `selected`
- * sets the number in the tone's text color. A null count is loading: a bar holds its place.
+ * sets the number in the tone's text color; `live` makes the square breathe. A null count is loading: a bar holds its
+ * place.
  */
-export function StatCount({ tone, count, selected = false }: { tone: ChipTone; count: number | null; selected?: boolean }) {
+export function StatCount({ tone, count, selected = false, live = false }: { tone: ChipTone; count: number | null; selected?: boolean; live?: boolean }) {
   if (count === null)
     return (
       <span className="skeleton-reveal flex h-6 items-center">
@@ -182,7 +186,7 @@ export function StatCount({ tone, count, selected = false }: { tone: ChipTone; c
     );
   return (
     <span className={cx(toneClass(tone), "flex items-center gap-1.5")}>
-      {count > 0 ? <Marker tone={tone} /> : null}
+      {count > 0 ? <Marker tone={tone} live={live} /> : null}
       <span className={cx("tabular text-title font-bold", selected ? "text-(--cf)" : count === 0 ? "text-muted" : "text-fg")}>{count}</span>
     </span>
   );
@@ -272,7 +276,7 @@ export function StatStrip<K extends string>({
                 on ? "bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))] shadow-[inset_0_-2px_var(--c)]" : "bg-surface enabled:hover:bg-panel",
               )}
             >
-              <StatCount tone={g.tone} count={n} selected={on} />
+              <StatCount tone={g.tone} count={n} selected={on} live={g.live === true} />
               <span className="label-caps text-label-head lg:hidden">{g.short}</span>
               <span className="label-caps text-label-head hidden lg:inline">{g.stat}</span>
             </button>

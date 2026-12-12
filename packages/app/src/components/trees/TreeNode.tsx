@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
-import { canStart, heldForReview, notStarted, outcomeProvenance, statusChip, statusTag, type StatusChip } from "../../lib/tasks.ts";
+import { canStart, heldForReview, isLive, notStarted, outcomeProvenance, statusChip, statusTag, type StatusChip } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
@@ -28,24 +28,32 @@ function NeedIds({ needs, failed }: { needs: readonly number[]; failed: readonly
 type ChipTask = Pick<Task, "status" | "state" | "readiness" | "closedNeeds" | "connectionId" | "workspaceId">;
 
 /**
- * The task's status chip, its label and tone, whether it has not started (a hollow marker), and the tag beside it
- * (`statusTag`).
+ * The task's status chip, its label and tone, whether it has not started (a hollow marker), whether it runs now (a
+ * breathing marker), and the tag beside it (`statusTag`).
  */
-export function useNodeState(task: ChipTask): { chip: StatusChip; label: string; tone: ChipTone; hollow: boolean; blocked: boolean; tag: string | null } {
+export function useNodeState(task: ChipTask): {
+  chip: StatusChip;
+  label: string;
+  tone: ChipTone;
+  hollow: boolean;
+  live: boolean;
+  blocked: boolean;
+  tag: string | null;
+} {
   // A ready task its connection cannot launch carries no "ready" tag.
   const blocked = useReadyBlocked(task);
   const chip = statusChip(task);
-  return { chip, ...statusChipView(chip), hollow: notStarted(chip), blocked, tag: statusTag(task, { blocked }) };
+  return { chip, ...statusChipView(chip), hollow: notStarted(chip), live: isLive(chip), blocked, tag: statusTag(task, { blocked }) };
 }
 
 /**
- * A phone row's state in place of its chip: the square marker (hollow while not started) and the text in the state's
- * text color, leading the row's meta line.
+ * A phone row's state in place of its chip: the square marker (hollow while not started, breathing while live) and the
+ * text in the state's text color, leading the row's meta line.
  */
-export function StateLead({ tone, hollow, children }: { tone: ChipTone; hollow: boolean; children: ReactNode }) {
+export function StateLead({ tone, hollow, live, children }: { tone: ChipTone; hollow: boolean; live: boolean; children: ReactNode }) {
   return (
     <span className={cx(toneClass(tone), "whitespace-nowrap text-(--cf)")}>
-      <Marker tone={tone} size="md" hollow={hollow} className="mr-1.5 inline-block align-[1px]" />
+      <Marker tone={tone} size="md" hollow={hollow} live={live} className="mr-1.5 inline-block align-[1px]" />
       {children}
     </span>
   );
@@ -58,7 +66,7 @@ export function StateLead({ tone, hollow, children }: { tone: ChipTone; hollow: 
 export function NodeChip({ task, className, tag = false }: { task: ChipTask; className?: string | undefined; tag?: boolean }) {
   const state = useNodeState(task);
   const chip = (
-    <Chip tone={state.tone} dot className={state.chip === "completed" || state.chip === "closed" ? undefined : className}>
+    <Chip tone={state.tone} dot live={state.live} className={state.chip === "completed" || state.chip === "closed" ? undefined : className}>
       {state.label}
     </Chip>
   );
@@ -251,7 +259,7 @@ export function TreeNode({
         <span className="block min-w-0 truncate font-mono text-meta text-fg">
           <span className="tabular @3xl/tree:hidden">
             <span title={whenTitle}>
-              <StateLead tone={state.tone} hollow={state.hollow}>
+              <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
                 {memberLeadText(state.chip, state.tag, when.text)}
               </StateLead>
             </span>

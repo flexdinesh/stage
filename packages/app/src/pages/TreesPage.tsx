@@ -31,7 +31,7 @@ const TREE_GROUP_META: Record<TreeGroupKey, GroupMeta> = {
   done: { title: "Awaiting review", stat: "Review", short: "review", tone: "done", empty: "No tree has finished runs to review." },
   ready: { title: "Ready", stat: "Ready", short: "ready", tone: "idle", empty: "No tree has tasks ready to start." },
   failed: { title: "Failed", stat: "Failed", short: "fail", tone: "bad", empty: "No tree has failed, interrupted or cancelled tasks." },
-  running: { title: "Running", stat: "Running", short: "run", tone: "run", empty: "No tree is running." },
+  running: { title: "Running", stat: "Running", short: "run", tone: "run", live: true, empty: "No tree is running." },
   waiting: { title: "Waiting", stat: "Waiting", short: "wait", tone: "idle", empty: "No tree is waiting on needs." },
   completed: { title: "Completed · last 7 days", stat: "Completed", short: "done", tone: "ok", empty: "No tree completed in the last 7 days." },
 };
