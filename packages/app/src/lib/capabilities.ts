@@ -129,6 +129,25 @@ export function runSummary(config: ExecutionConfig | null | undefined, caps: Lau
   return { values, defaultModel, detail };
 }
 
+/** A config with a choice to label (a model, an option, a permission or a mode): its labels need the capabilities. */
+export function configChosen(config: ExecutionConfig | null | undefined): boolean {
+  return config != null && (config.model !== "" || (config.options ?? []).length > 0 || config.permission !== "" || config.mode !== "");
+}
+
+/**
+ * A run line's tooltip: the harness (with its connection label when given), the run summary's detail, then
+ * " on <machine>". "Claude Code · Model: Opus 5.5 on studio".
+ */
+export function runTitle({ harness, connection = null, detail = "", machine = null }: {
+  harness: string;
+  connection?: string | null;
+  detail?: string;
+  machine?: string | null;
+}): string {
+  const lead = [connection === null ? harness : `${harness} '${connection}'`, detail].filter((s) => s !== "").join(" · ");
+  return machine === null ? lead : `${lead} on ${machine}`;
+}
+
 /** A task's launch config for its Config pane: launchParts, led by "Harness default" when no model was chosen. */
 export function configParts(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): LaunchPart[] {
   const parts = launchParts(config, caps);

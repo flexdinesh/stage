@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OPERATION_LABELS, capabilityLines, configParts, launchParts, modelEffortSummary, optionsFor, prefillConfig, runSummary } from "../src/lib/capabilities.ts";
+import { OPERATION_LABELS, capabilityLines, configParts, launchParts, modelEffortSummary, optionsFor, prefillConfig, configChosen, runSummary, runTitle } from "../src/lib/capabilities.ts";
 
 test("tree card model and effort distinguish a saved choice from an inherited default", () => {
   const caps = {
@@ -160,4 +160,23 @@ test("launch parts show labelled choices and explicit boolean overrides in decla
     { label: "Model", value: "gone" },
     { label: "Permission", value: "auto" },
   ], "without capabilities: the saved ids");
+});
+
+test("runTitle names the harness, its connection when given, the run detail, then the machine", () => {
+  assert.equal(runTitle({ harness: "T3 Code" }), "T3 Code");
+  assert.equal(runTitle({ harness: "T3 Code", machine: "studio" }), "T3 Code on studio");
+  assert.equal(
+    runTitle({ harness: "Claude Code", detail: "Model: Opus 5.5 · Reasoning effort: High", machine: "studio" }),
+    "Claude Code · Model: Opus 5.5 · Reasoning effort: High on studio",
+  );
+  assert.equal(runTitle({ harness: "T3 Code", connection: "work", detail: "Model: Harness default" }), "T3 Code 'work' · Model: Harness default");
+});
+
+test("configChosen: only a config with a model, option, permission or mode has labels to read", () => {
+  assert.equal(configChosen(null), false);
+  assert.equal(configChosen(undefined), false);
+  assert.equal(configChosen({ model: "", options: [], permission: "", mode: "" }), false);
+  assert.equal(configChosen({ model: "m1", options: [], permission: "", mode: "" }), true);
+  assert.equal(configChosen({ model: "", options: [{ id: "effort", value: "low" }], permission: "", mode: "" }), true);
+  assert.equal(configChosen({ model: "", options: [], permission: "full", mode: "" }), true);
 });

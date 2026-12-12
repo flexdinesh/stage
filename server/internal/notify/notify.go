@@ -204,7 +204,7 @@ func (n *Notifier) Run(ctx context.Context) {
 func (n *Notifier) handle(ctx context.Context, e event) {
 	if e.saved != nil {
 		if n.SharedAccess {
-			n.sendAll(ctx, e.savedID, e.saved.Event, PayloadFor(notificationFrom(*e.saved), 0))
+			n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), 0))
 			return
 		}
 		badge, err := n.store.NeedsInputCount(ctx)
@@ -212,7 +212,7 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 			n.log.Warn("build notification", "err", err)
 			return
 		}
-		n.sendAll(ctx, e.savedID, e.saved.Event, PayloadFor(notificationFrom(*e.saved), badge))
+		n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), badge))
 		return
 	}
 	recs, err := notificationRecords(ctx, n.store, e)
@@ -239,7 +239,7 @@ func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification) {
 			return
 		}
 	}
-	p := PayloadFor(notificationFrom(rec), badge)
+	p := n.payloadOf(ctx, notificationFrom(rec), badge)
 	// Shared delivery needs a committed event and receipt to resolve. Personal
 	// mode keeps its best-effort direct push if recording fails.
 	id, err := n.store.InsertNotification(ctx, rec)
@@ -340,12 +340,16 @@ var titles = map[db.NotificationEvent]string{
 
 // PayloadFor is the notification shown for a stored inbox row (Web Push and
 // GET /api/notifications/stream): task rows with a session open the task,
-// tree and schedule rows their page, session rows the inbox.
-func PayloadFor(n db.Notification, badge int) Payload {
+// tree and schedule rows their page, session rows the inbox. The body ends
+// with "on <machine>" when machine is set (MachineNames).
+func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	key := db.NotificationKey(n)
 	p := Payload{Title: titles[n.Event], Body: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge}
 	if n.ProjectTitle != nil {
 		p.Body += " · " + *n.ProjectTitle
+	}
+	if machine != "" {
+		p.Body += " · on " + machine
 	}
 	kind, id, _ := strings.Cut(key, ":")
 	switch kind {
@@ -364,6 +368,35 @@ func PayloadFor(n db.Notification, badge int) Payload {
 		p.URL = "/?inbox"
 	}
 	return p
+}
+
+// MachineNames reads the machines once and names the machine a
+// notification's connection runs on, for its push body: "" while Stage has a
+// single machine (nothing to tell apart), for no connection (tree and
+// schedule rows, a task with no session yet), a removed machine, or when the
+// machines can't be read.
+func MachineNames(ctx context.Context, store *db.Store) func(connectionID int64) string {
+	ms, err := store.ListMachines(ctx)
+	if err != nil || len(ms) < 2 {
+		return func(int64) string { return "" }
+	}
+	return func(connectionID int64) string {
+		if connectionID == 0 {
+			return ""
+		}
+		machine := store.ConnectionMachine(connectionID)
+		for _, m := range ms {
+			if m.ID == machine {
+				return m.Label
+			}
+		}
+		return ""
+	}
+}
+
+// payloadOf is PayloadFor with the machine of n's connection.
+func (n *Notifier) payloadOf(ctx context.Context, row db.Notification, badge int) Payload {
+	return PayloadFor(row, badge, MachineNames(ctx, n.store)(row.ConnectionID))
 }
 
 // notificationFrom is the row rec will be stored as (no id or timestamps).
@@ -517,7 +550,7 @@ func (n *Notifier) ResolvePush(ctx context.Context, sessionID int64, ref PushRef
 	if ref.EventID == 0 {
 		return testPayload(badge), nil
 	}
-	return PayloadFor(row, badge), nil
+	return n.payloadOf(ctx, row, badge), nil
 }
 
 // topicFor is the Web Push Topic for tag: the push service keeps only the

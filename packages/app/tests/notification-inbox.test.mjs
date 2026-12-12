@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRows, mergeInboxPages } from "../src/lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount } from "../src/lib/notification-inbox.ts";
 
 const group = (key, id, extra = {}) => ({
   key,
@@ -38,4 +38,13 @@ test("a local read hides the marker until refetch, unless a newer event arrived"
   const readNow = new Map([["task:1", 4], ["task:2", 4]]);
   const rows = inboxRows([group("task:1", 4), group("task:2", 6)], new Map(), readNow);
   assert.deepEqual(rows.map((r) => [r.group.key, r.unread]), [["task:2", true], ["task:1", false]]);
+});
+
+test("N new shows on unread groups of more than one event only", () => {
+  // One event: the unread square and title weight already say it is new.
+  assert.equal(newCount({ group: group("a", 1, { eventCount: 1, unreadCount: 1 }), unread: true }), null);
+  assert.equal(newCount({ group: group("b", 2, { eventCount: 3, unreadCount: 2 }), unread: true }), 2);
+  // Read here before the refetch lands: no count.
+  assert.equal(newCount({ group: group("c", 3, { eventCount: 3, unreadCount: 2 }), unread: false }), null);
+  assert.equal(newCount({ group: group("d", 4, { eventCount: 3, unreadCount: 0 }), unread: true }), null);
 });

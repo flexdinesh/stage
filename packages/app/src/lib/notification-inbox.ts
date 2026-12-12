@@ -23,6 +23,14 @@ export function mergeInboxPages(pages: readonly { groups: readonly NotificationG
 }
 
 /**
+ * The row's "N new" count, or null. A group of one event shows none: its unread square and title weight already say
+ * it is new.
+ */
+export function newCount({ group, unread }: InboxRow): number | null {
+  return unread && group.unreadCount > 0 && group.eventCount > 1 ? group.unreadCount : null;
+}
+
+/**
  * Rows to render. `kept` holds groups the Unread tab showed earlier this visit: once read they drop out of the
  * server's unread list but stay here, read, so rows never jump while the drawer is open. `readNow` maps groups read
  * here, before their refetch lands, to their newest event id then: a newer event makes the group unread again.

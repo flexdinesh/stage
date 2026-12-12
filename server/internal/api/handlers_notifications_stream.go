@@ -151,8 +151,12 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 		if len(rows) > 0 && !authorized() {
 			return false
 		}
+		machine := func(int64) string { return "" }
+		if len(rows) > 0 {
+			machine = notify.MachineNames(ctx, s.Store)
+		}
 		for _, n := range rows {
-			p := notify.PayloadFor(n, 0)
+			p := notify.PayloadFor(n, 0, machine(n.ConnectionID))
 			if !event("notification", n.ID, streamNotification{
 				ID: n.ID, Event: n.Event, CreatedAt: n.CreatedAt, Read: n.ReadAt != nil,
 				Tag: p.Tag, Title: p.Title, Body: p.Body, URL: p.URL,
