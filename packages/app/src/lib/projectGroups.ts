@@ -121,6 +121,14 @@ function distinctFolders(paths: readonly string[]): string[] | null {
   return null;
 }
 
+/**
+ * A connection named by its harness (`T3`), with its label after (`T3 · work`) only when the label says more: a label
+ * repeating the harness or its machine's name (a connection's default) adds nothing beside the machine.
+ */
+export function connectionName(harness: string, label: string | undefined, machine: string): string {
+  return label && label !== harness && label !== machine ? `${harness} · ${label}` : harness;
+}
+
 /** The machines Stage knows, for naming a workspace's machine. */
 export type MachineNames = readonly Pick<Machine, "id" | "label" | "kind">[];
 

@@ -310,18 +310,14 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
         trail={[{ label: treeShortProject(tree) }, { label: `Tree #${tree.id}` }]}
-        titleAction={outcome !== null || tree.archivedAt !== null ? (
-          <span className="flex flex-wrap items-center gap-1">
+        titleAction={
+          <>
+            {renaming ? null : <CopyLink subject={linkSubject} />}
             {outcome === null ? null : <Chip tone={outcome.tone} dot>{outcome.label}</Chip>}
             {tree.archivedAt === null ? null : <Chip title={`Archived ${dateTime(tree.archivedAt)}`}>archived</Chip>}
-          </span>
-        ) : undefined}
-        tools={
-          <>
-            <CopyLink subject={linkSubject} />
-            <TreeMenu tree={tree} onPick={onMenu} />
           </>
         }
+        tools={<TreeMenu tree={tree} onPick={onMenu} />}
         actions={
           closed ? (
             <Button busy={reopen.isPending} onClick={() => reopen.mutate()}>

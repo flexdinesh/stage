@@ -90,7 +90,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
         title={s.title}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}` }, { label: `schedule ${s.id}` }]}
         meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}`}
-        tools={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
+        titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
       />
       <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
         <ScheduleChip paused={s.paused} />

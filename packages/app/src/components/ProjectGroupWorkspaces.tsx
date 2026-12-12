@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { keys, useDestinations, useInvalidateProjects, useProject } from "../api/queries.ts";
 import type { GroupWorkspace, ProjectGroup } from "../api/types.ts";
 import { canRunProjectActions, groupWorkspaceBlocked } from "../lib/projectGroups.ts";
@@ -7,10 +7,10 @@ import { useApi } from "../platform/context.tsx";
 import { AddWorkspaceDrawer } from "./AddWorkspace.tsx";
 import { DeclaredActions } from "./DeclaredActions.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "./GroupMembershipDrawer.tsx";
-import { GroupWorkspaceState, groupWorkspaceLabel, groupWorkspaceLocation } from "./GroupWorkspaceDisplay.tsx";
+import { GroupWorkspacePlace, GroupWorkspaceState, groupWorkspaceLabel, groupWorkspaceLocation } from "./GroupWorkspaceDisplay.tsx";
 import { RecordedWorkspaceDisplay, type WorkspaceConnections } from "./WorkspaceDisplay.tsx";
 import {
-  Button, CopyButton, EmptyState, Meta, Panel, QueryState, Row, RowList, TextLink,
+  Button, CopyButton, DisclosureChevron, EmptyState, Panel, QueryState, Row, RowList, TextLink,
 } from "./ui.tsx";
 
 export function ProjectGroupWorkspaces({ group, connections }: {
@@ -35,35 +35,11 @@ export function ProjectGroupWorkspaces({ group, connections }: {
         </p>}
         {group.members.length === 0 ? <EmptyState inset>No workspaces in this project. Recorded work stays here.</EmptyState> : (
           <RowList>
-            {group.members.map((workspace) => {
-              const site = groupWorkspaceLabel(workspace, connections);
-              const path = groupWorkspaceLocation(workspace);
-              const blocked = groupWorkspaceBlocked(workspace);
-              return (
-                <Row key={workspace.workspaceId} className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="wrap-anywhere text-small font-medium">{workspace.title}</span>
-                      <GroupWorkspaceState workspace={workspace} connections={connections} />
-                    </div>
-                    <Meta className="wrap-anywhere">{site}</Meta>
-                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      <code className="min-w-0 wrap-anywhere text-meta">{path}</code>
-                      <CopyButton text={path} label="Copy" accessibleLabel={`Copy ${path} on ${site}`} variant="ghost" />
-                    </div>
-                    {blocked === null ? null : <p className="text-small text-muted wrap-anywhere">{blocked}</p>}
-                    {canRunProjectActions(group.id, workspace, destinations.data?.destinations)
-                      ? <ProjectHarnessActions projectId={group.id} workspace={workspace} initiallyOpen={blocked !== null} /> : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button small aria-label={`Move workspace ${path} on ${site} to another project`}
-                      onClick={() => { setFeedback(null); setAction({ workspace, separate: false }); }}>Move to project</Button>
-                    {group.members.length < 2 ? null : <Button small variant="ghost" aria-label={`Separate workspace ${path} on ${site}`}
-                      onClick={() => { setFeedback(null); setAction({ workspace, separate: true }); }}>Separate</Button>}
-                  </div>
-                </Row>
-              );
-            })}
+            {group.members.map((workspace) => (
+              <GroupWorkspaceRow key={workspace.workspaceId} group={group} workspace={workspace} connections={connections}
+                actions={canRunProjectActions(group.id, workspace, destinations.data?.destinations)}
+                onMove={(separate) => { setFeedback(null); setAction({ workspace, separate }); }} />
+            ))}
           </RowList>
         )}
         <RecordedWorkspaces projectId={group.id} connections={connections} />
@@ -91,30 +67,78 @@ function RecordedWorkspaces({ projectId, connections }: {
   );
 }
 
-/** A blocked workspace opens its actions at once: one of them may be the fix (trusting the folder). */
-function ProjectHarnessActions({ projectId, workspace, initiallyOpen }: { projectId: number; workspace: GroupWorkspace; initiallyOpen: boolean }) {
+/**
+ * A workspace: its title only when the harness names it differently from the project, then where it lives (machine,
+ * harness, state), then its path. Harness actions, Move and Separate sit right; the actions list opens under the row.
+ * A blocked workspace opens its actions at once: one of them may be the fix (trusting the folder).
+ */
+function GroupWorkspaceRow({ group, workspace, connections, actions, onMove }: {
+  group: ProjectGroup;
+  workspace: GroupWorkspace;
+  connections: WorkspaceConnections;
+  /** Whether the harness's project actions can run here. */
+  actions: boolean;
+  onMove: (separate: boolean) => void;
+}) {
+  const site = groupWorkspaceLabel(workspace, connections);
+  const path = groupWorkspaceLocation(workspace);
+  const blocked = groupWorkspaceBlocked(workspace);
+  const [open, setOpen] = useState(blocked !== null);
+  const panelId = useId();
+  const showTitle = workspace.title !== "" && workspace.title.toLocaleLowerCase() !== group.title.toLocaleLowerCase();
+  return (
+    <Row className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+      <div className="flex min-w-0 flex-col gap-1">
+        {showTitle ? <span className="wrap-anywhere text-small font-medium">{workspace.title}</span> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <GroupWorkspacePlace workspace={workspace} connections={connections} />
+          <GroupWorkspaceState workspace={workspace} connections={connections} />
+        </div>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <code className="min-w-0 wrap-anywhere text-meta text-muted">{path}</code>
+          <CopyButton text={path} label="Copy" accessibleLabel={`Copy ${path} on ${site}`} variant="ghost" />
+        </div>
+        {blocked === null ? null : <p className="text-small text-muted wrap-anywhere">{blocked}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {actions ? (
+          <Button small variant="ghost" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+            <DisclosureChevron open={open} />
+            Harness actions
+          </Button>
+        ) : null}
+        <Button small aria-label={`Move workspace ${path} on ${site} to another project`} onClick={() => onMove(false)}>Move to project</Button>
+        {group.members.length < 2 ? null : <Button small variant="ghost" aria-label={`Separate workspace ${path} on ${site}`}
+          onClick={() => onMove(true)}>Separate</Button>}
+      </div>
+      {actions && open ? (
+        <div id={panelId} className="min-w-0 md:col-span-2">
+          <ProjectHarnessActions projectId={group.id} workspace={workspace} />
+        </div>
+      ) : null}
+    </Row>
+  );
+}
+
+/** The harness's declared project actions for one workspace, fetched while shown. */
+function ProjectHarnessActions({ projectId, workspace }: { projectId: number; workspace: GroupWorkspace }) {
   const api = useApi();
   const refresh = useInvalidateProjects();
-  const [open, setOpen] = useState(initiallyOpen);
   const scope = { connectionId: workspace.connectionId, workspaceId: workspace.workspaceId };
   const query = useQuery({
     queryKey: [...keys.projectActions, projectId, scope.connectionId, scope.workspaceId],
     queryFn: ({ signal }) => api.projectActions(projectId, scope, signal),
-    enabled: open,
     retry: false,
   });
   const actions = query.data ?? [];
   return (
-    <>
-      <div><Button small variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Harness actions</Button></div>
-      {open ? <QueryState isPending={query.isPending} error={query.error} hasData={query.data !== undefined}
-        empty={actions.length === 0} emptyText="This workspace has no declared project actions.">
-        <DeclaredActions actions={actions} connectionId={scope.connectionId} run={async (id, input, confirmed) => {
-          const result = await api.runProjectAction(projectId, scope, id, input, confirmed);
-          await refresh();
-          return result;
-        }} />
-      </QueryState> : null}
-    </>
+    <QueryState isPending={query.isPending} error={query.error} hasData={query.data !== undefined}
+      empty={actions.length === 0} emptyText="This workspace has no declared project actions.">
+      <DeclaredActions actions={actions} connectionId={scope.connectionId} run={async (id, input, confirmed) => {
+        const result = await api.runProjectAction(projectId, scope, id, input, confirmed);
+        await refresh();
+        return result;
+      }} />
+    </QueryState>
   );
 }

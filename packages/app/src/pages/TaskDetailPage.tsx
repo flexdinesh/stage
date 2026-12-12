@@ -89,7 +89,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
     <SessionDraftProvider taskId={task.id}>
       <PageHeader
         title={task.title}
-        tools={<CopyLink subject={{ kind: "task", id: task.id }} />}
+        titleAction={<CopyLink subject={{ kind: "task", id: task.id }} />}
         trail={[
           { label: task.projectTitle, to: `/projects/${task.projectId}` },
           ...(task.tree === null ? [] : [{ label: task.tree.title, to: treeTaskPath(task.tree.id, task.id) }]),
