@@ -250,27 +250,27 @@ test("next action text", () => {
   assert.equal(nextActionText({ kind: "done", count: 3 }), "all completed");
 });
 
-test("tree meta reads the same for a list row and a detail", () => {
+test("tree meta omits level counts for both summaries and details", () => {
   const summary = { runBy: "stage", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
-  assert.equal(treeMeta(summary), "7 tasks · 3 levels · 2 projects · run by Stage");
+  assert.equal(treeMeta(summary), "7 tasks · 2 projects · run by Stage");
   const detail = {
     runBy: "agent",
     tasks: [{ projectId: 1 }],
     levels: [[1]],
   };
-  assert.equal(treeMeta(detail), "1 task · 1 level · 1 project · run by agent");
+  assert.equal(treeMeta(detail), "1 task · 1 project · run by agent");
 });
 
 test("tree meta says review required only when it is", () => {
   const summary = { runBy: "stage", review: "optional", counts: { total: 2 }, levels: 1, projects: ["api"] };
-  assert.equal(treeMeta(summary), "2 tasks · 1 level · 1 project · run by Stage");
-  assert.equal(treeMeta({ ...summary, review: "required" }), "2 tasks · 1 level · 1 project · run by Stage · review required");
+  assert.equal(treeMeta(summary), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeMeta({ ...summary, review: "required" }), "2 tasks · 1 project · run by Stage · review required");
   assert.deepEqual(treeMetaParts({ ...summary, review: "required" }).at(-1), "review required");
 });
 
 test("tree meta parts lead with the task count a list row folds its members with", () => {
   const summary = { runBy: "stage", counts: { total: 16 }, levels: 5, projects: ["stage"] };
-  assert.deepEqual(treeMetaParts(summary), ["16 tasks", "5 levels", "1 project", "run by Stage"]);
+  assert.deepEqual(treeMetaParts(summary), ["16 tasks", "1 project", "run by Stage"]);
   assert.equal(treeMetaParts(summary).join(" · "), treeMeta(summary));
 });
 
