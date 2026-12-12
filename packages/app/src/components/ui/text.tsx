@@ -2,30 +2,36 @@ import { Children, Fragment, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import { dateTime, relativeTime } from "../../lib/format.ts";
 import { cx } from "./cx.ts";
+import { syncLive } from "./live.ts";
 import { toneClass, type ChipTone } from "./tone.tsx";
 
 /**
  * 6px square state marker (never a dot). Decorative: the text beside it names the state. `hollow` (a task not started:
- * backlog, blocked) draws a Strong Hairline outline instead of the fill.
+ * backlog, blocked) draws a Strong Hairline outline instead of the fill. `live` (work running now, see `isLive`)
+ * breathes (held still under reduced motion).
  */
 export function Marker({
   tone,
   size = "sm",
   hollow = false,
+  live = false,
   className,
 }: {
   tone: ChipTone;
   size?: "sm" | "md";
   hollow?: boolean;
+  live?: boolean;
   className?: string | undefined;
 }) {
   return (
     <span
+      onAnimationStart={live ? syncLive : undefined}
       aria-hidden
       className={cx(
         "shrink-0 transition-colors duration-150",
         hollow ? "shadow-[inset_0_0_0_1px_var(--line-strong)]" : "bg-(--c)",
         size === "sm" ? "size-1.5" : "size-[7px]",
+        live && "marker-live",
         toneClass(tone),
         className,
       )}

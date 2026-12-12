@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { capCount } from "../../lib/format.ts";
 import { cx } from "./cx.ts";
+import { syncLive } from "./live.ts";
 
 /** Semantic tone → CSS class from index.css (sets --c / --cf). */
 export type ChipTone = "need" | "run" | "done" | "ok" | "bad" | "idle" | "plain";
@@ -17,22 +18,28 @@ const TONE_CLASS: Record<ChipTone, string> = {
 
 export const toneClass = (t: ChipTone) => TONE_CLASS[t];
 
-/** Tinted-border chip; `dot` adds the square state marker. */
+/** Tinted-border chip; `dot` adds the square state marker, `live` makes it breathe (work running now, see `isLive`). */
 export function Chip({
   tone = "plain",
   dot = false,
+  live = false,
   title,
   className,
   children,
 }: {
   tone?: ChipTone;
   dot?: boolean;
+  live?: boolean;
   title?: string;
   className?: string | undefined;
   children: ReactNode;
 }) {
   return (
-    <span title={title} className={cx("chip", dot && "chip-dot", TONE_CLASS[tone], className)}>
+    <span
+      onAnimationStart={live && dot ? syncLive : undefined}
+      title={title}
+      className={cx("chip", dot && "chip-dot", dot && live && "chip-live", TONE_CLASS[tone], className)}
+    >
       {children}
     </span>
   );

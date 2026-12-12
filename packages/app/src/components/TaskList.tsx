@@ -301,7 +301,7 @@ export function TaskRow({
         </div>
         {/* Phone line two, cut at the end: state and time (or what blocks it), project, a tree glyph for members. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
-          <StateLead tone={state.tone} hollow={state.hollow}>
+          <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
             {outcome !== null && outcomeTime !== null ? (
               <span title={dateTime(outcomeTime)}>
                 {outcome} {relativeTime(outcomeTime)}

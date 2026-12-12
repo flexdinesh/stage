@@ -8,6 +8,7 @@ import {
   closeBlock,
   heldForReview,
   isFullyEditable,
+  isLive,
   isWaiting,
   notStarted,
   openStatus,
@@ -206,4 +207,12 @@ test("a finished run is held for review only while uncompleted under a required 
 test("only work not started draws a hollow marker", () => {
   const hollow = TASK_STATUSES.filter(notStarted);
   assert.deepEqual(hollow, ["backlog"]);
+});
+
+test("only running work (launching included) breathes", () => {
+  assert.deepEqual(TASK_STATUSES.filter(isLive), ["running"]);
+  // A launch not yet confirmed carries the running status, so it breathes too.
+  assert.equal(isLive(statusChip(task(1, { state: "launching", status: "running" }))), true);
+  assert.equal(isLive(statusChip(task(1, { state: "done", status: "to_review" }))), false);
+  assert.equal(isLive(statusChip(task(1, { state: "needs_input", status: "needs_input" }))), false);
 });
