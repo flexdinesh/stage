@@ -215,7 +215,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const extraStates = progress.segments.filter(s => s.key === "needs_input" || s.key === "to_review" || s.key === "failed" || s.key === "closed");
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
 
-  const { start, count: launchableCount, readyCount, reason: startBlock } = useStartReadyTasks(tree.tasks);
+  const { start, count: launchableCount, readyCount, reason: startBlock, machine: startBlockMachine } = useStartReadyTasks(tree.tasks);
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
   const reopen = useMutation({ mutationFn: () => api.reopenTree(tree.id), onSettled: invalidate });
   const archive = useMutation({
@@ -238,7 +238,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const startFailures = start.data?.errors ?? [];
   // Start ready rides with Stage in who runs it: primary when Stage runs the tree, "myself" when an agent does.
   const startReady = (primary: boolean) => (
-    <BlockedReason reason={startBlock ?? undefined} showOnPhone={readyCount > 0}>
+    <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={readyCount > 0}>
       <Button
         small
         variant={primary ? "primary" : "secondary"}

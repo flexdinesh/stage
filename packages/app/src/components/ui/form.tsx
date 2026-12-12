@@ -93,7 +93,7 @@ export function FieldGroup({
   children,
   ...rest
 }: {
-  label: string;
+  label: ReactNode;
   /** Mono Slate text after the label ("all devices"). */
   meta?: ReactNode;
   hint?: ReactNode;

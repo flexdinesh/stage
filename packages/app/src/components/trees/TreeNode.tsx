@@ -137,7 +137,7 @@ export function NodeAction({
     action = <CompletionButton task={task} review onOpen={onReview} />;
   } else if (startable) {
     action = (
-      <BlockedReason reason={block?.reason} className={cls} showOnPhone={reasonOnPhone}>
+      <BlockedReason reason={block?.reason} machine={block?.machine} className={cls} showOnPhone={reasonOnPhone}>
         <Button
           small
           variant={task.state === "backlog" ? "primary" : "secondary"}

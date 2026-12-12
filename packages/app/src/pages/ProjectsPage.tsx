@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import type { PreferenceStorage } from "../platform/index.ts";
@@ -86,7 +86,7 @@ function CreateProjectDrawer({ onClose }: { onClose: () => void }) {
 }
 
 /** The add drawer's success view: what the harness added and where Stage grouped it, then Move to project or Done. */
-function AddedWorkspaceView({ result, connectionName }: { result: AddedWorkspace; connectionName: string }) {
+function AddedWorkspaceView({ result, connectionName }: { result: AddedWorkspace; connectionName: ReactNode }) {
   const line = useRef<HTMLParagraphElement>(null);
   useEffect(() => { line.current?.focus(); }, []);
   const { workspace, group } = result;
@@ -238,7 +238,7 @@ export function ProjectsPage() {
   const movedLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (moved !== null) movedLine.current?.focus(); }, [moved]);
   const closeMove = useCallback(() => setMoving(null), []);
-  const [added, setAdded] = useState<{ result: AddedWorkspace; connectionName: string } | null>(null);
+  const [added, setAdded] = useState<{ result: AddedWorkspace; connectionName: ReactNode } | null>(null);
   const closeAdd = () => {
     setAdding(false);
     setAdded(null);

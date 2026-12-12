@@ -1,17 +1,30 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useSetupCopy } from "../api/harnessScope.tsx";
+import { useHarnessScope, useSetupCopy } from "../api/harnessScope.tsx";
 import type { HarnessFact, HarnessStatus, ReplacedConnection } from "../api/types.ts";
 import { connectionStatusChip } from "../lib/connections.ts";
 import { usageText } from "../lib/harnesses.ts";
+import { MachineName } from "./MachineLabel.tsx";
 import { Alert, Button, Chip, CommandBox, ConfirmInline, CopyButton, ErrorText, ExternalLink, Hint, cx } from "./ui.tsx";
+
+/** The scope's remote machine label; undefined for the local machine (setup copy says "this machine"). */
+export function useSetupMachine(): string | undefined {
+  const scope = useHarnessScope();
+  return scope.machineId === null ? undefined : scope.label;
+}
+
+/** The machine setup copy names: "this machine", or a remote machine's name with its glyph (useSetupCopy). */
+export function SetupMachine() {
+  const copy = useSetupCopy();
+  const remote = useSetupMachine();
+  return remote === undefined ? copy.machine : <MachineName name={remote} />;
+}
 
 /** What a harness needs on its machine before Connect (its own list), naming the machine it runs on. */
 export function SetupPrerequisites({ items }: { items: readonly ReactNode[] }) {
-  const copy = useSetupCopy();
   return (
     <section className="flex flex-col gap-1.5" aria-label="Before you connect">
-      <p className="text-small font-medium text-fg">Before you connect, on {copy.machine}</p>
+      <p className="text-small font-medium text-fg">Before you connect, on <SetupMachine /></p>
       <ul className="flex flex-col gap-1 text-small text-fg">
         {items.map((item, i) => (
           <li key={i} className="flex gap-2">

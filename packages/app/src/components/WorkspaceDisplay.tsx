@@ -4,6 +4,7 @@ import { machineStatusLabel } from "../lib/machines.ts";
 import { connectionName } from "../lib/projectGroups.ts";
 import { orderedWorkspaces, workspaceLocation } from "../lib/projects.ts";
 import { HarnessFacts } from "./HarnessPresentation.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { Chip, CopyButton, ErrorText, Meta, type ChipTone } from "./ui.tsx";
 
 export function useWorkspaceConnections() {
@@ -69,7 +70,7 @@ export function RecordedWorkspaceDisplay({
           <section key={machineId} aria-label={site.machineName} className="border-t border-line first:border-0">
             <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2">
               <Meta>Machine</Meta>
-              <h3 className="wrap-anywhere text-small font-semibold">{site.machineName}</h3>
+              <h3 className="wrap-anywhere text-small font-semibold"><MachineName name={site.machineName} /></h3>
               {site.machineStatus === null ? null : <Chip tone="idle">{site.machineStatus}</Chip>}
               {site.machineReason ? <Meta className="wrap-anywhere">{site.machineReason}</Meta> : null}
             </div>

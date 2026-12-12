@@ -4,7 +4,7 @@
 // Update now). Add machine opens a drawer that creates a one-time pairing link and waits for the worker to join.
 // Logic: lib/machines.ts, lib/connectionRows.ts. API: docs/api.md "Machines".
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
 import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
@@ -13,6 +13,9 @@ import { dateTime } from "../lib/format.ts";
 import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
+import { IconMachine } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
+import { MachineText } from "./MachineText.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
 import { Alert, Button, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
@@ -64,7 +67,7 @@ function MachinePanel({ machine: m }: { machine: Machine }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Marker tone={machineTone(m)} />
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h2 className="min-w-0 truncate text-body font-semibold text-fg">{m.label}</h2>
+              <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
               <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
                 <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
@@ -107,12 +110,12 @@ function MachinePanel({ machine: m }: { machine: Machine }) {
           >
             {removePrompt(m, usage, harnesses.kindName).map((line, i) => (
               <p key={i} className={i === 0 ? "font-medium" : "mt-1"}>
-                {line}
+                {i === 0 ? <MachineText text={line} machine={m.label} /> : line}
               </p>
             ))}
           </ConfirmInline>
         ) : null}
-        {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]">{alert}</Hint>}
+        {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]"><MachineText text={alert} machine={m.label} /></Hint>}
         {offline === null ? null : <OfflineGuideView key={m.id} guide={offline} machine={m.label} />}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
@@ -128,9 +131,9 @@ function OfflineGuideView({ guide, machine }: { guide: OfflineGuide; machine: st
   const moreId = useId();
   return (
     <section className="flex flex-col gap-2 pl-[18px]" aria-label={`Bring ${machine} online`}>
-      <p className="text-small text-fg">{guide.lead}</p>
+      <p className="text-small text-fg"><MachineText text={guide.lead} machine={machine} /></p>
       <CommandBox command={guide.start} />
-      {guide.caveat === null ? null : <Hint>{guide.caveat}</Hint>}
+      {guide.caveat === null ? null : <Hint><MachineText text={guide.caveat} machine={machine} /></Hint>}
       <DisclosureButton open={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
         Still offline?
       </DisclosureButton>
@@ -146,7 +149,7 @@ function OfflineGuideView({ guide, machine }: { guide: OfflineGuide; machine: st
               </Detail>
             ))}
           </Details>
-          <Hint>{guide.reach}</Hint>
+          <Hint><MachineText text={guide.reach} machine={machine} /></Hint>
         </div>
       ) : null}
     </section>
@@ -405,7 +408,7 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
                 searchable={false}
                 value={target === undefined ? "" : String(target.id)}
                 onChange={setPicked}
-                options={removed.machines.map((m) => removedMachineOption(m))}
+                options={removed.machines.map((m) => ({ ...removedMachineOption(m), icon: <IconMachine /> }))}
                 listLabel="Removed machines"
               />
             )}
@@ -453,10 +456,10 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
 }
 
 /** Step 1: install a worker pinned to this server's build, or how to install one when it cannot be pinned. */
-function InstallStep({ install, target }: { install: string | null; target: string }) {
+function InstallStep({ install, target }: { install: string | null; target: ReactNode }) {
   return (
     <section className="flex flex-col gap-2" aria-label="Install">
-      <SubHeading title={`1. Install Stage on ${target}`} />
+      <SubHeading title={<>1. Install Stage on {target}</>} />
       {install === null ? (
         <Hint>
           Install Stage on it headless, without its own server (<code className="font-mono text-detail">--headless --no-service</code>). A machine runs the
@@ -516,7 +519,8 @@ function PairingView({
   const name = joined?.label ?? (pairing.label === "" ? `machine #${joinedId ?? ""}` : pairing.label);
   const steps = pairingSteps(pairing);
   // The machine the commands run on, as the steps name it.
-  const target = repair ?? (pairing.label === "" ? "the new machine" : pairing.label);
+  const named = repair ?? (pairing.label === "" ? null : pairing.label);
+  const target = named === null ? "the new machine" : <MachineName name={named} />;
   const [showLink, setShowLink] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -526,11 +530,13 @@ function PairingView({
             label="link"
             status="ok"
             note={repair !== null ? `re-pairs ${repair} · one use` : pairing.label === "" ? "created · one use" : `created for ${pairing.label} · one use`}
+            machine={named ?? undefined}
           />
           <Step
             label="worker"
             status={phase === "waiting" ? "active" : phase === "joined" ? "ok" : "bad"}
             note={phase === "waiting" ? `waiting for ${pairing.cli} worker join` : phase === "joined" ? `joined as ${name}` : "not joined"}
+            machine={name}
           />
           <Step
             label="expires"
@@ -547,7 +553,7 @@ function PairingView({
         <>
           <InstallStep install={steps.install} target={target} />
           <section className="flex flex-col gap-2" aria-label="Join">
-            <SubHeading title={`2. Join from ${target}`} />
+            <SubHeading title={<>2. Join from {target}</>} />
             <CommandBox command={pairing.command} />
             <DisclosureButton open={showLink} onClick={() => setShowLink((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
               Or give it the link
@@ -556,16 +562,17 @@ function PairingView({
           </section>
           <StartStep steps={steps} />
           <Muted>
-            Shown once. The link {repair === null ? "adds one machine" : `brings ${repair} back`} and works for 10 minutes. Closing this drawer revokes it.
+            Shown once. The link {repair === null ? "adds one machine" : <>brings <MachineName name={repair} /> back</>} and works for 10 minutes. Closing this drawer revokes it.
           </Muted>
         </>
       ) : null}
       {phase === "joined" ? (
         <>
           <Muted>
+            <MachineName name={name} />
             {repair !== null
-              ? `${name} is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections.`
-              : `${name} is listed under Machines. It shows online once its worker connects; then add its harness connections there.`}
+              ? " is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections."
+              : " is listed under Machines. It shows online once its worker connects; then add its harness connections there."}
           </Muted>
           <StartStep steps={steps} />
         </>

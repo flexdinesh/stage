@@ -7,6 +7,7 @@ import { keys, useMachines } from "../api/queries.ts";
 import { agentSetupView } from "../lib/agentSetup.ts";
 import { useHostState } from "../lib/hostState.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
+import { MachineText } from "./MachineText.tsx";
 import { CommandBox, CopyButton, ExternalLink, Hint, Panel, QueryState } from "./ui.tsx";
 
 const AGENTS_DOCS_URL = "https://stage.hoplabs.dev/docs/guides/agents";
@@ -34,7 +35,7 @@ export function AgentsPanel() {
             <section className="flex flex-col gap-2.5">
               <h3 className="text-small font-medium text-fg">On a machine with Stage</h3>
               <Hint>
-                Run these on {view.where}, where your agents run with the <code className="font-mono">{s.cli}</code> CLI.
+                Run these on <MachineText text={view.where} machine={view.machines} />, where your agents run with the <code className="font-mono">{s.cli}</code> CLI.
                 {view.thisMachine ? null : " Not on the device you are viewing this from, unless it is one of them."}
               </Hint>
               <Step label="Stage skill">

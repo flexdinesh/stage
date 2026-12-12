@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useProjects, useSchedules, useHarnesses, useTasks, useTrees } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
 import { IconCheck } from "../components/icons.tsx";
+import { MachineText } from "../components/MachineText.tsx";
 import { useScope } from "../components/Scope.tsx";
 import { GROUP_META, GroupPanel, GroupPanelSkeleton, StatCount, useGroupFold } from "../components/TaskGroups.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
@@ -88,7 +89,7 @@ function HarnessNotices() {
     <div className="mb-3.5 flex flex-col gap-2">
       {problems.map((p) => (
         <Alert key={p.key} tone={p.tone}>
-          {p.label}. <TextLink variant="rest" to={SETTINGS_PATH.connections}>Fix in Settings</TextLink>
+          <MachineText text={p.label} machine={p.machine} />. <TextLink variant="rest" to={SETTINGS_PATH.connections}>Fix in Settings</TextLink>
         </Alert>
       ))}
     </div>

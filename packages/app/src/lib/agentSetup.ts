@@ -17,6 +17,8 @@ export interface HttpMcp {
 export interface AgentSetupView {
   /** Names the machines with Stage, for "run these on …". */
   where: string;
+  /** The machine labels `where` names, drawn with their glyph. */
+  machines: string[];
   /** The device showing Settings is the server's machine (the desktop app on its local server). */
   thisMachine: boolean;
   /** HTTP MCP for agents elsewhere; null in shared mode or without an http(s) address. */
@@ -58,5 +60,6 @@ export function agentSetupView({ machines, shared, desktopLocal, mcpLink }: Agen
           claudeCommand: `claude mcp add --scope user --transport http stage ${shellArg(url)}`,
           codexCommand: `codex mcp add stage --url ${shellArg(url)}`,
         };
-  return { where, thisMachine: desktopLocal, http, shared };
+  const named = [...(desktopLocal || local === undefined ? [] : [local.label]), ...workers];
+  return { where, machines: named, thisMachine: desktopLocal, http, shared };
 }

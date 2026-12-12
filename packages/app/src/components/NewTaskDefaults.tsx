@@ -10,6 +10,7 @@ import type { ExecutionConfig, Harness, HarnessConnection } from "../api/types.t
 import { activeOn } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessFields, harnessDefaults } from "./HarnessFields.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { Button, Chip, ErrorText, Hint, Muted, Panel, SubHeading } from "./ui.tsx";
 
 /** The New tasks panel for the scope machine's active connection of `harness`; nothing until it is set up. */
@@ -35,7 +36,8 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
   const save = useSetDefaultConnection();
   const current = prefs.data?.defaultConnectionId ?? null;
   const other = current === null || current === connection.id ? undefined : harnesses.connection(current);
-  const otherName = other === undefined ? null : `${harnesses.kindName(other.harness)} on ${machines.find((m) => m.id === other.machineId)?.label ?? "another machine"}`;
+  const otherMachine = other === undefined ? undefined : machines.find((m) => m.id === other.machineId)?.label;
+  const otherName = other === undefined ? null : <>{harnesses.kindName(other.harness)} on {otherMachine === undefined ? "another machine" : <MachineName name={otherMachine} />}</>;
   if (prefs.data === undefined) return <ErrorText error={prefs.error} />;
   return (
     <div className="flex flex-col gap-1.5" aria-busy={save.isPending}>
@@ -53,7 +55,7 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
             Set as default
           </Button>
           <Hint className="min-w-0 flex-1 basis-56">
-            {otherName === null ? "No default: a new task opens on its project's only harness." : `Default now: ${otherName}.`}
+            {otherName === null ? "No default: a new task opens on its project's only harness." : <>Default now: {otherName}.</>}
           </Hint>
         </div>
       )}

@@ -7,6 +7,8 @@ import { hostAccessScope } from "../lib/host.ts";
 import { requestGroupEdit } from "../lib/projectGroups.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { groupStateLabel, groupWorkspaceLabel, groupWorkspaceLocation } from "./GroupWorkspaceDisplay.tsx";
+import { IconMachine } from "./icons.tsx";
+import { MachineText } from "./MachineText.tsx";
 import { Alert, Button, Combobox, Drawer, ErrorText, Field, Meta, Muted, QueryState, TextLink } from "./ui.tsx";
 import type { WorkspaceConnections } from "./WorkspaceDisplay.tsx";
 
@@ -91,7 +93,8 @@ export function GroupMembershipDrawer({ action, group, connections, onClose, onA
       const first = candidate.members[0];
       const location = first === undefined ? groupStateLabel(candidate) : groupWorkspaceLabel(first, connections);
       const detail = [location, first?.path].filter(Boolean).join(" · ");
-      return { value: String(candidate.id), label: `${candidate.title} (#${candidate.id})`, detail };
+      // A member's location starts with its machine.
+      return { value: String(candidate.id), label: `${candidate.title} (#${candidate.id})`, detail, ...(first === undefined ? {} : { detailIcon: <IconMachine /> }) };
     });
 
   return (
@@ -106,7 +109,7 @@ export function GroupMembershipDrawer({ action, group, connections, onClose, onA
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <strong className="wrap-anywhere text-body font-medium">{workspace.title}</strong>
-          <Meta className="wrap-anywhere">{groupWorkspaceLabel(workspace, connections)}</Meta>
+          <Meta className="wrap-anywhere"><MachineText text={groupWorkspaceLabel(workspace, connections)} machine={connections.placement(workspace.connectionId, workspace).machineName} /></Meta>
           <code className="wrap-anywhere text-meta">{groupWorkspaceLocation(workspace)}</code>
         </div>
         {separate ? null : <QueryState isPending={projects.isPending} error={projects.error} hasData={projects.data !== undefined}>

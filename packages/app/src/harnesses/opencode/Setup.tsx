@@ -7,10 +7,10 @@ import { invalidateConnectionChange, useConnectionOperation, useHarnesses } from
 import type { HarnessStatus, ReplacedConnection } from "../../api/types.ts";
 import { activeOn } from "../../lib/harnesses.ts";
 import { usePlatform } from "../../platform/context.tsx";
-import { useHarnessApi, useScopeMachineId, useScopedKey, useSetupCopy } from "../../api/harnessScope.tsx";
+import { useHarnessApi, useScopeMachineId, useScopedKey } from "../../api/harnessScope.tsx";
 import { AutoCompleteToggle } from "../../components/Completion.tsx";
 import { NewTaskDefaults } from "../../components/NewTaskDefaults.tsx";
-import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
+import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice, SetupMachine, SetupPrerequisites } from "../../components/HarnessPresentation.tsx";
 import { Alert, Button, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Muted, Panel, QueryState } from "../../components/ui.tsx";
 import { OPENCODE_KIND, openCodeApi, openCodeDetails } from "./api.ts";
 import {
@@ -120,14 +120,13 @@ export function OpenCodeSetup() {
 /** A1/A2: Connect to the local service when one answers, then a pairing link or address for another machine. */
 function NotConnected({ info }: { info: OpenCodeStatus }) {
   const api = openCodeApi(useHarnessApi());
-  const copy = useSetupCopy();
   const refresh = useRefresh();
   const connect = useConnect((_: null, newInstance: boolean) => api.connectLocal(newInstance), refresh);
   const note = localNote(info);
   if (info.local.available) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-small font-medium text-fg">OpenCode is running on {copy.machine}</p>
+        <p className="text-small font-medium text-fg">OpenCode is running on <SetupMachine /></p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button variant="primary" busy={connect.mutation.isPending && !connect.confirming} disabled={connect.confirming} onClick={() => connect.mutation.mutate({ arg: null, newInstance: false })}>
             Connect local service

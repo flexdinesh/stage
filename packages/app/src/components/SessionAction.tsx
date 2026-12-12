@@ -7,6 +7,7 @@ import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { SessionAction } from "../lib/harnesses.ts";
 import { resumeLabel, resumeMachine } from "../lib/machines.ts";
 import { IconCheck, IconCopy, IconOpen } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { AppButton, AppIconButton, CopyButton, IconButton, copyStatusText, cx, useCopy, type Variant } from "./ui.tsx";
 
 /** The machine a session's resume command must run on, when it is a remote one. */
@@ -64,7 +65,7 @@ export function ResumeCommand({ command, connectionId, className }: { command: s
   const label = copyStatusText(status, resumeLabel(machine));
   return (
     <div className={cx("flex min-w-0 items-center gap-2 font-mono text-meta text-muted", className)}>
-      {machine === undefined ? null : <span className="shrink-0">on {machine}</span>}
+      {machine === undefined ? null : <span className="shrink-0">on <MachineName name={machine} /></span>}
       <code title={resumeTitle(machine, command)} className="min-w-0 truncate text-fg">
         {command}
       </code>

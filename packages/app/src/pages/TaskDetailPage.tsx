@@ -39,7 +39,8 @@ import { configParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
 import { HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
-import { machineTag, withMachine } from "../lib/machines.ts";
+import { machineTag } from "../lib/machines.ts";
+import { MachineName } from "../components/MachineLabel.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 export function TaskDetailPage() {
@@ -397,6 +398,7 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
   const creation = task.events.find((event) => event.fromState === null);
   const caps = useConnectionCapabilities(task.connectionId, true, task.workspaceId ? { workspaceId: task.workspaceId } : undefined);
   const launch = configParts(task.executionConfig, caps.data);
+  const machine = machineTag(machines, connection(task.connectionId)?.machineId ?? 0);
   const location = workspace == null
     ? (task.bindingId == null ? null : `Binding #${task.bindingId}`)
     : taskWorkspaceLocation(workspace);
@@ -408,7 +410,8 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
             <NoHarness onChoose={isFullyEditable(task) ? onChooseHarness : null} />
           ) : (
             <HarnessConnectionState connectionId={task.connectionId}>
-              {withMachine(kindName(task.harness), machineTag(machines, connection(task.connectionId)?.machineId ?? 0))}
+              {kindName(task.harness)}
+              {machine === undefined ? null : <> · <MachineName name={machine} /></>}
               {task.connectionLabel === "" ? null : <span className="text-muted"> {task.connectionLabel}</span>}
               {isRetired(task) ? <span className="text-muted"> (replaced)</span> : null}
             </HarnessConnectionState>

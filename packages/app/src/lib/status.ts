@@ -14,6 +14,8 @@ export interface StatusItem {
   state: string;
   /** Sentence naming the item and its state ("T3 pairing expired"); the row's text when it is the only problem. */
   label: string;
+  /** Its machine, which `group` and `label` may name (drawn with its glyph). */
+  machine?: string | undefined;
 }
 
 /** All healthy, a problem in its tone, still checking, or nothing set up. */

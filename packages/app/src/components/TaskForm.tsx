@@ -523,7 +523,7 @@ function TaskFormDrawer({
         </Field>
         {full && bound ? (
           <HarnessFields
-            title={`Harness · ${connectionName}`}
+            title={<>Harness · {connectionName}</>}
             config={effectiveConfig}
             caps={caps.data}
             onChange={setConfig}
