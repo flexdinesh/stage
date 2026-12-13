@@ -8,7 +8,7 @@ import { cronSummary, lastRun, scheduleDestinationBlock, wallTime } from "../lib
 import { IconRepeat } from "./icons.tsx";
 import { BlockedReason } from "./LaunchGate.tsx";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
-import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, toneClass } from "./ui.tsx";
+import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
 
 /** "paused" (idle) or a plain "repeat" chip: a schedule has no state of its own, its runs do. */
 export function ScheduleChip({ paused }: { paused: boolean }) {
@@ -25,10 +25,10 @@ export function ScheduleChip({ paused }: { paused: boolean }) {
 }
 
 /** "next in 3h" with the exact wall time in the schedule's zone on hover; "paused" while paused. */
-export function NextRun({ schedule }: { schedule: Schedule }) {
+export function NextRun({ schedule, className }: { schedule: Schedule; className?: string }) {
   if (schedule.paused || schedule.nextRunAt === null) return <span>paused</span>;
   return (
-    <span title={`Next run ${wallTime(schedule.nextRunAt, schedule.tz, { zone: true })} (${dateTime(schedule.nextRunAt)} local)`} className="tabular">
+    <span title={`Next run ${wallTime(schedule.nextRunAt, schedule.tz, { zone: true })} (${dateTime(schedule.nextRunAt)} local)`} className={cx("tabular", className)}>
       next {relativeTime(schedule.nextRunAt)}
     </span>
   );
@@ -125,16 +125,14 @@ export function ScheduleRow({
   const quietWord = view?.kind === "quiet" ? view.word : null;
 
   return (
-    <div
-      className={scheduleRowGrid(showProject)}
-    >
+    <div className={cx("relative", scheduleRowGrid(showProject), rowHoverClass)}>
       <div className="order-2 justify-self-end md:order-1 md:justify-self-start">
         <ScheduleChip paused={s.paused} />
       </div>
 
       {showProject ? (
         <div className="hidden min-w-0 md:order-2 md:block">
-          <TextLink to={`/projects/${s.projectId}`} title={s.projectTitle} className="block truncate font-mono text-detail font-medium text-fg">
+          <TextLink to={`/projects/${s.projectId}`} title={s.projectTitle} className={cx(rowLiftClass, "block truncate font-mono text-detail font-medium text-fg")}>
             {s.projectTitle}
           </TextLink>
         </div>
@@ -142,33 +140,33 @@ export function ScheduleRow({
 
       <div className="order-1 min-w-0 md:order-2">
         {showProject ? (
-          <TextLink to={`/projects/${s.projectId}`} className="mb-0.5 block font-mono text-detail font-medium break-words text-fg md:hidden">
+          <TextLink to={`/projects/${s.projectId}`} className={cx(rowLiftClass, "mb-0.5 block font-mono text-detail font-medium break-words text-fg md:hidden")}>
             {s.projectTitle}
           </TextLink>
         ) : null}
-        <TextLink to={`/schedules/${s.id}`} className="text-body font-medium break-words">
+        <TextLink to={`/schedules/${s.id}`} variant="row" className="text-body font-medium break-words">
           {s.title}
         </TextLink>
         <div className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-meta text-muted">
           {showProject ? null : (
-            <TextLink to={`/projects/${s.projectId}`} variant="muted">
+            <TextLink to={`/projects/${s.projectId}`} variant="muted" className={rowLiftClass}>
               {s.projectTitle}
             </TextLink>
           )}
           <span>{cronSummary(s.cron)}</span>
           <span>{s.tz}</span>
-          {s.runBy === "agent" ? <span title="Each run spawns a task for an agent to claim; Stage launches nothing">run by agent</span> : null}
-          <NextRun schedule={s} />
+          {s.runBy === "agent" ? <span className={rowTipClass} title="Each run spawns a task for an agent to claim; Stage launches nothing">run by agent</span> : null}
+          <NextRun schedule={s} className={rowTipClass} />
           {flag !== null && flag.skip !== null && !s.paused ? (
             <span className={cx(toneClass(taskStateTone(flag.state)), "text-[var(--cf)]")}>{flag.skip}</span>
           ) : null}
           {s.lastTaskId === null ? null : flag === null ? (
-            <TextLink to={`/tasks/${s.lastTaskId}`} variant="muted" title={`Last run: task #${s.lastTaskId}`} className="tabular">
+            <TextLink to={`/tasks/${s.lastTaskId}`} variant="muted" title={`Last run: task #${s.lastTaskId}`} className={cx(rowLiftClass, "tabular")}>
               last #{s.lastTaskId}
               {quietWord === null ? null : ` ${quietWord}`}
             </TextLink>
           ) : (
-            <TextLink to={`/tasks/${s.lastTaskId}`} variant="muted" className="tabular md:hidden">
+            <TextLink to={`/tasks/${s.lastTaskId}`} variant="muted" className={cx(rowLiftClass, "tabular md:hidden")}>
               last #{s.lastTaskId}{" "}
               <span className={cx(toneClass(taskStateTone(flag.state)), "text-[var(--cf)]")}>{flag.state.replace("_", " ")}</span>
             </TextLink>
@@ -181,7 +179,7 @@ export function ScheduleRow({
           <Link
             to={`/tasks/${s.lastTaskId}`}
             title={`Last run: task #${s.lastTaskId}`}
-            className="inline-flex items-center gap-1.5 font-mono text-meta text-muted tabular hover:text-fg"
+            className={cx(rowLiftClass, "inline-flex items-center gap-1.5 font-mono text-meta text-muted tabular hover:text-fg")}
           >
             last #{s.lastTaskId}
             <TaskStateBadge state={flag.state} />
@@ -189,7 +187,7 @@ export function ScheduleRow({
         )}
       </div>
 
-      <div className="order-4 col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end">
+      <div className={cx(rowLiftClass, "order-4 col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end")}>
         <BlockedReason reason={runBlock}>
           <Button
             small
@@ -211,7 +209,7 @@ export function ScheduleRow({
       </div>
 
       {error === null ? null : (
-        <div className={cx("order-6 col-span-2", underTitle)}>
+        <div className={cx(rowLiftClass, "order-6 col-span-2", underTitle)}>
           <ErrorText error={error} />
         </div>
       )}

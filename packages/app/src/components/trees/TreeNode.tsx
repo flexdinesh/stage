@@ -7,7 +7,7 @@ import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
 import { KindTitleLine } from "../KindMark.tsx";
-import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
+import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
 import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
@@ -123,7 +123,7 @@ export function NodeAction({
   const { kindName } = useHarnesses();
   const { start, block } = useStartTask(task);
   const release = useReleaseTask(task);
-  const cls = cx("relative z-[2]", className);
+  const cls = cx(rowLiftClass, className);
   const error = errorText(start.error ?? release.error);
   const startable = offersStart(task, review);
   const destination = useSessionDestination()(task);
@@ -167,7 +167,7 @@ export function NodeAction({
     <div className="flex min-w-0 flex-col items-start gap-1">
       {action}
       {error === null ? null : (
-        <InlineError truncate className="relative z-[2] w-full">
+        <InlineError truncate className={cx(rowLiftClass, "w-full")}>
           {error}
         </InlineError>
       )}
@@ -217,7 +217,7 @@ export function TreeNode({
   const startReason = offersStart(task, true) ? (gate(task)?.reason ?? null) : null;
   const ran = task.state === "done" ? duration(task.runStartedAt, task.runEndedAt) : null;
   // A closed member's title reads muted, never struck through.
-  const titleCls = cx("truncate text-ui font-medium after:absolute after:inset-0", task.status === "closed" && "text-muted");
+  const titleCls = cx("truncate text-ui font-medium", task.status === "closed" && "text-muted");
   const label = `#${task.id} ${task.title} · Project: ${task.projectTitle}`;
   const whenTitle = `${dateTime(when.at)}${ran === null ? "" : ` · ran ${ran}`}`;
   const needsTitle = task.needs.length === 0 ? {} : { title: `needs ${ids(task.needs)}${failed.length > 0 ? ` · blocked by failed or closed ${ids(failed)}` : ""}` };
@@ -233,22 +233,23 @@ export function TreeNode({
       className={cx(
         "relative flex flex-wrap items-center gap-x-2 border-b px-3 py-2 last:border-b-0 @3xl/tree:col-span-6 @3xl/tree:grid @3xl/tree:min-h-[52px] @3xl/tree:grid-cols-subgrid @3xl/tree:gap-0 @3xl/tree:px-0 @3xl/tree:py-1.5",
         endsLevel ? "border-line-strong" : "border-line",
+        rowHoverClass,
         needEdgeClass(task.state === "needs_input"),
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
     >
       <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
-      <span className="flex flex-col items-start gap-0.5 @max-3xl/tree:hidden @3xl/tree:px-2">
+      <span className={cx(rowTipClass, "flex flex-col items-start gap-0.5 @max-3xl/tree:hidden @3xl/tree:px-2")}>
         <NodeChip task={task} className={task.status === "backlog" ? "border-dashed" : undefined} />
         <StatusTag tag={state.tag} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">
         <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
           <IdTag id={task.id} />
-          <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} className={cx(titleCls, "max-lg:hidden")}>
+          <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} data-row-target="" className={cx(titleCls, rowTargetClass, "max-lg:hidden")}>
             {task.title}
           </TextButton>
-          <TextLink to={`/tasks/${task.id}`} aria-label={label} className={cx(titleCls, "min-w-0 text-left lg:hidden")}>
+          <TextLink to={`/tasks/${task.id}`} aria-label={label} variant="row" className={cx(titleCls, "min-w-0 text-left lg:hidden")}>
             {task.title}
           </TextLink>
         </KindTitleLine>
@@ -259,7 +260,7 @@ export function TreeNode({
         */}
         <span className="block min-w-0 truncate font-mono text-meta text-fg">
           <span className="tabular @3xl/tree:hidden">
-            <span title={whenTitle}>
+            <span title={whenTitle} className={rowTipClass}>
               <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
                 {memberLeadText(state.chip, state.tag, when.text)}
               </StateLead>
@@ -267,7 +268,7 @@ export function TreeNode({
             {state.tag === "blocked" && task.needs.length > 0 ? (
               <>
                 {sep}
-                <span {...needsTitle} className="text-muted">
+                <span {...needsTitle} className={cx(rowTipClass, "text-muted")}>
                   needs <NeedIds needs={task.needs} failed={failed} />
                 </span>
               </>
@@ -275,7 +276,7 @@ export function TreeNode({
             {heldForReview(task) ? (
               <>
                 {sep}
-                <ReviewRequiredMark />
+                <ReviewRequiredMark className={rowTipClass} />
               </>
             ) : null}
             {sep}
@@ -286,16 +287,16 @@ export function TreeNode({
               /
             </span>{" "}
           </span>
-          <TaskRunLine task={task} />
+          <TaskRunLine task={task} className={rowTipClass} />
         </span>
-        <AgentRunLine task={task} className="*:truncate @max-3xl/tree:hidden" />
-        <OutcomeProvenance line={provenance} className="truncate" />
+        <AgentRunLine task={task} className={cx(rowLiftClass, "*:truncate @max-3xl/tree:hidden")} />
+        <OutcomeProvenance line={provenance} className={cx(rowTipClass, "truncate")} />
       </span>
-      <Meta className="tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2" {...needsTitle}>
+      <Meta className={cx(task.needs.length === 0 ? undefined : rowTipClass, "tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2")} {...needsTitle}>
         {task.needs.length === 0 ? "root" : <NeedIds needs={task.needs} failed={failed} />}
       </Meta>
       <span
-        className={cx("font-mono text-meta tabular @max-3xl/tree:hidden @3xl/tree:px-2 @3xl/tree:text-right", task.state === "needs_input" ? "text-need-fg" : "text-fg")}
+        className={cx(rowTipClass, "font-mono text-meta tabular @max-3xl/tree:hidden @3xl/tree:px-2 @3xl/tree:text-right", task.state === "needs_input" ? "text-need-fg" : "text-fg")}
         title={whenTitle}
       >
         {when.text}

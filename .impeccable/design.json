@@ -116,6 +116,22 @@
         "cssVar": "--panel",
         "theme": "light"
       },
+      "row-hover": {
+        "role": "neutral",
+        "displayName": "Row Wash",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 271.4)",
+          "oklch(26.4% 0.002 271.4)",
+          "oklch(37.9% 0.003 271.4)",
+          "oklch(49.3% 0.004 271.4)",
+          "oklch(60.7% 0.004 271.4)",
+          "oklch(72.1% 0.003 271.4)",
+          "oklch(83.6% 0.002 271.4)",
+          "oklch(95.0% 0.002 271.4)"
+        ],
+        "cssVar": "--row-hover",
+        "theme": "light"
+      },
       "line": {
         "role": "neutral",
         "displayName": "Hairline",
@@ -389,6 +405,22 @@
           "oklch(95.0% 0.006 269.1)"
         ],
         "cssVar": "--panel",
+        "theme": "dark"
+      },
+      "row-hover-dark": {
+        "role": "neutral",
+        "displayName": "Row Wash (dark)",
+        "tonalRamp": [
+          "oklch(15.0% 0.007 270.8)",
+          "oklch(26.4% 0.010 270.8)",
+          "oklch(37.9% 0.013 270.8)",
+          "oklch(49.3% 0.015 270.8)",
+          "oklch(60.7% 0.015 270.8)",
+          "oklch(72.1% 0.013 270.8)",
+          "oklch(83.6% 0.010 270.8)",
+          "oklch(95.0% 0.007 270.8)"
+        ],
+        "cssVar": "--row-hover",
         "theme": "dark"
       },
       "line-dark": {

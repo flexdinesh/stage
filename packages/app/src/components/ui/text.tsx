@@ -2,6 +2,7 @@ import { Children, Fragment, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import { dateTime, relativeTime } from "../../lib/format.ts";
 import { cx } from "./cx.ts";
+import { rowTargetClass } from "./list.tsx";
 import { syncLive } from "./live.ts";
 import { toneClass, type ChipTone } from "./tone.tsx";
 
@@ -110,13 +111,16 @@ export function RelTime({ at, prefix, className }: { at: string | null; prefix?:
  * - `hover` (default): a title or name link; inherits color, underlines on hover.
  * - `rest`: always underlined with a Strong Hairline that goes Ink on hover (links inside meta lines and prose).
  * - `muted`: Slate, Ink and underlined on hover (location trails, secondary links).
+ * - `row`: a row's title when the whole row is the link (`rowHoverClass`): its hit area covers the row, no underline;
+ *   the row washes on hover and rings on focus.
  */
-export type LinkVariant = "hover" | "rest" | "muted";
+export type LinkVariant = "hover" | "rest" | "muted" | "row";
 
 const LINK: Record<LinkVariant, string> = {
   hover: "underline-offset-2 hover:underline",
   rest: "underline decoration-line-strong underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-fg",
   muted: "text-muted underline-offset-2 transition-colors duration-150 hover:text-fg hover:underline",
+  row: rowTargetClass,
 };
 
 export function linkClass(variant: LinkVariant = "hover"): string {
@@ -127,7 +131,8 @@ type TextLinkProps = Omit<ComponentProps<typeof Link>, "className"> & { variant?
 
 /** In-app link (router). For an external URL use `ExternalLink`. */
 export function TextLink({ variant = "hover", className, ...rest }: TextLinkProps) {
-  return <Link className={cx(LINK[variant], className)} {...rest} />;
+  // The row finds its target by this attribute to ring it on focus (rowHoverClass).
+  return <Link className={cx(LINK[variant], className)} data-row-target={variant === "row" ? "" : undefined} {...rest} />;
 }
 
 /** External link: opens in a new tab. */

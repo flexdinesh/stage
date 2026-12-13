@@ -34,6 +34,9 @@ import {
   SkeletonBar,
   TextLink,
   cx,
+  rowHoverClass,
+  rowLiftClass,
+  rowTipClass,
 } from "../components/ui.tsx";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { useSearchParam } from "../lib/params.ts";
@@ -190,14 +193,14 @@ function ProjectRow({ project: p, counts: c, kinds, hint, connections }: {
   useFocusOnClose(renaming, () => pencil.current);
   const { kindName } = useHarnesses();
   return (
-    <Row className={cx(PROJECT_ROW, "group/project")}>
+    <Row className={cx(PROJECT_ROW, "group/project relative", !renaming && rowHoverClass)}>
       {/* Phone: the field takes the pencil's column too. */}
       <div className={cx("col-start-1 row-start-1 flex min-w-0 flex-col gap-1", renaming && "max-md:col-span-2")}>
         {renaming ? <ProjectTitleField project={p} size="row" onDone={() => setRenaming(false)} /> : (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <TextLink to={`/projects/${p.id}`} className="wrap-anywhere text-body font-medium"
+            <TextLink to={`/projects/${p.id}`} variant="row" className="wrap-anywhere text-body font-medium"
               aria-label={hint === undefined ? undefined : `${p.title}, ${duplicateHintText(hint, kinds.map(kindName))}`}>{p.title}</TextLink>
-            <HarnessMarks kinds={kinds} />
+            <HarnessMarks kinds={kinds} className={rowTipClass} />
           </div>
         )}
         {/* Its machines, harness labels and path tell same-named copies apart; only an id hint adds words. */}
@@ -213,10 +216,10 @@ function ProjectRow({ project: p, counts: c, kinds, hint, connections }: {
           )}
         </span>
         {p.lastActivityAt === null ? null : (
-          <span title={`Last activity ${dateTime(p.lastActivityAt)}`}>active {relativeTime(p.lastActivityAt)}</span>
+          <span title={`Last activity ${dateTime(p.lastActivityAt)}`} className={rowTipClass}>active {relativeTime(p.lastActivityAt)}</span>
         )}
       </Meta>
-      <div className={cx("col-start-2 row-start-1 flex size-control-sm md:col-start-3", renaming && "max-md:hidden")}>
+      <div className={cx(rowLiftClass, "col-start-2 row-start-1 flex size-control-sm md:col-start-3", renaming && "max-md:hidden")}>
         {renaming ? null : (
           <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${p.title}`} title="Rename" onClick={() => setRenaming(true)}
             className="opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" />

@@ -9,7 +9,7 @@ import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
-import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass } from "../ui.tsx";
+import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "../ui.tsx";
 import { KindTitleLine } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
@@ -21,10 +21,10 @@ import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 function TreeWhenLine({ tree, meta }: { tree: TreeSummary; meta: string[] }) {
   return (
     <MetaLine className="mt-0.5 tabular max-md:hidden">
-      <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className="text-fg">
+      <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className={cx(rowTipClass, "text-fg")}>
         active {relativeTime(tree.lastActivityAt)}
       </span>
-      <span title={`Created ${dateTime(tree.createdAt)}`}>created {shortDate(tree.createdAt)}</span>
+      <span title={`Created ${dateTime(tree.createdAt)}`} className={rowTipClass}>created {shortDate(tree.createdAt)}</span>
       {meta}
     </MetaLine>
   );
@@ -108,29 +108,29 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         // Starts with the visible text (label in name); aria-expanded says shown or hidden.
         aria-label={`${memberCount} in ${tree.title}`}
         // Inline in the meta line; the hit area reaches past the text without growing the row.
-        className="relative z-[2] align-bottom transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2"
+        className={cx(rowLiftClass, "align-bottom transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2")}
       >
         {memberCount}
       </DisclosureButton>
     );
 
   return (
-    <div className={cx("group/row", TREE_ROW_GRID)}>
+    <div className={cx("group/row", TREE_ROW_GRID, rowHoverClass)}>
       <div className={cx("min-w-0", !phoneAction && "max-md:col-span-2")}>
         <KindTitleLine kind="tree" className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 max-md:truncate">
-            <TextLink to={to} className="text-body font-medium break-words max-md:after:absolute max-md:after:inset-0">
+            <TextLink to={to} variant="row" className="text-body font-medium break-words">
               {tree.title}
             </TextLink>
           </span>
           {outcome === null ? null : (
-            <Chip tone={outcome.tone} dot {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className="max-md:hidden">
+            <Chip tone={outcome.tone} dot {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className={cx(rowTipClass, "max-md:hidden")}>
               {outcome.label}
               {outcomeAt === null ? null : ` ${relativeTime(outcomeAt)}`}
             </Chip>
           )}
           {tree.archivedAt === null ? null : (
-            <span title={`Archived ${dateTime(tree.archivedAt)}`} className="font-mono text-meta text-muted max-md:hidden">
+            <span title={`Archived ${dateTime(tree.archivedAt)}`} className={cx(rowTipClass, "font-mono text-meta text-muted max-md:hidden")}>
               archived
             </span>
           )}
@@ -161,14 +161,14 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         </MetaLine>
         <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
           <span className="min-w-0">{treeProjectLabel(tree)}</span>
-          <HarnessMarks kinds={marks} />
-          <MachinesLabel machines={machines} className="text-meta-sm" />
+          <HarnessMarks kinds={marks} className={rowTipClass} />
+          <MachinesLabel machines={machines} className={cx(rowTipClass, "text-meta-sm")} />
         </p>
         <TreeWhenLine tree={tree} meta={meta} />
       </div>
 
       <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
-        <TreeStateBar rollup={rollup} thinOnPhone />
+        <TreeStateBar rollup={rollup} thinOnPhone className={rowTipClass} />
         <CompactTreeCounts counts={tree.counts} total={countToggle} />
         {nextStep !== null || tree.counts.closed > 0 ? (
           <MetaLine className="text-meta-sm tabular max-md:hidden">
@@ -178,7 +178,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         ) : null}
       </div>
 
-      <div className={cx("relative z-[2] flex items-center justify-end gap-1.5", !phoneAction && "max-md:hidden")}>
+      <div className={cx(rowLiftClass, "flex items-center justify-end gap-1.5", !phoneAction && "max-md:hidden")}>
         {closed ? (
           <Link to={to} className={buttonClass("secondary", true)}>
             Open
@@ -205,7 +205,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
       {!closed && next.kind === "start" && startBlock !== null ? <Hint className="order-4 col-span-2 md:hidden"><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
 
       {error === null ? null : (
-        <InlineError truncate className="order-4 col-span-2 md:col-span-3">
+        <InlineError truncate className={cx(rowTipClass, "order-4 col-span-2 md:col-span-3")}>
           {error}
         </InlineError>
       )}
