@@ -164,10 +164,10 @@ export function GroupPanel({
 }
 
 /** Loading group: a panel with a bar for its title over task row skeletons. */
-export function GroupPanelSkeleton({ rows = 3, showProject = false }: { rows?: number; showProject?: boolean }) {
+export function GroupPanelSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <Panel flush title={<SkeletonBar onPanel className="h-2.5 w-32" />}>
-      <TaskRowsSkeleton count={rows} showProject={showProject} />
+      <TaskRowsSkeleton count={rows} />
     </Panel>
   );
 }

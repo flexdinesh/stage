@@ -9,38 +9,37 @@ import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
-import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText } from "../ui.tsx";
+import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass } from "../ui.tsx";
+import { KindMark } from "../KindMark.tsx";
+import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 
-/** Last activity (relative) and creation (date anchor), exact times on hover. */
-function TreeWhen({ tree, inline = false }: { tree: TreeSummary; inline?: boolean }) {
-  const active = (
-    <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className="text-fg">
-      active {relativeTime(tree.lastActivityAt)}
-    </span>
-  );
-  const created = <span title={`Created ${dateTime(tree.createdAt)}`}>created {shortDate(tree.createdAt)}</span>;
-  if (inline)
-    return (
-      <MetaLine className="tabular max-md:hidden lg:hidden">
-        {active}
-        {created}
-      </MetaLine>
-    );
+/**
+ * Line three on laptop: last activity (relative, the list's sort key) and creation (date anchor), exact times on
+ * hover, then the rest of the tree meta, the way a task row's line three opens with its time.
+ */
+function TreeWhenLine({ tree, meta }: { tree: TreeSummary; meta: string[] }) {
   return (
-    <p className="flex flex-col items-end font-mono text-meta whitespace-nowrap text-muted tabular max-lg:hidden">
-      {active}
-      {created}
-    </p>
+    <MetaLine className="mt-0.5 tabular max-md:hidden">
+      <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className="text-fg">
+        active {relativeTime(tree.lastActivityAt)}
+      </span>
+      <span title={`Created ${dateTime(tree.createdAt)}`}>created {shortDate(tree.createdAt)}</span>
+      {meta}
+    </MetaLine>
   );
 }
 
 /**
- * Tree row grid: title block, times (laptop), state bar, action. Shared with its skeleton. Phone: title and meta beside
- * the action, followed by the thin state bar and wrapping counts across the row.
+ * Tree row grid, shared with its skeleton. Laptop takes the shared row columns (`ROW_STATE_COLUMNS`): title block from
+ * the row edge, the state bar with counts, the action; the transparent 2px edge keeps titles on the task rows' axis.
+ * Phone: title and meta beside the action, followed by the thin state bar and wrapping counts across the row.
  */
-const TREE_ROW_GRID =
-  "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2 md:grid-cols-[minmax(0,1fr)_240px_128px] md:gap-x-5 lg:grid-cols-[minmax(0,1fr)_auto_240px_128px]";
+const TREE_ROW_GRID = cx(
+  "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2",
+  ROW_STATE_COLUMNS,
+  needEdgeClass(false),
+);
 
 const TREE_TITLE_WIDTHS = ["w-48", "w-36", "w-56"];
 
@@ -55,11 +54,7 @@ export function TreeRowsSkeleton({ count = 3 }: { count?: number }) {
               <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
                 <SkeletonBar className={cx("h-4 max-w-full", TREE_TITLE_WIDTHS[i % TREE_TITLE_WIDTHS.length])} />
                 <SkeletonBar className="h-3 w-28 max-md:w-56 max-md:max-w-full" />
-                <SkeletonBar className="h-3 w-44 max-w-full max-md:hidden" />
-              </div>
-              <div className="flex flex-col items-end gap-1.5 max-lg:hidden">
-                <SkeletonBar className="h-3 w-24" />
-                <SkeletonBar className="h-3 w-32" />
+                <SkeletonBar className="h-3 w-64 max-w-full max-md:hidden" />
               </div>
               <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
                 <SkeletonBar className="h-2 w-full max-md:h-1" />
@@ -123,9 +118,12 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
     <div className={cx("group/row", TREE_ROW_GRID)}>
       <div className={cx("min-w-0", !phoneAction && "max-md:col-span-2")}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <TextLink to={to} className="min-w-0 text-body font-medium break-words max-md:truncate max-md:after:absolute max-md:after:inset-0">
-            {tree.title}
-          </TextLink>
+          <span className="min-w-0 max-md:truncate">
+            <KindMark kind="tree" className="mr-1.5 align-[-4px]" />
+            <TextLink to={to} className="text-body font-medium break-words max-md:after:absolute max-md:after:inset-0">
+              {tree.title}
+            </TextLink>
+          </span>
           {outcome === null ? null : (
             <Chip tone={outcome.tone} dot {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })} className="max-md:hidden">
               {outcome.label}
@@ -167,11 +165,8 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
           <HarnessMarks kinds={marks} />
           <MachinesLabel machines={machines} className="text-meta-sm" />
         </p>
-        <MetaLine className="mt-0.5 tabular max-md:hidden">{meta}</MetaLine>
-        <TreeWhen tree={tree} inline />
+        <TreeWhenLine tree={tree} meta={meta} />
       </div>
-
-      <TreeWhen tree={tree} />
 
       <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
         <TreeStateBar rollup={rollup} thinOnPhone />
