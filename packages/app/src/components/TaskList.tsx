@@ -23,7 +23,7 @@ import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
-import { KindMark } from "./KindMark.tsx";
+import { KindTitleLine } from "./KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "./rowGrid.ts";
 import { AgentRunLine, useReleaseTask } from "./AgentRun.tsx";
 import { agentNotePreview, isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
@@ -247,8 +247,7 @@ export function TaskRow({
       className={cx("group/row", TASK_ROW_GRID, needEdgeClass(needsInput))}
     >
       <div className={cx("order-1 min-w-0", phoneLine && "max-md:col-span-2")}>
-        <div className="max-md:truncate">
-          <KindMark kind="task" className="mr-1.5 align-[-4px]" />
+        <KindTitleLine kind="task" className="max-md:truncate">
           <IdTag id={task.id} title={`Task #${task.id}`} className="mr-1.5" />
           <TextLink
             to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
@@ -256,7 +255,7 @@ export function TaskRow({
           >
             {task.title}
           </TextLink>
-        </div>
+        </KindTitleLine>
         {/* Phone line two, cut at the end: state and time (or what blocks it), project, a tree glyph for members. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
           <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>

@@ -10,7 +10,7 @@ import { RowCopyLink } from "../StageLinks.tsx";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
 import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass } from "../ui.tsx";
-import { KindMark } from "../KindMark.tsx";
+import { KindTitleLine } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 
@@ -117,9 +117,8 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   return (
     <div className={cx("group/row", TREE_ROW_GRID)}>
       <div className={cx("min-w-0", !phoneAction && "max-md:col-span-2")}>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <KindTitleLine kind="tree" className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 max-md:truncate">
-            <KindMark kind="tree" className="mr-1.5 align-[-4px]" />
             <TextLink to={to} className="text-body font-medium break-words max-md:after:absolute max-md:after:inset-0">
               {tree.title}
             </TextLink>
@@ -135,7 +134,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
               archived
             </span>
           )}
-        </div>
+        </KindTitleLine>
         <MetaLine className="text-fg tabular [overflow-wrap:anywhere] md:hidden">
           <span>
             {treeShortProject(tree)}
