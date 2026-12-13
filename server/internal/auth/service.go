@@ -14,6 +14,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 const (
@@ -48,6 +49,13 @@ const (
 	ErrLastAdmin          = userError("Stage needs one active admin. Promote another person first.")
 	ErrAccountUnavailable = userError("That account is unavailable.")
 	ErrRole               = userError("Choose Admin or Member.")
+	ErrTeamForbidden      = userError("You do not have access to this team.")
+	ErrTeamName           = userError("Enter a team name of up to 128 characters.")
+	ErrTeamActive         = userError("This team already has members. Its team admins manage invitations.")
+	ErrAlreadyMember      = userError("That person is already a member of this team.")
+	ErrInviteSignIn       = userError("Sign in with the invited account to accept this invitation.")
+	ErrLastTeamAdmin      = userError("A team needs one active admin. Make another member a team admin first.")
+	ErrMemberUnavailable  = userError("That membership is unavailable.")
 )
 
 // PublicMessage returns account copy that can be used in a response or on
@@ -66,17 +74,20 @@ type Service struct {
 	clock     func() time.Time
 	hashSlots chan struct{}
 	limiter   loginLimiter
+	teams     rollout.Teams
 }
 
 // New takes the canonical origin from ParsePublicOrigin. Personal startup
 // may pass an empty origin. Start refuses shared mode without a valid origin.
-func New(database *db.Store, origin string, clock func() time.Time) *Service {
+// teams is the server's Teams v1 selection: its zero value keeps every
+// account operation on the legacy behavior and refuses the team operations.
+func New(database *db.Store, origin string, clock func() time.Time, teams rollout.Teams) *Service {
 	if clock == nil {
 		clock = time.Now
 	}
 	canonical, _ := ParsePublicOrigin(origin)
 	return &Service{db: database, origin: canonical, clock: clock, hashSlots: make(chan struct{}, argonSlots),
-		limiter: loginLimiter{accounts: make(map[[32]byte]attempts), addresses: make(map[netip.Addr]attempts)}}
+		limiter: loginLimiter{accounts: make(map[[32]byte]attempts), addresses: make(map[netip.Addr]attempts)}, teams: teams}
 }
 
 func (s *Service) now() time.Time { return s.clock().UTC().Truncate(time.Microsecond) }
@@ -105,7 +116,9 @@ func lockedMode(ctx context.Context, r store.Access, mode store.AccessMode, deni
 	return err
 }
 
-func checkAdmin(ctx context.Context, r store.Access, actor int64) error {
+// lockInstanceAdmin takes the installation lock and admits an active
+// instance admin. Instance authority never admits team operations.
+func lockInstanceAdmin(ctx context.Context, r store.Access, actor int64) error {
 	if err := lockedMode(ctx, r, store.AccessClaimed, ErrForbidden); err != nil {
 		return err
 	}
@@ -125,7 +138,14 @@ func activeAccount(ctx context.Context, r store.Access, id int64, denied error) 
 }
 
 func audit(ctx context.Context, r store.Access, now time.Time, action string, actor, target, grant *int64) error {
-	return r.InsertAccessAudit(ctx, store.AccessAudit{Action: action, ActorUserID: actor, TargetUserID: target, GrantID: grant, CreatedAt: now})
+	return auditTeam(ctx, r, now, action, actor, target, grant, nil)
+}
+
+// auditTeam records an action that concerns one team. Audit rows hold IDs
+// only, never secrets, addresses or names.
+func auditTeam(ctx context.Context, r store.Access, now time.Time, action string, actor, target, grant, team *int64) error {
+	return r.InsertAccessAudit(ctx, store.AccessAudit{Action: action, ActorUserID: actor, TargetUserID: target, GrantID: grant,
+		TeamID: team, CreatedAt: now})
 }
 
 func validEmail(input string) (string, error) {

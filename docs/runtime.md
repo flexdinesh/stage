@@ -86,7 +86,15 @@ command and keeps any valid link until the owner replaces it.
 Run `stage owner reissue-setup` on the server as the installation owner to
 replace the setup link. After claim, use
 `stage owner recover-admin --email EMAIL` to issue a 30-minute reset link for
-an active admin. The command prints the link for private delivery. Set
+an active admin. The command prints the link for private delivery.
+Recovery follows the instance role only: under Teams v1 (internal until
+cutover) it never resets an account that only administers a team, and
+team admins have no reset or disable power. Stage refuses to remove,
+demote or disable a team's last active admin. If that admin is
+unreachable, an instance admin can still issue a member password reset
+for the account but cannot join the team, take it over or reopen its
+first-admin invitation. No owner command recovers team administration;
+that is a separate proposal. Set
 `STAGE_DATA_DIR` to the server's data dir if it differs from the default.
 Commands connect to `<data dir>/owner/control.sock`, a separate `0600` Unix
 socket in an owner-only directory. Shared startup requires the data directory

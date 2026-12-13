@@ -175,7 +175,10 @@ type AccessAudit struct {
 	ActorUserID  *int64
 	TargetUserID *int64
 	GrantID      *int64
-	CreatedAt    time.Time
+	// TeamID is the team a Teams v1 action concerns, nil for instance and
+	// legacy actions.
+	TeamID    *int64
+	CreatedAt time.Time
 }
 
 // Access is the transactional storage contract for installation and sign-in
@@ -245,6 +248,9 @@ type TeamAccess interface {
 	DefaultTeam(context.Context) (Team, error)
 	Team(context.Context, int64) (Team, error)
 	InsertTeam(ctx context.Context, name string, at time.Time) (Team, error)
+	// ListTeams lists teams, newest ID first. Pass beforeID zero for the
+	// first page.
+	ListTeams(ctx context.Context, beforeID int64, limit int) ([]Team, error)
 
 	// Membership is the stored row in any status.
 	Membership(ctx context.Context, teamID, userID int64) (TeamMembership, error)
@@ -271,6 +277,16 @@ type TeamAccess interface {
 	// ConsumeTeamInvite succeeds once, only for an unexpired invitation of
 	// that team and role, and returns ErrNotFound otherwise.
 	ConsumeTeamInvite(ctx context.Context, digest TokenDigest, teamID int64, role TeamRole, now time.Time) (AuthGrant, error)
+	// TeamInvite and TeamInviteByID select a scoped invitation of any team
+	// in any state; unscoped invitations and other grants are ErrNotFound.
+	TeamInvite(context.Context, TokenDigest) (AuthGrant, error)
+	TeamInviteByID(context.Context, int64) (AuthGrant, error)
+	// ListTeamInvites lists one team's invitation history, newest ID first.
+	ListTeamInvites(ctx context.Context, teamID, beforeID int64, limit int) ([]AuthGrant, error)
+	// RevokeTeamInvites revokes open scoped invitations of teamID issued by
+	// issuerID. Zero matches any team or any issuer; both zero fails with
+	// ErrUnscopedInvite.
+	RevokeTeamInvites(ctx context.Context, teamID, issuerID int64, at time.Time) error
 
 	// ActiveTeamAgentSession matches an agent credential bound to teamID at
 	// its account's current effective membership generation. Unbound

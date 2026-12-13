@@ -134,6 +134,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		{"pending: user 1 keeps no login; setup stays open and unscoped", seedV0081Pending, checkV0081Pending},
 	},
 	82: {{"no enrollment keys; machines kept; keys store hashes, limits and policies", seedV0058Machines, checkV0082EnrollmentKeys}},
+	83: {{"audit rows keep no team; team audit references a team", seedV0081AfterExpansion, checkV0083AuditTeam}},
 }
 
 // checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key

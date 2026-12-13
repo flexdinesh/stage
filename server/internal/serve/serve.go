@@ -247,7 +247,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		}
 		defer localAgent.Close()
 		agentURL = agentAddr.URL()
-		svc := auth.New(database, origin, time.Now)
+		svc := auth.New(database, origin, time.Now, teams)
 		control, err = ownercontrol.Open(cfg.DataDir, svc)
 		if err != nil {
 			return config.Invalid(fmt.Errorf("open private owner socket: %w", err))

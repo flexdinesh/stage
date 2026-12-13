@@ -181,3 +181,14 @@ func wantRefused(t *testing.T, pool *sqlite.DB, label, kind, q string) {
 		t.Errorf("%s: err %v, want a %s constraint failure", label, err, kind)
 	}
 }
+
+// checkV0083AuditTeam: existing audit rows stay unscoped; a team action
+// references an existing team only.
+func checkV0083AuditTeam(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT action, team_id FROM access_audit`, "invite_redeemed|NULL")
+	mustExec(t, pool, `INSERT INTO access_audit(action, actor_user_id, team_id, created_at) VALUES ('team_created', 1, 1, '2026-12-14T00:00:00.000000Z')`)
+	wantRows(t, pool, `SELECT action, team_id FROM access_audit WHERE team_id IS NOT NULL`, "team_created|1")
+	wantRefused(t, pool, "unknown audit team", "FOREIGN KEY",
+		`INSERT INTO access_audit(action, team_id, created_at) VALUES ('team_created', 99, '2026-12-14T00:00:00.000000Z')`)
+}

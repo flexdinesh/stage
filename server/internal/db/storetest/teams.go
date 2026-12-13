@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ func init() {
 	register("TeamsReconcileRace", caseTeamsReconcileRace)
 	register("TeamInvites", caseTeamInvites)
 	register("TeamAgentSessions", caseTeamAgentSessions)
+	register("TeamInviteLookups", caseTeamInviteLookups)
 }
 
 var teamsNow = time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
@@ -597,5 +599,129 @@ func caseTeamAgentSessions(t *testing.T, open Factory) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Teams v1 invitation management reads any team's scoped invitations by
+// secret or ID, never unscoped or legacy-only grants; lists one team's
+// history; revokes open invitations by team, issuer or both; lists teams;
+// and audits the team an action concerns.
+func caseTeamInviteLookups(t *testing.T, open Factory) {
+	s := db.NewStore(open(t))
+	ctx := t.Context()
+	claimTeams(t, s)
+	red, blue := insertTeam(t, s, "Red"), insertTeam(t, s, "Blue")
+	ada := insertMember(t, s, "ada@example.test")
+	owner := db.DefaultUser
+	in := func(team, issuer int64, email string) store.TeamInvite {
+		return store.TeamInvite{TeamID: team, Role: store.TeamMember, IssuerUserID: issuer, Email: email, CreatedAt: teamsNow, ExpiresAt: teamsNow.Add(time.Hour)}
+	}
+	ids := map[string]int64{}
+	if err := s.WriteAccess(ctx, func(r store.Access) error {
+		for i, c := range []struct {
+			name         string
+			team, issuer int64
+		}{{"red-owner", red, owner}, {"red-ada", red, ada}, {"blue-ada", blue, ada}, {"blue-owner", blue, owner}} {
+			id, err := r.InsertTeamInvite(ctx, store.TokenDigest{byte(40 + i)}, in(c.team, c.issuer, c.name+"@example.test"))
+			if err != nil {
+				return err
+			}
+			ids[c.name] = id
+		}
+		legacy, err := r.InsertGrant(ctx, store.TokenDigest{50}, store.AuthGrant{Purpose: store.GrantSetup, CreatedAt: teamsNow, ExpiresAt: teamsNow.Add(time.Hour)})
+		ids["setup"] = legacy
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReadAccess(ctx, func(r store.Access) error {
+		g, err := r.TeamInvite(ctx, store.TokenDigest{42})
+		if err != nil || g.ID != ids["blue-ada"] || g.TeamID == nil || *g.TeamID != blue {
+			t.Fatalf("Blue invitation by secret = %+v, %v", g, err)
+		}
+		if g, err := r.TeamInviteByID(ctx, ids["red-ada"]); err != nil || g.IssuerUserID == nil || *g.IssuerUserID != ada {
+			t.Fatalf("Red invitation by ID = %+v, %v", g, err)
+		}
+		if _, err := r.TeamInvite(ctx, store.TokenDigest{50}); !errors.Is(err, db.ErrNotFound) {
+			t.Fatalf("setup grant read as a team invitation: %v", err)
+		}
+		if _, err := r.TeamInviteByID(ctx, ids["setup"]); !errors.Is(err, db.ErrNotFound) {
+			t.Fatalf("setup grant read by ID as a team invitation: %v", err)
+		}
+		page, err := r.ListTeamInvites(ctx, red, 0, 1)
+		if err != nil || len(page) != 1 || page[0].ID != ids["red-ada"] {
+			t.Fatalf("first Red page = %+v, %v", page, err)
+		}
+		page, err = r.ListTeamInvites(ctx, red, page[0].ID, 10)
+		if err != nil || len(page) != 1 || page[0].ID != ids["red-owner"] {
+			t.Fatalf("second Red page = %+v, %v", page, err)
+		}
+		teams, err := r.ListTeams(ctx, 0, 10)
+		if err != nil || len(teams) != 3 || teams[0].ID != blue || teams[1].ID != red || teams[2].Name != "Default" {
+			t.Fatalf("teams = %+v, %v", teams, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	openIDs := func() []int64 {
+		var out []int64
+		if err := s.ReadAccess(ctx, func(r store.Access) error {
+			for _, team := range []int64{red, blue} {
+				gs, err := r.ListTeamInvites(ctx, team, 0, 10)
+				if err != nil {
+					return err
+				}
+				for _, g := range gs {
+					if g.RevokedAt == nil {
+						out = append(out, g.ID)
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(out)
+		return out
+	}
+	revoke := func(team, issuer int64) error {
+		return s.WriteAccess(ctx, func(r store.Access) error { return r.RevokeTeamInvites(ctx, team, issuer, teamsNow) })
+	}
+	if err := revoke(0, 0); !errors.Is(err, store.ErrUnscopedInvite) {
+		t.Fatalf("unscoped revocation = %v", err)
+	}
+	if err := revoke(red, ada); err != nil {
+		t.Fatal(err)
+	}
+	want := []int64{ids["red-owner"], ids["blue-ada"], ids["blue-owner"]}
+	slices.Sort(want)
+	if got := openIDs(); !slices.Equal(got, want) {
+		t.Fatalf("open after revoking Ada's Red invitations = %v, want %v", got, want)
+	}
+	if err := revoke(0, ada); err != nil {
+		t.Fatal(err)
+	}
+	want = []int64{ids["red-owner"], ids["blue-owner"]}
+	slices.Sort(want)
+	if got := openIDs(); !slices.Equal(got, want) {
+		t.Fatalf("open after revoking Ada's invitations = %v, want %v", got, want)
+	}
+	if err := revoke(blue, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := openIDs(); !slices.Equal(got, []int64{ids["red-owner"]}) {
+		t.Fatalf("open after revoking Blue's invitations = %v", got)
+	}
+	if err := s.WriteAccess(ctx, func(r store.Access) error {
+		return r.InsertAccessAudit(ctx, store.AccessAudit{Action: "team_created", ActorUserID: &owner, TeamID: &red, CreatedAt: teamsNow})
+	}); err != nil {
+		t.Fatalf("team audit = %v", err)
+	}
+	missing := int64(999)
+	if err := s.WriteAccess(ctx, func(r store.Access) error {
+		return r.InsertAccessAudit(ctx, store.AccessAudit{Action: "team_created", TeamID: &missing, CreatedAt: teamsNow})
+	}); err == nil {
+		t.Fatal("audited an unknown team")
 	}
 }

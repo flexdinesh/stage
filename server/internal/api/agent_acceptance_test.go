@@ -15,6 +15,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // An agent finishes its own Stage-launched task by report, through its
@@ -101,7 +102,7 @@ func TestCompletionRoutesAreHumanOnly(t *testing.T) {
 	ctx := t.Context()
 	var accounts *auth.Service
 	e := newEnv(t, func(d *api.Deps) {
-		accounts = auth.New(d.Store, notificationOrigin, nil)
+		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
 		on := true
 		_, link, err := accounts.Start(ctx, &on)
 		if err != nil {
