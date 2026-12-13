@@ -308,13 +308,18 @@ type joinJSON struct {
 	Token     string `json:"token"`
 	// Restored: the join brought a removed machine back (ADR 0032).
 	Restored bool `json:"restored"`
+	// Rotated: an enrollment key join gave a joined machine whose worker
+	// was gone a new token (ADR 0034).
+	Rotated bool `json:"rotated"`
 }
 
-// joinWorker redeems a pairing code for a machine and its token: a new
-// machine, or a removed one its fingerprint header or the code names.
+// joinWorker redeems a pairing code or an enrollment key for a machine and
+// its token: a new machine, a removed one its fingerprint header or the
+// code names, or (a key) a joined one whose worker channel is not live.
 func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Code    string `json:"code"`
+		Key     string `json:"key"`
 		Label   string `json:"label"`
 		Version string `json:"version"`
 	}
@@ -322,17 +327,118 @@ func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	g, err := s.Store.RedeemJoin(r.Context(), db.JoinRequest{
-		Code: body.Code, Label: body.Label, Version: body.Version,
+		Code: body.Code, Key: body.Key, Label: body.Label, Version: body.Version,
 		Fingerprint: r.Header.Get(workerchan.FingerprintHeader),
+		Live: func(machine int64) bool {
+			p := s.Channels.Presence(machine)
+			return p.Online || p.Negotiating
+		},
 	})
 	if err != nil {
 		return err
+	}
+	if g.Rotated {
+		// The old token is revoked; a session it left behind ends now.
+		s.Channels.Close(g.MachineID)
 	}
 	if s.Machines != nil {
 		s.Machines.Join(g.MachineID)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, joinJSON{MachineID: g.MachineID, Label: g.Label, Token: g.Token, Restored: g.Restored})
+	writeJSON(w, http.StatusCreated, joinJSON{MachineID: g.MachineID, Label: g.Label, Token: g.Token, Restored: g.Restored, Rotated: g.Rotated})
+	return nil
+}
+
+// enrollmentKeyJSON is an enrollment key in /api/machines/enrollment-keys,
+// never its secret.
+type enrollmentKeyJSON struct {
+	ID        int64      `json:"id"`
+	Label     string     `json:"label"`
+	CreatedBy int64      `json:"createdBy"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+	// MaxUses caps the machines it adds (null: no limit); Uses counts them.
+	MaxUses *int64 `json:"maxUses"`
+	Uses    int64  `json:"uses"`
+	// UpdatePolicy is the update policy of the machines it adds ("": the
+	// default).
+	UpdatePolicy string     `json:"updatePolicy"`
+	LastUsedAt   *time.Time `json:"lastUsedAt"`
+	// Expired: past ExpiresAt; it no longer joins machines.
+	Expired bool `json:"expired"`
+}
+
+func enrollmentKeyOut(k db.EnrollmentKey, now time.Time) enrollmentKeyJSON {
+	return enrollmentKeyJSON{ID: k.ID, Label: k.Label, CreatedBy: k.CreatedBy, CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt,
+		MaxUses: k.MaxUses, Uses: k.Uses, UpdatePolicy: k.UpdatePolicy, LastUsedAt: k.LastUsedAt,
+		Expired: k.ExpiresAt != nil && !k.ExpiresAt.After(now)}
+}
+
+// newEnrollmentKeyJSON is POST /api/machines/enrollment-keys. Key is shown
+// only here.
+type newEnrollmentKeyJSON struct {
+	enrollmentKeyJSON
+	Key string `json:"key"`
+	// URL is STAGE_PUBLIC_URL: the address a worker joins.
+	URL string `json:"url"`
+	// Command joins a machine with the key saved in a file.
+	Command string `json:"command"`
+	CLI     string `json:"cli"`
+	// Install installs a headless worker pinned to this server's build (""
+	// when the build cannot be pinned).
+	Install string `json:"install"`
+}
+
+// EnrollmentKeyFile is the path the key command suggests for the key file.
+const EnrollmentKeyFile = "/run/secrets/stage-enrollment-key"
+
+func (s *server) createEnrollmentKey(w http.ResponseWriter, r *http.Request) error {
+	public := strings.TrimRight(s.Config.PublicURL, "/")
+	if public == "" {
+		return &db.ConflictError{Code: "public_url_required", Msg: "Set STAGE_PUBLIC_URL to the address workers use to reach this server, then create the key again."}
+	}
+	var body struct {
+		Label        string     `json:"label"`
+		ExpiresAt    *time.Time `json:"expiresAt"`
+		MaxUses      *int64     `json:"maxUses"`
+		UpdatePolicy string     `json:"updatePolicy"`
+	}
+	if err := decodeStrict(r, &body); err != nil {
+		return err
+	}
+	k, err := s.Store.CreateEnrollmentKey(r.Context(), db.EnrollmentKeyInput{Label: body.Label, ExpiresAt: body.ExpiresAt, MaxUses: body.MaxUses, UpdatePolicy: body.UpdatePolicy})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, newEnrollmentKeyJSON{enrollmentKeyJSON: enrollmentKeyOut(k.EnrollmentKey, time.Now()), Key: k.Key, URL: public,
+		Command: buildinfo.Identity + " worker join " + public + " --key-file " + EnrollmentKeyFile, CLI: buildinfo.Identity, Install: workerInstall(s.Updates.Main())})
+	return nil
+}
+
+func (s *server) listEnrollmentKeys(w http.ResponseWriter, r *http.Request) error {
+	ks, err := s.Store.ListEnrollmentKeys(r.Context())
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	out := make([]enrollmentKeyJSON, len(ks))
+	for i, k := range ks {
+		out[i] = enrollmentKeyOut(k, now)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": out})
+	return nil
+}
+
+func (s *server) revokeEnrollmentKey(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.RevokeEnrollmentKey(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
@@ -407,7 +513,7 @@ func (s *server) worker(authed, checkAPI, pendingOK bool, fn func(http.ResponseW
 		ctx := r.Context()
 		switch {
 		case !authed && r.Header.Get("Authorization") != "":
-			writeError(w, http.StatusBadRequest, "join takes only a pairing code; send no Authorization header")
+			writeError(w, http.StatusBadRequest, "join takes only a pairing code or an enrollment key in its body; send no Authorization header")
 			return
 		case authed:
 			tok := bearer(r)
@@ -439,6 +545,8 @@ func writeAuthErr(w http.ResponseWriter, err error) bool {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error(), "code": "machine_token_invalid"})
 	case errors.Is(err, db.ErrInvalidPairing):
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error(), "code": "pairing_code_invalid"})
+	case errors.Is(err, db.ErrInvalidEnrollmentKey):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error(), "code": "enrollment_key_invalid"})
 	default:
 		return false
 	}

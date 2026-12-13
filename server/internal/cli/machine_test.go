@@ -185,3 +185,43 @@ func TestWorkerJoinRefusesServerService(t *testing.T) {
 		t.Fatalf("join after uninstall %d %q", code, errb)
 	}
 }
+
+// TestMachineKeyCommands: enrollment keys from the CLI (ADR 0034).
+func TestMachineKeyCommands(t *testing.T) {
+	h := newHarness(t, func(d *api.Deps) { d.Config.PublicURL = "https://stage.example.test" })
+	code, out, errb := h.run("", "machine", "key", "add", "--label", "fleet", "--max-uses", "2", "--expires", "30d", "--json")
+	if code != 0 {
+		t.Fatalf("add %d %q", code, errb)
+	}
+	k := decode[client.NewEnrollmentKey](t, out)
+	if !strings.HasPrefix(k.Key, "stage_ek_") || k.Label != "fleet" || k.MaxUses == nil || *k.MaxUses != 2 || k.ExpiresAt == nil ||
+		k.Command != "stage worker join https://stage.example.test --key-file /run/secrets/stage-enrollment-key" {
+		t.Fatalf("key %+v", k)
+	}
+	file := filepath.Join(t.TempDir(), "key")
+	code, out, errb = h.run("", "machine", "key", "add", "--out", file)
+	if code != 0 || strings.Contains(out, "stage_ek_") || !strings.Contains(out, file) {
+		t.Fatalf("add --out %d %q %q", code, out, errb)
+	}
+	b, err := os.ReadFile(file)
+	if st, serr := os.Stat(file); err != nil || serr != nil || st.Mode().Perm() != 0o600 || !strings.HasPrefix(string(b), "stage_ek_") {
+		t.Fatalf("key file %q %v %v", b, err, serr)
+	}
+	if code, _, errb := h.run("", "machine", "key", "add", "--out", file); code == 0 || !strings.Contains(errb, "exists") {
+		t.Fatalf("add over an existing file %d %q", code, errb)
+	}
+	code, out, _ = h.run("", "machine", "key", "ls")
+	if code != 0 || !strings.Contains(out, "fleet") || !strings.Contains(out, "0/2") || strings.Contains(out, "stage_ek_") {
+		t.Fatalf("ls %d %q", code, out)
+	}
+	id := strconv.FormatInt(k.ID, 10)
+	if code, out, _ := h.run("", "machine", "key", "rm", id); code != 0 || !strings.Contains(out, "Revoked enrollment key "+id) {
+		t.Fatalf("rm %d %q", code, out)
+	}
+	if code, _, _ := h.run("", "machine", "key", "rm", id); code == 0 {
+		t.Fatal("rm twice succeeded")
+	}
+	if code, _, errb := h.run("", "machine", "key", "add", "--expires", "soon"); code == 0 || !strings.Contains(errb, "duration") {
+		t.Fatalf("bad expiry %d %q", code, errb)
+	}
+}

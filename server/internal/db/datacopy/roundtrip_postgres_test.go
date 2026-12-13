@@ -59,6 +59,9 @@ var seedSQL = []string{
 	`INSERT INTO machines (id, label, created_by_user_id, last_seen_at, version, update_policy) VALUES (2, 'worker', 2, '2026-11-02T10:00:00.000001Z', '1.2.3', 'auto')`,
 	`INSERT INTO machine_tokens (machine_id, secret_hash) VALUES (2, X'00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF')`,
 	`INSERT INTO pairing_codes (secret_hash, label, created_by_user_id, expires_at, redeemed_at, machine_id) VALUES (X'FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00', 'pair', 1, '2026-11-03T00:00:00.000000Z', '2026-11-02T23:00:00.500000Z', 2)`,
+	`INSERT INTO enrollment_keys (secret_hash, label, created_by_user_id, created_at, expires_at, max_uses, uses, update_policy, last_used_at) VALUES
+	  (X'AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00AB00', 'fleet ✓', 1, '2026-11-02T00:00:00.000000Z', '2027-11-02T00:00:00.000000Z', 5, 2, 'off', '2026-11-02T12:00:00.000001Z'),
+	  (X'CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00CD00', '', 2, '2026-11-03T00:00:00.000000Z', NULL, NULL, 0, '', NULL)`,
 	// A paired T3 connection 1 (migration 0032 removes the unused seed).
 	`INSERT INTO harness_connections (id, machine_id, harness, identity, stable_identity) VALUES (1, 1, 't3', 'env-1', 1)`,
 	`INSERT INTO harness_connections (id, machine_id, harness, auto_complete, identity, stable_identity, label, active, new_task_config, last_known_facts) VALUES (2, 1, 'opencode', 0, 'oc-1', 1, 'OpenCode', 1, '{"b": 1, "a": [1.0, 2e0, -0.5]}', '[{"id":"version","label":"Version","value":"2.3"}]')`,

@@ -1,6 +1,10 @@
 package worker
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestFingerprint(t *testing.T) {
 	a := Fingerprint("0123456789abcdef", "stage", "/home/u/.local/share/stage/worker")
@@ -21,6 +25,45 @@ func TestFingerprint(t *testing.T) {
 	}
 	if got := Fingerprint("  ", "stage", "/w"); got != "" {
 		t.Fatalf("no host id: %q", got)
+	}
+}
+
+func TestIDFingerprint(t *testing.T) {
+	a := IDFingerprint("pod-0", "stage")
+	if len(a) != 64 || a != IDFingerprint(" pod-0\n", "stage") {
+		t.Fatalf("id fingerprint %q", a)
+	}
+	if a == IDFingerprint("pod-1", "stage") || a == IDFingerprint("pod-0", "stage-dev") || a == Fingerprint("pod-0", "stage", "") {
+		t.Fatal("another id, identity or kind of fingerprint gives the same value")
+	}
+	if IDFingerprint(" ", "stage") != "" {
+		t.Fatal("blank id")
+	}
+}
+
+// TestJoinFingerprintOrder: --id, then the OS machine id, then the worker
+// dir's host id file (created once, kept).
+func TestJoinFingerprintOrder(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := joinFingerprint("pod-0", "osid", "stage", dir); err != nil || got != IDFingerprint("pod-0", "stage") {
+		t.Fatalf("with id: %q, %v", got, err)
+	}
+	if got, err := joinFingerprint("", "osid", "stage", dir); err != nil || got != Fingerprint("osid", "stage", dir) {
+		t.Fatalf("with OS id: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, HostIDFile)); !os.IsNotExist(err) {
+		t.Fatalf("host id file written while an identity existed: %v", err)
+	}
+	first, err := joinFingerprint("", "", "stage", dir)
+	if err != nil || len(first) != 64 {
+		t.Fatalf("host id file: %q, %v", first, err)
+	}
+	again, err := joinFingerprint("", "", "stage", dir)
+	if err != nil || again != first {
+		t.Fatalf("host id file again: %q, %v; want %q", again, err, first)
+	}
+	if other, _ := joinFingerprint("", "", "stage", t.TempDir()); other == first {
+		t.Fatal("another worker dir gives the same host id")
 	}
 }
 

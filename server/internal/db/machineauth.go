@@ -208,12 +208,19 @@ type MachineGrant struct {
 	// Restored: the join brought a removed machine back (its fingerprint
 	// or the code's target) instead of adding one.
 	Restored bool
+	// Rotated: an enrollment key join gave a joined machine whose worker is
+	// gone a new token (ADR 0034); its connections stayed active.
+	Rotated bool
 }
 
-// JoinRequest is a worker's join: the pairing code, its suggested label,
-// build version and host fingerprint ("" when the host has none).
+// JoinRequest is a worker's join: a pairing code or an enrollment key (one
+// of them), its suggested label, build version and host fingerprint (""
+// when the host has none). Live reports whether a machine's worker channel
+// is still live; a key join rotates the token of a joined machine only when
+// it is not (nil: never live).
 type JoinRequest struct {
-	Code, Label, Version, Fingerprint string
+	Code, Key, Label, Version, Fingerprint string
+	Live                                   func(machine int64) bool
 }
 
 // RedeemPairing exchanges a pairing code for a new remote machine and its
@@ -271,22 +278,21 @@ func validFingerprint(fp string) bool {
 // a machine named by the pairing's label, else the worker's suggestion, else
 // "Machine <id>"; its creator is the code's creator. A restored machine
 // keeps its label unless the code names one. Any unusable code is
-// ErrInvalidPairing; a refused join leaves the code unredeemed.
+// ErrInvalidPairing; a refused join leaves the code unredeemed. A join with
+// an enrollment key instead follows redeemKey (ADR 0034).
 func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, error) {
-	id, secret, ok := parseSecret(pairingCodePrefix, strings.TrimSpace(j.Code))
+	code, key := strings.TrimSpace(j.Code), strings.TrimSpace(j.Key)
+	switch {
+	case code != "" && key != "":
+		return MachineGrant{}, Invalid("Send a pairing code or an enrollment key, not both.")
+	case key != "":
+		return s.redeemKey(ctx, key, j)
+	}
+	id, secret, ok := parseSecret(pairingCodePrefix, code)
 	if !ok {
 		return MachineGrant{}, ErrInvalidPairing
 	}
-	label, err := machineLabel(j.Label, true)
-	if err != nil {
-		return MachineGrant{}, err
-	}
-	fingerprint := strings.TrimSpace(j.Fingerprint)
-	if !validFingerprint(fingerprint) {
-		return MachineGrant{}, Invalid("A machine fingerprint is 64 lowercase hex characters.")
-	}
-	version := strings.TrimSpace(j.Version)
-	tokenSecret, tokenHash, err := newSecret(tokenSecretBytes)
+	label, fingerprint, version, tokenSecret, tokenHash, err := joinInputs(j)
 	if err != nil {
 		return MachineGrant{}, err
 	}
@@ -375,6 +381,21 @@ func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, er
 	}
 	g.Token = formatSecret(MachineTokenPrefix, tokenID, tokenSecret)
 	return g, nil
+}
+
+// joinInputs checks a join's label and fingerprint and mints its token.
+func joinInputs(j JoinRequest) (label, fingerprint, version, tokenSecret string, tokenHash []byte, err error) {
+	if label, err = machineLabel(j.Label, true); err != nil {
+		return
+	}
+	fingerprint = strings.TrimSpace(j.Fingerprint)
+	if !validFingerprint(fingerprint) {
+		err = Invalid("A machine fingerprint is 64 lowercase hex characters.")
+		return
+	}
+	version = strings.TrimSpace(j.Version)
+	tokenSecret, tokenHash, err = newSecret(tokenSecretBytes)
+	return
 }
 
 // AuthenticateMachine is the machine a token belongs to. A malformed or

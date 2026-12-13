@@ -25,6 +25,9 @@ var gatewayForbidden = func() *http.ServeMux {
 	for _, p := range []string{
 		"POST /api/machines/pairings",
 		"DELETE /api/machines/pairings/{id}",
+		"GET /api/machines/enrollment-keys",
+		"POST /api/machines/enrollment-keys",
+		"DELETE /api/machines/enrollment-keys/{id}",
 		"PATCH /api/machines/{id}",
 		"DELETE /api/machines/{id}",
 		"POST /api/machines/{id}/ping",

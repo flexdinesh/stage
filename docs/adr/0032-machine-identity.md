@@ -7,6 +7,11 @@ records its OS. This amends [ADR 0002](0002-machines-and-workers.md)
 harness instances and their identities stay the harness's.
 [Current contract](../api.md#machines)
 
+Amended by [ADR 0034](0034-unattended-workers.md) (unattended workers): a
+host without a machine id fingerprints an id the user passes or a host id
+file in its worker dir, and an enrollment key may give a joined machine whose
+worker is gone a new token. Pairing codes keep the rules below.
+
 ## Context
 
 Every `stage worker join` added a machine row, and `stage worker leave`

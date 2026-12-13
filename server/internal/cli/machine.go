@@ -10,10 +10,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 )
 
-// runMachine is `stage machine ls|rename|rm|ping|pair|update|policy`: the machines that run
-// harnesses for the server (docs/api.md "Machines").
+// runMachine is `stage machine ls|rename|rm|ping|pair|update|policy|key`:
+// the machines that run harnesses for the server (docs/api.md "Machines").
 func runMachine(ctx context.Context, env Env, args []string) error {
 	v, rest := verb(args, "ls")
+	if v == "key" {
+		return runMachineKey(ctx, env, rest)
+	}
 	c := newCmd(env, "machine "+v)
 	var label, to string
 	var check, removed bool
@@ -29,7 +32,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&to, "to", "", "release version (stable worker) or 40-hex commit of main (Stage Dev worker); default the main server's build")
 		c.fs.BoolVar(&check, "check", false, "Stage Dev: run mise run check before building")
 	default:
-		return usagef("machine %s: unknown (want ls, rename, rm, ping, pair, update or policy)", v)
+		return usagef("machine %s: unknown (want ls, rename, rm, ping, pair, update, policy or key)", v)
 	}
 	if err := c.parse(rest); err != nil {
 		return err

@@ -580,6 +580,42 @@ export interface MachinePairing {
   /** Installs a headless worker pinned to this server's build; "" when the build cannot be pinned. */
   install: string;
 }
+/** GET /api/machines/enrollment-keys: a reusable key that joins unattended workers (never its secret; ADR 0034). */
+export interface EnrollmentKey {
+  id: number;
+  label: string;
+  createdBy: number;
+  createdAt: string;
+  /** null: never expires. */
+  expiresAt: string | null;
+  /** The machines it may add; null: no limit. Re-joins of a machine it knows are free. */
+  maxUses: number | null;
+  /** The machines it added. */
+  uses: number;
+  /** The update policy of the machines it adds; "": the default (notify). */
+  updatePolicy: MachineUpdatePolicy | "";
+  lastUsedAt: string | null;
+  /** Past expiresAt: it no longer joins machines. */
+  expired: boolean;
+}
+/** POST /api/machines/enrollment-keys: the new key, shown once. */
+export interface NewEnrollmentKey extends EnrollmentKey {
+  key: string;
+  /** STAGE_PUBLIC_URL: the address workers join. */
+  url: string;
+  /** `<cli> worker join <url> --key-file <file>`, run on every boot. */
+  command: string;
+  cli: string;
+  /** Installs a headless worker pinned to this server's build; "" when the build cannot be pinned. */
+  install: string;
+}
+/** POST /api/machines/enrollment-keys body; omitted fields keep their defaults. */
+export interface EnrollmentKeyInput {
+  label?: string;
+  expiresAt?: string;
+  maxUses?: number;
+  updatePolicy?: MachineUpdatePolicy;
+}
 /** GET /api/machines/pairings/{id}: where a pairing code stands (never the code). */
 export interface PairingStatus {
   id: number;

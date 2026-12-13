@@ -193,10 +193,14 @@ func TestMainAndWorker(t *testing.T) {
 	if got := m.machine(c.MachineID); got.Online || got.Status != "offline" {
 		t.Fatalf("before run: %+v", got)
 	}
-	// Joining twice is refused.
+	// Joining the same server again changes nothing (ADR 0034).
+	if again, err := worker.JoinMachine(ctx, worker.JoinOptions{Link: p.Link, ConfigPath: cfgPath}); err != nil || !again.AlreadyJoined || again.Unverified || again.MachineID != c.MachineID || again.Token != c.Token {
+		t.Fatalf("second join %+v, %v", again, err)
+	}
+	// Joining another server is refused.
 	var aj *worker.AlreadyJoinedError
-	if _, err := worker.Join(ctx, worker.JoinOptions{Link: p.Link, ConfigPath: cfgPath}); !errors.As(err, &aj) {
-		t.Fatalf("second join: %v", err)
+	if _, err := worker.Join(ctx, worker.JoinOptions{Link: "http://127.0.0.1:1/join#stage_pc_1_x", ConfigPath: cfgPath}); !errors.As(err, &aj) {
+		t.Fatalf("join another server: %v", err)
 	}
 
 	states := make(chan worker.State, 64)

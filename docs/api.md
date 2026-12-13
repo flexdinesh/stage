@@ -229,7 +229,7 @@ management requires a browser session.
 
 ## Machines
 
-A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing. A machine keeps its id across leave and join ([ADR 0032](adr/0032-machine-identity.md)): a join from a removed machine's host, or a code that re-pairs it, brings that machine back. Hierarchy: user, machines, harness connections, sessions.
+A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine 1 is the local machine, inside this server's process; its default label names where the server runs (the hostname, or the `STAGE_PUBLIC_URL` host in a container, else `Stage server`; [runtime.md](runtime.md#machine-profile-and-hosted-harnesses)), set once and kept across renames. A remote machine runs `stage worker` and is added by pairing, or unattended with an [enrollment key](#enrollment-keys). A machine keeps its id across leave and join ([ADR 0032](adr/0032-machine-identity.md), [ADR 0034](adr/0034-unattended-workers.md)): a join from a removed machine's host, or a code that re-pairs it, brings that machine back. Hierarchy: user, machines, harness connections, sessions.
 
 ```jsonc
 // Machine
@@ -319,9 +319,49 @@ Where a pairing code stands, so Settings can show when its worker joins. 200 (ne
 ### `DELETE /api/machines/pairings/{id}`
 Revoke a code that was not redeemed: it can no longer add a machine. 204. 404 unknown or already revoked. 409 `pairing_redeemed` when it already added a machine (remove the machine instead). Settings revokes a waiting code when its Add machine drawer closes.
 
+### Enrollment keys
+
+A reusable key that joins unattended workers: an init script or a container's start command runs `stage worker join <url> --key-file F` on every boot ([ADR 0034](adr/0034-unattended-workers.md)). Settings > Connections > Enrollment keys and `stage machine key add|ls|rm` manage them. Like every route outside `/api/worker/*`, these sit behind the deployment's authenticating proxy, and a machine token never reaches them through the agent gateway.
+
+```jsonc
+// EnrollmentKey
+{
+  "id": 4,
+  "label": "build fleet",
+  "createdBy": 1,                // the user who created it; machines it adds are created by them
+  "createdAt": "2026-12-13T10:00:00Z",
+  "expiresAt": "2027-12-13T10:00:00Z",  // null: never expires
+  "maxUses": 10,                 // machines it may add; null: no limit
+  "uses": 3,                     // machines it added (restoring or rotating one it knows is free)
+  "updatePolicy": "off",         // update policy of the machines it adds; "": the default (notify)
+  "lastUsedAt": "2026-12-13T11:00:00Z",  // null: never used
+  "expired": false               // past expiresAt: it joins no machine
+}
+```
+
+#### `GET /api/machines/enrollment-keys`
+200 `{ "keys": [EnrollmentKey] }`, newest first. Never the key itself.
+
+#### `POST /api/machines/enrollment-keys`
+Body (strict, may be empty) `{ "label"?: string, "expiresAt"?: RFC 3339, "maxUses"?: number, "updatePolicy"?: "off"|"notify"|"auto" }` (`label`: trimmed, at most 100 characters; `expiresAt`: in the future; `maxUses`: at least 1). 201, `Cache-Control: no-store`: `EnrollmentKey` plus
+```json
+{
+  "key": "stage_ek_4_m2q...",
+  "url": "https://stage.example.com",
+  "command": "stage worker join https://stage.example.com --key-file /run/secrets/stage-enrollment-key",
+  "cli": "stage",
+  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15"
+}
+```
+- `key` (`stage_ek_<id>_<secret>`, 256 random bits) appears only here; only its SHA-256 is stored. `url` is `STAGE_PUBLIC_URL`; `command` is `<cli> worker join <url> --key-file <file>`; `cli` and `install` as for [pairing codes](#post-apimachinespairings).
+- 400 invalid field. 409 `public_url_required` when `STAGE_PUBLIC_URL` is unset (no key is created).
+
+#### `DELETE /api/machines/enrollment-keys/{id}`
+Revoke a key: it joins no more machines. Machines it joined keep their own tokens. 204. 404 unknown or already revoked.
+
 ### Worker routes (`/api/worker/*`)
 
-Called by `stage worker` on a remote machine, never by the UI. They are the only routes an authenticating reverse proxy passes through without user auth: the pairing code or machine token is their auth ([runtime.md](runtime.md#worker-routes)). They still pass the request origin policy. Every worker route:
+Called by `stage worker` on a remote machine, never by the UI. They are the only routes an authenticating reverse proxy passes through without user auth: the pairing code or enrollment key (join) or machine token is their auth ([runtime.md](runtime.md#worker-routes)). They still pass the request origin policy. Every worker route:
 
 - except the channel GET and POST, requires `Stage-Api-Version` equal to the server's `apiVersion`; missing or different: 409 `{error, code: "api_version_mismatch"}`;
 - except join, requires `Authorization: Bearer <machine token>`. Missing: 401 `machine_token_required` with `WWW-Authenticate: Bearer realm="stage-worker"`. Malformed, wrong, or its machine removed: 401 `machine_token_invalid` with `error="invalid_token"`. An unknown worker path needs a token before it gets 404.
@@ -329,10 +369,17 @@ Called by `stage worker` on a remote machine, never by the UI. They are the only
 A machine token (`stage_mt_<id>_<secret>`, 256 random bits) identifies a machine principal. The server stores its SHA-256 and compares in constant time. Using it on a non-worker `/api` route or `/mcp` gets 401 `machine_token_not_accepted`. Personal mode passes other authorization schemes through for authenticating proxies.
 
 #### `POST /api/worker/join`
-Redeem a pairing code. Body (strict) `{ "code": string, "label"?: string, "version"?: string }` (`label`: the worker's suggested name, used when the pairing has none; `version`: its build). Header `Stage-Machine-Fingerprint` (optional): the worker host's fingerprint, 64 lowercase hex (an HMAC-SHA256 keyed by the OS machine id over the Stage identity and the worker directory; the raw id never leaves the host; [ADR 0032](adr/0032-machine-identity.md)); malformed is 400. No `Authorization` header (400 if sent). 201, `Cache-Control: no-store`:
+Redeem a pairing code or an enrollment key. Body (strict) `{ "code"?: string, "key"?: string, "label"?: string, "version"?: string }`, exactly one of `code` and `key` (both: 400; `label`: the worker's suggested name, used when the pairing has none; `version`: its build). Header `Stage-Machine-Fingerprint` (optional): the worker's fingerprint, 64 lowercase hex: an HMAC-SHA256 keyed by the identity the user passes (`--id`), else the OS machine id, else the worker dir's `host-id` file, over the Stage identity (and, unless keyed by `--id`, the worker directory); the raw id never leaves the host ([ADR 0032](adr/0032-machine-identity.md), [ADR 0034](adr/0034-unattended-workers.md)); malformed is 400. No `Authorization` header (400 if sent). 201, `Cache-Control: no-store`:
 ```json
-{ "machineId": 2, "label": "desk", "token": "stage_mt_5_x7m...", "restored": false }
+{ "machineId": 2, "label": "desk", "token": "stage_mt_5_x7m...", "restored": false, "rotated": false }
 ```
+With a `key` (see [Enrollment keys](#enrollment-keys)):
+- A fingerprint held by a removed machine restores it (`restored: true`), as below.
+- A fingerprint held by a machine still joined whose worker channel is not live (no session heard from within the channel timeout) gives it a new token (`rotated: true`): its old tokens are deleted and a leftover session closes; it keeps its id, label and active connections. While its channel is live: 409 `machine_active` (the worker retries until that channel times out).
+- Otherwise it creates the machine, created by the key's creator, with the key's update policy, and counts one use. 409 `enrollment_key_used_up` when the key added as many machines as it allows (restores and rotations still work).
+- 401 `enrollment_key_invalid` when the key is malformed, unknown, wrong, revoked or expired (indistinguishable).
+
+With a `code`:
 - A code with a `machineId` restores that machine. Otherwise a fingerprint held by a removed machine restores it (`restored: true`): it keeps its id and label (the code's label renames it), gets a new token, and its retired connections revive when the same harness instance reconnects there. A fingerprint held by a machine still joined is 409 `machine_active` ("This host is already joined as …": remove it, or run `stage worker leave` there, then join again); the code stays unused.
 - Otherwise it creates the machine (`lastSeenAt` now, `version` as sent, the fingerprint kept) and its token; the token appears only here. 401 `pairing_code_invalid` when the code is malformed, wrong, already used or expired (indistinguishable; a failed attempt does not use the code up). Concurrent redeems of one code: exactly one succeeds.
 

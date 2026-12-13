@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/db/dbtest/migrationfixture"
@@ -99,6 +100,29 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		{name: "personal: user 1 admin of the implicit team", check: checkV0081Personal},
 		{name: "pending: user 1 keeps no login; setup stays open and unscoped", seed: seedV0081Pending, check: checkV0081Pending},
 	},
+	82: {{name: "no enrollment keys; machines kept; keys store hashes, limits and policies", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0082EnrollmentKeys}},
+}
+
+// checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key
+// stores its hash and defaults; limits and policies are checked.
+func checkV0082EnrollmentKeys(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT count(*)::text FROM enrollment_keys`, "0")
+	wantPGRows(t, pool, `SELECT label || '|' || version FROM machines WHERE id=2`, "worker|1.2.3")
+	hash := strings.Repeat("ab", 32)
+	seedV0032(`INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES('\x`+hash+`'::bytea,1)`)(t, pool)
+	wantPGRows(t, pool, `SELECT label || '|' || (expires_at IS NULL)::text || '|' || (max_uses IS NULL)::text || '|' || uses::text || '|' || update_policy || '|' || (last_used_at IS NULL)::text FROM enrollment_keys`, "|true|true|0||true")
+	for name, q := range map[string]string{
+		"short hash":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES('\x00'::bytea,1)`,
+		"zero uses":   `INSERT INTO enrollment_keys(secret_hash,created_by_user_id,max_uses) VALUES('\x` + hash + `'::bytea,1,0)`,
+		"bad policy":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id,update_policy) VALUES('\x` + hash + `'::bytea,1,'weekly')`,
+		"no creator":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES('\x` + hash + `'::bytea,999)`,
+		"minus usage": `UPDATE enrollment_keys SET uses=-1`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
 }
 
 // checkV0079AppNameSuffix: no suffix (even with a customized icon); the

@@ -58,6 +58,29 @@ type RemovedMachine struct {
 	RemovedAt  time.Time  `json:"removedAt"`
 }
 
+// EnrollmentKeyRow is a stored enrollment key (ADR 0034), never its secret.
+type EnrollmentKeyRow struct {
+	ID           int64
+	Label        string
+	CreatedBy    int64
+	CreatedAt    time.Time
+	ExpiresAt    *time.Time
+	MaxUses      *int64
+	Uses         int64
+	UpdatePolicy string
+	LastUsedAt   *time.Time
+}
+
+// EnrollmentKeySecret is an unexpired enrollment key's stored hash and
+// policy.
+type EnrollmentKeySecret struct {
+	Hash         []byte
+	CreatedBy    int64
+	MaxUses      *int64
+	Uses         int64
+	UpdatePolicy string
+}
+
 // FingerprintOwner is the machine that holds a fingerprint.
 type FingerprintOwner struct {
 	ID      int64
@@ -118,6 +141,20 @@ type Machines interface {
 	// SetUpdatePolicy sets the update policy of a machine not removed;
 	// false when none.
 	SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error)
+	// InsertEnrollmentKey adds an enrollment key (expiresAt and maxUses nil:
+	// never and unlimited).
+	InsertEnrollmentKey(ctx context.Context, hash []byte, label string, createdBy int64, expiresAt *time.Time, maxUses *int64, updatePolicy string) (int64, error)
+	// EnrollmentKeys lists enrollment keys, newest first (only id when
+	// nonzero).
+	EnrollmentKeys(ctx context.Context, id int64) ([]EnrollmentKeyRow, error)
+	// DeleteEnrollmentKey deletes a key; false when none.
+	DeleteEnrollmentKey(ctx context.Context, id int64) (bool, error)
+	// UsableEnrollmentKey reads an unexpired key (ErrNotFound otherwise),
+	// used up or not.
+	UsableEnrollmentKey(ctx context.Context, id int64) (EnrollmentKeySecret, error)
+	// UseEnrollmentKey records a join with a key: counted adds a use, only
+	// while uses are left (false when used up).
+	UseEnrollmentKey(ctx context.Context, id int64, counted bool) (bool, error)
 	InsertToken(ctx context.Context, machine int64, hash []byte) (int64, error)
 	// Token reads a token of a machine not removed (ErrNotFound otherwise).
 	Token(ctx context.Context, id int64) (machine int64, hash []byte, err error)

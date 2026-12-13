@@ -158,3 +158,57 @@ func (c *Client) PingMachine(ctx context.Context, id int64) (Ping, error) {
 	err := c.do(ctx, "POST", machinePath(id)+"/ping", nil, &out)
 	return out, err
 }
+
+// EnrollmentKey is an entry of GET /api/machines/enrollment-keys (ADR 0034).
+type EnrollmentKey struct {
+	ID           int64      `json:"id"`
+	Label        string     `json:"label"`
+	CreatedBy    int64      `json:"createdBy"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ExpiresAt    *time.Time `json:"expiresAt"`
+	MaxUses      *int64     `json:"maxUses"`
+	Uses         int64      `json:"uses"`
+	UpdatePolicy string     `json:"updatePolicy"`
+	LastUsedAt   *time.Time `json:"lastUsedAt"`
+	Expired      bool       `json:"expired"`
+}
+
+// NewEnrollmentKey is POST /api/machines/enrollment-keys: Key is shown only
+// here.
+type NewEnrollmentKey struct {
+	EnrollmentKey
+	Key     string `json:"key"`
+	URL     string `json:"url"`
+	Command string `json:"command"`
+	CLI     string `json:"cli"`
+	Install string `json:"install"`
+}
+
+// EnrollmentKeyInput creates an enrollment key; nil and "" keep defaults.
+type EnrollmentKeyInput struct {
+	Label        string     `json:"label,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	MaxUses      *int64     `json:"maxUses,omitempty"`
+	UpdatePolicy string     `json:"updatePolicy,omitempty"`
+}
+
+// CreateEnrollmentKey creates an enrollment key.
+func (c *Client) CreateEnrollmentKey(ctx context.Context, in EnrollmentKeyInput) (NewEnrollmentKey, error) {
+	var out NewEnrollmentKey
+	err := c.do(ctx, "POST", "/api/machines/enrollment-keys", in, &out)
+	return out, err
+}
+
+// EnrollmentKeys lists enrollment keys, newest first.
+func (c *Client) EnrollmentKeys(ctx context.Context) ([]EnrollmentKey, error) {
+	var out struct {
+		Keys []EnrollmentKey `json:"keys"`
+	}
+	err := c.do(ctx, "GET", "/api/machines/enrollment-keys", nil, &out)
+	return out.Keys, err
+}
+
+// RevokeEnrollmentKey revokes an enrollment key.
+func (c *Client) RevokeEnrollmentKey(ctx context.Context, id int64) error {
+	return c.do(ctx, "DELETE", "/api/machines/enrollment-keys/"+strconv.FormatInt(id, 10), nil, nil)
+}

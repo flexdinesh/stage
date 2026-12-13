@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -16,6 +16,7 @@ export const keys = {
   connections: ["connections"],
   machines: ["machines"],
   removedMachines: ["machines", "removed"],
+  enrollmentKeys: ["machines", "enrollment-keys"],
   pairing: ["pairing"],
   harnesses: ["harnesses"],
   projects: ["projects"],
@@ -80,6 +81,33 @@ export function useRemovedMachines() {
   const api = useApi();
   const q = useQuery({ queryKey: keys.removedMachines, queryFn: api.removedMachines });
   return { ...q, machines: q.data?.machines ?? NO_REMOVED };
+}
+
+const NO_KEYS: EnrollmentKey[] = [];
+
+/** Enrollment keys for unattended workers (GET /api/machines/enrollment-keys), newest first. */
+export function useEnrollmentKeys() {
+  const api = useApi();
+  const q = useQuery({ queryKey: keys.enrollmentKeys, queryFn: api.enrollmentKeys });
+  return { ...q, keys: q.data?.keys ?? NO_KEYS };
+}
+
+export function useCreateEnrollmentKey() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: EnrollmentKeyInput) => api.createEnrollmentKey(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.enrollmentKeys }),
+  });
+}
+
+export function useRevokeEnrollmentKey() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.revokeEnrollmentKey(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.enrollmentKeys }),
+  });
 }
 
 export function useRenameMachine() {
