@@ -27,20 +27,23 @@ import (
 	"github.com/flexdinesh/stage/server/internal/workersetup"
 )
 
-// runWorker is `stage worker join|run|status|leave|service`: this machine
-// as a remote worker of a Stage server (docs/runtime.md "Worker process").
-// Worker commands act on the local worker config, never on --url/STAGE_URL.
+// runWorker is `stage worker join|run|status|leave|update|harness|service`:
+// this machine as a remote worker of a Stage server (docs/runtime.md
+// "Worker process"). Worker commands act on the local worker config, never
+// on --url/STAGE_URL.
 func runWorker(ctx context.Context, env Env, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		return usagef("worker: want join|run|status|leave|update|service")
+		return usagef("worker: want join|run|status|leave|update|harness|service")
 	}
 	verb, rest := args[0], args[1:]
 	switch verb {
 	case "service":
 		return runRoleService(ctx, env, rest, service.RoleWorker)
+	case "harness":
+		return runWorkerHarness(ctx, env, rest)
 	case "join", "run", "status", "leave", "update":
 	default:
-		return usagef("worker %s: unknown (want join, run, status, leave, update or service)", verb)
+		return usagef("worker %s: unknown (want join, run, status, leave, update, harness or service)", verb)
 	}
 	fs := flag.NewFlagSet("worker "+verb, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

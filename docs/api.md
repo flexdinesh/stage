@@ -389,6 +389,9 @@ The machine the token names: 200 `Machine`. A worker uses it to check its token 
 #### `POST /api/worker/leave`
 The machine removes itself (`stage worker leave`): 204, with the effects of `DELETE /api/machines/{id}` (token revoked, open channel closed, connections retired).
 
+#### `/api/worker/harnesses...`
+The token's own machine's harness setup (`stage worker harness`, [ADR 0034](adr/0034-unattended-workers.md)): `GET /api/worker/harnesses`, `GET .../{kind}/status`, `PUT .../{kind}/settings`, `POST .../{kind}/actions/{action}` and `DELETE .../{kind}/connection` are the [per machine routes](#per-machine-apimachinesidharnesses) for the machine the token names, with the same bodies, answers and errors (503 `machine_offline` or `machine_setup_starting` while its worker cannot answer). The token holder acts as that machine's operator: setup actions a user may run are listed and allowed (the agent gateway refuses setup changes).
+
 #### `GET /api/worker/channel`
 The worker channel's down half is a `text/event-stream` ([runtime.md](runtime.md#worker-channel)). Send inclusive integer bounds in `Stage-Channel-Protocol-Min` and `Stage-Channel-Protocol-Max`, with min at least 1 and max at least min. Invalid bounds return 400 `invalid_channel_protocol`. A disjoint range or a legacy worker with no range returns 409 `channel_protocol_mismatch` after token authentication. `Stage-Version` identifies the worker build. `Stage-Worker-Gateway` lists its agent gateway listener URLs, comma-separated. `Stage-Worker-CLI` names the Stage CLI on the worker machine's `PATH` (for example `stage-dev`); launch instructions and briefs for that machine name it ([ADR 0028](adr/0028-agent-surface.md)). An older worker sends none, and the server's own CLI name is used.
 

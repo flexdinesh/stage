@@ -202,6 +202,10 @@ Usage:
                                       reports (exit 0 online, 1 not online, 4 not joined, 7 revoked)
   stage worker leave [--local]        remove this machine on the server, then delete the worker config
                                       (--local: only delete it here)
+  stage worker harness [list] | KIND status|set|run|disconnect [--wait DUR]
+                                      this machine's own harness setup, as stage harness, with its machine
+                                      token (for boot scripts after join); run --if-disconnected skips a
+                                      connected harness; FIELD=@FILE reads a value from a file
   stage worker update [--to VERSION|SHA] [--check]
                                       update this worker's installation: a stable release (default the
                                       latest) or a Stage Dev commit of main built from source (default
