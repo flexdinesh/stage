@@ -9,6 +9,8 @@ import { CopyLink, RefText } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { ConnectionLabel } from "../components/HarnessMark.tsx";
+import { IconProject } from "../components/icons.tsx";
+import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
 import { ImageStrip } from "../components/Images.tsx";
@@ -90,7 +92,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     <div>
       <PageHeader
         title={s.title}
-        trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}` }, { label: `schedule ${s.id}` }]}
+        trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}`, icon: <IconProject /> }, { label: `schedule ${s.id}` }]}
         meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}`}
         titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
       />
@@ -220,7 +222,7 @@ function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetai
     <Panel title="Config">
       <Details>
         <Detail label="Project">
-          <TextLink to={`/projects/${s.projectId}`}>{s.projectTitle}</TextLink>
+          <ProjectLabel projects={[{ id: s.projectId, title: s.projectTitle }]} wrap />
         </Detail>
         <Detail label="Run by">{s.runBy === "agent" ? "Agent" : "Stage"}</Detail>
         <Detail label="Harness">

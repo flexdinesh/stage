@@ -123,6 +123,31 @@ export function IconMachine({ size = 11, label }: IconProps) {
   );
 }
 
+/**
+ * A Stage project, leading every project name (ProjectLabel) as the machine glyph leads a machine's: a square-cornered
+ * folder, drawn here because Lucide's folder rounds its corners. 1.33px stroke like the sharpened set.
+ */
+export function IconProject({ size = 12, label }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.33}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      role={label === undefined ? undefined : "img"}
+      aria-hidden={label === undefined ? true : undefined}
+      aria-label={label}
+      className="shrink-0"
+    >
+      <path d="M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 /** Folder browser: a folder row, and Up to the parent folder. */
 export const IconFolder = sharp(FolderIcon, 14);
 export const IconFolderUp = sharp(CornerLeftUpIcon);

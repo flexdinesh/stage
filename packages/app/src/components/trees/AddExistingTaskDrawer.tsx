@@ -5,6 +5,7 @@ import type { Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
 import { joinSummary } from "../../lib/trees.ts";
 import { NodeChip } from "./TreeNode.tsx";
+import { ProjectLabel } from "../ProjectLabel.tsx";
 import { Button, Checkbox, ChoiceRow, Drawer, EmptyState, ErrorText, Field, FieldGroup, IdTag, Input, Meta, QueryState, Radio, cx, rowButtonClass } from "../ui.tsx";
 
 const RESULT_LIMIT = 30;
@@ -81,7 +82,7 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
                     <IdTag id={t.id} className="mr-1.5" />
                     <span className="text-small font-medium break-words">{t.title}</span>
                     <Meta className="mt-0.5 block truncate">
-                      {t.projectTitle}
+                      <ProjectLabel projects={[{ id: t.projectId, title: t.projectTitle }]} link={false} />
                       {t.treeTitle === null ? "" : ` · moves from ${t.treeTitle}`}
                     </Meta>
                   </span>

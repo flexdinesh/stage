@@ -10,6 +10,7 @@ import { MemberWhoRuns } from "../WhoRuns.tsx";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
 import { StateControl } from "../StateControl.tsx";
 import { HarnessName } from "../HarnessName.tsx";
+import { ProjectLabel } from "../ProjectLabel.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
 import { Button, Combobox, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
@@ -102,7 +103,7 @@ export function TreeNodePanel({
       <div className={cx(rowClass, "flex min-w-0 flex-col gap-1.5")}>
         <p className="text-body font-medium break-words">{task.title}</p>
         <MetaLine>
-          {task.projectTitle}
+          <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} link={false} />
           <HarnessName task={task} className="align-bottom" />
         </MetaLine>
       </div>

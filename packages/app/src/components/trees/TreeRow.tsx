@@ -2,7 +2,8 @@ import { Link } from "react-router";
 import { useTree } from "../../api/queries.ts";
 import type { TreeSummary } from "../../api/types.ts";
 import { dateTime, relativeTime, shortDate } from "../../lib/format.ts";
-import { nextActionText, treeClosed, treeMetaParts, treeOutcomeChip, treeProjectLabel, treeRollup, treeShortProject } from "../../lib/trees.ts";
+import { nextActionText, treeClosed, treeOutcomeChip, treeProjectRefs, treeRollup, treeRowMetaParts } from "../../lib/trees.ts";
+import { ProjectLabel } from "../ProjectLabel.tsx";
 import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
@@ -13,6 +14,8 @@ import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowLi
 import { KindTitleLine } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
+
+const NO_MEMBER_PROJECTS = "No member projects";
 
 /**
  * Line three on laptop: last activity (relative, the list's sort key) and creation (date anchor), exact times on
@@ -88,7 +91,8 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const to = `/trees/${tree.id}`;
   const failures = start.data?.errors ?? [];
   const error = errorText(start.error) ?? (failures[0] === undefined ? null : `#${failures[0].taskId}: ${failures[0].error}`);
-  const [memberCount, ...meta] = treeMetaParts(tree);
+  const [memberCount, ...meta] = treeRowMetaParts(tree);
+  const projects = treeProjectRefs(tree);
   const order = useHarnessOrder();
   const marks = harnessSet(tree.harnesses, order);
   const machines = useConnectionMachines()(tree.connectionIds ?? []);
@@ -137,17 +141,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         </KindTitleLine>
         <MetaLine className="text-fg tabular [overflow-wrap:anywhere] md:hidden">
           <span>
-            {treeShortProject(tree)}
-            {marks.length === 0 ? null : (
-              <>
-                {" "}
-                <HarnessMarks kinds={marks} />
-              </>
-            )}
+            {projects.length === 0 ? NO_MEMBER_PROJECTS : <ProjectLabel projects={projects} compact linkClassName={rowLiftClass} />}
+            {marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="text-muted">{" · "}</span>}
+            {marks.length === 0 ? null : <HarnessMarks kinds={marks} />}
             {machines.length === 0 ? null : (
               <>
-                {" "}
-                <MachinesLabel machines={machines} />
+                {marks.length === 0 ? null : " "}
+                <MachinesLabel machines={machines} ink />
               </>
             )}
           </span>
@@ -159,10 +159,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </span>
           ) : nextStep}
         </MetaLine>
-        <p className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
-          <span className="min-w-0">{treeProjectLabel(tree)}</span>
-          <HarnessMarks kinds={marks} className={rowTipClass} />
-          <MachinesLabel machines={machines} className={cx(rowTipClass, "text-meta-sm")} />
+        <p className="mt-0.5 flex min-w-0 items-center font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
+          {projects.length === 0 ? <span className="min-w-0">{NO_MEMBER_PROJECTS}</span> : <ProjectLabel projects={projects} wrap linkClassName={rowLiftClass} className="min-w-0" />}
+          {marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="shrink-0 whitespace-pre text-muted">{" · "}</span>}
+          <span className="flex shrink-0 items-center gap-1.5">
+            <HarnessMarks kinds={marks} className={rowTipClass} />
+            <MachinesLabel machines={machines} ink className={rowTipClass} />
+          </span>
         </p>
         <TreeWhenLine tree={tree} meta={meta} />
       </div>

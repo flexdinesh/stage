@@ -345,11 +345,18 @@ export function treeProjects(tree: TreeSummary | TreeDetail): string[] {
   return [...new Set(projects)].toSorted();
 }
 
-/** Named project context for a tree list row or detail. */
-export function treeProjectLabel(tree: TreeSummary | TreeDetail): string {
-  const projects = treeProjects(tree);
-  if (projects.length === 0) return "No member projects";
-  return `Project${projects.length === 1 ? "" : "s"}: ${projects.join(" · ")}`;
+/** A tree's member project as a row names it; `id` is null when an older server sent only titles (shown unlinked). */
+export interface TreeProject {
+  id: number | null;
+  title: string;
+}
+
+/** Distinct current-member projects, sorted by title then id, for a tree list row or detail to name and link. */
+export function treeProjectRefs(tree: TreeSummary | TreeDetail): TreeProject[] {
+  if (!("tasks" in tree) && tree.projectRefs === undefined) return treeProjects(tree).map((title) => ({ id: null, title }));
+  const refs = "tasks" in tree ? tree.tasks.map((task) => ({ id: task.projectId, title: task.projectTitle })) : (tree.projectRefs ?? []);
+  const byId = new Map(refs.map((ref) => [ref.id, ref]));
+  return [...byId.values()].toSorted((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id - b.id));
 }
 
 /** A phone tree row's project: the one project's name, else "2 projects" ("No member projects" when empty). */
@@ -376,6 +383,12 @@ export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, .
   const parts: [string, ...string[]] = [plural(tasks, "task"), plural(projects, "project"), `run by ${runByLabel(tree.runBy)}`];
   // Agent may complete is the default, so only the exception is said.
   return tree.review === "required" ? [...parts, "review required"] : parts;
+}
+
+/** A tree list row's meta parts: `treeMetaParts` less the project count, since the row names its projects. */
+export function treeRowMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, ...rest: string[]] {
+  const [tasks, , ...rest] = treeMetaParts(tree);
+  return [tasks, ...rest];
 }
 
 /** What inState reads of a member. */

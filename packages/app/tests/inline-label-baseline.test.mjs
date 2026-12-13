@@ -9,6 +9,7 @@ const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), "u
 const machineLabel = read("components/MachineLabel.tsx");
 const harnessMark = read("components/HarnessMark.tsx");
 const treeRow = read("components/trees/TreeRow.tsx");
+const projectLabel = read("components/ProjectLabel.tsx");
 
 /** The JSX body of the exported component `name`, up to the next top-level export. */
 function component(src, name) {
@@ -27,6 +28,13 @@ test("harness and machine labels take their baseline from the name, not the icon
     assert.match(src, /className="min-w-0 self-baseline truncate"/, `${name}'s name span supplies the baseline`);
     assert.doesNotMatch(src, /align-\[/, `${name} has no vertical-align nudge`);
   }
+});
+
+test("project labels take their baseline from the name, not the glyph", () => {
+  const src = component(projectLabel, "ProjectLabel");
+  assert.match(src, /<IconProject \/>/, "the project glyph leads the name");
+  assert.match(src, /cx\("min-w-0 self-baseline", /, "ProjectLabel's name span supplies the baseline");
+  assert.doesNotMatch(src, /align-\[/, "ProjectLabel has no vertical-align nudge");
 });
 
 test("a mark stack centers on its line through a zero-width text strut", () => {

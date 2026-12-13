@@ -10,6 +10,7 @@ import { KindTitleLine } from "../KindMark.tsx";
 import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
+import { ProjectLabel } from "../ProjectLabel.tsx";
 import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 import { isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
@@ -282,10 +283,8 @@ export function TreeNode({
             {sep}
           </span>
           <span className={showProject ? undefined : "@max-3xl/tree:hidden"}>
-            {task.projectTitle}{" "}
-            <span aria-hidden className="text-muted">
-              /
-            </span>{" "}
+            <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
+            {sep}
           </span>
           <TaskRunLine task={task} className={rowTipClass} />
         </span>

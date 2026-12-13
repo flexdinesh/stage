@@ -1261,11 +1261,19 @@ export interface TreeCounts {
   closed: number;
 }
 
+/** A member project of a tree summary. */
+export interface ProjectRef {
+  id: number;
+  title: string;
+}
+
 export interface TreeSummary extends Tree, TreeTimes {
   counts: TreeCounts;
   levels: number;
   /** Member project titles, sorted. */
   projects: string[];
+  /** Member projects with their ids, sorted by title then id; absent from an older server. */
+  projectRefs?: ProjectRef[];
   /** Member tasks' harness kinds, sorted. */
   harnesses: Harness[];
   /** Member tasks' harness connections, ascending; absent from an older server. */
