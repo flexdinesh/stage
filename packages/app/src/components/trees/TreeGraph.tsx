@@ -9,7 +9,7 @@ import { bandState, edgeState, GRAPH_MAX_ZOOM, graphLayout, graphMinZoom, inStat
 import { HarnessMark } from "../HarnessMark.tsx";
 import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
 import { KindTitleLine } from "../KindMark.tsx";
-import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
+import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass, rowHoverClass } from "../ui.tsx";
 import { useNodeState } from "./TreeNode.tsx";
 import { useGraphZoom, type GraphZoom } from "./useGraphZoom.ts";
 
@@ -192,7 +192,9 @@ function GraphNode({
   const metadata = `Project: ${task.projectTitle} · ${task.harness === null ? NO_HARNESS : `Harness: ${kindName(task.harness)} · ${run.detail}`}`;
   const elapsed = age(when.at);
   const label = `Step ${step}: #${task.id} ${task.title} · ${status} · ${elapsed} · ${metadata}`;
-  const controlClass = "group h-full w-full flex-col justify-center gap-1 px-2 text-left hover:no-underline!";
+  // The control fills the node, so the node washes on hover and rings on focus (rowHoverClass); no overlay, so the
+  // chip, time and run line keep their tooltips.
+  const controlClass = "h-full w-full flex-col justify-center gap-1 px-2 text-left hover:no-underline! focus-visible:outline-none";
   const separator = <span aria-hidden className="shrink-0 text-muted">·</span>;
   const content = (
     <>
@@ -209,7 +211,7 @@ function GraphNode({
       </span>
       <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
         <IdTag id={task.id} />
-        <span className={cx("truncate text-ui font-medium underline-offset-2 group-hover:underline", task.status === "closed" && "text-muted")} title={task.title}>
+        <span className={cx("truncate text-ui font-medium", task.status === "closed" && "text-muted")} title={task.title}>
           {task.title}
         </span>
       </KindTitleLine>
@@ -237,6 +239,7 @@ function GraphNode({
       data-node={task.id}
       className={cx(
         "absolute border bg-surface",
+        rowHoverClass,
         task.state === "running" || task.state === "launching" ? "border-run" : "border-line-strong",
         task.status === "backlog" && "border-dashed",
         task.state === "needs_input" && needEdgeClass(true),
@@ -244,10 +247,10 @@ function GraphNode({
       )}
       style={{ left: x, top: y, width: SIZE.nodeW, height: SIZE.nodeH }}
     >
-      <TextButton aria-pressed={selected} aria-label={label} onClick={() => onSelect(task.id)} className={cx(controlClass, "hidden lg:flex")}>
+      <TextButton aria-pressed={selected} aria-label={label} onClick={() => onSelect(task.id)} data-row-target="" className={cx(controlClass, "hidden lg:flex")}>
         {content}
       </TextButton>
-      <TextLink to={`/tasks/${task.id}`} aria-label={label} className={cx(controlClass, "flex lg:hidden")}>
+      <TextLink to={`/tasks/${task.id}`} aria-label={label} data-row-target="" className={cx(controlClass, "flex lg:hidden")}>
         {content}
       </TextLink>
     </li>

@@ -17,7 +17,7 @@ import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { NodeChip, StateLead, useNodeState } from "./trees/TreeNode.tsx";
-import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass } from "./ui.tsx";
+import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
@@ -81,12 +81,12 @@ function CompletedMeta({
   const ran = duration(runStartedAt, runEndedAt);
   return (
     <>
-      <span title={`${outcome === "completed" ? "Completed" : "Closed"} ${dateTime(at)}`} className="tabular">
+      <span title={`${outcome === "completed" ? "Completed" : "Closed"} ${dateTime(at)}`} className={cx("tabular", rowTipClass)}>
         {outcome} {relativeTime(at)}
         {via === null ? null : ` ${via}`}
       </span>
       {ran === null ? null : (
-        <span title={`Ran ${dateTime(runStartedAt)} to ${dateTime(runEndedAt)}`} className="tabular">
+        <span title={`Ran ${dateTime(runStartedAt)} to ${dateTime(runEndedAt)}`} className={cx("tabular", rowTipClass)}>
           ran {ran}
         </span>
       )}
@@ -244,14 +244,15 @@ export function TaskRow({
 
   return (
     <div
-      className={cx("group/row", TASK_ROW_GRID, needEdgeClass(needsInput))}
+      className={cx("group/row", TASK_ROW_GRID, rowHoverClass, needEdgeClass(needsInput))}
     >
       <div className={cx("order-1 min-w-0", phoneLine && "max-md:col-span-2")}>
         <KindTitleLine kind="task" className="max-md:truncate">
           <IdTag id={task.id} title={`Task #${task.id}`} className="mr-1.5" />
           <TextLink
             to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
-            className={cx("text-body font-medium break-words max-md:after:absolute max-md:after:inset-0", task.status === "closed" && "text-muted")}
+            variant="row"
+            className={cx("text-body font-medium break-words", task.status === "closed" && "text-muted")}
           >
             {task.title}
           </TextLink>
@@ -278,7 +279,7 @@ export function TaskRow({
             </>
           )}
           {sep}
-          <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
+          <TextLink to={`/projects/${task.projectId}`} variant="rest" className={cx(rowLiftClass, "text-fg")}>
             {task.projectTitle}
           </TextLink>
           {treeLink === null ? null : (
@@ -289,7 +290,7 @@ export function TaskRow({
                 variant="rest"
                 title={treeTitle}
                 aria-label={treeTitle}
-                className="relative z-[2] inline-block align-[-2px] text-fg before:absolute before:-inset-2"
+                className={cx(rowLiftClass, "inline-block align-[-2px] text-fg before:absolute before:-inset-2")}
               >
                 <IconTree />
               </TextLink>
@@ -299,46 +300,46 @@ export function TaskRow({
         {/* Phone line three, laptop line two: how and where it runs, led by the project on laptop. */}
         <p className="mt-0.5 truncate font-mono text-meta text-muted">
           <span className="max-md:hidden">
-            <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
+            <TextLink to={`/projects/${task.projectId}`} variant="rest" className={cx(rowLiftClass, "text-fg")}>
               {task.projectTitle}
             </TextLink>
             {sep}
           </span>
-          <TaskRunLine task={task} />
+          <TaskRunLine task={task} className={rowTipClass} />
         </p>
         {/* Laptop line three, cut at the end: when, the row chip, flags, then the tree with the rest of the width. */}
         <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 overflow-hidden font-mono text-meta whitespace-nowrap text-muted max-md:hidden">
           {outcome !== null && outcomeTime !== null ? (
             <CompletedMeta outcome={outcome} at={outcomeTime} via={outcome === "completed" ? autoMeta : null} runStartedAt={task.runStartedAt} runEndedAt={task.runEndedAt} />
           ) : (
-            <RelTime at={since} className="tabular" />
+            <RelTime at={since} className={cx("tabular", rowTipClass)} />
           )}
           {chip === null ? null : (
-            <TextLink to={chip.to} variant="rest" title={chip.title} className="inline-flex items-center gap-1 text-fg tabular">
+            <TextLink to={chip.to} variant="rest" title={chip.title} className={cx(rowLiftClass, "inline-flex items-center gap-1 text-fg tabular")}>
               {chip.icon}
               {chip.label}
             </TextLink>
           )}
-          <OutcomeProvenance line={provenance} />
-          {activity === null ? null : <span title="The session continued after completion. The accepted result stays.">{activity}</span>}
-          {heldForReview(task) ? <ReviewRequiredMark /> : null}
+          <OutcomeProvenance line={provenance} className={rowTipClass} />
+          {activity === null ? null : <span title="The session continued after completion. The accepted result stays." className={rowTipClass}>{activity}</span>}
+          {heldForReview(task) ? <ReviewRequiredMark className={rowTipClass} /> : null}
           {task.runBy === "agent" && outcome === null ? (
-            <span title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
+            <span className={rowTipClass} title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
           ) : null}
           {treeLink === null ? null : (
-            <TextLink to={treeTaskPath(treeLink, task.id)} variant="rest" title={treeTitle} className="inline-flex min-w-0 items-center gap-1 text-fg">
+            <TextLink to={treeTaskPath(treeLink, task.id)} variant="rest" title={treeTitle} className={cx(rowLiftClass, "inline-flex min-w-0 items-center gap-1 text-fg")}>
               <IconTree />
               <span className="min-w-0 truncate">{task.treeTitle ?? `tree ${treeLink}`}</span>
             </TextLink>
           )}
         </div>
-        <AgentRunLine task={task} className="mt-0.5 max-md:hidden" />
-        <RowRequestLine action={answer.action} className="mt-1 max-md:hidden" />
-        <LastWordLine state={task.state} preview={preview} anyState={notes && task.acceptanceId === null} className="mt-1 hidden md:block" />
+        <AgentRunLine task={task} className={cx(rowLiftClass, "mt-0.5 max-md:hidden")} />
+        <RowRequestLine action={answer.action} className={cx(rowTipClass, "mt-1 max-md:hidden")} />
+        <LastWordLine state={task.state} preview={preview} anyState={notes && task.acceptanceId === null} className={cx(rowTipClass, "mt-1 hidden md:block")} />
       </div>
 
       {/* Laptop state column: the chip and its tag, where a tree row carries its bar. */}
-      <div className={cx("flex flex-col items-start gap-0.5 max-md:hidden md:order-2", confirming !== null && "md:hidden")}>
+      <div className={cx(rowTipClass, "flex flex-col items-start gap-0.5 max-md:hidden md:order-2", confirming !== null && "md:hidden")}>
         <NodeChip task={task} />
         <StatusTag tag={state.tag} />
       </div>
@@ -346,16 +347,17 @@ export function TaskRow({
       {phoneLine ? (
         <div className="order-3 min-w-0 md:hidden">
           {phoneRequest ? (
-            <RowRequestLine action={answer.action} />
+            <RowRequestLine action={answer.action} className={rowTipClass} />
           ) : (
-            <LastWordLine state={task.state} preview={preview} anyState />
+            <LastWordLine state={task.state} preview={preview} anyState className={rowTipClass} />
           )}
         </div>
       ) : null}
 
       <div
         className={cx(
-          "relative z-[2] order-4 col-span-2 flex-wrap items-center gap-1.5 md:order-3 md:flex md:justify-end",
+          rowLiftClass,
+          "order-4 col-span-2 flex-wrap items-center gap-1.5 md:order-3 md:flex md:justify-end",
           hasActions ? "flex" : "hidden",
           // Phone: beside the title block, or beside the reply line under it; a pending Complete takes the full row
           // (on laptop it spans the state and action columns).
@@ -418,28 +420,28 @@ export function TaskRow({
         <RowCopyLink subject={{ kind: "task", id: task.id }} />
       </div>
 
-      {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx("order-5 col-span-2 max-md:hidden", underTitle)} />}
+      {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx(rowLiftClass, "order-5 col-span-2 max-md:hidden", underTitle)} />}
 
       {/* Phone: why Start is disabled, under the row so the reason never squeezes the title. */}
       {showStart && block !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={block.reason} machine={block.machine} /></Hint> : null}
 
       {task.lastError === null ? null : (
-        <InlineError truncate className={cx("order-5 col-span-2", underTitle)}>
+        <InlineError truncate className={cx(rowTipClass, "order-5 col-span-2", underTitle)}>
           {task.lastError}
         </InlineError>
       )}
       {(start.error ?? release.error) === null ? null : (
-        <div className={cx("order-6 col-span-2", underTitle)}>
+        <div className={cx(rowLiftClass, "order-6 col-span-2", underTitle)}>
           <ErrorText error={start.error ?? release.error} />
         </div>
       )}
       {answer.error === null ? null : (
-        <div className={cx("order-6 col-span-2", underTitle)}>
+        <div className={cx(rowLiftClass, "order-6 col-span-2", underTitle)}>
           <ErrorText error={answer.error} />
         </div>
       )}
       {rowError === null ? null : (
-        <div className={cx("order-6 col-span-2", underTitle)}>
+        <div className={cx(rowLiftClass, "order-6 col-span-2", underTitle)}>
           <ErrorText error={rowError} />
         </div>
       )}

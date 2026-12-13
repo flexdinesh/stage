@@ -10,6 +10,8 @@
   --bg: #ffffff;
   --surface: #ffffff;
   --panel: #f6f7f9;
+  /* Row Wash: the hover and press fill of a whole-row link; a step past Bench Gray, so a selected row (panel + hairline frame) stays distinct. */
+  --row-hover: #f3f4f7;
   --line: rgba(11, 13, 20, 0.11);
   --line-strong: rgba(11, 13, 20, 0.2);
   --fg: #0b0d14;
@@ -110,6 +112,7 @@
     --bg: #1a1d23;
     --surface: #1f2229;
     --panel: #252830;
+    --row-hover: #282b34;
     --line: rgba(220, 226, 235, 0.11);
     --line-strong: rgba(220, 226, 235, 0.22);
     --fg: #e6e8ee;
@@ -135,6 +138,7 @@
   --bg: #1a1d23;
   --surface: #1f2229;
   --panel: #252830;
+  --row-hover: #282b34;
   --line: rgba(220, 226, 235, 0.11);
   --line-strong: rgba(220, 226, 235, 0.22);
   --fg: #e6e8ee;
@@ -206,6 +210,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-panel: var(--panel);
+  --color-row-hover: var(--row-hover);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);

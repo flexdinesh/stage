@@ -13,6 +13,34 @@ export function needEdgeClass(need: boolean): string {
   return cx("border-l-2", need ? "border-l-need" : "border-l-transparent");
 }
 
+/**
+ * A row that is one target (Row Wash): the Row Wash fills it on hover (pointer devices only) and while pressed, and
+ * keyboard focus on its target rings the whole row. The row needs a positioned box (`relative`, or `absolute` in the
+ * graph) for its target's hit area; its title carries `rowTargetClass` and a `data-row-target` attribute
+ * (`TextLink variant="row"` sets both).
+ */
+export const rowHoverClass = cx(
+  "transition-colors duration-150 hover:bg-row-hover active:bg-row-hover",
+  "has-[[data-row-target]:focus-visible]:outline-2 has-[[data-row-target]:focus-visible]:-outline-offset-2 has-[[data-row-target]:focus-visible]:outline-accent",
+);
+
+/**
+ * A row's one target (its title link, or the select button of a tree member): the hit area covers the row, no
+ * underline, and the focus ring moves to the row. Every other control in the row, and anything with a tooltip, sits
+ * above it with `rowLiftClass`.
+ */
+export const rowTargetClass = "after:absolute after:inset-0 focus-visible:outline-none hover:no-underline!";
+
+/** Lifts a control above the row's target, so it stays clickable. */
+export const rowLiftClass = "relative z-[2]";
+
+/**
+ * Lifts meta with a tooltip (exact time, harness mark, machine list, cut text) above the row's target on pointer
+ * devices, so its tooltip shows; there a click on it does not open the row. Touch has no tooltips, so the whole row
+ * stays the tap target.
+ */
+export const rowTipClass = "pointer-fine:relative pointer-fine:z-[2]";
+
 /** A ruled row's box: hairline under every row but the last, 12px sides, the row-padding token top and bottom. */
 export const rowClass = "border-b border-line px-3 py-row last:border-b-0";
 
