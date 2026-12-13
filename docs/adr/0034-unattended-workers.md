@@ -92,12 +92,24 @@ A key join whose fingerprint names a machine that is still joined:
 Pairing codes keep ADR 0032's rule: a code never takes over a joined
 machine, whatever its channel.
 
-### Connections (planned, a later change)
+### Connections
 
-`stage worker harness KIND status|set|run|disconnect`, run on the worker
-host, reaches its own machine's declared setup through machine-token
-routes, so a boot script can connect harnesses after `join`. It lands with
-its own contract in docs/api.md.
+- `stage worker harness [list] | KIND status|set|run|disconnect`, run on
+  the worker host, sets up its own machine's harnesses with the token from
+  `worker.json`, so a boot script connects harnesses after `join`. It takes
+  the same declared fields and actions as `stage harness` (no harness logic
+  in the CLI or the routes, ADR 0007).
+- Routes: `/api/worker/harnesses...`, the per-machine setup routes for the
+  token's own machine. The token holder is that machine's operator: it may
+  run the setup actions a user may (pairing, connecting). The agent gateway,
+  which any local process reaches without the token, still refuses setup
+  changes; the token file is `0600`.
+- `--wait D` retries while the machine is offline or still composing its
+  setup (the request never reached the worker); `run --if-disconnected`
+  skips a harness already connected, so the step is safe on every boot;
+  `FIELD=@FILE` reads a value (a pairing code, an admin token) from a file.
+- A secret given this way travels to the main server and back to the worker
+  in the setup call, as from Settings; only the worker stores it.
 
 ## Consequences
 

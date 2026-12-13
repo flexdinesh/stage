@@ -3,8 +3,12 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
+	"strconv"
+	"time"
 
+	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -99,16 +103,51 @@ type HarnessStatus struct {
 // Harnesses lists the harness kinds and this machine's profile.
 func (c *Client) Harnesses(ctx context.Context) (Harnesses, error) {
 	var out Harnesses
-	err := c.do(ctx, "GET", "/api/harnesses", nil, &out)
+	err := c.do(ctx, "GET", c.harnesses(), nil, &out)
 	return out, err
 }
 
-func harnessPath(kind, rest string) string { return "/api/harnesses/" + url.PathEscape(kind) + rest }
+// harnesses is the harness setup root: this server's machine, or on a
+// worker client (ForWorker) the token's own machine.
+func (c *Client) harnesses() string {
+	if c.harnessRoot != "" {
+		return c.harnessRoot
+	}
+	return "/api/harnesses"
+}
+
+func (c *Client) harnessPath(kind, rest string) string {
+	return c.harnesses() + "/" + url.PathEscape(kind) + rest
+}
+
+// ForWorker is a client for a worker machine's own harness setup
+// (/api/worker/harnesses, ADR 0034): every request carries the machine token
+// and the API version the worker routes require. Only the harness setup
+// methods apply.
+func ForWorker(baseURL, token string) *Client {
+	c := New(baseURL)
+	c.HTTP = &http.Client{Timeout: 2 * time.Minute, Transport: workerAuth{token: token, next: http.DefaultTransport}}
+	c.harnessRoot = "/api/worker/harnesses"
+	return c
+}
+
+// workerAuth adds a worker route's credentials to each request.
+type workerAuth struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (a workerAuth) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	r.Header.Set("Authorization", "Bearer "+a.token)
+	r.Header.Set(buildinfo.APIVersionHeader, strconv.Itoa(buildinfo.APIVersion))
+	return a.next.RoundTrip(r)
+}
 
 // HarnessStatus reads kind's connection setup (refreshing a stale probe).
 func (c *Client) HarnessStatus(ctx context.Context, kind string) (HarnessStatus, error) {
 	var out HarnessStatus
-	err := c.do(ctx, "GET", harnessPath(kind, "/status"), nil, &out)
+	err := c.do(ctx, "GET", c.harnessPath(kind, "/status"), nil, &out)
 	return out, err
 }
 
@@ -129,7 +168,7 @@ func (c *Client) MachineHarnessStatus(ctx context.Context, machineID int64, kind
 // ConfigureHarness saves settings (field id: value, nil resets).
 func (c *Client) ConfigureHarness(ctx context.Context, kind string, settings map[string]any) (HarnessStatus, error) {
 	var out HarnessStatus
-	err := c.do(ctx, "PUT", harnessPath(kind, "/settings"), settings, &out)
+	err := c.do(ctx, "PUT", c.harnessPath(kind, "/settings"), settings, &out)
 	return out, err
 }
 
@@ -140,13 +179,13 @@ func (c *Client) RunHarnessAction(ctx context.Context, kind, action string, inpu
 	if err != nil {
 		return out, err
 	}
-	err = c.actionRequest(ctx, "POST", harnessPath(kind, "/actions/"+url.PathEscape(action)), body, caller, &out)
+	err = c.actionRequest(ctx, "POST", c.harnessPath(kind, "/actions/"+url.PathEscape(action)), body, caller, &out)
 	return out, err
 }
 
 // DisconnectHarness forgets kind's connection credentials (tasks stay).
 func (c *Client) DisconnectHarness(ctx context.Context, kind string) (HarnessStatus, error) {
 	var out HarnessStatus
-	err := c.do(ctx, "DELETE", harnessPath(kind, "/connection"), nil, &out)
+	err := c.do(ctx, "DELETE", c.harnessPath(kind, "/connection"), nil, &out)
 	return out, err
 }

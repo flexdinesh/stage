@@ -129,6 +129,8 @@ type Client struct {
 	err           error
 	toolTransport bool
 	credential    func() (Credential, error)
+	// harnessRoot replaces /api/harnesses for harness setup ("": that).
+	harnessRoot string
 }
 
 // New returns a client for baseURL (DefaultURL when empty): http(s)://host:port,

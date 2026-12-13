@@ -453,6 +453,25 @@ func (s *server) workerMachine(w http.ResponseWriter, r *http.Request) error {
 
 type workerMachineKey struct{}
 
+type machineOperatorKey struct{}
+
+// operator marks a worker harness route (/api/worker/harnesses...): the
+// token holder sets up its own machine's harnesses as that machine's
+// operator, with the setup actions a user may run (ADR 0034). The agent
+// gateway, which any local process reaches without the token, still refuses
+// setup changes (gatewayForbidden).
+func operator(fn func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		return fn(w, r.WithContext(context.WithValue(r.Context(), machineOperatorKey{}, true)))
+	}
+}
+
+// machineOperator reports whether ctx is a worker harness route's.
+func machineOperator(ctx context.Context) bool {
+	v, _ := ctx.Value(machineOperatorKey{}).(bool)
+	return v
+}
+
 // workerMachineID is the machine principal bearer auth put on ctx.
 func workerMachineID(ctx context.Context) (int64, bool) {
 	id, ok := ctx.Value(workerMachineKey{}).(int64)

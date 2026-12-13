@@ -2,12 +2,19 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/worker"
 )
 
 // listFlag is a repeatable string flag.
@@ -20,106 +27,211 @@ func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 // status|set|run|disconnect`: the server's harnesses and their connection
 // setup, described by each harness's setup schema (GET /api/harnesses).
 func runHarness(ctx context.Context, env Env, args []string) error {
+	return harnessCommand(ctx, env, args, false)
+}
+
+// runWorkerHarness is `stage worker harness [list] | KIND
+// status|set|run|disconnect`: the same, run on a worker host for its own
+// machine, with the machine token from the worker config
+// (/api/worker/harnesses, ADR 0034). --wait retries while the machine is
+// offline or still starting; run --if-disconnected skips a connected harness.
+func runWorkerHarness(ctx context.Context, env Env, args []string) error {
+	return harnessCommand(ctx, env, args, true)
+}
+
+// harnessWaitCodes are the answers that mean the worker was not ready: the
+// request never reached its setup, so trying again is safe.
+var harnessWaitCodes = []string{"machine_offline", "machine_setup_starting"}
+
+func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) error {
+	name := "harness"
+	if onWorker {
+		name = "worker harness"
+	}
 	kind, rest := verb(args, "list")
+	v := "list"
+	if kind != "list" {
+		v, rest = verb(rest, "status")
+	}
+	cmdName := name + " " + kind + " " + v
 	if kind == "list" {
-		c := newCmd(env, "harness list")
-		if err := c.parse(rest); err != nil {
+		cmdName = name + " list"
+	}
+	c := newCmd(env, cmdName)
+	var reset listFlag
+	var confirm, ifDisconnected bool
+	var cfgFlag string
+	var wait time.Duration
+	if onWorker {
+		c.fs.StringVar(&cfgFlag, "config", "", "worker config file (env "+config.WorkerConfigEnv+"; default worker/worker.json in the data dir)")
+		c.fs.DurationVar(&wait, "wait", 0, "retry while the machine is offline or still starting, up to this long")
+	}
+	switch v {
+	case "list", "status", "disconnect":
+	case "run":
+		c.fs.BoolVar(&confirm, "confirm", false, "confirm the action")
+		if onWorker {
+			c.fs.BoolVar(&ifDisconnected, "if-disconnected", false, "skip the action when the harness is already connected")
+		}
+	case "set":
+		c.fs.Var(&reset, "reset", "reset FIELD to its default (repeatable)")
+	default:
+		return usagef("%s %s %s: unknown (want status, set, run or disconnect)", name, kind, v)
+	}
+	if err := c.parse(rest); err != nil {
+		return err
+	}
+	var cl *client.Client
+	if onWorker {
+		path, err := worker.ResolveConfigPath(cfgFlag, env.Getenv)
+		if err != nil {
 			return err
 		}
-		if len(c.pos) > 0 {
-			return usagef("harness list: unexpected argument %q", c.pos[0])
+		cfg, err := worker.LoadConfig(path)
+		if err != nil {
+			return err
 		}
-		hs, err := c.apiClient().Harnesses(ctx)
+		cl = client.ForWorker(cfg.URL, cfg.Token)
+	} else {
+		cl = c.apiClient()
+	}
+	if v == "list" {
+		if len(c.pos) > 0 {
+			return usagef("%s list: unexpected argument %q", name, c.pos[0])
+		}
+		var hs client.Harnesses
+		err := retryHarness(ctx, wait, func() (err error) {
+			hs, err = cl.Harnesses(ctx)
+			return err
+		})
 		if err != nil {
 			return err
 		}
 		return c.out(hs, func(w io.Writer) { printHarnesses(w, hs, env.cliName()) })
 	}
-	v, rest := verb(rest, "status")
-	c := newCmd(env, "harness "+kind+" "+v)
-	var reset listFlag
-	var confirm bool
-	switch v {
-	case "status", "disconnect":
-	case "run":
-		c.fs.BoolVar(&confirm, "confirm", false, "confirm the action")
-	case "set":
-		c.fs.Var(&reset, "reset", "reset FIELD to its default (repeatable)")
-	default:
-		return usagef("harness %s %s: unknown (want status, set, run or disconnect)", kind, v)
-	}
-	if err := c.parse(rest); err != nil {
+	var d client.HarnessDescriptor
+	var st client.HarnessStatus
+	skipped := false
+	err := retryHarness(ctx, wait, func() error {
+		var err error
+		d, err = harnessDescriptor(ctx, cl, name, kind)
+		if err != nil {
+			return err
+		}
+		switch v {
+		case "status", "disconnect":
+			if len(c.pos) > 0 {
+				return usagef("%s %s %s: unexpected argument %q", name, kind, v, c.pos[0])
+			}
+			if v == "disconnect" {
+				st, err = cl.DisconnectHarness(ctx, kind)
+			} else {
+				st, err = cl.HarnessStatus(ctx, kind)
+			}
+		case "set":
+			if len(c.pos) == 0 && len(reset) == 0 {
+				return usagef("%s %s set: want FIELD=VALUE or --reset FIELD (fields: %s)", name, kind, fieldIDs(d.Setup.Fields))
+			}
+			settings, perr := assignments(d.Setup.Fields, c.pos)
+			if perr != nil {
+				return usagef("%s %s set: %v", name, kind, perr)
+			}
+			for _, f := range reset {
+				if _, ok := field(d.Setup.Fields, f); !ok {
+					return usagef("%s %s set: unknown field %q (want %s)", name, kind, f, fieldIDs(d.Setup.Fields))
+				}
+				settings[f] = nil
+			}
+			st, err = cl.ConfigureHarness(ctx, kind, settings)
+		case "run":
+			if len(c.pos) == 0 {
+				return usagef("%s %s run: want an action (%s)", name, kind, actionIDs(d.Setup.Actions))
+			}
+			var a client.SetupAction
+			for _, x := range d.Setup.Actions {
+				if x.ID == c.pos[0] {
+					a = x
+				}
+			}
+			if a.ID == "" {
+				return usagef("%s %s run: unknown action %q (want %s)", name, kind, c.pos[0], actionIDs(d.Setup.Actions))
+			}
+			input, perr := assignments(a.Input, c.pos[1:])
+			if perr != nil {
+				return usagef("%s %s run %s: %v", name, kind, a.ID, perr)
+			}
+			if ifDisconnected {
+				if st, err = cl.HarnessStatus(ctx, kind); err != nil {
+					return err
+				}
+				if st.Phase == harness.PhaseConnected {
+					skipped = true
+					return nil
+				}
+			}
+			// The machine token is the machine's operator; the server ignores
+			// agent hints on worker routes.
+			caller := client.ActionCaller{}
+			if !onWorker {
+				var callerErr error
+				if caller, callerErr = c.ops().ActionCaller(ctx, agenttools.CallerArgs{}); callerErr != nil {
+					return callerErr
+				}
+			}
+			caller.Confirmed = confirm
+			st, err = cl.RunHarnessAction(ctx, kind, a.ID, input, caller)
+		}
 		return err
-	}
-	cl := c.apiClient()
-	hs, err := cl.Harnesses(ctx)
+	})
 	if err != nil {
 		return err
+	}
+	if skipped {
+		return c.out(map[string]any{"skipped": true, "status": st}, func(w io.Writer) {
+			success(w, "%s is already connected %s", d.Name, dim("(--if-disconnected: nothing run)"))
+			printHarnessStatus(w, d, st, env.cliName())
+		})
+	}
+	return c.out(st, func(w io.Writer) { printHarnessStatus(w, d, st, env.cliName()) })
+}
+
+// harnessDescriptor is kind's setup schema on the client's machine.
+func harnessDescriptor(ctx context.Context, cl *client.Client, name, kind string) (client.HarnessDescriptor, error) {
+	hs, err := cl.Harnesses(ctx)
+	if err != nil {
+		return client.HarnessDescriptor{}, err
 	}
 	d, ok := hs.Lookup(kind)
 	switch {
 	case !ok:
-		return usagef("harness %s: unknown harness (want one of %s)", kind, strings.Join(kinds(hs), ", "))
+		return d, usagef("%s %s: unknown harness (want one of %s)", name, kind, strings.Join(kinds(hs), ", "))
 	case !d.Available:
 		// This machine does not allow the kind: the server's reason.
-		return fmt.Errorf("harness %s: %s", kind, d.Reason)
+		return d, fmt.Errorf("%s %s: %s", name, kind, d.Reason)
 	case !d.Connectable:
-		return usagef("harness %s: %s has no connection setup on this server", kind, d.Name)
+		return d, usagef("%s %s: %s has no connection setup on this machine", name, kind, d.Name)
 	}
-	var st client.HarnessStatus
-	switch v {
-	case "status", "disconnect":
-		if len(c.pos) > 0 {
-			return usagef("harness %s %s: unexpected argument %q", kind, v, c.pos[0])
+	return d, nil
+}
+
+// retryHarness runs fn, again with backoff (1s to 10s) while it fails
+// because the machine is offline or still starting, until wait has passed.
+func retryHarness(ctx context.Context, wait time.Duration, fn func() error) error {
+	deadline := time.Now().Add(wait)
+	for delay := time.Second; ; delay = min(2*delay, 10*time.Second) {
+		err := fn()
+		var ce *client.Error
+		if err == nil || !errors.As(err, &ce) || !slices.Contains(harnessWaitCodes, ce.Code) || !time.Now().Add(delay).Before(deadline) {
+			return err
 		}
-		if v == "disconnect" {
-			st, err = cl.DisconnectHarness(ctx, kind)
-		} else {
-			st, err = cl.HarnessStatus(ctx, kind)
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
 		}
-	case "set":
-		if len(c.pos) == 0 && len(reset) == 0 {
-			return usagef("harness %s set: want FIELD=VALUE or --reset FIELD (fields: %s)", kind, fieldIDs(d.Setup.Fields))
-		}
-		settings, perr := assignments(d.Setup.Fields, c.pos)
-		if perr != nil {
-			return usagef("harness %s set: %v", kind, perr)
-		}
-		for _, f := range reset {
-			if _, ok := field(d.Setup.Fields, f); !ok {
-				return usagef("harness %s set: unknown field %q (want %s)", kind, f, fieldIDs(d.Setup.Fields))
-			}
-			settings[f] = nil
-		}
-		st, err = cl.ConfigureHarness(ctx, kind, settings)
-	case "run":
-		if len(c.pos) == 0 {
-			return usagef("harness %s run: want an action (%s)", kind, actionIDs(d.Setup.Actions))
-		}
-		var a client.SetupAction
-		for _, x := range d.Setup.Actions {
-			if x.ID == c.pos[0] {
-				a, ok = x, true
-			}
-		}
-		if a.ID == "" {
-			return usagef("harness %s run: unknown action %q (want %s)", kind, c.pos[0], actionIDs(d.Setup.Actions))
-		}
-		input, perr := assignments(a.Input, c.pos[1:])
-		if perr != nil {
-			return usagef("harness %s run %s: %v", kind, a.ID, perr)
-		}
-		caller, callerErr := c.ops().ActionCaller(ctx, agenttools.CallerArgs{})
-		if callerErr != nil {
-			return callerErr
-		}
-		caller.Confirmed = confirm
-		st, err = cl.RunHarnessAction(ctx, kind, a.ID, input, caller)
 	}
-	if err != nil {
-		return err
-	}
-	return c.out(st, func(w io.Writer) { printHarnessStatus(w, d, st, env.cliName()) })
 }
 
 func kinds(hs client.Harnesses) []string {
@@ -162,7 +274,8 @@ func actionIDs(as []client.SetupAction) string {
 }
 
 // assignments parses FIELD=VALUE arguments against the schema; a bool
-// field takes true or false.
+// field takes true or false. FIELD=@FILE reads the value from FILE (one
+// trailing newline dropped), so a secret stays out of argv.
 func assignments(fs []client.SetupField, args []string) (map[string]any, error) {
 	out := map[string]any{}
 	for _, arg := range args {
@@ -173,6 +286,13 @@ func assignments(fs []client.SetupField, args []string) (map[string]any, error) 
 		f, ok := field(fs, k)
 		if !ok {
 			return nil, fmt.Errorf("unknown field %q (want %s)", k, fieldIDs(fs))
+		}
+		if file, fromFile := strings.CutPrefix(val, "@"); fromFile {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", k, err)
+			}
+			val = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 		}
 		if f.Kind != "bool" {
 			out[k] = val

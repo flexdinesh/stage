@@ -207,6 +207,12 @@ func NewRouter(deps Deps) http.Handler {
 	mux.Handle("GET /api/worker/channel", s.worker(true, false, true, s.workerChannelStream))
 	mux.Handle("POST /api/worker/channel", s.worker(true, false, true, s.workerChannelPost))
 	mux.Handle("POST /api/worker/leave", s.worker(true, true, false, s.workerLeave))
+	// The token's own machine's harness setup (`stage worker harness`, ADR 0034).
+	mux.Handle("GET /api/worker/harnesses", s.worker(true, true, false, operator(s.listHarnesses)))
+	mux.Handle("GET /api/worker/harnesses/{kind}/status", s.worker(true, true, false, operator(s.harnessStatus)))
+	mux.Handle("PUT /api/worker/harnesses/{kind}/settings", s.worker(true, true, false, operator(s.harnessSettings)))
+	mux.Handle("POST /api/worker/harnesses/{kind}/actions/{action}", s.worker(true, true, false, operator(s.harnessAction)))
+	mux.Handle("DELETE /api/worker/harnesses/{kind}/connection", s.worker(true, true, false, operator(s.harnessDisconnect)))
 	mux.Handle(GatewayPrefix+"/", s.worker(true, true, false, s.workerGateway))
 	mux.Handle(WorkerPrefix, s.worker(true, true, false, func(w http.ResponseWriter, _ *http.Request) error {
 		writeError(w, http.StatusNotFound, "not found")

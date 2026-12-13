@@ -51,10 +51,13 @@ func localSetup(ctx context.Context, profile harness.Profile, d harness.Descript
 }
 
 // harnessMachine is the {id} path value's machine (none: the local
-// machine, the /api/harnesses alias); 404 when unknown or removed.
+// machine, the /api/harnesses alias; on /api/worker/harnesses the machine
+// the token names); 404 when unknown or removed.
 func (s *server) harnessMachine(r *http.Request) (db.MachineInfo, error) {
 	id := s.Engine.Connections.Machines().DefaultID()
-	if r.PathValue("id") != "" {
+	if worker, ok := workerMachineID(r.Context()); ok {
+		id = worker
+	} else if r.PathValue("id") != "" {
 		var err error
 		if id, err = pathID(r); err != nil {
 			return db.MachineInfo{}, err

@@ -22,6 +22,11 @@ import (
 )
 
 func actionCaller(r *http.Request) execution.Caller {
+	// The holder of a machine's token setting up its own harnesses is that
+	// machine's operator (ADR 0034).
+	if machineOperator(r.Context()) {
+		return execution.CallerUser
+	}
 	if a, ok := principal.From(r.Context()); ok && a.Kind != principal.Personal {
 		if a.IsHuman() {
 			return execution.CallerUser
