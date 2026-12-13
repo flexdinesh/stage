@@ -25,7 +25,7 @@ unchanged. Code: `server/internal/service`, `server/internal/cli/service.go`,
 | `stage service enable` / `disable` | Login startup on/off. Neither starts nor stops it. |
 | `stage service linger on\|off` | Linux: systemd lingering for your user (`loginctl enable-linger\|disable-linger`), so user services with login startup on start at boot before login and keep running after logout. Opt-in; touches no service. Exit 6 on macOS. |
 | `stage service uninstall [--wait 2m]` | Stops it, turns login startup off and removes the definition. Keeps the data dir, `service.env` and logs. |
-| `stage version [--json]` | This binary's identity, version, commit, API version, unit and label; `build`, the release build stamp, when stamped ([release.md](release.md#build-stamp)). |
+| `stage version [--json]` | This binary's identity, version, commit, API version, unit, label, built-in engines and highest supported schema version. [Shared schema metadata](storage.md#layout-and-ownership) provides the version without opening a database. Stamped builds include the [release build stamp](release.md#build-stamp). |
 
 Every command but `logs` and `trace` takes `--json`. Service commands always target this
 installation's local service: `--url` is refused and `STAGE_URL` is ignored.

@@ -90,6 +90,7 @@ its API, and only `internal/serve` composes an engine.
 | `internal/db` | `db.Store`, domain types, app errors (`ErrNotFound`, `ConflictError`, `InvalidError`), business rules (`SwitchInstance`, `ForgetConnection`, tree rules, acceptance, launch claims, journal events) | Import a driver or hold SQL |
 | `internal/db/backfill` | Shared Go backfills: the step list (`backfill.Steps`, version and name), each backfill's logic and the query port it declares | Hold SQL; import a driver or an adapter |
 | `internal/db/store` | Ports: the unit of work, repositories, capability ports, and the Go types they exchange | Import a driver, `internal/db/sqlite` or `internal/db/postgres` |
+| `internal/db/schema` | The highest schema version supported by the build, from the embedded SQL catalog and `backfill.Steps` | Open a database or import a driver or concrete adapter |
 | `internal/db/sqlite` | Every SQLite statement, `modernc.org/sqlite`, pragmas, `stage_now`, `VACUUM INTO`, FTS5, SQLite error codes, the SQLite migrations dir | Hold business rules; import pgx |
 | `internal/db/postgres` (build tag `postgres`) | Every Postgres statement, pgx v5 (`database/sql` only where goose needs it), the advisory lock, SQLSTATE mapping, the Postgres migrations dir; `postgres/pgtest` opens test engines on the `check:postgres` server | Hold business rules; import modernc; be needed by code built without the tag |
 | `internal/db/storetest` | The adapter-agnostic contract suite: `Run(t, Factory)` runs every case through `db.Store` and the ports on engines from the factory ([Contract suite](#contract-suite)) | Depend on one engine's SQL; import an adapter |
@@ -103,6 +104,21 @@ included; a `database/sql` import or a SQL statement in a string literal
 outside the adapters fails in non-test files. Tests may still query a
 database directly (through the `*sqlite.DB` that `dbtest` and the adapter
 return).
+
+The same test checks concrete adapter imports across build tags. Outside
+the adapters and test infrastructure, only these files may import them:
+
+| File | Import and purpose |
+| --- | --- |
+| `internal/serve/engine.go`, `internal/serve/engine_postgres.go` | Open SQLite and Postgres respectively |
+| `internal/serve/restore.go` | Check the restored SQLite file before opening it |
+| `cmd/stage/db.go`, `cmd/stage/db_postgres.go` | Open the SQLite copy source and Postgres destination respectively |
+
+Production code cannot import storage test helpers. The only additional
+dependency is from `internal/db/schema/schema.go` to the driver-free
+`internal/db/sqlite/migrations` catalog. Every build embeds this catalog.
+SQLite runs the SQL files and schema reporting reads their version numbers.
+Parity tests check the reported version against both engines' migration heads.
 
 ## Ports
 
@@ -1016,7 +1032,10 @@ and paging. (Thread search was removed with API v3.)
 
 - **SQLite (automatic):** before migrating a non-empty database, `VACUUM INTO
   <data dir>/backups/stage-schema<N>-<UTC time>.db` (0600 in a 0700 dir), keep
-  the newest 3; a failed backup exits 1 with the database untouched
+  the newest 3. A failed backup exits 1 with the database untouched.
+  The SQLite adapter prunes only after a successful automatic backup.
+  A cleanup failure logs a warning through the runtime logger and migration
+  continues. Standalone copies leave existing backups alone
   ([runtime.md](runtime.md#schema-and-backups)).
 - **Postgres (operator-owned):** the server takes no backup. Before applying
   pending migrations the Backup port logs a warning naming the current and

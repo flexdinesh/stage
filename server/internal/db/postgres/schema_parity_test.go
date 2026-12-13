@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/flexdinesh/stage/server/internal/db/schema"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 )
 
@@ -381,6 +382,9 @@ func TestSchemaParity(t *testing.T) {
 	}
 	if MaxVersion() != sqlite.MaxVersion() {
 		t.Fatalf("heads differ: Postgres %d, SQLite %d", MaxVersion(), sqlite.MaxVersion())
+	}
+	if got := schema.MaxVersion(); got != MaxVersion() {
+		t.Fatalf("build schema %d, Postgres head %d", got, MaxVersion())
 	}
 	pool := freshDB(t)
 	if err := Migrate(ctx, pool); err != nil {

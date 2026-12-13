@@ -281,8 +281,9 @@ SQLite's; Postgres backups are the operator's ([storage.md](storage.md#backups))
   Stage or restore a backup (docs/install.md#recovery)`. Nothing is written.
 - Older and non-empty: `VACUUM INTO
   <data dir>/backups/stage-schema<N>-<UTC yyyymmddThhmmssZ>.db` (dir `0700`,
-  file `0600`, logged), then migrate. Only the newest 3 backups are kept. If
-  the backup fails (for example a full disk), the server exits 1 with the
+  file `0600`, logged), then migrate. SQLite keeps the newest 3 backups.
+  If pruning fails, the adapter logs a warning and migration continues.
+  If backup creation fails (for example a full disk), the server exits 1 with the
   database untouched and no partial backup.
 - Fresh or up to date: no backup.
 

@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -25,7 +24,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/guard"
@@ -584,10 +582,9 @@ func Run(ctx context.Context, o Options) error {
 	return nil
 }
 
-// migrate guards and migrates the schema through the engine's ports: a
-// database newer than this binary is refused (exit 78); a non-empty one with
-// pending migrations is first backed up (SQLite: <dataDir>/backups; a failed
-// backup refuses to migrate).
+// migrate refuses a database newer than this binary (exit 78). Before
+// migrating a non-empty database it calls the engine's backup port and
+// stops on a backup error.
 func migrate(ctx context.Context, eng store.Engine, logger *slog.Logger) error {
 	m := eng.Migrator()
 	cur, err := m.Current(ctx)
@@ -605,9 +602,6 @@ func migrate(ctx context.Context, eng store.Engine, logger *slog.Logger) error {
 		}
 		if path != "" {
 			logger.Info("database backup", "path", path, "schema", cur, "migrating_to", known)
-			if err := sqlite.PruneBackups(filepath.Dir(path), sqlite.KeepBackups); err != nil {
-				logger.Warn("prune database backups", "err", err)
-			}
 		}
 	}
 	return m.Up(ctx)

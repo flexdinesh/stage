@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ const busyTimeoutMs = 10000
 type DB struct {
 	*sql.DB
 	path string
+	log  *slog.Logger
 }
 
 var _ store.Engine = (*DB)(nil)
@@ -37,6 +39,15 @@ var _ store.Engine = (*DB)(nil)
 // busy_timeout, foreign keys on, and every transaction started as BEGIN
 // IMMEDIATE so writers serialize (one writer at a time).
 func Open(ctx context.Context, path string) (*DB, error) {
+	return OpenWithLogger(ctx, path, nil)
+}
+
+// OpenWithLogger is Open with a logger for backup cleanup warnings.
+// A nil logger uses slog.Default().
+func OpenWithLogger(ctx context.Context, path string, logger *slog.Logger) (*DB, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	q := url.Values{}
 	q.Set("_txlock", "immediate")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMs))
@@ -52,7 +63,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		pool.Close()
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
-	return &DB{DB: pool, path: path}, nil
+	return &DB{DB: pool, path: path, log: logger}, nil
 }
 
 // Read runs fn on the pool without a transaction: each statement is its own
