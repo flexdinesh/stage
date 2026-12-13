@@ -18,6 +18,7 @@ func init() {
 	register("TeamInvites", caseTeamInvites)
 	register("TeamAgentSessions", caseTeamAgentSessions)
 	register("TeamInviteLookups", caseTeamInviteLookups)
+	register("TeamRemovedMemberships", caseTeamRemovedMemberships)
 }
 
 var teamsNow = time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
@@ -723,5 +724,45 @@ func caseTeamInviteLookups(t *testing.T, open Factory) {
 		return r.InsertAccessAudit(ctx, store.AccessAudit{Action: "team_created", TeamID: &missing, CreatedAt: teamsNow})
 	}); err == nil {
 		t.Fatal("audited an unknown team")
+	}
+}
+
+// Request scoping (#892) never infers a sole team for an account that has
+// left or been removed from any team: HasRemovedMembership sees removed rows
+// of that account only, and a re-added membership clears it.
+func caseTeamRemovedMemberships(t *testing.T, open Factory) {
+	s := db.NewStore(open(t))
+	ctx := t.Context()
+	claimTeams(t, s)
+	red, blue := insertTeam(t, s, "Red"), insertTeam(t, s, "Blue")
+	bob, carol := insertMember(t, s, "bob@example.test"), insertMember(t, s, "carol@example.test")
+	removed := func(user int64) bool {
+		t.Helper()
+		var got bool
+		if err := s.ReadAccess(ctx, func(r store.Access) error {
+			var err error
+			got, err = r.HasRemovedMembership(ctx, user)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	putMembership(t, s, red, bob, store.TeamMember, store.MembershipActive)
+	putMembership(t, s, blue, bob, store.TeamMember, store.MembershipActive)
+	putMembership(t, s, red, carol, store.TeamMember, store.MembershipActive)
+	if removed(bob) || removed(carol) || removed(404) {
+		t.Fatal("active memberships reported as removed")
+	}
+	putMembership(t, s, blue, bob, store.TeamMember, store.MembershipRemoved)
+	if !removed(bob) {
+		t.Fatal("removed Blue membership not reported")
+	}
+	if removed(carol) {
+		t.Fatal("another account's removal leaked")
+	}
+	putMembership(t, s, blue, bob, store.TeamMember, store.MembershipActive)
+	if removed(bob) {
+		t.Fatal("re-added membership still reported as removed")
 	}
 }

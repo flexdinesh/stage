@@ -147,6 +147,9 @@ Existing tasks and schedules remain workspace-owned.
 
 In shared mode it also returns the calling account's `email`, `role`
 (`admin` or `member`) and `status`. It requires a browser or CLI session.
+On a Teams v1 server (internal until cutover) it also returns
+`instanceAdmin` (instance authority, which grants no team access). It needs
+no team membership and takes no team selector.
 
 ## Shared access transport
 
@@ -226,6 +229,95 @@ scope receive `403 principal_forbidden`. Pending setup returns
 `403 setup_pending`. Shared inbox, push and SSE use the signed-in
 account's [notification state](#notifications-inbox). Web Push subscription
 management requires a browser session.
+
+### Team selection
+
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md#wire-contract-892)). Only a
+server that selected Teams v1 applies this; until cutover (#911) that is
+test servers only, and production servers ignore every selector, register
+none of the [team routes](#teams) and add no fields. The server stores no
+current team: each client (browser tab, desktop target, CLI target, agent)
+keeps its own selection and sends it on every request.
+
+| Surface | Selector |
+| --- | --- |
+| Product REST and HTTP MCP | Header `Stage-Team-Id: <positive decimal integer>` |
+| `GET /api/projects/{id}/events`, `GET /api/notifications/stream`, `GET /api/attachments/{id}` | The header, or query `teamId=<positive integer>` for native `EventSource`, `<img>` and downloads. Other routes ignore the query. |
+| Team administration (`/api/teams/{teamId}...`, `/api/admin/teams/{teamId}...`) | The path. A header must be absent or equal. |
+| Account, bootstrap and instance routes (`/api/auth/*`, `/api/me`, `/api/agent-setup`, `/api/account*`, `/api/admin/*` account and invitation routes, `GET /api/teams`, `POST /api/admin/teams`, health, version, access status, worker routes) | None. They neither require nor honor a team. |
+
+Resolution, after the [credential and audience checks](#shared-access-transport):
+
+1. A malformed (not one positive decimal integer), repeated or disagreeing
+   selector (header, query and path): `400 invalid_team`.
+2. A person's credential with a selector: that team, if the account is an
+   active member; otherwise `403 team_forbidden`, with no team name,
+   existence or membership metadata (unknown teams, teams the account left,
+   stale selections).
+3. Without a selector: the account's sole active membership, unless the
+   account has ever been removed from a team, which needs an explicit
+   selector (the remaining team is never guessed). Two or more teams, or a
+   past removal: `400 team_required`. No membership: `403 team_forbidden`.
+   An instance admin without membership gets `403` on every scoped route.
+4. An agent credential acts only in the team it was issued for, at its
+   membership generation. A selector naming another team is `403`. An
+   unbound (pre-Teams) agent credential is `403 team_forbidden` on scoped
+   routes; issue a new one.
+5. A machine agent (worker gateway, owner-private agent socket) acts in its
+   registration's team, the default team until #893/#894. A selector must
+   be absent or equal.
+6. Until a product route's slice scopes its data, the route serves only the
+   default team. A valid member of another team gets `403 team_forbidden`.
+
+A stream or MCP session keeps the team it was admitted with and ends when
+that membership ends. MCP tool calls run in the session's team. Background
+work runs in its own stored team (#899), never a client's selection.
+
+**Client compatibility.** Before cutover nothing changes on the wire. At
+cutover, clients that send no selector keep working for personal servers
+and accounts with one team and no removals; others get `400 team_required`
+instead of another team's data. New clients send the header on every
+scoped request and the query only on the three GETs above, keep the
+selection per tab or target, check it with `GET /api/teams/{teamId}`, and
+treat `403 team_forbidden` on a saved selection as stale (ask, never fall
+back to another team). CLI selection lands with #902.
+
+### Teams
+
+Teams v1 only (registered on Teams v1 servers; `404` elsewhere). People
+only (browser or CLI session). Errors use the account error shape:
+`403 team_forbidden` (no access, non-disclosing), `409 last_team_admin`
+(removing or demoting a team's last active admin), `409 account_conflict`
+(already a member, an open invitation, or a team that already has members),
+`404 account_unavailable` (no such active membership), `403 grant_unavailable`
+(unusable invitation).
+
+| Request | Credential and result |
+| --- | --- |
+| `GET /api/teams` | Human session. The caller's active memberships: `[{id, name, role}]`. |
+| `GET /api/teams/{teamId}` | Human session. Checks a selection: `{id, name, role}` or `403`. Changes no session or other client. |
+| `GET /api/teams/{teamId}/members` | Team admin. `[{userId, displayName, email, role, accountStatus}]` of active memberships. |
+| `PATCH /api/teams/{teamId}/members/{userId}` | Team admin and `{role}` (`admin` or `member`). Returns `{teamId, userId, role, status}`. |
+| `DELETE /api/teams/{teamId}/members/{userId}` | Team admin. Ends the membership and its team agent credentials; returns 204. |
+| `GET /api/teams/{teamId}/invitations` | Team admin. History `[{id, email, role, status, createdAt, expiresAt}]`, newest first, with `beforeId` and `limit`. |
+| `POST /api/teams/{teamId}/invitations` | Team admin and `{email, role}`. 201 `{id, teamId, email, role, url, expiresAt}`; the token is in the URL fragment. The outcome does not reveal whether the address has an account. |
+| `POST /api/teams/{teamId}/invitations/{id}/replace`, `DELETE .../{id}` | Team admin. Replaces (201) or revokes (204) an open invitation. |
+| `GET /api/admin/teams` | Instance admin. `[{id, name, createdAt, activated}]`, newest first, with `beforeId` and `limit`. No members or work. |
+| `POST /api/admin/teams` | Instance admin and `{name}`. 201 `{id, name, createdAt, activated}`. The creator gets no membership. |
+| `GET`, `POST /api/admin/teams/{teamId}/first-admin-invitations`, `POST .../{id}/replace`, `DELETE .../{id}` | Instance admin, while the team has never had a member. `POST` takes `{email}` and replaces any open first-admin invitation. After the first acceptance the team's admins manage invitations (`409`). |
+| `POST /api/auth/invite/accept` | Human session and `{token}`, for the signed-in account the invitation is addressed to; needs no membership. Returns `{id, name, role}`. |
+
+On a Teams v1 server, `POST /api/auth/invite/inspect` also returns
+`teamName` and `role`, and `POST /api/auth/invite` returns
+`409 invite_sign_in` (invitation kept) when the address already has an
+account: sign in and accept instead. `POST /api/account/agent-credential`
+takes an optional `{teamId}` (without it, the sole-team rule above) and
+binds the credential to that team; it returns `userId` and `teamId` with
+the token and revokes only the caller's previous credential for that team.
+`DELETE /api/account/agent-credential` takes the same optional `{teamId}`.
+The legacy `/api/admin/accounts` and `/api/admin/invitations` routes stay
+instance operations; a legacy invitation is the default team's Member
+invitation.
 
 ## Machines
 

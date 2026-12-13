@@ -340,6 +340,11 @@ SQLite's; Postgres backups are the operator's ([storage.md](storage.md#backups))
   and whether setup is pending. The local service probe on the product Unix
   socket also receives `instanceId` to match the data-dir holder. Active
   human sessions receive the detailed fields, including harness status.
+  On a Teams v1 server (internal until cutover) only active members of the
+  default team receive them, because the harness summaries describe the
+  main machine, a default team machine until #893. Instance admins without
+  that membership and members of other teams get the public subset. Health
+  takes no team selector.
 
 Every `/api` response carries `Stage-Api-Version: <n>` (`buildinfo.APIVersion`,
 currently 9). Health reports the same value in `apiVersion`. Upgrade servers
@@ -408,6 +413,47 @@ Shared browser requests must use the canonical public Host and Origin.
 
 **Upgrade note:** a proxied hostname that is neither `STAGE_PUBLIC_URL`'s host
 nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
+
+## Team request scope
+
+Teams v1 only ([ADR 0033](adr/0033-teams-v1.md), #892). Production
+servers select legacy and skip all of it until cutover (#911); only
+`serve.RunTeams` in tests selects it. Wire rules:
+[api.md](api.md#team-selection).
+
+- **Order.** After the origin policy and credential admission (401), the
+  route's audience check (403 `principal_forbidden`), then the team: a
+  malformed, repeated or disagreeing selector is 400 `invalid_team`, an
+  ambiguous request 400 `team_required`, anything else denied 403
+  `team_forbidden`. Setup pending, worker routes, owner control and hook
+  authentication are unchanged.
+- **Route classes.** Every authorized route declares an audience and,
+  separately, a team class (`internal/api` `routeTeam`): account and
+  instance routes ignore selection, team administration takes its path's
+  team, product REST takes `Stage-Team-Id`, and three enumerated GETs also
+  take `?teamId=`. An unclassified route is denied. Product routes are
+  unconverted until their slice scopes their data (#893, #895, #896): they
+  admit only the default team, whose data every pre-Teams route serves.
+- **Who decides the team.** A person's credential (browser, CLI, or MCP
+  from a browser): the selector, else the sole active membership of an
+  account never removed from a team. A team-bound agent credential: its
+  binding at the current membership generation; a selector cannot change
+  it, and an unbound (legacy) agent credential has no team. A machine agent
+  (worker gateway, owner-private agent socket): its registration's team,
+  the default team until #893/#894. Personal mode: the implicit default
+  team. Background work (schedules, follow-ups, releases) carries its
+  stored team and authorizer, never a launcher's selection (#899); until
+  then it runs in the default team.
+- **Immutable per request.** The verified team is fixed once admitted. MCP
+  pins one team for its tool calls; nested in-process requests and the
+  agent gateway reuse it and recheck membership, and a disagreeing nested
+  selector is refused. The server stores no current team: two tabs under
+  one cookie, a stream and an agent each keep their own.
+- **Long-lived access.** Streams and MCP recheck the credential and, on a
+  Teams server, the pinned team's membership every second without
+  extending browser idle time; removal ends them. A membership change also
+  revokes the team's agent credentials in its commit, so rejoining never
+  revives them.
 
 ## Worker routes
 

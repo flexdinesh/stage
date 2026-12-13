@@ -466,6 +466,22 @@ func mcpText(result *mcp.CallToolResult) string {
 }
 
 func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
+	sharedWorkerReadinessAndPrivateGateway(t, serve.Run)
+}
+
+// On a Teams v1 server a machine agent's team derives from its
+// registration (the default team until #893/#894): the same gateway and
+// MCP work, a matching selector is accepted, and any other is refused.
+func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
+	gw := sharedWorkerReadinessAndPrivateGateway(t, serve.RunTeams)
+	// The default team is a fresh installation's first team (#888).
+	for header, want := range map[string]int{"1": 200, "9999": 403, "abc": 400} {
+		(transportRequest{method: "GET", path: "/api/projects", headers: http.Header{api.TeamHeader: {header}}}).send(t, gw.HTTP, "http://stage", want, nil)
+	}
+}
+
+func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc) *client.Client {
+	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
 	proxy := proxyFor(t, upstream)
@@ -486,7 +502,7 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 	}
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
-	startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}})
+	startSharedOwnerWith(t, run, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}})
 	private := listen.Addr{Network: "unix", Address: filepath.Join(short, "worker", "gateway.sock"), Private: true}
 	tcp := listen.Addr{Network: "tcp", Address: freePort(t)}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -557,6 +573,7 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, nil)
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, owner, proxy.URL, 200, nil)
 	assertMCP(t, gw.HTTP, "http://stage/mcp", "", task.ID, "Worker MCP", 1, joined.MachineID)
+	return gw
 }
 
 func TestSharedClaimResumesWorkOnce(t *testing.T) {

@@ -142,8 +142,10 @@ Resolution:
    invalid_team`.
 3. No selector: personal mode resolves to the implicit team; an account
    with exactly one active membership resolves to it (sole-team
-   compatibility for clients that predate the header). An account with two
-   or more: `400 team_required`. An account with none: `403 team_forbidden`.
+   compatibility for clients that predate the header), unless the account
+   has ever been removed from a team (#892: the remaining team is never
+   chosen after a revocation). An account with two or more, or with a
+   removal: `400 team_required`. An account with none: `403 team_forbidden`.
 4. A selector naming a team the account is not an active member of, an
    unknown team or a team the account has left (stale): `403
    team_forbidden`, with no team name, existence or membership metadata.
@@ -153,6 +155,25 @@ Resolution:
 
 Selection is client-local: the server stores no "current team". Each client
 keeps its own; ambiguous or stale selections are refused, never guessed.
+
+**Landed in #892** (Teams v1 servers only, [api.md](../api.md#team-selection),
+[runtime](../runtime.md#team-request-scope)): every authorized route
+declares an audience and a team class (none, path, header, header or
+query); unclassified routes deny. Product routes stay unconverted until
+their slice: they admit only the default team, so a valid member of
+another team gets `403 team_forbidden`. A malformed, repeated or
+disagreeing selector (header, query, path) is `400 invalid_team`. The
+verified team is immutable per request and reused by MCP tool calls,
+nested dispatch and the agent gateway; streams and MCP recheck membership
+every second without idle renewal. Agent credentials are issued per team
+(`POST /api/account/agent-credential` with an optional body `teamId`,
+since account routes ignore the header) and bound to the membership
+generation; unbound agent credentials get `403` on scoped routes. Machine
+agents derive the default team from their registration until #893/#894.
+Full health is limited to default-team members. Team and membership
+routes: `/api/teams`, `/api/teams/{teamId}` (members, invitations),
+`/api/admin/teams` (first-admin invitations) and
+`POST /api/auth/invite/accept`. CLI selection is #902's.
 
 ### First boot and state transitions
 
@@ -251,7 +272,7 @@ and in no team.
 | --- | --- | --- | --- | --- | --- |
 | See and edit Red team work | yes | yes, with `Stage-Team-Id` Red | yes | 403 | 403 |
 | See Blue team work | 403 | yes, with Blue | 403 | 403 | 403 |
-| No selector on scoped route | Red (sole team) | 400 `team_required` | Red (sole team) | 403 | 403 |
+| No selector on scoped route | Red (sole team, never removed from one) | 400 `team_required` | Red (sole team, never removed from one) | 403 | 403 |
 | See or claim private tree P | yes, and her agents | 403 or absent | 403 or absent | 403 | 403 |
 | Start Red task on M, no grant | yes (owner) | 403 destination | 403 destination | 403 | 403 |
 | Start Red task on M after Alice grants Bob M for Red | yes | yes, any current or future Red connection on M | 403 | 403 | 403 |
@@ -333,6 +354,7 @@ incomplete isolation.
 - Every later slice must thread the rollout selection and keep legacy
   behavior byte for byte until cutover.
 - Sole-team inference is a compatibility convenience; an account joining a
-  second team turns old clients' requests into `400 team_required`.
+  second team, or removed from one, turns old clients' requests into
+  `400 team_required`.
 - The matrix is the acceptance contract; slices that change a cell must
   update this ADR.

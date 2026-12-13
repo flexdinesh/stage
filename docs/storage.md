@@ -1207,7 +1207,10 @@ holds no policy: services (#889, #891) decide who may call what.
   `TeamInvite` and `TeamInviteByID` (any team's scoped invitation, never
   setup, reset or unscoped grants), `ListTeamInvites` (one team's history),
   `RevokeTeamInvites` (open invitations by team, issuer or both; both zero
-  is `store.ErrUnscopedInvite`) and `ListTeams`.
+  is `store.ErrUnscopedInvite`) and `ListTeams`. For request scoping
+  (#892): `HasRemovedMembership` (whether an account has any removed
+  membership row), which keeps a request without a team selector from
+  resolving to a remaining team after a removal.
 - **Account service (#891).** `internal/auth` composes this storage with
   the #889 policy under `InstallationForUpdate`, on a Teams v1 server only
   (`auth.New` takes `rollout.Teams`; the team operations refuse on a legacy

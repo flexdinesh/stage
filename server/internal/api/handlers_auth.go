@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/auth"
@@ -24,10 +25,15 @@ func viewAccount(a store.Account) accountView {
 	return accountView{a.User, a.Email, a.Role, a.Status}
 }
 
+// issuedCredential is a new CLI or agent credential. A Teams v1 agent
+// credential also names the account and the team it is bound to; legacy
+// responses omit both.
 type issuedCredential struct {
 	Token          string    `json:"token"`
 	ExpiresAt      time.Time `json:"expiresAt"`
 	InstallationID string    `json:"installationId"`
+	UserID         int64     `json:"userId,omitempty"`
+	TeamID         int64     `json:"teamId,omitempty"`
 }
 
 func (s *server) registerAuth(mux *http.ServeMux) {
@@ -58,8 +64,14 @@ func (s *server) registerAuth(mux *http.ServeMux) {
 			writeAccountError(w, fn(w, r.WithContext(ctx)))
 		})
 	}
+	// Account and instance routes neither require nor honor a team; team
+	// administration takes the team from its path.
 	protected := func(pattern string, scope routeScope, fn func(http.ResponseWriter, *http.Request) error) {
-		mux.HandleFunc(pattern, s.authorize(scope, func(w http.ResponseWriter, r *http.Request) {
+		class := teamNone
+		if strings.Contains(pattern, "{teamId}") {
+			class = teamPath
+		}
+		mux.HandleFunc(pattern, s.authorizeRoute(pattern, scope, routeTeam{class: class}, func(w http.ResponseWriter, r *http.Request) {
 			writeAccountError(w, fn(w, r))
 		}))
 	}
@@ -84,6 +96,29 @@ func (s *server) registerAuth(mux *http.ServeMux) {
 	protected("POST /api/admin/invitations", adminRoute, s.issueInvite)
 	protected("POST /api/admin/invitations/{id}/replace", adminRoute, s.replaceInvite)
 	protected("DELETE /api/admin/invitations/{id}", adminRoute, s.revokeInvite)
+	if !s.Teams.Enabled() {
+		return
+	}
+	// Teams v1 (docs/api.md "Teams"): a person's own teams, instance team
+	// provisioning, and each team's people. Absent on legacy servers.
+	protected("POST /api/auth/invite/accept", humanRoute, s.acceptTeamInvite)
+	protected("GET /api/teams", humanRoute, s.listMyTeams)
+	protected("GET /api/teams/{teamId}", humanRoute, s.checkTeam)
+	protected("GET /api/teams/{teamId}/members", humanRoute, s.listMembers)
+	protected("PATCH /api/teams/{teamId}/members/{userId}", humanRoute, s.setMemberRole)
+	protected("DELETE /api/teams/{teamId}/members/{userId}", humanRoute, s.removeMember)
+	protected("GET /api/admin/teams", adminRoute, s.listTeams)
+	protected("POST /api/admin/teams", adminRoute, s.createTeam)
+	for _, prefix := range []string{"/api/teams/{teamId}/invitations", "/api/admin/teams/{teamId}/first-admin-invitations"} {
+		scope, issue := humanRoute, s.inviteMember
+		if strings.HasPrefix(prefix, "/api/admin/") {
+			scope, issue = adminRoute, s.inviteFirstAdmin
+		}
+		protected("GET "+prefix, scope, s.listTeamInvites)
+		protected("POST "+prefix, scope, issue)
+		protected("POST "+prefix+"/{id}/replace", scope, s.replaceTeamInvite)
+		protected("DELETE "+prefix+"/{id}", scope, s.revokeTeamInvite)
+	}
 }
 
 func (s *server) authStatus(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +161,11 @@ func (s *server) writeCredential(w http.ResponseWriter, result auth.SignInResult
 	if result.Session.Audience == store.SessionAgent {
 		token = principal.AgentTokenPrefix + token
 	}
-	writeJSON(w, http.StatusOK, issuedCredential{token, result.Session.ExpiresAt, s.Access.id})
+	out := issuedCredential{Token: token, ExpiresAt: result.Session.ExpiresAt, InstallationID: s.Access.id}
+	if result.Session.TeamID != nil {
+		out.UserID, out.TeamID = result.Session.UserID, *result.Session.TeamID
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) signIn(audience store.SessionAudience) func(http.ResponseWriter, *http.Request) error {
@@ -169,6 +208,14 @@ func (s *server) inspectGrant(purpose store.GrantPurpose) func(http.ResponseWrit
 		}
 		var in struct{ Token string }
 		if err := accountBody(r, &in); err != nil {
+			return err
+		}
+		if purpose == store.GrantInvite && s.Teams.Enabled() {
+			info, err := s.Access.service.InspectTeamInvite(r.Context(), in.Token)
+			if err == nil {
+				writeJSON(w, http.StatusOK, map[string]any{"email": info.Email, "expiresAt": info.ExpiresAt,
+					"teamName": info.TeamName, "role": info.Role})
+			}
 			return err
 		}
 		info, err := s.Access.service.InspectGrant(r.Context(), in.Token, purpose)
@@ -243,7 +290,17 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) rotateAgent(w http.ResponseWriter, r *http.Request) error {
 	c, _ := credentialFrom(r.Context())
-	result, err := s.Access.service.RotateAgent(r.Context(), c.token, c.identity.Session.Audience)
+	var result auth.SignInResult
+	var err error
+	if s.Teams.Enabled() {
+		var team int64
+		if team, err = agentTeamBody(r); err != nil {
+			return err
+		}
+		result, err = s.Access.service.RotateTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
+	} else {
+		result, err = s.Access.service.RotateAgent(r.Context(), c.token, c.identity.Session.Audience)
+	}
 	if err == nil {
 		s.writeCredential(w, result)
 	}
@@ -252,11 +309,43 @@ func (s *server) rotateAgent(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) revokeAgent(w http.ResponseWriter, r *http.Request) error {
 	c, _ := credentialFrom(r.Context())
-	err := s.Access.service.RevokeAgent(r.Context(), c.token, c.identity.Session.Audience)
+	var err error
+	if s.Teams.Enabled() {
+		var team int64
+		if team, err = agentTeamBody(r); err != nil {
+			return err
+		}
+		_, err = s.Access.service.RevokeTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
+	} else {
+		err = s.Access.service.RevokeAgent(r.Context(), c.token, c.identity.Session.Audience)
+	}
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 	}
 	return err
+}
+
+// agentTeamBody reads the optional {"teamId": n} of a Teams v1 agent
+// credential request; an empty body selects the sole team. The route is an
+// account route, so it never reads the Stage-Team-Id header.
+func agentTeamBody(r *http.Request) (int64, error) {
+	body, err := rawBody(r)
+	if err != nil {
+		return 0, db.Invalid("Check the form fields and try again.")
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return 0, nil
+	}
+	var in struct {
+		TeamID *int64 `json:"teamId"`
+	}
+	if err := db.DecodeStrict(body, &in); err != nil || in.TeamID != nil && *in.TeamID <= 0 {
+		return 0, db.Invalid("Check the form fields and try again.")
+	}
+	if in.TeamID == nil {
+		return 0, nil
+	}
+	return *in.TeamID, nil
 }
 
 func (s *server) listAccounts(w http.ResponseWriter, r *http.Request) error {
@@ -420,6 +509,19 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		status, code = http.StatusUnauthorized, "sign_in_failed"
 	case errors.Is(err, auth.ErrSession):
 		status, code = http.StatusUnauthorized, "authentication_required"
+	case errors.Is(err, auth.ErrTeamForbidden):
+		status, code = http.StatusForbidden, "team_forbidden"
+	case errors.Is(err, auth.ErrTeamRequired):
+		code = "team_required"
+	case errors.Is(err, auth.ErrInviteSignIn):
+		status, code = http.StatusConflict, "invite_sign_in"
+	case errors.Is(err, auth.ErrLastTeamAdmin):
+		status, code = http.StatusConflict, "last_team_admin"
+	case errors.Is(err, auth.ErrTeamActive), errors.Is(err, auth.ErrAlreadyMember):
+		status, code = http.StatusConflict, "account_conflict"
+	case errors.Is(err, auth.ErrMemberUnavailable):
+		status, code = http.StatusNotFound, "account_unavailable"
+	case errors.Is(err, auth.ErrTeamName):
 	case errors.Is(err, auth.ErrForbidden):
 		status, code = http.StatusForbidden, "principal_forbidden"
 	case errors.Is(err, auth.ErrPending), errors.Is(err, auth.ErrInvite), errors.Is(err, auth.ErrReset):

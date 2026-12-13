@@ -75,6 +75,12 @@ func (r access) AccountMemberships(ctx context.Context, userID int64) ([]store.T
 	return collectRows(rows, scanMembership)
 }
 
+func (r access) HasRemovedMembership(ctx context.Context, userID int64) (bool, error) {
+	n, err := rowTo[int](r.QueryRow(ctx, `SELECT count(*) FROM team_memberships m
+		WHERE m.user_id = $1 AND m.status = 'removed'`, userID))
+	return n > 0, err
+}
+
 func (r access) TeamMemberships(ctx context.Context, teamID int64) ([]store.TeamMembership, error) {
 	rows, err := r.Query(ctx, `SELECT `+membershipColumns+` FROM team_memberships m
 		WHERE m.team_id = $1 ORDER BY m.user_id`, teamID)
