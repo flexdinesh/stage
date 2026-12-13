@@ -6,7 +6,7 @@ import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } f
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLink } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
-import { IconArrowRight, IconTaskKind, IconTree } from "../components/icons.tsx";
+import { IconArrowRight, IconProject, IconTaskKind, IconTree } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
 import { useReleaseTask } from "../components/AgentRun.tsx";
@@ -91,7 +91,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
         title={task.title}
         titleAction={<CopyLink subject={{ kind: "task", id: task.id }} />}
         trail={[
-          { label: task.projectTitle, to: `/projects/${task.projectId}` },
+          { label: task.projectTitle, to: `/projects/${task.projectId}`, icon: <IconProject /> },
           ...(task.tree === null ? [] : [{ label: task.tree.title, to: treeTaskPath(task.tree.id, task.id), icon: <IconTree size={12} /> }]),
           { label: `task ${task.id}`, icon: <IconTaskKind size={12} /> },
         ]}

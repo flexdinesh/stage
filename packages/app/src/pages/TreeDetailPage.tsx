@@ -6,7 +6,7 @@ import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconMore, IconPlus, IconTree } from "../components/icons.tsx";
+import { IconBack, IconMore, IconPlus, IconProject, IconTree } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -22,7 +22,17 @@ import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorT
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
-import { closeBlocker, countMembers, pickedTask, runByLabel, treeClosed, treeCompleted, treeOutcomeChip, treeProjects, treeRollup, treeShortProject } from "../lib/trees.ts";
+import { closeBlocker, countMembers, pickedTask, runByLabel, treeClosed, treeCompleted, treeOutcomeChip, treeProjectRefs, treeProjects, treeRollup, treeShortProject } from "../lib/trees.ts";
+import { ProjectLabel } from "../components/ProjectLabel.tsx";
+import type { TrailSegment } from "../components/navContext.ts";
+
+/** A tree trail's project step: the project glyph and its one project (linked), else `2 projects`. */
+function projectStep(tree: TreeDetail): TrailSegment {
+  const refs = treeProjectRefs(tree);
+  const [only] = refs;
+  if (only === undefined) return { label: treeShortProject(tree) };
+  return { label: treeShortProject(tree), icon: <IconProject />, ...(refs.length === 1 && only.id !== null ? { to: `/projects/${only.id}` } : {}) };
+}
 import { FinishTreeDrawer } from "../components/trees/FinishTree.tsx";
 import { CopyLink, type LinkSubject } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
@@ -309,7 +319,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       <PageHeader
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
-        trail={[{ label: treeShortProject(tree) }, { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
+        trail={[projectStep(tree), { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
         titleAction={
           <>
             {renaming ? null : <CopyLink subject={linkSubject} />}
@@ -343,7 +353,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         <details className="min-w-0">
           <summary className="w-fit cursor-pointer py-1 font-mono text-meta text-muted hover:text-fg">Tree details</summary>
           <Details>
-            <Detail label="Projects">{treeProjects(tree).join(" · ") || "No member projects"}</Detail>
+            <Detail label="Projects">{treeProjects(tree).length === 0 ? "No member projects" : <ProjectLabel projects={treeProjectRefs(tree)} wrap />}</Detail>
             <Detail label="Levels">{tree.levels.length}</Detail>
             <Detail label="Created"><time dateTime={tree.createdAt}>{dateTime(tree.createdAt)}</time></Detail>
             {closed ? <Detail label="Run by">{runByLabel(tree.runBy)}</Detail> : null}

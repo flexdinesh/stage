@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -141,6 +142,9 @@ type TreeSummary struct {
 	Counts   TreeCounts `json:"counts"`
 	Levels   int        `json:"levels"`
 	Projects []string   `json:"projects"` // member project titles, sorted
+	// ProjectRefs: member projects with their ids, sorted by title then id
+	// (the list row links each project).
+	ProjectRefs []ProjectRef `json:"projectRefs"`
 	// Harnesses: member tasks' harness kinds, sorted (the list row's harness marks).
 	Harnesses []string `json:"harnesses"`
 	// ConnectionIDs: member tasks' harness connections, ascending (the list
@@ -149,6 +153,12 @@ type TreeSummary struct {
 	// CompletedAt: the latest completion or close once every member is
 	// completed or closed (nil otherwise).
 	CompletedAt *time.Time `json:"completedAt"`
+}
+
+// ProjectRef names a member project in a tree summary.
+type ProjectRef struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
 }
 
 // TreeView picks trees by lifecycle.
@@ -366,7 +376,7 @@ func listTreeSummaries(ctx context.Context, tx store.Tx, f TreeFilter) ([]TreeSu
 
 // summarize rolls up a tree's members.
 func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
-	sum := TreeSummary{Tree: t, TreeTimes: treeTimes(t, members), Projects: []string{}, Harnesses: []string{}, ConnectionIDs: []int64{}}
+	sum := TreeSummary{Tree: t, TreeTimes: treeTimes(t, members), Projects: []string{}, ProjectRefs: []ProjectRef{}, Harnesses: []string{}, ConnectionIDs: []int64{}}
 	c := &sum.Counts
 	var latest *time.Time
 	for _, m := range members {
@@ -401,6 +411,9 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 		if !slices.Contains(sum.Projects, m.ProjectTitle) {
 			sum.Projects = append(sum.Projects, m.ProjectTitle)
 		}
+		if !slices.ContainsFunc(sum.ProjectRefs, func(r ProjectRef) bool { return r.ID == m.ProjectID }) {
+			sum.ProjectRefs = append(sum.ProjectRefs, ProjectRef{ID: m.ProjectID, Title: m.ProjectTitle})
+		}
 		if m.Harness != nil && !slices.Contains(sum.Harnesses, *m.Harness) {
 			sum.Harnesses = append(sum.Harnesses, *m.Harness)
 		}
@@ -409,6 +422,9 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 		}
 	}
 	slices.Sort(sum.Projects)
+	slices.SortFunc(sum.ProjectRefs, func(a, b ProjectRef) int {
+		return cmp.Or(cmp.Compare(a.Title, b.Title), cmp.Compare(a.ID, b.ID))
+	})
 	slices.Sort(sum.Harnesses)
 	slices.Sort(sum.ConnectionIDs)
 	if c.Total > 0 && c.Completed+c.Closed == c.Total {

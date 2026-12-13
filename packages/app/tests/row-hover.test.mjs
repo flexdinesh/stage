@@ -109,6 +109,6 @@ test("exact times and harness marks keep their tooltips above the row target", (
   assert.match(rows.TaskRow, /<TaskRunLine task=\{task\} className=\{rowTipClass\}/);
   assert.match(rows.TreeRow, /title=\{`Last activity \$\{dateTime\(tree\.lastActivityAt\)\}`\} className=\{cx\(rowTipClass/);
   assert.match(rows.TreeRow, /<HarnessMarks kinds=\{marks\} className=\{rowTipClass\}/);
-  assert.match(rows.TreeRow, /<MachinesLabel machines=\{machines\} className=\{cx\(rowTipClass/);
+  assert.match(rows.TreeRow, /<MachinesLabel machines=\{machines\} ink className=\{rowTipClass\}/);
   assert.match(rows.ScheduleRow, /<NextRun schedule=\{s\} className=\{rowTipClass\}/);
 });

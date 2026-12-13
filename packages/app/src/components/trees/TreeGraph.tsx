@@ -7,6 +7,7 @@ import { NO_HARNESS } from "../../lib/harnesses.ts";
 import { statusTagTitle } from "../../lib/tasks.ts";
 import { bandState, edgeState, GRAPH_MAX_ZOOM, graphLayout, graphMinZoom, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
 import { HarnessMark } from "../HarnessMark.tsx";
+import { ProjectLabel } from "../ProjectLabel.tsx";
 import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
 import { KindTitleLine } from "../KindMark.tsx";
 import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass, rowHoverClass } from "../ui.tsx";
@@ -216,8 +217,8 @@ function GraphNode({
         </span>
       </KindTitleLine>
       <span className="flex min-w-0 items-center gap-1 font-mono text-meta-sm" title={metadata}>
-        <span className="min-w-[3ch] truncate">{task.projectTitle}</span>
-        <span aria-hidden className="shrink-0 text-muted">/</span>
+        <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} link={false} title={false} className="min-w-[3ch]" />
+        {separator}
         {task.harness === null ? <span className="truncate text-muted">{NO_HARNESS}</span> : (
           <>
             <HarnessMark kind={task.harness} />

@@ -6,6 +6,7 @@ import type { Schedule } from "../api/types.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { cronSummary, lastRun, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
 import { IconRepeat } from "./icons.tsx";
+import { ProjectLabel } from "./ProjectLabel.tsx";
 import { BlockedReason } from "./LaunchGate.tsx";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
 import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
@@ -123,6 +124,7 @@ export function ScheduleRow({
   const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState, s.runBy);
   const flag = view?.kind === "flag" && s.lastTaskState !== null ? { state: s.lastTaskState, skip: view.skip } : null;
   const quietWord = view?.kind === "quiet" ? view.word : null;
+  const project = [{ id: s.projectId, title: s.projectTitle }];
 
   return (
     <div className={cx("relative", scheduleRowGrid(showProject), rowHoverClass)}>
@@ -131,28 +133,22 @@ export function ScheduleRow({
       </div>
 
       {showProject ? (
-        <div className="hidden min-w-0 md:order-2 md:block">
-          <TextLink to={`/projects/${s.projectId}`} title={s.projectTitle} className={cx(rowLiftClass, "block truncate font-mono text-detail font-medium text-fg")}>
-            {s.projectTitle}
-          </TextLink>
+        <div className="hidden min-w-0 font-mono text-detail md:order-2 md:block">
+          <ProjectLabel projects={project} linkClassName={rowLiftClass} />
         </div>
       ) : null}
 
       <div className="order-1 min-w-0 md:order-2">
         {showProject ? (
-          <TextLink to={`/projects/${s.projectId}`} className={cx(rowLiftClass, "mb-0.5 block font-mono text-detail font-medium break-words text-fg md:hidden")}>
-            {s.projectTitle}
-          </TextLink>
+          <div className="mb-0.5 font-mono text-detail md:hidden">
+            <ProjectLabel projects={project} wrap linkClassName={rowLiftClass} />
+          </div>
         ) : null}
         <TextLink to={`/schedules/${s.id}`} variant="row" className="text-body font-medium break-words">
           {s.title}
         </TextLink>
         <div className="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-meta text-muted">
-          {showProject ? null : (
-            <TextLink to={`/projects/${s.projectId}`} variant="muted" className={rowLiftClass}>
-              {s.projectTitle}
-            </TextLink>
-          )}
+          {showProject ? null : <ProjectLabel projects={project} linkClassName={rowLiftClass} />}
           <span>{cronSummary(s.cron)}</span>
           <span>{s.tz}</span>
           {s.runBy === "agent" ? <span className={rowTipClass} title="Each run spawns a task for an agent to claim; Stage launches nothing">run by agent</span> : null}

@@ -33,8 +33,9 @@ import {
   treeMetaParts,
   memberLeadText,
   memberProjectCount,
-  treeProjectLabel,
+  treeProjectRefs,
   treeProjects,
+  treeRowMetaParts,
   treeShortProject,
   treeRollup,
   treePosition,
@@ -274,47 +275,57 @@ test("tree meta parts lead with the task count a list row folds its members with
   assert.equal(treeMetaParts(summary).join(" · "), treeMeta(summary));
 });
 
-test("tree projects and labels agree for a summary and its current members", () => {
-  const summary = { projects: ["beta", "alpha"] };
-  const detail = { tasks: [{ projectTitle: "alpha" }, { projectTitle: "beta" }] };
-  assert.deepEqual(treeProjects(summary), ["alpha", "beta"]);
-  assert.deepEqual(treeProjects(detail), treeProjects(summary));
-  assert.equal(treeProjectLabel(summary), "Projects: alpha · beta");
-  assert.equal(treeProjectLabel(detail), treeProjectLabel(summary));
+test("tree list rows drop the project count, since the row names its projects", () => {
+  const summary = { runBy: "stage", review: "required", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
+  assert.deepEqual(treeRowMetaParts(summary), ["7 tasks", "run by Stage", "review required"]);
+  assert.deepEqual(treeRowMetaParts({ runBy: "agent", tasks: [{ projectId: 1 }], levels: [[1]] }), ["1 task", "run by agent"]);
+  // The palette and Add to tree hints name no projects, so they keep the count.
+  assert.equal(treeMeta(summary), "7 tasks · 2 projects · run by Stage · review required");
 });
 
-test("single-project trees name their project", () => {
-  for (const tree of [{ projects: ["stage"] }, { tasks: [{ projectTitle: "stage" }] }]) {
-    assert.deepEqual(treeProjects(tree), ["stage"]);
-    assert.equal(treeProjectLabel(tree), "Project: stage");
-  }
+test("tree project refs agree for a summary and its current members", () => {
+  const summary = { projects: ["beta", "alpha"], projectRefs: [{ id: 2, title: "beta" }, { id: 1, title: "alpha" }] };
+  const detail = { tasks: [{ projectId: 1, projectTitle: "alpha" }, { projectId: 2, projectTitle: "beta" }] };
+  assert.deepEqual(treeProjects(summary), ["alpha", "beta"]);
+  assert.deepEqual(treeProjects(detail), treeProjects(summary));
+  assert.deepEqual(treeProjectRefs(summary), [{ id: 1, title: "alpha" }, { id: 2, title: "beta" }]);
+  assert.deepEqual(treeProjectRefs(detail), treeProjectRefs(summary));
+});
+
+test("an older server's summary names its projects without ids, so rows show them unlinked", () => {
+  assert.deepEqual(treeProjectRefs({ projects: ["beta", "alpha"] }), [{ id: null, title: "alpha" }, { id: null, title: "beta" }]);
+});
+
+test("same-named projects stay separate refs, ordered by id", () => {
+  const tasks = [{ projectId: 9, projectTitle: "stage" }, { projectId: 3, projectTitle: "stage" }];
+  assert.deepEqual(treeProjectRefs({ tasks }), [{ id: 3, title: "stage" }, { id: 9, title: "stage" }]);
 });
 
 test("multi-project trees use default string order without reordering their source", () => {
   const projects = ["beta", "alpha", "Zeta"];
-  const tasks = projects.map((projectTitle) => ({ projectTitle }));
+  const tasks = projects.map((projectTitle, i) => ({ projectId: i + 1, projectTitle }));
   for (const tree of [{ projects }, { tasks }]) {
     assert.deepEqual(treeProjects(tree), ["Zeta", "alpha", "beta"]);
-    assert.equal(treeProjectLabel(tree), "Projects: Zeta · alpha · beta");
+    assert.deepEqual(treeProjectRefs(tree).map((ref) => ref.title), ["Zeta", "alpha", "beta"]);
   }
   assert.deepEqual(projects, ["beta", "alpha", "Zeta"]);
   assert.deepEqual(tasks.map((task) => task.projectTitle), ["beta", "alpha", "Zeta"]);
 });
 
-test("repeated members from one project produce one project title", () => {
+test("repeated members from one project produce one project", () => {
   for (const tree of [
     { projects: ["stage", "stage"] },
-    { tasks: [{ id: 1, projectTitle: "stage" }, { id: 2, projectTitle: "stage" }] },
+    { tasks: [{ id: 1, projectId: 4, projectTitle: "stage" }, { id: 2, projectId: 4, projectTitle: "stage" }] },
   ]) {
     assert.deepEqual(treeProjects(tree), ["stage"]);
-    assert.equal(treeProjectLabel(tree), "Project: stage");
+    assert.deepEqual(treeProjectRefs(tree).map((ref) => ref.title), ["stage"]);
   }
 });
 
 test("empty trees have no member projects", () => {
-  for (const tree of [{ projects: [] }, { tasks: [] }]) {
+  for (const tree of [{ projects: [], projectRefs: [] }, { tasks: [] }]) {
     assert.deepEqual(treeProjects(tree), []);
-    assert.equal(treeProjectLabel(tree), "No member projects");
+    assert.deepEqual(treeProjectRefs(tree), []);
   }
 });
 

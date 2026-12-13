@@ -88,8 +88,12 @@ func TestTreesLifecycle(t *testing.T) {
 				Blocked int `json:"blocked"`
 				Ready   int `json:"ready"`
 			} `json:"counts"`
-			Levels         int      `json:"levels"`
-			Projects       []string `json:"projects"`
+			Levels      int      `json:"levels"`
+			Projects    []string `json:"projects"`
+			ProjectRefs []struct {
+				ID    int64  `json:"id"`
+				Title string `json:"title"`
+			} `json:"projectRefs"`
 			Harnesses      []string `json:"harnesses"`
 			ConnectionIDs  []int64  `json:"connectionIds"`
 			LastActivityAt string   `json:"lastActivityAt"`
@@ -111,6 +115,9 @@ func TestTreesLifecycle(t *testing.T) {
 		list.Trees[0].Counts.Ready != 1 || list.Trees[0].Counts.Blocked != 2 || list.Trees[0].Levels != 3 ||
 		!slices.Equal(list.Trees[0].Projects, []string{p.Title}) || list.Trees[0].LastActivityAt != tr.LastActivityAt {
 		t.Fatalf("list %+v", list)
+	}
+	if refs := list.Trees[0].ProjectRefs; len(refs) != 1 || refs[0].ID != p.ID || refs[0].Title != p.Title {
+		t.Fatalf("tree project refs %+v, want the members' one project %d %q", refs, p.ID, p.Title)
 	}
 	e.must("GET", fmt.Sprintf("/api/trees?project=%d&all=1", p.ID+1), nil, 200, &list)
 	if len(list.Trees) != 0 {

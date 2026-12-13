@@ -16,6 +16,7 @@ import {
 import { configChosen, runSummary, runTitle } from "../lib/capabilities.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { MachinesLabel, useConnectionMachines } from "./MachineLabel.tsx";
+import { ProjectLabel } from "./ProjectLabel.tsx";
 import type { Badge, Harness, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
 import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
@@ -91,6 +92,13 @@ function StartButton({ taskId, onStarted }: { taskId: number; onStarted?: () => 
 }
 
 const projectOf = (n: Notification) => n.projectTitle ?? (notificationSubject(n) === "session" ? "external session" : "");
+
+/** A notification's project (ProjectLabel, unlinked: a notification carries no project id); an external session's stays plain words. */
+function NotificationProject({ n }: { n: Notification }) {
+  const project = projectOf(n);
+  if (n.projectTitle !== null) return <ProjectLabel projects={[{ id: null, title: n.projectTitle }]} className="min-w-0" />;
+  return project === "" ? null : <span className="min-w-0 truncate">{project}</span>;
+}
 
 /** Where a notification's session runs: its connection's harness and machine, and whether that connection was replaced. */
 type Where = { harness: Harness; name: string; machine: string; retired: boolean };
@@ -427,7 +435,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
         <div className="flex min-w-0 items-center gap-2">
           <NotificationEventBadge event={n.event} subject={notificationSubject(n)} />
           <Meta className="flex min-w-0 flex-wrap items-center gap-x-2">
-            {project === "" ? null : <span className="min-w-0 truncate">{project}</span>}
+            <NotificationProject n={n} />
             {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
             <span className="flex shrink-0 items-center gap-2">
               {project === "" && where === null ? null : <MetaDot />}
@@ -713,7 +721,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
         <RowRequestLine action={answer.action} className="mt-1" />
         <div className="mt-1 flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-meta text-muted">
-            {project === "" ? null : <span className="min-w-0 truncate">{project}</span>}
+            <NotificationProject n={n} />
             {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
             <span className="flex shrink-0 items-center gap-2">
               {project === "" && where === null ? null : <MetaDot />}

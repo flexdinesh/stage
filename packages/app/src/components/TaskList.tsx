@@ -7,6 +7,7 @@ import type { CompletedItem } from "../lib/completed.ts";
 import { canStart, heldForReview, isWaiting, outcomeAt, outcomeProvenance, sessionActivityMeta, waitTarget } from "../lib/tasks.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag } from "./StateBadge.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
+import { ProjectLabel } from "./ProjectLabel.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
 import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
 import { CompletionButton } from "./Completion.tsx";
@@ -279,9 +280,7 @@ export function TaskRow({
             </>
           )}
           {sep}
-          <TextLink to={`/projects/${task.projectId}`} variant="rest" className={cx(rowLiftClass, "text-fg")}>
-            {task.projectTitle}
-          </TextLink>
+          <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
           {treeLink === null ? null : (
             <>
               {sep}
@@ -300,9 +299,7 @@ export function TaskRow({
         {/* Phone line three, laptop line two: how and where it runs, led by the project on laptop. */}
         <p className="mt-0.5 truncate font-mono text-meta text-muted">
           <span className="max-md:hidden">
-            <TextLink to={`/projects/${task.projectId}`} variant="rest" className={cx(rowLiftClass, "text-fg")}>
-              {task.projectTitle}
-            </TextLink>
+            <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
             {sep}
           </span>
           <TaskRunLine task={task} className={rowTipClass} />
