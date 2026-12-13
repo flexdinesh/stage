@@ -11,7 +11,7 @@ import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, 
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
-import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
+import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
@@ -92,6 +92,7 @@ function Shell() {
   useAppIdentity();
   usePushRefresh();
   useSystemNotificationSync();
+  usePresence();
   const needsInput = badge?.needsInput ?? 0;
   const [inbox, setInbox] = useState(false);
   const openInbox = useCallback(() => setInbox(true), []);

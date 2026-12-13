@@ -94,6 +94,26 @@ func (ic Icon) PNG(size int, maskable bool) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// BadgePNG draws the notification badge at size×size: the three bars in
+// white on a transparent square. Android masks badges to a silhouette, so
+// the full-color icon would read as a white square.
+func BadgePNG(size int) ([]byte, error) {
+	if size < 16 || size > 512 {
+		return nil, fmt.Errorf("badge size %d out of range", size)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	c := canvas{img: img, scale: float32(size) / unit}
+	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	c.rect(96, 308, 320, 56, white, 1)
+	c.rect(146, 228, 220, 56, white, 1)
+	c.rect(196, 148, 120, 56, white, 1)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 type canvas struct {
 	img    *image.RGBA
 	scale  float32

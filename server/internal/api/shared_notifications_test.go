@@ -233,7 +233,7 @@ func TestSharedPushBindingLifecycle(t *testing.T) {
 	}
 	var payload notify.Payload
 	redeem(owner, first.Binding, 200, &payload)
-	if payload.Body != "Private work title" || payload.Badge != 1 { // one unread group (task 12)
+	if payload.Title != "Private work title" || payload.Badge != 1 { // one unread group (task 12)
 		t.Fatalf("resolved recipient payload: %+v", payload)
 	}
 	redeem(member, first.Binding, 204, nil)

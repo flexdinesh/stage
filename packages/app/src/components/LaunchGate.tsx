@@ -14,6 +14,7 @@ import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import { MachineText } from "./MachineText.tsx";
+import { useArmNotifyAsk } from "./NotifyAsk.tsx";
 import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 
 /** The block on launching a task on its saved destination, or null. */
@@ -110,6 +111,7 @@ export function useStartTask(task: Task | undefined, onStarted?: () => void) {
   const qc = useQueryClient();
   const invalidate = useInvalidateWork();
   const gate = useLaunchGate();
+  const armNotifyAsk = useArmNotifyAsk();
   const block = task === undefined ? CHECKING : gate(task);
   const start = useMutation({
     mutationFn: () => {
@@ -117,7 +119,10 @@ export function useStartTask(task: Task | undefined, onStarted?: () => void) {
       if (task === undefined || !canStart(task)) throw new Error("This task cannot start yet.");
       return api.startTask(task.id);
     },
-    onSuccess: () => onStarted?.(),
+    onSuccess: () => {
+      armNotifyAsk();
+      onStarted?.();
+    },
     onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.notifications })]),
   });
   return { start, block };
@@ -145,6 +150,7 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
   const qc = useQueryClient();
   const gate = useLaunchGate();
   const invalidate = useInvalidateWork();
+  const armNotifyAsk = useArmNotifyAsk();
   const { tasks: eligible, readyCount, firstBlock } = readyTreeStarts(tasks ?? [], gate);
   const reason = errorText(readError) ?? (eligible.length > 0 ? null : tasks === undefined ? "Checking ready tasks." : firstBlock?.reason ?? "No task is ready");
   // The machine `reason` names, when it is the first block's.
@@ -162,6 +168,9 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
         }
       }
       return { started, errors };
+    },
+    onSuccess: ({ started }) => {
+      if (started.length > 0) armNotifyAsk();
     },
     onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.notifications })]),
   });

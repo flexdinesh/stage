@@ -178,6 +178,32 @@ func (s *server) pushDelivery(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// presence records whether a client of the caller's account is in active use
+// (visible and focused), so pushes to the account's other devices wait or
+// skip (docs/api.md "Presence"). Passive: heartbeats never extend a session.
+func (s *server) presence(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		ClientID string `json:"clientId"`
+		Active   *bool  `json:"active"`
+		Endpoint string `json:"endpoint"`
+	}
+	if err := decodeStrict(r, &body); err != nil {
+		return err
+	}
+	client := strings.TrimSpace(body.ClientID)
+	if client == "" || len(client) > 64 || body.Active == nil {
+		return db.Invalid("clientId (at most 64 characters) and active are required")
+	}
+	if len(body.Endpoint) > 2048 {
+		return db.Invalid("endpoint is too long")
+	}
+	if s.Push != nil && s.Push.Presence != nil {
+		s.Push.Presence.Report(db.ActingUser(r.Context()), client, strings.TrimSpace(body.Endpoint), *body.Active)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (s *server) badge(w http.ResponseWriter, r *http.Request) error {
 	n, err := s.Store.NeedsInputCount(r.Context())
 	if err != nil {

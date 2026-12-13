@@ -138,6 +138,30 @@ func TestPNG(t *testing.T) {
 	}
 }
 
+func TestBadgePNG(t *testing.T) {
+	b, err := BadgePNG(96)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != 96 {
+		t.Fatalf("badge drew %v", img.Bounds())
+	}
+	// Transparent corner, opaque white bottom bar: a silhouette Android can mask.
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Errorf("corner alpha = %d", a)
+	}
+	if r, g, bl, a := img.At(48, 64).RGBA(); r>>8 != 255 || g>>8 != 255 || bl>>8 != 255 || a>>8 != 255 {
+		t.Errorf("bar pixel = %d %d %d %d", r>>8, g>>8, bl>>8, a>>8)
+	}
+	if _, err := BadgePNG(4); err == nil {
+		t.Error("accepted a tiny size")
+	}
+}
+
 func TestFavicon(t *testing.T) {
 	def := Resolve(Settings{Style: StyleDefault}, "", false)
 	if got := string(def.FaviconSVG(false)); !strings.Contains(got, `fill="#0b0d14"`) || strings.Contains(got, "#e3c341") {
@@ -177,6 +201,10 @@ func TestHandler(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
 	var m struct {
+		ID            string `json:"id"`
+		LaunchHandler struct {
+			ClientMode []string `json:"client_mode"`
+		} `json:"launch_handler"`
 		Name  string `json:"name"`
 		Icons []struct {
 			Src string `json:"src"`
@@ -184,6 +212,9 @@ func TestHandler(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
+	}
+	if m.ID != "/" || len(m.LaunchHandler.ClientMode) == 0 || m.LaunchHandler.ClientMode[0] != "navigate-existing" {
+		t.Errorf("manifest id/launch_handler = %+v", m)
 	}
 	if m.Name != "Stage · work" || len(m.Icons) != 3 || !strings.HasSuffix(m.Icons[0].Src, "?v="+ic.Version()) {
 		t.Errorf("manifest = %+v", m)

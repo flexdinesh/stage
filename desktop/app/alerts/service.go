@@ -34,6 +34,12 @@ type Note struct {
 	ID    string
 	Title string
 	Body  string
+	// Group threads notes in Notification Center (macOS): a row's group tag,
+	// so each task, tree, schedule or session stacks on its own. "" is the
+	// app's own stack.
+	Group string
+	// Silent shows without sound: the server's quiet tier.
+	Silent bool
 }
 
 // Sink is the OS notification and badge service. Its methods may be called
@@ -688,11 +694,18 @@ func noteKey(server, tag string) string { return server + "/" + tag }
 
 // titleLocked prefixes a title with the server's name once more than one
 // server is followed.
-func (s *Service) titleLocked(st *stream, title string) string {
+func (s *Service) bodyLocked(st *stream, body string) string {
 	if len(s.streams) > 1 && st.t.Name != "" {
-		return st.t.Name + " · " + title
+		return st.t.Name + ": " + body
 	}
-	return title
+	return body
+}
+
+// noteLocked is the OS notification for it: the row's payload (title is the
+// subject, body the event and where), the server's name leading the body
+// with more than one server, threaded by group, silent for the quiet tier.
+func (s *Service) noteLocked(st *stream, it Item) Note {
+	return Note{ID: noteKey(st.id, noteID(it)), Title: it.Title, Body: s.bodyLocked(st, it.Body), Group: it.Tag, Silent: it.Tier == TierQuiet}
 }
 
 // enqueueLocked queues q for the worker; a queued note with the same ID is
@@ -947,6 +960,7 @@ type wireNotification struct {
 	Title     string `json:"title"`
 	Body      string `json:"body"`
 	URL       string `json:"url"`
+	Tier      string `json:"tier"`
 }
 
 type wireUnread struct {
@@ -1007,7 +1021,7 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 			}
 			s.onNotification(st, c, Item{
 				ID: n.ID, Event: n.Event, CreatedAt: parseTime(n.CreatedAt), Read: n.Read,
-				Tag: n.Tag, Title: n.Title, Body: n.Body, URL: n.URL,
+				Tag: n.Tag, Title: n.Title, Body: n.Body, URL: n.URL, Tier: n.Tier,
 			})
 		case "unread":
 			var u wireUnread
@@ -1071,7 +1085,7 @@ func (s *Service) onNotification(st *stream, c *conn, it Item) {
 		return
 	}
 	if s.prefs.Enabled && !fg {
-		s.enqueueLocked(st, queued{note: Note{ID: noteKey(st.id, noteID(it)), Title: s.titleLocked(st, it.Title), Body: it.Body}, id: it.ID, url: it.URL})
+		s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL})
 	}
 	s.mu.Unlock()
 	s.delivered(st.id, it.ID)
@@ -1099,7 +1113,7 @@ func (s *Service) finishCatchUp(st *stream, c *conn) {
 	}
 	if s.prefs.Enabled && !fg {
 		for _, it := range show {
-			s.enqueueLocked(st, queued{note: Note{ID: noteKey(st.id, noteID(it)), Title: s.titleLocked(st, it.Title), Body: it.Body}, id: it.ID, url: it.URL})
+			s.enqueueLocked(st, queued{note: s.noteLocked(st, it), id: it.ID, url: it.URL})
 		}
 		if len(summarized) > 0 {
 			st.summaryTags = st.summaryTags[:0]
@@ -1107,7 +1121,7 @@ func (s *Service) finishCatchUp(st *stream, c *conn) {
 				st.summaryTags = append(st.summaryTags, it.Tag)
 			}
 			s.enqueueLocked(st, queued{
-				note: Note{ID: noteKey(st.id, SummaryID), Title: s.titleLocked(st, strconv.Itoa(len(summarized))+" more in Stage"), Body: "Open notifications"},
+				note: Note{ID: noteKey(st.id, SummaryID), Title: strconv.Itoa(len(summarized)) + " more in Stage", Body: s.bodyLocked(st, "Open notifications")},
 				url:  "/?inbox",
 			})
 		}

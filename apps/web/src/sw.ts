@@ -6,6 +6,11 @@
 declare const self: ServiceWorkerGlobalScope;
 
 const ICON = "/icons/icon-192.png";
+/** Monochrome silhouette: Android masks the badge, so the full-color icon would read as a white square. */
+const BADGE = "/icons/badge-96.png";
+
+/** How loudly to alert (docs/api.md "Push payload"). null (an older server) alerts like `normal`. */
+type Tier = "loud" | "normal" | "quiet";
 
 interface Payload {
   title: string;
@@ -13,6 +18,8 @@ interface Payload {
   url: string;
   tag: string | null;
   badge: number | null;
+  timestamp: number | null;
+  tier: Tier | null;
 }
 
 interface DeliveryRef {
@@ -20,7 +27,7 @@ interface DeliveryRef {
   eventId: number;
 }
 
-const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null };
+const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null, timestamp: null, tier: null };
 const PRIVATE_REQUEST: RequestInit = { credentials: "same-origin", cache: "no-store", redirect: "error" };
 let sessionGeneration = 0;
 
@@ -38,7 +45,7 @@ function safeUrl(raw: unknown): string | null {
 
 function parsePayload(raw: unknown, shared: boolean): Payload | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, body, url, tag, badge }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  const { title, body, url, tag, badge, timestamp, tier }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
   if (typeof title !== "string" || title === "") return null;
   const path = safeUrl(url);
   const count = typeof badge === "number" && Number.isFinite(badge) && badge >= 0 ? Math.floor(badge) : null;
@@ -49,7 +56,28 @@ function parsePayload(raw: unknown, shared: boolean): Payload | null {
     url: path ?? "/",
     tag: typeof tag === "string" && tag !== "" ? tag : null,
     badge: count,
+    timestamp: typeof timestamp === "number" && Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null,
+    tier: tier === "loud" || tier === "normal" || tier === "quiet" ? tier : null,
   };
+}
+
+// The DOM lib's NotificationOptions lacks renotify (a replaced, same-tag notification alerts again) and timestamp.
+type ShowOptions = NotificationOptions & { renotify?: boolean; timestamp?: number };
+
+/**
+ * Options per tier: loud alerts again and stays on screen (desktop Chromium; others ignore it), normal alerts again,
+ * quiet replaces silently. `renotify` needs a tag.
+ */
+function tierOptions(p: Payload): ShowOptions {
+  const options: ShowOptions = {};
+  if (p.tag !== null) {
+    options.tag = p.tag;
+    options.renotify = p.tier !== "quiet";
+  }
+  if (p.tier === "quiet") options.silent = true;
+  if (p.tier === "loud") options.requireInteraction = true;
+  if (p.timestamp !== null) options.timestamp = p.timestamp;
+  return options;
 }
 
 function hasDeliveryRef(raw: unknown): raw is { binding?: unknown; eventId?: unknown } {
@@ -142,17 +170,13 @@ async function showPush(p: Payload, ref: DeliveryRef | null, generation: number)
   const focused = windows.some((w) => w.focused && w.visibilityState === "visible");
   const tasks: Promise<void>[] = [updateBadge(p.badge)];
   if (!(focused && maySkipNotification())) {
-    // NotificationOptions lacks renotify in the DOM lib; it makes a replaced (same tag) notification alert again.
-    const options: NotificationOptions & { renotify?: boolean } = {
+    const options: ShowOptions = {
+      ...tierOptions(p),
       body: p.body,
       icon: ICON,
-      badge: ICON,
+      badge: BADGE,
       data: ref === null ? { url: p.url, tag: p.tag } : { ...ref, tag: p.tag },
     };
-    if (p.tag !== null) {
-      options.tag = p.tag;
-      options.renotify = true;
-    }
     tasks.push(showReplacing(p.title, options, p.tag, generation));
   }
   await Promise.all(tasks);

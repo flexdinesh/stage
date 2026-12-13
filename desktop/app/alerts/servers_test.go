@@ -143,14 +143,15 @@ func TestTwoServers(t *testing.T) {
 	if !slices.Equal(ids, []string{"local/task-7", "s-box/task-7"}) {
 		t.Fatalf("shows %v", ids)
 	}
-	titles := map[string]string{}
+	// With two servers the server's name leads the body; the title stays the row's subject.
+	bodies := map[string]string{}
 	m.sink.mu.Lock()
 	for _, n := range m.sink.shows {
-		titles[n.ID] = n.Title
+		bodies[n.ID] = n.Title + " | " + n.Body
 	}
 	m.sink.mu.Unlock()
-	if titles["local/task-7"] != "This machine · Needs input" || titles["s-box/task-7"] != "Box · Needs input" {
-		t.Errorf("titles %v", titles)
+	if !strings.HasPrefix(bodies["local/task-7"], "Needs input | This machine: ") || !strings.HasPrefix(bodies["s-box/task-7"], "Needs input | Box: ") {
+		t.Errorf("notes %v", bodies)
 	}
 	if server, path := m.svc.Target("s-box/task-7"); server != "s-box" || path != "/tasks/7" {
 		t.Errorf("Target = %q %q", server, path)

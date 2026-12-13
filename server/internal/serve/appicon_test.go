@@ -31,6 +31,7 @@ func TestAppIconRoutes(t *testing.T) {
 		"/icons/icon-192.png":          "image/png",
 		"/icons/icon-maskable-512.png": "image/png",
 		"/icons/apple-touch-icon.png":  "image/png",
+		"/icons/badge-96.png":          "image/png",
 	} {
 		if res := get(path); res.StatusCode != 200 || res.Header.Get("Content-Type") != typ || res.Header.Get("ETag") == "" {
 			t.Fatalf("%s: %d %v", path, res.StatusCode, res.Header)

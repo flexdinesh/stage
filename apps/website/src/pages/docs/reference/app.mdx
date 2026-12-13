@@ -121,6 +121,9 @@ Each event is toggleable in Settings > Notifications, grouped by subject. On a s
 - **Silent rows**: pre-existing external sessions waiting for input appear as silent current-state rows in the inbox when they have no recorded notification group. They add no unread event, push, toast or synthetic history. A recorded group replaces the silent row. Local Claude Code sessions waiting for input always appear this way and never notify. They sit last in the inbox, folded to a header with their count until you open it; a row offers Open, the resume command with a copy icon, or "Answer in Claude Code".
 - **Browser**: Web Push from the installable PWA. The app icon badge counts unread events on a shared server and what needs input on a personal server. Delivery needs a secure context, `http://localhost` or HTTPS ([HTTPS and push notifications](/docs/usage/server#https-and-push-notifications), [Phone](/docs/guides/phone)). **Send test** checks the device.
 - **Desktop app**: native OS notifications, also while the window is closed ([Desktop](/docs/usage/desktop)).
+- **What a notification says**: the task, tree or schedule title, then the event, the project and, when it ran on another machine, `on <machine>`. Needs input alerts with sound and, in desktop browsers, stays until you act on it. Failed and skipped schedules alert with sound. Completions, ready tasks, finished sessions and started schedules replace quietly, without sound.
+- **While you use Stage**: on the device in front, events show as toasts instead of system notifications. Your other devices stay quiet for completions and the like, and needs input or failures reach them after a minute, only if still unread.
+- **Get notified**: after your first task launch on a device where notifications are off, a card in the toast corner offers **Turn on** (or, on iPhone and iPad, explains adding Stage to the Home Screen). **Not now** hides it for good on that device.
 
 ## Settings
 

@@ -972,3 +972,31 @@ func TestPrefsCorruptFileLogged(t *testing.T) {
 		t.Errorf("logs = %v", logs)
 	}
 }
+
+// A note threads by its row's group and is silent for the quiet tier.
+func TestNoteGroupAndTier(t *testing.T) {
+	f := newFixture(t, cursorPrefs(5))
+	c := f.srv.next(t)
+	c.hello(5, false)
+	c.unread(0)
+	loud := row(6, "task-6", 0)
+	loud.Tier = "loud"
+	c.note(loud)
+	quiet := row(7, "tree-2", 0)
+	quiet.Tier = "quiet"
+	c.note(quiet)
+	f.barrier(c, 2, "task-6", "tree-2")
+	f.idle()
+	f.sink.mu.Lock()
+	shows := append([]Note(nil), f.sink.shows...)
+	f.sink.mu.Unlock()
+	if len(shows) != 2 {
+		t.Fatalf("shows = %+v", shows)
+	}
+	if shows[0].Group != "task-6" || shows[0].Silent {
+		t.Errorf("loud note = %+v", shows[0])
+	}
+	if shows[1].Group != "tree-2" || !shows[1].Silent {
+		t.Errorf("quiet note = %+v", shows[1])
+	}
+}

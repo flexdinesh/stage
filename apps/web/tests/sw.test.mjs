@@ -170,3 +170,34 @@ test("session teardown closes displayed notifications and discards an in-flight 
   assert.deepEqual(worker.badges, [2, 0]);
   assert.deepEqual(worker.messages, [{ type: "push" }]);
 });
+
+test("tiers set how loudly the alert shows, with the monochrome badge and the event time", async (t) => {
+  for (const [tier, want] of [
+    ["loud", { renotify: true, requireInteraction: true, silent: undefined }],
+    ["normal", { renotify: true, requireInteraction: undefined, silent: undefined }],
+    ["quiet", { renotify: false, requireInteraction: undefined, silent: true }],
+    [undefined, { renotify: true, requireInteraction: undefined, silent: undefined }],
+  ]) {
+    await t.test(String(tier), async () => {
+      const worker = runWorker({ respond: () => Response.json({ ...payload, tier, timestamp: 1794650400000 }) });
+      await worker.push(ref);
+      const [shown] = worker.shown;
+      assert.equal(shown.tag, payload.tag);
+      assert.equal(shown.renotify, want.renotify);
+      assert.equal(shown.requireInteraction, want.requireInteraction);
+      assert.equal(shown.silent, want.silent);
+      assert.equal(shown.badge, "/icons/badge-96.png");
+      assert.equal(shown.icon, "/icons/icon-192.png");
+      assert.equal(shown.timestamp, 1794650400000);
+    });
+  }
+});
+
+test("an unknown tier or bad timestamp falls back to a normal alert stamped by the browser", async () => {
+  const worker = runWorker({ respond: () => Response.json({ ...payload, tier: "shout", timestamp: -5 }) });
+  await worker.push(ref);
+  const [shown] = worker.shown;
+  assert.equal(shown.renotify, true);
+  assert.equal(shown.silent, undefined);
+  assert.equal(shown.timestamp, undefined);
+});

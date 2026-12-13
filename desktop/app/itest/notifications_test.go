@@ -434,7 +434,7 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		tk := a.launch(destination, "Notify live")
 		row, tk := a.needsInput(tk.ID)
 		live = tk
-		want := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Needs input", Body: "Notify live · " + projectTitle}
+		want := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Notify live", Body: "Needs input · " + projectTitle, Group: taskTag(tk.ID)}
 		waitUntil(t, "show "+want.ID, notifWait, func() bool { return slices.Contains(h.sink.notes(), want) })
 		if n := h.sink.notes(); len(n) != 1 {
 			t.Fatalf("shows %+v, want only %+v", n, want)
@@ -526,7 +526,7 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		h2 := open(t, prefs, e.sock, 0, &fg)
 		var want []alerts.Note
 		for _, r := range unread[len(unread)-3:] {
-			want = append(want, alerts.Note{ID: noteID(taskTag(*r.TaskID)), Title: "Needs input", Body: r.Title + " · " + projectTitle})
+			want = append(want, alerts.Note{ID: noteID(taskTag(*r.TaskID)), Title: r.Title, Body: "Needs input · " + projectTitle, Group: taskTag(*r.TaskID)})
 		}
 		want = append(want, alerts.Note{ID: noteID(alerts.SummaryID), Title: fmt.Sprintf("%d more in Stage", len(unread)-3), Body: "Open notifications"})
 		h2.waitSnapshot(t)
@@ -593,7 +593,7 @@ func TestNotificationsServerRestart(t *testing.T) {
 	h.waitSnapshot(t)
 	tk := a.launch(destination, "Notify restart")
 	row, _ := a.needsInput(tk.ID)
-	first := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Needs input", Body: "Notify restart · " + projectTitle}
+	first := alerts.Note{ID: noteID(taskTag(tk.ID)), Title: "Notify restart", Body: "Needs input · " + projectTitle, Group: taskTag(tk.ID)}
 	waitUntil(t, "show before restart", notifWait, func() bool { return slices.Contains(h.sink.notes(), first) })
 	if err := h.svc.Flush(); err != nil {
 		t.Fatal(err)
@@ -623,7 +623,7 @@ func TestNotificationsServerRestart(t *testing.T) {
 	}
 	a.do("GET", fmt.Sprintf("/api/tasks/%d/completion-preview", source.ID), nil, 200, &preview)
 	a.do("POST", fmt.Sprintf("/api/tasks/%d/complete", source.ID), map[string]any{"requestId": "restart-ready", "revision": preview.Revision, "evidenceVersion": preview.EvidenceVersion}, 200, nil)
-	want := alerts.Note{ID: noteID(taskTag(dependent.ID)), Title: "Ready to start", Body: "Ready after restart · " + projectTitle}
+	want := alerts.Note{ID: noteID(taskTag(dependent.ID)), Title: "Ready after restart", Body: "Ready to start · " + projectTitle, Group: taskTag(dependent.ID), Silent: true}
 	waitUntil(t, "ready after restart", notifWait, func() bool { return slices.Contains(h.sink.notes(), want) })
 	time.Sleep(500 * time.Millisecond)
 	if got := a.task(tk.ID).State; got != "needs_input" {

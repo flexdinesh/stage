@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
@@ -31,6 +32,34 @@ type Payload struct {
 	URL   string `json:"url"`
 	Tag   string `json:"tag"`
 	Badge int    `json:"badge"`
+	// Timestamp is when the event happened (Unix ms); 0 = now.
+	Timestamp int64 `json:"timestamp,omitempty"`
+	// Tier is how loudly devices alert (TierFor).
+	Tier Tier `json:"tier"`
+}
+
+// Tier is how loudly a device alerts for an event (docs/api.md "Push payload").
+type Tier string
+
+const (
+	// TierLoud alerts again, with sound, and stays on screen where the
+	// platform allows it: work blocked on the user.
+	TierLoud Tier = "loud"
+	// TierNormal alerts again with sound.
+	TierNormal Tier = "normal"
+	// TierQuiet replaces silently: news, not a request.
+	TierQuiet Tier = "quiet"
+)
+
+// TierFor is the fixed tier of each event.
+func TierFor(ev db.NotificationEvent) Tier {
+	switch ev {
+	case db.EventNeedsInput:
+		return TierLoud
+	case db.EventFailed, db.EventScheduleSkipped:
+		return TierNormal
+	}
+	return TierQuiet
 }
 
 // PushReference carries no work details through the push service. The worker
@@ -110,7 +139,16 @@ type Notifier struct {
 	Inbox *Hub
 	// SharedAccess records workspace events even when every recipient mutes them.
 	SharedAccess bool
+	// Presence holds or skips pushes while a client of the account is in
+	// active use (nil = always push at once).
+	Presence *Presence
+	// Hold is how long a loud or normal push waits while a client is active.
+	Hold time.Duration
+	held sync.WaitGroup
 }
+
+// DefaultHold is Hold for New.
+const DefaultHold = 60 * time.Second
 
 // FallbackSubject is the VAPID subject when STAGE_PUBLIC_URL is not https.
 const FallbackSubject = "https://github.com/flexdinesh/stage"
@@ -133,6 +171,8 @@ func New(store *db.Store, publicURL string, log *slog.Logger) *Notifier {
 		events:      make(chan event, queueSize),
 		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
 		SendTimeout: 20 * time.Second,
+		Presence:    NewPresence(),
+		Hold:        DefaultHold,
 	}
 }
 
@@ -256,13 +296,75 @@ func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification) {
 	n.sendAll(ctx, id, rec.Event, p)
 }
 
+// sendAll pushes event id to every eligible subscription, per account
+// (docs/api.md "Presence"): with no client of the account active, at once;
+// while one is, a quiet event is not pushed (its inbox, stream and badge
+// still update) and a loud or normal one is held for Hold, then pushed to
+// the account's subscriptions that are not active then, if still unread.
 func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEvent, p Payload) {
 	subs, err := n.store.ListPushSubscriptions(ctx)
 	if err != nil {
 		n.log.Warn("list push subscriptions", "err", err)
 		return
 	}
+	var users []int64
+	byUser := map[int64][]db.PushSubscription{}
 	for _, sub := range subs {
+		if _, ok := byUser[sub.UserID]; !ok {
+			users = append(users, sub.UserID)
+		}
+		byUser[sub.UserID] = append(byUser[sub.UserID], sub)
+	}
+	for _, user := range users {
+		subs := byUser[user]
+		if active, _ := n.presence(user); !active {
+			n.sendSubs(ctx, id, ev, p, subs, nil)
+			continue
+		}
+		if TierFor(ev) == TierQuiet {
+			continue
+		}
+		n.hold(ctx, func() {
+			if id != 0 {
+				if _, err := n.store.NotificationForDelivery(db.WithUser(ctx, user), id); err != nil {
+					return // read meanwhile (or gone): nothing to tell
+				}
+			}
+			_, here := n.presence(user)
+			n.sendSubs(ctx, id, ev, p, subs, here)
+		})
+	}
+}
+
+// presence reports user's active clients; none without a tracker.
+func (n *Notifier) presence(user int64) (bool, map[string]bool) {
+	if n.Presence == nil {
+		return false, nil
+	}
+	return n.Presence.Active(user)
+}
+
+// hold runs f after Hold unless ctx ends first.
+func (n *Notifier) hold(ctx context.Context, f func()) {
+	n.held.Add(1)
+	go func() {
+		defer n.held.Done()
+		t := time.NewTimer(n.Hold)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+			f()
+		}
+	}()
+}
+
+// sendSubs pushes to subs, skipping those whose endpoint is in skip.
+func (n *Notifier) sendSubs(ctx context.Context, id int64, ev db.NotificationEvent, p Payload, subs []db.PushSubscription, skip map[string]bool) {
+	for _, sub := range subs {
+		if skip[sub.Endpoint] {
+			continue
+		}
 		var message any = p
 		if sub.Binding != "" {
 			_, err := n.store.NotificationForDelivery(db.WithUser(ctx, sub.UserID), id)
@@ -340,23 +442,34 @@ var titles = map[db.NotificationEvent]string{
 
 // PayloadFor is the notification shown for a stored inbox row (Web Push and
 // GET /api/notifications/stream): task rows with a session open the task,
-// tree and schedule rows their page, session rows the inbox. The body ends
-// with "on <machine>" when machine is set (MachineNames).
+// tree and schedule rows their page, session rows the inbox. The title is
+// the row's subject (task, tree, schedule or session title); the body is the
+// event label, then the project, then "on <machine>" when machine is set
+// (MachineNames). A row without a title takes the label as its title.
 func PayloadFor(n db.Notification, badge int, machine string) Payload {
 	key := db.NotificationKey(n)
-	p := Payload{Title: titles[n.Event], Body: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge}
-	if n.ProjectTitle != nil {
-		p.Body += " · " + *n.ProjectTitle
+	kind, id, _ := strings.Cut(key, ":")
+	label := titles[n.Event]
+	if kind == "task" && n.Event == db.EventDone {
+		label = "Run finished"
+	}
+	p := Payload{Title: n.Title, URL: n.URL, Tag: db.TagForKey(key), Badge: badge, Tier: TierFor(n.Event)}
+	if !n.CreatedAt.IsZero() {
+		p.Timestamp = n.CreatedAt.UnixMilli()
+	}
+	parts := []string{label}
+	if strings.TrimSpace(n.Title) == "" {
+		p.Title, parts = label, nil
+	}
+	if n.ProjectTitle != nil && *n.ProjectTitle != "" {
+		parts = append(parts, *n.ProjectTitle)
 	}
 	if machine != "" {
-		p.Body += " · on " + machine
+		parts = append(parts, "on "+machine)
 	}
-	kind, id, _ := strings.Cut(key, ":")
+	p.Body = strings.Join(parts, " · ")
 	switch kind {
 	case "task":
-		if n.Event == db.EventDone {
-			p.Title = "Run finished"
-		}
 		if n.Event == db.EventNeedsInput || n.ExternalSessionID != nil {
 			p.URL = taskURL(id, n.Event)
 		}
@@ -372,9 +485,10 @@ func PayloadFor(n db.Notification, badge int, machine string) Payload {
 
 // MachineNames reads the machines once and names the machine a
 // notification's connection runs on, for its push body: "" while Stage has a
-// single machine (nothing to tell apart), for no connection (tree and
-// schedule rows, a task with no session yet), a removed machine, or when the
-// machines can't be read.
+// single machine (nothing to tell apart), for the main machine (the server's
+// own: unnamed means here, and only other machines need naming), for no
+// connection (tree and schedule rows, a task with no session yet), a
+// removed machine, or when the machines can't be read.
 func MachineNames(ctx context.Context, store *db.Store) func(connectionID int64) string {
 	ms, err := store.ListMachines(ctx)
 	if err != nil || len(ms) < 2 {
@@ -385,6 +499,9 @@ func MachineNames(ctx context.Context, store *db.Store) func(connectionID int64)
 			return ""
 		}
 		machine := store.ConnectionMachine(connectionID)
+		if machine == db.LocalMachine {
+			return ""
+		}
 		for _, m := range ms {
 			if m.ID == machine {
 				return m.Label
@@ -394,8 +511,12 @@ func MachineNames(ctx context.Context, store *db.Store) func(connectionID int64)
 	}
 }
 
-// payloadOf is PayloadFor with the machine of n's connection.
+// payloadOf is PayloadFor with the machine of n's connection. A row not
+// stored yet is stamped now.
 func (n *Notifier) payloadOf(ctx context.Context, row db.Notification, badge int) Payload {
+	if row.CreatedAt.IsZero() {
+		row.CreatedAt = time.Now()
+	}
 	return PayloadFor(row, badge, MachineNames(ctx, n.store)(row.ConnectionID))
 }
 
@@ -539,7 +660,7 @@ func (n *Notifier) SendTest(ctx context.Context, sessionID int64, endpoint strin
 }
 
 func testPayload(badge int) Payload {
-	return Payload{Title: "stage", Body: "Test notification", URL: "/settings", Tag: "test", Badge: badge}
+	return Payload{Title: "stage", Body: "Test notification", URL: "/settings", Tag: "test", Badge: badge, Tier: TierNormal}
 }
 
 func (n *Notifier) ResolvePush(ctx context.Context, sessionID int64, ref PushReference) (Payload, error) {

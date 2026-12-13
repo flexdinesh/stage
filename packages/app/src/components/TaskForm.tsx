@@ -40,6 +40,7 @@ import {
 } from "../lib/taskForm.ts";
 import { operationReason } from "../lib/launch.ts";
 import { LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
+import { useArmNotifyAsk } from "./NotifyAsk.tsx";
 import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { HarnessFields, harnessDefaults, incompatibleSettings } from "./HarnessFields.tsx";
@@ -248,6 +249,7 @@ function TaskFormDrawer({
   const [openedSchedule] = useState(schedule);
   const set = (patch: Partial<FormState>) => setS((prev) => ({ ...prev, ...patch }));
   const invalidate = useInvalidateWork();
+  const armNotifyAsk = useArmNotifyAsk();
   const existing = opened?.task ?? openedSchedule;
   const full = task === undefined || isFullyEditable(task);
   const source = existing ?? copySource;
@@ -404,6 +406,8 @@ function TaskFormDrawer({
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!blocked) save.mutate(undefined, { onSuccess: (saved) => {
+      // A new task created to start now is a launch from this device.
+      if (saved.kind === "task" && mode === "now" && task === undefined && copySource === undefined) armNotifyAsk();
       void invalidate();
       onSaved?.(saved);
       onClose();

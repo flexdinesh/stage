@@ -1805,17 +1805,28 @@ Body `{ "binding": string, "eventId": number }`, where zero represents a test. R
 ### Push payload
 The display payload is built from the stored inbox row, using the same fields as `GET /api/notifications/stream`. Personal Web Push carries it directly. Shared Web Push carries only `binding` and `eventId`. The worker redeems the reference before displaying or opening an alert. An offline or stale reference cannot display work details.
 ```json
-{ "title": "Needs input", "body": "Say OK · stage", "url": "/tasks/7", "tag": "task-7", "badge": 2 }
+{ "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tag": "task-7", "badge": 2, "timestamp": 1794650400000, "tier": "loud" }
 ```
-`body` is the row's title, then its project, then `on <machine>` while Stage lists more than one machine and the row's session connection runs on one of them ("Say OK · stage · on controlbox"); tree and schedule rows, and tasks with no session yet, name no machine.
+`title` is the row's subject: the task, tree, schedule or session title (a row without one takes the event label). `body` is the event label (Needs input, Failed, Ready to start, Task completed, Tree completed, Schedule started, Schedule skipped, Session finished; an older task `done` row reads Run finished), then the project, then `on <machine>` while Stage lists more than one machine and the row's session connection runs on a machine other than the main one ("Needs input · stage · on studio"). The main machine (the server's own) is never named, so a named machine always means another one. Tree and schedule rows, and tasks with no session yet, name no machine. `timestamp` is when the event happened (Unix ms).
+`tier` is how loudly devices alert: `loud` for needs input (alerts again, with sound; the service worker sets `requireInteraction`, which keeps it on screen on desktop Chromium), `normal` for failed and schedule skipped (alerts again, with sound), `quiet` for everything else (task and tree completed, ready, session finished, schedule started: replaces silently, `silent`, no `renotify`). The test notification is `normal`.
 Needs-input payloads open their task or the inbox. Open in T3 continues the conversation.
-`tag` replaces an older notification for the same task (`task-<id>`), tree (`tree-<id>`), schedule (`schedule-<id>`) or external session (`session-<connectionId>:<externalSessionId>`). The service worker sets `renotify` to alert again and closes shown notifications with the same tag on iOS. TTL is 24 hours. Urgency is `high` for needs input and `normal` otherwise. The push service retains the latest pending message for a topic, derived from the tag and, in shared access, the binding.
+`tag` replaces an older notification for the same task (`task-<id>`), tree (`tree-<id>`), schedule (`schedule-<id>`) or external session (`session-<connectionId>:<externalSessionId>`). The service worker sets `renotify` for `loud` and `normal` tiers to alert again and closes shown notifications with the same tag on iOS. Its `badge` is `/icons/badge-96.png`, a white step mark on transparent that Android masks to a silhouette. TTL is 24 hours. Urgency is `high` for needs input and `normal` otherwise. The push service retains the latest pending message for a topic, derived from the tag and, in shared access, the binding.
 
 Clear on view: opening a task, tree or schedule page closes its `task-<id>`, `tree-<id>` or `schedule-<id>` system notification and marks group `task:<id>`, `tree:<id>` or `schedule:<id>` read; opening session detail closes its `session-<connectionId>:<externalSessionId>` notification and the related task notification when present, and marks those groups read (`POST /api/notifications/read` with `groups`). Clicking a notification opens one of these pages. Opening the notifications inbox closes all of them but marks nothing read: the inbox reads a group when its row is opened or acted on (Open in the harness, Start, Answer, an approval) or by its Mark read button (`groups`), and everything by Mark all read (`upTo` = `latestId`).
 
 Cross-device clear: each device closes shown `task-*` and `session-*` notifications after those groups have been read on the same account. The service worker reconciles after a push, the app reconciles on load and when it becomes visible, and desktop reconciles on each SSE `unread` event. OS dismissal is best effort. WebKit can defer closing recent alerts until a later sync. The account lifecycle also clears device alerts and badges when the host detects logout or session replacement.
 
-When a window is focused and visible on Chromium, the app shows an in-app toast. Safari and Firefox show the system notification for authorized pushes. The service worker updates the app badge and posts `{ "type": "push" }` to open windows so they refetch.
+When a window is focused and visible on Chromium, the app shows an in-app toast. Safari and Firefox show the system notification for authorized pushes. The service worker updates the app badge and posts `{ "type": "push" }` to open windows so they refetch. Presence (below) keeps pushes away from a device in active use, so a focused Safari or Firefox window shows the toast alone.
+
+### `POST /api/presence`
+Body `{ "clientId": string, "active": boolean, "endpoint"?: string }`. A human client (browser tab, installed app, desktop app window) reports whether it is in active use: visible and focused. `clientId` (at most 64 characters) is random per page load; `endpoint` is the client's push subscription endpoint, when it has one. Clients send `active: true` every 20 seconds while visible and focused, and at once on focus or visibility changes, and `active: false` when they blur, hide or unload. An active report lasts 45 seconds. Passive: it never extends a browser session. 204, or 400 for a missing `clientId` or `active`. Presence lives in server memory only; a restart forgets it until the next heartbeat.
+
+### Presence
+Per account (the owner in personal mode), Web Push follows presence when the server records the event:
+- No client of the account active: every eligible subscription at once.
+- A client active, `quiet` tier: no push to any of the account's devices. The inbox, stream, toast and the active device's badge still update.
+- A client active, `loud` or `normal` tier: the push waits 60 seconds. Then, if the event is still unread for that account, it goes to each subscription whose endpoint is not active at that moment. A held push is lost if the server restarts during the wait; the inbox keeps the event.
+Desktop native notifications are not affected: they follow their own window focus rule ([desktop.md](desktop.md#notifications)). Test notifications always send.
 
 ## Notifications inbox
 
@@ -1871,7 +1882,7 @@ Cursor = a notification id: `Last-Event-ID` (reconnect) wins over `?after`. No c
 Events, in order:
 - `hello` (`id: <cursor>`): `{ "latestId": number, "reset": boolean }`. `latestId` = newest id at connect (0 when empty).
 - `gap` (no id): `{}`, sent when more than 100 rows follow the cursor; only the newest 100 are replayed.
-- `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Needs input", "body": "Say OK · stage", "url": "/tasks/7" }`. `tag`, `title`, `body` and `url` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
+- `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud" }`. `tag`, `title`, `body`, `url` and `tier` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
 - `unread` (no id) carries `{ "tags": string[], "badge": number }` with the recipient's unread tags and displayed badge count. Sent once after replay, then on changes.
 - `access-ended` (no id) carries `{}` and terminates a shared stream when its session loses access. The host clears that session's badge, alerts, and reconnect cursor. A reconnect without valid credentials returns 401.
 

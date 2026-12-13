@@ -69,6 +69,7 @@ type streamRow struct {
 	Title     string    `json:"title"`
 	Body      string    `json:"body"`
 	URL       string    `json:"url"`
+	Tier      string    `json:"tier"`
 }
 
 func decodeEvent[T any](t *testing.T, ev sseEvent, name string) T {
@@ -129,7 +130,7 @@ func TestNotificationStreamNoCursorThenLive(t *testing.T) {
 	id := insertDone(t, e, "ext-2")
 	ev := nextSSE(t, events, true)
 	row := decodeEvent[streamRow](t, ev, "notification")
-	if row.ID != id || ev.id != fmt.Sprint(id) || row.Tag != "session-1:ext-2" || row.Title != "Session finished" {
+	if row.ID != id || ev.id != fmt.Sprint(id) || row.Tag != "session-1:ext-2" || row.Body != "Session finished" {
 		t.Fatalf("live row %+v id %s", row, ev.id)
 	}
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, events, true), "unread"); fmt.Sprint(u.Tags) != "[session-1:ext-1 session-1:ext-2]" {
@@ -177,7 +178,7 @@ func TestNotificationStreamReplay(t *testing.T) {
 	ev := nextSSE(t, events, true)
 	got := decodeEvent[streamRow](t, ev, "notification")
 	want := streamRow{ID: taskRow, Event: "needs_input", Read: false, Tag: fmt.Sprintf("task-%d", tk.ID),
-		Title: "Needs input", Body: "Say OK · " + project, URL: fmt.Sprintf("/tasks/%d/session", tk.ID)}
+		Title: "Say OK", Body: "Needs input · " + project, URL: fmt.Sprintf("/tasks/%d/session", tk.ID), Tier: "loud"}
 	if got.CreatedAt.IsZero() || ev.id != fmt.Sprint(taskRow) {
 		t.Fatalf("createdAt/id %+v %s", got, ev.id)
 	}
@@ -185,7 +186,7 @@ func TestNotificationStreamReplay(t *testing.T) {
 	if got != want {
 		t.Fatalf("task row %+v, want %+v", got, want)
 	}
-	if got := decodeEvent[streamRow](t, nextSSE(t, events, true), "notification"); got.ID != extRow || got.URL != "/?inbox" || got.Body != "ext-2" {
+	if got := decodeEvent[streamRow](t, nextSSE(t, events, true), "notification"); got.ID != extRow || got.URL != "/?inbox" || got.Title != "ext-2" || got.Body != "Session finished" {
 		t.Fatalf("thread row %+v", got)
 	}
 	u := decodeEvent[unreadEvent](t, nextSSE(t, events, true), "unread")

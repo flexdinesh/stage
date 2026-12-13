@@ -20,6 +20,7 @@ import type { Badge, Harness, Notification, NotificationEvent, NotificationGroup
 import { folderName, sessionRowTitle, type SessionAction } from "../lib/harnesses.ts";
 import { pushFooterNote } from "../lib/push.ts";
 import { newToastEvents, reconcileToasts } from "../lib/notification-toasts.ts";
+import { presenceReporter } from "../lib/presence.ts";
 import { notificationEventLabel, notificationEventTone, notificationPath, notificationSubject, type NotificationSubject } from "../lib/notification-events.ts";
 import { IconBell, IconCheck, IconClose } from "./icons.tsx";
 import { NotificationEventBadge, TaskStateBadge } from "./StateBadge.tsx";
@@ -53,6 +54,7 @@ import { useSessionAction } from "../lib/hostState.ts";
 import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
+import { NotifyAskCard } from "./NotifyAsk.tsx";
 import { canStart } from "../lib/tasks.ts";
 import { inboxRows, mergeInboxPages, newCount, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
 
@@ -156,6 +158,46 @@ export function usePushRefresh() {
       }),
     [notifications, qc],
   );
+}
+
+/**
+ * Presence (docs/api.md "Presence"): while this client is visible and focused, the server holds or skips pushes to the
+ * account's other devices, and keeps them away from this one, whose toasts already show the events.
+ */
+export function usePresence() {
+  const api = useApi();
+  const { notifications } = usePlatform();
+  useEffect(() => {
+    // Random per page load; not a credential. Math.random: randomUUID needs a secure context, and Stage may run on http.
+    const clientId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    const reporter = presenceReporter({
+      report(active) {
+        void (async () => {
+          const endpoint = active ? ((await notifications?.endpoint?.()) ?? null) : null;
+          await api.reportPresence(endpoint === null ? { clientId, active } : { clientId, active, endpoint });
+        })().catch(() => undefined);
+      },
+      isActive: () => document.visibilityState === "visible" && document.hasFocus(),
+      every(fn, ms) {
+        const id = window.setInterval(fn, ms);
+        return () => window.clearInterval(id);
+      },
+    });
+    const update = () => reporter.update();
+    const stop = () => reporter.stop();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    window.addEventListener("pagehide", stop);
+    reporter.update();
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      window.removeEventListener("pagehide", stop);
+      reporter.stop();
+    };
+  }, [api, notifications]);
 }
 
 /**
@@ -299,6 +341,7 @@ export function NotificationToasts({ onOpenInbox }: { onOpenInbox: () => void })
       {shown.map((n) => (
         <Toast key={n.id} n={n} onDismiss={() => dismiss(n.id)} />
       ))}
+      <NotifyAskCard />
     </div>
   );
 }

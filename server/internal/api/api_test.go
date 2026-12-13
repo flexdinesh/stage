@@ -1726,3 +1726,20 @@ func TestTaskDetailSessionOperations(t *testing.T) {
 		t.Fatalf("cleared session operations %+v", cleared.SessionOperations)
 	}
 }
+
+// POST /api/presence records the caller's active client for push holding.
+func TestPresence(t *testing.T) {
+	e := newEnv(t)
+	e.must("POST", "/api/presence", map[string]any{"clientId": "tab-1", "active": true, "endpoint": "https://push.example/a"}, 204, nil)
+	active, here := e.push.Presence.Active(db.DefaultUser)
+	if !active || !here["https://push.example/a"] {
+		t.Fatalf("active %v endpoints %v", active, here)
+	}
+	e.must("POST", "/api/presence", map[string]any{"clientId": "tab-1", "active": false}, 204, nil)
+	if active, _ := e.push.Presence.Active(db.DefaultUser); active {
+		t.Fatal("still active after leaving")
+	}
+	e.must("POST", "/api/presence", map[string]any{"active": true}, 400, nil)
+	e.must("POST", "/api/presence", map[string]any{"clientId": "tab-1"}, 400, nil)
+	e.must("POST", "/api/presence", map[string]any{"clientId": strings.Repeat("x", 65), "active": true}, 400, nil)
+}

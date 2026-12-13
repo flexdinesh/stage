@@ -25,7 +25,13 @@ type Item struct {
 	Body  string
 	// URL is the app path the server suggests (validated by Target).
 	URL string
+	// Tier is how loudly to alert: loud, normal or quiet (docs/api.md
+	// "Push payload"); "" from an older server alerts like normal.
+	Tier string
 }
+
+// TierQuiet is the tier shown without sound.
+const TierQuiet = "quiet"
 
 // Note tags with a fixed meaning. OS notification IDs are
 // "<server id>/<tag>" (local/task-7, local/summary), except TestID.
