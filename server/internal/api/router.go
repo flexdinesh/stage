@@ -103,10 +103,47 @@ type server struct {
 	// mux is the /api route table (what the agent gateway route serves).
 	mux            *http.ServeMux
 	setupMutations sync.Map
+	// routes records each authorized pattern's audience and team class
+	// (docs/api.md "Team selection").
+	routes map[string]routeInfo
+}
+
+// routeInfo is one authorized route's audience and, separately, what it
+// needs of the team selection.
+type routeInfo struct {
+	audience routeScope
+	team     routeTeam
+}
+
+// accountRoutes are the product-router routes that neither require nor
+// honor a team: the caller's own account and agent setup.
+var accountRoutes = map[string]bool{
+	"GET /api/me":          true,
+	"GET /api/agent-setup": true,
+}
+
+// queryRoutes are the scoped GETs that browsers issue without custom
+// headers, so they also take ?teamId= (ADR 0033 "Wire contract").
+var queryRoutes = map[string]bool{
+	"GET /api/projects/{id}/events": true,
+	"GET /api/notifications/stream": true,
+	"GET /api/attachments/{id}":     true,
+}
+
+// authorizeRoute records a route's classification and authorizes it.
+func (s *server) authorizeRoute(pattern string, scope routeScope, rt routeTeam, next http.HandlerFunc) http.HandlerFunc {
+	s.routes[pattern] = routeInfo{scope, rt}
+	return s.authorize(scope, rt, next)
 }
 
 // NewRouter returns the /api handler.
 func NewRouter(deps Deps) http.Handler {
+	_, h := newRouter(deps)
+	return h
+}
+
+// newRouter builds the server and its /api handler.
+func newRouter(deps Deps) (*server, http.Handler) {
 	s := &server{Deps: deps, log: deps.Logger}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -123,8 +160,16 @@ func NewRouter(deps Deps) http.Handler {
 	}
 	mux := http.NewServeMux()
 	s.mux = mux
+	s.routes = map[string]routeInfo{}
 	handle := func(scope routeScope, pattern string, fn func(http.ResponseWriter, *http.Request) error) {
-		mux.HandleFunc(pattern, s.authorize(scope, func(w http.ResponseWriter, r *http.Request) {
+		rt := routeTeam{class: teamScoped}
+		switch {
+		case accountRoutes[pattern]:
+			rt.class = teamNone
+		case queryRoutes[pattern]:
+			rt.class = teamQueried
+		}
+		mux.HandleFunc(pattern, s.authorizeRoute(pattern, scope, rt, func(w http.ResponseWriter, r *http.Request) {
 			if err := fn(w, r); err != nil {
 				s.writeErr(w, r, err)
 			}
@@ -345,13 +390,13 @@ func NewRouter(deps Deps) http.Handler {
 	passive("GET /api/notifications/unread-tags", s.unreadNotificationTags)
 	passive("GET /api/notifications/stream", s.streamNotifications)
 
-	mux.HandleFunc("/api/", s.authorize(humanRoute, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/", s.authorizeRoute("/api/", humanRoute, routeTeam{class: teamNone}, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	}))
 	// Every response names the API contract version; clients refuse a
 	// server whose version differs from theirs.
 	apiVersion := strconv.Itoa(buildinfo.APIVersion)
-	return RejectMachineTokens(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return s, RejectMachineTokens(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(buildinfo.APIVersionHeader, apiVersion)
 		mux.ServeHTTP(w, r)
 	}))

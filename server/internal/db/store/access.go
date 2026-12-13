@@ -258,6 +258,10 @@ type TeamAccess interface {
 	ActiveMembership(ctx context.Context, teamID, userID int64) (TeamMembership, error)
 	// AccountMemberships lists an account's effective memberships by team.
 	AccountMemberships(ctx context.Context, userID int64) ([]TeamMembership, error)
+	// HasRemovedMembership reports whether the account has any membership
+	// row in the removed status. Request scoping (#892) never infers a sole
+	// team for such an account.
+	HasRemovedMembership(ctx context.Context, userID int64) (bool, error)
 	// TeamMemberships lists every stored membership of a team by user.
 	TeamMemberships(ctx context.Context, teamID int64) ([]TeamMembership, error)
 	// PutMembership inserts or updates one membership, leaving the account's

@@ -184,7 +184,7 @@ func writeAccessError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *server) authorize(scope routeScope, next http.HandlerFunc) http.HandlerFunc {
+func (s *server) authorize(scope routeScope, rt routeTeam, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.Access == nil {
 			if _, ok := principal.From(r.Context()); !ok {
@@ -193,6 +193,14 @@ func (s *server) authorize(scope routeScope, next http.HandlerFunc) http.Handler
 					stamp := db.WorkAttribution(ctx)
 					stamp.Actor.Kind = "agent"
 					ctx = db.WithAttribution(ctx, stamp)
+				}
+				r = r.WithContext(ctx)
+			}
+			if s.Teams.Enabled() {
+				ctx, err := s.personalScope(r.Context(), rt)
+				if err != nil {
+					writeTeamError(w, err)
+					return
 				}
 				r = r.WithContext(ctx)
 			}
@@ -224,8 +232,30 @@ func (s *server) authorize(scope routeScope, next http.HandlerFunc) http.Handler
 			accessError(w, http.StatusForbidden, "principal_forbidden", "Your credential does not allow this operation.")
 			return
 		}
+		if s.Teams.Enabled() {
+			if ctx, err = s.Access.resolveTeam(ctx, r, rt); err != nil {
+				writeTeamError(w, err)
+				return
+			}
+		}
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// personalScope gives personal mode's scoped routes the implicit default
+// team on a Teams server. Selectors are ignored: personal mode has one team.
+func (s *server) personalScope(ctx context.Context, rt routeTeam) (context.Context, error) {
+	switch rt.class {
+	case teamUnclassified:
+		return ctx, auth.ErrTeamForbidden
+	case teamScoped, teamQueried:
+		if _, ok := teamFrom(ctx); ok {
+			return ctx, nil
+		}
+		t, err := s.personalTeam(ctx)
+		return withTeam(ctx, t), err
+	}
+	return ctx, nil
 }
 
 // MCP authorizes the outer request and gives tool calls agent authority.
@@ -250,6 +280,14 @@ func (a *Access) MCP(next http.Handler) http.Handler {
 			if c, ok := credentialFrom(ctx); ok && c.identity.Session.Audience == store.SessionCLI {
 				accessError(w, http.StatusForbidden, "principal_forbidden", "Use an agent credential to connect to Stage MCP.")
 				return
+			}
+			if a.service.Teams().Enabled() {
+				// The tool calls' own routes gate unconverted data; the
+				// session is pinned to this one verified team.
+				if ctx, err = a.resolveTeam(ctx, r, routeTeam{class: teamScoped, converted: true}); err != nil {
+					writeTeamError(w, err)
+					return
+				}
 			}
 			// guard.Policy already checked the Host and Origin on the
 			// configured proxy upstream. The SDK should not reapply its
@@ -288,13 +326,24 @@ func (w privateMCPResponse) FlushError() error {
 	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
-// watchSession ends an authenticated stream on expiry or revocation.
-// Passive checks do not extend browser idle time.
+// watchSession ends an authenticated stream on expiry or revocation, and on
+// a Teams server when its pinned team's membership ends. Passive checks do
+// not extend browser idle time.
 func (a *Access) watchSession(ctx context.Context) (context.Context, func()) {
 	check := gatewayCheck(ctx)
 	if c, ok := credentialFrom(ctx); ok {
 		check = func(ctx context.Context) error {
 			_, err := a.service.Authenticate(ctx, c.token, c.identity.Session.Audience, false)
+			return err
+		}
+	}
+	if team, ok := teamFrom(ctx); ok && check != nil {
+		credential := check
+		check = func(ctx context.Context) error {
+			if err := credential(ctx); err != nil {
+				return err
+			}
+			_, err := a.verifyTeam(withTeam(ctx, team), team.ID)
 			return err
 		}
 	}
@@ -327,7 +376,7 @@ func (s *server) accessHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	ctx, err := s.Access.authRequest(r, false)
-	if actor, _ := principal.From(ctx); !s.Access.Pending() && err == nil && actor.IsHuman() {
+	if actor, _ := principal.From(ctx); !s.Access.Pending() && err == nil && actor.IsHuman() && s.fullHealth(ctx) {
 		s.health(w, r.WithContext(ctx))
 		return
 	}
@@ -345,6 +394,27 @@ func (s *server) accessHealth(w http.ResponseWriter, r *http.Request) {
 		health["status"], health["db"], status = "error", "error", http.StatusServiceUnavailable
 	}
 	writeJSON(w, status, health)
+}
+
+// fullHealth reports whether an admitted person may read the harness
+// summaries and errors in GET /api/health. On a Teams server they describe
+// machine 1, a default-team machine until #893, so only active default-team
+// members see them; everyone else gets the public subset. Health takes no
+// team selector.
+func (s *server) fullHealth(ctx context.Context) bool {
+	if !s.Teams.Enabled() {
+		return true
+	}
+	c, ok := credentialFrom(ctx)
+	if !ok {
+		return false
+	}
+	def, err := s.Access.service.DefaultTeam(ctx)
+	if err != nil {
+		return false
+	}
+	_, err = s.Access.service.ResolveMembership(ctx, auth.Actor{UserID: c.identity.Account.ID, Audience: c.identity.Session.Audience}, def.TeamID)
+	return err == nil
 }
 
 func validBrowserWrite(a *Access, r *http.Request) bool {
