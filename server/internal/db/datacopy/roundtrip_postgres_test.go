@@ -47,6 +47,15 @@ var seedSQL = []string{
 	`INSERT INTO access_audit (action, actor_user_id, grant_id, created_at)
 	  SELECT 'invite_issued', issuer_user_id, id, '2026-11-01T00:00:00.000000Z'
 	  FROM auth_grants WHERE purpose = 'invite'`,
+	// Teams: the default team (1) from migration 0081, a second team (3) and
+	// a deleted top team ID (4) Postgres must not reissue; user 2 is a
+	// disabled default team member and a removed Rød admin.
+	`INSERT INTO teams (id, name, created_at) VALUES (3, 'Rød ✓', '2026-11-05T00:00:00.000001Z'), (4, 'Gone', '2026-11-05T00:00:00.000000Z')`,
+	`DELETE FROM teams WHERE id = 4`,
+	`UPDATE installation_teams SET reconciled_at = '2026-11-06T00:00:00.000000Z' WHERE id = 1`,
+	`INSERT INTO team_memberships (team_id, user_id, role, status, generation, created_at, updated_at) VALUES
+	  (1, 2, 'member', 'active', 1, '2026-11-05T00:00:00.000000Z', '2026-11-05T00:00:00.000000Z'),
+	  (3, 2, 'admin', 'removed', 3, '2026-11-05T00:00:00.000000Z', '2026-11-06T00:00:00.123456Z')`,
 	`INSERT INTO machines (id, label, created_by_user_id, last_seen_at, version, update_policy) VALUES (2, 'worker', 2, '2026-11-02T10:00:00.000001Z', '1.2.3', 'auto')`,
 	`INSERT INTO machine_tokens (machine_id, secret_hash) VALUES (2, X'00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF')`,
 	`INSERT INTO pairing_codes (secret_hash, label, created_by_user_id, expires_at, redeemed_at, machine_id) VALUES (X'FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00FF00', 'pair', 1, '2026-11-03T00:00:00.000000Z', '2026-11-02T23:00:00.500000Z', 2)`,
@@ -298,6 +307,31 @@ func TestRoundTrip(t *testing.T) {
 		if err != nil || v != "test verifier" {
 			t.Fatal("restored verifier missing or changed")
 		}
+		team, err := r.DefaultTeam(ctx)
+		if err != nil || team.ID != 1 || team.Name != "Default" {
+			t.Fatalf("restored default team = %+v, %v", team, err)
+		}
+		at, err := r.TeamsReconciledAt(ctx)
+		if err != nil || at == nil || !at.Equal(time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("restored reconciliation marker = %v, %v", at, err)
+		}
+		m, err := r.Membership(ctx, 3, 2)
+		if err != nil || m.Role != store.TeamAdmin || m.Status != store.MembershipRemoved || m.Generation != 3 ||
+			!m.UpdatedAt.Equal(time.Date(2026, 11, 6, 0, 0, 0, 123456000, time.UTC)) {
+			t.Fatalf("restored membership = %+v, %v", m, err)
+		}
+		if _, err := r.ActiveMembership(ctx, 1, 2); !errors.Is(err, db.ErrNotFound) {
+			t.Fatalf("restored disabled account holds an effective membership: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.WriteAccess(ctx, func(r store.Access) error {
+		team, err := r.InsertTeam(ctx, "New", time.Now())
+		if err != nil || team.ID != 5 {
+			t.Fatalf("new team after copy = %+v, %v; want ID 5, past the deleted 4", team, err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -480,6 +514,13 @@ func TestRoundTripSeededTarget(t *testing.T) {
 	if users != 2 {
 		t.Fatalf("users %d, want the source's 2", users)
 	}
+	var teams, members int
+	if err := dst.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM teams), (SELECT count(*) FROM team_memberships)`).Scan(&teams, &members); err != nil {
+		t.Fatal(err)
+	}
+	if teams != 2 || members != 3 {
+		t.Fatalf("teams %d, memberships %d; want the source's 2 and 3", teams, members)
+	}
 	got, err := db.NewStore(dst).ConfigureAccess(ctx, nil)
 	if err != nil || got.ID != "installation-01" || got.Mode != store.AccessClaimed {
 		t.Fatalf("copied installation = %+v, %v", got, err)
@@ -509,6 +550,39 @@ func TestRefusals(t *testing.T) {
 				return d
 			},
 			want: "holds data (table users)",
+		},
+		"extra team": {
+			source: func(t *testing.T) string { return sourceDB(t, head) },
+			target: func(t *testing.T) *postgres.DB {
+				d := pgtest.Engine(t)
+				if _, err := d.Pool().Exec(ctx, `INSERT INTO teams (id, name, created_at) VALUES (2, 'Red', now())`); err != nil {
+					t.Fatal(err)
+				}
+				return d
+			},
+			want: "holds data (table teams)",
+		},
+		"changed default membership": {
+			source: func(t *testing.T) string { return sourceDB(t, head) },
+			target: func(t *testing.T) *postgres.DB {
+				d := pgtest.Engine(t)
+				if _, err := d.Pool().Exec(ctx, `UPDATE team_memberships SET generation = 2 WHERE user_id = 1`); err != nil {
+					t.Fatal(err)
+				}
+				return d
+			},
+			want: "holds data (table team_memberships)",
+		},
+		"reconciled target": {
+			source: func(t *testing.T) string { return sourceDB(t, head) },
+			target: func(t *testing.T) *postgres.DB {
+				d := pgtest.Engine(t)
+				if _, err := d.Pool().Exec(ctx, `UPDATE installation_teams SET reconciled_at = now()`); err != nil {
+					t.Fatal(err)
+				}
+				return d
+			},
+			want: "holds data (table installation_teams)",
 		},
 		"seed row changed key": {
 			source: func(t *testing.T) string { return sourceDB(t, head) },

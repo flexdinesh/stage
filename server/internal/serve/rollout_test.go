@@ -1,10 +1,14 @@
 package serve_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/serve"
 )
 
@@ -113,4 +117,91 @@ func TestRolloutTeamsKeepsSharedBoot(t *testing.T) {
 // once.
 func TestRolloutTeamsClaimResumesWorkOnce(t *testing.T) {
 	sharedClaimResumesWorkOnce(t, serve.RunTeams)
+}
+
+// Only a Teams v1 server runs the one-time Teams reconciliation: a legacy
+// boot leaves it pending; the first Teams boot maps accounts written by
+// legacy paths after the migration onto the default team; later boots, on
+// either path, never recreate a membership removed since.
+func TestRolloutTeamsStartupReconcilesOnce(t *testing.T) {
+	short := isolate(t)
+	c := cfg(t, t.TempDir(), "unix:"+filepath.Join(short, "r.sock"))
+	boot := func(run runFunc) {
+		t.Helper()
+		i := startRun(t, run, c, newT3(), quiet())
+		if err := i.stop(t); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onDisk := func(fn func(*db.Store, store.Team)) {
+		t.Helper()
+		disk, err := sqlite.Open(t.Context(), filepath.Join(c.DataDir, sqlite.DBFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer disk.Close()
+		s := db.NewStore(disk)
+		var team store.Team
+		if err := s.ReadAccess(t.Context(), func(r store.Access) error {
+			team, err = r.DefaultTeam(t.Context())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		fn(s, team)
+	}
+	membership := func(s *db.Store, team, user int64) (store.TeamMembership, *time.Time) {
+		t.Helper()
+		var m store.TeamMembership
+		var at *time.Time
+		if err := s.ReadAccess(t.Context(), func(r store.Access) error {
+			var err error
+			if m, err = r.Membership(t.Context(), team, user); err != nil && !errors.Is(err, db.ErrNotFound) {
+				return err
+			}
+			at, err = r.TeamsReconciledAt(t.Context())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return m, at
+	}
+
+	boot(serve.Run)
+	onDisk(func(s *db.Store, team store.Team) {
+		if _, at := membership(s, team.ID, db.DefaultUser); at != nil {
+			t.Fatalf("legacy boot reconciled at %v", at)
+		}
+	})
+	// A legacy account write after the migration.
+	legacyWrite, err := sqlite.Open(t.Context(), filepath.Join(c.DataDir, sqlite.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacyWrite.Exec(`INSERT INTO users(id, display_name, email, email_key, role) VALUES (7, 'Ada', 'ada@example.test', 'ada@example.test', 'admin')`); err != nil {
+		t.Fatal(err)
+	}
+	legacyWrite.Close()
+
+	boot(serve.RunTeams)
+	onDisk(func(s *db.Store, team store.Team) {
+		m, at := membership(s, team.ID, 7)
+		if at == nil || m.Role != store.TeamAdmin || m.Status != store.MembershipActive {
+			t.Fatalf("Teams boot: membership %+v, marker %v", m, at)
+		}
+		if err := s.WriteAccess(t.Context(), func(r store.Access) error {
+			_, err := r.PutMembership(t.Context(), store.TeamMembership{TeamID: team.ID, UserID: 7, Role: store.TeamAdmin, Status: store.MembershipRemoved}, time.Now())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, run := range []runFunc{serve.RunTeams, serve.Run} {
+		boot(run)
+		onDisk(func(s *db.Store, team store.Team) {
+			if m, _ := membership(s, team.ID, 7); m.Status != store.MembershipRemoved {
+				t.Fatalf("a later boot recreated a removed membership: %+v", m)
+			}
+		})
+	}
 }

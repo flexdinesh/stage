@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -69,13 +70,19 @@ const (
 // never receives the raw credential.
 type TokenDigest [32]byte
 
+// AuthSession is a credential. TeamID and MembershipGeneration bind an
+// agent credential to one team membership generation (#892); both are nil
+// for browser and CLI sessions and for legacy agent credentials, which
+// never carry team access.
 type AuthSession struct {
-	ID            int64
-	UserID        int64
-	Audience      SessionAudience
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	IdleExpiresAt *time.Time
+	ID                   int64
+	UserID               int64
+	Audience             SessionAudience
+	CreatedAt            time.Time
+	ExpiresAt            time.Time
+	IdleExpiresAt        *time.Time
+	TeamID               *int64
+	MembershipGeneration *int64
 }
 
 type GrantPurpose string
@@ -87,18 +94,78 @@ const (
 )
 
 // A nil issuer denotes the local installation owner. For an invitation,
-// Email is the fixed recipient. A reset instead binds TargetUserID.
+// Email is the fixed recipient, TeamID and TeamRole its scope, and
+// InviteeUserID the known account it is bound to, if any. A reset instead
+// binds TargetUserID. Setup and reset grants are never scoped.
 type AuthGrant struct {
-	ID           int64
-	Purpose      GrantPurpose
-	IssuerUserID *int64
-	Email        *string
-	TargetUserID *int64
-	CreatedAt    time.Time
-	ExpiresAt    time.Time
-	ConsumedAt   *time.Time
-	RevokedAt    *time.Time
+	ID            int64
+	Purpose       GrantPurpose
+	IssuerUserID  *int64
+	Email         *string
+	TargetUserID  *int64
+	TeamID        *int64
+	TeamRole      *TeamRole
+	InviteeUserID *int64
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	ConsumedAt    *time.Time
+	RevokedAt     *time.Time
 }
+
+// TeamRole is an account's role in one team (docs/adr/0033-teams-v1.md).
+// The instance role stays Account.Role.
+type TeamRole string
+
+const (
+	TeamAdmin  TeamRole = "admin"
+	TeamMember TeamRole = "member"
+)
+
+// Valid reports whether r is a team role.
+func (r TeamRole) Valid() bool { return r == TeamAdmin || r == TeamMember }
+
+type MembershipStatus string
+
+const (
+	MembershipActive  MembershipStatus = "active"
+	MembershipRemoved MembershipStatus = "removed"
+)
+
+// Team is an isolated data scope inside the installation. Name is
+// presentation; ID is the identity.
+type Team struct {
+	ID        int64
+	Name      string
+	CreatedAt time.Time
+}
+
+// TeamMembership is an account's role and status in one team. Generation
+// grows with every role or status change, so a credential bound to an older
+// generation no longer matches.
+type TeamMembership struct {
+	TeamID     int64
+	UserID     int64
+	Role       TeamRole
+	Status     MembershipStatus
+	Generation int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// TeamInvite is the input of a team-scoped invitation: always one team and
+// one team role. InviteeUserID binds it to a known account.
+type TeamInvite struct {
+	TeamID        int64
+	Role          TeamRole
+	IssuerUserID  int64
+	Email         string
+	InviteeUserID *int64
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+}
+
+// ErrUnscopedInvite rejects a team invitation without a team or team role.
+var ErrUnscopedInvite = errors.New("an invitation needs a team and a team role")
 
 // AccessAudit records a committed access-management action. A nil actor is
 // the local installation owner. Grant IDs remain meaningful after a copy
@@ -162,4 +229,62 @@ type Access interface {
 
 	InsertAccessAudit(context.Context, AccessAudit) error
 	DiscardTransientAccess(context.Context) error
+
+	TeamAccess
+}
+
+// TeamAccess is the Teams v1 storage (docs/storage.md "Teams"). It holds no
+// policy: services decide who may call what. Effective reads count only an
+// active membership of an active account that can sign in (a login address,
+// or user 1 in personal mode), so a pending installation grants nothing
+// before its claim. The legacy paths keep reading Account.Role and status
+// until cutover.
+type TeamAccess interface {
+	// DefaultTeam is the installation's default team, the scope every
+	// pre-Teams record migrates into (#890).
+	DefaultTeam(context.Context) (Team, error)
+	Team(context.Context, int64) (Team, error)
+	InsertTeam(ctx context.Context, name string, at time.Time) (Team, error)
+
+	// Membership is the stored row in any status.
+	Membership(ctx context.Context, teamID, userID int64) (TeamMembership, error)
+	// ActiveMembership is the effective membership, ErrNotFound otherwise.
+	ActiveMembership(ctx context.Context, teamID, userID int64) (TeamMembership, error)
+	// AccountMemberships lists an account's effective memberships by team.
+	AccountMemberships(ctx context.Context, userID int64) ([]TeamMembership, error)
+	// TeamMemberships lists every stored membership of a team by user.
+	TeamMemberships(ctx context.Context, teamID int64) ([]TeamMembership, error)
+	// PutMembership inserts or updates one membership, leaving the account's
+	// other memberships untouched. A role or status change bumps the
+	// generation. It returns the stored row.
+	PutMembership(ctx context.Context, m TeamMembership, at time.Time) (TeamMembership, error)
+	// CountActiveTeamAdmins counts a team's effective admins.
+	CountActiveTeamAdmins(ctx context.Context, teamID int64) (int, error)
+
+	// InsertTeamInvite stores a scoped invitation. Zero team or an invalid
+	// role fails with ErrUnscopedInvite; an open invitation of the same team
+	// for the same address is a unique violation.
+	InsertTeamInvite(context.Context, TokenDigest, TeamInvite) (int64, error)
+	// OpenTeamInvite selects a team's unconsumed, unrevoked invitation for
+	// an address, including expired rows.
+	OpenTeamInvite(ctx context.Context, teamID int64, email string) (AuthGrant, error)
+	// ConsumeTeamInvite succeeds once, only for an unexpired invitation of
+	// that team and role, and returns ErrNotFound otherwise.
+	ConsumeTeamInvite(ctx context.Context, digest TokenDigest, teamID int64, role TeamRole, now time.Time) (AuthGrant, error)
+
+	// ActiveTeamAgentSession matches an agent credential bound to teamID at
+	// its account's current effective membership generation. Unbound
+	// (legacy) agent credentials never match.
+	ActiveTeamAgentSession(ctx context.Context, digest TokenDigest, teamID int64, now time.Time) (AuthSession, error)
+	// RevokeTeamSessions revokes an account's credentials bound to teamID.
+	RevokeTeamSessions(ctx context.Context, teamID, userID int64, at time.Time) error
+
+	// MapDefaultTeam creates the default team if missing and maps every
+	// current account (instance admins as team admins) and unscoped
+	// invitation onto it. It returns the default team's ID.
+	MapDefaultTeam(ctx context.Context, at time.Time) (int64, error)
+	// TeamsReconciledAt is when the one-time Teams reconciliation committed,
+	// nil before.
+	TeamsReconciledAt(context.Context) (*time.Time, error)
+	MarkTeamsReconciled(context.Context, time.Time) error
 }

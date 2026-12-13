@@ -24,6 +24,9 @@ var _ store.CopyTarget = (*DB)(nil)
 var baselineSeeds = map[string]string{
 	"users":                    "id = 1 AND email IS NULL AND role = 'admin' AND status = 'active'",
 	"installation_access":      "id = 1 AND mode = 'personal'",
+	"teams":                    "id = 1 AND name = 'Default'",
+	"installation_teams":       "id = 1 AND default_team_id = 1 AND reconciled_at IS NULL",
+	"team_memberships":         "team_id = 1 AND user_id = 1 AND role = 'admin' AND status = 'active' AND generation = 1",
 	"machines":                 "id = 1",
 	"preferences":              "id = 1",
 	"notification_preferences": `user_id = 1 AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,

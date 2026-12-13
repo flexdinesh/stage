@@ -17,9 +17,10 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 79; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 79 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0079 `app_name_suffix`); no Go backfills yet (#417's 0027 is SQL: SQLite-only history below the baseline); [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 81; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 81 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0080 `teams`); Go backfill 0081 `default_team` ([Teams](#teams)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
+| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
 | [Docker image and compose example](#docker-image-and-compose-example) | as described (#407) | |
 | [Legacy columns](#legacy-columns-and-compatibility-triggers) | audited (#402); load-bearing trigger logic in Go and those triggers dropped (#399, 0026); every other Drop row dropped from SQLite (#417: 0027 backfill, 0028 contract); the Postgres baseline omits them (#403); the `threads` mirror dropped on both engines (0032, #420); task and schedule `workspace` and `task_launch_bases` dropped (0034, #420); `tasks.settled_at` dropped (0035) | |
@@ -454,6 +455,7 @@ records through the released cursor. The main requests a resample.
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
+| Teams reconciliation | `ReconcileTeams` | the default team mapping runs once; its marker commits with it | `InstallationForUpdate` (installation row lock), then the marker read | `TeamsReconcileRace` |
 | Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
 
 Each row's lock was checked to matter: with it removed, its `storetest`
@@ -946,6 +948,20 @@ and paging. (Thread search was removed with API v3.)
   included, reads no suffix; copies carry it. Tests: the step-wise scenario
   on both engines, the `AppNameSuffix` contract case and the data copy
   round trip.
+  Paired migration 0080 `teams` ([Teams](#teams), #888) adds `teams`,
+  the singleton `installation_teams` (the default team and the
+  reconciliation marker), `team_memberships`, the invitation scope on
+  `auth_grants` (`team_id`, `team_role`, `invitee_user_id`; the open
+  invitation index splits into scoped and unscoped) and the team binding of
+  agent credentials on `auth_sessions` (`team_id`,
+  `membership_generation`). Expand only; every row stays unscoped until
+  0081. Go backfill 0081 `default_team` (`backfill.DefaultTeam`) seeds the
+  default team and memberships and binds invitations. Tests: the step-wise
+  scenarios on both engines (constraint refusals at 0080; claimed with legacy
+  account changes between 0080 and 0081, personal and pending at 0081),
+  `TestDefaultTeamBackfillSeedsOnce` per adapter, the `Teams*`,
+  `TeamInvites` and `TeamAgentSessions` contract cases and the data copy
+  round trip.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1106,6 +1122,68 @@ Adding a case:
 5. Run `mise run check` (`check:storage`; `check:postgres` runs because db
    code changed).
 
+## Teams
+
+Teams v1 storage ([ADR 0033](adr/0033-teams-v1.md), #888). Account storage
+holds no policy: services (#889, #891) decide who may call what.
+
+| Table or column | Holds |
+| --- | --- |
+| `teams` | `id`, `name` (presentation), `created_at` |
+| `installation_teams` | one row (`id` 1, referencing `installation_access`, even while its `installation_id` is null): `default_team_id`, the durable key every pre-Teams record migrates into (#890 reads it through `Access.DefaultTeam`), and `reconciled_at`, the one-time reconciliation marker |
+| `team_memberships` | `(team_id, user_id)`: `role` (`admin`, `member`), `status` (`active`, `removed`), `generation` (grows on every role or status change), times |
+| `auth_grants.team_id`, `team_role` | an invitation's scope, set together, only on invitations; setup and reset grants stay unscoped. Open invitations are unique per `(team_id, email_key)` and, for unscoped rows, per `email_key` |
+| `auth_grants.invitee_user_id` | the known account an invitation is bound to (`target_user_id` stays reset-only: migration 0040 requires it null on invitations) |
+| `auth_sessions.team_id`, `membership_generation` | an agent credential bound to one membership generation (#892), set together, agent audience only; browser and CLI sessions and legacy agent credentials are unbound |
+
+- **Instance role.** `users.role` stays the instance role; there is no
+  separate instance admin table. Team roles live only in
+  `team_memberships`.
+- **Effective membership.** `ActiveMembership`, `AccountMemberships`,
+  `CountActiveTeamAdmins` and `ActiveTeamAgentSession` count only an active
+  membership of an active account that can sign in: one with a login
+  address, or user 1 in personal mode. A disabled account keeps its row (and
+  role) and holds no authority; a pending installation's user 1 holds none
+  until `ClaimInstallationTx` succeeds.
+- **Backfill (0081).** Once per installation (no-op when the mapping
+  exists), in the migration transaction: create team "Default" and map the
+  installation to it; read every user directly (not `ListAccounts`, which
+  skips the email-less user 1) and give each an active membership,
+  instance admins as team admins and everyone else as members, disabled
+  accounts included; bind every existing invitation to the default team as
+  a member, keeping digests, expiry, consumption and revocation. It creates
+  no login and consumes no grant. Personal: user 1 is the implicit team's
+  admin. Pending: user 1's row exists and grants nothing before the claim.
+- **Legacy paths until cutover.** Legacy reads and writes of `users.role`
+  and `status` stay authoritative and write no memberships. Legacy
+  `InsertGrant` binds a new invitation to the default team as a member;
+  `Grant`, `GrantByID`, `OpenGrant`, `ListInvites` and `ConsumeGrant` see
+  only setup and reset grants and default team (or unscoped) invitations.
+- **Teams operations** (`store.TeamAccess`, usable inside `WriteAccess`):
+  teams, memberships (`PutMembership` changes one membership and leaves the
+  account's others alone), `InsertTeamInvite` (rejects a missing team or
+  role with `store.ErrUnscopedInvite`), `OpenTeamInvite`,
+  `ConsumeTeamInvite` (once, unexpired, matching team and role),
+  `ActiveTeamAgentSession` (matching team and current generation; unbound
+  credentials never match) and `RevokeTeamSessions` (one account's
+  credentials for one team).
+- **Reconciliation.** `Store.ReconcileTeams` takes `InstallationForUpdate`;
+  with the marker set it changes nothing. Otherwise it recomputes the
+  default team memberships from the current `users.role` (claims, new
+  members, promotions and demotions since 0081), binds remaining unscoped
+  invitations without creating memberships (an open unscoped invitation
+  that would duplicate an open default team one is revoked), and stamps the
+  marker in the same commit. A membership removed afterwards is never
+  recreated. Until cutover only a Teams v1 server runs it, at startup after
+  access configuration (`serve.RunTeams`; `TestOnlyTeamsStartupReconciles`
+  allows no other caller). #890 adds its resource phases before the marker;
+  #911 makes it unconditional. The migration and the reconciliation share
+  the mapping in `internal/db/backfill` (`MapDefaultTeam`) over each
+  adapter's SQL, which reads only the 0080 schema.
+- **Upgrade order.** 0080 then 0081 run in one startup. Rows written by
+  legacy paths between 0081 and cutover keep working on the expanded schema
+  and reach the default team at reconciliation.
+
 ## Data copy and cutover
 
 `stage db copy --from <sqlite path> --to <postgres url>` moves a SQLite
@@ -1135,7 +1213,8 @@ from the Docker image; any other binary exits 78 before touching anything.
   [backup](#backups)), stop it, then copy; above it, use a newer image. The
   target must be either fresh (no tables: the copy migrates it to the head) or
   at the head holding only default rows (user 1, machine 1, the
-  preferences row, empty settings on machine 1, status rows with both
+  default team 1, its unreconciled mapping and user 1's admin membership,
+  the preferences row, empty settings on machine 1, status rows with both
   fields unset, and the personal installation row). A previously started
   empty personal target takes the source installation ID. The copy refuses
   other versions, other rows, and tables
@@ -1157,8 +1236,9 @@ from the Docker image; any other binary exits 78 before touching anything.
   is at the head, where #417 has already dropped the
   [legacy columns](#legacy-columns-and-compatibility-triggers).
 - **Auth material:** preserve account IDs, identity mappings, password
-  verifiers, roles, account status, access audit records, and the installation
-  ID and sticky mode. Copy zero rows from `auth_sessions` and `auth_grants`.
+  verifiers, roles, account status, access audit records, the installation
+  ID and sticky mode, teams, the default team mapping and its
+  reconciliation marker, and memberships with their generations. Copy zero rows from `auth_sessions` and `auth_grants`.
   The target starts with interactive and agent credentials and setup, invite
   and reset links invalidated. Existing worker identity and pairing survive.
   Authentication matches the requested audience and a currently active
@@ -1197,8 +1277,9 @@ image, also set `STAGE_DATABASE_URL` to the restored database. The command
 requires an existing database and applies pending supported migrations
 under the usual backup policy. It clears restored browser, CLI and agent
 sessions, session-bound push subscriptions and outstanding setup, invite
-and reset links. It preserves the installation ID, account identities,
-passwords, roles, shared mode and worker pairings. Resume service once
+and reset links (team invitations and team-bound agent credentials
+included). It preserves the installation ID, account identities,
+passwords, roles, shared mode, teams, memberships and worker pairings. Resume service once
 invalidation succeeds. A restored installation in `setup_pending` needs a
 [fresh local-owner setup link](runtime.md#shared-setup-and-owner-recovery).
 `stage db copy` invalidates transient credentials in the target during the

@@ -154,19 +154,25 @@ func (r access) DisableAccount(ctx context.Context, userID int64) error {
 	return err
 }
 
+const sessionColumns = "s.id, s.user_id, s.audience, s.created_at, s.expires_at, s.idle_expires_at, s.team_id, s.membership_generation"
+
+func scanSession(row rowScanner) (store.AuthSession, error) {
+	var s store.AuthSession
+	err := row.Scan(&s.ID, &s.UserID, &s.Audience, &s.CreatedAt, &s.ExpiresAt, &s.IdleExpiresAt, &s.TeamID, &s.MembershipGeneration)
+	return s, notFound(err)
+}
+
 func (r access) InsertSession(ctx context.Context, digest store.TokenDigest, s store.AuthSession) (int64, error) {
-	return rowTo[int64](r.QueryRow(ctx, `INSERT INTO auth_sessions(token_digest, user_id, audience, created_at, expires_at, idle_expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, digest[:], s.UserID, s.Audience, s.CreatedAt, s.ExpiresAt, s.IdleExpiresAt))
+	return rowTo[int64](r.QueryRow(ctx, `INSERT INTO auth_sessions(token_digest, user_id, audience, created_at, expires_at, idle_expires_at,
+		team_id, membership_generation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		digest[:], s.UserID, s.Audience, s.CreatedAt, s.ExpiresAt, s.IdleExpiresAt, s.TeamID, s.MembershipGeneration))
 }
 
 func (r access) ActiveSession(ctx context.Context, digest store.TokenDigest, audience store.SessionAudience, now time.Time) (store.AuthSession, error) {
-	var s store.AuthSession
-	err := r.QueryRow(ctx, `SELECT s.id, s.user_id, s.audience, s.created_at, s.expires_at, s.idle_expires_at
+	return scanSession(r.QueryRow(ctx, `SELECT `+sessionColumns+`
 		FROM auth_sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_digest = $1 AND s.audience = $2 AND s.revoked_at IS NULL AND u.status = 'active'
-		AND s.expires_at > $3 AND (s.idle_expires_at IS NULL OR s.idle_expires_at > $3)`, digest[:], audience, now).
-		Scan(&s.ID, &s.UserID, &s.Audience, &s.CreatedAt, &s.ExpiresAt, &s.IdleExpiresAt)
-	return s, notFound(err)
+		AND s.expires_at > $3 AND (s.idle_expires_at IS NULL OR s.idle_expires_at > $3)`, digest[:], audience, now))
 }
 
 func (r access) RevokeSession(ctx context.Context, id, userID int64, at time.Time) error {
@@ -199,14 +205,23 @@ func (r access) RevokeUserAudience(ctx context.Context, userID int64, audience s
 	return err
 }
 
-const grantColumns = "id, purpose, issuer_user_id, email, target_user_id, created_at, expires_at, consumed_at, revoked_at"
+const grantColumns = "id, purpose, issuer_user_id, email, target_user_id, team_id, team_role, invitee_user_id, created_at, expires_at, consumed_at, revoked_at"
+
+// legacyGrantScope limits the legacy grant paths to setup and reset grants
+// and to invitations of the default team (or unscoped ones), so they never
+// see another team's invitation.
+const legacyGrantScope = ` AND (purpose <> 'invite' OR team_id IS NULL OR
+	team_id = (SELECT default_team_id FROM installation_teams WHERE id = 1))`
 
 func scanGrant(row rowScanner) (store.AuthGrant, error) {
 	var g store.AuthGrant
-	err := row.Scan(&g.ID, &g.Purpose, &g.IssuerUserID, &g.Email, &g.TargetUserID, &g.CreatedAt, &g.ExpiresAt, &g.ConsumedAt, &g.RevokedAt)
+	err := row.Scan(&g.ID, &g.Purpose, &g.IssuerUserID, &g.Email, &g.TargetUserID, &g.TeamID, &g.TeamRole, &g.InviteeUserID,
+		&g.CreatedAt, &g.ExpiresAt, &g.ConsumedAt, &g.RevokedAt)
 	return g, notFound(err)
 }
 
+// InsertGrant is the legacy grant path. An invitation without a team binds
+// to the default team as a member.
 func (r access) InsertGrant(ctx context.Context, digest store.TokenDigest, g store.AuthGrant) (int64, error) {
 	var key *string
 	if g.Email != nil {
@@ -214,16 +229,28 @@ func (r access) InsertGrant(ctx context.Context, digest store.TokenDigest, g sto
 		k := store.EmailKey(email)
 		g.Email, key = &email, &k
 	}
-	return rowTo[int64](r.QueryRow(ctx, `INSERT INTO auth_grants(token_digest, purpose, issuer_user_id, email, email_key, target_user_id, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, digest[:], g.Purpose, g.IssuerUserID, g.Email, key, g.TargetUserID, g.CreatedAt, g.ExpiresAt))
+	if g.Purpose == store.GrantInvite && g.TeamID == nil {
+		team, err := r.defaultTeamID(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if team != nil {
+			role := store.TeamMember
+			g.TeamID, g.TeamRole = team, &role
+		}
+	}
+	return rowTo[int64](r.QueryRow(ctx, `INSERT INTO auth_grants(token_digest, purpose, issuer_user_id, email, email_key, target_user_id,
+		team_id, team_role, invitee_user_id, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, digest[:], g.Purpose, g.IssuerUserID, g.Email, key, g.TargetUserID,
+		g.TeamID, g.TeamRole, g.InviteeUserID, g.CreatedAt, g.ExpiresAt))
 }
 
 func (r access) Grant(ctx context.Context, digest store.TokenDigest, purpose store.GrantPurpose) (store.AuthGrant, error) {
-	return scanGrant(r.QueryRow(ctx, "SELECT "+grantColumns+" FROM auth_grants WHERE token_digest = $1 AND purpose = $2", digest[:], purpose))
+	return scanGrant(r.QueryRow(ctx, "SELECT "+grantColumns+" FROM auth_grants WHERE token_digest = $1 AND purpose = $2"+legacyGrantScope, digest[:], purpose))
 }
 
 func (r access) GrantByID(ctx context.Context, id int64) (store.AuthGrant, error) {
-	return scanGrant(r.QueryRow(ctx, "SELECT "+grantColumns+" FROM auth_grants WHERE id = $1", id))
+	return scanGrant(r.QueryRow(ctx, "SELECT "+grantColumns+" FROM auth_grants WHERE id = $1"+legacyGrantScope, id))
 }
 
 func (r access) OpenGrant(ctx context.Context, purpose store.GrantPurpose, email string, targetUserID int64) (store.AuthGrant, error) {
@@ -232,7 +259,7 @@ func (r access) OpenGrant(ctx context.Context, purpose store.GrantPurpose, email
 	case store.GrantSetup:
 		return scanGrant(r.QueryRow(ctx, open+" AND purpose = 'setup'"))
 	case store.GrantInvite:
-		return scanGrant(r.QueryRow(ctx, open+" AND purpose = 'invite' AND email_key = $1", store.EmailKey(email)))
+		return scanGrant(r.QueryRow(ctx, open+" AND purpose = 'invite' AND email_key = $1"+legacyGrantScope, store.EmailKey(email)))
 	case store.GrantPasswordReset:
 		return scanGrant(r.QueryRow(ctx, open+" AND purpose = 'password_reset' AND target_user_id = $1", targetUserID))
 	default:
@@ -242,7 +269,7 @@ func (r access) OpenGrant(ctx context.Context, purpose store.GrantPurpose, email
 
 func (r access) ListInvites(ctx context.Context, beforeID int64, limit int) ([]store.AuthGrant, error) {
 	rows, err := r.Query(ctx, `SELECT `+grantColumns+` FROM auth_grants
-		WHERE purpose = 'invite' AND ($1 = 0 OR id < $1)
+		WHERE purpose = 'invite' AND ($1 = 0 OR id < $1)`+legacyGrantScope+`
 		ORDER BY id DESC LIMIT $2`, beforeID, limit)
 	if err != nil {
 		return nil, err
@@ -253,7 +280,7 @@ func (r access) ListInvites(ctx context.Context, beforeID int64, limit int) ([]s
 func (r access) ConsumeGrant(ctx context.Context, digest store.TokenDigest, purpose store.GrantPurpose, now time.Time) (store.AuthGrant, error) {
 	return scanGrant(r.QueryRow(ctx, `UPDATE auth_grants SET consumed_at = $1
 		WHERE token_digest = $2 AND purpose = $3 AND created_at <= $1 AND expires_at > $1
-		AND consumed_at IS NULL AND revoked_at IS NULL RETURNING `+grantColumns, now, digest[:], purpose))
+		AND consumed_at IS NULL AND revoked_at IS NULL`+legacyGrantScope+` RETURNING `+grantColumns, now, digest[:], purpose))
 }
 
 func (r access) RevokeGrant(ctx context.Context, id int64, at time.Time) error {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite/migrations"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/pressly/goose/v3"
@@ -15,9 +16,11 @@ import (
 type goRunner func(ctx context.Context, tx *sql.Tx) error
 
 // goMigrations holds the SQLite runner of every backfill.Steps version: the
-// shared logic in internal/db/backfill over this adapter's SQL. Empty until
-// the first backfill (docs/storage.md "Adding a migration").
-var goMigrations = map[int64]goRunner{}
+// shared logic in internal/db/backfill over this adapter's SQL
+// (docs/storage.md "Adding a migration").
+var goMigrations = map[int64]goRunner{
+	backfill.DefaultTeam.Version: runDefaultTeam,
+}
 
 // newProvider is the goose provider over the embedded migrations and the Go
 // migrations.

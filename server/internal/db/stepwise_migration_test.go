@@ -127,6 +127,12 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	77: {{"machines read no reported CLI; the rest of the row kept", seedV0058Machines, checkV0077MachineCLI}},
 	78: {{"the installation keeps the stock app icon; styles checked", seedV0058Machines, checkV0078AppIcon}},
 	79: {{"the installation reads no app name suffix; its icon kept", seedV0079AppNameSuffix, checkV0079AppNameSuffix}},
+	80: {{"teams tables empty; grants and sessions unscoped; scope checked", seedTeamsClaimed, checkV0080Teams}},
+	81: {
+		{"claimed: accounts and invitations map to the default team, legacy changes after the expansion included", seedV0081AfterExpansion, checkV0081Populated},
+		{"personal: user 1 admin of the implicit team", nil, checkV0081Personal},
+		{"pending: user 1 keeps no login; setup stays open and unscoped", seedV0081Pending, checkV0081Pending},
+	},
 }
 
 // seedV0079AppNameSuffix: a customized icon before the suffix exists.
