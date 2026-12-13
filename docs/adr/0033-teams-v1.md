@@ -162,9 +162,9 @@ grants.
     nothing. #900 carries out the stop or finish choice.
 - **Membership removal.** `RemoveMember` deletes the member's direct grants
   in its commit and returns their `AccessLoss`. It is never blocked by runs.
-- **Routes.** Grant routes are the first converted product routes. Existing
-  machine, harness and connection routes stay unconverted but filter by
-  access:
+- **Routes.** Grant routes are converted, like the work routes (#896).
+  Existing machine, harness and connection routes stay unconverted but
+  filter by access:
   - owner only: rename, remove and update;
   - owner or machine grant: setup and configuration;
   - use: capabilities and workspaces;

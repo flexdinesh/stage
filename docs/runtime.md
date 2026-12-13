@@ -432,9 +432,10 @@ servers select legacy and skip all of it until cutover (#911); only
   instance routes ignore selection, team administration takes its path's
   team, product REST takes `Stage-Team-Id`, and three enumerated GETs also
   take `?teamId=`. An unclassified route is denied. Product routes are
-  unconverted until their slice scopes their data (#895, #896): they
-  admit only the default team, whose data every pre-Teams route serves.
-  The machine and connection sharing routes (#893) are converted; the
+  unconverted until their slice scopes their data (#895): they admit
+  only the default team, whose data every pre-Teams route serves. The
+  work routes (#896) and machine and connection sharing routes (#893)
+  are converted; the
   existing machine, harness and connection routes stay unconverted and
   filter by the caller's access ([api.md](api.md#machine-and-connection-sharing)).
 - **Who decides the team.** A person's credential (browser, CLI, or MCP
