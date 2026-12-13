@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../src/lib/taskForm.ts";
+import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint } from "../src/lib/taskForm.ts";
 
 test("going offline parks immediate work and leaves schedules intact", () => {
   assert.equal(planningMode("now", true), "backlog");
@@ -140,6 +140,88 @@ test("workspace choices use only ready, eligible rows on the selected connection
   }
   // Offline: the last complete refresh stays choosable (rows the server marked unavailable stay out).
   assert.deepEqual(availableTaskWorkspaces({ ...inventory, inventory: { state: "offline" } }, 3, 5), [linked, unbound]);
+});
+
+test("changing connection finds the same workspace on the other machine", () => {
+  const remote = "github.com/acme/stage";
+  const here = { workspaceId: "ws_a", connectionId: 4, title: "stage", workspace: "/home/dee/stage", remote, identityKey: `remote:${remote}#.`, groupProjectId: 7 };
+  const there = { ...here, workspaceId: "ws_b", connectionId: 5, workspace: "/Users/dee/workspace/stage" };
+  const other = { ...there, workspaceId: "ws_c", title: "web", remote: "github.com/acme/web", identityKey: "remote:github.com/acme/web#.", groupProjectId: 8 };
+  const like = workspaceIdentity(here);
+  assert.equal(matchingTaskWorkspace([other, there], like), there);
+  // Two checkouts of one repository: the title decides, and a tie matches nothing.
+  const fork = { ...there, workspaceId: "ws_d", title: "stage-old", workspace: "/old" };
+  assert.equal(matchingTaskWorkspace([fork, there], like), there);
+  assert.equal(matchingTaskWorkspace([there, { ...there, workspaceId: "ws_e" }], like), undefined);
+  // Without shared identity evidence: the same title in the same repository or project.
+  const plain = { ...there, identityKey: "directory:9:/Users/dee/workspace/stage" };
+  assert.equal(matchingTaskWorkspace([plain, other], like), plain);
+  const unattested = { ...plain, remote: "" };
+  assert.equal(matchingTaskWorkspace([unattested], like), unattested);
+  assert.equal(matchingTaskWorkspace([{ ...plain, remote: "", groupProjectId: null }], like), undefined);
+  assert.equal(matchingTaskWorkspace([{ ...plain, title: "Stage app" }], like), undefined);
+  assert.equal(matchingTaskWorkspace([], like), undefined);
+});
+
+test("connections with the project are those listing an available workspace in it, in picker order", () => {
+  const destinations = [
+    { connectionId: 6, workspaceId: "a", groupProjectId: 7, available: true },
+    { connectionId: 4, workspaceId: "b", groupProjectId: 7, available: true },
+    { connectionId: 5, workspaceId: "c", groupProjectId: 7, available: false, reason: "Not trusted" },
+    { connectionId: 5, workspaceId: "d", groupProjectId: 8, available: true },
+    { connectionId: 9, workspaceId: "e", groupProjectId: 7, available: true },
+  ];
+  assert.deepEqual(projectConnections([4, 5, 6], destinations, 7), [4, 6]);
+  assert.deepEqual(projectConnections([4, 5, 6], destinations, 8), [5]);
+  assert.deepEqual(projectConnections([4, 5, 6], destinations, 1), []);
+});
+
+test("project recency is the connection's newest task in the project", () => {
+  const row = { connectionId: 4, groupProjectId: 7, lastTaskAt: "2026-12-01T00:00:00Z" };
+  const inventory = { workspaces: [
+    row,
+    { ...row, lastTaskAt: "2026-12-10T00:00:00Z" },
+    { ...row, groupProjectId: 8, lastTaskAt: "2026-12-12T00:00:00Z" },
+    { ...row, connectionId: 5, lastTaskAt: "2026-12-13T00:00:00Z" },
+    { ...row, lastTaskAt: null },
+  ] };
+  assert.equal(projectRecency(inventory, 4, 7), Date.parse("2026-12-10T00:00:00Z"));
+  assert.equal(projectRecency(inventory, 4, 9), -Infinity);
+  assert.equal(projectRecency(undefined, 4, 7), -Infinity);
+});
+
+const startFrom = (s) => startingConnection({ start: 5, defaultId: null, projectId: 7, candidates: [], recency: undefined, ...s });
+
+test("a new form opens on its start unless the project lives only on other connections", () => {
+  // Kept: no project, no harness yet, the start has the project, or nothing has it.
+  assert.deepEqual(startFrom({ projectId: undefined, candidates: [4] }), { connectionId: 5, fellBackFrom: null });
+  assert.deepEqual(startFrom({ start: null, candidates: [4] }), { connectionId: null, fellBackFrom: null });
+  assert.deepEqual(startFrom({ candidates: [4, 5] }), { connectionId: 5, fellBackFrom: null });
+  assert.deepEqual(startFrom({ candidates: [] }), { connectionId: 5, fellBackFrom: null });
+  // Fallback: the default, else the only one, else the newest task, else picker order.
+  assert.deepEqual(startFrom({ candidates: [4, 6], defaultId: 6 }), { connectionId: 6, fellBackFrom: 5 });
+  assert.deepEqual(startFrom({ candidates: [4], defaultId: 5 }), { connectionId: 4, fellBackFrom: 5 });
+  assert.equal(startFrom({ candidates: [4, 6] }), undefined);
+  const at = { 4: 1, 6: 2, 8: 2 };
+  assert.deepEqual(startFrom({ candidates: [4, 6, 8], recency: (id, project) => (project === 7 ? at[id] : 0) }), { connectionId: 6, fellBackFrom: 5 });
+  assert.deepEqual(startFrom({ candidates: [4, 6], recency: () => -Infinity }), { connectionId: 4, fellBackFrom: 5 });
+});
+
+test("misses and fallbacks say where", () => {
+  assert.equal(noMatchingWorkspace("controlbox"), "No matching workspace on controlbox. Choose one.");
+  assert.equal(fallbackHint("stage", "T3 · airbox", "T3 · controlbox"), "No stage workspace on T3 · airbox. Using T3 · controlbox.");
+  assert.equal(fallbackHint(undefined, "T3 · airbox", "T3 · controlbox"), "No project workspace on T3 · airbox. Using T3 · controlbox.");
+});
+
+test("the last destination reads back from preference storage, or not at all", () => {
+  const workspace = { identityKey: "remote:r#.", title: "stage", remote: "r", groupProjectId: 7 };
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace })), { connectionId: 5, workspace });
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace: null })), { connectionId: 5, workspace: null });
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: 5, workspace: { title: 3 } })), { connectionId: 5, workspace: null });
+  assert.deepEqual(parseLastDestination(JSON.stringify({ connectionId: null, workspace })), { connectionId: null, workspace: null });
+  for (const raw of [null, "", "{", "5", "null", "{}", JSON.stringify({ connectionId: "5" }), JSON.stringify({ connectionId: 1.5 })]) {
+    assert.equal(parseLastDestination(raw), null);
+  }
 });
 
 test("workspaces the harness won't start in are listed apart, never chosen or suggested", () => {
