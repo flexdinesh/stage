@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"slices"
 
+	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
@@ -26,7 +27,9 @@ type goRunner func(ctx context.Context, tx *sql.Tx) error
 
 // goMigrations holds the Postgres runner of every backfill.Steps version: the
 // shared logic in internal/db/backfill over this adapter's SQL.
-var goMigrations = map[int64]goRunner{}
+var goMigrations = map[int64]goRunner{
+	backfill.DefaultTeam.Version: runDefaultTeam,
+}
 
 // newProvider is the goose provider over the embedded and Go migrations.
 func newProvider(pool *sql.DB) (*goose.Provider, error) {

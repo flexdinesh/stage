@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,7 +85,8 @@ func TestGoMigrationRunsInTheMigrationTransaction(t *testing.T) {
 	ctx := context.Background()
 	for _, fail := range []bool{false, true} {
 		pool := openUnmigrated(t)
-		provider, err := providerFor(pool.DB, fsys, map[int64]goRunner{next: func(ctx context.Context, tx *sql.Tx) error {
+		runners := maps.Clone(goMigrations)
+		runners[next] = func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO snippets(name, body) VALUES ('backfilled', 'x')`); err != nil {
 				return err
 			}
@@ -92,7 +94,8 @@ func TestGoMigrationRunsInTheMigrationTransaction(t *testing.T) {
 				return errors.New("backfill failed")
 			}
 			return nil
-		}})
+		}
+		provider, err := providerFor(pool.DB, fsys, runners)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -219,6 +219,13 @@ func caseSharedAccess(t *testing.T, open Factory) {
 		if err != nil || v != verifier {
 			t.Fatal("restore removed or changed verifier")
 		}
+		team, err := r.DefaultTeam(ctx)
+		if err != nil {
+			t.Fatalf("restore removed the default team: %v", err)
+		}
+		if m, err := r.ActiveMembership(ctx, team.ID, ownerID); err != nil || m.Role != store.TeamAdmin {
+			t.Fatalf("restore changed the owner's default team membership: %+v, %v", m, err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -351,6 +358,14 @@ func caseAccountManagement(t *testing.T, open Factory) {
 		grant, err := r.GrantByID(ctx, oldInviteID)
 		if err != nil || grant.ID != oldInviteID || grant.RevokedAt == nil {
 			t.Fatalf("revoked invitation history: %+v %v", grant, err)
+		}
+		team, err := r.DefaultTeam(ctx)
+		if err != nil {
+			return err
+		}
+		grant, err = r.GrantByID(ctx, newInviteID)
+		if err != nil || grant.TeamID == nil || *grant.TeamID != team.ID || grant.TeamRole == nil || *grant.TeamRole != store.TeamMember {
+			t.Fatalf("legacy invitation not bound to the default team as a member: %+v %v", grant, err)
 		}
 		grant, err = r.OpenGrant(ctx, store.GrantPasswordReset, "", ownerID)
 		if err != nil || grant.TargetUserID == nil || *grant.TargetUserID != ownerID {

@@ -93,6 +93,12 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	77: {{name: "machines read no reported CLI; the rest of the row kept", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0077MachineCLI}},
 	78: {{name: "the installation keeps the stock app icon; styles checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0078AppIcon}},
 	79: {{name: "the installation reads no app name suffix; its icon kept", seed: seedV0032(`UPDATE preferences SET icon_style='badge',icon_color='lemon',icon_initials='CB' WHERE id=1`), check: checkV0079AppNameSuffix}},
+	80: {{name: "teams tables empty; grants and sessions unscoped; scope checked", seed: seedTeamsClaimed, check: checkV0080Teams}},
+	81: {
+		{name: "claimed: accounts and invitations map to the default team, legacy changes after the expansion included", seed: seedV0081AfterExpansion, check: checkV0081Populated},
+		{name: "personal: user 1 admin of the implicit team", check: checkV0081Personal},
+		{name: "pending: user 1 keeps no login; setup stays open and unscoped", seed: seedV0081Pending, check: checkV0081Pending},
+	},
 }
 
 // checkV0079AppNameSuffix: no suffix (even with a customized icon); the

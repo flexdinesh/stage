@@ -212,6 +212,13 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		}
 		return err
 	}
+	if teams.Enabled() {
+		// The one-time Teams reconciliation; legacy servers never run it
+		// before cutover (docs/storage.md "Teams").
+		if _, err := database.ReconcileTeams(ctx, time.Now()); err != nil {
+			return fmt.Errorf("reconcile teams: %w", err)
+		}
+	}
 	var access *api.Access
 	var control *ownercontrol.Server
 	var localAgent *listen.Listener
