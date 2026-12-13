@@ -14,6 +14,7 @@ import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowLi
 import { KindTitleLine } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
+import { TreeRunTarget, treeHasTargets } from "../RunTarget.tsx";
 
 const NO_MEMBER_PROJECTS = "No member projects";
 
@@ -83,7 +84,10 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const rollup = treeRollup(tree.counts);
   const next = rollup.next;
   const closed = treeClosed(tree);
-  const detail = useTree(tree.id, !closed && next.kind === "start");
+  // Unstarted members load the details: Start ready counts them and the run-target boxes read their targets.
+  const unstarted = !closed && tree.counts.backlog > 0;
+  const detail = useTree(tree.id, (!closed && next.kind === "start") || unstarted);
+  const targets = unstarted && detail.data !== undefined && treeHasTargets(detail.data.tasks) ? detail.data.tasks : null;
   const { start, count, reason: startBlock, machine: startBlockMachine } = useStartReadyTasks(detail.data?.tasks, detail.error);
   // An open tree whose every member is completed or closed still reads completed.
   const outcome = treeOutcomeChip(tree, tree.completedAt !== null);
@@ -161,11 +165,15 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         </MetaLine>
         <p className="mt-0.5 flex min-w-0 items-center font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
           {projects.length === 0 ? <span className="min-w-0">{NO_MEMBER_PROJECTS}</span> : <ProjectLabel projects={projects} wrap linkClassName={rowLiftClass} className="min-w-0" />}
-          {marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="shrink-0 whitespace-pre text-muted">{" · "}</span>}
-          <span className="flex shrink-0 items-center gap-1.5">
-            <HarnessMarks kinds={marks} className={rowTipClass} />
-            <MachinesLabel machines={machines} ink className={rowTipClass} />
-          </span>
+          {targets === null && marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="shrink-0 whitespace-pre text-muted">{" · "}</span>}
+          {targets === null ? (
+            <span className="flex shrink-0 items-center gap-1.5">
+              <HarnessMarks kinds={marks} className={rowTipClass} />
+              <MachinesLabel machines={machines} ink className={rowTipClass} />
+            </span>
+          ) : (
+            <TreeRunTarget treeId={tree.id} tasks={targets} inline="hover" />
+          )}
         </p>
         <TreeWhenLine tree={tree} meta={meta} />
       </div>

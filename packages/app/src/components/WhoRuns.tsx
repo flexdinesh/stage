@@ -64,7 +64,7 @@ function Steps({ scope, runBy, preview, stageLead }: { scope: WhoRunsScope; runB
   );
 }
 
-/** A second run setting beside Who runs it in the strip (a tree's Review): a caps label and its control. */
+/** A run setting beside Who runs it in the strip (a tree's Runs on and Review): a caps label and its control. */
 export type StripSetting = { label: string; control: ReactNode; title?: string };
 
 /**
@@ -83,7 +83,7 @@ function WhoRunsStrip({
   review,
   lead,
   stageLead,
-  setting,
+  settings = [],
   actions,
 }: {
   scope: WhoRunsScope;
@@ -95,7 +95,7 @@ function WhoRunsStrip({
   review: Review;
   lead: string;
   stageLead?: string | undefined;
-  setting?: StripSetting | undefined;
+  settings?: readonly StripSetting[] | undefined;
   actions?: ReactNode;
 }) {
   const [preview, setPreview] = useState<RunBy | null>(null);
@@ -117,12 +117,13 @@ function WhoRunsStrip({
             onPreview={setPreview}
           />
         </div>
-        {setting === undefined ? null : (
-          <>
-            <span aria-hidden="true" className="label-caps text-muted md:ml-3" title={setting.title}>{setting.label}</span>
-            <div className="justify-self-start" title={setting.title}>{setting.control}</div>
-          </>
-        )}
+        {/* Each label wraps with its control: grid cells on phone, one flex group on laptop. */}
+        {settings.map((setting) => (
+          <div key={setting.label} className="contents md:flex md:min-w-0 md:items-center md:gap-x-3">
+            <span aria-hidden="true" className="label-caps whitespace-nowrap text-muted md:ml-3" title={setting.title}>{setting.label}</span>
+            <div className="min-w-0 justify-self-start" title={setting.title}>{setting.control}</div>
+          </div>
+        ))}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 pr-2 pb-1.5 pl-3.5 max-md:order-last md:pt-1.5">
         <HowTheyDiffer scope={scope} runBy={value} review={review} lead={lead} />
@@ -242,7 +243,7 @@ const taskBrief = (api: ReturnType<typeof useApi>, task: Pick<Task, "id" | "runB
  * ready rides with Stage (secondary, "myself", when an agent runs it). Switching to agent launches nothing, so it applies at once; switching back to
  * Stage launches members whose needs are completed, so it asks first when any would.
  */
-export function TreeWhoRuns({ tree, startReady, setting }: { tree: TreeDetail; startReady: (primary: boolean) => ReactNode; setting?: StripSetting }) {
+export function TreeWhoRuns({ tree, startReady, settings }: { tree: TreeDetail; startReady: (primary: boolean) => ReactNode; settings?: readonly StripSetting[] }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const { links } = usePlatform();
@@ -279,7 +280,7 @@ export function TreeWhoRuns({ tree, startReady, setting }: { tree: TreeDetail; s
           review={tree.review}
           lead="This tree"
           stageLead={agent && launches.length > 0 ? stageSwitchLead(launches) : undefined}
-          setting={setting}
+          settings={settings}
           actions={
             agent ? (
               <>

@@ -13,6 +13,7 @@ import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx"
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
 import { CompactTreeCounts, TreeCountStrip, TreeStateBar } from "../components/trees/TreeCounts.tsx";
 import { TreeWhoRuns } from "../components/WhoRuns.tsx";
+import { TreeRunTarget, treeHasTargets } from "../components/RunTarget.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
@@ -380,11 +381,16 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           <TreeWhoRuns
             tree={tree}
             startReady={startReady}
-            setting={{
-              label: "Review",
-              title: REVIEW_MEANING[tree.review],
-              control: <Segmented label="Review" small options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />,
-            }}
+            settings={[
+              ...(treeHasTargets(tree.tasks)
+                ? [{ label: "Runs on", title: "Sets one box on every unstarted task; the others stay while the target takes them", control: <TreeRunTarget treeId={tree.id} tasks={tree.tasks} inline="boxed" onPick={setPicked} /> }]
+                : []),
+              {
+                label: "Review",
+                title: REVIEW_MEANING[tree.review],
+                control: <Segmented label="Review" small options={REVIEW_OPTIONS} value={tree.review} onChange={(r) => r !== tree.review && review.mutate(r)} />,
+              },
+            ]}
           />
         )}
         {confirming === "dissolve" ? (

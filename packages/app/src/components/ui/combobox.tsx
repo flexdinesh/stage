@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { SEARCH_THRESHOLD, edgeIndex, filterOptions, stepIndex, typeaheadIndex, type ComboboxOption } from "../../lib/combobox.ts";
-import { IconCheck } from "../icons.tsx";
+import { IconCheck, IconChevronDown } from "../icons.tsx";
 import { cx } from "./cx.ts";
 import { controlClass } from "./form.tsx";
 import { activeRowClass } from "./list.tsx";
@@ -64,6 +64,9 @@ export function Combobox({
   showTag = false,
   renderDetail,
   footer,
+  inline,
+  need = false,
+  display,
   "aria-label": ariaLabel,
 }: {
   id?: string | undefined;
@@ -94,6 +97,15 @@ export function Combobox({
   renderDetail?: (option: ComboboxOption) => ReactNode;
   /** A line under the options, above the key hints, e.g. a link to manage what the list offers. */
   footer?: ReactNode;
+  /**
+   * A select-only box inside a mono meta line (a row's run line): `hover` reads as plain text until its row
+   * (`group/row`) is hovered or it has focus, then shows a hairline box and chevron; `boxed` always shows them.
+   */
+  inline?: "hover" | "boxed" | undefined;
+  /** An inline box that needs the user's input: dashed Waiting Yellow border, `need-fg` label and a square marker. */
+  need?: boolean | undefined;
+  /** An inline box's content in place of the selected label (e.g. a harness mark alone). */
+  display?: ReactNode;
   "aria-label"?: string | undefined;
 }) {
   const listId = useId();
@@ -116,7 +128,7 @@ export function Combobox({
     [options],
   );
   const all = useMemo(() => [...pinned, ...match("")], [pinned, match]);
-  const search = searchable ?? all.length > SEARCH_THRESHOLD;
+  const search = inline === undefined && (searchable ?? all.length > SEARCH_THRESHOLD);
   const selected = all.find((o) => o.value === value);
   const lead = leading ?? selected?.icon;
   const typed = search ? (query ?? "") : "";
@@ -410,6 +422,45 @@ export function Combobox({
           }}
           onKeyDown={onInputKeyDown}
         />
+      ) : inline !== undefined ? (
+        <button
+          {...shared}
+          ref={buttonRef}
+          type="button"
+          aria-haspopup="listbox"
+          className={cx(
+            "group/box inline-flex h-5 max-w-full min-w-0 cursor-pointer items-center gap-1 border px-1 align-middle font-mono text-meta whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg disabled:cursor-default",
+            need
+              ? "border-dashed border-need text-need-fg"
+              : open
+                ? "border-fg bg-surface text-fg"
+                : inline === "boxed"
+                  ? "border-line-strong text-fg hover:border-fg"
+                  : "border-transparent text-fg group-hover/row:border-line hover:border-line-strong! focus-visible:border-line-strong",
+            className,
+          )}
+          onClick={() => (open ? close() : openList())}
+          onBlur={(e) => {
+            if (!footerRef.current?.contains(e.relatedTarget)) close();
+          }}
+          onKeyDown={onButtonKeyDown}
+        >
+          {need ? <span aria-hidden="true" className="size-[7px] shrink-0 bg-need" /> : null}
+          <span className="flex min-w-0 items-center gap-1 truncate">
+            {display ?? (selected === undefined ? (placeholder ?? " ") : (
+              <>
+                {lead}
+                <span className="min-w-0 truncate">{selected.label}</span>
+              </>
+            ))}
+          </span>
+          {/* Hover boxes sit in a line of text: no chevron, so they take the width of their words. */}
+          {need || inline === "boxed" ? (
+            <span aria-hidden="true" className="flex shrink-0 text-muted">
+              <IconChevronDown size={11} />
+            </span>
+          ) : null}
+        </button>
       ) : (
         <button
           {...shared}

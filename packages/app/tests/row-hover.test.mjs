@@ -106,7 +106,8 @@ test("every other link and button in a row sits above the row target", () => {
 
 test("exact times and harness marks keep their tooltips above the row target", () => {
   assert.match(rows.TaskRow, /<RelTime at=\{since\} className=\{cx\("tabular", rowTipClass\)\}/);
-  assert.match(rows.TaskRow, /<TaskRunLine task=\{task\} className=\{rowTipClass\}/);
+  // The run line, or a backlog task's run-target boxes (lifted above the row target in RunTarget.tsx).
+  assert.match(rows.TaskRow, /<TaskRunTarget task=\{task\} className=\{rowTipClass\}/);
   assert.match(rows.TreeRow, /title=\{`Last activity \$\{dateTime\(tree\.lastActivityAt\)\}`\} className=\{cx\(rowTipClass/);
   assert.match(rows.TreeRow, /<HarnessMarks kinds=\{marks\} className=\{rowTipClass\}/);
   assert.match(rows.TreeRow, /<MachinesLabel machines=\{machines\} ink className=\{rowTipClass\}/);

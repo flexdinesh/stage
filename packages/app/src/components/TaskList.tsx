@@ -6,8 +6,8 @@ import { age, dateTime, duration, relativeTime } from "../lib/format.ts";
 import type { CompletedItem } from "../lib/completed.ts";
 import { canStart, heldForReview, isWaiting, outcomeAt, outcomeProvenance, sessionActivityMeta, waitTarget } from "../lib/tasks.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag } from "./StateBadge.tsx";
-import { TaskRunLine } from "./TaskRunLine.tsx";
 import { ProjectLabel } from "./ProjectLabel.tsx";
+import { TaskRunTarget } from "./RunTarget.tsx";
 import { taskClosedLabel, treeTaskPath } from "../lib/trees.ts";
 import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
 import { CompletionButton } from "./Completion.tsx";
@@ -302,7 +302,7 @@ export function TaskRow({
             <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
             {sep}
           </span>
-          <TaskRunLine task={task} className={rowTipClass} />
+          <TaskRunTarget task={task} className={rowTipClass} />
         </p>
         {/* Laptop line three, cut at the end: when, the row chip, flags, then the tree with the rest of the width. */}
         <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 overflow-hidden font-mono text-meta whitespace-nowrap text-muted max-md:hidden">

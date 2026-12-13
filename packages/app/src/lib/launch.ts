@@ -120,7 +120,8 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
   return null;
 }
 
-export type LaunchTarget = Pick<Task, "connectionId" | "workspaceId">;
+/** `id` lets the gate block a task whose run target is an unsaved draft (components/RunTarget.tsx). */
+export type LaunchTarget = Pick<Task, "connectionId" | "workspaceId"> & { id?: number };
 
 /** Start on a task with no harness yet: Stage cannot launch it until Edit picks a harness and workspace. */
 export const NO_HARNESS_BLOCK: LaunchBlock = { kind: "unbound", reason: "Choose a harness and workspace in Edit before starting.", fix: null };

@@ -9,6 +9,7 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
 import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
+import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
@@ -298,11 +299,13 @@ export function Layout() {
   return (
     <NavHistoryProvider>
       <ScopeProvider>
-        <LaunchGateProvider>
-          <NewTaskProvider>
-            <Shell />
-          </NewTaskProvider>
-        </LaunchGateProvider>
+        <RunDraftProvider>
+          <LaunchGateProvider>
+            <NewTaskProvider>
+              <Shell />
+            </NewTaskProvider>
+          </LaunchGateProvider>
+        </RunDraftProvider>
       </ScopeProvider>
     </NavHistoryProvider>
   );

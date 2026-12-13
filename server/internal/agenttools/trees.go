@@ -269,3 +269,19 @@ func (o *Ops) SetNeeds(ctx context.Context, a SetNeedsArgs) (client.Task, error)
 func (o *Ops) StartTree(ctx context.Context, a TreeIDArgs) (client.TreeStart, error) {
 	return o.Client.StartTree(ctx, a.ID)
 }
+
+// SetTreeTargetArgs is set_tree_target.
+type SetTreeTargetArgs struct {
+	ID        int64   `json:"id" jsonschema:"tree id"`
+	MachineID *int64  `json:"machineId,omitempty" jsonschema:"machine id from list_machines: each member keeps its harness there"`
+	Harness   *string `json:"harness,omitempty" jsonschema:"harness kind from list_harnesses: each member keeps its machine"`
+	Model     *string `json:"model,omitempty" jsonschema:"model id from list_models; empty = the harness default"`
+	Effort    *string `json:"effort,omitempty" jsonschema:"a value of the model's effort option (its first choice option, as list_models declares it); empty = the harness default"`
+}
+
+func (o *Ops) SetTreeTarget(ctx context.Context, a SetTreeTargetArgs) (client.TreeTarget, error) {
+	if a.MachineID == nil && a.Harness == nil && a.Model == nil && a.Effort == nil {
+		return client.TreeTarget{}, errors.New("set machineId, harness, model or effort")
+	}
+	return o.Client.SetTreeTarget(ctx, a.ID, client.TreeTargetRequest{MachineID: a.MachineID, Harness: a.Harness, Model: a.Model, Effort: a.Effort})
+}

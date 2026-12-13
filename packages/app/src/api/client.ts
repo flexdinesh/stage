@@ -21,6 +21,8 @@ import type {
   TreePage,
   TreeListQuery,
   UpdateTreeRequest,
+  TreeTargetRequest,
+  TreeTargetResponse,
   Attachment,
   SessionRef,
   Badge,
@@ -409,6 +411,8 @@ export function createApi(transport: Transport) {
     removeFromTree: (id: number, taskId: number) => apiSend(`/trees/${id}/tasks/${taskId}`, del),
     /** Starts every ready member. */
     startTree: (id: number) => apiFetch<StartTreeResponse>(`/trees/${id}/start`, post()),
+    /** Sets one run-target box on every unstarted member; members it could not complete come back as skipped drafts. */
+    setTreeTarget: (id: number, body: TreeTargetRequest) => apiFetch<TreeTargetResponse>(`/trees/${id}/target`, post(body)),
     /** Ends the tree's agent claim: automatic starts resume (409 when not claimed). */
 
     schedules: (q: ScheduleListQuery = {}) =>

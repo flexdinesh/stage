@@ -1341,6 +1341,26 @@ export interface UpdateTreeRequest {
   review?: Review;
 }
 
+/**
+ * POST /trees/:id/target: one run-target box for every unstarted member; the others stay while the target accepts
+ * them. `model` and `effort` "" are the harness default.
+ */
+export type TreeTargetRequest = { machineId: number } | { harness: Harness } | { model: string } | { effort: string };
+
+/** A member the change could not complete: its field to choose, and the partial target it would have had. */
+export interface TreeTargetSkip {
+  taskId: number;
+  field: "machine" | "harness" | "workspace" | "model" | "effort" | "state";
+  reason: string;
+  draft: { machineId: number | null; harness: Harness | null; connectionId: number | null; workspaceId: string | null; model: string; effort: string };
+}
+
+export interface TreeTargetResponse {
+  updated: number[];
+  unchanged: number[];
+  skipped: TreeTargetSkip[];
+}
+
 /** POST /trees/:id/complete|close and /tasks/:id/close: the reason is optional for a person. */
 export interface FinishRequest {
   requestId: string;
