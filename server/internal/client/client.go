@@ -815,6 +815,49 @@ func (c *Client) StartTree(ctx context.Context, id int64) (TreeStart, error) {
 	return out, err
 }
 
+// TreeTargetRequest is POST /api/trees/:id/target: the run target
+// dimensions to change on every backlog member (nil: keep; model and effort
+// "": the harness default).
+type TreeTargetRequest struct {
+	MachineID *int64  `json:"machineId,omitempty"`
+	Harness   *string `json:"harness,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	Effort    *string `json:"effort,omitempty"`
+}
+
+// TreeTargetDraft is the partial target a skipped member would have had.
+type TreeTargetDraft struct {
+	MachineID    *int64  `json:"machineId"`
+	Harness      *string `json:"harness"`
+	ConnectionID *int64  `json:"connectionId"`
+	WorkspaceID  *string `json:"workspaceId"`
+	Model        string  `json:"model"`
+	Effort       string  `json:"effort"`
+}
+
+// TreeTargetSkip is a member the change could not apply to: field
+// (machine | harness | workspace | model | effort | state) needs a choice.
+type TreeTargetSkip struct {
+	TaskID int64           `json:"taskId"`
+	Field  string          `json:"field"`
+	Reason string          `json:"reason"`
+	Draft  TreeTargetDraft `json:"draft"`
+}
+
+// TreeTarget is POST /api/trees/:id/target's result.
+type TreeTarget struct {
+	Updated   []int64          `json:"updated"`
+	Unchanged []int64          `json:"unchanged"`
+	Skipped   []TreeTargetSkip `json:"skipped"`
+}
+
+// SetTreeTarget changes one run target dimension on every backlog member.
+func (c *Client) SetTreeTarget(ctx context.Context, id int64, in TreeTargetRequest) (TreeTarget, error) {
+	var out TreeTarget
+	err := c.do(ctx, http.MethodPost, treePath(id, "target"), in, &out)
+	return out, err
+}
+
 func sessionPath(ref db.SessionRef) string {
 	return "/api/connections/" + strconv.FormatInt(ref.ConnectionID, 10) + "/sessions/" + url.PathEscape(ref.ExternalSessionID)
 }

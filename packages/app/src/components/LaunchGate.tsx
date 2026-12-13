@@ -14,6 +14,7 @@ import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import { MachineText } from "./MachineText.tsx";
+import { useRunDrafts } from "./RunDrafts.tsx";
 import { useArmNotifyAsk } from "./NotifyAsk.tsx";
 import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 
@@ -45,6 +46,7 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const harnesses = useHarnesses();
   const { machines, data } = useMachines();
   const destinations = useDestinations();
+  const { drafts } = useRunDrafts();
   const loaded = harnesses.loaded && data !== undefined;
   const targets = loaded ? statusTargets(machines, harnesses.connection) : [];
   const reads = useConnectionStatuses(
@@ -95,6 +97,9 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     return reason === null ? null : { kind: "operation", reason, machine: c.where === "" ? undefined : c.machine?.label, fix: null };
   };
   const launch: LaunchGate = (t) => {
+    // A draft run target is not saved: Start would launch the old one, so it waits for the cleared box.
+    const draft = t.id === undefined ? undefined : drafts.get(t.id);
+    if (draft !== undefined) return { kind: "operation", reason: draft.reason, fix: null };
     const id = t.connectionId;
     if (id === null) return NO_HARNESS_BLOCK;
     return launchBlock(t, {

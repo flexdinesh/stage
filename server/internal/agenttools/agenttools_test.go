@@ -202,7 +202,7 @@ func TestToolList(t *testing.T) {
 		"delete_task", "archive_task", "start_task", "stop_task", "duplicate_task",
 		"wait_task", "list_schedules", "get_schedule", "create_schedule", "update_schedule", "delete_schedule",
 		"run_schedule", "preview_schedule", "read_ref",
-		"list_trees", "get_tree", "create_tree", "update_tree", "delete_tree", "add_to_tree", "remove_from_tree", "set_needs", "start_tree",
+		"list_trees", "get_tree", "create_tree", "update_tree", "delete_tree", "add_to_tree", "remove_from_tree", "set_needs", "start_tree", "set_tree_target",
 		"read_journal", "get_journal_entry", "append_note",
 		"list_actions", "run_action",
 		"dissolve_tree", "get_project", "list_project_groups", "get_project_group", "list_connections",
@@ -616,6 +616,21 @@ func TestLifecycleTreeTools(t *testing.T) {
 		if r.TreeID == nil || *r.TreeID != tree.ID || r.Readiness == nil || string(*r.Readiness) != want {
 			t.Fatalf("row %+v, want readiness %s", r, want)
 		}
+	}
+
+	// set_tree_target changes one run target dimension on backlog members.
+	if msg := call(t, cs, "set_tree_target", map[string]any{"id": tree.ID}, nil); !strings.Contains(msg, "set machineId, harness, model or effort") {
+		t.Fatalf("set_tree_target without a field: %q", msg)
+	}
+	var target client.TreeTarget
+	mustCall(t, cs, "set_tree_target", map[string]any{"id": tree.ID, "model": "claude/nope"}, &target)
+	if len(target.Updated) != 0 || len(target.Skipped) != 3 || target.Skipped[0].Field != "model" || target.Skipped[0].Draft.ConnectionID == nil {
+		t.Fatalf("set_tree_target bad model %+v", target)
+	}
+	target = client.TreeTarget{}
+	mustCall(t, cs, "set_tree_target", map[string]any{"id": tree.ID, "model": ""}, &target)
+	if len(target.Unchanged) != 3 || len(target.Skipped) != 0 {
+		t.Fatalf("set_tree_target default model %+v", target)
 	}
 
 	// start_tree starts the ready roots only.

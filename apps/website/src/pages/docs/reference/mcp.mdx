@@ -98,7 +98,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 | Agent-run | `list_ready`, `claim_next`, `claim_task`, `attach_session`, `report_task`, `release_task`, `discard_run` |
 | Acceptance | `reopen_task` (finish work with `report_task`) |
 | Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
-| Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree` |
+| Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree`, `set_tree_target` |
 | Schedules | `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule`, `preview_schedule` |
 | Snippets | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |
 | References | `read_ref` |
@@ -177,6 +177,7 @@ Trees are the only way to express dependencies. A task's needs are tasks in the 
 | `review` on `create_tree` / `update_tree` | `optional` (default: an agent's done report completes a member) or `required` (a done report leaves it done for you to review and complete) |
 | `review` on `create_task` / `update_task` | `inherit` (default; `optional` outside a tree), `optional` or `required`; editable in any state |
 | `start_tree` | start every ready member |
+| `set_tree_target` | one of `machineId`, `harness`, `model` or `effort` (`""` is the harness default) for every unstarted member; the others stay while the target takes them. Returns `updated`, `unchanged` and `skipped` (each with the field to choose and its reason) |
 | `status` on `update_tree` | `done`, `archived` or `open` (reopen) |
 
 - New trees default to auto. Roots never start on their own; other members launch only once their needs are completed.

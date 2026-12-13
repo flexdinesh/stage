@@ -160,6 +160,35 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) { printTreeStart(w, res) })
+	case "target":
+		var machine, harness, model, effort string
+		c.fs.StringVar(&machine, "machine", "", "machine id or label: each member keeps its harness there")
+		c.fs.StringVar(&harness, "harness", "", "harness kind: each member keeps its machine")
+		c.fs.StringVar(&model, "model", "", "model id (\"\" = the harness default)")
+		c.fs.StringVar(&effort, "effort", "", "a value of the model's effort option (\"\" = the harness default)")
+		if err := c.parse(rest); err != nil {
+			return err
+		}
+		id, err := c.oneID()
+		if err != nil {
+			return err
+		}
+		a := agenttools.SetTreeTargetArgs{ID: id, Harness: strFlag(c, "harness", harness), Model: strFlag(c, "model", model), Effort: strFlag(c, "effort", effort)}
+		if c.set("machine") {
+			m, err := treeTargetMachine(ctx, c, machine)
+			if err != nil {
+				return err
+			}
+			a.MachineID = &m
+		}
+		if a.MachineID == nil && a.Harness == nil && a.Model == nil && a.Effort == nil {
+			return usagef("tree target: want --machine, --harness, --model or --effort")
+		}
+		res, err := c.ops().SetTreeTarget(ctx, a)
+		if err != nil {
+			return err
+		}
+		return c.out(res, func(w io.Writer) { printTreeTarget(w, res) })
 	case "complete", "close":
 		var reason, requestID string
 		c.fs.StringVar(&reason, "reason", "", "why (required to close)")
@@ -241,4 +270,29 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		return c.out(res, func(w io.Writer) { success(w, "Dissolved tree %d: its tasks are standalone, the tree is archived", id) })
 	}
 	return missingf("tree %s: unknown", v)
+}
+
+// treeTargetMachine resolves a --machine value: an id, else a label.
+func treeTargetMachine(ctx context.Context, c *cmd, v string) (int64, error) {
+	v = strings.TrimSpace(v)
+	if id, err := parseID(v); err == nil {
+		return id, nil
+	}
+	res, err := c.ops().ListMachines(ctx, struct{}{})
+	if err != nil {
+		return 0, err
+	}
+	var found []int64
+	for _, m := range res.Machines {
+		if strings.EqualFold(m.Label, v) {
+			found = append(found, m.ID)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return 0, usagef("tree target: no machine %q (stage machine ls)", v)
+	}
+	return 0, usagef("tree target: %d machines are labeled %q: pass its id", len(found), v)
 }

@@ -84,9 +84,21 @@ func (s *server) workspaces(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	ws, refresh, err := s.Store.WorkspaceCatalog(ctx, id)
+	ws, status, err := s.workspaceCatalog(ctx, c)
 	if err != nil {
 		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workspaces": ws, "inventory": status})
+	return nil
+}
+
+// workspaceCatalog is c's stored inventory as clients list it: rows stay
+// available only while the inventory is ready, or while its machine is
+// offline after a complete refresh.
+func (s *server) workspaceCatalog(ctx context.Context, c db.HarnessConnection) ([]db.Workspace, workspaceInventoryStatus, error) {
+	ws, refresh, err := s.Store.WorkspaceCatalog(ctx, c.ID)
+	if err != nil {
+		return nil, workspaceInventoryStatus{}, err
 	}
 	status := s.inventoryStatus(c, refresh)
 	// An offline machine keeps its last complete inventory choosable: work can
@@ -97,6 +109,23 @@ func (s *server) workspaces(w http.ResponseWriter, r *http.Request) error {
 			ws[i].Available = false
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"workspaces": ws, "inventory": status})
-	return nil
+	return ws, status, nil
+}
+
+// projectWorkspaces are the workspaces on connection c a task of project
+// may be pinned to: listed, not blocked, and grouped in that project (as
+// clients suggest one).
+func (s *server) projectWorkspaces(ctx context.Context, c db.HarnessConnection, project int64) ([]string, error) {
+	ws, _, err := s.workspaceCatalog(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, w := range ws {
+		if w.Available && !w.HarnessArchived && w.WorkspaceID != "" && w.BlockedReason == "" &&
+			w.GroupProjectID != nil && *w.GroupProjectID == project {
+			out = append(out, w.WorkspaceID)
+		}
+	}
+	return out, nil
 }

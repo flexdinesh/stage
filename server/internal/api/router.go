@@ -297,6 +297,7 @@ func NewRouter(deps Deps) http.Handler {
 	agent("POST /api/trees/{id}/tasks", s.addToTree)
 	agent("DELETE /api/trees/{id}/tasks/{taskId}", s.removeFromTree)
 	agent("POST /api/trees/{id}/start", s.startTree)
+	agent("POST /api/trees/{id}/target", s.setTreeTarget)
 	agent("GET /api/trees/{id}/journal", s.treeJournal)
 	agent("POST /api/trees/{id}/journal", s.treeJournal)
 	agent("GET /api/journal/{id}", s.getJournalEntry)

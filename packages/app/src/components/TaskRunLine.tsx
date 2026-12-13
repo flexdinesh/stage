@@ -40,7 +40,7 @@ function Part({ children, first = false }: { children: ReactNode; first?: boolea
 }
 
 /** The task's run line, its labels read from its connection's capabilities. */
-export function TaskRunLine({ task, className }: { task: RunTask; className?: string }) {
+export function TaskRunLine({ task, className }: { task: RunTask; className?: string | undefined }) {
   const { connectedList } = useHarnesses();
   const config = task.executionConfig;
   // Labels come from the harness; a config with no choices has nothing to label.

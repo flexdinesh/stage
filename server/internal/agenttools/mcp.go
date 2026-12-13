@@ -156,6 +156,7 @@ func NewServer(o *Ops) *mcp.Server {
 	add(s, o, "remove_from_tree", "Take a task out of its tree; its dependents take over its needs. The task stays.", nil, o.RemoveFromTree)
 	add(s, o, "set_needs", "Replace a backlog task's needs ([] clears them); a task outside a tree joins the needs' tree.", nil, o.SetNeeds)
 	add(s, o, "start_tree", "Start every ready member of a tree (members of a tree run by agent, ready roots).", nil, o.StartTree)
+	add(s, o, "set_tree_target", "Change where a tree's unstarted (backlog) members run, one dimension at a time: machineId, harness, model or effort (\"\" = the harness default). Each member keeps the other dimensions while the new target takes them (other options, permission and mode too). A new connection pins the project's one eligible workspace there. Returns updated, unchanged and skipped [{taskId, field (machine | harness | workspace | model | effort | state), reason, draft}]: a skipped member is left as it was, draft is the partial target to finish with update_task.", nil, o.SetTreeTarget)
 
 	add(s, o, "list_schedules", "List recurring schedules (next fire first).", ro, o.ListSchedules)
 	add(s, o, "get_schedule", "Read a schedule with its recent runs.", ro, o.GetSchedule)

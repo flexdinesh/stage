@@ -88,6 +88,7 @@ or `projects split`.
 | `stage tree edit ID [--title T] [--run-by stage\|agent] [--review optional\|required]` | rename, or set who runs its members (agent: Stage launches none on its own) or their review |
 | `stage tree next ID` | the tree's ready members with their briefs, for an agent running the tree |
 | `stage tree start ID` | start every ready member |
+| `stage tree target ID [--machine ID\|LABEL] [--harness KIND] [--model M] [--effort E]` | change where every unstarted member runs, one setting at a time; the others stay where the target takes them, and members it can't complete are listed with what to choose |
 | `stage tree done\|archive ID [--undo]` | mark done or archive (`--undo` reopens) |
 | `stage tree rm-tree ID` | delete a tree and its tasks (none started) |
 | `stage tree notes ID ...` | the tree's journal ([Journals](#journals)) |
@@ -298,6 +299,7 @@ stage task wait 42 --until done --timeout 30m                          # exit 3 
 stage tree new --title "Auth" 41 43:41 42:43                                   # 43 needs 41, 42 needs 43
 stage task add --title "Docs" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --needs 42                        # joins 42's tree
 stage tree start 7                                                             # start every ready member
+stage tree target 7 --machine studio                                           # move its unstarted members to studio, each keeping its harness
 stage task notes 42 add --text "Chose cookie sessions" --category decision
 stage task ls --origin-connection 1 --origin-session "$T3CODE_THREAD_ID"        # tasks a T3 session created (connection 1)
 stage show "http://127.0.0.1:7380/tasks/12"                                     # what a pasted link names

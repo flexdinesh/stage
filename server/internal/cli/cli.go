@@ -314,6 +314,10 @@ Usage:
   stage tree rm TASK_ID               take a task out of its tree (dependents take its needs)
   stage tree edit ID [--title T] [--run-by stage|agent]
   stage tree start ID                 start every ready member
+  stage tree target ID [--machine ID|LABEL] [--harness KIND] [--model M] [--effort E]
+                                      change where unstarted members run, one dimension at a time
+                                      (others kept where valid; "" = harness default); prints
+                                      updated, unchanged and skipped members
   stage tree complete|close ID [--reason TEXT]   finish a tree; members not completed or closed are
                                       closed with it (close takes a reason)
   stage tree reopen ID                reopen a finished tree and the members closed with it

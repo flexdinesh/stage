@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -371,6 +372,18 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	task, err := s.patchTask(r.Context(), current, p)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, s.task(task))
+	return nil
+}
+
+// patchTask validates and applies p to current, the task as read: the
+// store refuses it (409) when the task's destination changed since.
+func (s *server) patchTask(ctx context.Context, current db.Task, p db.TaskPatch) (db.Task, error) {
+	id := current.ID
 	p.Validated = true
 	p.ValidatedConnection, p.ValidatedProject, p.ValidatedBinding = current.Connection(), current.ProjectID, current.BindingID
 	p.ValidatedWorkspace = current.WorkspacePin
@@ -378,32 +391,31 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 		ProjectID: &p.ProjectID, Title: &p.Title, Prompt: &p.Prompt,
 		AttachmentIDs: &p.AttachmentIDs,
 	}); err != nil {
-		return err
+		return db.Task{}, err
 	}
 	original := taskDestination{current.Connection(), current.WorkspaceID}
-	if err := s.validateDestinationPatch(r.Context(), original, p.ConnectionID, &p.ProjectID, p.WorkspaceID,
+	if err := s.validateDestinationPatch(ctx, original, p.ConnectionID, &p.ProjectID, p.WorkspaceID,
 		current.ExecutionConfig, p.ExecutionConfig, current.Attachments, p.AttachmentIDs); err != nil {
-		return err
+		return db.Task{}, err
 	}
 	if p.RunBy.Set && (p.RunBy.Null || !p.RunBy.V.Valid()) {
-		return db.Invalid("runBy must be stage or agent")
+		return db.Task{}, db.Invalid("runBy must be stage or agent")
 	}
 	if p.Review.Set && !p.Review.Null && !p.Review.V.Valid() {
-		return db.Invalid("invalid review %q (want optional|required or null)", p.Review.V)
+		return db.Task{}, db.Invalid("invalid review %q (want optional|required or null)", p.Review.V)
 	}
-	task, err := s.Store.UpdateTask(r.Context(), id, p)
+	task, err := s.Store.UpdateTask(ctx, id, p)
 	if err != nil {
-		return err
+		return db.Task{}, err
 	}
 	if p.Review.Set {
 		s.treeChanged()
 	}
 	// A new title renames the session Stage launched, in the background.
 	if p.Title.Set && task.Title != current.Title && task.Session != nil {
-		s.Engine.Coordinator.RenameSessionLater(r.Context(), id)
+		s.Engine.Coordinator.RenameSessionLater(ctx, id)
 	}
-	writeJSON(w, http.StatusOK, s.task(task))
-	return nil
+	return task, nil
 }
 
 // configPatch points at the task-config fields shared by task and schedule

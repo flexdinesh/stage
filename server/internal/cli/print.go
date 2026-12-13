@@ -420,6 +420,21 @@ func printTreeStart(w io.Writer, res client.TreeStart) {
 	}
 }
 
+func printTreeTarget(w io.Writer, res client.TreeTarget) {
+	if len(res.Updated) == 0 && len(res.Unchanged) == 0 && len(res.Skipped) == 0 {
+		warn(w, "No unstarted tasks")
+	}
+	for _, id := range res.Updated {
+		success(w, "Updated #%d", id)
+	}
+	for _, id := range res.Unchanged {
+		fmt.Fprintf(w, "%s Unchanged #%d\n", dim("-"), id)
+	}
+	for _, s := range res.Skipped {
+		warn(w, "Skipped #%d (%s): %s", s.TaskID, s.Field, s.Reason)
+	}
+}
+
 func printSchedules(w io.Writer, ss []db.Schedule) {
 	table(w, "ID\tNEXT\tCRON\tTZ\tPAUSED\tRUN BY\tPROJECT\tTITLE", func(tw io.Writer) {
 		for _, s := range ss {

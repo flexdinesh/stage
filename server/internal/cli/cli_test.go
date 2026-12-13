@@ -400,6 +400,20 @@ func TestTreeCommandsAndOriginSessionFilter(t *testing.T) {
 	if code, _, stderr := h.run("", "tree", "rm", fmt.Sprint(loose.ID)); code != 1 || !strings.Contains(stderr, "not in a tree") {
 		t.Fatalf("tree rm twice: %d %s", code, stderr)
 	}
+	code, stdout, stderr = h.run("", "tree", "target", fmt.Sprint(tree.ID), "--model", "claude/nope")
+	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("Skipped #%d (model): ", third.ID)) {
+		t.Fatalf("tree target: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, _ = h.run("", "tree", "target", fmt.Sprint(tree.ID), "--machine", "1", "--json")
+	if res := decode[client.TreeTarget](t, stdout); code != 0 || !slices.Contains(res.Unchanged, third.ID) {
+		t.Fatalf("tree target --machine: %d %s", code, stdout)
+	}
+	if code, _, _ := h.run("", "tree", "target", fmt.Sprint(tree.ID)); code != 2 {
+		t.Fatalf("tree target without a flag exit %d", code)
+	}
+	if code, _, _ := h.run("", "tree", "target", fmt.Sprint(tree.ID), "--machine", "no-such-machine"); code != 2 {
+		t.Fatalf("tree target unknown machine label exit %d", code)
+	}
 	code, stdout, _ = h.run("", "tree", "start", fmt.Sprint(tree.ID))
 	if code != 0 || !strings.Contains(stdout, fmt.Sprintf("✓ Started #%d [running] third", third.ID)) || strings.Contains(stdout, "fourth") {
 		t.Fatalf("tree start:\n%s", stdout)
