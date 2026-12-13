@@ -40,8 +40,8 @@ export const keys = {
   journalEntry: ["journalEntry"],
   /** A task's pending session requests (approvals, questions). */
   requests: ["requests"],
-  /** This device's state (not the server's): its push subscription. */
-  device: { push: ["device", "push"] },
+  /** This device's state (not the server's): its push subscription, and the one-time notification ask. */
+  device: { push: ["device", "push"], notifyAsk: ["device", "notify-ask"] },
   /** The native host's state (desktop): login startup and diagnostics. */
   host: {
     backgroundAtLogin: ["host", "backgroundAtLogin"],

@@ -217,5 +217,16 @@ export function webPushNotifications(api: PushApi): NotificationDelivery {
     closeShown: closeSystemNotifications,
     syncShown: () => syncSystemNotifications(api),
     onDelivered: onPushMessage,
+    endpoint: subscriptionEndpoint,
   };
+}
+
+/** This browser's push endpoint, or null (none, unsupported, or the worker is unavailable). Never rejects. */
+async function subscriptionEndpoint(): Promise<string | null> {
+  if (!supported()) return null;
+  try {
+    return (await currentSubscription())?.endpoint ?? null;
+  } catch {
+    return null;
+  }
 }

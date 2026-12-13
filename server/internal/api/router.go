@@ -322,6 +322,7 @@ func NewRouter(deps Deps) http.Handler {
 	passive("POST /api/push/subscriptions/check", s.checkPush)
 	passive("POST /api/push/delivery", s.pushDelivery)
 	h("POST /api/push/test", s.testPush)
+	passive("POST /api/presence", s.presence)
 	h("GET /api/badge", s.badge)
 	h("GET /api/notifications", s.listNotifications)
 	h("GET /api/notifications/groups", s.listNotificationGroups)

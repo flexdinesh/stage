@@ -252,13 +252,13 @@ func TestPayload(t *testing.T) {
 		want Payload
 	}{
 		{"task needs input", event{task: &workevent.TaskChange{TaskID: task.ID, To: db.StateNeedsInput}},
-			Payload{Title: "Needs input", Body: "Say OK · stage", URL: fmt.Sprintf("/tasks/%d/session", task.ID), Tag: fmt.Sprintf("task-%d", task.ID), Badge: 2}},
+			Payload{Title: "Say OK", Body: "Needs input · stage", URL: fmt.Sprintf("/tasks/%d/session", task.ID), Tag: fmt.Sprintf("task-%d", task.ID), Badge: 2, Tier: TierLoud}},
 		{"task failed", event{task: &workevent.TaskChange{TaskID: task.ID, To: db.StateFailed}},
-			Payload{Title: "Failed", Body: "Say OK · stage", URL: fmt.Sprintf("/tasks/%d", task.ID), Tag: fmt.Sprintf("task-%d", task.ID), Badge: 2}},
+			Payload{Title: "Say OK", Body: "Failed · stage", URL: fmt.Sprintf("/tasks/%d", task.ID), Tag: fmt.Sprintf("task-%d", task.ID), Badge: 2, Tier: TierNormal}},
 		{"session with Stage project", event{session: &workevent.SessionChange{Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "ext-1"}, ProjectID: "proj-1", Title: "Fix bug & test", To: db.StateNeedsInput}},
-			Payload{Title: "Needs input", Body: "Fix bug & test · stage", URL: "/?inbox", Tag: "session-1:ext-1", Badge: 2}},
+			Payload{Title: "Fix bug & test", Body: "Needs input · stage", URL: "/?inbox", Tag: "session-1:ext-1", Badge: 2, Tier: TierLoud}},
 		{"session without Stage project", event{session: &workevent.SessionChange{Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "ext-2"}, ProjectID: "proj-unknown", Title: "Other", To: db.StateFailed}},
-			Payload{Title: "Failed", Body: "Other · proj-unknown", URL: "/?inbox", Tag: "session-1:ext-2", Badge: 2}},
+			Payload{Title: "Other", Body: "Failed · proj-unknown", URL: "/?inbox", Tag: "session-1:ext-2", Badge: 2, Tier: TierNormal}},
 	}
 	for _, tc := range tests {
 		recs, err := notificationRecords(ctx, n.store, tc.e)
@@ -288,28 +288,30 @@ func TestPayloadFor(t *testing.T) {
 	}{
 		{"task needs input with session", db.Notification{ID: 1, Event: db.EventNeedsInput, TaskID: &task, ExternalSessionID: &sessionID,
 			Title: "Say OK", ProjectTitle: &project, URL: "/tasks/7", CreatedAt: created},
-			Payload{Title: "Needs input", Body: "Say OK · stage", URL: "/tasks/7/session", Tag: "task-7", Badge: 3}},
+			Payload{Title: "Say OK", Body: "Needs input · stage", URL: "/tasks/7/session", Tag: "task-7", Badge: 3, Timestamp: created.UnixMilli(), Tier: TierLoud}},
 		{"deleted task waiting for input keeps its URL group", db.Notification{ID: 10, Event: db.EventNeedsInput, Title: "Gone", URL: "/tasks/9/session"},
-			Payload{Title: "Needs input", Body: "Gone", URL: "/tasks/9/session", Tag: "task-9", Badge: 3}},
+			Payload{Title: "Gone", Body: "Needs input", URL: "/tasks/9/session", Tag: "task-9", Badge: 3, Tier: TierLoud}},
 		{"older task run finished, no session", db.Notification{ID: 2, Event: db.EventDone, TaskID: &task, Title: "Say OK", ProjectTitle: &project, URL: "/tasks/7"},
-			Payload{Title: "Run finished", Body: "Say OK · stage", URL: "/tasks/7", Tag: "task-7", Badge: 3}},
+			Payload{Title: "Say OK", Body: "Run finished · stage", URL: "/tasks/7", Tag: "task-7", Badge: 3, Tier: TierQuiet}},
 		{"task completed", db.Notification{ID: 6, Event: db.EventCompleted, TaskID: &task, ExternalSessionID: &sessionID, Title: "Say OK", ProjectTitle: &project, URL: "/tasks/7"},
-			Payload{Title: "Task completed", Body: "Say OK · stage", URL: "/tasks/7", Tag: "task-7", Badge: 3}},
+			Payload{Title: "Say OK", Body: "Task completed · stage", URL: "/tasks/7", Tag: "task-7", Badge: 3, Tier: TierQuiet}},
 		{"tree completed", db.Notification{ID: 7, Event: db.EventTreeCompleted, TreeID: &tree, Title: "Ship auth", URL: "/trees/3"},
-			Payload{Title: "Tree completed", Body: "Ship auth", URL: "/trees/3", Tag: "tree-3", Badge: 3}},
+			Payload{Title: "Ship auth", Body: "Tree completed", URL: "/trees/3", Tag: "tree-3", Badge: 3, Tier: TierQuiet}},
 		{"deleted tree keeps its URL group", db.Notification{ID: 8, Event: db.EventTreeCompleted, Title: "Ship auth", URL: "/trees/3"},
-			Payload{Title: "Tree completed", Body: "Ship auth", URL: "/trees/3", Tag: "tree-3", Badge: 3}},
+			Payload{Title: "Ship auth", Body: "Tree completed", URL: "/trees/3", Tag: "tree-3", Badge: 3, Tier: TierQuiet}},
 		{"schedule started", db.Notification{ID: 9, Event: db.EventScheduleStarted, ScheduleID: &schedule, Title: "Nightly", ProjectTitle: &project, URL: "/schedules/4"},
-			Payload{Title: "Schedule started", Body: "Nightly · stage", URL: "/schedules/4", Tag: "schedule-4", Badge: 3}},
+			Payload{Title: "Nightly", Body: "Schedule started · stage", URL: "/schedules/4", Tag: "schedule-4", Badge: 3, Tier: TierQuiet}},
 		{"schedule skipped", db.Notification{ID: 10, Event: db.EventScheduleSkipped, ScheduleID: &schedule, Title: "Nightly", ProjectTitle: &project, URL: "/schedules/4"},
-			Payload{Title: "Schedule skipped", Body: "Nightly · stage", URL: "/schedules/4", Tag: "schedule-4", Badge: 3}},
+			Payload{Title: "Nightly", Body: "Schedule skipped · stage", URL: "/schedules/4", Tag: "schedule-4", Badge: 3, Tier: TierNormal}},
 		{"deleted task keeps its URL group", db.Notification{ID: 3, Event: db.EventFailed, ExternalSessionID: &sessionID, Title: "Gone", URL: "/tasks/9"},
-			Payload{Title: "Failed", Body: "Gone", URL: "/tasks/9", Tag: "task-9", Badge: 3}},
+			Payload{Title: "Gone", Body: "Failed", URL: "/tasks/9", Tag: "task-9", Badge: 3, Tier: TierNormal}},
 		{"external session", db.Notification{ID: 4, Event: db.EventDone, ConnectionID: 1, ExternalSessionID: &sessionID, Title: "Ext", ProjectTitle: &project,
 			URL: "/sessions/provider:session%2Fwith%25id"},
-			Payload{Title: "Session finished", Body: "Ext · stage", URL: "/?inbox", Tag: "session-1:" + sessionID, Badge: 3}},
+			Payload{Title: "Ext", Body: "Session finished · stage", URL: "/?inbox", Tag: "session-1:" + sessionID, Badge: 3, Tier: TierQuiet}},
 		{"identity-less", db.Notification{ID: 5, Event: db.EventNeedsInput, Title: "Old", URL: "/"},
-			Payload{Title: "Needs input", Body: "Old", URL: "/?inbox", Tag: "", Badge: 3}},
+			Payload{Title: "Old", Body: "Needs input", URL: "/?inbox", Tag: "", Badge: 3, Tier: TierLoud}},
+		{"untitled row takes the label", db.Notification{ID: 11, Event: db.EventDone, ConnectionID: 1, ExternalSessionID: &sessionID, Title: "", ProjectTitle: &project, URL: "/"},
+			Payload{Title: "Session finished", Body: "stage", URL: "/?inbox", Tag: "session-1:" + sessionID, Badge: 3, Tier: TierQuiet}},
 	}
 	for _, tc := range tests {
 		if got := PayloadFor(tc.n, 3, ""); got != tc.want {
@@ -318,17 +320,18 @@ func TestPayloadFor(t *testing.T) {
 	}
 	// A machine closes the body.
 	n := db.Notification{ID: 1, Event: db.EventNeedsInput, TaskID: &task, ExternalSessionID: &sessionID, Title: "Say OK", ProjectTitle: &project, URL: "/tasks/7"}
-	if got := PayloadFor(n, 0, "studio").Body; got != "Say OK · stage · on studio" {
+	if got := PayloadFor(n, 0, "studio").Body; got != "Needs input · stage · on studio" {
 		t.Errorf("body with machine = %q", got)
 	}
 	n.ProjectTitle = nil
-	if got := PayloadFor(n, 0, "studio").Body; got != "Say OK · on studio" {
+	if got := PayloadFor(n, 0, "studio").Body; got != "Needs input · on studio" {
 		t.Errorf("body with machine, no project = %q", got)
 	}
 }
 
 // MachineNames names a connection's machine only once Stage has more than
-// one machine; no connection, an unknown one, or a removed machine read "".
+// one machine; the main machine, no connection, an unknown one, or a removed
+// machine read "".
 func TestMachineNames(t *testing.T) {
 	_, store := newNotifier(t)
 	ctx := t.Context()
@@ -347,15 +350,12 @@ func TestMachineNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := store.GetMachine(ctx, db.LocalMachine)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The main machine is never named: only other machines need telling apart.
 	names := MachineNames(ctx, store)
 	for _, tc := range []struct {
 		connection int64
 		want       string
-	}{{dbtest.T3Connection, local.Label}, {sw.New, "controlbox"}, {0, ""}, {9999, ""}} {
+	}{{dbtest.T3Connection, ""}, {sw.New, "controlbox"}, {0, ""}, {9999, ""}} {
 		if got := names(tc.connection); got != tc.want {
 			t.Errorf("connection %d: got %q, want %q", tc.connection, got, tc.want)
 		}
@@ -541,7 +541,7 @@ func TestNotifyEventsFilter(t *testing.T) {
 	if got, err := store.ListNotifications(ctx, 1, nil); err != nil || len(got) != 1 || got[0].Event != db.EventDone {
 		t.Fatalf("done notification %+v %v", got, err)
 	}
-	if p, _, err := n.payload(ctx, session); err != nil || p.Title != "Session finished" {
+	if p, _, err := n.payload(ctx, session); err != nil || p.Body != "Session finished · stage" || p.Tier != TierQuiet {
 		t.Fatalf("done payload %+v %v", p, err)
 	}
 
@@ -591,7 +591,7 @@ func TestReadyNotification(t *testing.T) {
 		t.Fatalf("ready notification %+v", r)
 	}
 	p, _, err := n.payload(ctx, event{ready: &task.ID})
-	if err != nil || p.Title != "Ready to start" || p.URL != fmt.Sprintf("/tasks/%d", task.ID) || p.Tag != fmt.Sprintf("task-%d", task.ID) || p.Body != "Say OK · stage" {
+	if err != nil || p.Title != "Say OK" || p.URL != fmt.Sprintf("/tasks/%d", task.ID) || p.Tag != fmt.Sprintf("task-%d", task.ID) || p.Body != "Ready to start · stage" {
 		t.Fatalf("ready payload %+v %v", p, err)
 	}
 }
@@ -827,7 +827,7 @@ func TestCompletionNotifications(t *testing.T) {
 		rows[0].URL != fmt.Sprintf("/tasks/%d", first.ID) || db.NotificationKey(rows[0]) != fmt.Sprintf("task:%d", first.ID) {
 		t.Fatalf("completed row %+v", rows)
 	}
-	if p := PayloadFor(rows[0], 0, ""); p.Title != "Task completed" || p.Body != "Say OK · stage" {
+	if p := PayloadFor(rows[0], 0, ""); p.Title != "Say OK" || p.Body != "Task completed · stage" {
 		t.Fatalf("completed payload %+v", p)
 	}
 	// A stale acceptance id (replaced since) records nothing.
@@ -845,7 +845,7 @@ func TestCompletionNotifications(t *testing.T) {
 		got[1].URL != fmt.Sprintf("/trees/%d", tree.ID) || db.NotificationKey(got[1]) != fmt.Sprintf("tree:%d", tree.ID) {
 		t.Fatalf("last member rows %+v", got)
 	}
-	if p := PayloadFor(got[1], 0, ""); p.Title != "Tree completed" || p.URL != fmt.Sprintf("/trees/%d", tree.ID) || p.Tag != fmt.Sprintf("tree-%d", tree.ID) {
+	if p := PayloadFor(got[1], 0, ""); p.Body != "Tree completed" || p.URL != fmt.Sprintf("/trees/%d", tree.ID) || p.Tag != fmt.Sprintf("tree-%d", tree.ID) {
 		t.Fatalf("tree payload %+v", p)
 	}
 	if len(srv.requests()) != 3 {
@@ -920,10 +920,10 @@ func TestScheduleRunNotifications(t *testing.T) {
 			t.Fatalf("schedule row %d: %+v", i, r)
 		}
 	}
-	if p := PayloadFor(rows[0], 0, ""); p.Title != "Schedule started" || p.URL != fmt.Sprintf("/schedules/%d", sc.ID) || p.Tag != fmt.Sprintf("schedule-%d", sc.ID) {
+	if p := PayloadFor(rows[0], 0, ""); p.Body != "Schedule started · stage" || p.URL != fmt.Sprintf("/schedules/%d", sc.ID) || p.Tag != fmt.Sprintf("schedule-%d", sc.ID) {
 		t.Fatalf("started payload %+v", p)
 	}
-	if p := PayloadFor(rows[1], 0, ""); p.Title != "Schedule skipped" || p.Body != "Nightly · stage" {
+	if p := PayloadFor(rows[1], 0, ""); p.Title != "Nightly" || p.Body != "Schedule skipped · stage" {
 		t.Fatalf("skipped payload %+v", p)
 	}
 

@@ -147,6 +147,10 @@ test("the current name falls back to the route until the page names itself", () 
   assert.equal(documentTitle(currentName(h), "Stage · work"), "Fix login redirect · Stage · work");
   assert.equal(documentTitle(null, "Stage · work"), "Stage · work");
   assert.equal(documentTitle(null, ""), "Stage");
+  // Work waiting on the user leads with its count.
+  assert.equal(documentTitle(currentName(h), "Stage", 2), "(2) Fix login redirect · Stage");
+  assert.equal(documentTitle(null, "Stage · work", 1), "(1) Stage · work");
+  assert.equal(documentTitle(null, "Stage", 0), "Stage");
 });
 
 test("a push to a new page starts unnamed; a push to the URL already shown keeps its name", () => {

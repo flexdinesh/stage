@@ -19,12 +19,20 @@ var _ alerts.Sink = mygoSink{}
 // the first one asks for permission and waits for the answer.
 func (mygoSink) Show(ctx context.Context, n alerts.Note) error {
 	err := mygo.NewNotification(mygo.NotificationOptions{
-		ID: n.ID, Title: n.Title, Body: n.Body, Group: "stage",
+		ID: n.ID, Title: n.Title, Body: n.Body, Group: group(n), Silent: n.Silent,
 	}).ShowContext(ctx)
 	if errors.Is(err, mygo.ErrNotificationsDenied) {
 		return alerts.ErrDenied
 	}
 	return err
+}
+
+// group threads n by its row's group, else the app's own stack.
+func group(n alerts.Note) string {
+	if n.Group == "" {
+		return "stage"
+	}
+	return n.Group
 }
 
 // Close removes the notification with id: on macOS also one left by an

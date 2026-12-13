@@ -16,7 +16,11 @@ var Paths = []string{
 	"/icons/icon-512.png",
 	"/icons/icon-maskable-512.png",
 	"/icons/apple-touch-icon.png",
+	BadgePath,
 }
+
+// BadgePath is the monochrome notification badge (BadgePNG).
+const BadgePath = "/icons/badge-96.png"
 
 type pngSpec struct {
 	size     int
@@ -75,6 +79,9 @@ func Handler(load func(context.Context) (Icon, error)) http.Handler {
 		case "/manifest.webmanifest":
 			body, err = ic.Manifest()
 			contentType = "application/manifest+json"
+		case BadgePath:
+			body, err = cached(v, path, func() ([]byte, error) { return BadgePNG(96) })
+			contentType = "image/png"
 		case "/favicon.svg", "/favicon-need.svg":
 			body = ic.FaviconSVG(path == "/favicon-need.svg")
 			contentType = "image/svg+xml"
@@ -114,21 +121,31 @@ type manifestIcon struct {
 }
 
 // Manifest is the web app manifest: the app name and versioned icon URLs,
-// so an installed app sees a changed icon as new files.
+// so an installed app sees a changed icon as new files. id keeps the
+// installed app's identity stable; launch_handler reuses an open app window
+// for launches and notification clicks (Chromium).
 func (ic Icon) Manifest() ([]byte, error) {
 	q := "?v=" + ic.Version()
 	name := ic.Name()
+	type launchHandler struct {
+		ClientMode []string `json:"client_mode"`
+	}
 	return json.MarshalIndent(struct {
+		ID              string         `json:"id"`
 		Name            string         `json:"name"`
 		ShortName       string         `json:"short_name"`
+		Description     string         `json:"description"`
 		StartURL        string         `json:"start_url"`
 		Scope           string         `json:"scope"`
 		Display         string         `json:"display"`
 		BackgroundColor string         `json:"background_color"`
 		ThemeColor      string         `json:"theme_color"`
 		Icons           []manifestIcon `json:"icons"`
+		LaunchHandler   launchHandler  `json:"launch_handler"`
 	}{
-		Name: name, ShortName: name, StartURL: "/", Scope: "/", Display: "standalone",
+		ID: "/", Name: name, ShortName: name, Description: "Plan, launch and review coding agent tasks.",
+		StartURL: "/", Scope: "/", Display: "standalone",
+		LaunchHandler: launchHandler{ClientMode: []string{"navigate-existing", "auto"}},
 		BackgroundColor: "#ffffff", ThemeColor: "#ffffff",
 		Icons: []manifestIcon{
 			{Src: "/icons/icon-192.png" + q, Sizes: "192x192", Type: "image/png", Purpose: "any"},

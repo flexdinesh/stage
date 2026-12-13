@@ -445,6 +445,8 @@ export function createApi(transport: Transport) {
     checkPushSubscription: (body: PushEndpointBody) => apiFetch<{ bound: boolean }>("/push/subscriptions/check", post(body)),
     unsubscribePush: (body: PushEndpointBody) => apiSend("/push/subscriptions", { method: "DELETE", body }),
     testPush: (body: PushEndpointBody) => apiSend("/push/test", post(body)),
+    /** This client is (or stopped being) in active use: visible and focused (docs/api.md "Presence"). */
+    reportPresence: (body: { clientId: string; active: boolean; endpoint?: string }) => apiSend("/presence", post(body)),
     badge: () => apiFetch<Badge>("/badge"),
     notifications: (q: { limit?: number; before?: number | undefined; group?: string } = {}) =>
       apiFetch<NotificationPage>(`/notifications${toQuery({ limit: q.limit, before: q.before, group: q.group })}`),

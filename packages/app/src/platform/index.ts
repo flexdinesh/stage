@@ -85,6 +85,11 @@ export interface NotificationDelivery {
   onDelivered(listener: () => void): () => void;
   /** Opens the OS notification settings for this app. Resolves false when the host cannot; absent when it never can. */
   openSystemSettings?(): Promise<boolean>;
+  /**
+   * Web Push: this device's subscription endpoint, or null when not subscribed. Presence reports it so the server
+   * keeps pushes away from the device in use. Never rejects; absent where the server does not push (native).
+   */
+  endpoint?(): Promise<string | null>;
 }
 
 /** Ambient needs-input signal outside the page (tab icon, app badge). */
