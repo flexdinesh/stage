@@ -28,7 +28,7 @@ import {
   type TargetField,
   type TargetWorld,
 } from "../lib/runTarget.ts";
-import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace } from "../lib/taskForm.ts";
+import { availableTaskWorkspaces, blockedTaskWorkspaces, matchingTaskWorkspace, suggestedTaskWorkspace, workspaceIdentity } from "../lib/taskForm.ts";
 import { NO_HARNESS, isRetired } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
@@ -274,9 +274,13 @@ function useSettleTarget(world: TargetWorld, all: readonly TargetConnection[]) {
     let target = next;
     const connection = targetConnection(target, world.connections);
     if (target.workspace === "auto" && connection !== undefined) {
-      const data = await qc.fetchQuery(inventoryQuery(api, connection.id)).catch(() => undefined);
-      const suggested = suggestedTaskWorkspace(availableTaskWorkspaces(data, connection.id, task.projectId), task.projectId);
-      target = resolveWorkspace(target, suggested?.workspaceId);
+      // The same workspace on the new connection (as the task form keeps it), else the project's only one there.
+      const read = (id: number) => qc.fetchQuery(inventoryQuery(api, id)).catch(() => undefined);
+      const rows = availableTaskWorkspaces(await read(connection.id), connection.id, task.projectId);
+      const was = task.connectionId === null || task.workspaceId === undefined ? undefined
+        : (await read(task.connectionId))?.workspaces.find((row) => row.connectionId === task.connectionId && row.workspaceId === task.workspaceId);
+      const same = was === undefined ? undefined : matchingTaskWorkspace(rows, workspaceIdentity(was));
+      target = resolveWorkspace(target, (same ?? suggestedTaskWorkspace(rows, task.projectId))?.workspaceId);
     }
     if (sameTarget(target, currentTarget(task, world, all))) {
       setDraft(task.id, null);
