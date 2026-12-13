@@ -747,7 +747,8 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
 The distributed deployment: one main server on a host or cluster behind an
 authenticating HTTPS proxy, and workers on the machines that run harnesses
 ([ADR 0002](adr/0002-machines-and-workers.md)). Examples:
-`examples/kubernetes/` (SQLite), `examples/postgres/` (compose, Postgres).
+`examples/kubernetes/` (SQLite), `examples/postgres/` (compose, Postgres),
+`examples/worker/` (unattended workers with an enrollment key).
 User guide: website `/docs/usage/workers` (Multiple machines).
 
 **Main server.**

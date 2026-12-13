@@ -202,7 +202,11 @@ Every command but `logs` takes `--json`. Service commands always act on this ins
 | `stage machine rename ID LABEL` | rename a machine |
 | `stage machine rm ID` | remove a remote machine: revokes its token, keeps its connections as history |
 | `stage machine ping ID` | a round trip through the machine's worker channel |
-| `stage worker join <link> [--label L]` | redeem a pairing link; refuses when already joined |
+| `stage machine key add [--label L] [--expires DUR\|TIME] [--max-uses N] [--update-policy P] [--out FILE]` | a reusable enrollment key for [unattended workers](/docs/usage/workers#unattended-workers), shown once (or written to a new `0600` file); needs `STAGE_PUBLIC_URL` |
+| `stage machine key ls \| rm ID` | list or revoke enrollment keys; machines a key joined keep their tokens |
+| `stage worker join <link> [--label L]` | redeem a pairing link; already joined to that server, it changes nothing; a removed machine joins again |
+| `stage worker join <url> --key-file F [--id ID] [--wait DUR]` | join with an enrollment key (`STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE`, `STAGE_WORKER_ID`), safe on every boot; `--id` names the machine across rebuilds |
+| `stage worker harness [list] \| KIND status\|set\|run\|disconnect` | this machine's own harness setup, as `stage harness`; `--wait DUR` retries while the worker starts, `run --if-disconnected` skips a connected harness, `FIELD=@FILE` reads a value from a file |
 | `stage worker run [--listen ADDR]` | the worker in the foreground (instead of the service) |
 | `stage worker status` | config, the main server's view of this machine, the running process and its gateway addresses; exit 0 online, 1 not online, 4 not joined, 7 revoked |
 | `stage worker leave [--local]` | remove this machine on the main server, then delete the local config; `--local` deletes only locally |
