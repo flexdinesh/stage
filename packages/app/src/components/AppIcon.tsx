@@ -1,12 +1,26 @@
-// Settings > General > App icon: this server's icon in the dock, tab strip and desktop app (DESIGN.md "Brand mark").
-// Picks apply at once; the preview draws them before the server answers, with the server's own geometry.
+// Settings > General > App identity: this server's app name and icon in the dock, tab strip and desktop app (DESIGN.md
+// "Brand mark"). Picks apply at once; the preview draws them before the server answers, with the server's own geometry.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { keys, useAppIcon, useSetAppIcon } from "../api/queries.ts";
+import { keys, useAppIcon, useSetAppIcon, useSetAppName } from "../api/queries.ts";
 import type { AppIcon, AppIconSettings, AppIconStyle } from "../api/types.ts";
-import { badgeFontSize, cleanInitials, drawIcon, hasBadge, isLightTile, MAX_INITIALS, STYLE_OPTIONS, withStyle, type DrawnIcon } from "../lib/appIcon.ts";
+import {
+  APP_NAME,
+  appName,
+  badgeFontSize,
+  cleanInitials,
+  drawIcon,
+  hasBadge,
+  isLightTile,
+  MAX_INITIALS,
+  MAX_NAME_SUFFIX,
+  normalizeSuffix,
+  STYLE_OPTIONS,
+  withStyle,
+  type DrawnIcon,
+} from "../lib/appIcon.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
-import { ErrorText, Field, FieldGroup, Hint, Input, Panel, QueryState, Segmented, SwatchPicker } from "./ui.tsx";
+import { Button, ErrorText, Field, FieldGroup, Hint, Input, Panel, QueryState, Segmented, SwatchPicker } from "./ui.tsx";
 
 const NEED = "#e3c341";
 /** Initials typed apply after this pause (or on blur). */
@@ -109,7 +123,104 @@ function styleHint(style: AppIconStyle, icon: AppIcon): string {
   }
 }
 
-/** The App icon panel. Every pick saves at once; a later pick wins over an earlier one still on its way. */
+/**
+ * The app name: a fixed "Stage ·" then the optional suffix, which the installed app, the desktop window and tabs read.
+ * Typing saves after a pause (or on blur or Enter); a later save wins over an earlier one still on its way. While blank,
+ * a button offers the machine label when it fits (no placeholder: a grayed label would read as the name).
+ */
+function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) {
+  const set = useSetAppName();
+  const [draft, setDraft] = useState<string | null>(null);
+  const seq = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const value = draft ?? icon.nameSuffix;
+  const save = (next: string) => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    seq.current += 1;
+    const mine = seq.current;
+    set.mutate(normalizeSuffix(next), {
+      // A failed save keeps what was typed beside its error.
+      onSuccess: () => {
+        if (seq.current === mine) setDraft(null);
+      },
+    });
+  };
+  const type = (next: string) => {
+    clearTimeout(timer.current);
+    setDraft(next);
+    timer.current = setTimeout(() => save(next), INITIALS_DELAY_MS);
+  };
+  const suggestion = icon.label.trim();
+  const offer = editable && normalizeSuffix(value) === "" && suggestion !== "" && [...suggestion].length <= MAX_NAME_SUFFIX;
+  const named = normalizeSuffix(value) !== "";
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Field
+        label="App name"
+        hint={
+          named ? (
+            <>
+              The installed app, desktop window and tabs read <span className="whitespace-nowrap font-mono text-fg">{appName(value)}</span>.
+            </>
+          ) : (
+            <>
+              Blank reads <span className="font-mono text-fg">{APP_NAME}</span>. Add a word to tell this server's installed
+              app and desktop window apart from another's.
+            </>
+          )
+        }
+      >
+        {(id) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full max-w-80">
+              <span
+                aria-hidden
+                className="flex h-control shrink-0 items-center border border-r-0 border-line-strong bg-panel px-2.5 font-mono text-input text-muted"
+              >
+                {APP_NAME} ·
+              </span>
+              <Input
+                id={id}
+                className="min-w-0 font-mono"
+                value={value}
+                maxLength={MAX_NAME_SUFFIX}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={!editable}
+                onChange={(e) => type(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && draft !== null) save(draft);
+                }}
+                onBlur={() => {
+                  if (timer.current !== undefined && draft !== null) save(draft);
+                }}
+              />
+            </div>
+            {offer ? (
+              <Button
+                small
+                className="min-w-0 max-w-full"
+                onClick={() => {
+                  setDraft(suggestion);
+                  save(suggestion);
+                }}
+              >
+                <span className="truncate">Use {suggestion}</span>
+              </Button>
+            ) : null}
+          </div>
+        )}
+      </Field>
+      <ErrorText error={set.error} />
+    </div>
+  );
+}
+
+/** The App identity panel. Every pick saves at once; a later pick wins over an earlier one still on its way. */
 export function AppIconCard() {
   const q = useAppIcon();
   const set = useSetAppIcon();
@@ -145,10 +256,11 @@ export function AppIconCard() {
 
   const editable = icon?.canEdit === true;
   return (
-    <Panel title="App icon" meta="this server · every device">
+    <Panel title="App identity" meta="this server · every device">
       <QueryState isPending={q.isPending} error={q.error} hasData={icon !== undefined}>
         {icon === undefined || choice === null ? null : (
           <div className="flex flex-col gap-4">
+            <AppNameField icon={icon} editable={editable} />
             <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
               <Preview icon={icon} choice={choice} />
               <div className="flex min-w-0 flex-1 basis-64 flex-col gap-3.5">
@@ -203,16 +315,11 @@ export function AppIconCard() {
               </div>
             </div>
             <Hint>
-              {icon.customized ? (
-                <>
-                  Tabs and the installed app read <span className="font-mono text-fg">{icon.name}</span>.{" "}
-                </>
-              ) : null}
               Changes apply at once to every tab, installed app and desktop window of this server. An installed app takes a
-              new icon when the browser next checks it; on iPhone and iPad, add stage to the Home Screen again.
-              {shared ? " On a shared server the icon and machine name are public." : ""}
+              new name and icon when the browser next checks it; on iPhone and iPad, add Stage to the Home Screen again.
+              {shared ? " On a shared server the app name, icon and machine name are public." : ""}
             </Hint>
-            {editable ? null : <Hint>Only admins can change the app icon.</Hint>}
+            {editable ? null : <Hint>Only admins can change the app name and icon.</Hint>}
             <ErrorText error={set.error} />
           </div>
         )}

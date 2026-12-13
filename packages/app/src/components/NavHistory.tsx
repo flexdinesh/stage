@@ -43,10 +43,10 @@ export function NavHistoryProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback((delta: number) => void navigate(delta), [navigate]);
   const label = useCallback((name: string) => setHistory((h) => labelCurrent(h, path, name)), [path]);
-  // The tab title names the page as the history list does; browser history and tab strips show it. A customized app
-  // icon also names the server's machine.
+  // The tab title names the page as the history list does; browser history and tab strips show it. The server's app
+  // name ends it ("Tasks · Stage · work").
   const icon = useAppIcon().data;
-  const title = documentTitle(currentName(history), icon?.customized === true ? icon.label : null);
+  const title = documentTitle(currentName(history), icon?.name);
   useEffect(() => {
     document.title = title;
   }, [title]);

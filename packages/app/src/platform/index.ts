@@ -97,7 +97,7 @@ export interface Attention {
 export interface AppIdentityInfo {
   /** Changes whenever the server's icon files change (`GET /api/appearance/icon` `version`). */
   iconVersion: string;
-  /** The app name: "stage", or "stage · <machine>" while the icon is customized. */
+  /** The app name: "Stage", or "Stage · <suffix>" when the server sets one. */
   name: string;
 }
 

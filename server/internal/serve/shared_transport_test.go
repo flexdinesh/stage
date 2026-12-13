@@ -163,7 +163,7 @@ func TestSharedAccountsThroughHTTPSProxyAndUnix(t *testing.T) {
 		t.Fatalf("setup state %+v: %v", status, err)
 	}
 	static := httptest.NewRecorder()
-	webui.Handler().ServeHTTP(static, httptest.NewRequest("GET", "/", nil))
+	webui.Handler(func(context.Context) (string, error) { return "Stage", nil }).ServeHTTP(static, httptest.NewRequest("GET", "/", nil))
 	get(anon, "/", static.Code, nil)
 	get(anon, "/api/tasks", 403, nil)
 	get(anon, "/mcp", 403, nil)

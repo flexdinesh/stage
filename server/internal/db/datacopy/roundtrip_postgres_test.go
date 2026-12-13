@@ -68,7 +68,7 @@ var seedSQL = []string{
 	  (1, 't3', 'once', '2026-11-05T10:00:00.123456Z'),
 	  (2, 't3', NULL, NULL)`,
 	`UPDATE preferences SET default_connection_id = 2, notify_events = '["done", "failed"]',
-	  icon_style = 'tile_badge', icon_color = 'teal', icon_initials = 'CB' WHERE id = 1`,
+	  icon_style = 'tile_badge', icon_color = 'teal', icon_initials = 'CB', app_name_suffix = 'work ✓' WHERE id = 1`,
 	`INSERT INTO projects (id, title, origin, imported_connection_id, imported_at, created_by_user_id, source_machine_id)
 	  VALUES (1, 'Proj ✓', 'discovered', 2, '2026-11-06T00:00:00.000000Z', 2, 2)`,
 	`INSERT INTO projects (id, title, archived_at) VALUES (2, 'Separate', '2026-11-06T01:03:00.123456Z')`,

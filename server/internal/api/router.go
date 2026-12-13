@@ -314,6 +314,7 @@ func NewRouter(deps Deps) http.Handler {
 	h("PUT /api/preferences/notifications", s.putNotifyEvents)
 	h("GET /api/appearance/icon", s.getAppIcon)
 	admin("PUT /api/appearance/icon", s.putAppIcon)
+	admin("PUT /api/appearance/name", s.putAppName)
 
 	h("GET /api/push/config", s.pushConfig)
 	h("POST /api/push/subscriptions", s.subscribePush)

@@ -1,8 +1,8 @@
 // Package appicon renders this server's app icon: the browser favicons, the
 // web app manifest and its PNG icons, all drawn from one stored choice (a
 // style, a tile color and badge initials; DESIGN.md "Brand mark"). It holds
-// no storage and no HTTP auth: callers pass the stored choice and the local
-// machine's label.
+// no storage and no HTTP auth: callers pass the stored choice, the local
+// machine's label (for derived initials) and the app name suffix.
 package appicon
 
 import (
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Style is how the icon is drawn.
@@ -131,9 +132,9 @@ type Icon struct {
 	Initials string
 	// Customized is a stored style other than the default.
 	Customized bool
-	// Label is the machine label shown in titles and the app name while
-	// customized; "" otherwise.
-	Label string
+	// Suffix is the app name's optional suffix (NormalizeSuffix); "" names
+	// the app plain "Stage".
+	Suffix string
 }
 
 // Resolve turns the stored choice into what is drawn. label is the local
@@ -155,7 +156,7 @@ func Resolve(s Settings, label string, dev bool) Icon {
 	if initials == "" {
 		initials = Initials(label)
 	}
-	ic := Icon{Style: s.Style, Swatch: sw, Customized: true, Label: strings.TrimSpace(label)}
+	ic := Icon{Style: s.Style, Swatch: sw, Customized: true}
 	if ic.badged() {
 		ic.Initials = initials
 	}
@@ -176,12 +177,36 @@ func (ic Icon) Version() string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// Name is the app name: "stage", or "stage · <label>" while customized.
+// AppName is the app's own name: the manifest, the Home Screen, tab titles
+// and the desktop window read it, followed by the server's suffix when set.
+const AppName = "Stage"
+
+// Name is the app name: "Stage", or "Stage · <suffix>" when a suffix is set.
+// The icon's style never changes it.
 func (ic Icon) Name() string {
-	if ic.Customized && ic.Label != "" {
-		return "stage · " + ic.Label
+	if ic.Suffix != "" {
+		return AppName + " · " + ic.Suffix
 	}
-	return "stage"
+	return AppName
+}
+
+// MaxSuffix caps the app name suffix, in characters.
+const MaxSuffix = 32
+
+// NormalizeSuffix trims the app name suffix and collapses its runs of
+// whitespace to one space; "" means no suffix. It refuses control
+// characters and more than MaxSuffix characters.
+func NormalizeSuffix(s string) (string, error) {
+	for _, r := range s {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return "", fmt.Errorf("the app name takes no control characters")
+		}
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if len([]rune(s)) > MaxSuffix {
+		return "", fmt.Errorf("the app name suffix takes at most %d characters", MaxSuffix)
+	}
+	return s, nil
 }
 
 // colors of a badge: fill and text.

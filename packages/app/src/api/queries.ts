@@ -635,6 +635,16 @@ export function useSetAppIcon() {
   });
 }
 
+/** Stores the app name suffix ("" names the app plain "Stage"); the response is the new state. */
+export function useSetAppName() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (suffix: string) => api.setAppName(suffix),
+    onSuccess: (icon) => qc.setQueryData(keys.appIcon, icon),
+  });
+}
+
 // The acting user (GET /api/me); fixed until sign-in exists, so no polling.
 export const useMe = () => {
   const api = useApi();

@@ -1724,10 +1724,13 @@ export interface AppIcon extends AppIconSettings {
   drawn: { style: AppIconStyle; color: string; initials: string };
   /** What the default style draws on this server (Lemon with a DEV badge on a development server). */
   defaultDrawn: { style: AppIconStyle; color: string; initials: string };
-  /** A style other than the default: titles and the app name carry the machine label. */
+  /** A style other than the default. */
   customized: boolean;
+  /** The local machine's label: blank initials derive from it, and it is the suggested app name suffix. */
   label: string;
-  /** "stage", or "stage · <label>" while customized. */
+  /** The optional app name suffix; "" when unset (PUT /api/appearance/name). */
+  nameSuffix: string;
+  /** The app name: "Stage", or "Stage · <suffix>". */
   name: string;
   version: string;
   /** Anyone on a personal server; an admin on a shared one. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badgeFontSize, cleanInitials, drawIcon, hasBadge, isLightTile, withStyle } from "../src/lib/appIcon.ts";
+import { appName, badgeFontSize, cleanInitials, drawIcon, hasBadge, isLightTile, normalizeSuffix, withStyle } from "../src/lib/appIcon.ts";
 
 const sw = (id, tile, fg) => ({ id, name: id[0].toUpperCase() + id.slice(1), tile, fg, step: fg, stepOpacity: 0.44 });
 const palette = [
@@ -52,4 +52,11 @@ test("badge text shrinks for three initials and light tiles are known", () => {
   assert.equal(badgeFontSize("C"), 92);
   assert.ok(badgeFontSize("DEV") < badgeFontSize("CB"));
   assert.ok(isLightTile(palette[2]) && isLightTile(palette[1]) && !isLightTile(palette[3]));
+});
+
+test("the app name is Stage, with a server's optional suffix as the server normalizes it", () => {
+  assert.equal(appName(""), "Stage");
+  assert.equal(appName("   "), "Stage");
+  assert.equal(appName(" work "), "Stage · work");
+  assert.equal(normalizeSuffix("  dee's   mac\tmini "), "dee's mac mini");
 });

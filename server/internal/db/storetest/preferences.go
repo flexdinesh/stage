@@ -11,6 +11,28 @@ import (
 func init() {
 	register("NotifyEvents", caseNotifyEvents)
 	register("AppIcon", caseAppIcon)
+	register("AppNameSuffix", caseAppNameSuffix)
+}
+
+// caseAppNameSuffix: the installation starts with no suffix; a suffix is
+// stored and read back, and clears; the app icon is untouched.
+func caseAppNameSuffix(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	if got, err := s.GetAppNameSuffix(ctx); err != nil || got != "" {
+		t.Fatalf("default suffix %q, %v", got, err)
+	}
+	if got, err := s.SetAppNameSuffix(ctx, "work"); err != nil || got != "work" {
+		t.Fatalf("set %q, %v", got, err)
+	}
+	if got, err := s.GetAppNameSuffix(ctx); err != nil || got != "work" {
+		t.Fatalf("read back %q, %v", got, err)
+	}
+	if icon, err := s.GetAppIcon(ctx); err != nil || icon != (db.AppIcon{Style: "default", Color: "ink"}) {
+		t.Fatalf("icon %+v, %v", icon, err)
+	}
+	if got, err := s.SetAppNameSuffix(ctx, ""); err != nil || got != "" {
+		t.Fatalf("clear %q, %v", got, err)
+	}
 }
 
 // caseAppIcon: the installation starts on the stock icon; a choice is

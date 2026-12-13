@@ -110,12 +110,12 @@ func fetchAppIcon(ctx context.Context, t target.Target) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, 4<<20))
 }
 
-// windowTitle is the main window's title for an app name: the app's own
-// name ("Stage", "Stage Dev") while the server's icon is not customized
-// (its name is the bare "stage"), else the server's name
-// ("stage · controlbox").
+// windowTitle is the main window's title for a server's app name: the
+// app's own name ("Stage", "Stage Dev") while the server sets no suffix (its
+// name is the bare "Stage", or "stage" from an older server), else the
+// server's name ("Stage · work").
 func windowTitle(name string) string {
-	if name == "" || name == "stage" {
+	if name == "" || name == "Stage" || name == "stage" {
 		return appName
 	}
 	return name

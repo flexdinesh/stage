@@ -328,7 +328,7 @@ func inviteWorkflowMember(t *testing.T, proxy *httptest.Server, owner *http.Clie
 	browserPost(t, owner, proxy.URL, "/api/admin/invitations", fmt.Sprintf(`{"email":%q}`, "member"+strings.ToLower(name)+"@example.test"), http.StatusCreated, &invitation)
 	token := linkToken(t, invitation.URL)
 	shell := httptest.NewRecorder()
-	webui.Handler().ServeHTTP(shell, httptest.NewRequest("GET", "/auth/invite", nil))
+	webui.Handler(func(context.Context) (string, error) { return "Stage", nil }).ServeHTTP(shell, httptest.NewRequest("GET", "/auth/invite", nil))
 	(transportRequest{method: "GET", path: strings.TrimPrefix(invitation.URL, proxy.URL)}).send(t, proxy.Client(), proxy.URL, shell.Code, nil)
 	member := browserClient(t, proxy)
 	browserPost(t, member, proxy.URL, "/api/auth/invite/inspect", fmt.Sprintf(`{"token":%q}`, token), http.StatusOK, nil)

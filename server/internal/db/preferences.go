@@ -101,3 +101,19 @@ func (s *Store) SetAppIcon(ctx context.Context, icon AppIcon) (AppIcon, error) {
 		return tx.Preferences().AppIcon(ctx)
 	})
 }
+
+// GetAppNameSuffix reads the optional app name suffix (docs/storage.md
+// "Migrations", 0079): "" names the app "Stage". The API normalizes it.
+func (s *Store) GetAppNameSuffix(ctx context.Context) (string, error) {
+	return read(ctx, s, func(tx store.Tx) (string, error) { return tx.Preferences().AppNameSuffix(ctx) })
+}
+
+// SetAppNameSuffix stores the app name suffix and reads it back.
+func (s *Store) SetAppNameSuffix(ctx context.Context, suffix string) (string, error) {
+	return write(ctx, s, func(tx store.Tx) (string, error) {
+		if err := tx.Preferences().SetAppNameSuffix(ctx, suffix); err != nil {
+			return "", err
+		}
+		return tx.Preferences().AppNameSuffix(ctx)
+	})
+}

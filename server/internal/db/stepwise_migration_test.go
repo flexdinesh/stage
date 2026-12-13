@@ -126,6 +126,23 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	76: {{"machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seedV0058Machines, checkV0076MachineIdentity}},
 	77: {{"machines read no reported CLI; the rest of the row kept", seedV0058Machines, checkV0077MachineCLI}},
 	78: {{"the installation keeps the stock app icon; styles checked", seedV0058Machines, checkV0078AppIcon}},
+	79: {{"the installation reads no app name suffix; its icon kept", seedV0079AppNameSuffix, checkV0079AppNameSuffix}},
+}
+
+// seedV0079AppNameSuffix: a customized icon before the suffix exists.
+func seedV0079AppNameSuffix(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0058Machines(t, pool)
+	mustExec(t, pool, `UPDATE preferences SET icon_style='badge',icon_color='lemon',icon_initials='CB' WHERE id=1`)
+}
+
+// checkV0079AppNameSuffix: no suffix (even with a customized icon); the
+// icon kept; a suffix can be stored.
+func checkV0079AppNameSuffix(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT id,icon_style,icon_color,icon_initials,app_name_suffix FROM preferences`, "1|badge|lemon|CB|")
+	mustExec(t, pool, `UPDATE preferences SET app_name_suffix='work' WHERE id=1`)
+	wantRows(t, pool, `SELECT app_name_suffix FROM preferences`, "work")
 }
 
 // checkV0078AppIcon: the installation reads the stock icon (Ink, derived
