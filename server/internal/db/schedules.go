@@ -36,13 +36,19 @@ const (
 )
 
 func (s *Store) GetSchedule(ctx context.Context, id int64) (Schedule, error) {
-	schedule, err := read(ctx, s, func(tx store.Tx) (Schedule, error) { return tx.Schedules().Get(ctx, id) })
+	schedule, err := read(ctx, s, func(tx store.Tx) (Schedule, error) {
+		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
+			return Schedule{}, err
+		}
+		return tx.Schedules().Get(ctx, id)
+	})
 	schedule.WorkspaceID = selectorOf(connID(schedule.ConnectionID), schedule.WorkspacePin)
 	return schedule, err
 }
 
 // ListSchedules orders by next fire (paused last), then id.
 func (s *Store) ListSchedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error) {
+	f.Viewer = viewerFilter(ctx)
 	return read(ctx, s, func(tx store.Tx) ([]Schedule, error) { return tx.Schedules().List(ctx, f) })
 }
 
@@ -66,6 +72,9 @@ type NewSchedule struct {
 	Cron            string
 	Tz              string
 	Paused          bool
+	// Visibility: team ("") or private (the creator's own; ADR 0033). Each
+	// spawned task takes it.
+	Visibility Visibility
 }
 
 // nextRun is the first fire after now, or nil while paused.
@@ -99,6 +108,10 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 	if !runBy.Valid() {
 		return Schedule{}, Invalid("invalid runBy %q (want stage|agent)", runBy)
 	}
+	visibility, owner, err := creationScope(ctx, in.Visibility)
+	if err != nil {
+		return Schedule{}, err
+	}
 	id, err := write(ctx, s, func(tx store.Tx) (int64, error) {
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return 0, err
@@ -122,6 +135,12 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 		if err != nil {
 			return 0, err
 		}
+		if err := teamProject(ctx, tx, project); err != nil {
+			return 0, err
+		}
+		if err := teamConnection(ctx, tx, connection); err != nil {
+			return 0, err
+		}
 		if config == nil {
 			config = &execution.Config{Options: []execution.ModelOption{}}
 		}
@@ -140,6 +159,9 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 			ConnectionID: connRef(connection), CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 		})
 		if err != nil {
+			return 0, err
+		}
+		if err := setCreatedScope(ctx, tx, WorkSchedule, id, visibility, owner); err != nil {
 			return 0, err
 		}
 		if len(in.AttachmentIDs) > 0 {
@@ -189,6 +211,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		}
 	}
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
+			return err
+		}
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return err
 		}
@@ -236,6 +261,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 			if err := checkDestinationChange(ctx, tx, connID(e.ConnectionID), p.ConnectionID.V, p.ExecutionConfig); err != nil {
 				return err
 			}
+			if err := teamConnection(ctx, tx, p.ConnectionID.V); err != nil {
+				return err
+			}
 			nextConnection = &p.ConnectionID.V
 		}
 		if nextConnection == nil && !paused && runBy == RunByStage {
@@ -246,6 +274,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		if u.ProjectID.Set {
 			u.ProjectID.V, err = projectID(ctx, tx, u.ProjectID.V)
 			if err != nil {
+				return err
+			}
+			if err := teamProject(ctx, tx, u.ProjectID.V); err != nil {
 				return err
 			}
 		}
@@ -289,7 +320,12 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 // DeleteSchedule removes a schedule, its runs and images; spawned tasks stay
 // (schedule_id becomes NULL).
 func (s *Store) DeleteSchedule(ctx context.Context, id int64) error {
-	found, err := write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Schedules().Delete(ctx, id) })
+	found, err := write(ctx, s, func(tx store.Tx) (bool, error) {
+		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
+			return false, err
+		}
+		return tx.Schedules().Delete(ctx, id)
+	})
 	if err == nil && !found {
 		return ErrNotFound
 	}
@@ -299,6 +335,9 @@ func (s *Store) DeleteSchedule(ctx context.Context, id int64) error {
 // ScheduleRuns returns the newest limit runs, each with its spawned task.
 func (s *Store) ScheduleRuns(ctx context.Context, id int64, limit int) ([]ScheduleRun, error) {
 	return read(ctx, s, func(tx store.Tx) ([]ScheduleRun, error) {
+		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
+			return nil, err
+		}
 		runs, err := tx.Schedules().Runs(ctx, id, limit)
 		if err != nil {
 			return nil, err
@@ -385,6 +424,11 @@ func (s *Store) spawnTask(ctx context.Context, tx store.Tx, id int64) (int64, er
 		ConnectionID: connID(tpl.ConnectionID), workspacePin: tpl.WorkspacePin, OriginSession: tpl.OriginSession, ExecutionConfig: tpl.ExecutionConfig,
 		RunBy: tpl.RunBy}
 	notes := tpl.Notes
+	// The task keeps the schedule's team, visibility and owner (ADR 0033);
+	// attribution stays the creator's, below.
+	if in.scope, err = sourceScope(ctx, tx, WorkSchedule, id); err != nil {
+		return 0, err
+	}
 	// The schedule spawns the task, not the request that ran it: no source
 	// machine.
 	ctx = withoutMachine(WithUser(WithAttribution(ctx, WorkAttribution(ctx)), tpl.CreatedBy))
@@ -575,6 +619,9 @@ func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 		}
 		if !exists {
 			return ErrNotFound
+		}
+		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
+			return err
 		}
 		if task, err = s.spawnTask(ctx, tx, id); err != nil {
 			return err

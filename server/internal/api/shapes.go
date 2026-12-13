@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -68,7 +69,24 @@ type treeDetailJSON struct {
 	Events []db.TaskEvent `json:"events"`
 }
 
+// workScope drops the Teams-only scope fields (visibility, ownerId) on a
+// legacy server: no wire change before cutover (ADR 0033).
+func (s *server) workScope(f *store.WorkScopeFields) {
+	if !s.Teams.Enabled() {
+		f.ClearScope()
+	}
+}
+
+// treeSummaries are list rows with their scope fields shaped.
+func (s *server) treeSummaries(trees []db.TreeSummary) []db.TreeSummary {
+	for i := range trees {
+		s.workScope(&trees[i].WorkScopeFields)
+	}
+	return trees
+}
+
 func (s *server) treeDetail(t db.TreeDetail) treeDetailJSON {
+	s.workScope(&t.WorkScopeFields)
 	return treeDetailJSON{Tree: t.Tree, TreeTimes: t.TreeTimes, Tasks: s.tasks(t.Tasks), Edges: t.Edges,
 		Levels: t.Levels, Events: t.Events}
 }
@@ -81,6 +99,7 @@ func (s *server) task(t db.Task) taskJSON {
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
 	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
+	s.workScope(&t.WorkScopeFields)
 	out := taskJSON{Task: t}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)

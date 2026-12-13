@@ -1311,6 +1311,43 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
 - **Personal mode** is the default team with user 1: nothing changes for
   it.
 
+### Visible work
+
+Teams v1 servers read tasks, trees and schedules under a **work viewer**
+(#896, [api](api.md#visibility)): `db.WithWorkViewer` binds the request's
+verified team, account (0 for a machine agent) and, for an agent
+credential, its membership generation. Without a viewer (legacy servers,
+background work, personal mode before cutover) nothing is filtered and
+legacy creators keep writing the default scope.
+
+- **One lookup.** `db.VisibleWork(ctx, tx, kind, id)` (and
+  `Store.VisibleWork`) returns the work's `WorkScope` if the viewer sees
+  it. It rechecks the account and membership in the acting transaction
+  (`principal.HumanScope`/`AgentScope`, an agent at its generation) and
+  answers hidden or wrong-team work with `ErrNotFound`, a viewer without
+  current access with `ErrNoTeamScope` (`403 team_forbidden`). Every
+  per-ID store write and read calls it first inside its transaction
+  (`guardWork`), so a refused call writes nothing. #897 and #898 reuse it.
+- **Filters.** `TaskFilter`, `ReadyFilter`, `TreeFilter` and
+  `ScheduleFilter` carry `Viewer *store.WorkViewer`; each adapter adds one
+  `EXISTS` over the scope table (team, and Team or owned unless `System`),
+  so lists, counts, search, page totals and ready work agree. Page cursors
+  bind the viewer. `Projects.VisibleActivity` gives `lastActivityAt` over
+  visible work only.
+- **Writes.** Creation takes the viewer's team and the requested
+  visibility (private: the viewer is owner) and refuses a project or
+  connection of another team as absent. A tree's members and needs must
+  share its visibility and owner: create, join, need edits and implicit
+  trees compare scopes before writing (`409`), and the deferred matching
+  keys refuse anything that slips through at commit. Joining a tree links
+  the task's scope copy (`LinkTask`); a need scopes its edge (`ScopeNeed`).
+  Duplicates and schedule spawns copy the source scope with or without a
+  viewer.
+- **Ports.** `TeamScopes` adds `PlaceProject` (moves a project without work
+  to another team; tests and #895), `PlaceTree`, `LinkTask` and
+  `ScopeNeed`; task, tree and schedule rows carry `WorkScopeFields`
+  (`visibility`, `ownerId`; the team stays internal).
+
 ## Data copy and cutover
 
 `stage db copy --from <sqlite path> --to <postgres url>` moves a SQLite

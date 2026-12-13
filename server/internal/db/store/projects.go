@@ -144,6 +144,10 @@ type Projects interface {
 	// List orders by title (case-insensitive), then id.
 	List(ctx context.Context, archive ProjectArchive, includeCatalogGroups bool) ([]Project, error)
 	Get(ctx context.Context, id int64) (Project, error)
+	// VisibleActivity is each project's last task or journal activity among
+	// the work v may see (ADR 0033, #896), by project id; a project with
+	// none maps to nil.
+	VisibleActivity(ctx context.Context, ids []int64, v WorkViewer) (map[int64]*time.Time, error)
 	// Bound is the project with the active, available binding of
 	// (connection, external project, workspace).
 	Bound(ctx context.Context, b ProjectBinding) (Project, error)

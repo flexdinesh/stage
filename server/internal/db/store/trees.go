@@ -29,6 +29,7 @@ type Tree struct {
 	// Deletable: no recorded work, including from members that left.
 	Deletable         bool      `json:"deletable"`
 	JournalActivityAt time.Time `json:"-"`
+	WorkScopeFields
 }
 
 // TreeFinish is a tree's outcome with who finished it, when and why, and
@@ -69,6 +70,8 @@ var TreeViews = []string{string(TreeViewActive), string(TreeViewCompleted), stri
 // TreeFilter selects trees: View ("" = active); with active, open trees
 // completed at or after CompletedFrom are listed too.
 type TreeFilter struct {
+	// Viewer: only trees this viewer may see (nil: unrestricted).
+	Viewer        *WorkViewer
 	View          TreeView
 	CompletedFrom *time.Time
 	ProjectID     *int64 // a member is in this project

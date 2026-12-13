@@ -133,6 +133,9 @@ func (s *Store) ClaimTask(ctx context.Context, id int64, opts ClaimOptions) (Cla
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
 	err = s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		r = ClaimResult{}
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
@@ -506,6 +509,9 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller, RequestID: in.RequestID})
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		r = ReportResult{}
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
@@ -938,6 +944,9 @@ func (s *Store) ReleaseTask(ctx context.Context, id int64) (Task, *TransitionRes
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: CallerRef(ctx)})
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		change = nil
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
@@ -1065,6 +1074,9 @@ func (s *Store) AttachSession(ctx context.Context, id int64, r *Reporter) (Task,
 	}
 	ctx = WithWorkCause(ctx, Cause{Kind: "agent_run", TaskID: id, Session: caller})
 	err = s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err
 		}

@@ -47,6 +47,7 @@ type Schedule struct {
 	// (nil: not through a gateway). Spawned tasks do not inherit it.
 	SourceMachineID *int64    `json:"sourceMachineId"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+	WorkScopeFields
 }
 
 // ScheduleRun is one fire of a schedule.
@@ -64,6 +65,8 @@ type ScheduleRun struct {
 
 // ScheduleFilter: ProjectID; DueBefore = unpaused with next_run_at <= it.
 type ScheduleFilter struct {
+	// Viewer: only schedules this viewer may see (nil: unrestricted).
+	Viewer    *WorkViewer
 	ProjectID *int64
 	DueBefore *time.Time
 }

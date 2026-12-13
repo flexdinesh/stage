@@ -171,6 +171,9 @@ func (s *Store) CloseTask(ctx context.Context, id int64, in CloseRequest) (Close
 	by := actingBy(ctx)
 	ctx = WithWorkCause(ctx, Cause{Kind: "close_request", RequestID: in.RequestID})
 	err = s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		res = CloseResult{}
 		if err := lockTreeWork(ctx, tx, nil, []int64{id}); err != nil {
 			return err
@@ -237,6 +240,9 @@ func closeTaskTx(ctx context.Context, tx store.Tx, id int64, by By, reason *stri
 func (s *Store) ReopenTask(ctx context.Context, id int64, in AcceptanceRequest) (AcceptanceResult, error) {
 	var closed bool
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		closed = false
 		if err := lockTreeWork(ctx, tx, nil, []int64{id}); err != nil {
 			return err
@@ -296,6 +302,9 @@ func (s *Store) FinishTree(ctx context.Context, id int64, status TreeStatus, in 
 	by := actingBy(ctx)
 	ctx = WithWorkCause(ctx, Cause{Kind: "finish_request", RequestID: in.RequestID})
 	err = s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		tr := tx.Trees()
 		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
 			return err
@@ -357,6 +366,9 @@ func isReasonRequired(err error) bool {
 // a person finished (403 reopen_forbidden). Reopening an open tree replays.
 func (s *Store) ReopenTree(ctx context.Context, id int64) (TreeDetail, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		tr := tx.Trees()
 		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
 			return err
@@ -405,6 +417,9 @@ func (s *Store) ReopenTree(ctx context.Context, id int64) (TreeDetail, error) {
 // input.
 func (s *Store) SetTreeArchived(ctx context.Context, id int64, archived bool) (TreeDetail, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		if err := lockTreeWork(ctx, tx, []int64{id}, nil); err != nil {
 			return err
 		}

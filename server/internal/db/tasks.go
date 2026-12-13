@@ -13,7 +13,12 @@ import (
 )
 
 func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
-	task, err := read(ctx, s, func(tx store.Tx) (Task, error) { return tx.Tasks().Get(ctx, id) })
+	task, err := read(ctx, s, func(tx store.Tx) (Task, error) {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return Task{}, err
+		}
+		return tx.Tasks().Get(ctx, id)
+	})
 	task.WorkspaceID = selectorOf(connID(task.ConnectionID), task.WorkspacePin)
 	return task, err
 }
@@ -22,6 +27,7 @@ type TaskFilter = store.TaskFilter
 
 // ReadyTasks is the work an agent may take, oldest ready first (ADR 0025).
 func (s *Store) ReadyTasks(ctx context.Context, f ReadyFilter) ([]Task, error) {
+	f.Viewer = viewerFilter(ctx)
 	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().Ready(ctx, f) })
 }
 
@@ -29,6 +35,7 @@ func (s *Store) ReadyTasks(ctx context.Context, f ReadyFilter) ([]Task, error) {
 type ReadyFilter = store.ReadyFilter
 
 func (s *Store) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
+	f.Viewer = viewerFilter(ctx)
 	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().List(ctx, f) })
 }
 
@@ -42,7 +49,12 @@ func (s *Store) PollableTasks(ctx context.Context, includeStale bool) ([]Task, e
 }
 
 func (s *Store) TaskEvents(ctx context.Context, taskID int64) ([]TaskEvent, error) {
-	return read(ctx, s, func(tx store.Tx) ([]TaskEvent, error) { return tx.Tasks().Events(ctx, taskID) })
+	return read(ctx, s, func(tx store.Tx) ([]TaskEvent, error) {
+		if err := guardWork(ctx, tx, WorkTask, taskID); err != nil {
+			return nil, err
+		}
+		return tx.Tasks().Events(ctx, taskID)
+	})
 }
 
 // NewTask is a validated create input. ConnectionID 0 names no harness
@@ -69,6 +81,12 @@ type NewTask struct {
 	Needs  []int64
 	RunBy  RunBy   // standalone only; "" = stage (a member follows its tree)
 	Review *Review // nil = inherit the tree's (optional outside a tree)
+	// Visibility: team or private (ADR 0033); "" takes the tree's (or the
+	// needs') when joining one, else team. Private work is the viewer's own.
+	Visibility Visibility
+	// scope copies a source's visibility and owner (duplicate, schedule
+	// spawn) instead of Visibility.
+	scope *WorkScope
 }
 
 // errRunByMember: a tree member follows its tree's run-by.
@@ -176,6 +194,10 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 	if err := requireProject(ctx, tx, in.ProjectID); err != nil {
 		return 0, err
 	}
+	visibility, owner, err := newTaskScope(ctx, tx, in)
+	if err != nil {
+		return 0, err
+	}
 	var originID *int64
 	if in.ConnectionID != 0 {
 		if err := requireConnection(ctx, tx, in.ConnectionID); err != nil {
@@ -200,6 +222,9 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 		CreatedBy: ActingUser(ctx), SourceMachineID: ActingMachine(ctx),
 	})
 	if err != nil {
+		return 0, err
+	}
+	if err := setCreatedScope(ctx, tx, WorkTask, id, visibility, owner); err != nil {
 		return 0, err
 	}
 
@@ -235,6 +260,54 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 		}
 	}
 	return id, nil
+}
+
+// newTaskScope is a new task's visibility and private owner, decided before
+// any write (ADR 0033): a copied source scope, else the requested one, else
+// the tree's (or the needs') it joins, else team. On a Teams request the
+// project and connection are in the viewer's team, the tree and needs are
+// visible, and a requested visibility must match the tree's.
+func newTaskScope(ctx context.Context, tx store.Tx, in NewTask) (Visibility, *int64, error) {
+	if in.scope != nil {
+		return in.scope.Visibility, in.scope.OwnerUserID, nil
+	}
+	if err := teamProject(ctx, tx, in.ProjectID); err != nil {
+		return "", nil, err
+	}
+	if err := teamConnection(ctx, tx, in.ConnectionID); err != nil {
+		return "", nil, err
+	}
+	var joined *WorkScope
+	if _, ok := WorkViewerFrom(ctx); ok {
+		switch {
+		case in.TreeID != nil:
+			w, err := VisibleWork(ctx, tx, WorkTree, *in.TreeID)
+			if err != nil {
+				return "", nil, fmt.Errorf("tree: %w", err)
+			}
+			joined = &w
+		case len(in.Needs) > 0:
+			w, err := VisibleWork(ctx, tx, WorkTask, in.Needs[0])
+			if errors.Is(err, ErrNotFound) {
+				return "", nil, fmt.Errorf("need %d: %w", in.Needs[0], ErrNotFound)
+			}
+			if err != nil {
+				return "", nil, err
+			}
+			joined = &w
+		}
+	}
+	if in.Visibility == "" && joined != nil {
+		return joined.Visibility, joined.OwnerUserID, nil
+	}
+	visibility, owner, err := creationScope(ctx, in.Visibility)
+	if err != nil {
+		return "", nil, err
+	}
+	if joined != nil && (joined.Visibility != visibility || !equalPtr(joined.OwnerUserID, owner)) {
+		return "", nil, scopeConflict("the new task", WorkScope{Visibility: visibility}, "its tree", *joined)
+	}
+	return visibility, owner, nil
 }
 
 // TaskPatch is a partial task update (JSON body of PATCH /api/tasks/:id).
@@ -273,6 +346,9 @@ func (p TaskPatch) restrictedSet() bool {
 // and review may change (Conflict otherwise).
 func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return err
 		}
@@ -321,10 +397,16 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 			if err := checkDestinationChange(ctx, tx, connID(e.ConnectionID), p.ConnectionID.V, p.ExecutionConfig); err != nil {
 				return err
 			}
+			if err := teamConnection(ctx, tx, p.ConnectionID.V); err != nil {
+				return err
+			}
 		}
 		if u.ProjectID.Set {
 			u.ProjectID.V, err = projectID(ctx, tx, u.ProjectID.V)
 			if err != nil {
+				return err
+			}
+			if err := teamProject(ctx, tx, u.ProjectID.V); err != nil {
 				return err
 			}
 		}
@@ -352,6 +434,9 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 // tree first (its dependents take over its needs).
 func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 	return s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		state, unstarted, err := tx.Tasks().Deletability(ctx, id)
 		if err != nil {
 			return err
@@ -374,6 +459,9 @@ func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 // launching, running or needing input (Conflict).
 func (s *Store) ArchiveTask(ctx context.Context, id int64, archived bool) (Task, error) {
 	err := s.e.Write(ctx, func(tx store.Tx) error {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		tree, err := tx.Tasks().TreeID(ctx, id)
 		if err != nil {
 			return err
@@ -408,6 +496,9 @@ func (s *Store) DuplicateTaskWithDraft(ctx context.Context, id int64, draft NewT
 
 func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Task, error) {
 	dst, err := write(ctx, s, func(tx store.Tx) (int64, error) {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return 0, err
+		}
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return 0, err
 		}
@@ -415,6 +506,10 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 			return 0, err
 		}
 		src, err := tx.Tasks().Get(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		scope, err := sourceScope(ctx, tx, WorkTask, id)
 		if err != nil {
 			return 0, err
 		}
@@ -430,6 +525,12 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 			// Source images stay on the original. Staged uploads and selected copies
 			// are attached together in this transaction.
 			in.AttachmentIDs = nil
+			if err := teamProject(ctx, tx, in.ProjectID); err != nil {
+				return 0, err
+			}
+			if err := teamConnection(ctx, tx, in.ConnectionID); err != nil {
+				return 0, err
+			}
 		} else if in.workspacePin == nil && src.LaunchAttempt > 0 {
 			frozen, err := tx.Attempts().Destination(ctx, id, src.LaunchAttempt)
 			if err != nil && !errors.Is(err, ErrNotFound) {
@@ -439,6 +540,7 @@ func (s *Store) duplicateTask(ctx context.Context, id int64, draft *NewTask) (Ta
 				in.workspacePin = &WorkspacePin{ExternalID: frozen.ExternalProjectID, Root: frozen.Workspace}
 			}
 		}
+		in.scope = scope
 		return s.insertTask(ctx, tx, in, func(tx store.Tx, dst int64) error {
 			var err error
 			if draft == nil {

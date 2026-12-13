@@ -23,6 +23,7 @@ type scheduleDetailJSON struct {
 }
 
 func (s *server) scheduleJSON(sc db.Schedule) db.Schedule {
+	s.workScope(&sc.WorkScopeFields)
 	sc.ExecutionConfig = configForClient(sc.ExecutionConfig)
 	if sc.WorkspacePin != nil {
 		sc.WorkspaceID = db.WorkspaceID(sc.Connection(), sc.WorkspacePin.ExternalID, sc.WorkspacePin.Root)
@@ -77,6 +78,10 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &req, true); err != nil {
 		return err
 	}
+	visibility, err := s.visibilityField(req.Visibility)
+	if err != nil {
+		return err
+	}
 	if req.TreeID != nil || req.Needs != nil || req.Review != nil || req.Start {
 		return db.Invalid("treeId, needs, review and start are not schedule fields")
 	}
@@ -105,7 +110,7 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err := validCron(req.Cron, req.Tz); err != nil {
 		return err
 	}
-	sc, err := s.Store.CreateSchedule(r.Context(), db.NewSchedule{
+	sc, err := s.Store.CreateSchedule(r.Context(), db.NewSchedule{Visibility: visibility,
 		ExecutionConfig: in.ExecutionConfig, ConnectionID: in.ConnectionID,
 		ProjectID: in.ProjectID, WorkspaceID: in.WorkspaceID, Title: in.Title, Prompt: in.Prompt,
 		Notes: req.Notes, AttachmentIDs: in.AttachmentIDs,

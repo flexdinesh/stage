@@ -130,6 +130,91 @@ var queryRoutes = map[string]bool{
 	"GET /api/attachments/{id}":     true,
 }
 
+// convertedRoutes are the product routes whose data is team-scoped work
+// (ADR 0033, #896): tasks, trees and schedules, read and changed under the
+// request's work viewer. Starts, run control, live sessions, journals,
+// targets and session actions stay unconverted until their slices (#897,
+// #898, #900) and admit only the default team, still behind the visibility
+// guard (workGuard).
+var convertedRoutes = map[string]bool{
+	"GET /api/tasks":                         true,
+	"POST /api/tasks":                        true,
+	"GET /api/tasks/ready":                   true,
+	"POST /api/tasks/claim-next":             true,
+	"GET /api/tasks/{id}":                    true,
+	"GET /api/tasks/{id}/completion-preview": true,
+	"POST /api/tasks/{id}/complete":          true,
+	"POST /api/tasks/{id}/reopen":            true,
+	"POST /api/tasks/{id}/close":             true,
+	"PATCH /api/tasks/{id}":                  true,
+	"DELETE /api/tasks/{id}":                 true,
+	"POST /api/tasks/{id}/claim":             true,
+	"POST /api/tasks/{id}/claim/sessions":    true,
+	"POST /api/tasks/{id}/report":            true,
+	"POST /api/tasks/{id}/release":           true,
+	"POST /api/tasks/{id}/duplicate":         true,
+	"POST /api/tasks/{id}/archive":           true,
+	"POST /api/tasks/{id}/unarchive":         true,
+	"PUT /api/tasks/{id}/needs":              true,
+	"GET /api/trees":                         true,
+	"POST /api/trees":                        true,
+	"GET /api/trees/{id}":                    true,
+	"PATCH /api/trees/{id}":                  true,
+	"DELETE /api/trees/{id}":                 true,
+	"POST /api/trees/{id}/dissolve":          true,
+	"POST /api/trees/{id}/complete":          true,
+	"POST /api/trees/{id}/close":             true,
+	"POST /api/trees/{id}/reopen":            true,
+	"POST /api/trees/{id}/archive":           true,
+	"POST /api/trees/{id}/unarchive":         true,
+	"POST /api/trees/{id}/tasks":             true,
+	"DELETE /api/trees/{id}/tasks/{taskId}":  true,
+	"GET /api/schedules":                     true,
+	"POST /api/schedules":                    true,
+	"POST /api/schedules/preview":            true,
+	"GET /api/schedules/{id}":                true,
+	"PATCH /api/schedules/{id}":              true,
+	"DELETE /api/schedules/{id}":             true,
+	"POST /api/schedules/{id}/run":           true,
+}
+
+// workRouteKind is the work a route's {id} names (tasks, trees, schedules),
+// "" for other routes.
+func workRouteKind(pattern string) db.WorkKind {
+	_, path, _ := strings.Cut(pattern, " ")
+	for prefix, kind := range map[string]db.WorkKind{
+		"/api/tasks/{id}":     db.WorkTask,
+		"/api/trees/{id}":     db.WorkTree,
+		"/api/schedules/{id}": db.WorkSchedule,
+	} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return kind
+		}
+	}
+	return ""
+}
+
+// workGuard answers a work route whose {id} the request's work viewer may
+// not see with the response an absent ID gets, before the handler runs
+// (Teams servers only; storage rechecks inside each transaction).
+func (s *server) workGuard(kind db.WorkKind, next func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	if kind == "" || !s.Teams.Enabled() {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if _, ok := db.WorkViewerFrom(r.Context()); ok {
+			id, err := pathID(r)
+			if err != nil {
+				return err
+			}
+			if _, err := s.Store.VisibleWork(r.Context(), kind, id); err != nil {
+				return err
+			}
+		}
+		return next(w, r)
+	}
+}
+
 // authorizeRoute records a route's classification and authorizes it.
 func (s *server) authorizeRoute(pattern string, scope routeScope, rt routeTeam, next http.HandlerFunc) http.HandlerFunc {
 	s.routes[pattern] = routeInfo{scope, rt}
@@ -162,7 +247,8 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	s.mux = mux
 	s.routes = map[string]routeInfo{}
 	handle := func(scope routeScope, pattern string, fn func(http.ResponseWriter, *http.Request) error) {
-		rt := routeTeam{class: teamScoped}
+		rt := routeTeam{class: teamScoped, converted: convertedRoutes[pattern]}
+		fn = s.workGuard(workRouteKind(pattern), fn)
 		switch {
 		case accountRoutes[pattern]:
 			rt.class = teamNone

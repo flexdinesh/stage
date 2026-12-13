@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
@@ -150,4 +152,34 @@ func (r projects) ImportSummaries(ctx context.Context, since time.Time) ([]store
 		err := row.Scan(&m.ConnectionID, &m.Harness, &m.Count, &m.At)
 		return m, err
 	})
+}
+
+func (r projects) VisibleActivity(ctx context.Context, ids []int64, v store.WorkViewer) (map[int64]*time.Time, error) {
+	var w where
+	visible := func() string {
+		return `SELECT t.id FROM tasks t WHERE t.project_id = p.id AND ` + visibleSQL(&w, &v, "task_scopes", "task_id", "t.id")
+	}
+	q := `SELECT p.id, (SELECT max(a) FROM (
+ SELECT max(updated_at) a FROM tasks WHERE id IN (` + visible() + `)
+ UNION ALL SELECT max(created_at) FROM journal_entries WHERE task_id IN (` + visible() + `)
+ OR tree_id IN (SELECT tree_id FROM tasks WHERE id IN (` + visible() + `)))%s)
+ FROM projects p WHERE p.id IN %s`
+	return collectActivity(r.Query(ctx, fmt.Sprintf(q, "", "(SELECT value FROM json_each($"+strconv.Itoa(len(w.args)+1)+"))"), append(w.args, jsonArray(ids))...))
+}
+
+func collectActivity(rows *rowSet, err error) (map[int64]*time.Time, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]*time.Time{}
+	for rows.Next() {
+		var id int64
+		var at *time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
 }

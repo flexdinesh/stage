@@ -91,7 +91,7 @@ func (s *Store) ListTaskPage(ctx context.Context, f TaskFilter, cursor string, l
 	if f.Sort == SortCompleted && (f.Completed == nil || !*f.Completed) {
 		return page, Invalid("sort completed needs completed=true")
 	}
-	f.After, f.Limit = nil, 0
+	f.After, f.Limit, f.Viewer = nil, 0, viewerFilter(ctx)
 	scope := listScope("tasks", f)
 	after, err := decodeListCursor(cursor, scope)
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *Store) ListTreePage(ctx context.Context, f TreeFilter, cursor string, l
 	if err := validPage(f.Sort, limit); err != nil {
 		return page, err
 	}
-	f.After, f.Limit = nil, 0
+	f.After, f.Limit, f.Viewer = nil, 0, viewerFilter(ctx)
 	scope := listScope("trees", f)
 	after, err := decodeListCursor(cursor, scope)
 	if err != nil {
