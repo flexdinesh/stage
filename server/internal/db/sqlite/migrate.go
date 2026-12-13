@@ -3,16 +3,13 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"fmt"
 	"io/fs"
 
+	"github.com/flexdinesh/stage/server/internal/db/sqlite/migrations"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/pressly/goose/v3"
 )
-
-//go:embed migrations/*.sql
-var migrations embed.FS
 
 // goRunner runs one Go migration inside goose's migration transaction.
 type goRunner func(ctx context.Context, tx *sql.Tx) error
@@ -25,11 +22,7 @@ var goMigrations = map[int64]goRunner{}
 // newProvider is the goose provider over the embedded migrations and the Go
 // migrations.
 func newProvider(pool *sql.DB) (*goose.Provider, error) {
-	fsys, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		return nil, err
-	}
-	return providerFor(pool, fsys, goMigrations)
+	return providerFor(pool, migrations.Files(), goMigrations)
 }
 
 // providerFor is the goose sqlite3 provider over fsys's .sql migrations plus
@@ -72,18 +65,7 @@ func MigrateTo(ctx context.Context, d *DB, version int64) error {
 
 // MaxVersion is the highest embedded migration version, .sql or Go.
 func MaxVersion() int64 {
-	names, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		panic(err)
-	}
-	var highest int64
-	for _, n := range names {
-		v, err := goose.NumericComponent(n)
-		if err != nil {
-			panic(fmt.Sprintf("migration %s: %v", n, err))
-		}
-		highest = max(highest, v)
-	}
+	highest := migrations.MaxVersion()
 	for v := range goMigrations {
 		highest = max(highest, v)
 	}

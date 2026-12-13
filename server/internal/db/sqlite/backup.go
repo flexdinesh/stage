@@ -16,25 +16,36 @@ import (
 // the database file).
 const BackupsDir = "backups"
 
-// KeepBackups is how many stage-schema*.db backups Backup leaves.
-const KeepBackups = 3
+// keepBackups is the number of automatic pre-migration backups to retain.
+const keepBackups = 3
 
 // backupTime is the UTC timestamp in a backup's name.
 const backupTime = "20060102T150405Z"
 
-// Backup copies the database into BackupsDir beside the database file
-// (store.Backup).
-func (d *DB) Backup() store.Backup { return backup{d} }
+// Backup provides automatic pre-migration backups beside the database file.
+func (d *DB) Backup() store.Backup { return backup{d: d, prune: pruneBackups} }
 
-type backup struct{ d *DB }
+type backup struct {
+	d     *DB
+	prune func(string) error
+}
 
 func (b backup) Backup(ctx context.Context, version int64, now time.Time) (string, error) {
-	return Backup(ctx, b.d, filepath.Join(filepath.Dir(b.d.path), BackupsDir), version, now)
+	dir := filepath.Join(filepath.Dir(b.d.path), BackupsDir)
+	path, err := Backup(ctx, b.d, dir, version, now)
+	if err != nil {
+		return "", err
+	}
+	if err := b.prune(dir); err != nil {
+		b.d.log.Warn("prune database backups", "err", err)
+	}
+	return path, nil
 }
 
 // Backup copies the database (VACUUM INTO) to
 // dir/stage-schema<version>-<UTC time>.db, mode 0600 in a 0700 dir. A
-// failed copy leaves no file behind. It returns the backup's path.
+// failed copy leaves no file behind. It returns the backup's path without
+// pruning other backups.
 func Backup(ctx context.Context, d *DB, dir string, version int64, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("backup: %w", err)
@@ -74,9 +85,9 @@ func vacuumInto(ctx context.Context, d *DB, path string) error {
 	return f.Close()
 }
 
-// PruneBackups deletes all but the newest keep stage-schema*.db backups in
-// dir (newest by the timestamp in the name). Other files are left alone.
-func PruneBackups(dir string, keep int) error {
+// pruneBackups keeps the newest stage-schema*.db backups by the timestamp
+// in the name. Other files are left alone.
+func pruneBackups(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("prune backups: %w", err)
@@ -101,7 +112,7 @@ func PruneBackups(dir string, keep int) error {
 		}
 		return strings.Compare(b.name, a.name)
 	})
-	for _, b := range backups[min(keep, len(backups)):] {
+	for _, b := range backups[min(keepBackups, len(backups)):] {
 		if err := os.Remove(filepath.Join(dir, b.name)); err != nil {
 			return fmt.Errorf("prune backups: %w", err)
 		}

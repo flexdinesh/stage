@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -80,7 +81,8 @@ func TestVersionJSON(t *testing.T) {
 		t.Fatalf("version: %d %s", code, out)
 	}
 	code, out, _ = runService(t, &noManager{}, "version")
-	if code != 0 || !strings.Contains(out, "engines "+strings.Join(config.Engines(), ",")+")") {
+	want := fmt.Sprintf("schema %d, engines %s)", bi.Schema, strings.Join(config.Engines(), ","))
+	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("version text: %d %s", code, out)
 	}
 }

@@ -1,10 +1,11 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
-	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/backfill"
+	"github.com/flexdinesh/stage/server/internal/db/schema"
+	"github.com/flexdinesh/stage/server/internal/db/sqlite/migrations"
 )
 
 // openUnmigrated opens a fresh temp database with no migrations applied.
@@ -48,8 +51,12 @@ func TestMaxVersionIsLastMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	sources := provider.ListSources()
-	if want := sources[len(sources)-1].Version; MaxVersion() != want {
+	want := sources[len(sources)-1].Version
+	if MaxVersion() != want {
 		t.Fatalf("MaxVersion %d, want %d", MaxVersion(), want)
+	}
+	if got := schema.MaxVersion(); got != want {
+		t.Fatalf("build schema %d, SQLite provider head %d", got, want)
 	}
 }
 
@@ -72,10 +79,7 @@ func TestGoMigrationsMatchBackfillSteps(t *testing.T) {
 // A Go migration runs in goose's migration transaction: it is recorded when
 // it succeeds and rolled back, unrecorded, when it fails.
 func TestGoMigrationRunsInTheMigrationTransaction(t *testing.T) {
-	fsys, err := fs.Sub(migrations, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fsys := migrations.Files()
 	next := MaxVersion() + 1
 	ctx := context.Background()
 	for _, fail := range []bool{false, true} {
@@ -194,13 +198,16 @@ func TestBackupFailureLeavesNothing(t *testing.T) {
 	}
 }
 
-func TestPruneBackupsKeepsNewest(t *testing.T) {
-	dir := t.TempDir()
+func seedBackups(t *testing.T, pool *DB) (string, []string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(pool.path), BackupsDir)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	names := []string{
 		"stage-schema3-20261101T000000Z.db",
 		"stage-schema12-20261102T000000Z.db",
 		"stage-schema4-20261103T000000Z.db",
-		"stage-schema4-20261105T000000Z.db",
 		"stage-schema2-20261104T000000Z.db",
 		"stage-schema1-notatime.db",
 		"notes.txt",
@@ -210,16 +217,87 @@ func TestPruneBackupsKeepsNewest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := PruneBackups(dir, 3); err != nil {
+	return dir, names
+}
+
+func checkBackupFiles(t *testing.T, dir string, want []string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(dir)
 	var got []string
 	for _, e := range entries {
 		got = append(got, e.Name())
 	}
-	want := []string{"notes.txt", "stage-schema1-notatime.db", "stage-schema2-20261104T000000Z.db", "stage-schema4-20261103T000000Z.db", "stage-schema4-20261105T000000Z.db"}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("kept %s", strings.Join(got, " "))
+		t.Fatalf("files %v, want %v", got, want)
 	}
+}
+
+func TestAutomaticBackupKeepsNewestThree(t *testing.T) {
+	pool := openUnmigrated(t)
+	dir, _ := seedBackups(t, pool)
+	now := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	path, err := pool.Backup().Backup(t.Context(), 4, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "stage-schema4-20261105T000000Z.db"); path != want {
+		t.Fatalf("path %s, want %s", path, want)
+	}
+	checkBackupFiles(t, dir, []string{
+		"stage-schema4-20261103T000000Z.db",
+		"stage-schema2-20261104T000000Z.db",
+		"stage-schema4-20261105T000000Z.db",
+		"stage-schema1-notatime.db",
+		"notes.txt",
+	})
+}
+
+func TestStandaloneBackupDoesNotPrune(t *testing.T) {
+	pool := openUnmigrated(t)
+	dir, old := seedBackups(t, pool)
+	now := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	if _, err := Backup(t.Context(), pool, dir, 4, now); err != nil {
+		t.Fatal(err)
+	}
+	checkBackupFiles(t, dir, append(old, "stage-schema4-20261105T000000Z.db"))
+}
+
+func TestAutomaticBackupWarnsOnPruneFailure(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	pool, err := OpenWithLogger(t.Context(), filepath.Join(t.TempDir(), DBFile), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	dir, old := seedBackups(t, pool)
+	b := backup{d: pool, prune: func(string) error { return errors.New("injected cleanup failure") }}
+	now := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	path, err := b.Backup(t.Context(), 4, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "stage-schema4-20261105T000000Z.db"); path != want {
+		t.Fatalf("path %s, want %s", path, want)
+	}
+	checkBackupFiles(t, dir, append(old, filepath.Base(path)))
+	if log := logs.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "injected cleanup failure") {
+		t.Fatalf("missing cleanup warning: %q", log)
+	}
+}
+
+func TestFailedAutomaticBackupPreservesOldBackups(t *testing.T) {
+	pool := openUnmigrated(t)
+	dir, old := seedBackups(t, pool)
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := pool.Backup().Backup(t.Context(), 4, time.Now()); err == nil || path != "" {
+		t.Fatalf("backup from closed pool: path %q, err %v", path, err)
+	}
+	checkBackupFiles(t, dir, old)
 }

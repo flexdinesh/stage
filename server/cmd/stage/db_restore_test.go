@@ -186,6 +186,18 @@ func TestDBInvalidateAccessSQLite(t *testing.T) {
 	if code, stderr := runMain(t, environ, "db", "invalidate-access"); code != 0 {
 		t.Fatalf("invalidate restored SQLite access: %d %s", code, stderr)
 	}
+	backups, err := filepath.Glob(filepath.Join(restoredDir, sqlite.BackupsDir, "stage-schema*.db"))
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("pre-migration backups: %v %v", backups, err)
+	}
+	snapshot, err := sqlite.Open(ctx, backups[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	if v, err := snapshot.Migrator().Current(ctx); err != nil || v != restoredVersion {
+		t.Fatalf("backup schema: %d %v, want %d", v, err, restoredVersion)
+	}
 	restored, err := sqlite.Open(ctx, restoredPath)
 	if err != nil {
 		t.Fatal(err)

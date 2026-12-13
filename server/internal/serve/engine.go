@@ -39,7 +39,7 @@ func openEngine(ctx context.Context, cfg config.Config, instanceID string, logge
 	}
 	path := filepath.Join(cfg.DataDir, sqlite.DBFile)
 	op := startuptrace.Begin(ctx, "storage", "open database", path)
-	eng, err := sqlite.Open(ctx, path)
+	eng, err := sqlite.OpenWithLogger(ctx, path, logger)
 	op.End(err, "")
 	if err != nil {
 		return nil, err

@@ -12,7 +12,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
-	"github.com/flexdinesh/stage/server/internal/db/sqlite"
+	"github.com/flexdinesh/stage/server/internal/db/schema"
 )
 
 // BuildInfo is `stage version --json`.
@@ -38,7 +38,7 @@ func ThisBuild() BuildInfo {
 	return BuildInfo{
 		Identity: buildinfo.Identity, Version: buildinfo.Version, Commit: buildinfo.Revision(),
 		APIVersion: buildinfo.APIVersion, ServiceLabel: buildinfo.Label(), ServiceUnit: UnitName(),
-		Schema: sqlite.MaxVersion(), Engines: config.Engines(), Build: buildinfo.Stamp,
+		Schema: schema.MaxVersion(), Engines: config.Engines(), Build: buildinfo.Stamp,
 	}
 }
 
