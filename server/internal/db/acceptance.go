@@ -23,7 +23,12 @@ type (
 )
 
 func (s *Store) Acceptances(ctx context.Context, id int64) ([]Acceptance, error) {
-	return read(ctx, s, func(tx store.Tx) ([]Acceptance, error) { return tx.Acceptances().List(ctx, id) })
+	return read(ctx, s, func(tx store.Tx) ([]Acceptance, error) {
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return nil, err
+		}
+		return tx.Acceptances().List(ctx, id)
+	})
 }
 
 type CompletionPreview struct {
@@ -110,6 +115,9 @@ func (s *Store) CompletionPreview(ctx context.Context, id int64) (CompletionPrev
 	var p CompletionPreview
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		p = CompletionPreview{}
 		var err error
 		p, err = completionPreview(ctx, tx, id)
@@ -152,6 +160,9 @@ func (s *Store) ChangeAcceptance(ctx context.Context, id int64, in AcceptanceReq
 	}{in, reopen})
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		result = AcceptanceResult{}
 		// One revision sequence per task; requestId replays see the first.
 		if err := tx.Tasks().Lock(ctx, id); err != nil {

@@ -53,14 +53,14 @@ func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"trees": trees})
+		writeJSON(w, http.StatusOK, map[string]any{"trees": s.treeSummaries(trees)})
 		return nil
 	}
 	page, err := s.Store.ListTreePage(r.Context(), f, cursor, limit)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trees": page.Trees, "nextCursor": page.NextCursor, "total": page.Total})
+	writeJSON(w, http.StatusOK, map[string]any{"trees": s.treeSummaries(page.Trees), "nextCursor": page.NextCursor, "total": page.Total})
 	return nil
 }
 
@@ -71,11 +71,17 @@ func (s *server) createTree(w http.ResponseWriter, r *http.Request) error {
 		RunBy  *db.RunBy       `json:"runBy"`
 		Review *db.Review      `json:"review"`
 		Tasks  []db.TreeMember `json:"tasks"`
+		// Visibility (Teams servers): visibilityField.
+		Visibility json.RawMessage `json:"visibility"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
 	in := db.NewTree{Title: strings.TrimSpace(req.Title), RunBy: db.RunByStage, Review: db.ReviewOptional, Tasks: req.Tasks}
+	var err error
+	if in.Visibility, err = s.visibilityField(req.Visibility); err != nil {
+		return err
+	}
 	if in.Title == "" {
 		return db.Invalid("title is required")
 	}

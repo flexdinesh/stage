@@ -102,6 +102,48 @@ type WorkScope struct {
 	Automation *Automation
 }
 
+// WorkScopeFields are a task's, tree's or schedule's stored scope, read with
+// the row (nil when unscoped). Visibility and OwnerID are additive response
+// fields on Teams servers only: the API clears them on legacy servers.
+type WorkScopeFields struct {
+	TeamID     *int64      `json:"-"`
+	Visibility *Visibility `json:"visibility,omitempty"`
+	OwnerID    *int64      `json:"ownerId,omitempty"`
+}
+
+// ClearScope drops the scope fields (legacy responses).
+func (f *WorkScopeFields) ClearScope() { *f = WorkScopeFields{} }
+
+// WorkViewer restricts work reads to what one viewer may see (ADR 0033
+// "Visibility", #896): Team work of TeamID, and private work of TeamID
+// owned by AccountID. A nil viewer is unrestricted (legacy servers and
+// background work over stored scope). Filters carry it, so a list cursor is
+// bound to the team and viewer it was issued for.
+type WorkViewer struct {
+	TeamID int64 `json:"teamId"`
+	// AccountID is the viewer's account (0: none, such as a machine
+	// agent, which sees Team work only).
+	AccountID int64 `json:"accountId"`
+	// System is a team-bound internal context: it sees every row of the
+	// team, private included.
+	System bool `json:"system,omitempty"`
+}
+
+// Sees reports whether v may see work with stored scope f (unscoped work is
+// never visible to a viewer).
+func (v *WorkViewer) Sees(f WorkScopeFields) bool {
+	if v == nil {
+		return true
+	}
+	if f.TeamID == nil || *f.TeamID != v.TeamID || f.Visibility == nil {
+		return false
+	}
+	if v.System || *f.Visibility == VisibilityTeam {
+		return true
+	}
+	return *f.Visibility == VisibilityPrivate && f.OwnerID != nil && v.AccountID > 0 && *f.OwnerID == v.AccountID
+}
+
 // TeamSnippet is a team snippet; LegacySnippetID is set on a legacy mirror.
 type TeamSnippet struct {
 	ID              int64
@@ -146,6 +188,22 @@ type TeamScopes interface {
 	// a task or schedule changes alone, so a linked tree member fails at
 	// commit unless its tree changes too. ErrNotFound when unscoped.
 	SetWorkScope(ctx context.Context, kind WorkKind, id int64, v Visibility, owner *int64) error
+	// PlaceProject moves a project without work or schedules to teamID
+	// (legacy creators place it in its connection's team, else the default
+	// team; project scoping itself is #895's). Work in the project fails at
+	// commit. ErrNotFound when unscoped.
+	PlaceProject(ctx context.Context, projectID, teamID int64) error
+	// PlaceTree moves a new, memberless tree's scope to teamID (legacy
+	// creators place it in the default team). ErrNotFound when unscoped.
+	PlaceTree(ctx context.Context, treeID, teamID int64) error
+	// LinkTask copies the task's current tree link into its scope row, so
+	// the matching keys hold it to the tree's team, visibility and owner
+	// from then on (a NULL link is unchecked). ErrNotFound when unscoped.
+	LinkTask(ctx context.Context, taskID int64) error
+	// ScopeNeed scopes the need edge taskID -> needID with the dependent's
+	// scope (a no-op when already scoped); a need of another scope fails at
+	// commit.
+	ScopeNeed(ctx context.Context, taskID, needID int64) error
 	// TeamSnippets lists the team's snippets by name.
 	TeamSnippets(ctx context.Context, teamID int64) ([]TeamSnippet, error)
 	// TeamDefaultConnection is the team's default connection, ok false when

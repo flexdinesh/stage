@@ -173,11 +173,23 @@ func treeEvent(ctx context.Context, tx store.Tx, tree int64, event, text string)
 	return tx.Journal().InsertEvent(ctx, store.JournalEvent{TreeID: &tree, EventType: event, Text: text, Attribution: WorkAttribution(ctx)})
 }
 
-// insertTree creates a tree and journals it.
-func insertTree(ctx context.Context, tx store.Tx, title string, runBy RunBy, review Review) (int64, error) {
+// insertTree creates a tree and journals it. On a Teams request the tree is
+// placed in the viewer's team with place's visibility and owner (nil: Team
+// work); otherwise it keeps the legacy default scope.
+func insertTree(ctx context.Context, tx store.Tx, title string, runBy RunBy, review Review, place *WorkScope) (int64, error) {
 	id, err := tx.Trees().Insert(ctx, title, runBy, review, ActingUser(ctx), ActingMachine(ctx))
 	if err != nil {
 		return 0, err
+	}
+	if v, ok := WorkViewerFrom(ctx); ok {
+		if err := tx.Scopes().PlaceTree(ctx, id, v.TeamID); err != nil {
+			return 0, err
+		}
+	}
+	if place != nil {
+		if err := setCreatedScope(ctx, tx, WorkTree, id, place.Visibility, place.OwnerUserID); err != nil {
+			return 0, err
+		}
 	}
 	return id, treeEvent(ctx, tx, id, "tree_created", title)
 }
@@ -232,6 +244,9 @@ func setMembership(ctx context.Context, tx store.Tx, taskID int64, tree *int64) 
 	if err := tx.Trees().SetMembership(ctx, taskID, tree); err != nil {
 		return err
 	}
+	if err := linkTask(ctx, tx, taskID); err != nil {
+		return err
+	}
 	old := st.TreeID
 	if equalPtr(old, tree) {
 		return nil
@@ -283,6 +298,9 @@ func addNeed(ctx context.Context, tx store.Tx, taskID, need int64) error {
 	if err := tx.Trees().AddNeed(ctx, taskID, need); err != nil {
 		return err
 	}
+	if err := scopeEdges(ctx, tx, []store.TreeEdge{{TaskID: taskID, NeedID: need}}); err != nil {
+		return err
+	}
 	return needsChanged(ctx, tx, "Added", []store.TreeEdge{{TaskID: taskID, NeedID: need}})
 }
 
@@ -299,6 +317,9 @@ func keepNeeds(ctx context.Context, tx store.Tx, taskID int64, keep []int64) err
 func inheritNeeds(ctx context.Context, tx store.Tx, taskID int64) error {
 	added, err := tx.Trees().InheritNeeds(ctx, taskID)
 	if err != nil {
+		return err
+	}
+	if err := scopeEdges(ctx, tx, added); err != nil {
 		return err
 	}
 	return needsChanged(ctx, tx, "Added", added)

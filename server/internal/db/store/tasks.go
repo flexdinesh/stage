@@ -270,6 +270,7 @@ type Task struct {
 	// Deletable: no notes or execution history; otherwise archive only.
 	Deletable        bool       `json:"deletable"`
 	SessionUpdatedAt *time.Time `json:"-"` // mirrored session's updatedAt (tree activity)
+	WorkScopeFields
 }
 
 type TaskEvent struct {
@@ -385,6 +386,8 @@ type LaunchDestination struct {
 }
 
 type TaskFilter struct {
+	// Viewer: only work this viewer may see (nil: unrestricted, ADR 0033).
+	Viewer        *WorkViewer
 	OriginSession *SessionRef
 	ProjectID     *int64
 	ScheduleID    *int64 // tasks the schedule spawned
@@ -428,6 +431,8 @@ const (
 // ReadyFilter scopes ready work (ADR 0025): backlog tasks run by agent
 // whose needs are completed, with no open claim.
 type ReadyFilter struct {
+	// Viewer: only work this viewer may see (nil: unrestricted).
+	Viewer    *WorkViewer
 	ProjectID *int64
 	TreeID    *int64
 	Limit     int // 0: no limit

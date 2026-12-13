@@ -192,6 +192,9 @@ type NewTree struct {
 	// Review defaults to optional.
 	Review Review
 	Tasks  []TreeMember
+	// Visibility: team ("") or private (the creator's own; ADR 0033). Every
+	// member and need must already have it.
+	Visibility Visibility
 }
 
 // TreePatch is a partial tree update.
@@ -268,8 +271,12 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 	if review == "" {
 		review = ReviewOptional
 	}
+	visibility, owner, err := creationScope(ctx, in.Visibility)
+	if err != nil {
+		return TreeDetail{}, err
+	}
 	var id int64
-	err := s.e.Write(ctx, func(tx store.Tx) error {
+	err = s.e.Write(ctx, func(tx store.Tx) error {
 		var tasks []int64
 		for _, m := range in.Tasks {
 			tasks = append(append(tasks, m.TaskID), m.Needs...)
@@ -277,8 +284,12 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 		if err := lockTreeWork(ctx, tx, nil, tasks); err != nil {
 			return err
 		}
+		place := &WorkScope{Kind: WorkTree, Visibility: visibility, OwnerUserID: owner}
+		if err := requireTreeScope(ctx, tx, place, tasks); err != nil {
+			return err
+		}
 		var err error
-		if id, err = insertTree(ctx, tx, in.Title, runBy, review); err != nil {
+		if id, err = insertTree(ctx, tx, in.Title, runBy, review, place); err != nil {
 			return err
 		}
 		for _, m := range in.Tasks {
@@ -305,6 +316,9 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 // GetTree returns a tree with its members, edges and levels.
 func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 	return read(ctx, s, func(tx store.Tx) (TreeDetail, error) {
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return TreeDetail{}, err
+		}
 		tr := tx.Trees()
 		tree, err := tr.Get(ctx, id)
 		if err != nil {
@@ -343,6 +357,7 @@ func (s *Store) ListTrees(ctx context.Context, f TreeFilter) ([]TreeSummary, err
 
 // listTreeSummaries lists f's trees with their roll-up.
 func listTreeSummaries(ctx context.Context, tx store.Tx, f TreeFilter) ([]TreeSummary, error) {
+	f.Viewer = viewerFilter(ctx)
 	tr := tx.Trees()
 	trees, err := tr.List(ctx, f)
 	if err != nil {
@@ -444,6 +459,9 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 		if err := treeExists(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		if p.RunBy.Set {
 			if err := treeFinished(ctx, tx, id); err != nil {
 				return err
@@ -484,6 +502,9 @@ func (s *Store) DeleteTree(ctx context.Context, id int64) error {
 		if err := treeExists(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		protected, err := tr.RecordedWork(ctx, id)
 		if err != nil {
 			return err
@@ -514,6 +535,9 @@ func (s *Store) DissolveTree(ctx context.Context, id int64) error {
 		if err := treeExists(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
+			return err
+		}
 		if err := detachMembers(ctx, tx, id); err != nil {
 			return err
 		}
@@ -529,6 +553,12 @@ func (s *Store) AddToTree(ctx context.Context, treeID, taskID int64, needs []int
 			return err
 		}
 		if err := treeExists(ctx, tx, treeID); err != nil {
+			return err
+		}
+		if err := guardWork(ctx, tx, WorkTree, treeID); err != nil {
+			return err
+		}
+		if err := guardTasks(ctx, tx, append([]int64{taskID}, needs...)...); err != nil {
 			return err
 		}
 		if err := joinTree(ctx, tx, taskID, treeID); err != nil {
@@ -552,6 +582,9 @@ func (s *Store) RemoveFromTree(ctx context.Context, treeID, taskID int64) error 
 		if err := lockTreeWork(ctx, tx, []int64{treeID}, []int64{taskID}); err != nil {
 			return err
 		}
+		if err := guardTasks(ctx, tx, taskID); err != nil {
+			return err
+		}
 		tree, err := tx.Tasks().TreeID(ctx, taskID)
 		if err != nil {
 			return fmt.Errorf("task: %w", err)
@@ -570,6 +603,9 @@ func (s *Store) SetNeeds(ctx context.Context, id int64, needs []int64) (Task, er
 		if err := lockTreeWork(ctx, tx, nil, append([]int64{id}, needs...)); err != nil {
 			return err
 		}
+		if err := guardTasks(ctx, tx, append([]int64{id}, needs...)...); err != nil {
+			return err
+		}
 		tree, err := tx.Tasks().TreeID(ctx, id)
 		if err != nil {
 			return err
@@ -586,6 +622,9 @@ func (s *Store) SetNeeds(ctx context.Context, id int64, needs []int64) (Task, er
 func (s *Store) StartableInTree(ctx context.Context, treeID int64) ([]int64, error) {
 	return read(ctx, s, func(tx store.Tx) ([]int64, error) {
 		if err := treeExists(ctx, tx, treeID); err != nil {
+			return nil, err
+		}
+		if err := guardWork(ctx, tx, WorkTree, treeID); err != nil {
 			return nil, err
 		}
 		if err := treeFinished(ctx, tx, treeID); err != nil {
@@ -704,6 +743,10 @@ func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (
 			trees = append(trees, *n.tree)
 		}
 	}
+	place, err := needsScope(ctx, tx, tree, trees, needs)
+	if err != nil {
+		return 0, err
+	}
 	var target int64
 	switch {
 	case tree != nil:
@@ -718,7 +761,7 @@ func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (
 	case len(trees) == 1:
 		target = trees[0]
 	default:
-		if target, err = insertTree(ctx, tx, found[needs[0]].title, RunByStage, ReviewOptional); err != nil {
+		if target, err = insertTree(ctx, tx, found[needs[0]].title, RunByStage, ReviewOptional, place); err != nil {
 			return 0, err
 		}
 	}
@@ -735,8 +778,53 @@ func resolveTree(ctx context.Context, tx store.Tx, tree *int64, needs []int64) (
 	return target, nil
 }
 
+// needsScope (Teams requests) is the scope a task with needs joins: tree's
+// when set, else the needs' tree's, else the needs' own, which all needs
+// must share (an implicit tree forms only from compatible needs). A hidden
+// need reads as absent. Nil without a viewer.
+func needsScope(ctx context.Context, tx store.Tx, tree *int64, trees, needs []int64) (*WorkScope, error) {
+	if _, ok := WorkViewerFrom(ctx); !ok {
+		return nil, nil
+	}
+	var place *WorkScope
+	switch {
+	case tree != nil:
+		trees = []int64{*tree}
+	case len(trees) > 1:
+		trees = trees[:1] // resolveTree refuses needs in different trees
+	}
+	if len(trees) == 1 {
+		w, err := VisibleWork(ctx, tx, WorkTree, trees[0])
+		if err != nil {
+			return nil, err
+		}
+		place = &w
+	}
+	for _, id := range needs {
+		w, err := VisibleWork(ctx, tx, WorkTask, id)
+		if errors.Is(err, ErrNotFound) {
+			return nil, fmt.Errorf("need %d: %w", id, ErrNotFound)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if place == nil {
+			first := w
+			first.Kind, first.ID = WorkTree, 0
+			place = &first
+			continue
+		}
+		if !sameScope(w, *place) {
+			return nil, scopeConflict(fmt.Sprintf("need %d", id), w, "the tree", *place)
+		}
+	}
+	return place, nil
+}
+
 // joinTree puts task id in tree (no-op when already there); a member of
-// another tree is spliced out of it first.
+// another tree is spliced out of it first. On a Teams request the task and
+// the tree must share one scope (ADR 0033): a private task never moves into
+// a Team tree, nor Team work into a private tree.
 func joinTree(ctx context.Context, tx store.Tx, id, tree int64) error {
 	cur, err := tx.Tasks().TreeID(ctx, id)
 	if err != nil {
@@ -744,6 +832,19 @@ func joinTree(ctx context.Context, tx store.Tx, id, tree int64) error {
 	}
 	if cur != nil && *cur == tree {
 		return nil
+	}
+	if _, ok := WorkViewerFrom(ctx); ok {
+		ts, err := VisibleWork(ctx, tx, WorkTask, id)
+		if err != nil {
+			return err
+		}
+		trs, err := VisibleWork(ctx, tx, WorkTree, tree)
+		if err != nil {
+			return err
+		}
+		if !sameScope(ts, trs) {
+			return scopeConflict(fmt.Sprintf("task %d", id), ts, fmt.Sprintf("tree %d", tree), trs)
+		}
 	}
 	if err := treeFinished(ctx, tx, tree); err != nil {
 		return err
@@ -836,6 +937,9 @@ func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
 		if tree == nil || needTree == nil || *needTree != *tree {
 			return Conflict("task %d is not in this task's tree", need)
 		}
+		if err := sameNeedScope(ctx, tx, id, need); err != nil {
+			return err
+		}
 		cycle, err := tr.WouldCycle(ctx, id, need)
 		if err != nil {
 			return err
@@ -857,6 +961,49 @@ func setNeeds(ctx context.Context, tx store.Tx, id int64, needs []int64) error {
 	}
 	_, err = tx.Tasks().Touch(ctx, id)
 	return err
+}
+
+// sameNeedScope (Teams requests): a need edge joins work of one scope; a
+// hidden need reads as absent.
+func sameNeedScope(ctx context.Context, tx store.Tx, id, need int64) error {
+	if _, ok := WorkViewerFrom(ctx); !ok {
+		return nil
+	}
+	ts, err := VisibleWork(ctx, tx, WorkTask, id)
+	if err != nil {
+		return err
+	}
+	ns, err := VisibleWork(ctx, tx, WorkTask, need)
+	if errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("need %d: %w", need, ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	if !sameScope(ts, ns) {
+		return scopeConflict(fmt.Sprintf("need %d", need), ns, fmt.Sprintf("task %d", id), ts)
+	}
+	return nil
+}
+
+// requireTreeScope (Teams requests): every task in ids is visible and has
+// place's visibility and owner in the viewer's team, which place takes.
+func requireTreeScope(ctx context.Context, tx store.Tx, place *WorkScope, ids []int64) error {
+	v, ok := WorkViewerFrom(ctx)
+	if !ok {
+		return nil
+	}
+	place.TeamID = v.TeamID
+	for _, id := range ids {
+		w, err := VisibleWork(ctx, tx, WorkTask, id)
+		if err != nil {
+			return err
+		}
+		if !sameScope(w, *place) {
+			return scopeConflict(fmt.Sprintf("task %d", id), w, "the tree", *place)
+		}
+	}
+	return nil
 }
 
 // lockTreeWork takes the locks of a tree mutation before any read it checks

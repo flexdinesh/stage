@@ -103,6 +103,26 @@ func scopeNew(ctx context.Context, r *runner, id int64, stmts ...string) error {
 	return nil
 }
 
+// visibleSQL is the work viewer predicate (ADR 0033, #896): ref's scope row
+// in table (keyed by col) is in the viewer's team and Team work, or private
+// to the viewer. Unscoped work never matches.
+func visibleSQL(w *where, v *store.WorkViewer, table, col, ref string) string {
+	cond := "EXISTS (SELECT 1 FROM " + table + " vs WHERE vs." + col + " = " + ref + " AND vs.team_id = " + w.arg(v.TeamID)
+	if !v.System {
+		cond += " AND (vs.visibility = 'team' OR vs.owner_user_id = " + w.arg(v.AccountID) + ")"
+	}
+	return cond + ")"
+}
+
+// scopeColumns read ref's stored scope from table (keyed by col) into
+// store.WorkScopeFields (scanScope).
+func scopeColumns(table, col, ref string) string {
+	sel := func(c string) string { return "(SELECT " + c + " FROM " + table + " WHERE " + col + " = " + ref + ")" }
+	return sel("team_id") + ", " + sel("visibility") + ", " + sel("owner_user_id")
+}
+
+func scanScope(f *store.WorkScopeFields) []any { return []any{&f.TeamID, &f.Visibility, &f.OwnerID} }
+
 func (t *tx) Scopes() store.TeamScopes { return teamScopes{t.r} }
 
 type teamScopes struct{ *runner }
@@ -242,6 +262,47 @@ func (r teamScopes) SetWorkScope(ctx context.Context, kind store.WorkKind, id in
 	_, err = r.Exec(ctx, `UPDATE task_need_scopes SET visibility = $2, owner_user_id = $3
 		WHERE task_id IN (SELECT task_id FROM task_scopes WHERE tree_id = $1)
 		OR need_id IN (SELECT task_id FROM task_scopes WHERE tree_id = $1)`, id, string(v), owner)
+	return err
+}
+
+func (r teamScopes) PlaceProject(ctx context.Context, projectID, teamID int64) error {
+	res, err := r.Exec(ctx, `UPDATE project_scopes SET team_id = $2 WHERE project_id = $1`, projectID, teamID)
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() != 1 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r teamScopes) PlaceTree(ctx context.Context, treeID, teamID int64) error {
+	res, err := r.Exec(ctx, `UPDATE tree_scopes SET team_id = $2 WHERE tree_id = $1`, treeID, teamID)
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() != 1 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r teamScopes) LinkTask(ctx context.Context, taskID int64) error {
+	res, err := r.Exec(ctx, `UPDATE task_scopes SET tree_id = (SELECT t.tree_id FROM tasks t WHERE t.id = task_scopes.task_id)
+		WHERE task_id = $1`, taskID)
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() != 1 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r teamScopes) ScopeNeed(ctx context.Context, taskID, needID int64) error {
+	_, err := r.Exec(ctx, `INSERT INTO task_need_scopes(task_id, need_id, team_id, visibility, owner_user_id)
+		SELECT s.task_id, $2, s.team_id, s.visibility, s.owner_user_id FROM task_scopes s WHERE s.task_id = $1
+		ON CONFLICT (task_id, need_id) DO NOTHING`, taskID, needID)
 	return err
 }
 

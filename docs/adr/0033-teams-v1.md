@@ -61,6 +61,25 @@ group, and execution on machines people own and share deliberately.
 | Live session | Only the initiator sees and interacts with the live session (activity, requests, queue, messages). | #900 |
 | Results | On completion the task audience automatically receives a structured result: summary, selected links, PR and commit. No live session content. | #901 |
 
+**Landed in #896** (Teams v1 servers only, [api.md](../api.md#visibility),
+[storage](../storage.md#visible-work)): task, tree and schedule routes are
+converted and read and change work under the request's **work viewer**
+(team, account, agent generation). One lookup, `Store.VisibleWork` (and
+`db.VisibleWork` inside a transaction), answers whether the viewer sees one
+task, tree or schedule, rechecking membership in the acting transaction;
+#897 and #898 reuse it. Hidden and wrong-team IDs read as absent (`404`)
+everywhere: direct reads, lists, counts, pages, search, ready work,
+claims, reports (replays included), tree and need edits, archive, reopen,
+duplicate, delete and project activity. Visibility is chosen at creation
+only (`visibility`: `team` default, `private` for a person or the person's
+agent); a task joining a tree or needing tree work inherits its scope, and
+mixing scopes in one tree is `409` with nothing written. Duplicates and
+schedule spawns copy their source's scope. A machine agent sees Team work
+only. Starts, run control (discard run, tree targets), journals, sessions
+and actions keep the default-team boundary until #897, #898 and #900, behind
+the same visibility guard. Legacy servers bind no viewer and reject
+`visibility` as an unknown field.
+
 ### Authorization context
 
 Every scoped decision takes exactly three IDs: `installationId`, `teamId`,

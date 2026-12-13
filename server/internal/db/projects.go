@@ -13,8 +13,33 @@ import (
 
 func (s *Store) ListProjects(ctx context.Context, archived string) ([]Project, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Project, error) {
-		return tx.Projects().List(ctx, projectArchive(archived), false)
+		projects, err := tx.Projects().List(ctx, projectArchive(archived), false)
+		if err != nil {
+			return nil, err
+		}
+		return projects, visibleActivity(ctx, tx, projects)
 	})
+}
+
+// visibleActivity limits each project's last activity to the work ctx's
+// viewer may see (no viewer: unchanged). Project scoping itself is #895's.
+func visibleActivity(ctx context.Context, tx store.Tx, projects []Project) error {
+	v := viewerFilter(ctx)
+	if v == nil || len(projects) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(projects))
+	for i, p := range projects {
+		ids[i] = p.ID
+	}
+	at, err := tx.Projects().VisibleActivity(ctx, ids, *v)
+	if err != nil {
+		return err
+	}
+	for i := range projects {
+		projects[i].LastActivityAt = at[projects[i].ID]
+	}
+	return nil
 }
 
 func projectArchive(archived string) store.ProjectArchive {
@@ -39,7 +64,13 @@ func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 		if err != nil {
 			return Project{}, err
 		}
-		return tx.Projects().Get(ctx, canonical)
+		p, err := tx.Projects().Get(ctx, canonical)
+		if err != nil {
+			return Project{}, err
+		}
+		one := []Project{p}
+		err = visibleActivity(ctx, tx, one)
+		return one[0], err
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/flexdinesh/stage/server/internal/auth"
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
@@ -77,8 +78,23 @@ type requestTeam struct {
 
 type teamKey struct{}
 
+// withTeam pins ctx to its verified team, and binds the storage work viewer
+// (docs/storage.md "Visible work", #896) to that team and the account the
+// request acts for: the credential's account (an agent credential with its
+// membership generation), personal mode's user, or none for a machine
+// agent (Team work only). Only Teams servers call it.
 func withTeam(ctx context.Context, t requestTeam) context.Context {
-	return context.WithValue(ctx, teamKey{}, t)
+	ctx = context.WithValue(ctx, teamKey{}, t)
+	v := db.WorkViewer{TeamID: t.ID}
+	if c, ok := credentialFrom(ctx); ok {
+		v.AccountID = c.identity.Account.ID
+		if c.identity.Session.Audience == store.SessionAgent {
+			v.Agent, v.Generation = true, c.identity.Session.MembershipGeneration
+		}
+	} else if actor, ok := principal.From(ctx); ok && actor.Kind == principal.Personal {
+		v.AccountID = actor.AccountID
+	}
+	return db.WithWorkViewer(ctx, v)
 }
 
 // teamFrom is the request's verified team, set only on Teams servers for

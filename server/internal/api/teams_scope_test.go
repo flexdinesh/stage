@@ -315,19 +315,33 @@ func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
 // Every authorized route declares its audience and, separately, its team
 // class. Only the listed account routes ignore the team, only the ADR's
 // enumerated GETs take the query, only team administration takes the path,
-// and no product route is converted yet.
+// and only the team-scoped work routes (#896) are converted.
 func TestRouteTeamClassification(t *testing.T) {
 	te := newTeamsEnv(t, rollout.EnableTeams())
 	routes := api.RouteTeams(*te.deps)
 	byClass := map[string][]string{}
 	for p, v := range routes {
 		class := v[strings.Index(v, "/")+1:]
-		if class == "unclassified" || strings.HasSuffix(class, "+converted") {
+		if class == "unclassified" {
 			t.Errorf("%s is %s", p, v)
 		}
 		byClass[class] = append(byClass[class], p)
 	}
 	want := map[string][]string{
+		"scoped+converted": {
+			"DELETE /api/schedules/{id}", "DELETE /api/tasks/{id}", "DELETE /api/trees/{id}", "DELETE /api/trees/{id}/tasks/{taskId}",
+			"GET /api/schedules", "GET /api/schedules/{id}", "GET /api/tasks", "GET /api/tasks/ready", "GET /api/tasks/{id}",
+			"GET /api/tasks/{id}/completion-preview", "GET /api/trees", "GET /api/trees/{id}",
+			"PATCH /api/schedules/{id}", "PATCH /api/tasks/{id}", "PATCH /api/trees/{id}",
+			"POST /api/schedules", "POST /api/schedules/preview", "POST /api/schedules/{id}/run",
+			"POST /api/tasks", "POST /api/tasks/claim-next", "POST /api/tasks/{id}/archive", "POST /api/tasks/{id}/claim",
+			"POST /api/tasks/{id}/claim/sessions", "POST /api/tasks/{id}/close", "POST /api/tasks/{id}/complete",
+			"POST /api/tasks/{id}/duplicate", "POST /api/tasks/{id}/release", "POST /api/tasks/{id}/reopen",
+			"POST /api/tasks/{id}/report", "POST /api/tasks/{id}/unarchive",
+			"POST /api/trees", "POST /api/trees/{id}/archive", "POST /api/trees/{id}/close", "POST /api/trees/{id}/complete",
+			"POST /api/trees/{id}/dissolve", "POST /api/trees/{id}/reopen", "POST /api/trees/{id}/tasks", "POST /api/trees/{id}/unarchive",
+			"PUT /api/tasks/{id}/needs",
+		},
 		"query": {"GET /api/attachments/{id}", "GET /api/notifications/stream", "GET /api/projects/{id}/events"},
 		"path": {
 			"DELETE /api/admin/teams/{teamId}/first-admin-invitations/{id}", "DELETE /api/teams/{teamId}/invitations/{id}",

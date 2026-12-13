@@ -58,6 +58,9 @@ func (s *Store) DiscardRun(ctx context.Context, id int64, in DiscardRunInput, st
 	}
 	err := s.e.Write(ctx, func(tx store.Tx) error {
 		// Write may rerun fn (Postgres retry): start each run from scratch.
+		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
+			return err
+		}
 		r = DiscardRunResult{}
 		if err := tx.Tasks().Lock(ctx, id); err != nil {
 			return err

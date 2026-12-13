@@ -75,7 +75,8 @@ SELECT t.id, t.project_id, p.title, t.title, t.prompt,
       WHEN t.launch_attempt>0 AND b.id IS NOT NULL THEN jsonb_build_object('bindingId',b.id,'path',b.workspace,'externalId',b.external_project_id,'source',CASE WHEN t.binding_id IS NULL THEN 'primary' ELSE 'chosen' END)
  END,
  ` + agentRunSQL + `,
- obs.observation->>'state'
+ obs.observation->>'state',
+ ` + scopeColumns("task_scopes", "task_id", "t.id") + `
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 LEFT JOIN harness_connections hc ON hc.id = t.connection_id
@@ -94,7 +95,7 @@ b.external_project_id=` + owner + `.workspace_pin->>'externalId' AND b.workspace
 
 func scanTask(row rowScanner) (store.Task, error) {
 	var t store.Task
-	err := row.Scan(&t.ID, &t.ProjectID, &t.ProjectTitle, &t.Title, &t.Prompt,
+	err := row.Scan(append([]any{&t.ID, &t.ProjectID, &t.ProjectTitle, &t.Title, &t.Prompt,
 		&t.State, &t.TreeID, &t.TreeTitle,
 		&t.RunBy, &t.Review, &t.EffectiveReview, &t.Readiness, &t.Needs, &t.Dependents, &t.ReadyAt,
 		&t.LaunchAttempt, &t.LastError, &t.LaunchedAt, &t.FinishedAt, &t.RunStartedAt, &t.RunEndedAt,
@@ -102,7 +103,7 @@ func scanTask(row rowScanner) (store.Task, error) {
 		&t.UpdatedAt, &t.ScheduleID, &t.ScheduleTitle,
 		&t.OriginSessionTitle, &t.Attachments,
 		&t.StateSince, &t.SessionUpdatedAt, &t.ArchivedAt, &t.RunDiscardedAt, &t.TreeStatus, &t.Deletable,
-		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.CompletedBy, &t.ClosedAt, &t.ClosedBy, &t.CloseReason, &t.ClosedWithTree, &t.ClosedNeeds, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun, &t.SessionState)
+		&t.ConnectionID, &t.SessionIdentityID, &t.OriginSessionIdentityID, &t.Session, &t.OriginSession, &t.AcceptanceID, &t.AcceptanceRevision, &t.StateRevision, &t.AnsweredRevision, &t.CompletedAt, &t.CompletionProvenance, &t.CompletedBy, &t.ClosedAt, &t.ClosedBy, &t.CloseReason, &t.ClosedWithTree, &t.ClosedNeeds, &t.ExecutionConfig, &t.Harness, &t.ConnectionActive, &t.ConnectionLabel, &t.CreatedBy, &t.SourceMachineID, &t.BindingID, &t.WorkspacePin, &t.Workspace, &t.AgentRun, &t.SessionState}, scanScope(&t.WorkScopeFields)...)...)
 	if err != nil {
 		return store.Task{}, notFound(err)
 	}
@@ -148,6 +149,9 @@ func (r tasks) Get(ctx context.Context, id int64) (store.Task, error) {
 // taskWhere is List's and Count's filter (without After and Limit).
 func taskWhere(f store.TaskFilter) where {
 	var w where
+	if f.Viewer != nil {
+		w.add(visibleSQL(&w, f.Viewer, "task_scopes", "task_id", "t.id"))
+	}
 	if f.OriginSession != nil {
 		w.add("t.origin_session_id = (SELECT id FROM session_identities WHERE connection_id=" + w.arg(f.OriginSession.ConnectionID) + " AND external_id=" + w.arg(f.OriginSession.ExternalSessionID) + ")")
 	}
@@ -247,6 +251,9 @@ func (r tasks) Ready(ctx context.Context, f store.ReadyFilter) ([]store.Task, er
 	w.add(runBySQL + " = 'agent'")
 	w.add("NOT " + finishedSQL)
 	w.add("NOT EXISTS (SELECT 1 FROM agent_claims c WHERE c.task_id = t.id AND c.ended_at IS NULL)")
+	if f.Viewer != nil {
+		w.add(visibleSQL(&w, f.Viewer, "task_scopes", "task_id", "t.id"))
+	}
 	if f.ProjectID != nil {
 		w.add("t.project_id = " + w.arg(*f.ProjectID))
 	}

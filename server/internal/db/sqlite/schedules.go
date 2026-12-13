@@ -24,16 +24,17 @@ SELECT s.id, s.project_id, p.title, s.title, s.prompt, s.notes, s.cron, s.tz, s.
     'sizeBytes', a.size_bytes) ORDER BY a.id) FROM task_attachments a WHERE a.schedule_id = s.id), '[]'),s.connection_id,(SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=s.origin_session_id),s.execution_config,s.created_by_user_id,s.source_machine_id,s.binding_id,s.workspace_pin,
  CASE WHEN s.workspace_pin IS NOT NULL THEN json_object('bindingId',COALESCE(b.id,0),'path',json_extract(s.workspace_pin,'$.root'),
        'source',CASE WHEN s.binding_id IS NULL AND b.id IS NOT NULL THEN 'primary' ELSE 'chosen' END,'externalId',json_extract(s.workspace_pin,'$.externalId')) END,
- s.run_by
+ s.run_by,
+ ` + scopeColumns("schedule_scopes", "schedule_id", "s.id") + `
 FROM schedules s
 JOIN projects p ON p.id = s.project_id
 LEFT JOIN project_bindings b ON ` + projectedBindingSQL("s")
 
 func scanSchedule(row rowScanner) (store.Schedule, error) {
 	var s store.Schedule
-	err := row.Scan(&s.ID, &s.ProjectID, &s.ProjectTitle, &s.Title, &s.Prompt, &s.Notes, &s.Cron, &s.Tz,
+	err := row.Scan(append([]any{&s.ID, &s.ProjectID, &s.ProjectTitle, &s.Title, &s.Prompt, &s.Notes, &s.Cron, &s.Tz,
 		&s.Paused, &s.NextRunAt, &s.LastRunAt, &s.LastTaskID, &s.LastTaskState, &s.CreatedAt, &s.UpdatedAt,
-		&s.Attachments, &s.ConnectionID, &s.OriginSession, &s.ExecutionConfig, &s.CreatedBy, &s.SourceMachineID, &s.BindingID, &s.WorkspacePin, &s.Workspace, &s.RunBy)
+		&s.Attachments, &s.ConnectionID, &s.OriginSession, &s.ExecutionConfig, &s.CreatedBy, &s.SourceMachineID, &s.BindingID, &s.WorkspacePin, &s.Workspace, &s.RunBy}, scanScope(&s.WorkScopeFields)...)...)
 	if err != nil {
 		return store.Schedule{}, notFound(err)
 	}
@@ -46,6 +47,9 @@ func (r schedules) Get(ctx context.Context, id int64) (store.Schedule, error) {
 
 func (r schedules) List(ctx context.Context, f store.ScheduleFilter) ([]store.Schedule, error) {
 	var w where
+	if f.Viewer != nil {
+		w.add(visibleSQL(&w, f.Viewer, "schedule_scopes", "schedule_id", "s.id"))
+	}
 	if f.ProjectID != nil {
 		w.add("s.project_id = " + w.arg(*f.ProjectID))
 	}

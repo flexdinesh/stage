@@ -268,6 +268,7 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
    be absent or equal.
 6. Until a product route's slice scopes its data, the route serves only the
    default team. A valid member of another team gets `403 team_forbidden`.
+   Task, tree and schedule routes are scoped ([visibility](#visibility)).
 
 A stream or MCP session keeps the team it was admitted with and ends when
 that membership ends. MCP tool calls run in the session's team. Background
@@ -281,6 +282,41 @@ scoped request and the query only on the three GETs above, keep the
 selection per tab or target, check it with `GET /api/teams/{teamId}`, and
 treat `403 team_forbidden` on a saved selection as stale (ask, never fall
 back to another team). CLI selection lands with #902.
+
+### Visibility
+
+Teams v1 only ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #896).
+Tasks, trees and schedules belong to the request's team and have one
+visibility: `team` (every member reads and edits them) or `private` (only
+the owner and agents acting for the owner; team and instance admins get no
+exception). A machine agent sees Team work only.
+
+- **Fields.** Task, tree (detail and list) and schedule responses carry
+  `visibility` and, for private work, `ownerId`. `POST /api/tasks`,
+  `POST /api/trees` and `POST /api/schedules` take an optional
+  `visibility` (`team` or `private`, else `400`). Private needs a person's
+  session or agent credential (`400` otherwise); the caller becomes the
+  owner. Visibility is set at creation only. Legacy servers return neither
+  field and reject `visibility` like any unknown field (`400`).
+- **Inheritance.** A tree and its members share one visibility and owner.
+  A task created in a tree, or needing tree work, takes that scope when
+  `visibility` is omitted. An implicit tree from `needs` takes the needs'
+  scope. Mixing scopes (a private task in a Team tree, a Team task needing
+  private work, needs of two scopes) is `409` with nothing created or
+  changed. Duplicates and schedule runs copy their source's scope.
+- **Non-disclosure.** Work the caller cannot see, and IDs from another
+  team, answer like absent IDs (`404`) on every task, tree and schedule
+  route, including needs, tree membership, claims and report replays.
+  Lists, counts, `total`, search, ready work, `claim-next` and project
+  `lastActivityAt` count only visible work; list cursors are bound to the
+  caller and refused (`400`) for anyone else.
+- **Converted routes.** Task, tree and schedule create, read, list, edit,
+  delete, archive, close, complete, reopen, needs, tree membership,
+  claims, reports, release, duplicate, `ready`, `claim-next` and schedule
+  runs serve the caller's team. Starts, run control (discard run, tree
+  targets), journals, sessions and actions keep the default-team
+  boundary of rule 6 above until their slices (#897, #898, #900) and
+  already answer hidden work with `404`.
 
 ### Teams
 

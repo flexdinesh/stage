@@ -135,6 +135,27 @@ type taskConfigReq struct {
 	Review          *db.Review        `json:"review"`
 	AttachmentIDs   []int64           `json:"attachmentIds"`
 	Start           bool              `json:"start"`
+	// Visibility (Teams servers): team or private (ADR 0033); see
+	// visibilityField.
+	Visibility json.RawMessage `json:"visibility"`
+}
+
+// visibilityField decodes a create body's visibility. A legacy server
+// answers it as the unknown field it was before Teams (no wire change until
+// cutover); a Teams server takes team or private, and the private owner is
+// always the caller's own account (an ownerId is an unknown field).
+func (s *server) visibilityField(raw json.RawMessage) (db.Visibility, error) {
+	if raw == nil {
+		return "", nil
+	}
+	if !s.Teams.Enabled() {
+		return "", db.Invalid(`invalid JSON body: json: unknown field "visibility"`)
+	}
+	var v string
+	if err := json.Unmarshal(raw, &v); err != nil || v == "" {
+		return "", db.Invalid("invalid visibility (want team|private)")
+	}
+	return db.ParseVisibility(v)
 }
 
 // chooseConnection validates the explicit connection, if any, and resolves
@@ -240,6 +261,10 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 	if err := decodeConfig(r, &req, true); err != nil {
 		return err
 	}
+	visibility, err := s.visibilityField(req.Visibility)
+	if err != nil {
+		return err
+	}
 	if err := s.chooseConnection(r, &req.taskConfigReq); err != nil {
 		return err
 	}
@@ -247,6 +272,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	in.Visibility = visibility
 	if err := s.validateTaskDestination(r.Context(), in); err != nil {
 		return err
 	}
@@ -301,6 +327,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	s.loadTaskAttempt(ctx, &task)
 	task.ExecutionConfig = configForClient(task.ExecutionConfig)
 	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
+	s.workScope(&task.WorkScopeFields)
 	out := taskDetailJSON{taskJSON: taskJSON{Task: task}, Events: events, CurrentHandoffs: []db.Handoff{}}
 	sessions, err := s.Store.TaskSessions(ctx, id)
 	if err != nil {
