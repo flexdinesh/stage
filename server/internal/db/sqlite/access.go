@@ -289,8 +289,8 @@ func (r access) RevokeGrant(ctx context.Context, id int64, at time.Time) error {
 }
 
 func (r access) InsertAccessAudit(ctx context.Context, a store.AccessAudit) error {
-	_, err := r.Exec(ctx, `INSERT INTO access_audit(action, actor_user_id, target_user_id, grant_id, created_at)
-		VALUES ($1, $2, $3, $4, $5)`, a.Action, a.ActorUserID, a.TargetUserID, a.GrantID, a.CreatedAt)
+	_, err := r.Exec(ctx, `INSERT INTO access_audit(action, actor_user_id, target_user_id, grant_id, team_id, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)`, a.Action, a.ActorUserID, a.TargetUserID, a.GrantID, a.TeamID, a.CreatedAt)
 	return err
 }
 

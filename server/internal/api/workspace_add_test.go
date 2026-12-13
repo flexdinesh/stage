@@ -22,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -279,7 +280,7 @@ func TestWorkspaceAddSharedAccess(t *testing.T) {
 		conn = sw.New
 		d.Engine = engine.NewWithAdapters(d.Store, hostedHarnesses, map[int64]execution.Adapter{conn: kit}, d.Logger)
 		d.Harnesses = hostedHarnesses
-		accounts = auth.New(d.Store, notificationOrigin, nil)
+		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {

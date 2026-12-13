@@ -34,6 +34,15 @@ func (r access) InsertTeam(ctx context.Context, name string, at time.Time) (stor
 		RETURNING id, name, created_at`, strings.TrimSpace(name), at))
 }
 
+func (r access) ListTeams(ctx context.Context, beforeID int64, limit int) ([]store.Team, error) {
+	rows, err := r.Query(ctx, `SELECT `+teamColumns+` FROM teams t WHERE ($1 = 0 OR t.id < $1)
+		ORDER BY t.id DESC LIMIT $2`, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, scanTeam)
+}
+
 const membershipColumns = "m.team_id, m.user_id, m.role, m.status, m.generation, m.created_at, m.updated_at"
 
 // effectiveMembership limits m (joined with its user u) to an active
@@ -116,6 +125,36 @@ func (r access) ConsumeTeamInvite(ctx context.Context, digest store.TokenDigest,
 		WHERE token_digest = $2 AND purpose = 'invite' AND team_id = $3 AND team_role = $4
 		AND created_at <= $1 AND expires_at > $1 AND consumed_at IS NULL AND revoked_at IS NULL
 		RETURNING `+grantColumns, now, digest[:], teamID, role))
+}
+
+func (r access) TeamInvite(ctx context.Context, digest store.TokenDigest) (store.AuthGrant, error) {
+	return scanGrant(r.QueryRow(ctx, `SELECT `+grantColumns+` FROM auth_grants
+		WHERE token_digest = $1 AND purpose = 'invite' AND team_id IS NOT NULL`, digest[:]))
+}
+
+func (r access) TeamInviteByID(ctx context.Context, id int64) (store.AuthGrant, error) {
+	return scanGrant(r.QueryRow(ctx, `SELECT `+grantColumns+` FROM auth_grants
+		WHERE id = $1 AND purpose = 'invite' AND team_id IS NOT NULL`, id))
+}
+
+func (r access) ListTeamInvites(ctx context.Context, teamID, beforeID int64, limit int) ([]store.AuthGrant, error) {
+	rows, err := r.Query(ctx, `SELECT `+grantColumns+` FROM auth_grants
+		WHERE purpose = 'invite' AND team_id = $1 AND ($2 = 0 OR id < $2)
+		ORDER BY id DESC LIMIT $3`, teamID, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, scanGrant)
+}
+
+func (r access) RevokeTeamInvites(ctx context.Context, teamID, issuerID int64, at time.Time) error {
+	if teamID <= 0 && issuerID <= 0 {
+		return store.ErrUnscopedInvite
+	}
+	_, err := r.Exec(ctx, `UPDATE auth_grants SET revoked_at = $1
+		WHERE purpose = 'invite' AND team_id IS NOT NULL AND ($2 = 0 OR team_id = $2) AND ($3 = 0 OR issuer_user_id = $3)
+		AND consumed_at IS NULL AND revoked_at IS NULL`, at, teamID, issuerID)
+	return err
 }
 
 func (r access) ActiveTeamAgentSession(ctx context.Context, digest store.TokenDigest, teamID int64, now time.Time) (store.AuthSession, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/notify"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 const (
@@ -45,7 +46,7 @@ func sharedNotificationEnv(t *testing.T) (*env, *notify.Hub, *auth.Service, auth
 		if err := d.Store.UpsertPushSubscription(ctx, 0, "https://push.example/legacy", "key", "secret", "personal device"); err != nil {
 			t.Fatal(err)
 		}
-		a = auth.New(d.Store, notificationOrigin, nil)
+		a = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
 		on := true
 		_, link, err := a.Start(ctx, &on)
 		if err != nil {

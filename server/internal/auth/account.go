@@ -8,7 +8,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
-func readAdmin(ctx context.Context, r store.Access, actor int64) error {
+// readInstanceAdmin admits an active instance admin to an instance read.
+func readInstanceAdmin(ctx context.Context, r store.Access, actor int64) error {
 	state, err := r.Installation(ctx)
 	if err != nil {
 		return err
@@ -32,7 +33,7 @@ func pageLimit(limit int) int {
 
 func (s *Service) ListAccounts(ctx context.Context, actor, beforeID int64, limit int) ([]store.Account, error) {
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) ([]store.Account, error) {
-		if err := readAdmin(ctx, r, actor); err != nil {
+		if err := readInstanceAdmin(ctx, r, actor); err != nil {
 			return nil, err
 		}
 		return r.ListAccounts(ctx, beforeID, pageLimit(limit))
@@ -76,7 +77,7 @@ func (s *Service) SetRole(ctx context.Context, actor, target int64, role store.A
 		return ErrRole
 	}
 	return s.db.WriteAccess(ctx, func(r store.Access) error {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return err
 		}
 		account, err := activeAccount(ctx, r, target, ErrAccountUnavailable)
@@ -103,7 +104,7 @@ func (s *Service) SetRole(ctx context.Context, actor, target int64, role store.A
 
 func (s *Service) Disable(ctx context.Context, actor, target int64) error {
 	return s.db.WriteAccess(ctx, func(r store.Access) error {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return err
 		}
 		account, err := activeAccount(ctx, r, target, ErrAccountUnavailable)
@@ -113,12 +114,22 @@ func (s *Service) Disable(ctx context.Context, actor, target int64) error {
 		if err := ensureOtherAdmin(ctx, r, account); err != nil {
 			return err
 		}
+		if s.teams.Enabled() {
+			if err := ensureTeamAdmins(ctx, r, account); err != nil {
+				return err
+			}
+		}
 		if err := r.DisableAccount(ctx, target); err != nil {
 			return err
 		}
 		now := s.now()
 		if err := r.RevokeUserSessions(ctx, target, now); err != nil {
 			return err
+		}
+		if s.teams.Enabled() {
+			if err := disableTeams(ctx, r, target, now); err != nil {
+				return err
+			}
 		}
 		if err := revokeOpen(ctx, r, store.GrantPasswordReset, target, now); err != nil {
 			return err
@@ -167,7 +178,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, current, nex
 
 func (s *Service) ResetMember(ctx context.Context, actor, target int64) (IssuedGrant, error) {
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (IssuedGrant, error) {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return IssuedGrant{}, err
 		}
 		account, err := activeAccount(ctx, r, target, ErrAccountUnavailable)

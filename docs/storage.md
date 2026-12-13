@@ -17,10 +17,10 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 82; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 82 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`); Go backfill 0081 `default_team` ([Teams](#teams)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 83; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 83 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys` and 0083 `access_audit_team`); Go backfill 0081 `default_team` ([Teams](#teams)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
-| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
+| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
 | [Docker image and compose example](#docker-image-and-compose-example) | as described (#407) | |
 | [Legacy columns](#legacy-columns-and-compatibility-triggers) | audited (#402); load-bearing trigger logic in Go and those triggers dropped (#399, 0026); every other Drop row dropped from SQLite (#417: 0027 backfill, 0028 contract); the Postgres baseline omits them (#403); the `threads` mirror dropped on both engines (0032, #420); task and schedule `workspace` and `task_launch_bases` dropped (0034, #420); `tasks.settled_at` dropped (0035) | |
@@ -456,6 +456,7 @@ records through the released cursor. The main requests a resample.
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
 | Teams reconciliation | `ReconcileTeams` | the default team mapping runs once; its marker commits with it | `InstallationForUpdate` (installation row lock), then the marker read | `TeamsReconcileRace` |
+| Team accounts | `auth` claim, team invitations, acceptance, redemption, role changes, removal, disable | one claim; a team invitation used once; a team keeps an active admin; a first-admin invitation is useless after activation | `InstallationForUpdate` before every check | `auth` `TestTeams*` races (both engines) |
 | Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
 
 Each row's lock was checked to matter: with it removed, its `storetest`
@@ -688,6 +689,7 @@ and paging. (Thread search was removed with API v3.)
   when applicable, and its time. The account service writes the event in
   the same transaction as the change. Audit rows carry no addresses or
   credential material. Grant IDs survive copy as historical references.
+  Since 0083 a Teams v1 action also records its team ID.
   The migration also enforces a single unconsumed, unrevoked password
   reset per account. Reissuing revokes the outstanding row, including an
   expired one, before inserting the replacement.
@@ -976,6 +978,11 @@ and paging. (Thread search was removed with API v3.)
   joins never exceed `max_uses`. Tests: the step-wise scenario on both
   engines, the `EnrollmentKey*` and `PairingCodeNeverRotates` contract
   cases, `TestEnrollmentKeyExpires` (SQLite) and the data copy round trip.
+  Paired migration 0083 `access_audit_team` (#891) adds the nullable
+  `access_audit.team_id` (references `teams`): the team a Teams v1 access
+  action concerns. Existing rows, instance and legacy actions stay null.
+  Tests: the step-wise scenario on both engines (existing rows unscoped, an
+  unknown team refused) and the `TeamInviteLookups` contract case.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1180,7 +1187,23 @@ holds no policy: services (#889, #891) decide who may call what.
   `ConsumeTeamInvite` (once, unexpired, matching team and role),
   `ActiveTeamAgentSession` (matching team and current generation; unbound
   credentials never match) and `RevokeTeamSessions` (one account's
-  credentials for one team).
+  credentials for one team). For invitation management (#891):
+  `TeamInvite` and `TeamInviteByID` (any team's scoped invitation, never
+  setup, reset or unscoped grants), `ListTeamInvites` (one team's history),
+  `RevokeTeamInvites` (open invitations by team, issuer or both; both zero
+  is `store.ErrUnscopedInvite`) and `ListTeams`.
+- **Account service (#891).** `internal/auth` composes this storage with
+  the #889 policy under `InstallationForUpdate`, on a Teams v1 server only
+  (`auth.New` takes `rollout.Teams`; the team operations refuse on a legacy
+  server). The claim makes user 1 an active admin of the default team in
+  its commit. A team is activated by its first membership row, which closes
+  its first-admin invitation for good. A legacy `RedeemInvite` redeems the
+  default team Member invitation through the team path and writes its
+  membership. Membership changes bump the generation and revoke that
+  team's credentials (`RevokeTeamSessions`) and, for an admin, the
+  invitations they issued in that team, in the same commit. Audit rows
+  carry `team_id`, actor, target and grant IDs, never secrets. Legacy
+  servers write no memberships.
 - **Reconciliation.** `Store.ReconcileTeams` takes `InstallationForUpdate`;
   with the marker set it changes nothing. Otherwise it recomputes the
   default team memberships from the current `users.role` (claims, new

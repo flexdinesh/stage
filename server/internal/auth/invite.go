@@ -14,7 +14,7 @@ func (s *Service) Invite(ctx context.Context, actor int64, email string) (Issued
 		return IssuedGrant{}, err
 	}
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (IssuedGrant, error) {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return IssuedGrant{}, err
 		}
 		if err := emailAvailable(ctx, r, email); err != nil {
@@ -49,7 +49,7 @@ func emailAvailable(ctx context.Context, r store.Access, email string) error {
 
 func (s *Service) ReissueInvite(ctx context.Context, actor, grantID int64) (IssuedGrant, error) {
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (IssuedGrant, error) {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return IssuedGrant{}, err
 		}
 		old, err := openInvite(ctx, r, grantID)
@@ -69,7 +69,7 @@ func (s *Service) ReissueInvite(ctx context.Context, actor, grantID int64) (Issu
 
 func (s *Service) RevokeInvite(ctx context.Context, actor, grantID int64) error {
 	return s.db.WriteAccess(ctx, func(r store.Access) error {
-		if err := checkAdmin(ctx, r, actor); err != nil {
+		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
 			return err
 		}
 		if _, err := openInvite(ctx, r, grantID); err != nil {
@@ -92,7 +92,13 @@ func openInvite(ctx context.Context, r store.Access, grantID int64) (store.AuthG
 	return grant, err
 }
 
+// RedeemInvite creates an account from an invitation. On a Teams v1 server
+// it is RedeemTeamInvite: a legacy invitation is a default team Member
+// invitation.
 func (s *Service) RedeemInvite(ctx context.Context, token, name, password string) (SignInResult, error) {
+	if s.teams.Enabled() {
+		return s.RedeemTeamInvite(ctx, token, name, password)
+	}
 	digest, _, err := s.inspect(ctx, token, store.GrantInvite)
 	if err != nil {
 		return SignInResult{}, err
@@ -145,7 +151,7 @@ type Invitation struct {
 
 func (s *Service) ListInvites(ctx context.Context, actor, beforeID int64, limit int) ([]Invitation, error) {
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) ([]Invitation, error) {
-		if err := readAdmin(ctx, r, actor); err != nil {
+		if err := readInstanceAdmin(ctx, r, actor); err != nil {
 			return nil, err
 		}
 		grants, err := r.ListInvites(ctx, beforeID, pageLimit(limit))

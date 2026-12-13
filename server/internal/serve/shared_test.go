@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/ownercontrol"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/serve"
 )
 
@@ -150,7 +151,7 @@ func TestPrivateBootstrapAndAdminRecoveryAcrossProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now)
+			svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now, rollout.Teams{})
 			if _, err := svc.InspectGrant(t.Context(), linkToken(t, link), store.GrantSetup); !errors.Is(err, auth.ErrPending) {
 				t.Fatalf("rotated link remained valid: %v", err)
 			}
@@ -299,4 +300,66 @@ func assertPrivateOwner(t *testing.T, c config.Config, logs, link string) {
 	if err != nil || strings.Contains(logs, token) || strings.Contains(string(holder), token) {
 		t.Fatal("the setup or recovery grant reached diagnostics")
 	}
+}
+
+// On a Teams v1 server the claimant administers the default team, and
+// owner recovery stays tied to instance authority: `stage owner
+// recover-admin` resets an instance admin and refuses an account that only
+// administers a team.
+func TestRolloutTeamsOwnerRecoveryStaysInstanceBound(t *testing.T) {
+	short := isolate(t)
+	c := cfg(t, filepath.Join(short, "data"), "unix:"+filepath.Join(short, "product.sock"))
+	c.PublicURL = "https://stage.example"
+	c.MultiUser = new(true)
+	opts := serve.Options{Config: c}
+	i, _ := startSharedOwnerWith(t, serve.RunTeams, opts)
+	body, err := os.ReadFile(ownercontrol.BootstrapPath(c.DataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := setupLink(t, string(body), c.PublicURL, "/auth/setup")
+	if err := i.stop(t); err != nil {
+		t.Fatal(err)
+	}
+
+	const ownerEmail, adminEmail, pass = "owner@example.test", "ada@example.test", "spindrift persimmon telescope"
+	eng, err := sqlite.Open(t.Context(), filepath.Join(c.DataDir, sqlite.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now, rollout.EnableTeams())
+	owner, err := svc.ClaimSetup(t.Context(), linkToken(t, link), ownerEmail, "Owner", pass)
+	if err != nil {
+		_ = eng.Close()
+		t.Fatalf("claim: %v", err)
+	}
+	actor := auth.Actor{UserID: owner.Account.ID, Audience: store.SessionBrowser}
+	mine, err := svc.ListMyTeams(t.Context(), actor)
+	if err != nil || !mine.InstanceAdmin || len(mine.Teams) != 1 || mine.Teams[0].Role != store.TeamAdmin {
+		_ = eng.Close()
+		t.Fatalf("claimant teams = %+v, %v", mine, err)
+	}
+	team, err := svc.CreateTeam(t.Context(), actor, "Red")
+	if err == nil {
+		var invite auth.IssuedTeamInvite
+		invite, err = svc.InviteFirstAdmin(t.Context(), actor, team.ID, adminEmail)
+		if err == nil {
+			_, err = svc.RedeemTeamInvite(t.Context(), linkToken(t, invite.Link.URL()), "Ada", pass)
+		}
+	}
+	_ = eng.Close()
+	if err != nil {
+		t.Fatalf("first team admin: %v", err)
+	}
+
+	opts.Config.MultiUser = nil
+	startSharedOwnerWith(t, serve.RunTeams, opts)
+	if _, err := ownercontrol.RecoverAdmin(t.Context(), c.DataDir, adminEmail); err == nil {
+		t.Fatal("owner recovery reset an account that only administers a team")
+	}
+	reset, err := ownercontrol.RecoverAdmin(t.Context(), c.DataDir, ownerEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupLink(t, reset, c.PublicURL, "/auth/reset")
 }

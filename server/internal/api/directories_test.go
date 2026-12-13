@@ -26,6 +26,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -181,7 +182,7 @@ func TestSharedBrowseDirectoriesThroughWorker(t *testing.T) {
 		local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileServer, LocalProcesses: true}, machine.LocalOps{})
 		d.Harnesses = harness.MustRegistry(claudecode.Descriptor, t3.Descriptor)
 		d.Engine = engine.NewForMachines(d.Store, d.Harnesses, machine.MustSet(local, rig.Machine()), d.Logger)
-		accounts = auth.New(d.Store, notificationOrigin, func() time.Time { return now })
+		accounts = auth.New(d.Store, notificationOrigin, func() time.Time { return now }, rollout.Teams{})
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {

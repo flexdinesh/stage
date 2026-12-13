@@ -29,6 +29,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -66,7 +67,7 @@ func TestConnectionInventoryAccessAndProjection(t *testing.T) {
 	var pending, claimed http.Handler
 	e := newEnv(t, func(d *api.Deps) {
 		d.Engine = engine.NewWithAdapters(d.Store, testHarnesses, map[int64]execution.Adapter{dbtest.T3Connection: a}, d.Logger)
-		accounts = auth.New(d.Store, notificationOrigin, nil)
+		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {

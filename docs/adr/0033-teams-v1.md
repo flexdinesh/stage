@@ -195,6 +195,21 @@ identity.
   reissue-setup` and `stage owner recover-admin` over `owner/control.sock`.
   A new operator command to recover an unreachable team admin is a separate
   proposal outside this rollout.
+- **Landed in #891** (`internal/auth`, Teams v1 servers only): `ListMyTeams`,
+  `ResolveMembership`, `ListTeams`, `CreateTeam`, `InviteFirstAdmin`,
+  `ListTeamInvites`, `InviteMember`, `ReplaceTeamInvite`, `RevokeTeamInvite`,
+  `InspectTeamInvite`, `AcceptTeamInvite`, `RedeemTeamInvite`, `ListMembers`,
+  `SetMemberRole` and `RemoveMember` take the verified `auth.Actor` (account
+  and audience) and explicit IDs. Decisions taken there: a team is
+  activated by its first membership, after which its first-admin invitation
+  stays closed; an invitation to a known address is pinned to that account
+  ID, and issuance looks the same either way; acceptance needs a person's
+  current credential rechecked in the accepting transaction, never a
+  password prompt; the issuer's authority is rechecked at acceptance (a
+  legacy instance invitation counts as the default team's Member invitation
+  from an instance admin); a global disable refuses a team's last active
+  admin, so an instance admin cannot disable a sole team admin until the
+  team has another; team audit rows record the team (migration 0083).
 
 ### Migration order and backfill ownership
 
