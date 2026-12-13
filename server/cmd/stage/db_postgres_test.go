@@ -60,7 +60,25 @@ func TestDBInvalidateAccessPostgres(t *testing.T) {
 	if code != 75 || !strings.Contains(stderr, "database is owned by another stage server") {
 		t.Fatalf("held Postgres database: %d %s", code, stderr)
 	}
-	fixture.verify(t, restored, false)
+	// The refused run left the backup as it was.
+	if version, err := restored.Migrator().Current(ctx); err != nil || version != restoredVersion {
+		t.Fatalf("held run migrated the backup: %d %v", version, err)
+	}
+	var sessions, grants int
+	if err := restored.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL),
+		(SELECT count(*) FROM auth_grants WHERE consumed_at IS NULL AND revoked_at IS NULL)`).Scan(&sessions, &grants); err != nil || sessions != 3 || grants != 2 {
+		t.Fatalf("held run changed restored credentials: %d sessions, %d grants, %v", sessions, grants, err)
+	}
+	// An ordinary startup migration of the same backup keeps credentials.
+	ordinary, err := postgres.Open(ctx, pgtest.DatabaseURL(t, pgtest.CreateDatabase(t, "TEMPLATE "+sourceName)), postgres.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ordinary.Close()
+	if err := ordinary.Migrator().Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fixture.verify(t, ordinary, false)
 	code, stderr = runMain(t, environ, "db", "invalidate-access")
 	if code != 0 || strings.Contains(stderr, restoredURL) {
 		t.Fatalf("invalidate restored Postgres access: %d %s", code, stderr)

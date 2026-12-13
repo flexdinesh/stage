@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net/netip"
 	"os"
@@ -28,9 +31,15 @@ type restoredAccessFixture struct {
 	state       store.InstallationAccess
 	project     db.Project
 	machine     db.MachineGrant
-	invite      auth.IssuedGrant
-	reset       auth.Link
-	credentials []auth.SignInResult
+	invite      string
+	reset       string
+	credentials []restoredCredential
+}
+
+// restoredCredential is a session token the backup holds, with its audience.
+type restoredCredential struct {
+	token    string
+	audience store.SessionAudience
 }
 
 // seedRestoredWorker stores a joined worker as a Stage at restoredVersion
@@ -55,6 +64,53 @@ func seedRestoredWorker(t *testing.T, exec func(query string, args ...any) error
 	return db.MachineGrant{MachineID: 2, Label: "Restored worker", Token: db.MachineTokenPrefix + "1_" + secret}
 }
 
+// restoredVerifier is a password verifier for restorePassword, derived by
+// the current account service on a scratch database at the head: verifiers
+// are self-contained, so a restored row can hold it.
+func restoredVerifier(t *testing.T) string {
+	t.Helper()
+	ctx := t.Context()
+	scratch, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), sqlite.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	if err := sqlite.Migrate(ctx, scratch); err != nil {
+		t.Fatal(err)
+	}
+	svc := auth.New(db.NewStore(scratch), "https://stage.example.test", nil)
+	shared := true
+	_, setup, err := svc.Start(ctx, &shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ClaimSetup(ctx, restoreLinkToken(t, setup), restoreEmail, "Restored Owner", restorePassword); err != nil {
+		t.Fatal(err)
+	}
+	var verifier string
+	if err := scratch.QueryRowContext(ctx, `SELECT password_verifier FROM local_credentials`).Scan(&verifier); err != nil {
+		t.Fatal(err)
+	}
+	return verifier
+}
+
+// restoredToken is an opaque credential in the account service's format
+// (base64url of 32 random bytes) and the SHA-256 digest a row stores.
+func restoredToken(t *testing.T) (string, []byte) {
+	t.Helper()
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw[:])
+	return base64.RawURLEncoding.EncodeToString(raw[:]), sum[:]
+}
+
+// seedRestoredAccess stores a claimed shared installation as a Stage at
+// restoredVersion did, in SQL: user 1 claimed with a local password, a
+// browser, CLI and agent session, an open invitation and an open owner
+// reset. The current account store reads and writes columns that schema
+// does not have yet.
 func seedRestoredAccess(t *testing.T, engine store.Engine, exec func(query string, args ...any) error) restoredAccessFixture {
 	t.Helper()
 	ctx := t.Context()
@@ -64,40 +120,44 @@ func seedRestoredAccess(t *testing.T, engine store.Engine, exec func(query strin
 		t.Fatal(err)
 	}
 	machine := seedRestoredWorker(t, exec)
-	svc := auth.New(database, "https://stage.example.test", nil)
-	shared := true
-	_, setup, err := svc.Start(ctx, &shared)
-	if err != nil {
-		t.Fatal(err)
+	const created, expires = "2026-11-01T00:00:00.000000Z", "2099-01-01T00:00:00.000000Z"
+	fixture := restoredAccessFixture{
+		state: store.InstallationAccess{ID: "restored-installation", Mode: store.AccessClaimed}, project: project, machine: machine,
 	}
-	browser, err := svc.ClaimSetup(ctx, restoreLinkToken(t, setup), restoreEmail, "Restored Owner", restorePassword)
-	if err != nil || browser.Account.ID != db.DefaultUser {
-		t.Fatalf("claim user 1: %v", err)
+	type row struct {
+		query string
+		args  []any
 	}
-	cli, err := svc.SignIn(ctx, restoreEmail, restorePassword, netip.Addr{}, store.SessionCLI)
-	if err != nil {
-		t.Fatal(err)
+	rows := []row{
+		{`UPDATE users SET display_name = 'Restored Owner', email = $1, email_key = $1 WHERE id = 1`, []any{restoreEmail}},
+		{`UPDATE installation_access SET installation_id = $1, mode = 'claimed', claimed_at = $2 WHERE id = 1`, []any{fixture.state.ID, created}},
+		{`INSERT INTO identities(id, user_id, provider, subject) VALUES (50, 1, 'local', 'user:1')`, nil},
+		{`INSERT INTO local_credentials(identity_id, password_verifier) VALUES (50, $1)`, []any{restoredVerifier(t)}},
 	}
-	agent, err := svc.RotateAgent(ctx, cli.Token.Reveal(), store.SessionCLI)
-	if err != nil {
-		t.Fatal(err)
+	_, setupDigest := restoredToken(t)
+	rows = append(rows, row{`INSERT INTO auth_grants(token_digest, purpose, created_at, expires_at, consumed_at) VALUES ($1, 'setup', $2, $3, $2)`,
+		[]any{setupDigest, created, expires}})
+	for _, audience := range []store.SessionAudience{store.SessionBrowser, store.SessionCLI, store.SessionAgent} {
+		token, digest := restoredToken(t)
+		fixture.credentials = append(fixture.credentials, restoredCredential{token, audience})
+		rows = append(rows, row{`INSERT INTO auth_sessions(token_digest, user_id, audience, created_at, expires_at) VALUES ($1, 1, $2, $3, $4)`,
+			[]any{digest, string(audience), created, expires}})
 	}
-	invite, err := svc.Invite(ctx, browser.Account.ID, "invited@example.test")
-	if err != nil {
-		t.Fatal(err)
+	var inviteDigest, resetDigest []byte
+	fixture.invite, inviteDigest = restoredToken(t)
+	fixture.reset, resetDigest = restoredToken(t)
+	rows = append(rows,
+		row{`INSERT INTO auth_grants(token_digest, purpose, issuer_user_id, email, email_key, created_at, expires_at)
+			VALUES ($1, 'invite', 1, 'invited@example.test', 'invited@example.test', $2, $3)`, []any{inviteDigest, created, expires}},
+		row{`INSERT INTO auth_grants(token_digest, purpose, target_user_id, created_at, expires_at) VALUES ($1, 'password_reset', 1, $2, $3)`,
+			[]any{resetDigest, created, expires}},
+	)
+	for _, q := range rows {
+		if err := exec(q.query, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.query, err)
+		}
 	}
-	reset, err := svc.RecoverAdmin(ctx, restoreEmail)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, err := database.ConfigureAccess(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return restoredAccessFixture{
-		state: state, project: project, machine: machine, invite: invite, reset: reset,
-		credentials: []auth.SignInResult{browser, cli, agent},
-	}
+	return fixture
 }
 
 func (fixture restoredAccessFixture) verify(t *testing.T, eng store.Engine, invalidated bool) {
@@ -118,25 +178,41 @@ func (fixture restoredAccessFixture) verify(t *testing.T, eng store.Engine, inva
 	}
 	svc := auth.New(database, "https://stage.example.test", nil)
 	for _, credential := range fixture.credentials {
-		_, err := svc.Authenticate(ctx, credential.Token.Reveal(), credential.Session.Audience, false)
+		_, err := svc.Authenticate(ctx, credential.token, credential.audience, false)
 		if !invalidated && err != nil || invalidated && !errors.Is(err, auth.ErrSession) {
-			t.Fatalf("restored %s session: %v", credential.Session.Audience, err)
+			t.Fatalf("restored %s session: %v", credential.audience, err)
 		}
 	}
-	_, err = svc.InspectGrant(ctx, restoreLinkToken(t, fixture.invite.Link), store.GrantInvite)
+	_, err = svc.InspectGrant(ctx, fixture.invite, store.GrantInvite)
 	if !invalidated && err != nil || invalidated && !errors.Is(err, auth.ErrInvite) {
 		t.Fatalf("restored invitation: %v", err)
 	}
-	_, err = svc.InspectGrant(ctx, restoreLinkToken(t, fixture.reset), store.GrantPasswordReset)
+	_, err = svc.InspectGrant(ctx, fixture.reset, store.GrantPasswordReset)
 	if !invalidated && err != nil || invalidated && !errors.Is(err, auth.ErrReset) {
 		t.Fatalf("restored reset: %v", err)
 	}
-	if invalidated {
-		user, err := svc.SignIn(ctx, restoreEmail, restorePassword, netip.Addr{}, store.SessionBrowser)
-		if err != nil || user.Account.ID != db.DefaultUser || user.Account.Role != store.RoleAdmin {
-			t.Fatalf("restored admin sign-in: %v", err)
-		}
+	user, err := svc.SignIn(ctx, restoreEmail, restorePassword, netip.Addr{}, store.SessionBrowser)
+	if err != nil || user.Account.ID != db.DefaultUser || user.Account.Role != store.RoleAdmin {
+		t.Fatalf("restored admin sign-in: %v", err)
 	}
+	team, err := teamsOf(ctx, database)
+	if err != nil || team.Role != store.TeamAdmin {
+		t.Fatalf("restored owner's default team membership: %+v %v", team, err)
+	}
+}
+
+// teamsOf is user 1's effective default team membership.
+func teamsOf(ctx context.Context, database *db.Store) (store.TeamMembership, error) {
+	var m store.TeamMembership
+	err := database.ReadAccess(ctx, func(r store.Access) error {
+		team, err := r.DefaultTeam(ctx)
+		if err != nil {
+			return err
+		}
+		m, err = r.ActiveMembership(ctx, team.ID, db.DefaultUser)
+		return err
+	})
+	return m, err
 }
 
 func restoreLinkToken(t *testing.T, link auth.Link) string {
@@ -208,6 +284,10 @@ func TestDBInvalidateAccessSQLite(t *testing.T) {
 		t.Fatalf("restored schema version: %d %v", version, err)
 	}
 	fixture.verify(t, restored, true)
+	// An ordinary startup migration of the same backup keeps credentials.
+	if err := sqlite.Migrate(ctx, database); err != nil {
+		t.Fatal(err)
+	}
 	fixture.verify(t, database, false)
 }
 
