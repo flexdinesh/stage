@@ -1,9 +1,12 @@
 // Harness brand marks: a task's one harness, or the row of harnesses a project or tree runs on. Each harness draws its
-// own mark (its registry entry's `Mark`); these name it for hover and screen readers.
+// own mark (its registry entry's `Mark`); these name it for hover and screen readers. A harness named in text leads
+// with its mark (HarnessLabel), and a connection pairs it with its machine (ConnectionLabel).
 import { useMemo } from "react";
 import { useHarnesses } from "../api/queries.ts";
 import type { Harness } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
+import { distinctLabel } from "../lib/projectGroups.ts";
+import { MachineName } from "./MachineLabel.tsx";
 import { cx } from "./ui.tsx";
 
 /**
@@ -24,6 +27,37 @@ export function HarnessMark({ kind, size = 12, label = true, className }: { kind
       className={cx("inline-flex shrink-0", className)}
     >
       <Mark size={size} />
+    </span>
+  );
+}
+
+/**
+ * One harness named as the UI shows it anywhere, prose included: its mark (decorative), then its name, kept together on
+ * one line, like MachineName. It takes the surrounding color and font. Dense rows show the mark alone (HarnessMark).
+ */
+export function HarnessLabel({ kind, className }: { kind: Harness; className?: string | undefined }) {
+  const { kindName } = useHarnesses();
+  return (
+    <span className={cx("inline-flex max-w-full items-center gap-1 align-[-1px] whitespace-nowrap", className)}>
+      <HarnessMark kind={kind} label={false} />
+      <span className="min-w-0 truncate">{kindName(kind)}</span>
+    </span>
+  );
+}
+
+/**
+ * A connection named anywhere: its harness (HarnessLabel), its machine (MachineName) when known, then its label in
+ * muted text only when that names neither (lib/projectGroups.ts distinctLabel), so the default label never repeats the
+ * machine.
+ */
+export function ConnectionLabel({ kind, machine, label, className }: { kind: Harness; machine: string | undefined; label?: string | undefined; className?: string | undefined }) {
+  const { kindName } = useHarnesses();
+  const extra = distinctLabel(label, kindName(kind), machine);
+  return (
+    <span className={className}>
+      <HarnessLabel kind={kind} />
+      {machine === undefined ? null : <> · <MachineName name={machine} /></>}
+      {extra === undefined ? null : <span className="text-muted"> {extra}</span>}
     </span>
   );
 }

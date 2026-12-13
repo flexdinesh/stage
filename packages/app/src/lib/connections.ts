@@ -133,7 +133,7 @@ export function statusTargets(
  */
 export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean): StatusItem {
   const { machine } = target;
-  const base = { key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label };
+  const base = { key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness };
   switch (machineSetupState(machine)) {
     case "offline":
       return { ...base, tone: "bad", state: "offline", label: `${machine.label} offline` };

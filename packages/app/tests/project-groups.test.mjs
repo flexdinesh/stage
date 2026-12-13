@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
-  canRunProjectActions, connectionMachines, connectionName, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
+  canRunProjectActions, connectionMachines, connectionName, distinctLabel, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
   renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
@@ -288,4 +288,15 @@ test("a connection's label follows its harness only when it names neither the ha
   assert.equal(connectionName("T3", "", "controlbox"), "T3");
   assert.equal(connectionName("T3", undefined, "controlbox"), "T3");
   assert.equal(connectionName("T3", "work", "controlbox"), "T3 · work");
+});
+
+test("a connection label shows beside harness and machine only when it names neither", () => {
+  // Task Config read "T3 · controlbox controlbox": the default label repeats the machine.
+  assert.equal(distinctLabel("controlbox", "T3", "controlbox"), undefined);
+  assert.equal(distinctLabel("T3", "T3", "controlbox"), undefined);
+  assert.equal(distinctLabel("", "T3", "controlbox"), undefined);
+  assert.equal(distinctLabel(undefined, "T3", "controlbox"), undefined);
+  assert.equal(distinctLabel("work", "T3", "controlbox"), "work");
+  // Machine not loaded yet: only the harness name can repeat.
+  assert.equal(distinctLabel("controlbox", "T3", undefined), "controlbox");
 });

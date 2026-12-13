@@ -8,6 +8,8 @@ import type { ScheduleDetail, ScheduleRun } from "../api/types.ts";
 import { CopyLink, RefText } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
+import { ConnectionLabel } from "../components/HarnessMark.tsx";
+import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
 import { ImageStrip } from "../components/Images.tsx";
 import { NextRun, ScheduleChip } from "../components/ScheduleList.tsx";
@@ -212,6 +214,8 @@ function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
 /** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
 function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetail; onChooseHarness: () => void }) {
   const harnesses = useHarnesses();
+  const [machine] = useConnectionMachines()(s.connectionId === null ? [] : [s.connectionId]);
+  const kind = harnesses.harness(s.connectionId);
   return (
     <Panel title="Config">
       <Details>
@@ -226,7 +230,7 @@ function ConfigPanel({ schedule: s, onChooseHarness }: { schedule: ScheduleDetai
             <NoHarness onChoose={onChooseHarness} />
           ) : (
             <HarnessConnectionState connectionId={s.connectionId}>
-              {harnesses.name(s.connectionId)}
+              {kind === null ? harnesses.name(s.connectionId) : <ConnectionLabel kind={kind} machine={machine} label={harnesses.label(s.connectionId)} />}
               {harnesses.retired(s.connectionId) ? <span className="text-muted"> (replaced)</span> : null}
               {harnesses.unconfigured(s.connectionId) ? <span className="text-muted"> (disconnected)</span> : null}
             </HarnessConnectionState>

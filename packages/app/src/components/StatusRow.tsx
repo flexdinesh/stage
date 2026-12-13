@@ -4,6 +4,7 @@ import { useConnectionStatuses } from "../harnesses/index.ts";
 import { machineSetupState } from "../lib/machines.ts";
 import { connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
 import { statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
+import { HarnessLabel } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, cx, linkClass } from "./ui.tsx";
@@ -55,7 +56,7 @@ function StatusItems({ items, details, onPick }: { items: StatusItem[]; details:
               className="grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel"
             >
               <Marker tone={i.tone} />
-              <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.name}</span>
+              <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.harness === undefined ? i.name : <HarnessLabel kind={i.harness} />}</span>
               <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state}</span>
               {d?.lines.map((l) => (
                 <Meta key={l} small className="col-start-2 col-end-4 truncate">

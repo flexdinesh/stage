@@ -1,8 +1,9 @@
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { ProjectBinding } from "../api/types.ts";
 import { machineStatusLabel } from "../lib/machines.ts";
-import { connectionName } from "../lib/projectGroups.ts";
+import { connectionName, distinctLabel } from "../lib/projectGroups.ts";
 import { orderedWorkspaces, workspaceLocation } from "../lib/projects.ts";
+import { HarnessLabel } from "./HarnessMark.tsx";
 import { HarnessFacts } from "./HarnessPresentation.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { Chip, CopyButton, ErrorText, Meta, type ChipTone } from "./ui.tsx";
@@ -28,6 +29,7 @@ export function useWorkspaceConnections() {
       return {
         kind, machineName, machineStatus, machineReason: machine?.statusReason, retired, disconnected, live,
         harness: connectionName(name, label, machineName),
+        extra: distinctLabel(label, name, machineName),
         hint: kind === undefined ? undefined : harnesses.descriptor(kind)?.discoveryHint,
       };
     },
@@ -85,7 +87,9 @@ export function RecordedWorkspaceDisplay({
                     <dl className="grid min-w-0 gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)_minmax(0,1fr)]">
                       <div className="min-w-0">
                         <dt><Meta>Harness</Meta></dt>
-                        <dd className="wrap-anywhere text-small">{target.harness}</dd>
+                        <dd className="wrap-anywhere text-small">
+                          {target.kind === undefined ? target.harness : <><HarnessLabel kind={target.kind} />{target.extra === undefined ? null : <span className="text-muted"> {target.extra}</span>}</>}
+                        </dd>
                       </div>
                       <div className="min-w-0">
                         <dt><Meta>{binding.workspace ? "Path" : "External workspace"}</Meta></dt>

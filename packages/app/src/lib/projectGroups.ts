@@ -126,7 +126,16 @@ function distinctFolders(paths: readonly string[]): string[] | null {
  * repeating the harness or its machine's name (a connection's default) adds nothing beside the machine.
  */
 export function connectionName(harness: string, label: string | undefined, machine: string): string {
-  return label && label !== harness && label !== machine ? `${harness} · ${label}` : harness;
+  const extra = distinctLabel(label, harness, machine);
+  return extra === undefined ? harness : `${harness} · ${extra}`;
+}
+
+/**
+ * A connection's label when it says more than its harness and machine names (components/HarnessMark.tsx
+ * ConnectionLabel); undefined when empty or repeating either (a connection's default label is its machine's name).
+ */
+export function distinctLabel(label: string | undefined, harness: string, machine: string | undefined): string | undefined {
+  return label && label !== harness && label !== machine ? label : undefined;
 }
 
 /** The machines Stage knows, for naming a workspace's machine. */

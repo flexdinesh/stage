@@ -2,6 +2,8 @@
 // connection on every machine (lib/connections.ts connectionStatusItem). The settings menu's cog carries a badge for
 // problems (statusBadge); its Status section lists the items.
 
+import type { Harness } from "../api/types.ts";
+
 export type StatusTone = "ok" | "need" | "bad" | "idle";
 
 export interface StatusItem {
@@ -16,6 +18,8 @@ export interface StatusItem {
   label: string;
   /** Its machine, which `group` and `label` may name (drawn with its glyph). */
   machine?: string | undefined;
+  /** The harness `name` names (drawn with its mark). */
+  harness?: Harness | undefined;
 }
 
 /** All healthy, a problem in its tone, still checking, or nothing set up. */
