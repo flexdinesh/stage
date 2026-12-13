@@ -27,6 +27,28 @@ func (s *Store) WriteAccess(ctx context.Context, fn func(store.Access) error) er
 	return s.e.Write(ctx, func(tx store.Tx) error { return fn(tx.Access()) })
 }
 
+// ResourceTx is the storage a Teams v1 resource access use case reads in
+// one transaction: accounts and memberships, team scopes and grants, and
+// the machine and connection rows it locks (docs/storage.md "Team scopes").
+type ResourceTx interface {
+	Access() store.Access
+	Scopes() store.TeamScopes
+	Machines() store.Machines
+	Connections() store.Connections
+}
+
+// ReadResources runs a resource access read in one transaction.
+func (s *Store) ReadResources(ctx context.Context, fn func(ResourceTx) error) error {
+	return s.e.Read(ctx, func(tx store.Tx) error { return fn(tx) })
+}
+
+// WriteResources runs a resource access write (grants, membership removal)
+// in one write transaction. Like WriteAccess, the callback can be retried by
+// the engine and must have no side effects outside the transaction.
+func (s *Store) WriteResources(ctx context.Context, fn func(ResourceTx) error) error {
+	return s.e.Write(ctx, func(tx store.Tx) error { return fn(tx) })
+}
+
 // ConfigureAccess resolves startup intent under the installation lock. A nil
 // intent follows the persisted mode. The returned state has been committed.
 func (s *Store) ConfigureAccess(ctx context.Context, shared *bool) (store.InstallationAccess, error) {

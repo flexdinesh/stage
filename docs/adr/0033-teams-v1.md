@@ -141,6 +141,38 @@ grants.
   manages members. Worker-gateway agents carry no account, so they have no
   delegation under Teams until a later slice (#894, #902) defines one.
 
+### Resource access (#893)
+
+**Landed in #893** (Teams v1 shared servers only,
+[api.md](../api.md#machine-and-connection-sharing),
+[storage](../storage.md#team-scopes)):
+
+- **Service.** `internal/auth` evaluates current memberships,
+  registrations, connections and grants in one transaction with the policy
+  above.
+  - `Inventory`, `MachineAccess` and `ConnectionAccess` return effective use,
+    add-connections and share flags with grant sources, for #895, #898 and
+    #906.
+  - `ListGrants`, `PutGrant` (idempotent), `RevokeGrant` and
+    `GrantRecipients` admit the owner in person.
+  - `RevokeGrant` returns an `AccessLoss` with the members who actually lost
+    use, per connection, and the affected active runs (initiator lost use or
+    unknown).
+  - Without a disposition while runs are affected, it refuses and changes
+    nothing. #900 carries out the stop or finish choice.
+- **Membership removal.** `RemoveMember` deletes the member's direct grants
+  in its commit and returns their `AccessLoss`. It is never blocked by runs.
+- **Routes.** Grant routes are the first converted product routes. Existing
+  machine, harness and connection routes stay unconverted but filter by
+  access:
+  - owner only: rename, remove and update;
+  - owner or machine grant: setup and configuration;
+  - use: capabilities and workspaces;
+  - connection-only recipients see a minimal machine;
+  - worker-gateway machine agents see their own registration only.
+- **Registrations.** `SetRegistration` gives a registration a verified owner
+  and drops its legacy grant. #894 calls it at join.
+
 ### Wire contract (#892)
 
 One explicit contract for browser, desktop, CLI, MCP and agents.
@@ -188,7 +220,7 @@ every second without idle renewal. Agent credentials are issued per team
 (`POST /api/account/agent-credential` with an optional body `teamId`,
 since account routes ignore the header) and bound to the membership
 generation; unbound agent credentials get `403` on scoped routes. Machine
-agents derive the default team from their registration until #893/#894.
+agents derive the default team from their registration until #894.
 Full health is limited to default-team members. Team and membership
 routes: `/api/teams`, `/api/teams/{teamId}` (members, invitations),
 `/api/admin/teams` (first-admin invitations) and

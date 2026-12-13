@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -164,26 +165,78 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request) error {
 
 // connections lists every connection: the active one per harness (when
 // usable) and the replaced ones, so tasks on them still name their harness.
+// On Teams v1 shared servers it lists only connections the caller can use.
 func (s *server) connections(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.resourceView(r.Context())
+	if err != nil {
+		return err
+	}
 	cs, err := s.Store.Connections(r.Context())
 	if err != nil {
 		return err
 	}
-	out := []db.HarnessConnection{}
+	out := []any{}
 	for _, c := range cs {
+		if !v.connectionVisible(c.ID, c.MachineID) {
+			continue
+		}
 		if !c.Active || s.plannedConnection(r.Context(), c.ID) == nil {
-			out = append(out, s.configured(r.Context(), c))
+			out = append(out, connectionView(v, s.configured(r.Context(), c)))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
 	return nil
 }
 
+// connectionAccessJSON is the caller's effective access to a connection
+// (Teams v1 shared servers only).
+type connectionAccessJSON struct {
+	Use       bool               `json:"use"`
+	Configure bool               `json:"configure"`
+	Sources   []auth.GrantSource `json:"sources"`
+}
+
+type connectionJSON struct {
+	db.HarnessConnection
+	Access *connectionAccessJSON `json:"access,omitempty"`
+}
+
+// connectionMinimalJSON is a connection the caller may use but not
+// configure: no settings, counts or new-task configuration.
+type connectionMinimalJSON struct {
+	ID         int64                `json:"id"`
+	MachineID  int64                `json:"machineId"`
+	Harness    string               `json:"harness"`
+	Label      string               `json:"label"`
+	Active     bool                 `json:"active"`
+	Configured bool                 `json:"configured"`
+	RetiredAt  *string              `json:"retiredAt"`
+	Access     connectionAccessJSON `json:"access"`
+}
+
+// connectionView is c as the caller may see it.
+func connectionView(v resourceView, c db.HarnessConnection) any {
+	if !v.enforced || v.machineAgent() {
+		return c
+	}
+	a := v.inv.Connections[c.ID]
+	access := connectionAccessJSON{Use: a.Use, Configure: a.Configure, Sources: a.Sources}
+	if access.Sources == nil {
+		access.Sources = []auth.GrantSource{}
+	}
+	if a.Configure {
+		return connectionJSON{HarnessConnection: c, Access: &access}
+	}
+	return connectionMinimalJSON{ID: c.ID, MachineID: c.MachineID, Harness: c.Harness, Label: c.Label, Active: c.Active,
+		Configured: c.Configured, RetiredAt: c.RetiredAt, Access: access}
+}
+
 // resolveConnection is GET /api/connections/resolve?harness=KIND: the
 // active configured connection of KIND on the request's machine (the
 // forwarding machine of an agent gateway request, else the local machine).
 // Agents use it to name their session from the harness's environment
-// (harness.Attribution.Env). 404 no_active_connection when there is none.
+// (harness.Attribution.Env). 404 no_active_connection when there is none,
+// or, on Teams v1 shared servers, when the caller cannot use it.
 func (s *server) resolveConnection(w http.ResponseWriter, r *http.Request) error {
 	kind := r.URL.Query().Get("harness")
 	d, ok := s.registry().Lookup(kind)
@@ -194,14 +247,18 @@ func (s *server) resolveConnection(w http.ResponseWriter, r *http.Request) error
 	if m := db.ActingMachine(r.Context()); m != nil {
 		machine = *m
 	}
+	v, err := s.resourceView(r.Context())
+	if err != nil {
+		return err
+	}
 	cs, err := s.Store.Connections(r.Context())
 	if err != nil {
 		return err
 	}
 	for _, c := range cs {
-		if c.Active && c.Harness == d.Kind && c.MachineID == machine {
+		if c.Active && c.Harness == d.Kind && c.MachineID == machine && v.connectionVisible(c.ID, c.MachineID) {
 			if c = s.configured(r.Context(), c); c.Configured {
-				writeJSON(w, http.StatusOK, c)
+				writeJSON(w, http.StatusOK, connectionView(v, c))
 				return nil
 			}
 		}

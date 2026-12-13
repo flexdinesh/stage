@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/guard"
@@ -53,6 +54,8 @@ type machineInfoJSON struct {
 	// Update is a remote machine's update state (null for the local
 	// machine, which updates only when someone runs it).
 	Update *updateJSON `json:"update"`
+	// Access is the caller's effective access (Teams v1 shared servers).
+	Access *machineAccessJSON `json:"access,omitempty"`
 }
 
 // Machine statuses.
@@ -119,24 +122,90 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 }
 
 func (s *server) listMachines(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.resourceView(r.Context())
+	if err != nil {
+		return err
+	}
 	ms, err := s.Store.ListMachines(r.Context())
 	if err != nil {
 		return err
 	}
-	out := make([]machineInfoJSON, len(ms))
-	for i, m := range ms {
-		out[i] = s.toMachineJSON(r.Context(), m)
+	out := []any{}
+	for _, m := range ms {
+		if v.machineVisible(m.ID) {
+			out = append(out, s.machineView(r.Context(), v, m))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": out})
 	return nil
 }
 
+// machineAccessJSON is the caller's effective access to a machine (Teams v1
+// shared servers only).
+type machineAccessJSON struct {
+	Use            bool               `json:"use"`
+	AddConnections bool               `json:"addConnections"`
+	Share          bool               `json:"share"`
+	Sources        []auth.GrantSource `json:"sources"`
+}
+
+// machineMinimalJSON is a machine seen only through grants on some of its
+// connections: what a destination needs, without inventory, version,
+// settings, sibling connections or grants.
+type machineMinimalJSON struct {
+	ID          int64                  `json:"id"`
+	Label       string                 `json:"label"`
+	Kind        string                 `json:"kind"`
+	Online      bool                   `json:"online"`
+	Status      string                 `json:"status"`
+	Connections []db.MachineConnection `json:"connections"`
+	Access      machineAccessJSON      `json:"access"`
+}
+
+// machineView is m as the caller may see it: the full machine (with access
+// when enforced), or the minimal view for connection-only access.
+func (s *server) machineView(ctx context.Context, v resourceView, m db.MachineInfo) any {
+	if !v.enforced {
+		return s.toMachineJSON(ctx, m)
+	}
+	conns := []db.MachineConnection{}
+	for _, c := range m.Connections {
+		if v.connectionVisible(c.ID, m.ID) {
+			conns = append(conns, c)
+		}
+	}
+	m.Connections = conns
+	access := machineAccessJSON{Sources: []auth.GrantSource{}}
+	if a, ok := v.inv.Machines[m.ID]; ok {
+		access = machineAccessJSON{Use: a.Use, AddConnections: a.AddConnections, Share: a.Share, Sources: a.Sources}
+		if access.Sources == nil {
+			access.Sources = []auth.GrantSource{}
+		}
+	}
+	if v.wholeMachine(m.ID) {
+		out := s.toMachineJSON(ctx, m)
+		if !v.machineAgent() {
+			out.Access = &access
+		}
+		return out
+	}
+	full := s.toMachineJSON(ctx, m)
+	return machineMinimalJSON{ID: m.ID, Label: m.Label, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
+}
+
 func (s *server) writeMachine(w http.ResponseWriter, r *http.Request, id int64) error {
+	v, err := s.resourceView(r.Context())
+	if err != nil {
+		return err
+	}
+	if err := v.allowsMachine(needView, id); err != nil {
+		return err
+	}
 	m, err := s.Store.GetMachineInfo(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.toMachineJSON(r.Context(), m))
+	writeJSON(w, http.StatusOK, s.machineView(r.Context(), v, m))
 	return nil
 }
 
@@ -204,10 +273,30 @@ func (s *server) removedMachines(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if ms == nil {
-		ms = []db.RemovedMachine{}
+	v, err := s.resourceView(r.Context())
+	if err != nil {
+		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"machines": ms})
+	out := []db.RemovedMachine{}
+	for _, m := range ms {
+		// On Teams v1 shared servers only the owner re-pairs a removed
+		// machine; machine agents see none.
+		if v.enforced {
+			if v.machineAgent() {
+				continue
+			}
+			team, _ := teamFrom(r.Context())
+			owns, err := s.Access.service.OwnsMachine(r.Context(), accountActor(r.Context()), team.ID, m.ID)
+			if err != nil {
+				return err
+			}
+			if !owns {
+				continue
+			}
+		}
+		out = append(out, m)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"machines": out})
 	return nil
 }
 
@@ -448,7 +537,13 @@ func (s *server) workerMachine(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return db.ErrInvalidMachineToken
 	}
-	return s.writeMachine(w, r, id)
+	m, err := s.Store.GetMachineInfo(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	// The token's own machine: never a Teams resource view.
+	writeJSON(w, http.StatusOK, s.toMachineJSON(r.Context(), m))
+	return nil
 }
 
 type workerMachineKey struct{}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
@@ -28,6 +29,9 @@ type MembershipChange struct {
 	Role       store.TeamRole
 	Status     store.MembershipStatus
 	Generation int64
+	// AccessLoss is set on a removal: one entry per registration on which
+	// the member lost use.
+	AccessLoss []AccessLoss
 }
 
 // ListMembers lists a team's active memberships for its admins.
@@ -95,20 +99,38 @@ func (s *Service) SetMemberRole(ctx context.Context, actor Actor, teamID, target
 
 // RemoveMember ends one membership. The account, its other memberships and
 // its sessions, and historical attribution are kept; the removed
-// membership's team credentials and the invitations it issued for the team
-// stop working in the same commit. Resource-side cleanup is #893's.
+// membership's team credentials, the invitations it issued for the team and
+// its direct machine and connection grants end in the same commit, so a
+// rejoin restores none of them. AccessLoss reports each registration on
+// which the member lost use (#900); removal is never blocked by runs.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, teamID, target int64) (MembershipChange, error) {
 	if err := s.teamsOnly(); err != nil {
 		return MembershipChange{}, err
 	}
-	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (MembershipChange, error) {
+	var change MembershipChange
+	err := s.db.WriteResources(ctx, func(tx db.ResourceTx) error {
+		r := tx.Access()
 		current, err := s.changeMembership(ctx, r, actor, teamID, target, principal.ChangeRemove)
 		if err != nil {
-			return MembershipChange{}, err
+			return err
 		}
-		return s.commitMembership(ctx, r, actor, store.TeamMembership{TeamID: teamID, UserID: target, Role: current.Role, Status: store.MembershipRemoved},
+		f, err := loadFacts(ctx, r, actor, false)
+		if err != nil {
+			return err
+		}
+		losses, err := memberRemovalLoss(ctx, tx, f, teamID, target)
+		if err != nil {
+			return err
+		}
+		change, err = s.commitMembership(ctx, r, actor, store.TeamMembership{TeamID: teamID, UserID: target, Role: current.Role, Status: store.MembershipRemoved},
 			current.Role == store.TeamAdmin, "team_member_removed")
+		change.AccessLoss = losses
+		return err
 	})
+	if err != nil {
+		return MembershipChange{}, err
+	}
+	return change, nil
 }
 
 // changeMembership locks the installation, admits a team admin in person and

@@ -315,7 +315,8 @@ func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
 // Every authorized route declares its audience and, separately, its team
 // class. Only the listed account routes ignore the team, only the ADR's
 // enumerated GETs take the query, only team administration takes the path,
-// and only the team-scoped work routes (#896) are converted.
+// and only the team-scoped work routes (#896) and machine and connection
+// sharing (#893) are converted.
 func TestRouteTeamClassification(t *testing.T) {
 	te := newTeamsEnv(t, rollout.EnableTeams())
 	routes := api.RouteTeams(*te.deps)
@@ -341,6 +342,10 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/trees", "POST /api/trees/{id}/archive", "POST /api/trees/{id}/close", "POST /api/trees/{id}/complete",
 			"POST /api/trees/{id}/dissolve", "POST /api/trees/{id}/reopen", "POST /api/trees/{id}/tasks", "POST /api/trees/{id}/unarchive",
 			"PUT /api/tasks/{id}/needs",
+			"DELETE /api/connections/{id}/grants/{grantId}", "DELETE /api/machines/{id}/grants/{grantId}",
+			"GET /api/connections/{id}/grants", "GET /api/connections/{id}/grants/recipients",
+			"GET /api/machines/{id}/grants", "GET /api/machines/{id}/grants/recipients",
+			"PUT /api/connections/{id}/grants", "PUT /api/machines/{id}/grants",
 		},
 		"query": {"GET /api/attachments/{id}", "GET /api/notifications/stream", "GET /api/projects/{id}/events"},
 		"path": {

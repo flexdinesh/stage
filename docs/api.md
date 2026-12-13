@@ -264,7 +264,7 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
    unbound (pre-Teams) agent credential is `403 team_forbidden` on scoped
    routes; issue a new one.
 5. A machine agent (worker gateway, owner-private agent socket) acts in its
-   registration's team, the default team until #893/#894. A selector must
+   registration's team, the default team until #894. A selector must
    be absent or equal.
 6. Until a product route's slice scopes its data, the route serves only the
    default team. A valid member of another team gets `403 team_forbidden`.
@@ -346,7 +346,7 @@ only (browser or CLI session). Errors use the account error shape:
 | `GET /api/teams/{teamId}` | Human session. Checks a selection: `{id, name, role}` or `403`. Changes no session or other client. |
 | `GET /api/teams/{teamId}/members` | Team admin. `[{userId, displayName, email, role, accountStatus}]` of active memberships. |
 | `PATCH /api/teams/{teamId}/members/{userId}` | Team admin and `{role}` (`admin` or `member`). Returns `{teamId, userId, role, status}`. |
-| `DELETE /api/teams/{teamId}/members/{userId}` | Team admin. Ends the membership and its team agent credentials; returns 204. |
+| `DELETE /api/teams/{teamId}/members/{userId}` | Team admin. Ends the membership, its team agent credentials and its direct machine and connection grants (a rejoin restores none); returns 204. |
 | `GET /api/teams/{teamId}/invitations` | Team admin. History `[{id, email, role, status, createdAt, expiresAt}]`, newest first, with `beforeId` and `limit`. |
 | `POST /api/teams/{teamId}/invitations` | Team admin and `{email, role}`. 201 `{id, teamId, email, role, url, expiresAt}`; the token is in the URL fragment. The outcome does not reveal whether the address has an account. |
 | `POST /api/teams/{teamId}/invitations/{id}/replace`, `DELETE .../{id}` | Team admin. Replaces (201) or revokes (204) an open invitation. |
@@ -366,6 +366,84 @@ the token and revokes only the caller's previous credential for that team.
 The legacy `/api/admin/accounts` and `/api/admin/invitations` routes stay
 instance operations; a legacy invitation is the default team's Member
 invitation.
+
+### Machine and connection sharing
+
+Teams v1 shared servers only (#893, [ADR 0033](adr/0033-teams-v1.md)):
+legacy servers and personal mode have no sharing routes (`404`) and no
+`access` fields. Every machine registration has one owner and starts
+private to it. Migrated machines keep their legacy team-wide grant, so
+every default team member keeps prior access until the owner revokes it.
+
+- A **machine grant** (to a member or the whole team) permits using every
+  current and future connection of the registration, listing its
+  connections, harness setup and adding connections.
+- A **connection grant** permits using that connection only: no machine
+  grant, no siblings, no configuration, no resharing.
+- Team admin and instance admin roles confer nothing here.
+- Access is read from current grants on every request, never from cached
+  defaults, and never depends on whether a machine is online.
+
+Sharing routes take the team from the verified request scope
+(`Stage-Team-Id`, [team selection](#team-selection)). Any team member may
+call them: a registration of another team is `404`. They admit only
+people, the owner in person; an agent credential or a worker gateway gets
+`403 principal_forbidden`.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/machines/{id}/grants`, `GET /api/connections/{id}/grants` | `{resource: {kind, id}, grants: [Grant]}`, by ID. A machine's grants never include its connections' grants. |
+| `PUT /api/machines/{id}/grants`, `PUT /api/connections/{id}/grants` | `{subject: {"kind": "team"}}` or `{subject: {"kind": "member", "userId": N}}`. `201 Grant` when added, `200 Grant` when an identical grant exists. The member must be another active member of the registration's team; a connection must be active (`409 connection_retired`). |
+| `DELETE /api/machines/{id}/grants/{grantId}`, `DELETE /api/connections/{id}/grants/{grantId}` | Optional `{disposition: "stop" \| "finish"}`. `200 {accessLoss}`. When active runs would lose their destination access and no disposition was sent: `409 revocation_disposition_required` with `affectedRuns` (a count), and nothing changes. |
+| `GET /api/machines/{id}/grants/recipients`, `GET /api/connections/{id}/grants/recipients` | `{recipients: [{userId, displayName}]}`: the team's active members other than the owner. No email, other memberships or instance people. |
+
+```jsonc
+// Grant
+{ "id": 4, "resource": { "kind": "connection", "id": 7 }, "machineId": 2,
+  "subject": { "kind": "member", "userId": 3, "displayName": "Bob" },  // or { "kind": "team" }
+  "origin": "explicit",            // explicit | legacy (the migrated team-wide grant)
+  "grantedBy": 2, "createdAt": "2026-12-14T09:00:00Z" }
+// accessLoss: only members who actually lost use of a connection; deleting
+// one of several grants loses nothing
+{ "teamId": 1, "machineId": 2, "users": [4],
+  "connections": [{ "connectionId": 7, "users": [4] }],
+  "affectedRuns": 1,               // active runs whose initiator lost use or is unknown
+  "disposition": "finish" }        // null when none was needed; #900 carries it out
+```
+
+Errors: `404 resource_unavailable` (unknown, removed, another team's, or a
+resource the caller cannot use at all), `403 sharing_forbidden` (visible
+but not owned: grantees cannot reshare), `400 invalid_subject`, `404
+grant_unavailable`, `400 invalid_disposition`.
+
+**Effective access on existing routes.** These routes stay unconverted
+(default team only) and are filtered by the caller's access:
+
+- `GET /api/machines` and `GET /api/machines/{id}` list only machines the
+  caller owns or holds a grant on, each with
+  `access: {use, addConnections, share, sources}`. A machine reached only
+  through connection grants appears minimally as `{id, label, kind, online,
+  status, connections, access}`, with only the granted connections.
+- `GET /api/connections` and `GET /api/connections/resolve` list only usable
+  connections, each with `access: {use, configure, sources}`. A connection
+  the caller can use but not configure is `{id, machineId, harness, label,
+  active, configured, retiredAt, access}`: no settings, counts or new-task
+  configuration.
+- `sources` are `owner`, `machine_team`, `machine_member`,
+  `connection_team` and `connection_member`.
+- `GET /api/machines/removed` lists only the caller's own machines.
+- Requirements:
+  - Owner: `PATCH` and `DELETE /api/machines/{id}`, `POST
+    /api/machines/{id}/update`.
+  - Owner or machine grant: harness routes (`/api/harnesses...`,
+    `/api/machines/{id}/harnesses...`), `POST /api/machines/{id}/ping`,
+    connection `auto-complete`, `new-task-config`, `facts`, `directories`,
+    `actions`, `POST .../workspaces`, `DELETE /api/connections/{id}`.
+  - Use: `capabilities`, `GET .../workspaces`, `observations`.
+- Answers: `404` when the machine or connection is not visible, `403
+  resource_forbidden` when it is visible but the caller lacks the right.
+- A worker-gateway machine agent sees and reads only its own registration
+  (`403` otherwise) and never mutates.
 
 ## Machines
 

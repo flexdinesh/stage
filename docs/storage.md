@@ -1310,6 +1310,22 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
   without a scoped owner. Services treat an unscoped row as invisible.
 - **Personal mode** is the default team with user 1: nothing changes for
   it.
+- **Resource access (#893).** `store.TeamScopes` adds bulk team reads
+  (`TeamRegistrations` of machines not removed, `TeamConnections` not
+  forgotten, `TeamMachineGrants`, `TeamConnectionGrants`),
+  `DeleteMemberGrants` (a member's explicit grants on both tables; team-wide
+  grants stay), `SetRegistration` (a verified owner, origin `registered`,
+  the legacy grant deleted, so reconciliation never reissues it; moving to
+  another team once connections or grants exist is
+  `store.ErrRegistrationInUse`; #894 calls it at join) and `ActiveRuns`
+  (launching, running or needs-input tasks on a machine's connections with
+  their attempt's initiator). `db.Store.ReadResources`/`WriteResources`
+  give a service Access, Scopes, Machines and Connections in one
+  transaction. `internal/auth` evaluates them with the #889 policy on a
+  Teams v1 server. Grant writes lock the installation, then the machine,
+  then the connection. `RemoveMember` deletes the member's grants in its
+  commit, so a rejoin restores none. Connection snapshots and default
+  connection IDs are never authority.
 
 ### Visible work
 

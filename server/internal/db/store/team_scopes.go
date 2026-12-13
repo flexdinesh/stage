@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/backfill"
@@ -155,6 +156,27 @@ type TeamSnippet struct {
 	LegacySnippetID *int64
 }
 
+// ConnectionScope is a not forgotten connection's registration and team.
+type ConnectionScope struct {
+	ConnectionID int64
+	MachineID    int64
+	TeamID       int64
+	Active       bool
+}
+
+// ActiveRun is a task launching, running or needing input on a connection,
+// with its current attempt's recorded initiator (nil: a legacy unknown).
+type ActiveRun struct {
+	TaskID          int64
+	Attempt         int
+	ConnectionID    int64
+	InitiatorUserID *int64
+}
+
+// ErrRegistrationInUse refuses moving a registration to another team once
+// connections are scoped to it.
+var ErrRegistrationInUse = errors.New("registration has connections in its team")
+
 // TeamScopes reads and writes team scope rows. Writes keep the schema's
 // constraints: a write that would cross teams or give private work a
 // non-member owner fails as a foreign-key or check violation, at the latest
@@ -181,6 +203,27 @@ type TeamScopes interface {
 	DeleteMachineGrant(ctx context.Context, machineID, grantID int64) (bool, error)
 	// DeleteConnectionGrant removes one of the connection's grants.
 	DeleteConnectionGrant(ctx context.Context, connectionID, grantID int64) (bool, error)
+	// TeamRegistrations lists the team's registrations of machines not
+	// removed, by machine ID.
+	TeamRegistrations(ctx context.Context, teamID int64) ([]Registration, error)
+	// TeamConnections lists the team's not forgotten connections, by ID.
+	TeamConnections(ctx context.Context, teamID int64) ([]ConnectionScope, error)
+	// TeamMachineGrants lists the team's machine grants by ID.
+	TeamMachineGrants(ctx context.Context, teamID int64) ([]ResourceGrant, error)
+	// TeamConnectionGrants lists the team's connection grants by ID.
+	TeamConnectionGrants(ctx context.Context, teamID int64) ([]ResourceGrant, error)
+	// DeleteMemberGrants removes every machine and connection grant naming
+	// the member in the team (team-wide grants stay) and counts them.
+	DeleteMemberGrants(ctx context.Context, teamID, userID int64) (int64, error)
+	// SetRegistration makes the machine a registered registration of
+	// teamID owned by owner (a member) and removes its legacy team-wide
+	// grant; legacy_access_at stays, so reconciliation never reissues it.
+	// Moving to another team while connections are scoped to the
+	// registration is ErrRegistrationInUse; ErrNotFound when unmapped.
+	SetRegistration(ctx context.Context, machineID, teamID, owner int64) error
+	// ActiveRuns lists tasks launching, running or needing input on the
+	// machine's connections, by task ID.
+	ActiveRuns(ctx context.Context, machineID int64) ([]ActiveRun, error)
 	// WorkScope is the work's scope row; ErrNotFound when unscoped.
 	WorkScope(ctx context.Context, kind WorkKind, id int64) (WorkScope, error)
 	// SetWorkScope changes a work row's visibility and owner (owner nil for

@@ -398,7 +398,7 @@ func (s *server) accessHealth(w http.ResponseWriter, r *http.Request) {
 
 // fullHealth reports whether an admitted person may read the harness
 // summaries and errors in GET /api/health. On a Teams server they describe
-// machine 1, a default-team machine until #893, so only active default-team
+// machine 1, a default-team machine until #894, so only active default-team
 // members see them; everyone else gets the public subset. Health takes no
 // team selector.
 func (s *server) fullHealth(ctx context.Context) bool {

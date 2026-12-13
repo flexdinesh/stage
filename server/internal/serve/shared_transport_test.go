@@ -470,14 +470,21 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 }
 
 // On a Teams v1 server a machine agent's team derives from its
-// registration (the default team until #893/#894): the same gateway and
-// MCP work, a matching selector is accepted, and any other is refused.
+// registration (the default team until #894): the same gateway and MCP
+// work, a matching selector is accepted, and any other is refused. It sees
+// only its own registration (#893), never the server's local machine.
 func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
 	gw := sharedWorkerReadinessAndPrivateGateway(t, serve.RunTeams)
 	// The default team is a fresh installation's first team (#888).
 	for header, want := range map[string]int{"1": 200, "9999": 403, "abc": 400} {
 		(transportRequest{method: "GET", path: "/api/projects", headers: http.Header{api.TeamHeader: {header}}}).send(t, gw.HTTP, "http://stage", want, nil)
 	}
+	var list struct{ Machines []struct{ ID int64 } }
+	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, &list)
+	if len(list.Machines) != 1 || list.Machines[0].ID == 1 {
+		t.Fatalf("machine agent machines = %+v", list.Machines)
+	}
+	(transportRequest{method: "GET", path: "/api/machines/1"}).send(t, gw.HTTP, "http://stage", 403, nil)
 }
 
 func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc) *client.Client {
