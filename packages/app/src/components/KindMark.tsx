@@ -3,9 +3,9 @@ import { IconTaskKind, IconTree } from "./icons.tsx";
 import { cx } from "./ui.tsx";
 
 /**
- * What a list row is, before its title (the Kind Mark Rule): a 16px slot holding an 11px glyph. A tree fills the slot
- * in ink around the network glyph; a task outlines it in Strong Hairline around the target square. Screen readers
- * hear "Tree" or "Task" ahead of the title.
+ * What a list row or palette result is, before its title (the Kind Mark Rule): a 16px slot holding an 11px glyph. A
+ * tree fills the slot in ink around the network glyph; a task outlines it in Strong Hairline around the target square.
+ * Screen readers hear "Tree" or "Task" ahead of the title.
  */
 export function KindMark({ kind, className }: { kind: "tree" | "task"; className?: string }) {
   return (
@@ -25,15 +25,16 @@ export function KindMark({ kind, className }: { kind: "tree" | "task"; className
 
 /**
  * A row's line one: the kind mark in a leading slot one title line tall (`h-lh`), centered on the title's first line,
- * then the title block beside it, so a wrapped title hangs past the mark. `className` goes on the title block.
+ * then the title block beside it, so a wrapped title hangs past the mark. `className` goes on the title block. Spans
+ * throughout (flex blockifies them), so it can sit inside a button or link, as on tree graph nodes.
  */
 export function KindTitleLine({ kind, className, children }: { kind: "tree" | "task"; className?: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start gap-1.5">
+    <span className="flex min-w-0 items-start gap-1.5">
       <span className="flex h-lh shrink-0 items-center">
         <KindMark kind={kind} />
       </span>
-      <div className={cx("min-w-0", className)}>{children}</div>
-    </div>
+      <span className={cx("min-w-0", className)}>{children}</span>
+    </span>
   );
 }

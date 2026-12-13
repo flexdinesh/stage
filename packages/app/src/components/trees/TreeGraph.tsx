@@ -8,6 +8,7 @@ import { statusTagTitle } from "../../lib/tasks.ts";
 import { bandState, edgeState, GRAPH_MAX_ZOOM, graphLayout, graphMinZoom, inState, type BandState, type EdgeState } from "../../lib/trees.ts";
 import { HarnessMark } from "../HarnessMark.tsx";
 import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
+import { KindTitleLine } from "../KindMark.tsx";
 import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass } from "../ui.tsx";
 import { useNodeState } from "./TreeNode.tsx";
 import { useGraphZoom, type GraphZoom } from "./useGraphZoom.ts";
@@ -206,12 +207,12 @@ function GraphNode({
           {elapsed}
         </span>
       </span>
-      <span className="flex min-w-0 items-baseline gap-1.5">
+      <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
         <IdTag id={task.id} />
         <span className={cx("truncate text-ui font-medium underline-offset-2 group-hover:underline", task.status === "closed" && "text-muted")} title={task.title}>
           {task.title}
         </span>
-      </span>
+      </KindTitleLine>
       <span className="flex min-w-0 items-center gap-1 font-mono text-meta-sm" title={metadata}>
         <span className="min-w-[3ch] truncate">{task.projectTitle}</span>
         <span aria-hidden className="shrink-0 text-muted">/</span>

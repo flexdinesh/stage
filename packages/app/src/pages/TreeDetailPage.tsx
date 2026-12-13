@@ -6,7 +6,7 @@ import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconMore, IconPlus } from "../components/icons.tsx";
+import { IconBack, IconMore, IconPlus, IconTree } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -309,7 +309,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       <PageHeader
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
-        trail={[{ label: treeShortProject(tree) }, { label: `Tree #${tree.id}` }]}
+        trail={[{ label: treeShortProject(tree) }, { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
         titleAction={
           <>
             {renaming ? null : <CopyLink subject={linkSubject} />}

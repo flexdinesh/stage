@@ -164,14 +164,35 @@ export function Trail({ segments, linkClass }: { segments: readonly TrailSegment
     <Fragment key={`${i}:${s.label}`}>
       {i === 0 ? null : <span aria-hidden> / </span>}
       {s.to === undefined ? (
-        <span className={i === segments.length - 1 ? "text-fg" : undefined}>{s.label}</span>
+        <span className={i === segments.length - 1 ? "text-fg" : undefined}>
+          <TrailLabel segment={s} />
+        </span>
       ) : (
         <Link to={s.to} className={linkClass}>
-          {s.label}
+          <TrailLabel segment={s} />
         </Link>
       )}
     </Fragment>
   ));
+}
+
+/**
+ * A step's glyph (when it has one) and its label, the glyph 4px before the label, centred on the line. The glyph stays
+ * on one line with the label's first word; a long label (a tree title) still wraps after it.
+ */
+function TrailLabel({ segment }: { segment: TrailSegment }) {
+  if (segment.icon === undefined) return segment.label;
+  const space = segment.label.indexOf(" ");
+  const first = space === -1 ? segment.label : segment.label.slice(0, space);
+  return (
+    <>
+      <span className="whitespace-nowrap">
+        <span className="mr-1 inline-flex h-lh items-center align-top">{segment.icon}</span>
+        {first}
+      </span>
+      {space === -1 ? null : segment.label.slice(space)}
+    </>
+  );
 }
 
 const metaLinkClass = "text-fg underline-offset-2 hover:underline";

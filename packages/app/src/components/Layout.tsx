@@ -7,7 +7,7 @@ import { moreDestinations } from "./destinations.ts";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTasks, IconTree } from "./icons.tsx";
+import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
@@ -27,7 +27,7 @@ const TAB_ROOTS = ["/", "/tasks", "/trees", "/schedules", "/more"];
 
 const TABS = [
   { to: "/", label: "Dashboard", icon: <IconDashboard size={TAB_ICON} /> },
-  { to: "/tasks", label: "Tasks", icon: <IconTasks size={TAB_ICON} /> },
+  { to: "/tasks", label: "Tasks", icon: <IconTaskKind size={TAB_ICON} /> },
   { to: "/trees", label: "Trees", icon: <IconTree size={TAB_ICON} /> },
   { to: "/schedules", label: "Schedules", icon: <IconSchedules size={TAB_ICON} /> },
 ] as const;
@@ -179,7 +179,7 @@ function Shell() {
         </div>
         <nav aria-label="Main" className="flex shrink-0 flex-col px-2 pt-3">
           <SideLink to="/" icon={<IconDashboard />} label="Dashboard" count={<LoadCount load={dashboardLoad} />} />
-          <SideLink to="/tasks" icon={<IconTasks />} label="Tasks" />
+          <SideLink to="/tasks" icon={<IconTaskKind />} label="Tasks" />
           <SideLink to="/trees" icon={<IconTree />} label="Trees" />
           <SideLink to="/schedules" icon={<IconSchedules />} label="Schedules" />
         </nav>
