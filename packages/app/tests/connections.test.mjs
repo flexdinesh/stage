@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectionGate, connectionStatusChip, connectionStatusItem, harnessStatusView, harnessSummary, liveChip, statusRead, statusTargets, unreachableDetail } from "../src/lib/connections.ts";
-import { statusRow } from "../src/lib/status.ts";
+import { statusBadge, statusRow } from "../src/lib/status.ts";
 import { serviceHostText } from "../src/harnesses/opencode/opencode.ts";
 import { openCodeErrorText, openCodeRowDetail, openCodeStatusView, openCodeSummary } from "../src/harnesses/opencode/status.ts";
 import { t3ErrorText, t3RowDetail, t3StatusView, t3Summary } from "../src/harnesses/t3/status.ts";
@@ -227,7 +227,7 @@ test("status views: any other kind reads the generic status (reason, else last e
 // The status button reads every machine's set-up connections, not just the main machine's.
 // The main machine's T3 was disconnected (its Settings row stays, as Disconnected); its OpenCode was never set up.
 const statusMain = { id: 1, kind: "local", label: "stage.local", status: "online", lastSeenAt: null, version: "dev", connections: [{ id: 1, harness: "t3", label: "controlbox" }, { id: 2, harness: "opencode", label: "" }] };
-const statusWorker = { id: 2, kind: "remote", label: "controlbox", status: "online", lastSeenAt: "2026-01-01T00:00:00Z", version: "dev", connections: [{ id: 4, harness: "t3", label: "controlbox" }] };
+const statusWorker = { id: 2, kind: "remote", label: "controlbox", status: "online", lastSeenAt: "2026-01-01T00:00:00Z", os: "linux", version: "dev", connections: [{ id: 4, harness: "t3", label: "controlbox" }] };
 const statusConn = (configured, label, tasks) => ({ active: true, configured, label, tasks, bindings: 0 });
 const configured = new Map([[1, statusConn(false, "controlbox", 400)], [2, statusConn(false, "", 0)], [4, statusConn(true, "controlbox", 6)]]);
 
@@ -254,12 +254,34 @@ test("one machine keeps the Harnesses section and unqualified sentence", () => {
   assert.deepEqual([item.group, item.label], ["Harnesses", "T3 pairing expired"]);
 });
 
-test("an offline or outdated worker's connection is a red problem naming the machine", () => {
+test("a worker offline a short while is expected: grey, not a problem, not checking", () => {
   const offline = { ...statusWorker, status: "offline", online: false };
   const [target] = statusTargets([statusMain, offline], (id) => configured.get(id));
-  const item = connectionStatusItem(target, "T3", undefined, true);
-  assert.deepEqual([item.tone, item.state, item.label], ["bad", "offline", "controlbox offline"]);
-  assert.deepEqual(statusRow([item], { checking: false, empty: "" }).text, "controlbox offline");
+  const item = connectionStatusItem(target, "T3", undefined, true, Date.parse("2026-01-01T00:12:00Z"));
+  assert.deepEqual([item.tone, item.away, item.state, item.label], ["idle", true, "offline · 12m", "controlbox offline"]);
+  const summary = statusRow([item], { checking: false, empty: "" });
+  assert.deepEqual([summary.kind, summary.tone, summary.text, summary.problems], ["ok", "idle", "controlbox offline", 0]);
+  assert.equal(statusBadge(summary), null);
+  // Just under the threshold stays away.
+  assert.equal(connectionStatusItem(target, "T3", undefined, true, Date.parse("2026-01-03T23:59:00Z")).tone, "idle");
+  // Two machines away, beside a healthy connection.
+  const ok = { key: "9", group: "g", name: "OpenCode", tone: "ok", state: "connected", label: "OpenCode connected" };
+  const other = { ...item, key: "5", machine: "airbox" };
+  assert.equal(statusRow([ok, item, other], { checking: false, empty: "" }).text, "2 machines offline");
+  // Still checking another connection wins.
+  assert.equal(statusRow([item, { ...ok, tone: "idle", state: "checking" }], { checking: false, empty: "" }).kind, "checking");
+});
+
+test("a worker offline 3 days or never connected needs a look (yellow); an outdated one is a red problem", () => {
+  const offline = { ...statusWorker, status: "offline", online: false };
+  const [target] = statusTargets([statusMain, offline], (id) => configured.get(id));
+  const stale = connectionStatusItem(target, "T3", undefined, true, Date.parse("2026-01-04T01:00:00Z"));
+  assert.deepEqual([stale.tone, stale.away, stale.state, stale.label], ["need", undefined, "offline · 3d", "controlbox offline for 3d"]);
+  const summary = statusRow([stale], { checking: false, empty: "" });
+  assert.deepEqual([summary.kind, summary.text], ["need", "controlbox offline for 3d"]);
+  assert.deepEqual(statusBadge(summary), { count: 1, tone: "need" });
+  const never = connectionStatusItem({ ...target, machine: { ...offline, os: null } }, "T3", undefined, true);
+  assert.deepEqual([never.tone, never.state, never.label], ["need", "not connected yet", "controlbox's worker never connected"]);
   const outdated = connectionStatusItem({ ...target, machine: { ...statusWorker, status: "needs_update" } }, "T3", undefined, true);
   assert.deepEqual([outdated.tone, outdated.state, outdated.label], ["bad", "needs update", "Stage update required for controlbox's connection"]);
 });
@@ -273,11 +295,9 @@ test("negotiating connections and ready connections waiting for a status read co
   assert.equal(statusRow([negotiating], { checking: false, empty: "" }).kind, "checking");
 });
 
-test("unreachableDetail reports last contact or the server's protocol status reason", () => {
-  const now = Date.parse("2026-01-01T00:05:00Z");
-  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "offline" }, now), ["seen 5m ago"]);
-  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "offline", lastSeenAt: null }, now), ["never seen"]);
-  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "negotiating", statusReason: "Waiting for the worker to finish connecting." }, now), ["Waiting for the worker to finish connecting."]);
-  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "needs_update", statusReason: "Update Stage on the main machine." }, now), ["Update Stage on the main machine."]);
-  assert.deepEqual(unreachableDetail(statusWorker, now), []);
+test("unreachableDetail: none offline (its state says how long), else the server's protocol status reason", () => {
+  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "offline" }), []);
+  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "negotiating", statusReason: "Waiting for the worker to finish connecting." }), ["Waiting for the worker to finish connecting."]);
+  assert.deepEqual(unreachableDetail({ ...statusWorker, status: "needs_update", statusReason: "Update Stage on the main machine." }), ["Update Stage on the main machine."]);
+  assert.deepEqual(unreachableDetail(statusWorker), []);
 });

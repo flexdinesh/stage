@@ -58,12 +58,17 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
   const menu = useMenu();
   const trigger = useRef<HTMLButtonElement>(null);
   const reason = connections.addReason;
+  // Offline, the machine's header already says so: the reason stays on the button's title only.
+  const quiet = machine.status === "offline";
   return (
     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 md:min-h-control">
-      <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={`Add connection on ${machine.label}`} {...menu.triggerProps}>
-        <IconPlus size={14} /> Add connection
-      </Button>
-      {reason === null ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
+      {/* Not every browser shows a disabled button's title, so it sits on a wrapper. */}
+      <span title={quiet && reason !== null ? reason : undefined} className="inline-flex">
+        <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={quiet && reason !== null ? `Add connection on ${machine.label}: ${reason}` : `Add connection on ${machine.label}`} {...menu.triggerProps}>
+          <IconPlus size={14} /> Add connection
+        </Button>
+      </span>
+      {reason === null || quiet ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
       <Menu menu={menu} label={`Add connection on ${machine.label}`} className="bottom-auto max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
         {(connections.options ?? []).map((o) => (
           <MenuItem
@@ -457,13 +462,15 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
 function RecordedRow({ machine, row, isDefault, descriptor, onManage }: { machine: Machine; row: ConnectionRowModel; isDefault: boolean; descriptor: HarnessDescriptor | undefined; onManage: (() => void) | undefined }) {
   const { kindName } = useHarnesses();
   const alert = machineSetupAlert(machine);
+  // Offline, the machine's header carries the state; the row only says it waits for the machine.
+  const offline = machine.status === "offline";
   return (
     <ConnectionRow
       kind={row.harness}
       name={kindName(row.harness)}
       machine={machine}
-      detail={alert ? <MachineText text={alert} machine={machine.label} /> : descriptor?.reason || row.label || `Connection #${row.id}`}
-      chip={{ tone: "idle", label: machineLive(machine) ? "Unavailable" : machineStatusLabel(machine.status) }}
+      detail={offline ? <MachineText text={`waiting for ${machine.label}`} machine={machine.label} /> : alert ? <MachineText text={alert} machine={machine.label} /> : descriptor?.reason || row.label || `Connection #${row.id}`}
+      chip={offline ? null : { tone: "idle", label: machineLive(machine) ? "Unavailable" : machineStatusLabel(machine.status) }}
       {...(onManage === undefined ? {} : { onManage })}
       disconnect={null}
       isDefault={isDefault}

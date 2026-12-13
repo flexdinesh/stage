@@ -7,11 +7,11 @@ import {
   machineKey,
   machineSetupAlert,
   machineSetupState,
-  machineStatusLine,
+  machinePresence,
+  STALE_AFTER_MS,
   osLabel,
   removedMachineOption,
   machineTag,
-  machineTone,
   offlineGuide,
   pairingPhase,
   pairingSteps,
@@ -28,21 +28,28 @@ import {
 const NOW = Date.parse("2026-11-22T10:00:00Z");
 const kindName = (k) => ({ t3: "T3", opencode: "OpenCode" })[k] ?? k;
 const local = { id: 1, label: "This computer", kind: "local", online: true, status: "online", lastSeenAt: null, version: "v1.6.0", connections: [] };
-const desk = { id: 2, label: "desk", kind: "remote", online: false, status: "offline", lastSeenAt: "2026-11-22T09:56:00Z", version: "v1.5.0", connections: [] };
+const desk = { id: 2, label: "desk", kind: "remote", online: false, status: "offline", lastSeenAt: "2026-11-22T09:56:00Z", os: "linux", version: "v1.5.0", connections: [] };
 const conn = (id, harness, machineId) => ({ id, harness, machineId });
 
-test("status line shows worker readiness without comparing builds", () => {
-  assert.equal(machineStatusLine(local, NOW), "online · v1.6.0");
-  assert.equal(machineStatusLine(desk, NOW), "offline · seen 4m ago · v1.5.0");
-  assert.equal(machineStatusLine({ ...desk, lastSeenAt: null, version: null }, NOW), "offline · never seen");
-  const negotiating = { ...desk, status: "negotiating", version: null };
-  const ready = { ...desk, online: true, status: "online" };
-  assert.equal(machineStatusLine(negotiating, NOW), "Negotiating");
-  assert.equal(machineStatusLine({ ...desk, status: "needs_update" }, NOW), "needs update · v1.5.0");
-  assert.equal(machineStatusLine(ready, NOW), "online · v1.5.0");
-  assert.equal(machineTone(ready), "ok");
-  assert.equal(machineTone(negotiating), "idle");
-  assert.equal(machineTone(desk), "idle");
+const ago = (ms) => new Date(NOW - ms).toISOString();
+
+test("presence: online, connecting and version mismatch read as before", () => {
+  assert.deepEqual(machinePresence(local, NOW), { kind: "online", tone: "ok", chip: "online", since: null });
+  assert.deepEqual(machinePresence({ ...desk, online: true, status: "online" }, NOW), { kind: "online", tone: "ok", chip: "online", since: null });
+  assert.deepEqual(machinePresence({ ...desk, status: "negotiating" }, NOW), { kind: "negotiating", tone: "idle", chip: "Negotiating", since: null });
+  assert.deepEqual(machinePresence({ ...desk, status: "needs_update" }, NOW), { kind: "needs_update", tone: "bad", chip: "needs update", since: null });
+});
+
+test("presence: offline is grey while recent, yellow from 3 days or when its worker never connected", () => {
+  assert.equal(STALE_AFTER_MS, 3 * 86_400_000);
+  assert.deepEqual(machinePresence(desk, NOW), { kind: "away", tone: "idle", chip: "offline · 4m", since: "4m" });
+  assert.deepEqual(machinePresence({ ...desk, lastSeenAt: ago(0) }, NOW), { kind: "away", tone: "idle", chip: "offline · 0s", since: "0s" });
+  assert.equal(machinePresence({ ...desk, lastSeenAt: ago(STALE_AFTER_MS - 1) }, NOW).kind, "away");
+  assert.deepEqual(machinePresence({ ...desk, lastSeenAt: ago(STALE_AFTER_MS) }, NOW), { kind: "stale", tone: "need", chip: "offline · 3d", since: "3d" });
+  assert.equal(machinePresence({ ...desk, lastSeenAt: ago(4 * 86_400_000 + 3_600_000) }, NOW).chip, "offline · 4d");
+  assert.deepEqual(machinePresence({ ...desk, lastSeenAt: null }, NOW), { kind: "never", tone: "need", chip: "not connected yet", since: null });
+  // Joined (lastSeenAt set) but never connected: no OS reported yet.
+  assert.equal(machinePresence({ ...desk, os: null }, NOW).kind, "never");
 });
 
 test("countdown is m:ss and stops at 0:00", () => {
@@ -174,6 +181,14 @@ test("update view: a running update hides the actions; a failed run of the targe
   assert.equal(other.line, "Behind the main machine (111111111111)");
 });
 
+test("update view: an offline worker's check waits for it, without repeating that it is offline", () => {
+  const v = updateView({ update: upd({ status: "unknown", target: null, reason: "The machine is offline." }), build: null, status: "offline", label: "airbox" });
+  assert.deepEqual([v.line, v.tone, v.canUpdate], ["Checks when airbox is back.", "idle", false]);
+  // A running update still reads as running.
+  const running = updateView({ update: upd({ last: { target: SHA, state: "running", startedAt: "", exit: 0, channel: "dev" } }), build: devBuild, status: "offline", label: "airbox" });
+  assert.equal(running.tone, "run");
+});
+
 test("update view: other statuses read the server's reason", () => {
   assert.equal(updateView({ update: upd({ status: "up_to_date" }), build: devBuild }).tone, "ok");
   const unknown = updateView({ update: upd({ status: "unknown", target: null, reason: "The machine is offline." }), build: null });
@@ -206,9 +221,9 @@ test("removed machine option shows its OS and last contact", () => {
 
 test("an offline worker's guide starts its service with the CLI it reported", () => {
   const airbox = { ...desk, label: "airbox", os: "linux", cli: "stage-dev", cliInferred: false };
-  const guide = offlineGuide(airbox);
-  assert.equal(guide.lead, "airbox is offline. If its worker stopped, start it on airbox:");
+  const guide = offlineGuide(airbox, NOW);
   assert.equal(guide.start, "stage-dev worker service start");
+  assert.equal(guide.startLead, "If its worker stopped, start it on airbox:");
   assert.deepEqual(guide.more.map((c) => c.command), [
     "stage-dev worker service status",
     "stage-dev worker service logs",
@@ -217,15 +232,30 @@ test("an offline worker's guide starts its service with the CLI it reported", ()
   ]);
   assert.match(guide.reach, /can't reach the main machine\. It reconnects on its own\.$/);
   assert.equal(guide.caveat, null);
-  assert.equal(guide.open, false, "a worker that connected before keeps Still offline? closed");
+});
+
+test("a recently offline worker reads as likely off: calm lead, start command folded under Not coming back?", () => {
+  const guide = offlineGuide({ ...desk, label: "airbox", cli: "stage", cliInferred: false }, NOW);
+  assert.equal(guide.kind, "away");
+  assert.equal(guide.lead, "New work for airbox waits in the backlog and starts when it is back.");
+  assert.deepEqual([guide.folded, guide.toggle, guide.open, guide.offerRemove], [true, "Not coming back?", false, false]);
+});
+
+test("a worker offline 3 days shows the start command, keeps checks closed and offers Remove", () => {
+  const guide = offlineGuide({ ...desk, label: "airbox", lastSeenAt: ago(4 * 86_400_000 + 60_000), cli: "stage", cliInferred: false }, NOW);
+  assert.equal(guide.kind, "stale");
+  assert.equal(guide.lead, "airbox hasn't connected in 4 days. If it should be on, start its worker there:");
+  assert.deepEqual([guide.folded, guide.toggle, guide.open, guide.offerRemove], [false, "Still offline?", false, true]);
 });
 
 test("the offline guide opens for a worker that never connected, flags a guessed CLI and skips linger off Linux", () => {
   const mac = { ...desk, lastSeenAt: null, os: "macos", cli: "stage", cliInferred: true };
-  const guide = offlineGuide(mac);
-  assert.equal(guide.open, true);
+  const guide = offlineGuide(mac, NOW);
+  assert.equal(guide.kind, "never");
+  assert.equal(guide.lead, "desk joined but its worker never connected. Start it on desk:");
+  assert.deepEqual([guide.folded, guide.toggle, guide.open, guide.offerRemove], [false, "Still offline?", true, false]);
   // Joined (lastSeenAt set) but never connected: no OS reported yet.
-  assert.equal(offlineGuide({ ...desk, os: null, cli: "stage", cliInferred: true }).open, true);
+  assert.equal(offlineGuide({ ...desk, os: null, cli: "stage", cliInferred: true }, NOW).open, true);
   assert.match(guide.caveat, /^Assumes Stage's CLI is stage on desk\./);
   assert.equal(guide.more.some((c) => c.command.includes("linger")), false);
   // An OS never reported may be Linux: linger stays.

@@ -43,7 +43,8 @@ export function ConnectionRow({
   name: string;
   machine: Machine;
   detail: ReactNode;
-  chip: { tone: ChipTone; label: string };
+  /** null: no state of its own (its machine's header carries it, as while the machine is offline). */
+  chip: { tone: ChipTone; label: string } | null;
   onManage?: () => void;
   /** The primary button's label: Manage, or Reconnect on a disconnected row. */
   manageLabel?: string;
@@ -64,9 +65,9 @@ export function ConnectionRow({
     if (targeted) row.current?.scrollIntoView({ block: "center" });
   }, [targeted]);
   // A row in trouble (needs login, unreachable, ...) leads with Fix: its setup is where it is repaired.
-  const fix = manageLabel === "Manage" && (chip.tone === "need" || chip.tone === "bad");
+  const fix = manageLabel === "Manage" && (chip?.tone === "need" || chip?.tone === "bad");
   const primaryLabel = fix ? "Fix" : manageLabel;
-  const state = (
+  const state = chip === null ? null : (
     <Chip tone={chip.tone} dot className="shrink-0 justify-self-start">
       {chip.label}
     </Chip>
@@ -90,9 +91,9 @@ export function ConnectionRow({
               {reason}
             </div>
           ) : (
-            <RowButton className="min-w-0 flex-1 items-start gap-2" onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName} aria-describedby={detail ? `${statusDescription}-state ${statusDescription}-reason` : `${statusDescription}-state`}>
+            <RowButton className="min-w-0 flex-1 items-start gap-2" onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName} aria-describedby={[state === null ? null : `${statusDescription}-state`, detail ? `${statusDescription}-reason` : null].filter((id) => id !== null).join(" ") || undefined}>
               <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
-                <span className="flex flex-wrap items-center justify-between gap-2">{title}<span id={`${statusDescription}-state`}>{state}</span></span>
+                <span className="flex flex-wrap items-center justify-between gap-2">{title}{state === null ? null : <span id={`${statusDescription}-state`}>{state}</span>}</span>
                 {reason === null ? null : <span id={`${statusDescription}-reason`}>{reason}</span>}
               </span>
               <span className="mt-0.5 text-muted"><IconStep /></span>
@@ -101,7 +102,7 @@ export function ConnectionRow({
         </div>
         <div className="grid min-h-control min-w-0 flex-1 grid-cols-[minmax(8rem,12rem)_8rem_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pl-3 max-md:hidden">
           {title}
-          {state}
+          {state ?? <span />}
           {reason ?? <span />}
           <div className="flex items-center gap-1.5">
             {onManage === undefined ? null : <Button small variant={fix ? "primary" : "secondary"} onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName}>{primaryLabel}</Button>}
