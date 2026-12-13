@@ -10,6 +10,7 @@ import type { ExecutionConfig, Harness, HarnessConnection } from "../api/types.t
 import { activeOn } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessFields, harnessDefaults } from "./HarnessFields.tsx";
+import { HarnessLabel } from "./HarnessMark.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { Button, Chip, ErrorText, Hint, Muted, Panel, SubHeading } from "./ui.tsx";
 
@@ -37,7 +38,7 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
   const current = prefs.data?.defaultConnectionId ?? null;
   const other = current === null || current === connection.id ? undefined : harnesses.connection(current);
   const otherMachine = other === undefined ? undefined : machines.find((m) => m.id === other.machineId)?.label;
-  const otherName = other === undefined ? null : <>{harnesses.kindName(other.harness)} on {otherMachine === undefined ? "another machine" : <MachineName name={otherMachine} />}</>;
+  const otherName = other === undefined ? null : <><HarnessLabel kind={other.harness} /> on {otherMachine === undefined ? "another machine" : <MachineName name={otherMachine} />}</>;
   if (prefs.data === undefined) return <ErrorText error={prefs.error} />;
   return (
     <div className="flex flex-col gap-1.5" aria-busy={save.isPending}>

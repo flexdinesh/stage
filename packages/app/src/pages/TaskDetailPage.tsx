@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useMachines, useTask } from "../api/queries.ts";
+import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLink } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
@@ -37,10 +37,9 @@ import { treeTaskPath } from "../lib/trees.ts";
 import { isRetired, retiredHint, retiredNotice } from "../lib/harnesses.ts";
 import { configParts } from "../lib/capabilities.ts";
 import { ReplacedChip } from "../components/HarnessName.tsx";
-import { HarnessMark } from "../components/HarnessMark.tsx";
+import { ConnectionLabel, HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
-import { machineTag } from "../lib/machines.ts";
-import { MachineName } from "../components/MachineLabel.tsx";
+import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 export function TaskDetailPage() {
@@ -392,13 +391,11 @@ const WORKSPACE_SOURCE = { pinned: "pinned at launch", chosen: "selected", prima
 
 /** `onChooseHarness`: opens Edit, whose Connection field takes focus first. */
 function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarness: () => void }) {
-  const { kindName, connection } = useHarnesses();
-  const { machines } = useMachines();
   const workspace = task.workspace;
   const creation = task.events.find((event) => event.fromState === null);
   const caps = useConnectionCapabilities(task.connectionId, true, task.workspaceId ? { workspaceId: task.workspaceId } : undefined);
   const launch = configParts(task.executionConfig, caps.data);
-  const machine = machineTag(machines, connection(task.connectionId)?.machineId ?? 0);
+  const [machine] = useConnectionMachines()(task.connectionId === null ? [] : [task.connectionId]);
   const location = workspace == null
     ? (task.bindingId == null ? null : `Binding #${task.bindingId}`)
     : taskWorkspaceLocation(workspace);
@@ -410,9 +407,7 @@ function ConfigPanel({ task, onChooseHarness }: { task: TaskDetail; onChooseHarn
             <NoHarness onChoose={isFullyEditable(task) ? onChooseHarness : null} />
           ) : (
             <HarnessConnectionState connectionId={task.connectionId}>
-              {kindName(task.harness)}
-              {machine === undefined ? null : <> · <MachineName name={machine} /></>}
-              {task.connectionLabel === "" ? null : <span className="text-muted"> {task.connectionLabel}</span>}
+              {task.harness === null ? null : <ConnectionLabel kind={task.harness} machine={machine} label={task.connectionLabel} />}
               {isRetired(task) ? <span className="text-muted"> (replaced)</span> : null}
             </HarnessConnectionState>
           )}
