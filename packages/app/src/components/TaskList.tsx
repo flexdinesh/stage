@@ -356,11 +356,11 @@ export function TaskRow({
 
       <div
         className={cx(
-          "relative z-[2] order-4 col-span-2 flex-wrap items-center gap-1.5 md:order-3 md:col-span-1 md:flex md:justify-end",
+          "relative z-[2] order-4 col-span-2 flex-wrap items-center gap-1.5 md:order-3 md:flex md:justify-end",
           hasActions ? "flex" : "hidden",
           // Phone: beside the title block, or beside the reply line under it; a pending Complete takes the full row
           // (on laptop it spans the state and action columns).
-          confirming !== null ? "max-md:justify-end md:col-span-2 md:col-start-2" : cx("max-md:col-span-1 max-md:justify-end", !phoneLine && "max-md:order-2"),
+          confirming !== null ? "max-md:justify-end md:col-span-2 md:col-start-2" : cx("max-md:col-span-1 max-md:justify-end md:col-span-1", !phoneLine && "max-md:order-2"),
           !phoneActions && "max-md:hidden",
         )}
       >
