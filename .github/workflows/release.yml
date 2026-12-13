@@ -1,4 +1,5 @@
-# Manual release (docs/release.md). Run it from the Actions tab on main. The
+# Manual release (docs/release.md). Run it from the Actions tab on main,
+# optionally with a commit on main to release (default: the head of main). The
 # version is computed (`mise run release:next`: MAJOR.MINOR from the VERSION
 # file, the next patch from the tags, via svu); it builds that exact commit
 # with `mise run release` (the same command as a local release), verifies
@@ -6,12 +7,18 @@
 # on the commit. There are no push, tag or pull request triggers and no
 # secrets.
 name: release
-# Dispatch events carry no commit message, so the title shows the SHA; the
-# run summary shows the version and commit subject.
-run-name: release ${{ github.sha }}
+# Dispatch events carry no commit message, so the title shows the requested
+# commit (or main's SHA); the run summary shows the version and commit subject.
+run-name: release ${{ inputs.commit || github.sha }}
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit SHA on main to release (empty releases the head of main)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -32,6 +39,30 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Before mise, so the tools come from the released commit's mise.toml.
+      - name: Check out the requested commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [ -n "$COMMIT" ]; then
+            case "$COMMIT" in
+              *[!0-9a-f]*) echo "commit must be a hex SHA, not '$COMMIT'"; exit 1 ;;
+            esac
+            [ "${#COMMIT}" -ge 7 ] && [ "${#COMMIT}" -le 40 ] || { echo "commit must be 7 to 40 hex digits"; exit 1; }
+            sha=$(git rev-parse -q --verify "$COMMIT^{commit}") || { echo "unknown or ambiguous commit $COMMIT"; exit 1; }
+            git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || { echo "$sha is not on main"; exit 1; }
+            # Never release a commit older than the latest release (a rollback
+            # under a new version); same tag sort as scripts/release.sh.
+            num='(0|[1-9][0-9]*)'
+            top=$(git tag --list 'v*' | grep -E "^v$num\.$num\.$num\$" | sed 's/^v//' \
+              | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 || true)
+            if [ -n "$top" ]; then
+              git merge-base --is-ancestor "v$top" "$sha" || { echo "$sha is older than the latest release v$top"; exit 1; }
+            fi
+            git checkout -q --detach "$sha"
+          fi
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
 
       - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
@@ -73,4 +104,4 @@ jobs:
           dir=".scratch/release/v$VERSION"
           [ -f "$dir/stage-release.json" ] || { echo "no build for v$VERSION in $dir"; exit 1; }
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --latest \
-            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes "$dir"/*
+            --target "$RELEASE_SHA" --title "v$VERSION" --generate-notes "$dir"/*
