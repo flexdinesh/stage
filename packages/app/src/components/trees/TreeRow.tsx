@@ -141,13 +141,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             {marks.length === 0 ? null : (
               <>
                 {" "}
-                <HarnessMarks kinds={marks} className="align-[-1px]" />
+                <HarnessMarks kinds={marks} />
               </>
             )}
             {machines.length === 0 ? null : (
               <>
                 {" "}
-                <MachinesLabel machines={machines} className="align-[-1px]" />
+                <MachinesLabel machines={machines} />
               </>
             )}
           </span>
