@@ -20,6 +20,22 @@ export const STYLE_OPTIONS: readonly { value: AppIconStyle; label: string; short
 
 export const MAX_INITIALS = 3;
 
+/** The app's own name; a server's optional suffix follows it ("Stage · work"). */
+export const APP_NAME = "Stage";
+/** The server caps the suffix at this many characters. */
+export const MAX_NAME_SUFFIX = 32;
+
+/** The suffix as the server stores it: trimmed, runs of whitespace as one space. */
+export function normalizeSuffix(input: string): string {
+  return input.split(/\s+/).filter((w) => w !== "").join(" ");
+}
+
+/** The app name for a suffix: "Stage", or "Stage · work". */
+export function appName(suffix: string): string {
+  const s = normalizeSuffix(suffix);
+  return s === "" ? APP_NAME : `${APP_NAME} · ${s}`;
+}
+
 /** Initials as typed: uppercase A-Z and 0-9 only, at most three. */
 export function cleanInitials(input: string): string {
   return input

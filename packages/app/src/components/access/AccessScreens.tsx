@@ -9,7 +9,7 @@ import { Alert, Button, Field, Input, Muted, PageHeader, SkeletonRows } from "..
 
 export function AccessFrame({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} · stage`;
+    document.title = `${title} · Stage`;
   }, [title]);
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[432px] flex-col px-4 pt-[clamp(36px,14vh,144px)] pb-8 sm:px-6">

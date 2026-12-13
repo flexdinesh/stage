@@ -50,22 +50,32 @@ func TestAppIconRoutes(t *testing.T) {
 		}
 		return m.Name, m.Icons[0].Src
 	}
+	put := func(path, body string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPut, base+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("PUT %s %d", path, res.StatusCode)
+		}
+	}
 	name, src := manifest()
-	if name != "stage" || !strings.Contains(src, "?v=") {
+	if name != "Stage" || !strings.Contains(src, "?v=") {
 		t.Fatalf("stock manifest %q %q", name, src)
 	}
-	req, _ := http.NewRequest(http.MethodPut, base+"/api/appearance/icon", strings.NewReader(`{"style":"tile","color":"teal","initials":""}`))
-	req.Header.Set("Content-Type", "application/json")
-	res, err := hc.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 200 {
-		t.Fatalf("PUT icon %d", res.StatusCode)
-	}
-	if name2, src2 := manifest(); !strings.HasPrefix(name2, "stage · ") || src2 == src {
+	// A customized icon changes the files, not the name.
+	put("/api/appearance/icon", `{"style":"tile","color":"teal","initials":""}`)
+	name2, src2 := manifest()
+	if name2 != "Stage" || src2 == src {
 		t.Fatalf("customized manifest %q %q", name2, src2)
+	}
+	put("/api/appearance/name", `{"suffix":" work "}`)
+	if name3, src3 := manifest(); name3 != "Stage · work" || src3 == src2 {
+		t.Fatalf("named manifest %q %q", name3, src3)
 	}
 	if err := i.stop(t); err != nil {
 		t.Fatal(err)

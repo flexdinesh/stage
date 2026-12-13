@@ -141,11 +141,12 @@ test("the current name falls back to the route until the page names itself", () 
   assert.equal(currentName(h), "task 12");
   h = labelCurrent(h, "/tasks/12", "Fix login redirect");
   assert.equal(currentName(h), "Fix login redirect");
-  assert.equal(documentTitle(currentName(h)), "Fix login redirect · stage");
-  assert.equal(documentTitle(null), "stage");
-  assert.equal(documentTitle(currentName(h), "controlbox"), "controlbox · Fix login redirect · stage");
-  assert.equal(documentTitle(null, "controlbox"), "controlbox · stage");
-  assert.equal(documentTitle(null, ""), "stage");
+  assert.equal(documentTitle(currentName(h)), "Fix login redirect · Stage");
+  assert.equal(documentTitle(null), "Stage");
+  // A server's suffix ends the title, after the page name.
+  assert.equal(documentTitle(currentName(h), "Stage · work"), "Fix login redirect · Stage · work");
+  assert.equal(documentTitle(null, "Stage · work"), "Stage · work");
+  assert.equal(documentTitle(null, ""), "Stage");
 });
 
 test("a push to a new page starts unnamed; a push to the URL already shown keeps its name", () => {

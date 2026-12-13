@@ -92,6 +92,16 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	76: {{name: "machines read no fingerprint and unknown OS; fingerprints unique; codes target removed machines", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0076MachineIdentity}},
 	77: {{name: "machines read no reported CLI; the rest of the row kept", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0077MachineCLI}},
 	78: {{name: "the installation keeps the stock app icon; styles checked", seed: seedV0032(`INSERT INTO machines(id,label,version) VALUES(2,'worker','1.2.3')`), check: checkV0078AppIcon}},
+	79: {{name: "the installation reads no app name suffix; its icon kept", seed: seedV0032(`UPDATE preferences SET icon_style='badge',icon_color='lemon',icon_initials='CB' WHERE id=1`), check: checkV0079AppNameSuffix}},
+}
+
+// checkV0079AppNameSuffix: no suffix (even with a customized icon); the
+// icon kept; a suffix can be stored.
+func checkV0079AppNameSuffix(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantPGRows(t, pool, `SELECT id || '|' || icon_style || '|' || icon_color || '|' || icon_initials || '|' || app_name_suffix FROM preferences`, "1|badge|lemon|CB|")
+	seedV0032(`UPDATE preferences SET app_name_suffix='work' WHERE id=1`)(t, pool)
+	wantPGRows(t, pool, `SELECT app_name_suffix FROM preferences`, "work")
 }
 
 // checkV0078AppIcon: the installation reads the stock icon (Ink, derived

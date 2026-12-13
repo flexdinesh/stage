@@ -517,7 +517,8 @@ func Run(ctx context.Context, o Options) error {
 	for _, p := range appicon.Paths {
 		mux.Handle(p, icons)
 	}
-	mux.Handle("/", webui.Handler())
+	// The page names the app as the manifest does.
+	mux.Handle("/", webui.Handler(api.LoadAppName(database, api.DevServer(cfg))))
 
 	handler := http.Handler(mux)
 	if localAgent != nil {

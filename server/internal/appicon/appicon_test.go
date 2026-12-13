@@ -49,15 +49,16 @@ func TestNormalize(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	def := Resolve(Settings{Style: StyleDefault, Color: "teal"}, "controlbox", false)
-	if def.Customized || def.Name() != "stage" || def.Swatch.ID != "ink" || def.Initials != "" {
+	if def.Customized || def.Name() != "Stage" || def.Swatch.ID != "ink" || def.Initials != "" {
 		t.Errorf("default = %+v", def)
 	}
 	dev := Resolve(Settings{Style: StyleDefault}, "controlbox", true)
-	if dev.Customized || dev.Name() != "stage" || dev.Swatch.ID != "lemon" || dev.Initials != "DEV" || dev.Style != StyleTileBadge {
+	if dev.Customized || dev.Name() != "Stage" || dev.Swatch.ID != "lemon" || dev.Initials != "DEV" || dev.Style != StyleTileBadge {
 		t.Errorf("dev default = %+v", dev)
 	}
 	tile := Resolve(Settings{Style: StyleTile, Color: "teal", Initials: "XY"}, " controlbox ", true)
-	if !tile.Customized || tile.Name() != "stage · controlbox" || tile.Initials != "" {
+	// A customized icon no longer names the machine.
+	if !tile.Customized || tile.Name() != "Stage" || tile.Initials != "" {
 		t.Errorf("tile = %+v (%s)", tile, tile.Name())
 	}
 	badge := Resolve(Settings{Style: StyleBadge, Color: "cobalt"}, "studio", false)
@@ -71,9 +72,35 @@ func TestResolve(t *testing.T) {
 	if badge.Version() == own.Version() || badge.Version() != Resolve(Settings{Style: StyleBadge, Color: "cobalt"}, "studio", false).Version() {
 		t.Error("version must follow the drawing and be stable")
 	}
-	renamed := Resolve(Settings{Style: StyleTile, Color: "teal"}, "renamed", false)
-	if renamed.Version() == tile.Version() {
-		t.Error("a rename changes the app name, so the version")
+	named := tile
+	named.Suffix = "work"
+	if named.Name() != "Stage · work" || named.Version() == tile.Version() {
+		t.Errorf("a suffix names the app and changes the version: %q", named.Name())
+	}
+	plain := Resolve(Settings{Style: StyleDefault}, "controlbox", false)
+	plain.Suffix = "work"
+	if plain.Name() != "Stage · work" {
+		t.Errorf("default icon with a suffix = %q", plain.Name())
+	}
+}
+
+func TestNormalizeSuffix(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                       "",
+		"   ":                    "",
+		" work ":                 "work",
+		"dee's   mac\tmini":      "dee's mac mini",
+		"stage.local.deebox.xyz": "stage.local.deebox.xyz",
+		strings.Repeat("é", 32):  strings.Repeat("é", 32),
+	} {
+		if got, err := NormalizeSuffix(in); err != nil || got != want {
+			t.Errorf("NormalizeSuffix(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{strings.Repeat("x", 33), "a\x00b", "bell\a"} {
+		if _, err := NormalizeSuffix(bad); err == nil {
+			t.Errorf("NormalizeSuffix(%q) accepted", bad)
+		}
 	}
 }
 
@@ -131,6 +158,7 @@ func TestFavicon(t *testing.T) {
 
 func TestHandler(t *testing.T) {
 	ic := Resolve(Settings{Style: StyleTile, Color: "teal"}, "controlbox", false)
+	ic.Suffix = "work"
 	h := Handler(func(context.Context) (Icon, error) { return ic, nil })
 	for _, p := range Paths {
 		rec := httptest.NewRecorder()
@@ -157,7 +185,7 @@ func TestHandler(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "stage · controlbox" || len(m.Icons) != 3 || !strings.HasSuffix(m.Icons[0].Src, "?v="+ic.Version()) {
+	if m.Name != "Stage · work" || len(m.Icons) != 3 || !strings.HasSuffix(m.Icons[0].Src, "?v="+ic.Version()) {
 		t.Errorf("manifest = %+v", m)
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/manifest+json" {

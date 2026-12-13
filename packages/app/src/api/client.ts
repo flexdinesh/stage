@@ -437,6 +437,7 @@ export function createApi(transport: Transport) {
       apiFetch<Preferences>("/preferences/notifications", { method: "PUT", body: { events } }),
     appIcon: () => apiFetch<AppIcon>("/appearance/icon"),
     setAppIcon: (body: AppIconSettings) => apiFetch<AppIcon>("/appearance/icon", { method: "PUT", body }),
+    setAppName: (suffix: string) => apiFetch<AppIcon>("/appearance/name", { method: "PUT", body: { suffix } }),
 
 
     pushConfig: () => apiFetch<PushConfig>("/push/config"),

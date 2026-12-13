@@ -18,7 +18,8 @@ func DevServer(cfg config.Config) bool {
 }
 
 // LoadAppIcon resolves the stored app icon against the local machine's
-// label: what the public icon files and the manifest draw.
+// label, with the app name suffix: what the public icon files, the manifest
+// and the page's title draw.
 func LoadAppIcon(store *db.Store, dev bool) func(context.Context) (appicon.Icon, error) {
 	return func(ctx context.Context) (appicon.Icon, error) {
 		icon, _, _, err := loadAppIcon(ctx, store, dev)
@@ -35,8 +36,24 @@ func loadAppIcon(ctx context.Context, store *db.Store, dev bool) (appicon.Icon, 
 	if err != nil {
 		return appicon.Icon{}, appicon.Settings{}, "", err
 	}
+	suffix, err := store.GetAppNameSuffix(ctx)
+	if err != nil {
+		return appicon.Icon{}, appicon.Settings{}, "", err
+	}
 	settings := appicon.Settings{Style: appicon.Style(row.Style), Color: row.Color, Initials: row.Initials}
-	return appicon.Resolve(settings, m.Label, dev), settings, m.Label, nil
+	icon := appicon.Resolve(settings, m.Label, dev)
+	icon.Suffix = suffix
+	return icon, settings, m.Label, nil
+}
+
+// LoadAppName is the app name ("Stage", or "Stage · <suffix>"), for the
+// page's title.
+func LoadAppName(store *db.Store, dev bool) func(context.Context) (string, error) {
+	load := LoadAppIcon(store, dev)
+	return func(ctx context.Context) (string, error) {
+		icon, err := load(ctx)
+		return icon.Name(), err
+	}
 }
 
 // appIconJSON is GET/PUT /api/appearance/icon: the stored choice, what it
@@ -51,8 +68,12 @@ type appIconJSON struct {
 	// with a DEV badge on a development server), for previews.
 	DefaultDrawn drawnJSON `json:"defaultDrawn"`
 	Customized   bool      `json:"customized"`
-	Label        string    `json:"label"`
-	// Name is the app name: "stage", or "stage · <label>" while customized.
+	// Label is the local machine's label: what blank initials derive from,
+	// and the suggested app name suffix.
+	Label string `json:"label"`
+	// NameSuffix is the optional app name suffix ("" when unset).
+	NameSuffix string `json:"nameSuffix"`
+	// Name is the app name: "Stage", or "Stage · <suffix>".
 	Name    string           `json:"name"`
 	Version string           `json:"version"`
 	CanEdit bool             `json:"canEdit"`
@@ -78,7 +99,7 @@ func (s *server) appIconResponse(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := appIconJSON{
 		Settings: settings, AutoInitials: appicon.Initials(label),
-		Customized: icon.Customized, Label: label, Name: icon.Name(), Version: icon.Version(),
+		Customized: icon.Customized, Label: label, NameSuffix: icon.Suffix, Name: icon.Name(), Version: icon.Version(),
 		CanEdit: s.canEditAppIcon(r), Styles: appicon.Styles, Palette: appicon.Palette,
 		Drawn: drawn(icon), DefaultDrawn: drawn(appicon.Resolve(appicon.Settings{Style: appicon.StyleDefault}, label, dev)),
 	}
@@ -111,6 +132,25 @@ func (s *server) putAppIcon(w http.ResponseWriter, r *http.Request) error {
 		return db.Invalid("%s", err.Error())
 	}
 	if _, err := s.Store.SetAppIcon(r.Context(), db.AppIcon{Style: string(settings.Style), Color: settings.Color, Initials: settings.Initials}); err != nil {
+		return err
+	}
+	return s.appIconResponse(w, r)
+}
+
+// putAppName: body {"suffix"}; "" names the app plain "Stage". Admin-only on
+// a shared server (adminRoute). Answers like GET /api/appearance/icon.
+func (s *server) putAppName(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Suffix string `json:"suffix"`
+	}
+	if err := decodeStrict(r, &body); err != nil {
+		return err
+	}
+	suffix, err := appicon.NormalizeSuffix(body.Suffix)
+	if err != nil {
+		return db.Invalid("%s", err.Error())
+	}
+	if _, err := s.Store.SetAppNameSuffix(r.Context(), suffix); err != nil {
 		return err
 	}
 	return s.appIconResponse(w, r)

@@ -2,10 +2,13 @@
 package webui
 
 import (
+	"context"
 	"embed"
 	"errors"
+	"html"
 	"io/fs"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -14,7 +17,9 @@ var dist embed.FS
 
 // Handler serves static files from dist, falling back to index.html for client
 // routes. With an empty dist (dev: Vite serves the UI) it returns a hint.
-func Handler() http.Handler {
+// appName names the app in index.html's <title> and iOS Home Screen title
+// (DESIGN.md "Brand mark"); on an error the built name stays.
+func Handler(appName func(context.Context) (string, error)) http.Handler {
 	root, err := fs.Sub(dist, "dist")
 	if err != nil {
 		panic(err) // embed path is static; cannot fail
@@ -41,6 +46,28 @@ func Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(index)
+		page := index
+		if name, err := appName(r.Context()); err == nil {
+			page = Named(index, name)
+		}
+		_, _ = w.Write(page)
+	})
+}
+
+var (
+	titleTag   = regexp.MustCompile(`<title>[^<]*</title>`)
+	appleTitle = regexp.MustCompile(`(<meta name="apple-mobile-web-app-title" content=")[^"]*(")`)
+)
+
+// Named sets the page's <title> and its apple-mobile-web-app-title (iOS
+// reads it ahead of the manifest when adding to the Home Screen) to name.
+func Named(index []byte, name string) []byte {
+	esc := []byte(html.EscapeString(name))
+	out := titleTag.ReplaceAllFunc(index, func([]byte) []byte {
+		return append(append([]byte("<title>"), esc...), "</title>"...)
+	})
+	return appleTitle.ReplaceAllFunc(out, func(m []byte) []byte {
+		sub := appleTitle.FindSubmatch(m)
+		return append(append(append([]byte{}, sub[1]...), esc...), sub[2]...)
 	})
 }

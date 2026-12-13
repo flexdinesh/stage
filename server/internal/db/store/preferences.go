@@ -20,14 +20,18 @@ type AppIconRow struct {
 	Initials string
 }
 
-// Preferences stores the installation default connection and app icon, and
-// per-user notification filters.
+// Preferences stores the installation default connection, app icon and app
+// name suffix, and per-user notification filters.
 type Preferences interface {
 	Get(ctx context.Context, userID int64) (PreferencesRow, error)
 	SetNotifyEvents(ctx context.Context, userID int64, events []string) error
 	SetDefaultConnection(ctx context.Context, id *int64) error
 	AppIcon(ctx context.Context) (AppIconRow, error)
 	SetAppIcon(ctx context.Context, icon AppIconRow) error
+	// AppNameSuffix is the optional app name suffix ("" names the app
+	// "Stage").
+	AppNameSuffix(ctx context.Context) (string, error)
+	SetAppNameSuffix(ctx context.Context, suffix string) error
 }
 
 // User is a person who creates work. Sign-in identities (identities table)

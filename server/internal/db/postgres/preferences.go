@@ -55,3 +55,14 @@ func (r preferences) SetAppIcon(ctx context.Context, a store.AppIconRow) error {
 		a.Style, a.Color, a.Initials)
 	return err
 }
+
+func (r preferences) AppNameSuffix(ctx context.Context) (string, error) {
+	var suffix string
+	err := r.QueryRow(ctx, `SELECT app_name_suffix FROM preferences WHERE id = 1`).Scan(&suffix)
+	return suffix, err
+}
+
+func (r preferences) SetAppNameSuffix(ctx context.Context, suffix string) error {
+	_, err := r.Exec(ctx, `UPDATE preferences SET app_name_suffix = $1, updated_at = `+nowSQL+` WHERE id = 1`, suffix)
+	return err
+}

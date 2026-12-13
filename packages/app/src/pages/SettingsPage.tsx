@@ -324,7 +324,7 @@ function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: ReactN
   );
 }
 
-/** /settings: the user, appearance (theme, app icon), Info and Agents. New-task defaults live with each connection (Connections). */
+/** /settings: the user, appearance (theme, app identity), Info and Agents. New-task defaults live with each connection (Connections). */
 export function SettingsGeneralPage() {
   const shared = useSharedAccount();
   return (

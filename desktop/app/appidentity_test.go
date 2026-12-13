@@ -190,13 +190,14 @@ func TestFetchAppIconOverSocket(t *testing.T) {
 }
 
 func TestWindowTitle(t *testing.T) {
-	if got := windowTitle("stage"); got != appName {
-		t.Errorf("stock title %q, want %q", got, appName)
+	// The bare server name keeps the app's own (Stage Dev for this build);
+	// an older server answers in lowercase.
+	for _, name := range []string{"Stage", "stage", ""} {
+		if got := windowTitle(name); got != appName {
+			t.Errorf("windowTitle(%q) = %q, want %q", name, got, appName)
+		}
 	}
-	if got := windowTitle(""); got != appName {
-		t.Errorf("empty title %q", got)
-	}
-	if got := windowTitle("stage · controlbox"); got != "stage · controlbox" {
-		t.Errorf("customized title %q", got)
+	if got := windowTitle("Stage · work"); got != "Stage · work" {
+		t.Errorf("named title %q", got)
 	}
 }
