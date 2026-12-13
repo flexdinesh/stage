@@ -85,7 +85,8 @@ func TestOnlyTestsEnableTeams(t *testing.T) {
 
 // The one-time Teams reconciliation runs only at Teams v1 startup in
 // serve.run until cutover (docs/storage.md "Teams"): no other production
-// file calls Store.ReconcileTeams.
+// file calls Store.ReconcileTeams. The storetest contract suite (non-test
+// files that only tests run) may.
 func TestOnlyTeamsStartupReconciles(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
@@ -107,6 +108,9 @@ func TestOnlyTeamsStartupReconciles(t *testing.T) {
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
+		}
+		if filepath.ToSlash(filepath.Dir(rel)) == "internal/db/storetest" {
+			return nil
 		}
 		f, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
 		if err != nil {
