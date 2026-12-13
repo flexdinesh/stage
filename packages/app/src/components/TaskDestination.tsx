@@ -4,6 +4,7 @@ import { keys, useHarnesses, useMachines } from "../api/queries.ts";
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
 import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
 import { age, relativeTime } from "../lib/format.ts";
+import { machinePresence } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import { availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine } from "../lib/taskForm.ts";
 import { addedChoice } from "../lib/workspaceAdd.ts";
@@ -107,12 +108,15 @@ export function useTaskDestination({ initialConnection, initialWorkspace, allowP
   const machineLabel = (c: HarnessConnection) => machineOf(c)?.label || `Machine #${c.machineId}`;
   const describe = (c: HarnessConnection): ComboboxOption => {
     const now = availability(c);
-    const seen = now.kind === "offline" && now.lastSeenAt !== null ? `last seen ${relativeTime(now.lastSeenAt)}` : null;
-    const detail = [c.label, seen].filter((part) => part !== null && part !== "").join(" · ");
+    const host = machineOf(c);
+    // Offline: how long ("offline · 4d"), yellow once it needs a look; a connecting machine reads plain offline.
+    const presence = now.kind === "offline" && host !== undefined ? machinePresence(host) : null;
+    const offlineChip = presence !== null && presence.kind !== "negotiating" ? presence.chip : "offline";
     return {
-      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: detail || undefined,
+      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: c.label || undefined,
       icon: <HarnessMark kind={c.harness} size={14} label={false} />,
-      chip: now.kind === "offline" ? "offline" : c.id === initialConnection && allowPrefill ? "default" : undefined,
+      chip: now.kind === "offline" ? offlineChip : c.id === initialConnection && allowPrefill ? "default" : undefined,
+      chipTone: presence?.tone === "need" ? "need" : undefined,
     };
   };
   const connectionOptions = [

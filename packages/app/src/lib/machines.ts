@@ -10,9 +10,6 @@ export const LOCAL_MACHINE_ID = 1;
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** The machine's marker tone: ok while online, idle otherwise. */
-export const machineTone = (m: Pick<Machine, "status">): "ok" | "idle" => (m.status === "online" ? "ok" : "idle");
-
 const MACHINE_STATUS_LABEL: Record<Machine["status"], string> = {
   online: "online",
   offline: "offline",
@@ -22,12 +19,49 @@ const MACHINE_STATUS_LABEL: Record<Machine["status"], string> = {
 
 export const machineStatusLabel = (status: Machine["status"]): string => MACHINE_STATUS_LABEL[status];
 
-/** Mono status line: "online · v1.6.0", "offline · seen 4m ago · v1.5.0", "offline · never seen". */
-export function machineStatusLine(m: Pick<Machine, "status" | "lastSeenAt" | "version">, now: number = Date.now()): string {
-  const parts = [machineStatusLabel(m.status)];
-  if (m.status === "offline") parts.push(m.lastSeenAt === null ? "never seen" : `seen ${relativeTime(m.lastSeenAt, now)}`);
-  if (m.version !== null) parts.push(m.version);
-  return parts.join(" · ");
+/**
+ * A worker offline this long reads as a problem; shorter, it is likely asleep or shut down (a laptop over a long
+ * weekend). Stage cannot tell a machine that is off from one whose worker broke: both just stop connecting.
+ */
+export const STALE_AFTER_MS = 3 * 86_400_000;
+
+/**
+ * How a machine's presence reads. away: offline under STALE_AFTER_MS, expected. stale: offline longer. never: its
+ * worker joined but never connected (no contact, or no OS reported yet; an older worker never reports one).
+ */
+export type MachinePresenceKind = "online" | "away" | "stale" | "never" | "negotiating" | "needs_update";
+
+export interface MachinePresence {
+  kind: MachinePresenceKind;
+  /** Chip and marker tone: grey while away, yellow once it needs a look, red only for a Stage version mismatch. */
+  tone: "ok" | "idle" | "need" | "bad";
+  /** Chip text: "online", "offline · 12m", "offline · 4d", "not connected yet". */
+  chip: string;
+  /** How long it has been offline ("12m", "4d"); null unless away or stale. */
+  since: string | null;
+}
+
+/** Compact time since iso, one unit: "45s", "12m", "3h", "4d". */
+function sinceShort(iso: string, now: number): string {
+  const rel = relativeTime(iso, now);
+  return rel === "now" ? "0s" : rel.replace(/ ago$/, "");
+}
+
+/** The machine's presence at now; a worker's time offline comes from its last contact (lastSeenAt tracks it live). */
+export function machinePresence(m: Pick<Machine, "kind" | "status" | "lastSeenAt" | "os">, now: number = Date.now()): MachinePresence {
+  if (m.kind === "local" || m.status === "online") return { kind: "online", tone: "ok", chip: "online", since: null };
+  if (m.status === "negotiating") return { kind: "negotiating", tone: "idle", chip: machineStatusLabel(m.status), since: null };
+  if (m.status === "needs_update") return { kind: "needs_update", tone: "bad", chip: machineStatusLabel(m.status), since: null };
+  if (m.lastSeenAt === null || m.os === null) return { kind: "never", tone: "need", chip: "not connected yet", since: null };
+  const since = sinceShort(m.lastSeenAt, now);
+  const stale = now - Date.parse(m.lastSeenAt) >= STALE_AFTER_MS;
+  return { kind: stale ? "stale" : "away", tone: stale ? "need" : "idle", chip: `offline · ${since}`, since };
+}
+
+/** Whole days since iso: "4 days" (a stale machine is offline at least three). */
+function daysSince(iso: string, now: number): string {
+  const n = Math.max(0, Math.floor((now - Date.parse(iso)) / 86_400_000));
+  return `${n} day${n === 1 ? "" : "s"}`;
 }
 
 /** Remaining time on a pairing code as m:ss ("0:00" once past). */
@@ -166,22 +200,32 @@ export interface WorkerCommand {
 
 /** How to bring an offline worker back, run on that machine (Settings Connections). */
 export interface OfflineGuide {
+  kind: "away" | "stale" | "never";
   lead: string;
   /** Starts the worker service: the usual fix. */
   start: string;
-  /** Checks and alternatives under "Still offline?". */
+  /** The start command sits under the disclosure with the checks, introduced by startLead (away: likely just off). */
+  folded: boolean;
+  /** Introduces a folded start command. */
+  startLead: string;
+  /** The disclosure's label. */
+  toggle: string;
+  /** Checks and alternatives under the disclosure. */
   more: WorkerCommand[];
   /** Why a running worker can stay offline. */
   reach: string;
   /** Says the CLI name is a guess; null when the worker reported it. */
   caveat: string | null;
-  /** "Still offline?" starts open: its worker likely never connected (joined, service never started). */
+  /** The disclosure starts open: its worker likely never connected (joined, service never started). */
   open: boolean;
+  /** Offer Remove beside the checks: silent long enough that it may be retired. */
+  offerRemove: boolean;
 }
 
-/** The offline guide of a remote machine that is offline; null otherwise. */
-export function offlineGuide(m: Pick<Machine, "kind" | "status" | "label" | "cli" | "cliInferred" | "os" | "lastSeenAt">): OfflineGuide | null {
+/** The offline guide of a remote machine that is offline; null otherwise. Its tone follows machinePresence. */
+export function offlineGuide(m: Pick<Machine, "kind" | "status" | "label" | "cli" | "cliInferred" | "os" | "lastSeenAt">, now: number = Date.now()): OfflineGuide | null {
   if (m.kind !== "remote" || m.status !== "offline") return null;
+  const presence = machinePresence(m, now);
   const cli = m.cli;
   const more: WorkerCommand[] = [
     { label: "check", command: `${cli} worker service status` },
@@ -190,15 +234,20 @@ export function offlineGuide(m: Pick<Machine, "kind" | "status" | "label" | "cli
   ];
   // Lingering is a systemd user manager setting: Linux, or an OS the worker never reported.
   if (m.os === null || m.os === "linux") more.push({ label: "after logout", command: `${cli} worker service linger on` });
-  return {
-    lead: `${m.label} is offline. If its worker stopped, start it on ${m.label}:`,
+  const base = {
     start: `${cli} worker service start`,
+    startLead: `If its worker stopped, start it on ${m.label}:`,
     more,
     reach: `If it runs but stays offline, ${m.label} can't reach the main machine. It reconnects on its own.`,
     caveat: m.cliInferred ? `Assumes Stage's CLI is ${cli} on ${m.label}. If you installed it under another name, use that.` : null,
-    // A join records lastSeenAt; the OS arrives only once the worker connects (an older worker never reports one).
-    open: m.lastSeenAt === null || m.os === null,
   };
+  if (presence.kind === "away") {
+    return { ...base, kind: "away", lead: `New work for ${m.label} waits in the backlog and starts when it is back.`, folded: true, toggle: "Not coming back?", open: false, offerRemove: false };
+  }
+  if (presence.kind === "stale" && m.lastSeenAt !== null) {
+    return { ...base, kind: "stale", lead: `${m.label} hasn't connected in ${daysSince(m.lastSeenAt, now)}. If it should be on, start its worker there:`, folded: false, toggle: "Still offline?", open: false, offerRemove: true };
+  }
+  return { ...base, kind: "never", lead: `${m.label} joined but its worker never connected. Start it on ${m.label}:`, folded: false, toggle: "Still offline?", open: true, offerRemove: false };
 }
 
 /** The Add machine steps on the machine to add, from the pairing (POST /api/machines/pairings). */
@@ -241,7 +290,7 @@ export interface UpdateView {
 }
 
 /** The update line, tone and actions of machine m (null for the local machine). */
-export function updateView(m: Pick<Machine, "update" | "build">): UpdateView | null {
+export function updateView(m: Pick<Machine, "update" | "build" | "status" | "label">): UpdateView | null {
   const u = m.update;
   if (u === null) return null;
   const last = u.last;
@@ -249,6 +298,8 @@ export function updateView(m: Pick<Machine, "update" | "build">): UpdateView | n
   const updatable = m.build?.updatable === true;
   const view: UpdateView = { line: "", tone: "idle", running, canUpdate: false, canPick: updatable && !running };
   if (running) return { ...view, line: `Updating to ${shortRef(last.target)}…`, tone: "run" };
+  // The header already says it is offline; the update check simply waits for it.
+  if (m.status === "offline") return { ...view, line: `Checks when ${m.label} is back.` };
   const failed = last !== null && (last.state === "failed" || last.state === "rolled_back") && last.target === u.target;
   switch (u.status) {
     case "up_to_date":

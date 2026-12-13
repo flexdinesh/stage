@@ -3,8 +3,7 @@
 // reading and the shapes every harness's reader returns. A harness's own reader lives with it (src/harnesses/).
 import type { ConnectionPhase, Harness, HarnessConnection, HarnessStatus, Machine } from "../api/types.ts";
 import { connectedRows, connectionRows } from "./connectionRows.ts";
-import { relativeTime } from "./format.ts";
-import { machineSetupAlert, machineSetupState, machineStatusLabel } from "./machines.ts";
+import { machinePresence, machineSetupAlert, machineSetupState, machineStatusLabel } from "./machines.ts";
 import type { StatusItem } from "./status.ts";
 
 /** A status query as the control reads it; a data-less query returns to pending on every refetch, so only the first counts as checking. */
@@ -115,7 +114,7 @@ export function liveChip(summary: Pick<HarnessSummary, "tone" | "state" | "label
 export interface StatusTarget {
   connectionId: number;
   harness: Harness;
-  machine: Pick<Machine, "id" | "kind" | "label" | "status" | "statusReason" | "lastSeenAt">;
+  machine: Pick<Machine, "id" | "kind" | "label" | "status" | "statusReason" | "lastSeenAt" | "os">;
 }
 
 /** Every machine's set-up connections (its connected Settings rows; disconnected ones are not), in machine order. */
@@ -128,15 +127,20 @@ export function statusTargets(
 
 /**
  * A connection's status item. With `grouped` (two or more machines) its section is its machine and its sentence names
- * the machine; otherwise one Harnesses section, as on a single machine. Negotiation counts as checking. An offline
- * machine or protocol mismatch is a red problem. `summary`: the live read on a machine that can; undefined: checking.
+ * the machine; otherwise one Harnesses section, as on a single machine. Negotiation counts as checking. A machine
+ * offline a short while is expected (away: grey, not a problem); offline past STALE_AFTER_MS or never connected needs
+ * a look (yellow); a protocol mismatch is a red problem. `summary`: the live read on a machine that can; undefined: checking.
  */
-export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean): StatusItem {
+export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean, now: number = Date.now()): StatusItem {
   const { machine } = target;
   const base = { key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness };
   switch (machineSetupState(machine)) {
-    case "offline":
-      return { ...base, tone: "bad", state: "offline", label: `${machine.label} offline` };
+    case "offline": {
+      const presence = machinePresence(machine, now);
+      if (presence.kind === "away") return { ...base, tone: "idle", away: true, state: presence.chip, label: `${machine.label} offline` };
+      if (presence.kind === "stale") return { ...base, tone: "need", state: presence.chip, label: `${machine.label} offline for ${presence.since ?? ""}` };
+      return { ...base, tone: "need", state: presence.chip, label: `${machine.label}'s worker never connected` };
+    }
     case "negotiating":
       return { ...base, tone: "idle", state: machineStatusLabel(machine.status), label: `Waiting for ${machine.label} to finish connecting` };
     case "needs_update":
@@ -149,10 +153,11 @@ export function connectionStatusItem(target: StatusTarget, name: string, summary
 }
 
 /** Detail lines of a connection whose machine cannot answer. */
-export function unreachableDetail(m: Omit<StatusTarget["machine"], "id">, now: number = Date.now()): string[] {
+export function unreachableDetail(m: Omit<StatusTarget["machine"], "id">): string[] {
   switch (machineSetupState(m)) {
     case "offline":
-      return [m.lastSeenAt === null ? "never seen" : `seen ${relativeTime(m.lastSeenAt, now)}`];
+      // Its state already reads "offline · 4d" (machinePresence).
+      return [];
     case "negotiating":
     case "needs_update": {
       const reason = machineSetupAlert(m);

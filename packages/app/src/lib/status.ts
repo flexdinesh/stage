@@ -20,6 +20,8 @@ export interface StatusItem {
   machine?: string | undefined;
   /** The harness `name` names (drawn with its mark). */
   harness?: Harness | undefined;
+  /** An expected absence (its machine offline a short while): idle, yet neither a problem nor still checking. */
+  away?: true | undefined;
 }
 
 /** All healthy, a problem in its tone, still checking, or nothing set up. */
@@ -53,7 +55,9 @@ export function statusRow(items: readonly StatusItem[], opts: { checking: boolea
   if (sorted.length === 0) {
     return opts.checking ? { ...base, kind: "checking", tone: "idle", text: "Checking" } : { ...base, kind: "empty", tone: "idle", text: opts.empty };
   }
-  if (opts.checking || sorted.some((i) => i.tone === "idle")) return { ...base, kind: "checking", tone: "idle", text: "Checking" };
+  if (opts.checking || sorted.some((i) => i.tone === "idle" && i.away !== true)) return { ...base, kind: "checking", tone: "idle", text: "Checking" };
+  const away = [...new Set(sorted.filter((i) => i.away === true).map((i) => i.machine ?? i.name))];
+  if (away.length > 0) return { ...base, kind: "ok", tone: "idle", text: away.length === 1 ? `${away[0]} offline` : `${away.length} machines offline` };
   return { ...base, kind: "ok", tone: "ok", text: "All connected" };
 }
 

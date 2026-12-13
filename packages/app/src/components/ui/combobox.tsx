@@ -299,7 +299,7 @@ export function Combobox({
                 {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (
                   // Shrinks well before the label, so a long tag truncates instead of the label.
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
-                    {o.chip === undefined ? null : <Chip className="shrink-0">{o.chip}</Chip>}
+                    {o.chip === undefined ? null : <Chip tone={o.chipTone ?? "plain"} className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
                       <span className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
                         {o.tagIcon}

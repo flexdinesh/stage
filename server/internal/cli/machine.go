@@ -134,13 +134,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 func printMachines(w io.Writer, ms []client.Machine) {
 	table(w, "ID\tLABEL\tKIND\tOS\tSTATUS\tVERSION\tUPDATE\tLAST SEEN\tCONNECTIONS", func(tw io.Writer) {
 		for _, m := range ms {
-			status := strings.ReplaceAll(m.Status, "_", " ")
-			if status == "" {
-				status = "offline"
-				if m.Online {
-					status = "online"
-				}
-			}
+			status := machineStatusCell(m, time.Now())
 			conns := make([]string, len(m.Connections))
 			for i, c := range m.Connections {
 				conns[i] = fmt.Sprintf("%s #%d", c.Harness, c.ID)
@@ -152,6 +146,41 @@ func printMachines(w io.Writer, ms []client.Machine) {
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Label, m.Kind, orDash(m.OS), status, orDash(m.Version), updateCell(m.Update), ts(m.LastSeenAt), list)
 		}
 	})
+}
+
+// machineStatusCell is a machine's STATUS cell; offline says for how long
+// ("offline 12m", "offline 4d"), or "offline (never connected)" for a worker
+// that joined but never connected (no contact, or no OS reported yet).
+func machineStatusCell(m client.Machine, now time.Time) string {
+	status := strings.ReplaceAll(m.Status, "_", " ")
+	if status == "" {
+		status = "offline"
+		if m.Online {
+			status = "online"
+		}
+	}
+	if status != "offline" || m.Kind == "local" {
+		return status
+	}
+	if m.LastSeenAt == nil || m.OS == nil {
+		return "offline (never connected)"
+	}
+	return "offline " + sinceShort(now.Sub(*m.LastSeenAt))
+}
+
+// sinceShort is d in its largest whole unit: "45s", "12m", "3h", "4d".
+func sinceShort(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d > 0:
+		return fmt.Sprintf("%ds", int(d/time.Second))
+	}
+	return "0s"
 }
 
 func printRemovedMachines(w io.Writer, rs []client.RemovedMachine) {

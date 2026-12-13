@@ -14,6 +14,8 @@ export interface ComboboxOption {
   detailIcon?: ReactNode;
   /** Plain chip after the label (e.g. "archived"). */
   chip?: string | undefined;
+  /** The chip's state tone (e.g. need for a machine offline for days); plain when unset. */
+  chipTone?: "idle" | "need" | undefined;
   /** Decorative art before the label, in the list and the closed trigger (e.g. a connection's harness mark). */
   icon?: ReactNode;
   /** Muted mono label at the row's end (e.g. a model's provider). */

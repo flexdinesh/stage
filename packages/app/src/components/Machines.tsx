@@ -10,7 +10,8 @@ import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, 
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { UPDATE_POLICIES, countdown, machineSetupAlert, machineStatusLine, machineTone, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
+import { useNow } from "../lib/now.ts";
+import { UPDATE_POLICIES, countdown, machinePresence, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { IconMachine } from "./icons.tsx";
@@ -18,7 +19,7 @@ import { MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
 /** Every machine as its own panel, the main machine first; place inside a 14px-gap column. */
 export function MachinePanels() {
@@ -57,7 +58,14 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
   // Usage counts come from GET /connections (which lists only connections this server can reach); unknown ones show none.
   const usage = m.connections.map((c) => harnesses.connection(c.id) ?? c);
   const alert = m.status === "negotiating" || m.status === "needs_update" ? machineSetupAlert(m) : null;
-  const offline = offlineGuide(m);
+  // A minute is the finest step the time offline shows; only an offline worker needs the clock.
+  const now = useNow(60_000, m.status === "offline");
+  const presence = machinePresence(m, now);
+  const offline = offlineGuide(m, now);
+  const askRemove = () => {
+    remove.reset();
+    setMode("remove");
+  };
   return (
     <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
       <div className="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
@@ -65,20 +73,20 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
           <RenameForm machine={m} onDone={() => setMode("view")} />
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Marker tone={machineTone(m)} />
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
               <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
+              <Chip tone={presence.tone} dot className="shrink-0" {...(m.lastSeenAt === null || presence.kind === "online" ? {} : { title: `Last seen ${dateTime(m.lastSeenAt)}` })}>
+                {presence.chip}
+              </Chip>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
               {connections.container ? <Meta title="Stage runs in a container. Pair remote services by URL.">container</Meta> : null}
               <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
                 <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
                 {osLabel(m.os)}
               </Meta>
-              <span className="font-mono text-meta wrap-anywhere text-muted tabular" title={m.lastSeenAt === null ? undefined : `Last seen ${dateTime(m.lastSeenAt)}`}>
-                {machineStatusLine(m)}
-              </span>
+              {m.version === null ? null : <span className="font-mono text-meta wrap-anywhere text-muted tabular" title="The Stage build it runs">{m.version}</span>}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 max-md:w-full max-md:pl-[18px]">
+            <div className="flex flex-wrap items-center gap-1.5 max-md:w-full">
               <Meta small className="tabular max-md:order-last max-md:ml-auto md:mr-1.5">{connectionCount(connectedRows(connections.rows).length)}</Meta>
               <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
                 Rename
@@ -89,10 +97,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
                   variant="danger"
                   disabled={mode === "remove"}
                   aria-label={`Remove ${m.label}`}
-                  onClick={() => {
-                    remove.reset();
-                    setMode("remove");
-                  }}
+                  onClick={askRemove}
                 >
                   Remove
                 </Button>
@@ -116,8 +121,8 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
             ))}
           </ConfirmInline>
         ) : null}
-        {alert === null ? null : <Hint className="wrap-anywhere pl-[18px]"><MachineText text={alert} machine={m.label} /></Hint>}
-        {offline === null ? null : <OfflineGuideView key={m.id} guide={offline} machine={m.label} />}
+        {alert === null ? null : <Hint className="wrap-anywhere"><MachineText text={alert} machine={m.label} /></Hint>}
+        {offline === null ? null : <OfflineGuideView key={`${m.id}:${offline.kind}`} guide={offline} machine={m.label} onRemove={mode === "remove" ? null : askRemove} />}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
       {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
@@ -126,20 +131,43 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
   );
 }
 
-/** How to bring an offline worker back: the start command, and checks under "Still offline?". */
-function OfflineGuideView({ guide, machine }: { guide: OfflineGuide; machine: string }) {
+/**
+ * How to bring an offline worker back. Away (likely just off): a calm line, the start command and checks folded under
+ * "Not coming back?". Stale or never connected: the start command in view, checks under "Still offline?", and for a
+ * stale one Remove as the other way out.
+ */
+function OfflineGuideView({ guide, machine, onRemove }: { guide: OfflineGuide; machine: string; onRemove: (() => void) | null }) {
   const [open, setOpen] = useState(guide.open);
   const moreId = useId();
-  return (
-    <section className="flex flex-col gap-2 pl-[18px]" aria-label={`Bring ${machine} online`}>
-      <p className="text-small text-fg"><MachineText text={guide.lead} machine={machine} /></p>
+  const start = (
+    <>
       <CommandBox command={guide.start} />
       {guide.caveat === null ? null : <Hint><MachineText text={guide.caveat} machine={machine} /></Hint>}
-      <DisclosureButton open={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
-        Still offline?
-      </DisclosureButton>
+    </>
+  );
+  return (
+    <section className="flex flex-col gap-2" aria-label={`Bring ${machine} online`}>
+      <p className={guide.kind === "away" ? "text-small text-muted" : "text-small text-fg"}><MachineText text={guide.lead} machine={machine} /></p>
+      {guide.folded ? null : start}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <DisclosureButton open={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)} className="min-h-control self-start text-small text-muted hover:text-fg">
+          {guide.toggle}
+        </DisclosureButton>
+        {guide.offerRemove && onRemove !== null ? (
+          <span className="flex items-center gap-1 text-small text-muted">
+            No longer used?
+            <Button small variant="ghost" onClick={onRemove} aria-label={`Remove ${machine}`}>Remove it</Button>
+          </span>
+        ) : null}
+      </div>
       {open ? (
         <div id={moreId} className="flex flex-col gap-2">
+          {guide.folded ? (
+            <>
+              <p className="text-small text-fg"><MachineText text={guide.startLead} machine={machine} /></p>
+              {start}
+            </>
+          ) : null}
           <Details>
             {guide.more.map((c) => (
               <Detail key={c.label} label={c.label}>
