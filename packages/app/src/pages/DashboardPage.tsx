@@ -109,7 +109,6 @@ export function DashboardPage() {
 
 function Dashboard() {
   const scope = useScope();
-  const scoped = scope.projectId !== null;
   const projects = useProjects();
   const tasks = useTasks({ state: [...LIVE_STATES], completed: false, ...scope.query });
   // Rows completed here linger in Awaiting review (completed chip, Undo) before leaving; the live query drops
@@ -179,7 +178,7 @@ function Dashboard() {
           <>
             <Skeleton label="Loading dashboard">
               <div className="flex flex-col gap-3.5">
-                <GroupPanelSkeleton showProject={!scoped} />
+                <GroupPanelSkeleton />
                 <TreeRowsSkeleton count={2} />
               </div>
             </Skeleton>
@@ -229,7 +228,7 @@ function Dashboard() {
                 {list.length === 0 ? null : (
                   <div className={groupTrees.length === 0 ? undefined : "border-t border-line"}>
                     {/* Stale lists tree members on their own: each names its tree. */}
-                    <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showProject={!scoped} showTree={key === "stale"} />
+                    <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showTree={key === "stale"} />
                   </div>
                 )}
               </GroupPanel>

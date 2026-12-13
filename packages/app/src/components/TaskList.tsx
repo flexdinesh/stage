@@ -23,6 +23,8 @@ import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
+import { KindMark } from "./KindMark.tsx";
+import { ROW_STATE_COLUMNS } from "./rowGrid.ts";
 import { AgentRunLine, useReleaseTask } from "./AgentRun.tsx";
 import { agentNotePreview, isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
 
@@ -36,19 +38,14 @@ export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; em
   );
 }
 
-/**
- * Hairline-separated rows with no outer border (for `Panel flush`). Empty renders a padded hint line.
- * `showProject` gives the project its own column (laptop) or line above the title (phone).
- */
+/** Hairline-separated rows with no outer border (for `Panel flush`). Empty renders a padded hint line. */
 export function TaskRows({
   tasks,
   emptyText = "No tasks.",
-  showProject = false,
   showTree = false,
 }: {
   tasks: Task[];
   emptyText?: string;
-  showProject?: boolean;
   /** Tree members name their tree in the meta line, linking it with the task selected. */
   showTree?: boolean;
 }) {
@@ -57,35 +54,10 @@ export function TaskRows({
     <RowList>
       {tasks.map((t) => (
         <Row key={t.id} bare>
-          <TaskRow task={t} showProject={showProject} showTree={showTree} />
+          <TaskRow task={t} showTree={showTree} />
         </Row>
       ))}
     </RowList>
-  );
-}
-
-/** Project name in Ink Text; links to the project when it is mirrored. Full name in `title` for truncation. */
-function ProjectName({ projectId, title, className }: { projectId: number | null; title: string; className: string }) {
-  const cls = cx("font-mono text-detail font-medium text-fg", className);
-  if (projectId === null)
-    return (
-      <span title={title} className={cls}>
-        {title}
-      </span>
-    );
-  return (
-    <TextLink to={`/projects/${projectId}`} title={title} className={cls}>
-      {title}
-    </TextLink>
-  );
-}
-
-/** Laptop-only project column cell; sits between the state chip and the title. */
-function ProjectCell({ projectId, title }: { projectId: number | null; title: string }) {
-  return (
-    <div className="hidden min-w-0 md:order-2 md:block">
-      <ProjectName projectId={projectId} title={title} className="block truncate" />
-    </div>
   );
 }
 
@@ -168,41 +140,35 @@ function rowChip(task: Task): RowChip | null {
  * Waiting tasks get no Start here (Start now, which unlinks, lives on task detail).
  */
 /**
- * Task row grid (laptop columns: chip, project, title block, actions with copy), shared with its skeleton. The title
- * block is three lines on both sizes: laptop title, run line, then when, row chip, flags and tree; phone title, state
- * with project and a tree glyph, then the run line. Phone puts the row's one action beside them (beside the reply
- * line under them, when the row has one).
+ * Task row grid, shared with its skeleton. Laptop takes the shared row columns (`ROW_STATE_COLUMNS`): the title block
+ * from the row edge (kind mark, `#id` and title; project and run line; when, row chip, flags and tree), the state
+ * column (state chip and tag) and the actions with copy, so a tree row beside it keeps the same axis. Phone: title,
+ * state with project and a tree glyph, then the run line, with the row's one action beside them (beside the reply line
+ * under them, when the row has one).
  */
-function taskRowGrid(showProject: boolean): string {
-  return cx(
-    "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3 py-row max-md:gap-y-1 max-md:py-2 md:gap-x-3.5",
-    showProject ? "md:grid-cols-[118px_150px_minmax(0,1fr)_auto]" : "md:grid-cols-[118px_minmax(0,1fr)_auto]",
-  );
-}
+const TASK_ROW_GRID = cx(
+  "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3 py-row max-md:gap-y-1 max-md:py-2",
+  ROW_STATE_COLUMNS,
+);
 
 const TITLE_WIDTHS = ["w-3/5", "w-2/5", "w-1/2", "w-2/3", "w-1/3"];
 
-/** Loading rows in the task row grid: chip, project, title over meta and last word, an action. */
-export function TaskRowsSkeleton({ count = 3, showProject = false }: { count?: number; showProject?: boolean }) {
+/** Loading rows in the task row grid: title over meta and last word, the state chip, an action. */
+export function TaskRowsSkeleton({ count = 3 }: { count?: number }) {
   return (
     <RowList>
       {Array.from({ length: count }, (_, i) => (
         <Row key={i} bare>
-          <div className={cx(taskRowGrid(showProject), needEdgeClass(false))}>
-            <div className="order-2 justify-self-end max-md:hidden md:order-1 md:justify-self-start">
-              <SkeletonBar className="h-[22px] w-20" />
-            </div>
-            {showProject ? (
-              <div className="hidden md:order-2 md:block">
-                <SkeletonBar className="h-3 w-16" />
-              </div>
-            ) : null}
-            <div className="order-1 flex min-w-0 flex-col gap-1.5 py-0.5 md:order-2">
+          <div className={cx(TASK_ROW_GRID, needEdgeClass(false))}>
+            <div className="order-1 flex min-w-0 flex-col gap-1.5 py-0.5">
               <SkeletonBar className={cx("h-4", TITLE_WIDTHS[i % TITLE_WIDTHS.length])} />
               <SkeletonBar className="h-3 w-56 max-w-full" />
               <SkeletonBar className="h-3 w-4/5" />
             </div>
-            <div className="order-2 flex justify-end md:order-4 md:col-span-1">
+            <div className="max-md:hidden md:order-2">
+              <SkeletonBar className="h-[22px] w-20" />
+            </div>
+            <div className="order-2 flex justify-end md:order-3">
               <SkeletonBar className="h-control-sm w-16 md:w-24" />
             </div>
           </div>
@@ -214,12 +180,10 @@ export function TaskRowsSkeleton({ count = 3, showProject = false }: { count?: n
 
 export function TaskRow({
   task,
-  showProject = false,
   showTree = false,
   hideStart = false,
 }: {
   task: Task;
-  showProject?: boolean;
   showTree?: boolean;
   /** The Start lives elsewhere (a chain head's Start chain). */
   hideStart?: boolean;
@@ -269,8 +233,8 @@ export function TaskRow({
   const phoneRequest = answer.action?.kind === "inline";
   const phonePreview = preview !== null && (needsInput || (notes && task.acceptanceId === null));
   const phoneLine = phoneRequest || phonePreview;
-  // Full-width lines under the title start at the title column.
-  const underTitle = showProject ? "md:col-span-2 md:col-start-3" : "md:col-span-2 md:col-start-2";
+  // Full-width lines under the title run from the row edge across the state and action columns.
+  const underTitle = "md:col-span-3";
   const state = useNodeState(task);
   const sep = <span aria-hidden>{" · "}</span>;
   // Phone: a task blocked on its needs says what it waits on in place of its state and age.
@@ -280,17 +244,11 @@ export function TaskRow({
 
   return (
     <div
-      className={cx("group/row", taskRowGrid(showProject), needEdgeClass(needsInput))}
+      className={cx("group/row", TASK_ROW_GRID, needEdgeClass(needsInput))}
     >
-      <div className="order-2 flex flex-col items-start gap-0.5 justify-self-end max-md:hidden md:order-1 md:justify-self-start">
-        <NodeChip task={task} />
-        <StatusTag tag={state.tag} />
-      </div>
-
-      {showProject ? <ProjectCell projectId={task.projectId} title={task.projectTitle} /> : null}
-
-      <div className={cx("order-1 min-w-0 md:order-2", phoneLine && "max-md:col-span-2")}>
+      <div className={cx("order-1 min-w-0", phoneLine && "max-md:col-span-2")}>
         <div className="max-md:truncate">
+          <KindMark kind="task" className="mr-1.5 align-[-4px]" />
           <IdTag id={task.id} title={`Task #${task.id}`} className="mr-1.5" />
           <TextLink
             to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
@@ -339,16 +297,14 @@ export function TaskRow({
             </>
           )}
         </p>
-        {/* Phone line three, laptop line two: how and where it runs (a scoped laptop list leads with the project). */}
+        {/* Phone line three, laptop line two: how and where it runs, led by the project on laptop. */}
         <p className="mt-0.5 truncate font-mono text-meta text-muted">
-          {showProject ? null : (
-            <span className="max-md:hidden">
-              <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
-                {task.projectTitle}
-              </TextLink>
-              {sep}
-            </span>
-          )}
+          <span className="max-md:hidden">
+            <TextLink to={`/projects/${task.projectId}`} variant="rest" className="relative z-[2] text-fg">
+              {task.projectTitle}
+            </TextLink>
+            {sep}
+          </span>
           <TaskRunLine task={task} />
         </p>
         {/* Laptop line three, cut at the end: when, the row chip, flags, then the tree with the rest of the width. */}
@@ -382,6 +338,12 @@ export function TaskRow({
         <LastWordLine state={task.state} preview={preview} anyState={notes && task.acceptanceId === null} className="mt-1 hidden md:block" />
       </div>
 
+      {/* Laptop state column: the chip and its tag, where a tree row carries its bar. */}
+      <div className={cx("flex flex-col items-start gap-0.5 max-md:hidden md:order-2", confirming !== null && "md:hidden")}>
+        <NodeChip task={task} />
+        <StatusTag tag={state.tag} />
+      </div>
+
       {phoneLine ? (
         <div className="order-3 min-w-0 md:hidden">
           {phoneRequest ? (
@@ -394,10 +356,11 @@ export function TaskRow({
 
       <div
         className={cx(
-          "relative z-[2] order-4 col-span-2 flex-wrap items-center gap-1.5 md:col-span-1 md:flex md:justify-end",
+          "relative z-[2] order-4 col-span-2 flex-wrap items-center gap-1.5 md:order-3 md:col-span-1 md:flex md:justify-end",
           hasActions ? "flex" : "hidden",
-          // Phone: beside the title block, or beside the reply line under it; a pending Complete takes the full row.
-          confirming !== null ? "max-md:justify-end" : cx("max-md:col-span-1 max-md:justify-end", !phoneLine && "max-md:order-2"),
+          // Phone: beside the title block, or beside the reply line under it; a pending Complete takes the full row
+          // (on laptop it spans the state and action columns).
+          confirming !== null ? "max-md:justify-end md:col-span-2 md:col-start-2" : cx("max-md:col-span-1 max-md:justify-end", !phoneLine && "max-md:order-2"),
           !phoneActions && "max-md:hidden",
         )}
       >
@@ -486,14 +449,14 @@ export function TaskRow({
 }
 
 /** Completed group: tasks and trees in one list (already ordered by completion time). */
-export function CompletedRows({ items, emptyText, showProject = true }: { items: CompletedItem[]; emptyText: string; showProject?: boolean }) {
+export function CompletedRows({ items, emptyText }: { items: CompletedItem[]; emptyText: string }) {
   if (items.length === 0) return <EmptyState inset>{emptyText}</EmptyState>;
   return (
     <RowList>
       {items.map((item) => (
         <Row key={item.kind === "task" ? `task-${item.task.id}` : `tree-${item.tree.id}`} bare>
           {item.kind === "task" ? (
-            <TaskRow task={item.task} showProject={showProject} />
+            <TaskRow task={item.task} />
           ) : (
             <TreeRow tree={item.tree} />
           )}

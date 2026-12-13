@@ -148,4 +148,29 @@ export const IconClock = sharp(ClockIcon, 12);
 export const IconRepeat = sharp(RepeatIcon, 12);
 /** Task tree: a need over its dependents. */
 export const IconTree = sharp(NetworkIcon);
+/**
+ * A single task (its kind mark beside the tree's network): a square outline around a solid core, one unit of work.
+ * Drawn here like `IconMachine`, on Lucide's 24px grid with the sharpened 1.33px stroke.
+ */
+export function IconTaskKind({ size = 16, label }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.33}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      role={label === undefined ? undefined : "img"}
+      aria-hidden={label === undefined ? true : undefined}
+      aria-label={label}
+      className="shrink-0"
+    >
+      <rect x="4" y="4" width="16" height="16" vectorEffect="non-scaling-stroke" />
+      <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
 export const IconFitGraph = sharp(ScanIcon);

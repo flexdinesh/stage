@@ -134,8 +134,8 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
     if (key === "completed") {
       return (
         <>
-          <CompletedRows items={mergeCompleted(list)} emptyText={GROUP_META.completed.empty} showProject={!scoped} />
-          <OlderCompletedTasks since={since} tree={tree} showProject={!scoped} />
+          <CompletedRows items={mergeCompleted(list)} emptyText={GROUP_META.completed.empty} />
+          <OlderCompletedTasks since={since} tree={tree} />
         </>
       );
     }
@@ -143,7 +143,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
     return (
       <>
         {key === "done" ? <CompleteAllFailures state={completeAll} /> : null}
-        <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showProject={!scoped} showTree />
+        <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showTree />
       </>
     );
   };
@@ -158,7 +158,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
         <>
           <StatStrip groups={STAT_GROUPS} meta={GROUP_META} counts={null} selected={selected} onToggle={(k) => onSelect(selected === k ? null : k)} />
           <Skeleton label="Loading tasks">
-            <GroupPanelSkeleton showProject={!scoped} />
+            <GroupPanelSkeleton />
           </Skeleton>
         </>
       }
@@ -200,7 +200,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
 }
 
 /** Completed or closed before the window, newest first, a page at a time on request. */
-function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree: TreeFilter; showProject: boolean }) {
+function OlderCompletedTasks({ since, tree }: { since: string; tree: TreeFilter }) {
   const scope = useScope();
   const [requested, setRequested] = useState(false);
   const older = useTaskPages(
@@ -222,7 +222,7 @@ function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree
       error={older.error}
       onLoad={() => (loaded ? void older.fetchNextPage() : requested ? void older.refetch() : setRequested(true))}
     >
-      <CompletedRows items={mergeCompleted(rows)} emptyText="" showProject={showProject} />
+      <CompletedRows items={mergeCompleted(rows)} emptyText="" />
     </OlderCompleted>
   );
 }
@@ -230,7 +230,6 @@ function OlderCompletedTasks({ since, tree, showProject }: { since: string; tree
 /** Finished or all work: every task (or only those outside trees) in one panel, a page at a time. */
 function FinishedTasks({ view, tree }: { view: "finished" | "all"; tree: TreeFilter }) {
   const scope = useScope();
-  const scoped = scope.projectId !== null;
   const tasks = useTaskPages({ finished: view === "finished" ? "true" : "all", ...(tree === "none" ? { tree: "none" } : {}), ...scope.query });
   const pages = tasks.data?.pages ?? [];
   const listed = pageRows(pages.map((p) => p.tasks));
@@ -250,13 +249,13 @@ function FinishedTasks({ view, tree }: { view: "finished" | "all"; tree: TreeFil
       skeleton={
         <Panel flush title="Tasks">
           <Skeleton label="Loading tasks">
-            <TaskRowsSkeleton showProject={!scoped} />
+            <TaskRowsSkeleton />
           </Skeleton>
         </Panel>
       }
     >
       <Panel flush title="Tasks" meta={<span className="tabular">{pageCount(listed.length, total)}</span>}>
-        <TaskRows tasks={listed} emptyText={empty} showProject={!scoped} showTree />
+        <TaskRows tasks={listed} emptyText={empty} showTree />
         {tasks.hasNextPage ? (
           <LoadMoreRow
             loaded={listed.length}
