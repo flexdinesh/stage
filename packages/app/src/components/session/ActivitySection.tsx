@@ -1,6 +1,6 @@
 import type { Activity, ActivityItem } from "../../api/types.ts";
 import { activityView } from "../../lib/sessionActivity.ts";
-import { IconArrowRight, IconCheck, IconClock, IconCommand, IconMessage, IconSnippets, IconTasks, IconTool } from "../icons.tsx";
+import { IconArrowRight, IconCheck, IconClock, IconCommand, IconMessage, IconPlan, IconSnippets, IconTool } from "../icons.tsx";
 import { Chip, EmptyState, ErrorText, Marker, Meta, Panel, RelTime, Row, SkeletonRows, linkClass, type ChipTone } from "../ui.tsx";
 
 const ITEM_ICON: Record<ActivityItem["kind"], typeof IconMessage> = {
@@ -10,7 +10,7 @@ const ITEM_ICON: Record<ActivityItem["kind"], typeof IconMessage> = {
   tool: IconTool,
   command: IconCommand,
   file_change: IconSnippets,
-  plan: IconTasks,
+  plan: IconPlan,
   event: IconClock,
 };
 

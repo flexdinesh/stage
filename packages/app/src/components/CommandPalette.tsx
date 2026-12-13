@@ -12,6 +12,7 @@ import { THEMES, useTheme } from "../lib/theme.ts";
 import { paletteHits } from "../lib/palette.ts";
 import { taskClosedLabel, treeMeta, treeOutcomeChip } from "../lib/trees.ts";
 import { IconSearch } from "./icons.tsx";
+import { KindMark } from "./KindMark.tsx";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { subjectLinks, type LinkSubject } from "./StageLinks.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
@@ -45,6 +46,8 @@ interface Item {
   label: string;
   /** A task, tree or schedule's #id before the label; `matched` when the query named it. */
   idTag?: { id: number; matched: boolean };
+  /** A task or tree result leads with its kind mark (The Kind Mark Rule), before its badge. */
+  kind?: "task" | "tree";
   hint?: string;
   /** Why it matched (e.g. "branch", "you said"); stays visible when the hint truncates. */
   tag?: string | null;
@@ -113,6 +116,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
         out.push({
           key: `task-${t.id}`,
           group: "Tasks",
+          kind: "task",
           label: t.title,
           idTag: { id: t.id, matched: byId },
           hint: t.projectTitle,
@@ -126,6 +130,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
         out.push({
           key: `tree-${tr.id}`,
           group: "Trees",
+          kind: "tree",
           label: tr.title,
           idTag: { id: tr.id, matched: byId },
           hint: treeMeta(tr),
@@ -262,6 +267,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
                     )}
                   >
                     <div className="flex items-center gap-2.5">
+                      {item.kind === undefined ? null : <KindMark kind={item.kind} />}
                       {item.badge}
                       {item.idTag === undefined ? null : (
                         <span className="-mr-1 shrink-0 font-mono text-meta whitespace-nowrap text-muted tabular">

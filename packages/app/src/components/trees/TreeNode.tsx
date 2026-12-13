@@ -6,6 +6,7 @@ import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
+import { KindTitleLine } from "../KindMark.tsx";
 import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { TaskRunLine } from "../TaskRunLine.tsx";
@@ -242,7 +243,7 @@ export function TreeNode({
         <StatusTag tag={state.tag} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">
-        <span className="flex min-w-0 items-baseline gap-1.5">
+        <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
           <IdTag id={task.id} />
           <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} className={cx(titleCls, "max-lg:hidden")}>
             {task.title}
@@ -250,7 +251,7 @@ export function TreeNode({
           <TextLink to={`/tasks/${task.id}`} aria-label={label} className={cx(titleCls, "min-w-0 text-left lg:hidden")}>
             {task.title}
           </TextLink>
-        </span>
+        </KindTitleLine>
         {/*
           One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
           width: WebKit keeps a subgrid row's old height when the side panel narrows the list, so a line that wrapped

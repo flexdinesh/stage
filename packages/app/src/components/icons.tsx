@@ -70,7 +70,8 @@ function sharp(Glyph: LucideIcon, defaultSize = 16, filled = false) {
 
 /** Dashboard: an inbox tray, the work waiting on you. */
 export const IconDashboard = sharp(InboxIcon);
-export const IconTasks = sharp(ListChecksIcon);
+/** A harness's plan (an agent's to-do list) in session activity; never a Stage task, which is `IconTaskKind`. */
+export const IconPlan = sharp(ListChecksIcon);
 export const IconMessage = sharp(MessageSquareIcon);
 export const IconCommand = sharp(TerminalIcon);
 export const IconTool = sharp(WrenchIcon);
@@ -149,13 +150,27 @@ export const IconRepeat = sharp(RepeatIcon, 12);
 /** Task tree: a need over its dependents. */
 export const IconTree = sharp(NetworkIcon);
 /**
- * A single task (its kind mark beside the tree's network): a square outline around a solid core, one unit of work.
- * Drawn here like `IconMachine`, on Lucide's 24px grid with the sharpened 1.33px stroke.
+ * The task glyph at each size it is drawn: outer square inset and width, core inset and width, in pixels. The core
+ * lands on whole pixels and the outline's centre on half pixels, so neither smears at 1x.
  */
-export function IconTaskKind({ size = 16, label }: IconProps) {
+const TASK_GLYPH = {
+  11: { inset: 1.5, outer: 8, coreInset: 4, core: 3 },
+  12: { inset: 1.5, outer: 9, coreInset: 4, core: 4 },
+  16: { inset: 2.5, outer: 11, coreInset: 6, core: 4 },
+  24: { inset: 3.5, outer: 17, coreInset: 9, core: 6 },
+} as const;
+export type TaskGlyphSize = keyof typeof TASK_GLYPH;
+
+/**
+ * A single task, everywhere a task is named: a square outline around a solid core, one unit of work (the tree's
+ * counterpart is the network). Bare in navigation and trails; inside its kind-mark slot in rows. Drawn per size on a
+ * pixel grid (`TASK_GLYPH`) with the sharpened 1.33px stroke, so only those sizes exist.
+ */
+export function IconTaskKind({ size = 16, label }: { size?: TaskGlyphSize; label?: string }) {
+  const g = TASK_GLYPH[size];
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox={`0 0 ${size} ${size}`}
       width={size}
       height={size}
       fill="none"
@@ -168,8 +183,8 @@ export function IconTaskKind({ size = 16, label }: IconProps) {
       aria-label={label}
       className="shrink-0"
     >
-      <rect x="4" y="4" width="16" height="16" vectorEffect="non-scaling-stroke" />
-      <rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none" />
+      <rect x={g.inset} y={g.inset} width={g.outer} height={g.outer} />
+      <rect x={g.coreInset} y={g.coreInset} width={g.core} height={g.core} fill="currentColor" stroke="none" />
     </svg>
   );
 }
