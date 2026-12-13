@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useApi } from "../platform/context.tsx";
+import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, usePreferences, useInvalidateWork, useProjects, useSchedulePreview } from "../api/queries.ts";
 import {
   type ExecutionConfig,
@@ -27,7 +27,9 @@ import {
 } from "../lib/schedules.ts";
 import { REVIEW_LABELS, isFullyEditable } from "../lib/tasks.ts";
 import {
+  LAST_DESTINATION_KEY,
   blockedStartModes,
+  parseLastDestination,
   planningMode,
   reviewChoice,
   scheduleBody,
@@ -35,6 +37,8 @@ import {
   taskCreateBody,
   taskUpdateBody,
   taskWorkspaceLocation,
+  workspaceIdentity,
+  type LastDestination,
   type ReviewChoice,
   type TaskTemplate,
 } from "../lib/taskForm.ts";
@@ -240,6 +244,7 @@ function TaskFormDrawer({
   defaultConnection,
 }: TaskFormProps & { defaultConnection: number | null }) {
   const api = useApi();
+  const { storage } = usePlatform();
   const [copySource] = useState(duplicate);
   const [s, setS] = useState(() => copySource === undefined
     ? initialState(task, schedule, defaultProjectId, defaultMode, defaultTree)
@@ -255,11 +260,14 @@ function TaskFormDrawer({
   const source = existing ?? copySource;
   const savedId = source?.workspaceId || null;
   const savedWorkspace = opened?.task.workspace ?? copySource?.workspace;
+  // A new form opens where the last new work on this device went.
+  const [lastUsed] = useState(() => (source === undefined ? parseLastDestination(storage.get(LAST_DESTINATION_KEY)) : null));
   const destination = useTaskDestination({
     initialConnection: source?.connectionId ?? defaultConnection,
     initialWorkspace: savedId === null ? null : {
       id: savedId, label: "Saved workspace", detail: savedWorkspace == null ? "" : taskWorkspaceLocation(savedWorkspace),
     },
+    lastUsed,
     allowPrefill: source === undefined,
     projectId: defaultProjectId,
     enabled: full,
@@ -406,6 +414,10 @@ function TaskFormDrawer({
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!blocked) save.mutate(undefined, { onSuccess: (saved) => {
+      if (source === undefined) {
+        const last: LastDestination = { connectionId: connection, workspace: selected === undefined ? null : workspaceIdentity(selected) };
+        storage.set(LAST_DESTINATION_KEY, JSON.stringify(last));
+      }
       // A new task created to start now is a launch from this device.
       if (saved.kind === "task" && mode === "now" && task === undefined && copySource === undefined) armNotifyAsk();
       void invalidate();

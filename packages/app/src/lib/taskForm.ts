@@ -1,5 +1,5 @@
 // Request bodies the task form (components/TaskForm.tsx) saves: a new task, a task edit, or a schedule.
-import type { CreateScheduleRequest, CreateTaskRequest, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
+import type { CreateScheduleRequest, CreateTaskRequest, Destination, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { buildCron, parseCron } from "./schedules.ts";
 import { taskEditBaseline, taskEditChanges } from "./tasks.ts";
@@ -54,6 +54,121 @@ export function blockedTaskWorkspaces(inventory: WorkspaceInventory | undefined,
 export function suggestedTaskWorkspace(rows: readonly SelectableWorkspace[], projectId: number | undefined) {
   const candidates = projectId === undefined ? rows : rows.filter((row) => row.groupProjectId === projectId);
   return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+/** What identifies a workspace across connections and across form openings. */
+export interface WorkspaceIdentity {
+  identityKey: string;
+  title: string;
+  remote: string;
+  groupProjectId: number | null;
+}
+
+export function workspaceIdentity(row: Workspace): WorkspaceIdentity {
+  return { identityKey: row.identityKey, title: row.title, remote: row.remote, groupProjectId: row.groupProjectId ?? null };
+}
+
+/**
+ * The same workspace among another connection's rows: its discovery identity (repository and subpath, or one directory
+ * on one file host), narrowed by title when several share it; else the only row with its title in the same repository
+ * or project. Undefined when none, or more than one, matches.
+ */
+export function matchingTaskWorkspace<T extends Workspace>(rows: readonly T[], like: WorkspaceIdentity): T | undefined {
+  const only = (pool: readonly T[]) => (pool.length === 1 ? pool[0] : undefined);
+  const titled = (pool: readonly T[]) => pool.filter((row) => row.title === like.title);
+  const same = like.identityKey === "" ? [] : rows.filter((row) => row.identityKey === like.identityKey);
+  if (same.length > 0) return only(same) ?? only(titled(same));
+  return only(titled(rows).filter((row) => (like.remote !== "" && row.remote === like.remote) ||
+    (like.groupProjectId !== null && row.groupProjectId === like.groupProjectId)));
+}
+
+/** Connections (of `choices`, in picker order) with an available workspace in the project. */
+export function projectConnections(choices: readonly number[], destinations: readonly Destination[], projectId: number): number[] {
+  return choices.filter((id) => destinations.some((d) => d.connectionId === id && d.available && d.groupProjectId === projectId));
+}
+
+/** When Stage last created a task in the project on the connection, from its inventory; -Infinity with none. */
+export function projectRecency(inventory: WorkspaceInventory | undefined, connectionId: number, projectId: number): number {
+  let newest = -Infinity;
+  for (const row of inventory?.workspaces ?? []) {
+    if (row.connectionId === connectionId && row.groupProjectId === projectId) newest = Math.max(newest, lastTask(row));
+  }
+  return newest;
+}
+
+export interface StartingConnection {
+  connectionId: number | null;
+  /** The start it replaced: that connection has no workspace in the form's project. */
+  fellBackFrom: number | null;
+}
+
+/**
+ * Where a new form opens: `start` (the last connection used on this device, else the default), unless the form has a
+ * project that `start` has no workspace in and some connection does (`candidates`, from projectConnections). Then the
+ * default when it is a candidate, else the only candidate, else the one with the project's newest task (`recency`),
+ * else the first in picker order. Undefined: that needs `recency`, which is not read yet.
+ */
+export function startingConnection(s: {
+  start: number | null;
+  defaultId: number | null;
+  projectId: number | undefined;
+  candidates: readonly number[];
+  recency: ((connectionId: number, projectId: number) => number) | undefined;
+}): StartingConnection | undefined {
+  const [first, ...rest] = s.candidates;
+  const projectId = s.projectId;
+  if (s.start === null || projectId === undefined || first === undefined || s.candidates.includes(s.start)) {
+    return { connectionId: s.start, fellBackFrom: null };
+  }
+  const fallBack = (connectionId: number) => ({ connectionId, fellBackFrom: s.start });
+  if (s.defaultId !== null && s.candidates.includes(s.defaultId)) return fallBack(s.defaultId);
+  if (rest.length === 0) return fallBack(first);
+  const recency = s.recency;
+  if (recency === undefined) return undefined;
+  return fallBack(rest.reduce((best, id) => (recency(id, projectId) > recency(best, projectId) ? id : best), first));
+}
+
+/** The Workspace line after changing connection when the new one does not list the chosen workspace. */
+export const noMatchingWorkspace = (machine: string) => `No matching workspace on ${machine}. Choose one.`;
+
+/** The Connection hint when a new form opened on another connection than the last used (or default) one. */
+export const fallbackHint = (project: string | undefined, from: string, to: string) =>
+  `No ${project === undefined ? "project" : project} workspace on ${from}. Using ${to}.`;
+
+/** Preference storage key for the destination of the last work created on this device. */
+export const LAST_DESTINATION_KEY = "stage-last-task-destination";
+
+/** The destination a new form opens on: the last one used on this device. Null connection: no harness yet. */
+export interface LastDestination {
+  connectionId: number | null;
+  workspace: WorkspaceIdentity | null;
+}
+
+function parseIdentity(v: unknown): WorkspaceIdentity | null {
+  if (typeof v !== "object" || v === null) return null;
+  const identityKey = "identityKey" in v ? v.identityKey : null;
+  const title = "title" in v ? v.title : null;
+  const remote = "remote" in v ? v.remote : null;
+  const groupProjectId = "groupProjectId" in v ? v.groupProjectId : null;
+  if (typeof identityKey !== "string" || typeof title !== "string" || typeof remote !== "string") return null;
+  if (groupProjectId !== null && typeof groupProjectId !== "number") return null;
+  return { identityKey, title, remote, groupProjectId };
+}
+
+/** Null when unset or unreadable. */
+export function parseLastDestination(raw: string | null): LastDestination | null {
+  if (raw === null) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null || !("connectionId" in v)) return null;
+  const connectionId = v.connectionId;
+  if (connectionId === null) return { connectionId: null, workspace: null };
+  if (typeof connectionId !== "number" || !Number.isInteger(connectionId)) return null;
+  return { connectionId, workspace: parseIdentity("workspace" in v ? v.workspace : null) };
 }
 
 /** The Workspace line of a task with no harness yet: Stage won't launch it, but any agent can claim it. */
