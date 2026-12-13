@@ -214,6 +214,25 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   ]);
 });
 
+test("enrollment key routes: list, create, revoke", async () => {
+  const seen = [];
+  const { api } = fakeApi(async (path, init) => {
+    seen.push({ path, method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    return Response.json({ keys: [] });
+  });
+  await api.enrollmentKeys();
+  await api.createEnrollmentKey({});
+  await api.createEnrollmentKey({ label: "fleet", maxUses: 3, updatePolicy: "off", expiresAt: "2027-01-01T00:00:00.000Z" });
+  await api.revokeEnrollmentKey(4);
+  assert.deepEqual(seen, [
+    { path: "/machines/enrollment-keys", method: "GET", body: undefined },
+    { path: "/machines/enrollment-keys", method: "POST", body: {} },
+    { path: "/machines/enrollment-keys", method: "POST", body: { label: "fleet", maxUses: 3, updatePolicy: "off", expiresAt: "2027-01-01T00:00:00.000Z" } },
+    { path: "/machines/enrollment-keys/4", method: "DELETE", body: undefined },
+  ]);
+});
+
 test("createPairing surfaces 409 public_url_required with its code", async () => {
   const { api } = fakeApi(async () => Response.json({ error: "Set STAGE_PUBLIC_URL", code: "public_url_required" }, { status: 409 }));
   await assert.rejects(api.createPairing(""), (err) => err instanceof ApiError && err.status === 409 && err.code === "public_url_required");

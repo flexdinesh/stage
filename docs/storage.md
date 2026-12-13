@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 81; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 81 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0080 `teams`); Go backfill 0081 `default_team` ([Teams](#teams)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 82; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 82 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`); Go backfill 0081 `default_team` ([Teams](#teams)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
@@ -962,6 +962,20 @@ and paging. (Thread search was removed with API v3.)
   `TestDefaultTeamBackfillSeedsOnce` per adapter, the `Teams*`,
   `TeamInvites` and `TeamAgentSessions` contract cases and the data copy
   round trip.
+  Paired migration 0082 `enrollment_keys` ([ADR
+  0034](adr/0034-unattended-workers.md)) adds the `enrollment_keys` table:
+  `secret_hash` (32 bytes: the key secret's SHA-256), `label`,
+  `created_by_user_id` (`users`), `created_at`, nullable `expires_at`
+  (never), nullable `max_uses` (no limit; at least 1), `uses` (machines the
+  key added, at least 0), `update_policy` (`''`, `off`, `notify` or `auto`)
+  and nullable `last_used_at`. Revoking deletes the row. Expand only; no key
+  exists until one is created; copies carry them. A key join reads the key,
+  then locks the machine its fingerprint names before restoring it or
+  rotating its tokens (`DeleteTokens`, `InsertToken`) in the same `Write`;
+  a new machine counts its use with a conditional update, so concurrent
+  joins never exceed `max_uses`. Tests: the step-wise scenario on both
+  engines, the `EnrollmentKey*` and `PairingCodeNeverRotates` contract
+  cases, `TestEnrollmentKeyExpires` (SQLite) and the data copy round trip.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

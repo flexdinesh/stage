@@ -406,7 +406,8 @@ nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
 `/api/worker/*` uses independent worker credentials
 ([ADR 0002](adr/0002-machines-and-workers.md#5-security-model),
 [api.md](api.md#worker-routes-apiworker)). A remote machine's `stage worker`
-calls it: join with a one-time pairing code, then every other route with its
+calls it: join with a one-time pairing code or a reusable enrollment key
+([ADR 0034](adr/0034-unattended-workers.md)), then every other route with its
 machine token. Account sign-in and sign-out do not affect a paired worker.
 
 Order for a worker request:
@@ -420,8 +421,8 @@ Order for a worker request:
    gateway requests require the server's `Stage-Api-Version` (409
    `api_version_mismatch`). The SSE stream and its POST route use the
    independent channel handshake below.
-3. **Credential.** Join takes only the code in its body (an `Authorization`
-   header is 400). Other worker routes need `Authorization: Bearer
+3. **Credential.** Join takes only the code or key in its body (an
+   `Authorization` header is 400). Other worker routes need `Authorization: Bearer
    stage_mt_...`; the machine id it names is the request's principal (a
    machine, never a user). 401 otherwise.
 
@@ -431,15 +432,16 @@ policy. Agents on a worker's machine reach `/api` and `/mcp` only through
 the worker route `/api/worker/gateway/...` ([Agent gateway](#agent-gateway)),
 so the proxy bypass stays the one prefix. Personal mode passes other
 `Authorization` values through for proxies that forward their own
-credentials. Pairing codes and tokens are stored only as
+credentials. Pairing codes, enrollment keys and tokens are stored only as
 SHA-256 (high-entropy secrets need no slow hash) and compared in constant
 time; the id prefix selects the row.
 
 **Personal behind an authenticating reverse proxy:** the proxy keeps user auth on the
 UI, `/api` and `/mcp`, and passes `/api/worker/*` through without it,
 forwarding the `Authorization` header unchanged. Creating a pairing code
-(`POST /api/machines/pairings`) stays behind user auth. In shared access,
-Stage requires an active human for pairing creation. Both modes require
+(`POST /api/machines/pairings`) or an enrollment key
+(`POST /api/machines/enrollment-keys`) stays behind user auth. In shared
+access, Stage requires an active human for pairing and key creation. Both modes require
 `STAGE_PUBLIC_URL` (409 `public_url_required`), the address workers reach.
 The full proxy rules: [Remote main server and workers](#remote-main-server-and-workers).
 On a personal server, any process that reaches the product listener has
@@ -533,7 +535,8 @@ adapters and delivers batches to the main server.
 
 | Command | Does |
 | --- | --- |
-| `stage worker join <link> [--label L]` | Redeems the pairing link's code (`POST /api/worker/join`) and writes the worker config. It sends the host fingerprint ([ADR 0032](adr/0032-machine-identity.md)), so a host that left gets its removed machine back ("Rejoined … as machine N"); a host still joined is refused (`machine_active`). Refuses when already joined (`stage worker leave` first), and before redeeming the code while this identity's server service is installed (exit 7, `stage service uninstall` first: the worker service could not start, [service.md](service.md#worker-service)). Plain `http://` links are accepted (LAN and loopback mains). |
+| `stage worker join <link> [--label L]` | Redeems the pairing link's code (`POST /api/worker/join`) and writes the worker config. It sends the host fingerprint ([ADR 0032](adr/0032-machine-identity.md)), so a host that left gets its removed machine back ("Rejoined … as machine N"); a host still joined is refused (`machine_active`). Idempotent ([ADR 0034](adr/0034-unattended-workers.md)): already joined to the same server with a working token, it exits 0 without using the code ("Already joined"; unverified with a warning when the server does not answer); a revoked token drops the local config and joins again; joined to another server, it refuses (`stage worker leave` first). Refuses before redeeming the code while this identity's server service is installed (exit 7, `stage service uninstall` first: the worker service could not start, [service.md](service.md#worker-service)). Plain `http://` links are accepted (LAN and loopback mains). |
+| `stage worker join <server-url> --key-file F [--id ID] [--wait D] [--label L]` | The same with an [enrollment key](api.md#enrollment-keys) read from a file (never argv), for init scripts and container start commands; `STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE` and `STAGE_WORKER_ID` stand in for the URL and flags. The fingerprint comes from `--id` (a pod name, an instance id: the id alone names the machine), else the OS machine id, else the worker dir's `host-id` file. A key join may rotate the token of a joined machine whose worker channel is not live (`rotated`); while it is live, the join retries `machine_active` with backoff for up to `--wait` (default 90s), then fails. |
 | `stage worker run [--listen ADDR] [--local-harnesses]` | The foreground worker: holds the worker dir, serves the [agent gateway](#agent-gateway), connects the channel and reconnects until stopped. Over the channel it serves this machine's adapters, fs/process work and connection setup (`remote.Host`, `workersetup`; harness credentials by kind and key in schema-2 `credentials.json` beside the config, `0600`; known schema-1 entries upgrade atomically on first use). Its [machine profile](#machine-profile-and-hosted-harnesses) decides whether hosted harnesses (Claude Code, Codex) may run here: the worker service always, a foreground worker with `--local-harnesses` or `STAGE_LOCAL_HARNESSES=1`, a container never; it logs `machine profile` with `localHarnesses=on|off` at start. Harness options (`T3_FAKE`, `T3_FAKE_SEED`, `T3_BIN`) come from its environment: the managed worker reads them only from `worker.env`. Connections are set up in Settings > Connections; the T3 admin token, like the T3 token, stays in `credentials.json`. |
 | `stage worker status` | Config, the server's view of this machine and the running process. Exit 0 the server says online, 1 not online (or unreachable, or an invalid config), 4 not joined, 7 revoked. |
 | `stage worker leave [--local]` | Removes this machine on the main server (`POST /api/worker/leave`), then deletes the local config and state. A revoked token counts as already removed. `--local` only deletes locally. |
@@ -550,6 +553,10 @@ All take `--config PATH` and `--json`. Worker commands never use
 - **`worker.json`** (`0600`; group or other bits are refused):
   `{schema, url, machineId, label, token, joinedAt}`. The token never leaves
   this file and the `Authorization` header.
+- **`host-id`** (`0600`): a random id the first join writes when the host has
+  no OS machine id and no `--id` is passed; the fingerprint is keyed by it.
+  Leave keeps it, so a worker dir that persists (a container volume) joins
+  again as the same machine ([ADR 0034](adr/0034-unattended-workers.md)).
 - **`worker.lock`:** flock held for the process lifetime plus a holder record
   (`pid, version, managed, startedAt`). A second worker on the dir exits 75
   and names the holder (the worker service: `stage worker service stop`).

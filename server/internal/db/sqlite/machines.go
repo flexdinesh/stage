@@ -117,6 +117,41 @@ func (r machines) SetUpdatePolicy(ctx context.Context, id int64, policy string) 
 	return res.RowsAffected() > 0, err
 }
 
+func (r machines) InsertEnrollmentKey(ctx context.Context, hash []byte, label string, createdBy int64, expiresAt *time.Time, maxUses *int64, updatePolicy string) (int64, error) {
+	var id int64
+	err := r.QueryRow(ctx, `INSERT INTO enrollment_keys(secret_hash,label,created_by_user_id,expires_at,max_uses,update_policy) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+		hash, label, createdBy, expiresAt, maxUses, updatePolicy).Scan(&id)
+	return id, err
+}
+
+func (r machines) EnrollmentKeys(ctx context.Context, id int64) ([]store.EnrollmentKeyRow, error) {
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,expires_at,max_uses,uses,update_policy,last_used_at FROM enrollment_keys WHERE ($1=0 OR id=$1) ORDER BY id DESC`, id)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, func(r rowScanner) (store.EnrollmentKeyRow, error) {
+		var k store.EnrollmentKeyRow
+		err := r.Scan(&k.ID, &k.Label, &k.CreatedBy, &k.CreatedAt, &k.ExpiresAt, &k.MaxUses, &k.Uses, &k.UpdatePolicy, &k.LastUsedAt)
+		return k, err
+	})
+}
+
+func (r machines) DeleteEnrollmentKey(ctx context.Context, id int64) (bool, error) {
+	res, err := r.Exec(ctx, `DELETE FROM enrollment_keys WHERE id=$1`, id)
+	return res.RowsAffected() == 1, err
+}
+
+func (r machines) UsableEnrollmentKey(ctx context.Context, id int64) (store.EnrollmentKeySecret, error) {
+	var k store.EnrollmentKeySecret
+	err := r.QueryRow(ctx, `SELECT secret_hash,created_by_user_id,max_uses,uses,update_policy FROM enrollment_keys WHERE id=$1 AND (expires_at IS NULL OR expires_at>stage_now())`, id).Scan(&k.Hash, &k.CreatedBy, &k.MaxUses, &k.Uses, &k.UpdatePolicy)
+	return k, notFound(err)
+}
+
+func (r machines) UseEnrollmentKey(ctx context.Context, id int64, counted bool) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE enrollment_keys SET uses=uses+CASE WHEN $2 THEN 1 ELSE 0 END,last_used_at=stage_now() WHERE id=$1 AND (NOT $2 OR max_uses IS NULL OR uses<max_uses)`, id, counted)
+	return res.RowsAffected() == 1, err
+}
+
 func (r machines) InsertToken(ctx context.Context, machine int64, hash []byte) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO machine_tokens(machine_id,secret_hash) VALUES($1,$2) RETURNING id`, machine, hash).Scan(&id)

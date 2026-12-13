@@ -14,6 +14,7 @@ import { harnessStatusKeys } from "../harnesses/index.ts";
 import { AgentsPanel } from "../components/AgentsPanel.tsx";
 import { AppIconCard } from "../components/AppIcon.tsx";
 import { InfoPanel } from "../components/InfoPanel.tsx";
+import { EnrollmentKeysPanel } from "../components/EnrollmentKeys.tsx";
 import { AddMachineDrawer, MachinePanels } from "../components/Machines.tsx";
 import { useStatusAlert } from "../components/StatusRow.tsx";
 import { ServersCard } from "../components/Servers.tsx";
@@ -428,6 +429,7 @@ export function SettingsConnectionsPage() {
         <ErrorText error={sync.error} />
         <MachinePanels />
         <PreviousConnections machines={machines} />
+        <EnrollmentKeysPanel />
       </div>
       {adding ? <AddMachineDrawer onClose={() => setAdding(false)} /> : null}
     </>

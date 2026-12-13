@@ -46,13 +46,17 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	fs.SetOutput(io.Discard)
 	cfgFlag := fs.String("config", "", "worker config file (env "+config.WorkerConfigEnv+"; default worker/worker.json in the data dir)")
 	asJSON := fs.Bool("json", false, "JSON output")
-	var label string
+	var label, keyFile, workerID string
+	var joinWait time.Duration
 	var managed, local, localHarnesses, check, detached bool
 	var to string
 	var listenFlags listFlag
 	switch verb {
 	case "join":
 		fs.StringVar(&label, "label", "", "name this machine suggests (default: its host name)")
+		fs.StringVar(&keyFile, "key-file", "", "join SERVER_URL with the enrollment key in this file (env "+joinKeyFileEnv+")")
+		fs.StringVar(&workerID, "id", "", "stable identity that names this machine across rebuilds, such as a pod name or cloud instance id (env "+workerIDEnv+")")
+		fs.DurationVar(&joinWait, "wait", defaultJoinWait, "with --key-file: how long to retry while another worker with this identity is still connected")
 	case "run":
 		fs.BoolVar(&managed, "managed", false, "run as the worker service (`stage worker service`): config path and gateway listeners from worker.env only")
 		fs.Var(&listenFlags, "listen", "agent gateway listen address (repeatable or a comma list; env "+config.WorkerListenEnv+"; default and required: unix)")
@@ -72,9 +76,11 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		return usagef("worker %s: %v", verb, err)
 	}
 	pos := fs.Args()
+	var join worker.JoinOptions
 	if verb == "join" {
-		if len(pos) != 1 {
-			return usagef("worker join: want exactly one pairing link")
+		var err error
+		if join, err = joinOptions(env, pos, keyFile, workerID, label, joinWait); err != nil {
+			return err
 		}
 	} else if len(pos) > 0 {
 		return usagef("worker %s: unexpected argument %q", verb, pos[0])
@@ -112,15 +118,24 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 			printOutcome(env.stdout(), env.stderr(), outcome{message: se.Msg, fix: se.Fix})
 			return codeErr(se.Code)
 		}
-		c, err := worker.JoinMachine(ctx, worker.JoinOptions{Link: pos[0], ConfigPath: path, Label: label})
+		join.ConfigPath = path
+		c, err := worker.JoinMachine(ctx, join)
 		if err != nil {
 			return err
 		}
-		return out(map[string]any{"machineId": c.MachineID, "label": c.Label, "url": c.URL, "config": path, "restored": c.Restored}, func(w io.Writer) {
+		return out(map[string]any{"machineId": c.MachineID, "label": c.Label, "url": c.URL, "config": path, "restored": c.Restored,
+			"rotated": c.Rotated, "alreadyJoined": c.AlreadyJoined, "unverified": c.Unverified}, func(w io.Writer) {
 			cli := env.cliName()
-			if c.Restored {
+			switch {
+			case c.AlreadyJoined && c.Unverified:
+				warn(w, "Already joined %s as machine %d (%s); the server did not answer, so the token is unchecked", c.URL, c.MachineID, c.Label)
+			case c.AlreadyJoined:
+				success(w, "Already joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+			case c.Rotated:
+				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(new token; its connections stay)"))
+			case c.Restored:
 				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(its tasks come back; reconnect its harnesses to revive their connections)"))
-			} else {
+			default:
 				success(w, "Joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
 			}
 			kv(w, "config", "%s", path)
@@ -165,6 +180,57 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 			}
 		})
 	}
+}
+
+// Unattended join (ADR 0034): environment for an init script or a
+// container's start command.
+const (
+	joinURLEnv     = "STAGE_JOIN_URL"
+	joinKeyFileEnv = "STAGE_JOIN_KEY_FILE"
+	workerIDEnv    = "STAGE_WORKER_ID"
+	// defaultJoinWait covers a crashed worker's channel timing out (45s of
+	// silence, checked every 15s) with room to spare.
+	defaultJoinWait = 90 * time.Second
+)
+
+// joinOptions is `stage worker join [LINK|SERVER_URL] [--key-file F]
+// [--id ID] [--label L] [--wait D]`: a pairing link, or a server URL
+// (STAGE_JOIN_URL) with an enrollment key read from a file
+// (STAGE_JOIN_KEY_FILE). The key never travels in argv.
+func joinOptions(env Env, pos []string, keyFile, id, label string, wait time.Duration) (worker.JoinOptions, error) {
+	if len(pos) > 1 {
+		return worker.JoinOptions{}, usagef("worker join: want one pairing link or server URL")
+	}
+	target := env.Getenv(joinURLEnv)
+	if len(pos) == 1 {
+		target = pos[0]
+	}
+	if keyFile == "" {
+		keyFile = env.Getenv(joinKeyFileEnv)
+	}
+	if id == "" {
+		id = env.Getenv(workerIDEnv)
+	}
+	if target == "" {
+		return worker.JoinOptions{}, usagef("worker join: want a pairing link, or a server URL with --key-file (or %s and %s)", joinURLEnv, joinKeyFileEnv)
+	}
+	o := worker.JoinOptions{Label: label, ID: strings.TrimSpace(id)}
+	if keyFile == "" {
+		o.Link = target
+		return o, nil
+	}
+	if strings.Contains(target, "#") {
+		return worker.JoinOptions{}, usagef("worker join: --key-file joins a server URL, not a pairing link")
+	}
+	b, err := os.ReadFile(keyFile)
+	if err != nil {
+		return worker.JoinOptions{}, fmt.Errorf("enrollment key: %w", err)
+	}
+	o.URL, o.Key, o.Wait = target, strings.TrimSpace(string(b)), wait
+	if o.Key == "" {
+		return worker.JoinOptions{}, fmt.Errorf("enrollment key: %s is empty", keyFile)
+	}
+	return o, nil
 }
 
 // workerServiceInstalled reports whether the worker service's definition

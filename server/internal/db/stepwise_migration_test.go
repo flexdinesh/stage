@@ -133,6 +133,29 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		{"personal: user 1 admin of the implicit team", nil, checkV0081Personal},
 		{"pending: user 1 keeps no login; setup stays open and unscoped", seedV0081Pending, checkV0081Pending},
 	},
+	82: {{"no enrollment keys; machines kept; keys store hashes, limits and policies", seedV0058Machines, checkV0082EnrollmentKeys}},
+}
+
+// checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key
+// stores its hash and defaults; limits and policies are checked.
+func checkV0082EnrollmentKeys(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT count(*) FROM enrollment_keys`, "0")
+	wantRows(t, pool, `SELECT id,label,version FROM machines ORDER BY id`, "1||", "2|worker|1.2.3")
+	hash := strings.Repeat("ab", 32)
+	mustExec(t, pool, `INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES(X'`+hash+`',1)`)
+	wantRows(t, pool, `SELECT label,expires_at IS NULL,max_uses IS NULL,uses,update_policy,last_used_at IS NULL FROM enrollment_keys`, "|1|1|0||1")
+	for name, q := range map[string]string{
+		"short hash":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES(X'00',1)`,
+		"zero uses":   `INSERT INTO enrollment_keys(secret_hash,created_by_user_id,max_uses) VALUES(X'` + hash + `',1,0)`,
+		"bad policy":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id,update_policy) VALUES(X'` + hash + `',1,'weekly')`,
+		"no creator":  `INSERT INTO enrollment_keys(secret_hash,created_by_user_id) VALUES(X'` + hash + `',999)`,
+		"minus usage": `UPDATE enrollment_keys SET uses=-1`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
 }
 
 // seedV0079AppNameSuffix: a customized icon before the suffix exists.

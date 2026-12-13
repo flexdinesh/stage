@@ -1,7 +1,7 @@
 import type {
   AccessStatus, Account, AppIcon, AppIconSettings, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
-  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine,
+  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
   AcceptanceRequest,
@@ -269,6 +269,12 @@ export function createApi(transport: Transport) {
     pairingStatus: (id: number) => apiFetch<PairingStatus>(`/machines/pairings/${id}`),
     /** Revokes a code not yet redeemed (409 `pairing_redeemed` once it added a machine). */
     revokePairing: (id: number) => apiSend(`/machines/pairings/${id}`, del),
+    /** Enrollment keys, newest first (never their secrets). */
+    enrollmentKeys: () => apiFetch<{keys: EnrollmentKey[]}>("/machines/enrollment-keys"),
+    /** A reusable key for unattended workers (409 `public_url_required` without STAGE_PUBLIC_URL). The key appears only here. */
+    createEnrollmentKey: (input: EnrollmentKeyInput) => apiFetch<NewEnrollmentKey>("/machines/enrollment-keys", post(input)),
+    /** Machines it joined keep their own tokens (404 when unknown). */
+    revokeEnrollmentKey: (id: number) => apiSend(`/machines/enrollment-keys/${id}`, del),
     setAutoComplete: (connectionId: number, autoComplete: boolean) => apiFetch<{connection: HarnessConnection}>(`/connections/${connectionId}/auto-complete`, put({autoComplete})),
     setNewTaskConfig: (connectionId: number, config: ExecutionConfig | null) => apiFetch<{connection: HarnessConnection}>(`/connections/${connectionId}/new-task-config`, put({config})),
     /** Forgets a retired connection, or a disconnected active one (409 while connected or its machine is offline, 404 when unknown or already forgotten). */

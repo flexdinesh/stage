@@ -57,6 +57,31 @@ func TestRedeemPairingCreatesMachineAndToken(t *testing.T) {
 	}
 }
 
+// TestEnrollmentKeyExpires: an expired key joins no machine; machines it
+// joined keep their tokens (ADR 0034).
+func TestEnrollmentKeyExpires(t *testing.T) {
+	s, ctx := setup(t)
+	later := time.Now().Add(time.Hour)
+	k, err := s.CreateEnrollmentKey(ctx, db.EnrollmentKeyInput{ExpiresAt: &later})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := strings.Repeat("e", 64)
+	g, err := s.RedeemJoin(ctx, db.JoinRequest{Key: k.Key, Label: "pod", Fingerprint: fp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.Pool.ExecContext(ctx, `UPDATE enrollment_keys SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-1 second') WHERE id=?`, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedeemJoin(ctx, db.JoinRequest{Key: k.Key, Label: "pod", Fingerprint: fp}); !errors.Is(err, db.ErrInvalidEnrollmentKey) {
+		t.Fatalf("expired key: %v", err)
+	}
+	if id, err := s.AuthenticateMachine(ctx, g.Token); err != nil || id != g.MachineID {
+		t.Fatalf("expiry revoked a joined machine: %d, %v", id, err)
+	}
+}
+
 func TestRedeemPairingExpires(t *testing.T) {
 	s, ctx := setup(t)
 	p, err := s.CreatePairing(ctx, "")

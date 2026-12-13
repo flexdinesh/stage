@@ -166,6 +166,10 @@ Usage:
   stage machine [ls]                  the machines that run harnesses: kind, status, connections
   stage machine pair [--label L]      a one-time code (10 min) and the stage worker join command
                                       that adds a machine; needs STAGE_PUBLIC_URL on the server
+  stage machine key add [--label L] [--expires DUR|TIME] [--max-uses N] [--update-policy P] [--out FILE]
+                                      a reusable enrollment key for unattended workers (init scripts,
+                                      container start commands); shown once; needs STAGE_PUBLIC_URL
+  stage machine key ls | rm ID        list or revoke enrollment keys
   stage machine rename ID LABEL
   stage machine rm ID                 remove a remote machine: revokes its token, keeps its
                                       connections as history (the local machine stays)
@@ -180,6 +184,11 @@ Usage:
   stage worker join LINK [--label L]  join this machine to the server in LINK (from stage machine pair)
                                       as a remote worker; writes the worker config and token (0600);
                                       refused (exit 7) while this identity's server service is installed
+  stage worker join SERVER_URL --key-file F [--id ID] [--wait DUR]
+                                      join with an enrollment key (env STAGE_JOIN_URL,
+                                      STAGE_JOIN_KEY_FILE, STAGE_WORKER_ID); safe on every boot: an
+                                      already joined worker changes nothing, a removed one rejoins;
+                                      --id names the machine across rebuilds (a pod name, an instance id)
   stage worker run [--listen ADDR] [--local-harnesses]
                                       run the worker in the foreground: keep a channel to the server
                                       open, reconnecting, and serve the agent gateway (local /api and
