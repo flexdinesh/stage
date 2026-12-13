@@ -191,7 +191,9 @@ their initial notes keep the schedule creator on cron and Run now. Work events
 carry actor and cause in the transaction that recorded them.
 Teams v1 keeps actor separate from authorization: team scope comes from the
 selected team and the work's own team, never from attribution
-([ADR 0033](adr/0033-teams-v1.md#authorization-context)).
+([ADR 0033](adr/0033-teams-v1.md#authorization-context)). Its pure policy
+lives in `server/internal/principal/teams.go`
+([policy](adr/0033-teams-v1.md#policy-889)).
 [Work attribution](api.md#work-attribution) · [Journal events](storage.md#journal-events)
 
 Migration 0021 adds `source_machine_id` on projects, tasks, trees, journal
