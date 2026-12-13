@@ -4,11 +4,13 @@ Stage task #452 establishes the identity and storage foundation. This ADR also s
 
 [ADR 0011](0011-agent-operation-parity.md) supersedes the agent limits here for acceptance, session interaction, project lifecycle, group membership, snippets and attachment deletion.
 
+[ADR 0033](0033-teams-v1.md) (Teams v1) supersedes, at its cutover, the single trusted workspace and the global member powers below: teams, memberships, visibility and machine and connection grants replace them. Until then this ADR describes production behavior.
+
 ## Installation and trust
 
 Personal is the default for desktop, foreground servers and trusted home LANs with workers. Existing bind defaults and desktop's private-socket startup apply. A reachable personal product listener grants implicit operator access as user 1. Keep personal listeners within the intended trust boundary.
 
-Shared access is per installation. There is one trusted workspace across projects, tasks, trees, schedules, machines and harnesses. Active members can operate shared work, pair and manage workers, and configure harness connections. Admins also manage invitations, roles and account access. Members can run code wherever configured harnesses allow. The installation owner's OS account protects Stage secrets and local recovery. Use separate OS accounts or hosts when stronger execution isolation is needed. Stage and harness ownership follows [ADR 0007](0007-harness-boundary.md) and [ADR 0008](0008-harness-foundation.md).
+Shared access is per installation. There is one trusted workspace across projects, tasks, trees, schedules, machines and harnesses. Active members can operate shared work, pair and manage workers, and configure harness connections. (Superseded at the Teams v1 cutover by [ADR 0033](0033-teams-v1.md#data-rules-invariants-for-later-slices).) Admins also manage invitations, roles and account access. Members can run code wherever configured harnesses allow. The installation owner's OS account protects Stage secrets and local recovery. Use separate OS accounts or hosts when stronger execution isolation is needed. Stage and harness ownership follows [ADR 0007](0007-harness-boundary.md) and [ADR 0008](0008-harness-foundation.md).
 
 | Persisted state | Startup and transition |
 | --- | --- |

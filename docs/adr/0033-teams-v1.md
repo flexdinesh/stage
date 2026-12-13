@@ -1,0 +1,280 @@
+# ADR 0033: Teams v1
+
+Accepted on 2026-12-13. Stage task #887, the root of tree #233 ("Stage
+Teams v1"). This ADR refines [ADR 0009](0009-shared-access.md) (shared
+access): one shared installation holds several isolated teams. It narrows
+the shared agent reads of [ADR 0021](0021-agent-session-reads.md). It
+takes effect at cutover (#911). Until then production keeps ADR 0009
+behavior and the new rules run only behind the internal rollout boundary
+below. It keeps [ADR 0007](0007-harness-boundary.md) and
+[ADR 0008](0008-harness-foundation.md): harnesses own sessions, workspaces,
+worktrees, branches and their processes; Stage owns teams, people, grants
+and work.
+
+## Context
+
+ADR 0009 made a shared installation one trusted workspace: every active
+member sees and operates all projects, tasks, trees, schedules, machines and
+harness connections, and members manage workers and harness settings.
+Hosted and self-hosted installations now need several groups of people on
+one server with data they cannot see across groups, private work inside a
+group, and execution on machines people own and share deliberately.
+
+## Decision
+
+### Model
+
+- **Installation.** One logical server (`installation_id`, ADR 0009). One
+  instance login per person (`users.id`, the account ID). Personal mode is
+  unchanged and implicit.
+- **Team.** A named, isolated data scope inside the installation, with a
+  stable positive integer `teamId`. All team data lives in the one shared
+  database, with the same contract on SQLite and Postgres.
+- **Membership.** An account's explicit, active role in one team: `admin`
+  or `member`. An account may belong to any number of teams. Memberships
+  are independent: changing one never changes another.
+- **Instance role.** The existing `users.role` (`admin` or `member`) is
+  the instance role. Instance admins create teams, invite each team's first
+  admin and keep ADR 0009 account operations (instance invitations, disable,
+  member reset, instance role). **Instance administration alone grants no
+  team access.**
+- **Team admin.** Manages that team's memberships only: invite, change
+  team role, remove. No other powers over work, machines or settings.
+- **No additional roles or approval flows.** Neither role grants access to
+  private work.
+
+### Data rules (invariants for later slices)
+
+| Area | Rule | Owner |
+| --- | --- | --- |
+| Projects | Team-wide. Every member sees and edits every project of the team. | #890, #895 |
+| Visibility | Tasks, trees and schedules have one visibility: `team` (default) or `private`. Team work is visible to and editable by every member. Private work is visible only to its owner and agents acting for the owner. Team admins and instance admins get no exception. | #890, #896 |
+| Trees | A tree has one owner and one visibility. Members inherit them; a task joining a tree takes the tree's owner and visibility. Moving private work into a team tree is an explicit owner edit. | #896 |
+| Evidence | Journals, attachments, accepted results, references and dependent handoffs follow the visibility of the work they belong to. Existing evidence bytes stay immutable. | #897 |
+| Machines | Every machine has one owner account. A new machine starts private to its owner. The owner shares it with selected members or the whole team. A **machine grant** permits adding connections on it for that team and using all current and future connections of that team on it. | #893, #906 |
+| Connections | Owned with their machine. A **connection grant** permits using only that connection. | #893 |
+| One device, many teams | A physical device serves several teams through separate worker registrations, harness connections and workspaces per team. Nothing crosses teams through a shared connection or workspace. | #894 |
+| Direct start | Needs visible work and an accessible destination (owned, or granted by machine or connection grant). | #898 |
+| Agent pickup | An agent may claim visible work without destination access. Private work is claimable only by the owner's agents. | #896, #902 |
+| Automation | Start access includes the automation the start sets up (schedules, follow-ups, dependent releases), run under its **authorizer** (the account whose access admitted it). Every fire revalidates the authorizer's current access. An edit to execution fields by an account without destination access pauses that automation until someone with access confirms it. Instruction edits by visible editors stay allowed. | #899 |
+| Revocation | Blocks new launches and pauses affected automation. The machine owner chooses whether active runs stop or finish. The machine owner can stop any run on their machine. | #899, #900 |
+| Live session | Only the initiator sees and interacts with the live session (activity, requests, queue, messages). | #900 |
+| Results | On completion the task audience automatically receives a structured result: summary, selected links, PR and commit. No live session content. | #901 |
+
+### Authorization context
+
+Every scoped decision takes exactly three IDs: `installationId`, `teamId`,
+`accountId`. Authorization reads current memberships, visibility, ownership
+and grants inside the transaction that acts.
+
+**Actor is separate from authorization.** The admitted principal
+(`principal.Actor`) says who acts; it never carries team permissions.
+`createdBy`, `actor`, `cause`, `sourceMachineId` and caller-session hints
+stay attribution only (ADR 0009, [work attribution](../api.md#work-attribution)).
+Team scope comes from the selected `teamId`, checked against the account's
+membership, and from the work's own team for agent and background work.
+
+Credentials, jobs and streams are pinned when admitted. A browser tab
+switching teams never changes another tab's selection, an open stream, a
+CLI or agent credential, or a launched job. A launched job carries its
+task's team and authorizer, not the launcher's current selection.
+
+### Wire contract (#892)
+
+One explicit contract for browser, desktop, CLI, MCP and agents.
+
+| Surface | Selector |
+| --- | --- |
+| Scoped REST and HTTP MCP | Header `Stage-Team-Id: <positive integer>`. |
+| Native streams explicitly listed as permitted (`GET /api/projects/{id}/events`, `GET /api/notifications/stream`) and attachment GETs (`GET /api/attachments/{id}`) | Query `teamId=<positive integer>`, because native `EventSource`, `<img>` and download requests cannot set headers. Other routes ignore the query. |
+| Account and bootstrap routes (`/api/auth/*`, `/api/me`, `/api/account*`, health, version, access status, worker routes) | Independent of selection. They neither require nor honor a team. |
+| `GET /api/teams/{teamId}` | Checks a selection (membership, team role, name) without changing any session or other tab. |
+| CLI | Same header, from a client-local selection (flag or saved per target), never server-side state. |
+
+Resolution:
+
+1. A credential that is missing, invalid, expired or revoked: `401
+   authentication_required`, as today.
+2. A selector that is present but not a positive integer: `400
+   invalid_team`.
+3. No selector: personal mode resolves to the implicit team; an account
+   with exactly one active membership resolves to it (sole-team
+   compatibility for clients that predate the header). An account with two
+   or more: `400 team_required`. An account with none: `403 team_forbidden`.
+4. A selector naming a team the account is not an active member of, an
+   unknown team or a team the account has left (stale): `403
+   team_forbidden`, with no team name, existence or membership metadata.
+5. A valid team but a resource outside it or private to someone else: the
+   same `403` or `404` the route already returns for absent resources,
+   with no private metadata.
+
+Selection is client-local: the server stores no "current team". Each client
+keeps its own; ambiguous or stale selections are refused, never guessed.
+
+### First boot and state transitions
+
+These extend the `access_mode` transitions in ADR 0009 around
+`db.ConfigureAccessTx`, `db.ClaimInstallationTx`, `auth.Service.Start` and
+`auth.Service.ClaimSetup`.
+
+| State | Teams v1 behavior |
+| --- | --- |
+| `personal` | User 1 is the only account and admin of one implicit default team. Personal desktop and personal servers hide teams: no switcher, no selector needed, no team UI. |
+| `personal` to `setup_pending` | Unchanged and atomic: explicit opt-in persists pending and issues one private single-use setup grant in the same commit. |
+| `setup_pending` | Unchanged: product and gateway work closed, health and setup open. |
+| `setup_pending` to `claimed` | The claim consumes the grant and updates user 1 in place, as today, and in the same transaction makes user 1 instance admin and admin of the default team. |
+| `claimed` | Sticky. An explicit false still fails startup. There is no path back to personal and no team-less shared mode. |
+
+The default team is created once per installation (#888) and is the scope
+every pre-Teams record migrates into. Its display name is presentation, not
+identity.
+
+### Invitations and membership (#891, #905)
+
+- Team creation and first-admin invitation (instance admin) are separate
+  from membership management (team admin).
+- An invitation is bound to one team and one team role. Accepting it adds
+  or updates only that membership; other memberships are untouched.
+- Acceptance is explicit and requires the authenticated account whose
+  identity matches the invitation, plus the invitation proof (the
+  single-use secret). For an address with no account, redemption creates
+  the account and the membership together (ADR 0009 invite form).
+- For existing accounts the invitation is delivered privately and bound to
+  that user; acceptance needs the matching signed-in identity. Stage never
+  infers verified mailbox ownership from an address or from possession of
+  an invite.
+- An instance admin may invite themselves as a team's first admin. The
+  explicit acceptance makes them a member like anyone else, and it is
+  audited.
+- Removing or demoting a team's last active admin is refused,
+  transactionally, as with the instance's last admin.
+- Recovery keeps the ADR 0009 local owner boundary: `stage owner
+  reissue-setup` and `stage owner recover-admin` over `owner/control.sock`.
+  A new operator command to recover an unreachable team admin is a separate
+  proposal outside this rollout.
+
+### Migration order and backfill ownership
+
+Paired forward-only SQLite and Postgres migrations, expand then contract,
+same versions on both engines ([storage](../storage.md)). Numbers are
+taken at merge time above the freshly fetched head.
+
+| Task | Migrations and backfill |
+| --- | --- |
+| #888 | One default team per installation; stable account IDs (`users.id` unchanged); memberships with team role and status; every existing account becomes an active default-team member; existing admins become instance admin and default-team admin; scoped invitations (team and role) beside existing instance invitations. |
+| #890 | Team ownership on projects, tasks, trees, schedules and their evidence, backfilled to the default team; visibility backfilled to `team`; existing evidence preserved byte for byte; machines without an owner assigned to the initial admin (user 1) with a team grant that preserves every member's prior access. |
+| #911 | Final reconciliation of rows written by older paths, and refusal by older binaries of the post-Teams schema. |
+
+Both #888 and #890 must tolerate intermediate legacy writes: rows created
+by the current (legacy) paths after their migration, before cutover, get
+the default team and `team` visibility (by column defaults or the write
+path), never a null scope. Until #911 every production path keeps working
+on the expanded schema.
+
+### Vocabulary for parallel slices
+
+#888 (storage) and #889 (policy) share these names from this ADR, not each
+other's new Go types: `installationId`, `teamId`, `accountId`,
+`instance role` (`admin`, `member`), `team role` (`admin`, `member`),
+`membership status` (`active`, `removed`), `visibility` (`team`,
+`private`), `owner`, `authorizer`, `machine grant`, `connection grant`,
+`grantee` (an account or the whole team), `default team`. #889 states its
+policy over plain values in these terms; #891 composes both once they are
+on main.
+
+### Two-team acceptance matrix (#889, #910)
+
+Teams **Red** and **Blue**. **Bob** is a member of both. **Alice** is a Red
+member who owns machine **M** and a private Red tree **P**. **Charlie** is a
+Red member only. **Nora** is an account in no team. **Ivan** is instance admin
+and in no team.
+
+| Action | Alice | Bob (Red, Blue) | Charlie (Red) | Nora | Ivan |
+| --- | --- | --- | --- | --- | --- |
+| See and edit Red team work | yes | yes, with `Stage-Team-Id` Red | yes | 403 | 403 |
+| See Blue team work | 403 | yes, with Blue | 403 | 403 | 403 |
+| No selector on scoped route | Red (sole team) | 400 `team_required` | Red (sole team) | 403 | 403 |
+| See or claim private tree P | yes, and her agents | 403 or absent | 403 or absent | 403 | 403 |
+| Start Red task on M, no grant | yes (owner) | 403 destination | 403 destination | 403 | 403 |
+| Start Red task on M after Alice grants Bob M for Red | yes | yes, any current or future Red connection on M | 403 | 403 | 403 |
+| Use M for Blue work | only through a separate Blue registration and connection | not through Red grant | 403 | 403 | 403 |
+| Agent claims visible Red task without destination | yes | yes | yes | 403 | 403 |
+| See or steer Bob's live session | no; can stop it on M | yes (initiator) | no | no | no |
+| Receive Bob's structured result | yes | yes | yes | no | no |
+| Manage Red memberships | if Red admin | if Red admin | if Red admin | no | no |
+| Create team, invite first admin | no | no | no | no | yes |
+| Remove Red's last admin | refused | refused | refused | refused | refused |
+
+### Preserved contracts
+
+Personal startup on the private socket, exact browser origin checks,
+credential audiences and target binding, local owner recovery, the ADR 0009
+transport policy (401 and 403 semantics, worker routes, gateways) and the
+Stage and harness boundary stay as they are. Teams add a scope check
+after admission; they never widen what a principal kind may do.
+
+### Supersession at cutover
+
+At #911:
+
+- ADR 0009's single trusted workspace and global member powers (all active
+  members operate all work, pair and manage workers, configure harness
+  connections) are replaced by the team, visibility and grant rules here.
+- ADR 0021's agent reads (`list_requests`, `get_session_activity`,
+  `queued_messages` on any task's session) narrow to sessions of work the
+  agent's account can see, and live session reads to the initiator's
+  agents.
+
+### Rollout boundary
+
+`server/internal/rollout.Teams` is the per-server selection. Its zero value
+is legacy. `serve.Run` always selects legacy; a private `serve.run` takes
+the selection, which only external serve tests reach through
+`serve.RunTeams` in `export_test.go`. A boundary test rejects any non-test
+caller of `rollout.EnableTeams`. The selection flows by composition
+(`api.Deps.Teams`, `engine.Options.Teams`) so later slices gate handlers and
+background work on it. There is no global state, environment variable, flag,
+public setting, route or schema inference. No public toggle enables
+incomplete isolation.
+
+### API compatibility
+
+- Before cutover: no wire change. The selector is ignored by legacy paths.
+- At cutover: existing clients keep working where the scope is
+  unambiguous (personal, or an account with one team). Multi-team accounts
+  need a client that sends the selector; older clients get `400
+  team_required` instead of another team's data.
+- New fields (team, visibility, owner, grants) are additive in responses.
+  The API version bumps once, at cutover, in [api.md](../api.md).
+
+### Cutover criteria (#911)
+
+- Every slice through #909 merged with its gates on `rollout.Teams`.
+- #910 passes the matrix above end to end over REST, CLI, both MCP
+  transports, SSE, attachments, push and both agent gateways, on SQLite and
+  Postgres, including an upgrade from a populated pre-Teams personal and
+  shared database.
+- Reconciliation and older-binary refusal shipped.
+- Personal desktop shows no team UI and boots unchanged.
+- Then `serve.Run` selects Teams, the boundary test and legacy branches are
+  removed, and operator and migration guides are published.
+
+## Considered and dropped
+
+- **A server-side current team per session.** Tab switches would change
+  other tabs, streams and jobs. Client-local selection keeps each request
+  explicit.
+- **Path-scoped routes (`/api/teams/{id}/...`).** Doubles every route and
+  breaks existing clients at once; a header keeps routes stable.
+- **Team admins with work or settings powers.** Out of scope; no new roles.
+- **An environment variable or flag for early access.** It would expose
+  incomplete isolation.
+
+## Consequences and risks
+
+- Every later slice must thread the rollout selection and keep legacy
+  behavior byte for byte until cutover.
+- Sole-team inference is a compatibility convenience; an account joining a
+  second team turns old clients' requests into `400 team_required`.
+- The matrix is the acceptance contract; slices that change a cell must
+  update this ADR.

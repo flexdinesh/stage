@@ -172,6 +172,10 @@ Migration 0017 seeds `users` with ID 1 (`db.DefaultUser`) and adds
 `identities(user_id, provider, subject)`, unique by `(provider, subject)`.
 Migration 0040 adds the durable access mode, installation ID, account and local
 credential fields, sessions and grants specified in [ADR 0009](adr/0009-shared-access.md).
+[ADR 0033](adr/0033-teams-v1.md) (Teams v1) refines it: isolated teams with
+explicit memberships, Team or Private work and owned, shared machines. It is
+staged behind the internal `rollout.Teams` selection, which `serve.Run`
+keeps at legacy until cutover (#911).
 
 Personal startup uses the implicit user 1 and existing listener defaults.
 Shared opt-in is sticky. A successful setup claim attaches the first admin's
@@ -185,6 +189,9 @@ known person still use the legacy creator default. The request principal
 controls authorization independently of `db.ActingUser`. Scheduled tasks and
 their initial notes keep the schedule creator on cron and Run now. Work events
 carry actor and cause in the transaction that recorded them.
+Teams v1 keeps actor separate from authorization: team scope comes from the
+selected team and the work's own team, never from attribution
+([ADR 0033](adr/0033-teams-v1.md#authorization-context)).
 [Work attribution](api.md#work-attribution) · [Journal events](storage.md#journal-events)
 
 Migration 0021 adds `source_machine_id` on projects, tasks, trees, journal
