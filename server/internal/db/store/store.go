@@ -55,6 +55,7 @@ type Tx interface {
 	Trees() Trees
 	AgentClaims() AgentClaims
 	AgentQuestions() AgentQuestions
+	Scopes() TeamScopes
 }
 
 // Migrator applies the engine's embedded migrations (same version numbers

@@ -22,16 +22,19 @@ var _ store.CopyTarget = (*DB)(nil)
 // baselineSeeds identifies default rows that do not occupy a copy target.
 // Populated harness settings or status, and any secret, occupy the target.
 var baselineSeeds = map[string]string{
-	"users":                    "id = 1 AND email IS NULL AND role = 'admin' AND status = 'active'",
-	"installation_access":      "id = 1 AND mode = 'personal'",
-	"teams":                    "id = 1 AND name = 'Default'",
-	"installation_teams":       "id = 1 AND default_team_id = 1 AND reconciled_at IS NULL",
-	"team_memberships":         "team_id = 1 AND user_id = 1 AND role = 'admin' AND status = 'active' AND generation = 1",
-	"machines":                 "id = 1",
-	"preferences":              "id = 1",
-	"notification_preferences": `user_id = 1 AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,
-	"harness_settings":         `machine_id = 1 AND settings = '{}'::jsonb`,
-	"harness_sync_status":      `last_error IS NULL AND last_full_sync_at IS NULL`,
+	"users":                         "id = 1 AND email IS NULL AND role = 'admin' AND status = 'active'",
+	"installation_access":           "id = 1 AND mode = 'personal'",
+	"teams":                         "id = 1 AND name = 'Default'",
+	"installation_teams":            "id = 1 AND default_team_id = 1 AND reconciled_at IS NULL",
+	"team_memberships":              "team_id = 1 AND user_id = 1 AND role = 'admin' AND status = 'active' AND generation = 1",
+	"machines":                      "id = 1",
+	"machine_registrations":         "machine_id = 1 AND team_id = 1 AND owner_user_id = 1 AND identity_key = '' AND origin = 'legacy' AND legacy_access_at IS NOT NULL",
+	"machine_grants":                "machine_id = 1 AND team_id = 1 AND grantee_user_id IS NULL AND origin = 'legacy' AND granted_by_user_id IS NULL",
+	"preferences":                   "id = 1",
+	"notification_preferences":      `user_id = 1 AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,
+	"team_notification_preferences": `team_id = 1 AND user_id = 1 AND origin = 'legacy' AND notify_events = '["needs_input","failed","done","ready","completed","tree_completed","schedule_skipped"]'::jsonb`,
+	"harness_settings":              `machine_id = 1 AND settings = '{}'::jsonb`,
+	"harness_sync_status":           `last_error IS NULL AND last_full_sync_at IS NULL`,
 }
 
 // State reads the version, counts the schema's tables, and (with a schema)

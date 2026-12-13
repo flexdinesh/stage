@@ -108,16 +108,14 @@ func restoredToken(t *testing.T) (string, []byte) {
 }
 
 // seedRestoredAccess stores a claimed shared installation as a Stage at
-// restoredVersion did, in SQL: user 1 claimed with a local password, a
+// restoredVersion did, in SQL: a project, user 1 claimed with a local password, a
 // browser, CLI and agent session, an open invitation and an open owner
 // reset. The current account store reads and writes columns that schema
 // does not have yet.
 func seedRestoredAccess(t *testing.T, engine store.Engine, exec func(query string, args ...any) error) restoredAccessFixture {
 	t.Helper()
-	ctx := t.Context()
-	database := db.NewStore(engine)
-	project, err := database.InsertProject(ctx, db.Project{Title: "Project from backup"})
-	if err != nil {
+	project := db.Project{ID: 40, Title: "Project from backup"}
+	if err := exec(`INSERT INTO projects(id, title) VALUES ($1, $2)`, project.ID, project.Title); err != nil {
 		t.Fatal(err)
 	}
 	machine := seedRestoredWorker(t, exec)
