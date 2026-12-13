@@ -26,13 +26,18 @@ import (
 
 func startSharedOwner(t *testing.T, opts serve.Options) (*inst, *syncBuffer) {
 	t.Helper()
+	return startSharedOwnerWith(t, serve.Run, opts)
+}
+
+func startSharedOwnerWith(t *testing.T, run runFunc, opts serve.Options) (*inst, *syncBuffer) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	i := &inst{cancel: cancel, done: make(chan error, 1)}
 	logger, logs := bufLogger()
 	opts.Logger = logger
 	ready := make(chan serve.Ready, 1)
 	opts.Ready = func(r serve.Ready) { ready <- r }
-	go func() { i.done <- serve.Run(ctx, opts) }()
+	go func() { i.done <- run(ctx, opts) }()
 	t.Cleanup(func() { i.stop(t) })
 	select {
 	case r := <-ready:
@@ -49,16 +54,16 @@ func startSharedOwner(t *testing.T, opts serve.Options) (*inst, *syncBuffer) {
 func TestSharedDataNeverStartsPersonalRuntime(t *testing.T) {
 	short := isolate(t)
 	c := cfg(t, filepath.Join(short, "data"), "unix:"+filepath.Join(short, "shared.sock"))
-	sharedDataNeverStartsPersonalRuntime(t, c)
+	sharedDataNeverStartsPersonalRuntime(t, serve.Run, c)
 }
 
-func sharedDataNeverStartsPersonalRuntime(t *testing.T, c config.Config) {
+func sharedDataNeverStartsPersonalRuntime(t *testing.T, run runFunc, c config.Config) {
 	t.Helper()
 	c.PublicURL = "https://stage.example"
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c, BootstrapOutput: output}
-	first, logs := startSharedOwner(t, opts)
+	first, logs := startSharedOwnerWith(t, run, opts)
 	link := setupLink(t, output.String(), c.PublicURL, "/auth/setup")
 	assertPrivateOwner(t, c, logs.String(), link)
 	probe := client.New(first.ready.Listeners[0].URL())
@@ -76,7 +81,7 @@ func sharedDataNeverStartsPersonalRuntime(t *testing.T, c config.Config) {
 	output = &syncBuffer{}
 	opts.Config.MultiUser = nil
 	opts.BootstrapOutput = output
-	restarted, logs := startSharedOwner(t, opts)
+	restarted, logs := startSharedOwnerWith(t, run, opts)
 	if output.String() != "" || !strings.Contains(logs.String(), "owner reissue-setup") {
 		t.Fatal("pending restart should offer the reissue command without showing a link")
 	}
@@ -95,7 +100,7 @@ func sharedDataNeverStartsPersonalRuntime(t *testing.T, c config.Config) {
 
 	opts.Config.MultiUser = new(false)
 	opts.Logger = quiet()
-	if err := serve.Run(t.Context(), opts); !errors.Is(err, db.ErrSharedAccessRequired) {
+	if err := run(t.Context(), opts); !errors.Is(err, db.ErrSharedAccessRequired) {
 		t.Fatalf("explicit false: %v", err)
 	}
 }

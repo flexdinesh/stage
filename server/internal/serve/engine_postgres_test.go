@@ -52,7 +52,7 @@ func TestPostgresSharedDataNeverStartsPersonalRuntime(t *testing.T) {
 	short := isolate(t)
 	rawURL := pgtest.DatabaseURL(t, pgtest.CreateDatabase(t, ""))
 	c := pgConfig(t, filepath.Join(short, "d"), rawURL, "unix:"+filepath.Join(short, "shared.sock"))
-	sharedDataNeverStartsPersonalRuntime(t, c)
+	sharedDataNeverStartsPersonalRuntime(t, serve.Run, c)
 }
 
 func TestPostgresSharedWorkflowAcrossPairedWorkers(t *testing.T) {

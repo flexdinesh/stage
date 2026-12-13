@@ -27,7 +27,10 @@ and carried a guard that only protected them.
 ### Reads stay agent operations
 
 `list_requests`, `get_session_activity` and `queued_messages` (now list
-only) stay, on any task's session, the caller's own included. CLI `task
+only) stay, on any task's session, the caller's own included. At the
+Teams v1 cutover [ADR 0033](0033-teams-v1.md#supersession-at-cutover)
+narrows them in shared mode to sessions of work the agent's account can
+see, and live session reads to the initiator's agents. CLI `task
 requests`, `task activity` and `task queue` stay. `GET
 /api/tasks/{id}/requests|queue|activity` stay agent routes.
 

@@ -22,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -67,6 +68,10 @@ type Deps struct {
 	// Updates assesses and updates workers (nil: one without GitHub, on
 	// Channels, for this binary's build).
 	Updates *updates.Service
+	// Teams is the server's immutable Teams v1 selection (zero: legacy,
+	// docs/adr/0033-teams-v1.md). Later slices gate handlers on it; it
+	// changes nothing yet.
+	Teams rollout.Teams
 }
 
 // MachineHosts follows the remote machines the server hosts

@@ -560,13 +560,18 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 }
 
 func TestSharedClaimResumesWorkOnce(t *testing.T) {
+	sharedClaimResumesWorkOnce(t, serve.Run)
+}
+
+func sharedClaimResumesWorkOnce(t *testing.T, run runFunc) {
+	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
 	proxy := proxyFor(t, upstream)
 	c := cfg(t, filepath.Join(short, "data"), upstream)
 	c.PublicURL = proxy.URL
 	fake := newT3()
-	personal := start(t, c, fake)
+	personal := startRun(t, run, c, fake, quiet())
 	seed := startTask(t, fake, personal.ready.Listeners[0])
 	if err := personal.stop(t); err != nil {
 		t.Fatal(err)
@@ -613,7 +618,7 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}}
-	instance, _ := startSharedOwner(t, opts)
+	instance, _ := startSharedOwnerWith(t, run, opts)
 	time.Sleep(150 * time.Millisecond)
 	if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err != nil || len(runs) != 0 || fake.launches.Load() != 1 {
 		t.Fatalf("background work started during setup: runs %+v launch count %d err %v", runs, fake.launches.Load(), err)
@@ -643,7 +648,7 @@ func TestSharedClaimResumesWorkOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts.Config.MultiUser = nil
-	startSharedOwner(t, opts)
+	startSharedOwnerWith(t, run, opts)
 	time.Sleep(150 * time.Millisecond)
 	if n := fake.launches.Load(); n != 2 {
 		t.Fatalf("launch count across claim and restart %d, want 2", n)

@@ -106,11 +106,21 @@ func start(t *testing.T, c config.Config, tc t3.Client) *inst {
 // startLogged is start with logger.
 func startLogged(t *testing.T, c config.Config, tc t3.Client, logger *slog.Logger) *inst {
 	t.Helper()
+	return startRun(t, serve.Run, c, tc, logger)
+}
+
+// runFunc starts a server: serve.Run, or serve.RunTeams for the internal
+// Teams v1 selection (export_test.go).
+type runFunc = func(context.Context, serve.Options) error
+
+// startRun is startLogged through run.
+func startRun(t *testing.T, run runFunc, c config.Config, tc t3.Client, logger *slog.Logger) *inst {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	readyCh := make(chan serve.Ready, 1)
 	i := &inst{cancel: cancel, done: make(chan error, 1)}
 	go func() {
-		i.done <- serve.Run(ctx, serve.Options{Config: c, HarnessOverrides: map[string]any{t3.Kind: tc}, Logger: logger, Ready: func(r serve.Ready) { readyCh <- r }, ShutdownTimeout: 10 * time.Second})
+		i.done <- run(ctx, serve.Options{Config: c, HarnessOverrides: map[string]any{t3.Kind: tc}, Logger: logger, Ready: func(r serve.Ready) { readyCh <- r }, ShutdownTimeout: 10 * time.Second})
 	}()
 	select {
 	case i.ready = <-readyCh:
