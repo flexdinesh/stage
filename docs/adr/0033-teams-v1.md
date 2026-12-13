@@ -79,6 +79,49 @@ switching teams never changes another tab's selection, an open stream, a
 CLI or agent credential, or a launched job. A launched job carries its
 task's team and authorizer, not the launcher's current selection.
 
+### Policy (#889)
+
+`server/internal/principal/teams.go` states these rules as one pure, typed
+policy over facts the caller loads in the acting transaction. It imports no
+storage, changes no handler and runs nowhere in production before #911.
+#891 supplies current account and membership facts, #892 resolves the
+selected team per request, #893 loads registrations, connections and
+grants.
+
+- **Inputs.** Distinct ID types (installation, team, account, machine
+  registration, connection) and closed values (instance role, team role,
+  membership status, account status, visibility, audience, internal
+  operation), each with an invalid zero value. Zero IDs, unknown values,
+  facts from another installation, account, team or parent connection, a
+  disabled account (stale credentials) and a removed membership (stale
+  selection) deny.
+- **Scopes.** `HumanScope` (browser or CLI credential), `AgentScope`
+  (delegation proved only by the verified credential's account),
+  `AutomationScope` (a named team operation under its authorizer's current
+  account and membership), `MachineScope` (its own registration only).
+  `InstanceAuthority` is a separate type for team creation and first-admin
+  invitations; it is never a team scope.
+- **Decisions.** `CanViewWork` is the one visibility rule for seeing,
+  editing, agent pickup and results, with tree inheritance, and never reads
+  destination access. `CanUseDestination` (owner, machine grant or that
+  connection's grant), `CanManageConnections` (owner or machine grant: add,
+  configure, list siblings), `CanShareMachine` (owner in person),
+  `CanStart` (visibility plus destination, the same for direct starts and
+  every automation fire), `EditWork` (pauses automation on an execution
+  edit without destination access, keeping the edit), `CanReadLive`,
+  `CanInteractLive`, `CanStopRun`, `CanActForRegistration`,
+  `CanManageMembers`, `CanChangeMembership`, `CanCreateTeam`,
+  `CanInviteFirstAdmin`. `CreationVisibility` defaults new work to `team`;
+  a stored empty or unknown visibility denies.
+- **Decided with the policy.** The initiator reads and interacts with a live
+  session; agents the initiator delegated read it, never interact; other
+  agents and automation do not read it. The initiator or the registration's
+  owner (as an active member of its team), in person or through their
+  agents, stops a run; the owner's stop discloses nothing. An agent starts
+  work with its delegator's destination rights but never reshares or
+  manages members. Worker-gateway agents carry no account, so they have no
+  delegation under Teams until a later slice (#894, #902) defines one.
+
 ### Wire contract (#892)
 
 One explicit contract for browser, desktop, CLI, MCP and agents.
