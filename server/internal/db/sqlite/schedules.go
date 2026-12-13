@@ -78,7 +78,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
 		in.Cron, in.Tz, in.Paused, in.NextRunAt, in.OriginSessionID, in.ExecutionConfig, in.ConnectionID,
 		in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin, in.RunBy,
 	).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewScheduleSQL)
 }
 
 func (r schedules) EditState(ctx context.Context, id int64) (store.ScheduleEditState, error) {

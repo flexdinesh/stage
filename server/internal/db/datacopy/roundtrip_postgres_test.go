@@ -136,6 +136,47 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1, '2026-11-0
 	`INSERT INTO push_vapid (id, public_key, private_key) VALUES (1, 'pub', 'priv')`,
 	`INSERT INTO snippets (id, name, body, project_id) VALUES (1, 's1', 'b', 1), (2, 's2', 'b', NULL), (3, 's3', 'gone', NULL)`,
 	`DELETE FROM snippets WHERE id = 3`,
+	// Team scopes (migration 0084): machine 2 is a Rød registration owned by
+	// user 2 with an explicit team-wide grant; private tree 1 and its tasks
+	// belong to user 2; a staged file, a personal device binding (copied) and
+	// a session-bound one (not copied).
+	`INSERT INTO machine_registrations (machine_id, team_id, owner_user_id, identity_key, origin, legacy_access_at, created_at)
+	  VALUES (2, 3, 2, 'fp-ü', 'registered', NULL, '2026-11-02T10:00:00.000001Z')`,
+	`INSERT INTO machine_grants (team_id, machine_id, grantee_user_id, origin, granted_by_user_id, created_at) VALUES
+	  (3, 2, NULL, 'explicit', 2, '2026-11-02T11:00:00.000001Z'), (1, 1, 2, 'explicit', 1, '2026-11-02T11:00:00.000000Z')`,
+	`INSERT INTO connection_scopes (connection_id, machine_id, team_id) VALUES (1, 1, 1), (2, 1, 1), (3, 2, 3)`,
+	`INSERT INTO connection_grants (team_id, connection_id, grantee_user_id, origin, granted_by_user_id, created_at) VALUES
+	  (3, 3, 2, 'explicit', 2, '2026-11-04T00:00:00.000001Z'), (1, 2, NULL, 'explicit', 1, '2026-11-04T00:00:00.000000Z')`,
+	`INSERT INTO pairing_code_scopes (code_id, team_id, issuer_user_id) SELECT id, 1, 1 FROM pairing_codes`,
+	`INSERT INTO enrollment_key_scopes (key_id, team_id, issuer_user_id) SELECT id, 1, created_by_user_id FROM enrollment_keys`,
+	`INSERT INTO project_scopes (project_id, team_id) VALUES (1, 1), (2, 1)`,
+	`INSERT INTO binding_scopes (binding_id, project_id, connection_id, team_id) VALUES (1, 1, 1, 1), (2, 1, 1, 1)`,
+	`INSERT INTO external_project_scopes (connection_id, external_id, workspace, team_id, group_project_id, historical_project_id) VALUES (2, 'ext-2', '/w2', 1, 1, 2)`,
+	`INSERT INTO dismissal_scopes (project_id, other_id, team_id) VALUES (1, 2, 1)`,
+	`INSERT INTO tree_scopes (tree_id, team_id, visibility, owner_user_id) VALUES (1, 1, 'private', 2)`,
+	`INSERT INTO schedule_scopes (schedule_id, project_id, team_id, visibility, owner_user_id, authorizer_user_id, automation_state, instruction_revision, approved_revision)
+	  VALUES (1, 1, 1, 'private', 2, 2, 'authorized', 3, 3)`,
+	`INSERT INTO task_scopes (task_id, project_id, tree_id, schedule_id, team_id, visibility, owner_user_id, authorizer_user_id, automation_state, instruction_revision, approved_revision) VALUES
+	  (1, 1, 1, 1, 1, 'private', 2, NULL, 'unknown', 0, NULL), (2, 1, 1, NULL, 1, 'private', 2, 2, 'confirmation_required', 2, 1)`,
+	`INSERT INTO task_need_scopes (task_id, need_id, team_id, visibility, owner_user_id) VALUES (2, 1, 1, 'private', 2)`,
+	`INSERT INTO handoff_scopes (handoff_id, task_id, source_task_id, team_id) SELECT id, task_id, source_task_id, 1 FROM task_handoffs`,
+	`INSERT INTO task_attachments (name, mime_type, size_bytes, data) VALUES ('staged ✓.webp', 'image/webp', 2, X'FF00')`,
+	`INSERT INTO staged_attachment_scopes (attachment_id, team_id, uploader_user_id) SELECT id, 1, 2 FROM task_attachments WHERE task_id IS NULL AND schedule_id IS NULL`,
+	`INSERT INTO notification_scopes (notification_id, team_id, visibility, owner_user_id) VALUES (1, 1, 'private', 2)`,
+	`INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('https://push-personal', 'k2', 'a2')`,
+	`INSERT INTO push_subscription_teams (subscription_id, team_id) SELECT id, 1 FROM push_subscriptions`,
+	`INSERT INTO team_snippets (team_id, name, body, project_id, origin, legacy_snippet_id, created_at, updated_at) VALUES
+	  (1, 's1', 'b', 1, 'legacy', 1, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000001Z'),
+	  (3, 's1', 'Rød body ✓', NULL, 'team', NULL, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000000Z')`,
+	`INSERT INTO team_default_connections (team_id, connection_id, origin) VALUES (1, 2, 'legacy')`,
+	`UPDATE team_notification_preferences SET notify_events = '["done", "failed"]' WHERE team_id = 1 AND user_id = 1`,
+	`INSERT INTO team_notification_preferences (team_id, user_id, notify_events, origin) VALUES (1, 2, '[]', 'team')`,
+	`INSERT INTO task_publications (task_id, attempt, revision, version, source, summary, links, pr_url, commit_sha, created_at)
+	  VALUES (1, 1, 1, 1, 'report', 'Fixed ✓', '[{"label": "PR", "url": "https://example.test/pr/1"}]', 'https://example.test/pr/1', 'abc123', '2026-11-09T01:00:00.000001Z')`,
+	`UPDATE task_acceptances SET publication_id = (SELECT id FROM task_publications) WHERE id = 1`,
+	`UPDATE execution_attempts SET initiator_user_id = 2, initiator_kind = 'user', authorizer_user_id = 2,
+	  stop_disposition = 'finish', stop_requested_by_user_id = 1, stop_requested_at = '2026-11-09T00:30:00.000001Z' WHERE task_id = 1`,
+	`UPDATE agent_claims SET account_user_id = 2, team_id = 1 WHERE id = 2`,
 }
 
 var observationGapFrom = time.Date(2026, 11, 2, 10, 0, 0, 1000, time.UTC)
@@ -274,11 +315,16 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("source has %d tables, target %d", len(srcTables), len(schema))
 	}
 	for _, tr := range rep.Tables {
-		if tr.Name == "auth_sessions" || tr.Name == "auth_grants" || tr.Name == "push_subscriptions" {
+		if tr.Name == "auth_sessions" || tr.Name == "auth_grants" {
 			if tr.Rows != 0 {
 				t.Errorf("restored %s: got %d rows, want none", tr.Name, tr.Rows)
 			}
 			continue
+		}
+		// Only the personal device and its team binding survive: the
+		// session-bound subscription and its binding are not copied.
+		if (tr.Name == "push_subscriptions" || tr.Name == "push_subscription_teams") && tr.Rows != 1 {
+			t.Errorf("restored %s: got %d rows, want the personal one", tr.Name, tr.Rows)
 		}
 		// Every table must carry rows, so the round trip covers its
 		// encodings: a new table needs a row in seedSQL.
@@ -393,6 +439,49 @@ func TestRoundTrip(t *testing.T) {
 			return s.ReadJournal(ctx, store.JournalOwner{TaskID: &two}, store.JournalQuery{Kind: "all"})
 		},
 	}
+	scopeReads := map[string]func(store.TeamScopes) (any, error){
+		"task 1 scope":     func(r store.TeamScopes) (any, error) { return r.WorkScope(ctx, store.WorkTask, 1) },
+		"task 2 scope":     func(r store.TeamScopes) (any, error) { return r.WorkScope(ctx, store.WorkTask, 2) },
+		"tree scope":       func(r store.TeamScopes) (any, error) { return r.WorkScope(ctx, store.WorkTree, 1) },
+		"schedule scope":   func(r store.TeamScopes) (any, error) { return r.WorkScope(ctx, store.WorkSchedule, 1) },
+		"registration 1":   func(r store.TeamScopes) (any, error) { return r.Registration(ctx, 1) },
+		"registration 2":   func(r store.TeamScopes) (any, error) { return r.Registration(ctx, 2) },
+		"machine 1 grants": func(r store.TeamScopes) (any, error) { return r.MachineGrants(ctx, 1) },
+		"machine 2 grants": func(r store.TeamScopes) (any, error) { return r.MachineGrants(ctx, 2) },
+		"conn 3 grants":    func(r store.TeamScopes) (any, error) { return r.ConnectionGrants(ctx, 3) },
+		"conn 3 team":      func(r store.TeamScopes) (any, error) { return r.ConnectionTeam(ctx, 3) },
+		"project 2 team":   func(r store.TeamScopes) (any, error) { return r.ProjectTeam(ctx, 2) },
+		"Rød snippets":     func(r store.TeamScopes) (any, error) { return r.TeamSnippets(ctx, 3) },
+		"default snippets": func(r store.TeamScopes) (any, error) { return r.TeamSnippets(ctx, 1) },
+		"default conn": func(r store.TeamScopes) (any, error) {
+			id, ok, err := r.TeamDefaultConnection(ctx, 1)
+			return []any{id, ok}, err
+		},
+	}
+	for name, read := range scopeReads {
+		var want, got any
+		for _, side := range []struct {
+			e   store.Engine
+			out *any
+		}{{lite, &want}, {dst, &got}} {
+			if err := side.e.Read(ctx, func(tx store.Tx) error {
+				v, err := read(tx.Scopes())
+				*side.out = v
+				return err
+			}); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if w, g := canonical(t, want), canonical(t, got); !reflect.DeepEqual(w, g) {
+			t.Errorf("%s differs:\nsqlite   %v\npostgres %v", name, w, g)
+		}
+	}
+	var links, summary string
+	if err := dst.Pool().QueryRow(ctx, `SELECT links::text, summary FROM task_publications p
+		JOIN task_acceptances a ON a.publication_id = p.id WHERE a.id = 1`).Scan(&links, &summary); err != nil ||
+		summary != "Fixed ✓" || !strings.Contains(links, "https://example.test/pr/1") {
+		t.Fatalf("copied pinned publication %q %q %v", summary, links, err)
+	}
 	for name, read := range reads {
 		want, err := read(ls)
 		if err != nil {
@@ -447,7 +536,7 @@ func TestRoundTrip(t *testing.T) {
 	if evidence != legacyEvidence {
 		t.Fatalf("evidence bytes changed: %q", evidence)
 	}
-	for table, want := range map[string]int64{"snippets": 4, "project_events": 10, "users": 3, "machines": 3, "harness_connections": 4, "tasks": 3, "push_subscriptions": 2} {
+	for table, want := range map[string]int64{"snippets": 4, "project_events": 10, "users": 3, "machines": 3, "harness_connections": 4, "tasks": 3, "push_subscriptions": 3} {
 		var id int64
 		q := `INSERT INTO ` + table + ` DEFAULT VALUES RETURNING id`
 		switch table {

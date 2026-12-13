@@ -120,13 +120,19 @@ func (r connections) ActiveOnMachine(ctx context.Context, machine int64) ([]int6
 func (r connections) Insert(ctx context.Context, machine int64, harness, identity, label string, stableIdentity bool) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO harness_connections(machine_id,harness,identity,label,stable_identity) VALUES($4,$1,$2,$3,$5) RETURNING id`, harness, identity, label, machine, stableIdentity).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewConnectionSQL)
 }
 
 func (r connections) InsertReplacement(ctx context.Context, machine int64, harness, identity, label string, autoComplete, stableIdentity bool, from int64) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO harness_connections(machine_id,harness,identity,label,auto_complete,stable_identity,new_task_config) VALUES($5,$1,$2,$3,$4,$6,(SELECT new_task_config FROM harness_connections WHERE id=$7)) RETURNING id`, harness, identity, label, autoComplete, machine, stableIdentity, from).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewConnectionSQL)
 }
 
 func (r connections) Restorable(ctx context.Context, id, machine int64, harness string) (bool, error) {

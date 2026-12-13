@@ -127,8 +127,9 @@ func Run(ctx context.Context, src store.CopySource, dst store.CopyTarget) (Repor
 			return err
 		}
 		sums := make([]tableSum, len(schema))
+		bound := map[any]bool{}
 		for i, t := range schema {
-			s, err := copyTable(ctx, src, l, t)
+			s, err := copyTable(ctx, src, l, t, bound)
 			if err != nil {
 				return err
 			}
@@ -166,19 +167,23 @@ func Run(ctx context.Context, src store.CopySource, dst store.CopyTarget) (Repor
 }
 
 // copyTable streams t's source rows into the target in batches, summing
-// them as they pass.
-func copyTable(ctx context.Context, src store.CopySource, l store.CopyLoad, t store.CopyTable) (tableSum, error) {
+// them as they pass. bound collects the IDs of session-bound push
+// subscriptions it skips, so their team bindings (push_subscription_teams,
+// copied after them in foreign-key order) are skipped too.
+func copyTable(ctx context.Context, src store.CopySource, l store.CopyLoad, t store.CopyTable, bound map[any]bool) (tableSum, error) {
 	sum := newSum(t)
 	if t.Name == "auth_sessions" || t.Name == "auth_grants" {
 		return sum, nil
 	}
-	sessionColumn := -1
-	if t.Name == "push_subscriptions" {
-		for i, col := range t.Columns {
-			if col.Name == "auth_session_id" {
-				sessionColumn = i
-				break
-			}
+	sessionColumn, idColumn, subscriptionColumn := -1, -1, -1
+	for i, col := range t.Columns {
+		switch {
+		case t.Name == "push_subscriptions" && col.Name == "auth_session_id":
+			sessionColumn = i
+		case t.Name == "push_subscriptions" && col.Name == "id":
+			idColumn = i
+		case t.Name == "push_subscription_teams" && col.Name == "subscription_id":
+			subscriptionColumn = i
 		}
 	}
 	var batch []store.CopyRow
@@ -197,6 +202,12 @@ func copyTable(ctx context.Context, src store.CopySource, l store.CopyLoad, t st
 		// A copied device cannot use a session the restore deliberately
 		// invalidates. Personal subscriptions have no session to invalidate.
 		if sessionColumn >= 0 && row[sessionColumn] != nil {
+			if idColumn >= 0 {
+				bound[row[idColumn]] = true
+			}
+			return nil
+		}
+		if subscriptionColumn >= 0 && bound[row[subscriptionColumn]] {
 			return nil
 		}
 		if err := sum.add(row); err != nil {

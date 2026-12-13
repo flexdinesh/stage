@@ -59,6 +59,7 @@ func checkLegacyProjectUpgrade(t *testing.T, pool *sql.DB, engine store.Engine) 
 		t.Fatal(err)
 	}
 	checkUpgradedProjectHistory(t, s)
+	checkUpgradedScopes(t, engine, s)
 
 	shared := true
 	pending, err := s.ConfigureAccess(ctx, &shared)
@@ -171,5 +172,38 @@ func checkUpgradedProjectHistory(t *testing.T, s *Store) {
 		attempt.Actor.Kind != "human" || attempt.Actor.UserID != 7 || attempt.SourceMachine == nil || *attempt.SourceMachine != 2 ||
 		attempt.Cause == nil || attempt.Cause.Kind != "accepted" || attempt.Cause.RequestID != "old-caüse" {
 		t.Errorf("frozen attempt: %+v, intent %+v, checkpoint %s, %v", attempt, attempt.Intent, attempt.Checkpoint.Data, err)
+	}
+}
+
+// checkUpgradedScopes: the upgraded installation maps to the default team
+// with nothing quarantined; the paired worker is a legacy registration of
+// user 1 with its one legacy team-wide grant; reconciliation changes nothing.
+func checkUpgradedScopes(t *testing.T, engine store.Engine, s *Store) {
+	t.Helper()
+	ctx := t.Context()
+	if err := engine.Read(ctx, func(tx store.Tx) error {
+		reg, err := tx.Scopes().Registration(ctx, 2)
+		if err != nil || reg.OwnerUserID != DefaultUser || reg.Origin != store.RegistrationLegacy || reg.LegacyAccessAt == nil {
+			t.Fatalf("worker registration = %+v, %v", reg, err)
+		}
+		grants, err := tx.Scopes().MachineGrants(ctx, 2)
+		if err != nil || len(grants) != 1 || grants[0].GranteeUserID != nil || grants[0].Origin != store.GrantLegacy || grants[0].TeamID != reg.TeamID {
+			t.Fatalf("worker grants = %+v, %v", grants, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := s.ReconcileTeamScopes(ctx, time.Date(2026, 11, 27, 0, 30, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for phase, n := range rep.Changed {
+		if n != 0 {
+			t.Errorf("reconciliation changed %d rows in %s after the upgrade", n, phase)
+		}
+	}
+	if rep.QuarantinedTotal() != 0 {
+		t.Fatalf("upgrade quarantined %+v", rep.Quarantined)
 	}
 }

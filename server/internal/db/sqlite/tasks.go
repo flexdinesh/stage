@@ -343,7 +343,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
 		in.ProjectID, in.Title, in.Prompt, in.ScheduleID, runBy, in.Review,
 		in.ConnectionID, in.OriginSessionID, in.ExecutionConfig, in.CreatedBy, in.SourceMachineID, in.BindingID, in.WorkspacePin,
 	).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewTaskSQL)
 }
 
 func (r tasks) EditState(ctx context.Context, id int64) (store.TaskEditState, error) {

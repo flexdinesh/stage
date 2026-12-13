@@ -35,7 +35,10 @@ func scanTree(row rowScanner) (store.Tree, error) {
 func (r trees) Insert(ctx context.Context, title string, runBy store.RunBy, review store.Review, createdBy int64, sourceMachine *int64) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO task_trees (title, run_by, review, created_by_user_id, source_machine_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`, title, runBy, review, createdBy, sourceMachine).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewTreeSQL)
 }
 
 func (r trees) Get(ctx context.Context, id int64) (store.Tree, error) {

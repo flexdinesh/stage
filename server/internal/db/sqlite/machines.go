@@ -66,7 +66,10 @@ func (r machines) InsertPairing(ctx context.Context, hash []byte, label string, 
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO pairing_codes(secret_hash,label,created_by_user_id,expires_at,target_machine_id) VALUES($1,$2,$3,$4,$5) RETURNING id`,
 		hash, label, createdBy, expiresAt, target).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewPairingCodeSQL)
 }
 
 func (r machines) Pairing(ctx context.Context, id int64) (store.PairingRow, error) {
@@ -94,7 +97,10 @@ func (r machines) MarkRedeemed(ctx context.Context, id, machine int64) (bool, er
 func (r machines) InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint string) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO machines(label,created_by_user_id,last_seen_at,version,fingerprint) VALUES($1,$2,stage_now(),$3,$4) RETURNING id`, label, createdBy, version, fingerprint).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewMachineSQL, scopeNewMachineGrantSQL)
 }
 
 func (r machines) SetLabel(ctx context.Context, id int64, label string) error {
@@ -121,7 +127,10 @@ func (r machines) InsertEnrollmentKey(ctx context.Context, hash []byte, label st
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO enrollment_keys(secret_hash,label,created_by_user_id,expires_at,max_uses,update_policy) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
 		hash, label, createdBy, expiresAt, maxUses, updatePolicy).Scan(&id)
-	return id, err
+	if err != nil {
+		return id, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewEnrollmentKeySQL)
 }
 
 func (r machines) EnrollmentKeys(ctx context.Context, id int64) ([]store.EnrollmentKeyRow, error) {

@@ -85,12 +85,13 @@ func TestOnlyTestsEnableTeams(t *testing.T) {
 
 // The one-time Teams reconciliation runs only at Teams v1 startup in
 // serve.run until cutover (docs/storage.md "Teams"): no other production
-// file calls Store.ReconcileTeams. The storetest contract suite (non-test
-// files that only tests run) may.
+// file calls Store.ReconcileTeams, and none calls the repeatable
+// Store.ReconcileTeamScopes before the cutover (#911) runs it. The storetest
+// contract suite (non-test files that only tests run) may.
 func TestOnlyTeamsStartupReconciles(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
-	callers := []string{}
+	callers, scopeCallers := []string{}, []string{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -121,6 +122,9 @@ func TestOnlyTeamsStartupReconciles(t *testing.T) {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "ReconcileTeams" {
 					callers = append(callers, filepath.ToSlash(rel))
 				}
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "ReconcileTeamScopes" {
+					scopeCallers = append(scopeCallers, filepath.ToSlash(rel))
+				}
 			}
 			return true
 		})
@@ -131,5 +135,8 @@ func TestOnlyTeamsStartupReconciles(t *testing.T) {
 	}
 	if len(callers) != 1 || callers[0] != "internal/serve/serve.go" {
 		t.Fatalf("ReconcileTeams callers = %v, want only internal/serve/serve.go behind rollout.Teams", callers)
+	}
+	if len(scopeCallers) != 0 {
+		t.Fatalf("ReconcileTeamScopes callers = %v, want none before the cutover (#911)", scopeCallers)
 	}
 }

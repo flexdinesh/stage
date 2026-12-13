@@ -41,6 +41,7 @@ const (
 // mappingDB is the one query shape the mapping needs on either driver.
 type mappingDB interface {
 	exec(ctx context.Context, q string, args ...any) error
+	execCount(ctx context.Context, q string, args ...any) (int64, error)
 	queryInt(ctx context.Context, q string, args ...any) (int64, error)
 	accounts(ctx context.Context) ([]backfill.Account, error)
 }
@@ -87,6 +88,14 @@ func (m sqlTxMapping) exec(ctx context.Context, q string, args ...any) error {
 	return err
 }
 
+func (m sqlTxMapping) execCount(ctx context.Context, q string, args ...any) (int64, error) {
+	res, err := m.tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (m sqlTxMapping) queryInt(ctx context.Context, q string, args ...any) (int64, error) {
 	var v int64
 	err := m.tx.QueryRowContext(ctx, q, args...).Scan(&v)
@@ -116,6 +125,11 @@ type runnerMapping struct{ r *runner }
 func (m runnerMapping) exec(ctx context.Context, q string, args ...any) error {
 	_, err := m.r.Exec(ctx, q, args...)
 	return err
+}
+
+func (m runnerMapping) execCount(ctx context.Context, q string, args ...any) (int64, error) {
+	res, err := m.r.Exec(ctx, q, args...)
+	return res.RowsAffected(), err
 }
 
 func (m runnerMapping) queryInt(ctx context.Context, q string, args ...any) (int64, error) {

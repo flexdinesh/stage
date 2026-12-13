@@ -84,14 +84,20 @@ func (r projects) Get(ctx context.Context, id int64) (store.Project, error) {
 func (r projects) Insert(ctx context.Context, title string, createdBy int64, sourceMachine *int64) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO projects(title,created_by_user_id,source_machine_id) VALUES($1,$2,$3) RETURNING id`, title, createdBy, sourceMachine).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewProjectSQL)
 }
 
 func (r projects) InsertCatalogGroup(ctx context.Context, title string, createdBy int64, sourceMachine *int64) (int64, error) {
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO projects(title,created_by_user_id,source_machine_id,catalog_group)
  VALUES($1,$2,$3,true) RETURNING id`, title, createdBy, sourceMachine).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewProjectSQL)
 }
 
 func (r projects) SoleBinding(ctx context.Context, connectionID int64, external string) (*int64, error) {
@@ -107,7 +113,10 @@ func (r projects) InsertDiscovered(ctx context.Context, title string, connection
 	var id int64
 	err := r.QueryRow(ctx, `INSERT INTO projects(title,origin,imported_connection_id,imported_at,created_by_user_id)
  VALUES($1,'discovered',$2,stage_now(),$3) RETURNING id`, title, connectionID, createdBy).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return id, scopeNew(ctx, r.runner, id, scopeNewProjectSQL)
 }
 
 func (r projects) Update(ctx context.Context, id int64, title string, archived bool) error {

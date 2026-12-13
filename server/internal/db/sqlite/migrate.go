@@ -20,6 +20,7 @@ type goRunner func(ctx context.Context, tx *sql.Tx) error
 // (docs/storage.md "Adding a migration").
 var goMigrations = map[int64]goRunner{
 	backfill.DefaultTeam.Version: runDefaultTeam,
+	backfill.TeamScopes.Version:  runTeamScopes,
 }
 
 // newProvider is the goose provider over the embedded migrations and the Go

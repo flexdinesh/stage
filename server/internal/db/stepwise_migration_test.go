@@ -135,6 +135,8 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	},
 	82: {{"no enrollment keys; machines kept; keys store hashes, limits and policies", seedV0058Machines, checkV0082EnrollmentKeys}},
 	83: {{"audit rows keep no team; team audit references a team", seedV0081AfterExpansion, checkV0083AuditTeam}},
+	84: {{"scope tables empty; scopes stay in one team, private work owned, grants and identities unique per team", seedV0084Work, checkV0084TeamScopes}},
+	85: {{"legacy rows map to the default team as team work; legacy machines to user 1 with one legacy grant; rerun unchanged", seedV0085Legacy, checkV0085Populated}},
 }
 
 // checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key
