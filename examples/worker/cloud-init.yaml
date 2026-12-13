@@ -1,0 +1,48 @@
+#cloud-config
+# A VM that joins as a Stage worker on first boot and keeps its machine on
+# every reboot (the worker dir persists on the disk). Replace the version, the
+# server URL and the key. Guide: README.md.
+users:
+  - name: stage
+    shell: /bin/bash
+
+packages: [curl, git]
+
+write_files:
+  # The enrollment key from Settings > Connections > Enrollment keys, or
+  # `stage machine key add --out FILE`. Prefer your cloud's secret store.
+  - path: /etc/stage/enrollment-key
+    owner: root:root
+    permissions: "0600"
+    content: stage_ek_<id>_<secret>
+  - path: /etc/systemd/system/stage-worker.service
+    content: |
+      [Unit]
+      Description=Stage worker
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      User=stage
+      Environment=PATH=/home/stage/.local/bin:/usr/bin:/bin
+      Environment=STAGE_JOIN_URL=https://stage.example.com
+      # The VM's id names the machine across reimages (optional: the worker
+      # dir on this disk already keeps it).
+      # Environment=STAGE_WORKER_ID=%m
+      Environment=STAGE_LOCAL_HARNESSES=1
+      LoadCredential=enrollment-key:/etc/stage/enrollment-key
+      # Join (a no-op once joined), then run the worker.
+      ExecStartPre=/bin/sh -c 'stage worker join --key-file "$CREDENTIALS_DIRECTORY/enrollment-key"'
+      ExecStart=/home/stage/.local/bin/stage worker run
+      # Optional: connect a harness on this machine once the worker is up.
+      # ExecStartPost=/bin/sh -c 'stage worker harness opencode run connect-local --if-disconnected --wait 3m'
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - su - stage -c 'curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version <version>'
+  - systemctl daemon-reload
+  - systemctl enable --now stage-worker.service

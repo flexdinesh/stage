@@ -38,7 +38,7 @@ A worker always dials out to the main server, so laptops need no open ports and 
 
 ## Auth proxy
 
-When a personal server needs access from outside its trusted network, use an authenticating HTTPS proxy. The proxy protects the UI, `/api` and `/mcp`, including pairing link creation. Let only `/api/worker/*` use its pairing code or machine token without proxy user authentication. Shared Stage handles human sign-in itself and requires a private upstream. [Security reference](/docs/reference/security)
+When a personal server needs access from outside its trusted network, use an authenticating HTTPS proxy. The proxy protects the UI, `/api` and `/mcp`, including pairing link and enrollment key creation. Let only `/api/worker/*` use its pairing code, enrollment key or machine token without proxy user authentication. Shared Stage handles human sign-in itself and requires a private upstream. [Security reference](/docs/reference/security)
 
 - Preserve Host, Origin, cookies and Authorization headers. The worker uses the same URL, with its machine credential, independently of human sign-in.
 - Disable response buffering and keep idle connections open past 15 seconds. The worker channel and notifications use long-lived streams. [Reverse proxy and SSE](/docs/usage/server#https-and-push-notifications)
@@ -86,6 +86,43 @@ Claude Code and Codex run as processes on the machine, with its own `claude` or 
 :::
 
 A machine runs either its own Stage server or a worker, not both. The worker service reads `worker.env`, next to `service.env` ([Configuration reference](/docs/reference/configuration)).
+
+## Unattended workers
+
+For machines that start without anyone at the keyboard (a container image, a cloud VM, a Kubernetes pod), join with an **enrollment key** instead of a pairing link. One command runs on every boot. Examples for Docker, Kubernetes and cloud-init: [`examples/worker`](https://github.com/flexdinesh/stage/tree/main/examples/worker).
+
+:::steps
+
+### Create an enrollment key
+
+In Settings > Connections > **Enrollment keys**, click **New key**, or run `stage machine key add --label NAME --out ./enrollment-key` where the CLI reaches the main server. Choose an expiry (a year is suggested; machines it joined keep working after it expires), an optional limit on the machines it adds, and their update policy. The key is shown once: store it as a secret file. Revoke it in the same list or with `stage machine key rm ID`.
+
+### Join on every boot
+
+```sh
+stage worker join https://stage.example.com --key-file /run/secrets/stage-enrollment-key && stage worker run
+```
+
+`STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE` and `STAGE_WORKER_ID` stand in for the URL and flags. Once joined, the join changes nothing. A machine removed in Settings joins again and gets its id and tasks back. Re-joins never use up a key.
+
+### Give it an identity
+
+Stage recognizes a machine by its OS machine id, which VMs and laptops have, or by a `host-id` file in the worker's data dir. A container without a persistent data dir has neither: pass a stable `--id` (`STAGE_WORKER_ID`), such as its StatefulSet pod name or its cloud instance id, so a rebuilt container comes back as the same machine with its connections. While the previous worker with that identity is still connected, the join waits for it to drop (`--wait`, default 90s).
+
+### Connect harnesses
+
+Set them up in Settings > Connections, or from the machine after the worker starts:
+
+```sh
+stage worker harness opencode run connect-local --if-disconnected --wait 3m
+stage worker harness t3 run pair code=@/run/secrets/t3-code --if-disconnected --wait 3m
+```
+
+`--if-disconnected` makes the step a no-op on later boots, and `FIELD=@FILE` keeps secrets out of the command line. Claude Code and Codex need their CLIs installed and signed in on the machine, and `STAGE_LOCAL_HARNESSES=1` for a worker started this way.
+
+:::
+
+A worker run this way does not update itself: rebuild the image or rerun the installer at the main server's release.
 
 ## Join from the desktop app
 

@@ -1,0 +1,68 @@
+# Stage workers in Kubernetes: each pod joins the main server with an
+# enrollment key, using its pod name (stage-worker-0, -1, ...) as its
+# identity, so a rescheduled or rebuilt pod comes back as the same machine
+# without a volume. Guide: README.md.
+#
+#   kubectl create secret generic stage-enrollment-key --from-file=key=./enrollment-key
+#   kubectl apply -f statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stage-worker
+  labels:
+    app.kubernetes.io/name: stage-worker
+spec:
+  serviceName: stage-worker
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stage-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stage-worker
+    spec:
+      # Lets the old pod's worker stop, so its channel ends before the new
+      # pod's join (which otherwise waits for it, up to --wait 90s).
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: worker
+          image: registry.example.com/stage-worker:<version>
+          env:
+            - name: STAGE_JOIN_URL
+              value: https://stage.example.com
+            - name: STAGE_WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: STAGE_WORKER_LABEL
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Optional: harnesses to connect on start (see entrypoint.sh).
+            # - name: STAGE_CONNECT
+            #   value: "opencode connect-local"
+          volumeMounts:
+            - name: enrollment-key
+              mountPath: /run/secrets/stage-enrollment-key
+              subPath: key
+              readOnly: true
+      volumes:
+        - name: enrollment-key
+          secret:
+            secretName: stage-enrollment-key
+            defaultMode: 0400
+  # Optional: keep each pod's worker dir (and harness credentials) on a
+  # volume; the identity then also survives without STAGE_WORKER_ID.
+  # volumeClaimTemplates:
+  #   - metadata:
+  #       name: data
+  #     spec:
+  #       accessModes: [ReadWriteOnce]
+  #       resources:
+  #         requests:
+  #           storage: 1Gi
+  # ...and mount it at /var/lib/stage in the container.

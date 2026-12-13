@@ -56,9 +56,10 @@ HTTPS options and streaming settings are in [Self-hosted server](/docs/usage/ser
 
 `/api/worker/*` uses independent machine credentials:
 
-- A worker joins with a one-time pairing code (valid 10 minutes), then authenticates every other worker route with a revocable machine token.
+- A worker joins with a one-time pairing code (valid 10 minutes) or a reusable enrollment key, then authenticates every other worker route with a revocable machine token. Enrollment keys are stored as hashes, can expire and limit the machines they add, and are revoked at once. A key may give a joined machine whose worker is gone a new token; it never takes over a machine whose worker is connected. Store keys as secret files.
+- A machine token may set up its own machine's harnesses (`stage worker harness`); the agent gateway, which local processes reach without the token, may not.
 - Every other route refuses machine tokens.
-- Forward the `Authorization` header unchanged. If a personal server uses an authenticating proxy, let `/api/worker/*` through without proxy user authentication. Keep pairing link creation protected.
+- Forward the `Authorization` header unchanged. If a personal server uses an authenticating proxy, let `/api/worker/*` through without proxy user authentication. Keep pairing link and enrollment key creation protected.
 - Removing a machine revokes its token at once.
 
 ## HTTP MCP and loopback
