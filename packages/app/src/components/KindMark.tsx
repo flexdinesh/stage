@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import { IconTaskKind, IconTree } from "./icons.tsx";
 import { cx } from "./ui.tsx";
 
 /**
- * What a list row is, before its title (the Kind Mark Rule): an 18px slot holding a 12px glyph. A tree fills the slot
+ * What a list row is, before its title (the Kind Mark Rule): a 16px slot holding an 11px glyph. A tree fills the slot
  * in ink around the network glyph; a task outlines it in Strong Hairline around the target square. Screen readers
  * hear "Tree" or "Task" ahead of the title.
  */
@@ -12,12 +13,27 @@ export function KindMark({ kind, className }: { kind: "tree" | "task"; className
       role="img"
       aria-label={kind === "tree" ? "Tree" : "Task"}
       className={cx(
-        "inline-grid size-[18px] shrink-0 place-items-center",
+        "grid size-4 shrink-0 place-items-center",
         kind === "tree" ? "bg-accent text-on-accent" : "border border-line-strong text-fg",
         className,
       )}
     >
-      {kind === "tree" ? <IconTree size={12} /> : <IconTaskKind size={12} />}
+      {kind === "tree" ? <IconTree size={11} /> : <IconTaskKind size={11} />}
     </span>
+  );
+}
+
+/**
+ * A row's line one: the kind mark in a leading slot one title line tall (`h-lh`), centered on the title's first line,
+ * then the title block beside it, so a wrapped title hangs past the mark. `className` goes on the title block.
+ */
+export function KindTitleLine({ kind, className, children }: { kind: "tree" | "task"; className?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start gap-1.5">
+      <span className="flex h-lh shrink-0 items-center">
+        <KindMark kind={kind} />
+      </span>
+      <div className={cx("min-w-0", className)}>{children}</div>
+    </div>
   );
 }
