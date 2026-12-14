@@ -312,8 +312,8 @@ mode skip it.
   the request's work viewer must see the task and may use its pinned
   connection (`db.StartAccess`, bound from `auth.Service.StartAccess`).
   It then stores the attempt identity (team, initiator, `user` or
-  `agent`). A launch with no person (a schedule fire) is refused until
-  #899.
+  `agent`). An unattended launch claims as its stored authorizer, kind
+  `automation` ([below](#automation-authorization)).
 - **Approval point.** `Store.SaveCheckpoint` rechecks the stored identity
   in the same write before every adapter checkpoint, under
   `InstallationForShare`, so a concurrent revocation or membership change
@@ -327,6 +327,31 @@ mode skip it.
   sends; with no reported session the attempt stays Launch unconfirmed
   with `destination_unavailable`. A repeated Start by anyone other than
   the stored initiator is `409 launch_in_progress` (`Store.ResumeAllowed`).
+
+### Automation authorization
+
+Teams v1 servers only (#899, [api](api.md#automation),
+[storage](storage.md#automation-authorization)).
+
+- **Fire.** `schedule.Runner` (`Teams`) fires through
+  `Store.FireScheduleAuthorized`: after the missed and overlap checks, the
+  fire gate rechecks the schedule's authorizer (visible schedule, usable
+  destination) in the fire transaction. Paused or denied records a
+  skipped run and clears the next run; a denied authorizer turns the
+  schedule `access_lost`. A spawn copies the authorizer at revision 0.
+- **Claim and dispatch.** `PendingLaunches` and released members are
+  filtered through `Store.RunnableAutomation`. `LaunchScheduled` and
+  `LaunchTask` decide with `AutomationDecision` and claim with
+  `Transition.Automation`, so the claim, each checkpoint and recovery
+  check the authorizer as the attempt initiator. A denied unattended
+  launch calls `Store.RecheckAutomation`, which pauses the task
+  `access_lost`; the spawn does not launch again on its own.
+- **Revocation.** Member removal, grant revocation and account disable
+  run in `Store.WriteResourcesPausing`, which pauses the team's authorized
+  rows whose authorizer lost access in the same transaction.
+- **Duplicates.** The schedule row lock, the unlaunched-spawn overlap
+  check and the claim fence keep one spawn and one launch per fire, across
+  runners and restarts.
 
 ### Link repair
 

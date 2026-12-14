@@ -1503,6 +1503,30 @@ Teams v1 servers authorize every launch at its destination (#898,
   on viewer reads (`GetTask`, `ListTasks`, `ReadyTasks`, tree members),
   with per-transaction caches of connections, registrations and use.
 
+### Automation authorization
+
+Teams v1 servers persist who authorized unattended launches (#899,
+[api](api.md#automation), [execution](execution.md#automation-authorization)).
+No migration: #890's `task_scopes` and `schedule_scopes` columns hold it.
+
+- **Ports.** `TeamScopes.Automations` (batch read), `SetAutomation` and
+  `AuthorizedAutomation` (a team's authorized schedules and open backlog
+  tasks, for eager pauses). `Attempts.SetIdentity` also sets
+  `authorizer_user_id` for kind `automation`.
+- **Revisions.** `db/automation.go` digests each row's launch inputs
+  before and after a write (`inputGuard`); a changed digest bumps
+  `instruction_revision`. With Start the editor becomes the authorizer
+  (`authorized`, `approved_revision` = the new revision); without it an
+  `authorized` row becomes `confirmation_required`, keeping its
+  authorizer. Paused rows change only by resume. Journal notes are not
+  launch inputs.
+- **Legacy rows.** `unknown` (no authorizer) is never inferred from
+  `created_by`: it reads as `authorization_required` and runs only after
+  resume or an execution change by an editor with Start.
+- **Resume.** `Store.ResumeAutomation` locks the row, compares the
+  expected revision (`automation_revision_changed`) and checks the
+  caller's Start before writing `authorized`.
+
 ## Data copy and cutover
 
 `stage db copy --from <sqlite path> --to <postgres url>` moves a SQLite

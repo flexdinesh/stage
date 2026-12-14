@@ -188,10 +188,16 @@ func (s *Service) ownerRead(ctx context.Context, actor Actor, team int64, res Re
 // connection (docs/storage.md "Transactions and locking"), loads the facts
 // and resolves res for its owner in person.
 func (s *Service) ownerWrite(ctx context.Context, actor Actor, team int64, res Resource, fn func(db.ResourceTx, facts, resourceFacts, target) error) error {
+	return s.ownerWriteTx(ctx, actor, team, res, false, fn)
+}
+
+// ownerWriteTx is ownerWrite; revoke also pauses, in the same commit, the
+// team's automation whose authorizer the change left without access (#899).
+func (s *Service) ownerWriteTx(ctx context.Context, actor Actor, team int64, res Resource, revoke bool, fn func(db.ResourceTx, facts, resourceFacts, target) error) error {
 	if err := s.teamsOnly(); err != nil {
 		return err
 	}
-	return s.db.WriteResources(ctx, func(tx db.ResourceTx) error {
+	return s.writeResources(ctx, revoke, []int64{team}, func(tx db.ResourceTx) error {
 		f, err := loadFacts(ctx, tx.Access(), actor, true)
 		if err != nil {
 			return err
@@ -366,7 +372,7 @@ func (s *Service) RevokeGrant(ctx context.Context, actor Actor, team int64, res 
 		return AccessLoss{}, err
 	}
 	var loss AccessLoss
-	err := s.ownerWrite(ctx, actor, team, res, func(tx db.ResourceTx, f facts, rf resourceFacts, t target) error {
+	err := s.ownerWriteTx(ctx, actor, team, res, true, func(tx db.ResourceTx, f facts, rf resourceFacts, t target) error {
 		var found *store.ResourceGrant
 		for _, g := range rf.grants(t) {
 			if g.ID == grantID {
@@ -449,4 +455,16 @@ func memberRemovalLoss(ctx context.Context, tx db.ResourceTx, f facts, team, tar
 	}
 	sortLosses(out)
 	return out, nil
+}
+
+// writeResources runs fn as a resource write. revoke: fn may take access
+// away, so the automation of teams whose authorizer lost it is paused in
+// the same transaction (db.Store.WriteResourcesPausing, #899).
+func (s *Service) writeResources(ctx context.Context, revoke bool, teams []int64, fn func(db.ResourceTx) error) error {
+	if !revoke {
+		return s.db.WriteResources(ctx, fn)
+	}
+	return s.db.WriteResourcesPausing(ctx, s.StartAccess, func(tx db.ResourceTx) ([]int64, error) {
+		return teams, fn(tx)
+	})
 }

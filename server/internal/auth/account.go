@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -103,39 +104,55 @@ func (s *Service) SetRole(ctx context.Context, actor, target int64, role store.A
 }
 
 func (s *Service) Disable(ctx context.Context, actor, target int64) error {
-	return s.db.WriteAccess(ctx, func(r store.Access) error {
-		if err := lockInstanceAdmin(ctx, r, actor); err != nil {
-			return err
-		}
-		account, err := activeAccount(ctx, r, target, ErrAccountUnavailable)
-		if err != nil {
-			return err
-		}
-		if err := ensureOtherAdmin(ctx, r, account); err != nil {
-			return err
-		}
-		if s.teams.Enabled() {
-			if err := ensureTeamAdmins(ctx, r, account); err != nil {
-				return err
+	if s.teams.Enabled() {
+		// The account's automation stops in the same commit (#899).
+		return s.db.WriteResourcesPausing(ctx, s.StartAccess, func(tx db.ResourceTx) ([]int64, error) {
+			memberships, err := tx.Access().AccountMemberships(ctx, target)
+			if err != nil {
+				return nil, err
 			}
-		}
-		if err := r.DisableAccount(ctx, target); err != nil {
-			return err
-		}
-		now := s.now()
-		if err := r.RevokeUserSessions(ctx, target, now); err != nil {
-			return err
-		}
-		if s.teams.Enabled() {
-			if err := disableTeams(ctx, r, target, now); err != nil {
-				return err
+			teams := make([]int64, 0, len(memberships))
+			for _, m := range memberships {
+				teams = append(teams, m.TeamID)
 			}
-		}
-		if err := revokeOpen(ctx, r, store.GrantPasswordReset, target, now); err != nil {
+			return teams, s.disable(ctx, tx.Access(), actor, target)
+		})
+	}
+	return s.db.WriteAccess(ctx, func(r store.Access) error { return s.disable(ctx, r, actor, target) })
+}
+
+func (s *Service) disable(ctx context.Context, r store.Access, actor, target int64) error {
+	if err := lockInstanceAdmin(ctx, r, actor); err != nil {
+		return err
+	}
+	account, err := activeAccount(ctx, r, target, ErrAccountUnavailable)
+	if err != nil {
+		return err
+	}
+	if err := ensureOtherAdmin(ctx, r, account); err != nil {
+		return err
+	}
+	if s.teams.Enabled() {
+		if err := ensureTeamAdmins(ctx, r, account); err != nil {
 			return err
 		}
-		return audit(ctx, r, now, "account_disabled", &actor, &target, nil)
-	})
+	}
+	if err := r.DisableAccount(ctx, target); err != nil {
+		return err
+	}
+	now := s.now()
+	if err := r.RevokeUserSessions(ctx, target, now); err != nil {
+		return err
+	}
+	if s.teams.Enabled() {
+		if err := disableTeams(ctx, r, target, now); err != nil {
+			return err
+		}
+	}
+	if err := revokeOpen(ctx, r, store.GrantPasswordReset, target, now); err != nil {
+		return err
+	}
+	return audit(ctx, r, now, "account_disabled", &actor, &target, nil)
 }
 
 func (s *Service) ChangePassword(ctx context.Context, userID int64, current, next string) error {
