@@ -28,17 +28,28 @@ export function desktopTransport(
     eventSource: (url) => new EventSource(url),
   },
   current?: () => HostState,
+  view: () => number = () => 0,
 ): Transport {
   return {
-    request: (path, init) => deps.fetch(apiUrl(path), init),
+    // Each request, stream and asset URL carries the team view generation it was made in (Teams v1); the bridge
+    // refuses scoped ones of any other view. None before a selection: personal and pre-Teams requests are unchanged.
+    request(path, init) {
+      const generation = view();
+      if (generation === 0) return deps.fetch(apiUrl(path), init);
+      const headers = new Headers(init.headers);
+      headers.set("Stage-View", String(generation));
+      return deps.fetch(apiUrl(path), { ...init, headers });
+    },
     assetUrl(path) {
       const state = current?.();
       if (state === undefined) return apiUrl(path);
-      const query = new URLSearchParams({ "stage-target": `${state.target.id}|${state.target.url}|${state.accountEpoch ?? 0}` });
-      return `${apiUrl(path)}?${query.toString()}`;
+      const query = new URLSearchParams({ "stage-target": `${state.target.id}|${state.target.url}|${state.accountEpoch ?? 0}|${view()}` });
+      return `${apiUrl(path)}${path.includes("?") ? "&" : "?"}${query.toString()}`;
     },
     subscribe(path: string, handlers: StreamHandlers): Subscription {
-      const es = deps.eventSource(apiUrl(path));
+      const generation = view();
+      const url = generation === 0 ? apiUrl(path) : `${apiUrl(path)}${path.includes("?") ? "&" : "?"}stage-view=${generation}`;
+      const es = deps.eventSource(url);
       let closed = false;
       es.addEventListener("open", () => {
         if (!closed) handlers.open?.();

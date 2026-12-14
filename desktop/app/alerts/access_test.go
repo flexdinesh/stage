@@ -78,7 +78,7 @@ func TestSessionAccessEndedClearsOnlyItsServer(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("credential owner did not get access-ended")
 	}
-	if server, path := m.svc.Target("s-box/task-7"); server != "" || path != "/" {
+	if server, _, path := m.svc.Target("s-box/task-7"); server != "" || path != "/" {
 		t.Errorf("stale click target = %q %q", server, path)
 	}
 	if got := m.svc.Badges(); len(got) != 1 || got[target.LocalID] != 3 {

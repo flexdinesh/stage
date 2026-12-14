@@ -27,6 +27,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -183,9 +185,12 @@ func NewAPIProxy(t target.Target) *APIProxy {
 			}
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("Origin")
-			if strings.HasPrefix(pr.Out.URL.Path, attachmentPrefix) && pr.Out.URL.Query().Has(target.AttachmentTarget) {
-				q := pr.Out.URL.Query()
-				q.Del(target.AttachmentTarget)
+			pr.Out.Header.Del(target.ViewHeader)
+			if q := pr.Out.URL.Query(); q.Has(target.ViewQuery) || (strings.HasPrefix(pr.Out.URL.Path, attachmentPrefix) && q.Has(target.AttachmentTarget)) {
+				q.Del(target.ViewQuery)
+				if strings.HasPrefix(pr.Out.URL.Path, attachmentPrefix) {
+					q.Del(target.AttachmentTarget)
+				}
 				pr.Out.URL.RawQuery = q.Encode()
 			}
 		},
@@ -330,22 +335,42 @@ func (p *APIProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if scopes, ok := r.URL.Query()[target.AttachmentTarget]; strings.HasPrefix(r.URL.Path, attachmentPrefix) && ok {
+	// The team view is read after waitTarget, so a stream that waited
+	// across a team change is checked against the current view.
+	v := session.View{Ctx: context.Background()}
+	if c.shared && p.Sessions != nil {
+		v = p.Sessions.View(c.t)
+	}
+	scopes, scoped := r.URL.Query()[target.AttachmentTarget]
+	attachment := strings.HasPrefix(r.URL.Path, attachmentPrefix)
+	if attachment && (scoped || (v.Teams && !accountPath(r.URL.Path))) {
 		epoch := 0
 		if p.AccountEpoch != nil {
 			epoch = p.AccountEpoch()
 		}
-		if len(scopes) != 1 || scopes[0] != c.t.AttachmentScope(epoch) {
+		if len(scopes) != 1 || scopes[0] != c.t.AttachmentScope(epoch, v.Generation) {
 			w.Header().Set("Cache-Control", "private, no-store")
 			WriteError(w, http.StatusGone, "Reopen this attachment from the current Stage session.", "target_changed")
 			return
 		}
 	}
-	// The request ends with the page or when the target changes.
+	if v.Teams {
+		if d := teamDenial(r, v, attachment); d != nil {
+			w.Header().Set("Cache-Control", "private, no-store")
+			WriteError(w, d.status, d.message, d.code)
+			return
+		}
+	}
+	// The request ends with the page or when the target changes; a scoped
+	// request of a team view also ends when that view does.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
+	if v.Teams && !accountPath(r.URL.Path) {
+		stopView := context.AfterFunc(v.Ctx, cancel)
+		defer stopView()
+	}
 	ctx = context.WithValue(ctx, reqKey{}, reqInfo{c: c, page: r.Context()})
 	// MyGo sets ContentLength only from a Content-Length header, which
 	// macOS WKWebView does not send; ReverseProxy drops a body of length 0.
@@ -354,6 +379,60 @@ func (p *APIProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.ContentLength = -1
 	}
 	p.rp.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// accountPath reports the account, bootstrap, instance and team
+// administration routes (docs/api.md "Team selection"): they neither
+// require nor honor a selected team, so any team view may reach them. Every
+// other path is scoped to the selected team.
+func accountPath(p string) bool {
+	switch p {
+	case "/api/me", "/api/agent-setup", "/api/account", "/api/teams", "/api/health", "/api/version",
+		"/api/presence", "/api/push/delivery":
+		return true
+	}
+	for _, prefix := range []string{"/api/auth/", "/api/account/", "/api/admin/", "/api/teams/"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+type teamRefusal struct {
+	status        int
+	code, message string
+}
+
+// teamDenial checks a request of a Teams v1 sign-in against the page's
+// current team view: a scoped route needs exactly one view generation
+// (Stage-View, or stage-view on a stream; an attachment's target scope
+// already carries it) equal to the current one, and exactly one team
+// selector (Stage-Team-Id or teamId) naming the view's team. Account
+// routes pass. nil means forward.
+func teamDenial(r *http.Request, v session.View, attachment bool) *teamRefusal {
+	if accountPath(r.URL.Path) {
+		return nil
+	}
+	q := r.URL.Query()
+	stale := &teamRefusal{http.StatusConflict, "view_changed", "This Stage view changed. Reload to continue."}
+	if !attachment {
+		views := slices.Concat(r.Header.Values(target.ViewHeader), q[target.ViewQuery])
+		if len(views) != 1 || views[0] != strconv.FormatUint(v.Generation, 10) {
+			return stale
+		}
+	}
+	if v.Team == 0 {
+		return &teamRefusal{http.StatusConflict, "team_required", "Choose a team first."}
+	}
+	teams := slices.Concat(r.Header.Values("Stage-Team-Id"), q["teamId"])
+	if len(teams) != 1 {
+		return &teamRefusal{http.StatusBadRequest, "invalid_team", "Send exactly one team."}
+	}
+	if teams[0] != strconv.FormatInt(v.Team, 10) {
+		return stale
+	}
+	return nil
 }
 
 // crossOrigin is why the request did not come from the app's own page, ""

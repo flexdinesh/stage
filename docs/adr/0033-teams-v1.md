@@ -349,9 +349,23 @@ and rotates the binding, and fan-out and redemption recheck the device's
 team, membership, visibility and receipt. Payloads carry `teamId` and a
 `/t/` URL; the service worker and the web host keep alerts, badges and
 clicks in that team. Deviations: no migration (0084's tables suffice);
-notification filters stay per account, not per team; desktop native
-alerts send no team selector yet, so they serve single-team accounts
-until #908/#909 adopt the cursor contract.
+notification filters stay per account, not per team. Desktop native
+alerts adopt the cursor contract in #909 (below).
+
+### Desktop sessions (#909)
+
+The desktop keeps one native credential per saved server and, for a
+Teams sign-in, the team its page last selected and verified (installation,
+account, membership), stored apart from the credential and bound to that
+sign-in. The page selects through a typed host call that names the target
+and account generation it belongs to and returns a view generation; the
+bridge forwards scoped routes only for the current view and its team, and
+a new view ends the old one's requests, streams and attachment windows.
+Native streams follow the saved team with `teamId` and opaque cursors;
+`team-ended` or a membership 403 ends that team, not the sign-in. Clicks
+and `stage://t/<team>/` links recheck before opening and never dial a
+host from the link. Personal desktop and pre-Teams servers never select.
+[desktop.md](../desktop.md#teams-v1)
 
 ### Wire contract (#892)
 

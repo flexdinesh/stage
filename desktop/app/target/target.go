@@ -47,6 +47,14 @@ const SocketHost = "stage.invalid"
 // attachment URLs on the webview's single origin.
 const AttachmentTarget = "stage-target"
 
+// ViewQuery and ViewHeader carry the page's team view generation (Teams
+// v1) to the bridge: the query on event streams, the header on requests.
+// The bridge checks and strips both; the server never sees them.
+const (
+	ViewQuery  = "stage-view"
+	ViewHeader = "Stage-View"
+)
+
 // Target is one Stage server.
 type Target struct {
 	ID   string `json:"id"`
@@ -77,8 +85,10 @@ func (t Target) Same(o Target) bool {
 	return t.ID == o.ID && t.Kind == o.Kind && t.URL == o.URL && t.Socket == o.Socket
 }
 
-func (t Target) AttachmentScope(accountEpoch int) string {
-	return t.ID + "|" + t.URL + "|" + strconv.Itoa(accountEpoch)
+// AttachmentScope binds an attachment URL to the target, its account
+// generation and (Teams v1) the page's team view generation, 0 without one.
+func (t Target) AttachmentScope(accountEpoch int, view uint64) string {
+	return t.ID + "|" + t.URL + "|" + strconv.Itoa(accountEpoch) + "|" + strconv.FormatUint(view, 10)
 }
 
 // Host is the Host header of requests to t: the remote URL's host (with

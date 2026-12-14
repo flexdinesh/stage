@@ -317,7 +317,7 @@ func (l *Launcher) Switch(id string) error {
 	l.st.Message, l.st.Fix, l.st.Command = "", "", ""
 	l.st.Problems, l.st.LogTail = []Problem{}, []string{}
 	l.st.Server, l.st.Foreground, l.st.VersionSkew = nil, false, false
-	l.st.Target, l.st.ServerEpoch = t, 0
+	l.st.Target, l.st.ServerEpoch, l.st.ViewGeneration = t, 0, 0
 	l.mu.Unlock()
 	if l.cfg.OnTarget != nil {
 		l.cfg.OnTarget(target.Target{}, Health{})
@@ -911,6 +911,21 @@ func (l *Launcher) AccountChanged(t target.Target) {
 	active := l.connected.Same(t)
 	if active {
 		l.st.AccountEpoch++
+		l.st.ViewGeneration = 0
+	}
+	l.mu.Unlock()
+	if active {
+		l.poke()
+	}
+}
+
+// ViewChanged publishes the team view generation of the page showing this
+// exact target.
+func (l *Launcher) ViewChanged(t target.Target, gen uint64) {
+	l.mu.Lock()
+	active := l.connected.Same(t) && l.st.ViewGeneration != gen
+	if active {
+		l.st.ViewGeneration = gen
 	}
 	l.mu.Unlock()
 	if active {

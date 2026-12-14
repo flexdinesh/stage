@@ -1,6 +1,6 @@
 import { ApiError, type Api } from "../api/client.ts";
 import type { AccessStatus, Account, TeamMembership } from "../api/types.ts";
-import type { Platform } from "../platform/index.ts";
+import type { HostTeamExpect, Platform } from "../platform/index.ts";
 import { createSharedSession } from "./sharedSession.ts";
 import { parseHint, parseMembership, parseMemberships, resolveEntry, sameMemberships, splitTeamPath, teamHintKey } from "./teamScope.ts";
 
@@ -81,6 +81,29 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
   let revision = 0;
   let hinted: { installationId: string; accountId: number } | null = null;
 
+  // A native host (desktop) holds the selection for its sign-in: this view belongs to the target and account it was
+  // mounted for, and every selection goes through the host in order, so a later one never lands before an earlier one.
+  const hostTeams = platform.host?.teams;
+  const mounted = platform.host?.connection.current();
+  const expect: HostTeamExpect | null = mounted === undefined ? null :
+    { targetId: mounted.target.id, targetUrl: mounted.target.url, accountEpoch: mounted.accountEpoch ?? 0 };
+  let viewGeneration = 0;
+  let selecting = 0;
+  let selections: Promise<unknown> = Promise.resolve();
+  /** Tells the host this view's team (null: none). Resolves once the host's view is the new one. */
+  function hostSelect(team: number | null): Promise<void> {
+    if (hostTeams === undefined || expect === null) return Promise.resolve();
+    selecting++;
+    const next = selections.then(() => hostTeams.select({ ...expect, team }));
+    selections = next.catch(() => {});
+    return next.then((selected) => {
+      viewGeneration = Math.max(viewGeneration, selected);
+    }).finally(() => {
+      selecting--;
+    });
+  }
+  const clearHost = () => void hostSelect(null).catch(() => {});
+
   const show = (next: Access) => {
     const previous = view;
     const before = sessionOf(previous);
@@ -118,6 +141,8 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
       const checked = parseMembership(await api.team(team.id));
       if (!current()) return;
       if (checked === null || checked.id !== team.id) throw new Error("Stage could not verify this team.");
+      await hostSelect(checked.id);
+      if (!current()) return;
       platform.storage.set(hintKey(account), String(checked.id));
       hinted = { installationId, accountId: account.id };
       const memberships = teams.memberships.map((t) => t.id === checked.id ? checked : t);
@@ -143,6 +168,7 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
     const current = () => !stopped && ticket === revision;
     const remaining = { ...teams, memberships: teams.memberships.filter((t) => t.id !== team.id) };
     if (parseHint(platform.storage.get(hintKey(account))) === team.id) platform.storage.set(hintKey(account), null);
+    clearHost();
     show(teamless(account, remaining, { kind: "lost", team }));
     try {
       const memberships = parseMemberships(await api.teams());
@@ -168,11 +194,12 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
   }
 
   /** Resolve a Teams sign-in (or a location in a team-less view) without an active team. */
-  function enter(account: Account, teams: Teams, path: string) {
+  function enter(account: Account, teams: Teams, path: string, hostHint?: number | null) {
     const key = hintKey(account);
-    const hint = parseHint(platform.storage.get(key));
+    const hint = hostHint !== undefined ? hostHint : parseHint(platform.storage.get(key));
     if (hint !== null && !teams.memberships.some((t) => t.id === hint)) platform.storage.set(key, null);
     const entry = resolveEntry({ path, teams: teams.memberships, active: null, hint });
+    if (entry.kind !== "open") clearHost();
     switch (entry.kind) {
       case "open":
         void select(account, teams, entry.team, entry.path, false);
@@ -266,8 +293,11 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
       }
       installationId = access.installationId;
       hinted = { installationId, accountId: account.id };
+      // The host's saved team survives a restart (its storage is per sign-in); it rechecks the account and membership.
+      const hostHint = hostTeams === undefined || expect === null ? undefined : await hostTeams.hint(expect).catch(() => null);
+      if (!current()) return;
       pending = false;
-      enter(account, teams, location());
+      enter(account, teams, location(), hostHint);
     } catch (error) {
       if (!current()) return;
       if (error instanceof ApiError && error.code === "authentication_required") {
@@ -293,6 +323,25 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
     }
     if (event === "resume") suspended = false;
     void check(event === "changed");
+  });
+  /** The host ended this view (the account left its team): recheck the team, then lose it or select it again. */
+  async function hostViewEnded() {
+    if (view.kind !== "signed_in" || view.team === null || view.teams === null || pending) return;
+    const { session, team, account, teams } = view;
+    try {
+      await api.team(team.id);
+    } catch (error) {
+      if (view.kind === "signed_in" && view.session === session) {
+        if (forbidden(error)) await lose(account, teams, team);
+        else void check(true);
+      }
+      return;
+    }
+    if (view.kind === "signed_in" && view.session === session) await hostSelect(team.id).catch(() => void check(true));
+  }
+  const unwatchHost = hostTeams === undefined || expect === null ? undefined : platform.host?.connection.subscribe((state) => {
+    if (state.target.id !== expect.targetId || state.target.url !== expect.targetUrl || (state.accountEpoch ?? 0) !== expect.accountEpoch) return;
+    if (selecting === 0 && viewGeneration > 0 && (state.viewGeneration ?? 0) > viewGeneration) void hostViewEnded();
   });
   const timer = setInterval(() => {
     if (view.kind !== "personal") void check();
@@ -388,6 +437,7 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
     close() {
       stopped = true;
       unsubscribe?.();
+      unwatchHost?.();
       clearInterval(timer);
       sessionOf(view)?.close();
     },

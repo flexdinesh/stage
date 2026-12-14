@@ -61,7 +61,7 @@ test("attachment URLs change on an address edit and an account change", () => {
   let state = INITIAL_STATE;
   const transport = desktopTransport(undefined, () => state);
   const path = "/attachments/7";
-  assert.equal(transport.assetUrl(path), "/api/attachments/7?stage-target=local%7C%7C0");
+  assert.equal(transport.assetUrl(path), "/api/attachments/7?stage-target=local%7C%7C0%7C0");
   state = { ...state, target: { id: "s-studio", kind: "remote", name: "Studio", url: "https://one.example" } };
   const original = transport.assetUrl(path);
   state = { ...state, target: { ...state.target, url: "https://two.example" } };
@@ -310,4 +310,59 @@ test("app identity: set() reaches the shell and swallows its failure", async () 
   }).set({ iconVersion: "v2", name: "stage" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(rejected, true);
+});
+
+test("transport: requests, streams and attachments carry the team view they were made in; none before a selection", async () => {
+  const fetches = [];
+  const sources = [];
+  let state = INITIAL_STATE;
+  let view = 0;
+  const transport = desktopTransport({
+    fetch: async (input, init) => (fetches.push({ input, init }), new Response("{}")),
+    eventSource: (url) => (sources.push(url), { readyState: 0, addEventListener() {}, close() {} }),
+  }, () => state, () => view);
+  await transport.request("/tasks", { method: "GET", headers: { "Stage-Team-Id": "4" } });
+  assert.equal(new Headers(fetches[0].init.headers).get("Stage-View"), null, "personal and pre-Teams requests are unchanged");
+  transport.subscribe("/notifications/stream", { events: {} });
+  assert.equal(sources[0], "/api/notifications/stream");
+
+  state = { ...state, target: { id: "s-x", kind: "remote", name: "X", url: "https://x.example" }, accountEpoch: 2 };
+  view = 7;
+  await transport.request("/tasks", { method: "GET", headers: { "Stage-Team-Id": "4" } });
+  const sent = new Headers(fetches[1].init.headers);
+  assert.equal(sent.get("Stage-View"), "7");
+  assert.equal(sent.get("Stage-Team-Id"), "4");
+  transport.subscribe("/notifications/stream?teamId=4", { events: {} });
+  assert.equal(sources[1], "/api/notifications/stream?teamId=4&stage-view=7");
+  assert.equal(transport.assetUrl("/attachments/9"), "/api/attachments/9?stage-target=s-x%7Chttps%3A%2F%2Fx.example%7C2%7C7");
+  view = 8;
+  assert.equal(transport.assetUrl("/attachments/9"), "/api/attachments/9?stage-target=s-x%7Chttps%3A%2F%2Fx.example%7C2%7C8", "another view, another URL");
+});
+
+test("teams: hints and selections go to the shell for the expected view; the newest view generation wins", async () => {
+  const { native, emit } = fakeNative();
+  const calls = [];
+  const teams = {
+    teamHint: async (expect) => (calls.push(["hint", expect]), 0),
+    selectTeam: async (selection) => (calls.push(["select", selection]), selection.team === 0 ? 11 : 10),
+  };
+  const host = desktopHost(native, undefined, undefined, teams);
+  assert.equal(host.view(), 0);
+  const x = { ...INITIAL_STATE, target: { id: "s-x", kind: "remote", name: "X", url: "https://x.example" }, accountEpoch: 2 };
+  emit(x);
+  const expect = { targetId: "s-x", targetUrl: "https://x.example", accountEpoch: 2 };
+  assert.equal(await host.teams.hint(expect), null, "0 is no saved team");
+  assert.equal(await host.teams.select({ ...expect, team: 4 }), 10);
+  assert.equal(host.view(), 10);
+  assert.equal(await host.teams.select({ ...expect, team: null }), 11);
+  assert.deepEqual(calls, [["hint", expect], ["select", { ...expect, team: 4 }], ["select", { ...expect, team: 0 }]]);
+  emit({ ...x, viewGeneration: 15 });
+  assert.equal(host.view(), 15, "a view the host ended is newer than the page's own");
+  emit({ ...x, target: { id: "s-y", kind: "remote", name: "Y", url: "https://y.example" }, viewGeneration: 0 });
+  assert.equal(host.view(), 0, "another server's page starts without a view");
+  emit({ ...x, accountEpoch: 3, viewGeneration: 0 });
+  assert.equal(host.view(), 0, "another sign-in starts without a view");
+  const refused = desktopHost(native, undefined, undefined, { teamHint: async () => 0, selectTeam: async () => { throw new Error("stale"); } });
+  await assert.rejects(refused.teams.select({ ...expect, team: 4 }), /stale/);
+  assert.equal(desktopHost(native).teams, undefined, "no team selection without the shell's team calls");
 });

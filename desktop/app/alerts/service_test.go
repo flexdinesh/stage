@@ -26,11 +26,13 @@ type fakeServer struct {
 
 	mu       sync.Mutex
 	status   int
+	body     string
 	requests int
 	hosts    []string
 }
 
 type fakeConn struct {
+	query       string
 	lastEventID string
 	hasCursor   bool
 	session     string
@@ -65,13 +67,14 @@ func (fs *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	fs.mu.Lock()
 	fs.requests++
 	fs.hosts = append(fs.hosts, r.Host)
-	status := fs.status
+	status, body := fs.status, fs.body
 	fs.mu.Unlock()
 	if status != 0 {
 		w.WriteHeader(status)
+		_, _ = fmt.Fprint(w, body)
 		return
 	}
-	c := &fakeConn{out: make(chan string, 64), end: make(chan struct{})}
+	c := &fakeConn{query: r.URL.RawQuery, out: make(chan string, 64), end: make(chan struct{})}
 	c.lastEventID = r.Header.Get("Last-Event-ID")
 	_, c.hasCursor = r.Header["Last-Event-Id"]
 	if cookie, err := r.Cookie("stage_session"); err == nil {
@@ -101,9 +104,11 @@ func (fs *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (fs *fakeServer) setStatus(code int) {
+func (fs *fakeServer) setStatus(code int) { fs.setStatusBody(code, "") }
+
+func (fs *fakeServer) setStatusBody(code int, body string) {
 	fs.mu.Lock()
-	fs.status = code
+	fs.status, fs.body = code, body
 	fs.mu.Unlock()
 }
 
@@ -405,7 +410,7 @@ func local(tags ...string) []string {
 // targetPath is the click path of a local tag's notification.
 func (f *fixture) targetPath(tag string) string {
 	f.t.Helper()
-	server, path := f.svc.Target(target.LocalID + "/" + tag)
+	server, _, path := f.svc.Target(target.LocalID + "/" + tag)
 	if server != target.LocalID {
 		f.t.Errorf("Target(%q) server %q", tag, server)
 	}
@@ -808,7 +813,7 @@ func TestDeniedAndRecover(t *testing.T) {
 	if p := f.saved(); p.Denied || !p.Enabled {
 		t.Errorf("prefs = %+v", p)
 	}
-	if server, got := f.svc.Target("test"); server != "" || got != "/settings" {
+	if server, _, got := f.svc.Target("test"); server != "" || got != "/settings" {
 		t.Errorf("test target = %q %q", server, got)
 	}
 

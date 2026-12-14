@@ -56,6 +56,11 @@ func TestOpen(t *testing.T) {
 	}{
 		{p, "mygo://localhost/api/attachments/12", Child, ""},
 		{p, "mygo://localhost/api/attachments/12?stage-target=local%7C%7C0", Child, ""},
+		{p, "mygo://localhost/api/attachments/12?stage-target=s-1%7Chttps%3A%2F%2Fx%7C2%7C7&teamId=4", Child, ""},
+		{p, "mygo://localhost/api/attachments/12?teamId=4", InApp, "/api/attachments/12?teamId=4"},
+		{p, "mygo://localhost/api/attachments/12?stage-target=a&teamId=4&teamId=5", InApp, "/api/attachments/12?stage-target=a&teamId=4&teamId=5"},
+		{p, "mygo://localhost/api/attachments/12?stage-target=a&teamId=x", InApp, "/api/attachments/12?stage-target=a&teamId=x"},
+		{p, "mygo://localhost/api/attachments/12?stage-target=a&download=1", InApp, "/api/attachments/12?stage-target=a&download=1"},
 		{dev, "http://localhost:5174/api/attachments/12", Child, ""},
 		{p, "mygo://localhost/api/attachments/12?download=1", InApp, "/api/attachments/12?download=1"},
 		{p, "mygo://localhost/api/attachments/x", InApp, "/api/attachments/x"},
@@ -171,6 +176,16 @@ func TestDeepLink(t *testing.T) {
 		"stage://tasks/12":                                       "",
 		"https://stage.example/tasks/12":                         "",
 		"stage-dev://tasks/99999999999999999999":                 "",
+		// Teams v1: a team's link keeps its team; the page checks membership.
+		"stage-dev://t/4/tasks/12":          "/t/4/tasks/12",
+		"stage-dev://localhost/t/4/trees/2": "/t/4/trees/2",
+		"stage-dev://t/4/tasks/12?entry=3":  "/t/4/tasks/12?entry=3",
+		"stage-dev://t/4":                   "/t/4/",
+		"stage-dev://t/0/tasks/12":          "",
+		"stage-dev://t/x/tasks/12":          "",
+		"stage-dev://t/4/t/5/tasks/12":      "",
+		"stage-dev://t/4/sessions/x":        "",
+		"stage-dev://evil.com/t/4/tasks/12": "",
 	}
 	for raw, want := range cases {
 		got, ok := p.DeepLink(raw)

@@ -1,4 +1,4 @@
-import type { HostServerEntry, HostServerInput, HostServerTest, HostState } from "@stage/app/platform";
+import type { HostServerEntry, HostServerInput, HostServerTest, HostState, HostTeamExpect } from "@stage/app/platform";
 
 /**
  * The Go side of the desktop app as the adapters use it: the generated MyGo client (src/mygo.ts) wired in
@@ -44,6 +44,12 @@ export interface NativeServers {
   testServer(url: string): Promise<HostServerTest>;
   /** Every list change (servers:changed). Returns an unsubscribe. */
   onServers(listener: (servers: HostServerEntry[]) => void): () => void;
+}
+
+/** The Go side's Teams v1 selection (desktop/app/servers.go), as the host adapter uses it. Team 0 is none. */
+export interface NativeTeams {
+  teamHint(expect: HostTeamExpect): Promise<number>;
+  selectTeam(selection: HostTeamExpect & { team: number }): Promise<number>;
 }
 
 /** The Go side's native notifications (desktop/app/alerts), as the notifications adapter uses it. */

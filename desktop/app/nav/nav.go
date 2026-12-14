@@ -105,14 +105,27 @@ func (p Policy) Open(raw string) Decision {
 		return Decision{Action: Deny, URL: raw, Reason: "unparseable URL"}
 	}
 	if p.own(u) {
-		q := u.Query()
-		scoped := len(q) == 1 && len(q[target.AttachmentTarget]) == 1 && q.Get(target.AttachmentTarget) != ""
-		if attachmentPath.MatchString(u.Path) && (u.RawQuery == "" || scoped) {
+		if attachmentPath.MatchString(u.Path) && (u.RawQuery == "" || scopedAttachment(u.Query())) {
 			return Decision{Action: Child, URL: raw}
 		}
 		return Decision{Action: InApp, Path: appPath(u), URL: raw}
 	}
 	return p.foreign(u, raw)
+}
+
+// scopedAttachment reports an attachment query of exactly one non-empty
+// target scope and at most one team (`teamId`, Teams v1), nothing else.
+func scopedAttachment(q url.Values) bool {
+	if len(q[target.AttachmentTarget]) != 1 || q.Get(target.AttachmentTarget) == "" {
+		return false
+	}
+	switch len(q) {
+	case 1:
+		return true
+	case 2:
+		return len(q["teamId"]) == 1 && taskNum.MatchString(q.Get("teamId"))
+	}
+	return false
 }
 
 // ChildNavigate decides a navigation in an attachment window: it stays on
@@ -196,7 +209,9 @@ var taskNum = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 // scheme → /. A task or tree link keeps a valid `entry=<n>` (a journal
 // entry); any other query and the fragment are ignored. The kind may be the
 // host (`stage://tasks/12`) or follow a `localhost` host
-// (`stage://localhost/tasks/12`).
+// (`stage://localhost/tasks/12`). A Teams v1 link keeps its `t/<team>`
+// prefix (`stage://t/4/tasks/12` → /t/4/tasks/12): the page opens it on
+// the active server after checking the membership; no host is dialed.
 func (p Policy) DeepLink(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || p.Identity == "" || !strings.EqualFold(u.Scheme, p.Identity) || u.User != nil || u.Port() != "" {
@@ -219,6 +234,20 @@ func (p Policy) DeepLink(raw string) (string, bool) {
 		}
 		segs = append(segs, seg)
 	}
+	// A team's link (`stage://t/4/tasks/12`, Teams v1) keeps its team; the
+	// page checks the membership before opening it on the active server.
+	team := ""
+	if len(segs) >= 2 && segs[0] == "t" && taskNum.MatchString(segs[1]) {
+		team, segs = "/t/"+segs[1], segs[2:]
+	}
+	path, ok := deepPath(segs, u)
+	if !ok {
+		return "", false
+	}
+	return team + path, true
+}
+
+func deepPath(segs []string, u *url.URL) (string, bool) {
 	switch {
 	case len(segs) == 0:
 		return "/", true
