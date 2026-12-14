@@ -3,6 +3,7 @@ import { moreDestinations } from "../components/destinations.ts";
 import { useIsAdmin } from "../components/access/SessionContext.ts";
 import { IconStep } from "../components/icons.tsx";
 import { StatusPanel, useStatus } from "../components/StatusRow.tsx";
+import { MoreTeamRow, useTeamSwitcher } from "../components/TeamSwitcher.tsx";
 import { PageHeader, Segmented, SubHeading, cx, rowButtonClass } from "../components/ui.tsx";
 import { THEMES, useTheme } from "../lib/theme.ts";
 
@@ -12,11 +13,13 @@ export function MorePage() {
   const { theme, setTheme } = useTheme();
   const { row, details } = useStatus();
   const admin = useIsAdmin();
+  const team = useTeamSwitcher();
 
   return (
     <>
       <PageHeader title="More" tabRoot />
       <div className="flex max-w-lg flex-col gap-5">
+        {team === null ? null : <MoreTeamRow active={team} />}
         <nav className="flex flex-col border border-line" aria-label="More destinations">
           {moreDestinations(admin).map(({ to, label, icon: Icon }) => (
             <Link

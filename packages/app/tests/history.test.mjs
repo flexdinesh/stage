@@ -15,6 +15,7 @@ import {
   scopedPageName,
   startHistory,
 } from "../src/lib/history.ts";
+import { resolveEntry, teamBasename } from "../src/lib/teamScope.ts";
 
 /** Dashboard -> Tasks -> task 12, as pushes from a fresh tab. */
 function visited() {
@@ -164,4 +165,21 @@ test("a push to a new page starts unnamed; a push to the URL already shown keeps
 test("a scoped list names its project", () => {
   assert.equal(scopedPageName("Tasks", null), "Tasks");
   assert.equal(scopedPageName("Tasks", "stage-app"), "Tasks · stage-app");
+});
+
+test("a team switch starts a fresh in-app history, and browser Back into the old team asks before leaving", () => {
+  const red = { id: 2, name: "Red", role: "admin" };
+  const blue = { id: 5, name: "Blue", role: "member" };
+  // Red's pages, as its router records them (paths inside the /t/2 basename).
+  const redHistory = visited();
+  assert.equal(canGoBack(redHistory), true);
+  // Switching remounts the history with the new team's router: nothing of Red is offered in Blue's Back list.
+  const blueHistory = startHistory(0, "/");
+  assert.equal(canGoBack(blueHistory), false);
+  assert.deepEqual(backList(blueHistory), []);
+  // The browser still holds Red's entries: Back from Blue lands on one and is held for a decision.
+  const back = `${teamBasename(red.id)}${backList(redHistory)[0].path}`;
+  assert.deepEqual(resolveEntry({ path: back, teams: [red, blue], active: blue, hint: null }), { kind: "confirm", team: red, path: "/tasks" });
+  // After losing Red, the same entry is refused without reading it.
+  assert.deepEqual(resolveEntry({ path: back, teams: [blue], active: blue, hint: null }), { kind: "forbidden", path: "/tasks" });
 });

@@ -222,6 +222,10 @@ export function createApi(transport: Transport) {
     agentSetup: () => apiFetch<AgentSetup>("/agent-setup"),
     accessStatus: () => apiFetch<AccessStatus>("/auth/status"),
     account: () => apiFetch<Account>("/me"),
+    /** Teams v1: the caller's active memberships (unchecked JSON; parse with lib/teamScope.ts). */
+    teams: () => apiFetch<unknown>("/teams"),
+    /** Teams v1: checks one selection without changing any session or other client; 403 team_forbidden when not a member. */
+    team: (id: number) => apiFetch<unknown>(`/teams/${id}`),
     login: (email: string, password: string) => apiFetch<Account>("/auth/login", post({ email, password })),
     desktopSignIn: (email: string, password: string) => apiSend("/auth/login", post({ email, password })),
     logout: () => apiSend("/auth/logout", post()),

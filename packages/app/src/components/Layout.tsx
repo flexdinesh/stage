@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "react-router";
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
 import { moreDestinations } from "./destinations.ts";
-import { useSharedAccount } from "./access/SessionContext.ts";
+import { useAccountOnly, useActiveTeam, useSharedAccount } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
@@ -18,6 +18,7 @@ import { ScopeProvider, useScope } from "./Scope.tsx";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
+import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
 import { Drawer, IconButton, Kbd, PickerButton, cx, rowButtonClass, toneClass } from "./ui.tsx";
 
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
@@ -75,6 +76,25 @@ function useAttention(count: number | undefined) {
   useEffect(() => attention.setNeedsInput(count), [attention, count]);
 }
 
+/**
+ * After the person switches team (this tab only), say so and move focus to the new page's heading, so keyboard and
+ * screen-reader users land at the top of the new team's Dashboard instead of on a control that no longer exists.
+ */
+function useTeamArrival(contentRef: RefObject<HTMLElement | null>, regionRef: RefObject<HTMLElement | null>) {
+  const active = useActiveTeam();
+  const name = active?.switched === true ? active.team.name : null;
+  useEffect(() => {
+    if (name === null) return;
+    // The live region is in the page from the start, so filling it now is announced.
+    if (regionRef.current !== null) regionRef.current.textContent = `Switched to ${name}`;
+    const heading = contentRef.current?.querySelector("h1");
+    if (heading instanceof HTMLElement) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }, [name, contentRef, regionRef]);
+}
+
 /** Shows the server's app icon and name in host chrome (tab icon; desktop Dock icon and window title). */
 function useAppIdentity() {
   const { appIdentity } = usePlatform();
@@ -103,6 +123,9 @@ function Shell() {
   const [params, setParams] = useSearchParams();
   const inboxRequested = params.has(INBOX_PARAM);
   const contentRef = useRef<HTMLElement>(null);
+  const arrivalRef = useRef<HTMLParagraphElement>(null);
+  useTeamArrival(contentRef, arrivalRef);
+  const teamSwitcher = useTeamSwitcher();
   const closePalette = useCallback(() => setPalette(false), []);
   const openNewTask = useCallback(() => newTask(), [newTask]);
 
@@ -165,6 +188,11 @@ function Shell() {
             </div>
           )}
         </div>
+        {teamSwitcher === null ? null : (
+          <div className="shrink-0 px-3 pt-3">
+            <SidebarTeamTrigger active={teamSwitcher} />
+          </div>
+        )}
         <div className="flex shrink-0 gap-2 px-3 pt-3">
           <button
             type="button"
@@ -291,11 +319,40 @@ function Shell() {
       )}
 
       {palette ? <CommandPalette onClose={closePalette} onNewTask={openNewTask} /> : null}
+      <p ref={arrivalRef} className="sr-only" aria-live="polite" />
+    </div>
+  );
+}
+
+/**
+ * Account and instance administration without a team (Teams v1): the page alone under the mark, with no work
+ * navigation, badges or work providers, so no team-scoped request starts here.
+ */
+function AccountOnlyLayout() {
+  return (
+    <div className="min-h-screen bg-bg text-fg">
+      <header className="flex h-[calc(3.25rem+var(--inset-top))] items-center gap-3 border-b border-line pt-[var(--inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:h-12">
+        <Mark needsInput={0} />
+        <Link to="/" className="ml-auto inline-flex items-center gap-1 text-small text-muted transition-colors duration-150 hover:text-fg">
+          <IconBack size={14} /> Back
+        </Link>
+      </header>
+      <main className="mx-auto w-full max-w-[880px] px-3 pt-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6">
+        <Outlet />
+      </main>
     </div>
   );
 }
 
 export function Layout() {
+  const accountOnly = useAccountOnly();
+  if (accountOnly) {
+    return (
+      <NavHistoryProvider>
+        <AccountOnlyLayout />
+      </NavHistoryProvider>
+    );
+  }
   return (
     <NavHistoryProvider>
       <ScopeProvider>

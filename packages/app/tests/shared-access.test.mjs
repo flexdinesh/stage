@@ -144,3 +144,340 @@ test("a missing status route only falls back for a healthy personal Stage server
   await observation.check();
   assert.equal(views.at(-1).kind, "error");
 });
+
+// ---- Teams v1 (only servers that report instanceAdmin; internal until cutover) ----
+
+const RED = { id: 2, name: "Red", role: "admin" };
+const BLUE = { id: 5, name: "Blue", role: "member" };
+const forbiddenTeam = () => new ApiError(403, "You do not have access to that team.", "team_forbidden");
+
+/** A Teams server: memberships and per-team checks are settable; every call is logged. */
+function teamsWorld({ memberships = [RED, BLUE], instanceAdmin = false, id = 7, role = "member", storage = new Map() } = {}) {
+  const calls = [];
+  const requests = [];
+  const streams = [];
+  const lifecycle = { cleared: 0, changed: 0, listener: null };
+  const world = {
+    memberships,
+    teamReply: (teamId) => {
+      const team = world.memberships.find((t) => t.id === teamId);
+      if (team === undefined) throw forbiddenTeam();
+      return team;
+    },
+    respond: () => Response.json({}),
+    account: { id, role, email: `a${id}@example.test`, status: "active", displayName: "A", instanceAdmin },
+  };
+  world.api = {
+    async accessStatus() { calls.push("status"); return { mode: "claimed", installationId: "inst" }; },
+    async account() { calls.push("me"); return world.account; },
+    async teams() { calls.push("teams"); return world.memberships; },
+    async team(teamId) { calls.push(`team:${teamId}`); return world.teamReply(teamId); },
+  };
+  world.platform = {
+    transport: {
+      request: async (path, init) => { requests.push({ path, init }); return world.respond(path, init); },
+      assetUrl: (path) => `/api${path}`,
+      subscribe: (path, handlers) => {
+        const stream = { path, handlers, closed: false, close() { stream.closed = true; } };
+        streams.push(stream);
+        return stream;
+      },
+    },
+    links: { stageLink: (path) => `https://stage.test${path}` },
+    storage: { get: (key) => storage.get(key) ?? null, set: (key, value) => value === null ? storage.delete(key) : storage.set(key, value) },
+    attention: { setNeedsInput() {} },
+    sessionLifecycle: {
+      clearPrivateState() { lifecycle.cleared++; },
+      changed() { lifecycle.changed++; },
+      subscribe(listener) { lifecycle.listener = listener; return () => {}; },
+    },
+  };
+  return { world, calls, requests, streams, lifecycle, storage };
+}
+
+function observe(t, world, location = "/") {
+  const views = [];
+  const observer = observeAccess(world.api, world.platform, (view) => views.push(view), { location: () => location });
+  t.after(() => observer.close());
+  return { views, observer, last: () => views.at(-1) };
+}
+
+const header = (request) => new Headers(request.init.headers).get("Stage-Team-Id");
+
+test("a pre-Teams shared server and personal startup read no teams", async (t) => {
+  const { world, calls } = teamsWorld();
+  delete world.account.instanceAdmin;
+  const { last } = observe(t, world);
+  await tick();
+  assert.equal(last().kind, "signed_in");
+  assert.equal(last().teams, null);
+  assert.equal(last().team, null);
+  assert.deepEqual(calls, ["status", "me"]);
+
+  const personal = teamsWorld();
+  personal.world.api.accessStatus = async () => { personal.calls.push("status"); return { mode: "personal", installationId: "inst" }; };
+  const solo = observe(t, personal.world);
+  await tick();
+  assert.equal(solo.last().kind, "personal");
+  assert.deepEqual(personal.calls, ["status"]);
+});
+
+test("one membership enters its team; the session sends the team on every scoped request and nowhere else", async (t) => {
+  const { world, calls, requests, streams, storage } = teamsWorld({ memberships: [BLUE] });
+  const { last } = observe(t, world, "/tasks/3");
+  await tick();
+  const view = last();
+  assert.equal(view.kind, "signed_in");
+  assert.deepEqual(view.team, BLUE);
+  assert.deepEqual(view.entry, { path: "/tasks/3", switched: false });
+  assert.deepEqual(calls, ["status", "me", "teams", "team:5"]);
+  assert.equal(storage.get("stage-team:inst:7"), "5");
+
+  const api = createApi(view.session.platform.transport);
+  await api.tasks({});
+  await api.account();
+  await api.team(2);
+  assert.equal(header(requests.find((r) => r.path.startsWith("/tasks"))), "5");
+  assert.equal(header(requests.find((r) => r.path === "/me")), "5", "ignored by account routes, harmless");
+  assert.equal(header(requests.find((r) => r.path === "/teams/2")), null, "team administration names the team in its path");
+
+  view.session.platform.transport.subscribe("/notifications/stream", { events: {} });
+  view.session.platform.transport.subscribe("/projects/4/events", { events: {} });
+  view.session.platform.transport.subscribe("/other/stream", { events: {} });
+  assert.deepEqual(streams.map((s) => s.path), ["/notifications/stream?teamId=5", "/projects/4/events?teamId=5", "/other/stream"]);
+  assert.equal(view.session.platform.transport.assetUrl("/attachments/9"), "/api/attachments/9?teamId=5");
+  assert.equal(view.session.platform.links.stageLink("/tasks/3"), "https://stage.test/t/5/tasks/3");
+  assert.equal(view.session.platform.links.stageLink("/mcp"), "https://stage.test/mcp");
+});
+
+test("several memberships wait for a choice: no work and no team check before it, then the held link opens there", async (t) => {
+  const { world, calls, requests } = teamsWorld();
+  const { last, observer } = observe(t, world, "/tasks/15");
+  await tick();
+  assert.equal(last().kind, "teams");
+  assert.deepEqual(last().step, { kind: "choose", path: "/tasks/15", unnamed: true });
+  assert.deepEqual(calls, ["status", "me", "teams"]);
+  assert.deepEqual(requests, []);
+  // The account-only session refuses team work without reaching the server.
+  const refused = await last().session.platform.transport.request("/tasks", { method: "GET" });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(requests, []);
+
+  observer.chooseTeam(2);
+  await tick();
+  assert.equal(last().kind, "signed_in");
+  assert.deepEqual(last().team, RED);
+  assert.equal(last().team.role, "admin");
+  assert.deepEqual(last().entry, { path: "/tasks/15", switched: false });
+});
+
+test("a saved team opens a reload directly, a link's own team wins over it, and a stale one asks again", async (t) => {
+  const storage = new Map([["stage-team:inst:7", "5"]]);
+  const reload = teamsWorld({ storage });
+  const first = observe(t, reload.world, "/");
+  await tick();
+  assert.deepEqual(first.last().team, BLUE);
+
+  const link = teamsWorld({ storage });
+  const second = observe(t, link.world, "/t/2/trees/4");
+  await tick();
+  assert.deepEqual(second.last().team, RED);
+  assert.deepEqual(second.last().entry, { path: "/trees/4", switched: false });
+
+  const stale = teamsWorld({ storage: new Map([["stage-team:inst:7", "9"]]) });
+  const third = observe(t, stale.world, "/");
+  await tick();
+  assert.equal(third.last().step.kind, "choose");
+  assert.equal(stale.storage.has("stage-team:inst:7"), false);
+});
+
+test("a link to a team the account is not in is refused without checking or reading that team", async (t) => {
+  const { world, calls, requests } = teamsWorld();
+  const { last } = observe(t, world, "/t/9/tasks/3");
+  await tick();
+  assert.deepEqual(last().step, { kind: "forbidden", path: "/tasks/3" });
+  assert.ok(!calls.includes("team:9"));
+  assert.deepEqual(requests, []);
+});
+
+test("rapid switching A to B to A ignores late answers and retires each view before the next", async (t) => {
+  const { world, lifecycle } = teamsWorld({ memberships: [RED] });
+  const { last, observer } = observe(t, world, "/");
+  await tick();
+  const red = last();
+  assert.deepEqual(red.team, RED);
+  world.memberships = [RED, BLUE];
+  await observer.check();
+  assert.equal(last().session, red.session, "a new membership does not remount work");
+  assert.equal(last().teams.memberships.length, 2);
+
+  const pending = new Map();
+  world.teamReply = (teamId) => new Promise((resolve) => pending.set(`${teamId}:${pending.size}`, () => resolve(world.memberships.find((x) => x.id === teamId))));
+  red.session.client.setQueryData(["tasks"], "red work");
+  observer.switchTeam(5);
+  assert.equal(last().step.kind, "opening");
+  assert.equal(red.session.client.getQueryData(["tasks"]), undefined, "Red's cache is gone before Blue is checked");
+  await assert.rejects(red.session.platform.transport.request("/tasks", {}), { name: "AbortError" });
+  assert.equal(lifecycle.cleared, 0, "a team switch leaves host-wide state alone");
+  assert.equal(lifecycle.changed, 0, "and tells no other tab");
+  observer.chooseTeam(2);
+  const [blueReply, redReply] = [...pending.values()];
+  redReply();
+  await tick();
+  assert.deepEqual(last().team, RED);
+  const generation = last().generation;
+  blueReply();
+  await tick();
+  assert.deepEqual(last().team, RED, "Blue's late answer never mounts");
+  assert.equal(last().generation, generation);
+  assert.deepEqual(last().entry, { path: "/", switched: false });
+});
+
+test("two tabs keep independent teams and roles", async (t) => {
+  const storage = new Map();
+  const tabA = teamsWorld({ storage });
+  const tabB = teamsWorld({ storage });
+  const a = observe(t, tabA.world, "/t/2/");
+  const b = observe(t, tabB.world, "/t/5/");
+  await tick();
+  assert.equal(a.last().team.role, "admin");
+  assert.equal(b.last().team.role, "member");
+  const bSession = b.last().session;
+  a.observer.switchTeam(5);
+  await tick();
+  assert.deepEqual(a.last().team, BLUE);
+  assert.equal(b.last().session, bSession, "the other tab keeps its view");
+  await createApi(bSession.platform.transport).tasks({});
+  assert.equal(header(tabB.requests.at(-1)), "5");
+  a.observer.switchTeam(2);
+  await tick();
+  await createApi(bSession.platform.transport).tasks({});
+  assert.equal(header(tabB.requests.at(-1)), "5");
+});
+
+test("a late stream event from a retired team never reaches the next one", async (t) => {
+  const { world, streams } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/");
+  await tick();
+  const seen = [];
+  last().session.platform.transport.subscribe("/notifications/stream", { events: { notification: (data) => seen.push(data) } });
+  observer.switchTeam(5);
+  await tick();
+  assert.equal(streams[0].closed, true);
+  streams[0].handlers.events.notification("red event");
+  assert.deepEqual(seen, []);
+});
+
+test("losing the active team closes its work at once, explains it and offers the rest", async (t) => {
+  const { world, calls, storage } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/");
+  await tick();
+  const red = last();
+  red.session.client.setQueryData(["tasks"], "red work");
+  // A route that is not team-scoped yet also refuses; the team still checks out, so nothing changes.
+  world.respond = () => Response.json({ error: "no", code: "team_forbidden" }, { status: 403 });
+  await createApi(red.session.platform.transport).tasks({}).catch(() => {});
+  await tick();
+  assert.equal(last().session, red.session);
+  // Then the membership ends.
+  world.memberships = [BLUE];
+  await createApi(red.session.platform.transport).tasks({}).catch(() => {});
+  await tick();
+  assert.equal(last().kind, "teams");
+  assert.deepEqual(last().step, { kind: "lost", team: RED });
+  assert.deepEqual(last().teams.memberships, [BLUE]);
+  assert.equal(red.session.client.getQueryData(["tasks"]), undefined);
+  assert.equal(storage.has("stage-team:inst:7"), false);
+  assert.ok(calls.filter((c) => c === "team:2").length >= 3);
+  observer.chooseTeam(5);
+  await tick();
+  assert.deepEqual(last().team, BLUE);
+});
+
+test("the periodic recheck notices a removed membership too", async (t) => {
+  const { world } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/5/");
+  await tick();
+  world.memberships = [RED];
+  await observer.check();
+  await tick();
+  assert.deepEqual(last().step, { kind: "lost", team: BLUE });
+});
+
+test("no membership: account-only view with instance authority and no team work", async (t) => {
+  const { world, requests } = teamsWorld({ memberships: [], instanceAdmin: true, role: "admin" });
+  const { last, observer } = observe(t, world, "/tasks/3");
+  await tick();
+  assert.deepEqual(last().step, { kind: "none" });
+  assert.equal(last().teams.instanceAdmin, true);
+  const transport = last().session.platform.transport;
+  assert.equal((await transport.request("/badge", {})).status, 400);
+  assert.equal((await transport.request("/projects/1/events", {})).status, 400);
+  assert.deepEqual(requests, []);
+  await transport.request("/admin/accounts", {});
+  await transport.request("/me", {});
+  assert.deepEqual(requests.map((r) => r.path), ["/admin/accounts", "/me"]);
+  assert.equal(header(requests[0]), null);
+  assert.equal(transport.assetUrl("/attachments/1"), "about:blank");
+  // Invited later: Check again enters the team.
+  world.memberships = [RED];
+  await observer.check();
+  await tick();
+  assert.deepEqual(last().team, RED);
+});
+
+test("a failed selection offers Retry without restoring old work", async (t) => {
+  const { world } = teamsWorld({ memberships: [RED] });
+  world.teamReply = () => { throw new Error("offline"); };
+  const { last, observer } = observe(t, world, "/");
+  await tick();
+  assert.equal(last().step.kind, "failed");
+  world.teamReply = () => RED;
+  observer.retry();
+  await tick();
+  assert.deepEqual(last().team, RED);
+});
+
+test("in-tab navigation into another team is held: confirm switches, dismiss stays, a foreign team is refused", async (t) => {
+  const { world } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/");
+  await tick();
+  assert.equal(observer.locate("/t/2/tasks/4"), "/tasks/4");
+  assert.equal(observer.locate("/tasks/4"), "/tasks/4");
+  assert.equal(observer.locate("/t/5/tasks/9"), null);
+  assert.deepEqual(last().prompt, { kind: "confirm", team: BLUE, path: "/tasks/9" });
+  observer.dismiss();
+  assert.equal(last().prompt, null);
+  assert.deepEqual(last().team, RED);
+  assert.equal(observer.locate("/t/9/x"), null);
+  assert.deepEqual(last().prompt, { kind: "forbidden", path: "/x" });
+  observer.dismiss();
+  observer.locate("/t/5/tasks/9");
+  observer.confirmSwitch();
+  await tick();
+  assert.deepEqual(last().team, BLUE);
+  assert.deepEqual(last().entry, { path: "/tasks/9", switched: true });
+});
+
+test("sign-out clears the identity and the saved team; a switch never does", async (t) => {
+  const { world, lifecycle, storage } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/");
+  await tick();
+  observer.switchTeam(5);
+  await tick();
+  assert.equal(storage.get("stage-team:inst:7"), "5");
+  assert.equal(lifecycle.cleared, 0);
+  world.api.account = async () => { throw new ApiError(401, "Sign in to Stage.", "authentication_required"); };
+  await observer.check(true);
+  assert.equal(last().kind, "signed_out");
+  assert.equal(lifecycle.cleared, 1);
+  assert.equal(storage.has("stage-team:inst:7"), false);
+});
+
+test("without Teams a team path is just its inner path", async (t) => {
+  const { world } = teamsWorld();
+  delete world.account.instanceAdmin;
+  const { observer } = observe(t, world, "/");
+  await tick();
+  assert.equal(observer.locate("/t/5/tasks/1"), "/tasks/1");
+});
