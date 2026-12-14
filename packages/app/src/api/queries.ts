@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -20,6 +20,8 @@ export const keys = {
   pairing: ["pairing"],
   /** Teams v1 sharing: `[...grants, kind, id]` and `[...grants, kind, id, "recipients"]` (owners only). */
   grants: ["grants"],
+  /** Teams v1 owner run control: `[...machineRuns, machineId]` (owners only). */
+  machineRuns: ["machine-runs"],
   harnesses: ["harnesses"],
   projects: ["projects"],
   workspaces: ["workspaces"],
@@ -189,13 +191,55 @@ export function useShareResource() {
   });
 }
 
-/** Remove one grant (no run disposition: the session UI owns that choice). Refreshes whether it succeeds or not. */
+/**
+ * Remove one grant, with the run choice when active runs would lose access (`choice`, from the impact route).
+ * Refreshes access and the machines' active runs whether it succeeds or not.
+ */
 export function useRevokeGrant() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, id, grantId }: { kind: GrantResourceKind; id: number; grantId: number }) => api.revokeGrant(kind, id, grantId),
-    onSettled: () => invalidateAccess(qc),
+    mutationFn: ({ kind, id, grantId, choice }: {
+      kind: GrantResourceKind;
+      id: number;
+      grantId: number;
+      choice?: { disposition: RevocationDisposition; impactRevision: string };
+    }) => api.revokeGrant(kind, id, grantId, choice),
+    onSettled: () => Promise.all([invalidateAccess(qc), qc.invalidateQueries({ queryKey: keys.machineRuns })]),
+  });
+}
+
+/** Read what revoking a grant would do now (never cached: every confirmation checks afresh). */
+export function useGrantImpact() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: ({ kind, id, grantId }: { kind: GrantResourceKind; id: number; grantId: number }) => api.grantImpact(kind, id, grantId),
+  });
+}
+
+/** How often an owner's active runs refresh while a stop is pending or acknowledged, and otherwise. */
+export const RUNS_POLL_STOPPING = 3_000;
+export const RUNS_POLL = 15_000;
+
+/** The owner's active runs on a machine (`enabled` false, e.g. a grantee: no read). Faster while a stop settles. */
+export function useMachineRuns(machineId: number, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.machineRuns, machineId],
+    queryFn: () => api.machineRuns(machineId),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.runs.some((run) => run.stop?.state === "pending" || run.stop?.state === "acknowledged") ? RUNS_POLL_STOPPING : RUNS_POLL),
+  });
+}
+
+/** Stop one run by handle (owner, without reading it); the runs and work refresh either way. */
+export function useStopMachineRun(machineId: number) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (handle: string) => api.stopMachineRun(machineId, handle),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: [...keys.machineRuns, machineId] }), invalidateWork(qc)]),
   });
 }
 

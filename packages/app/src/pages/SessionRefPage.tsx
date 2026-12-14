@@ -4,7 +4,8 @@ import { ApiError } from "../api/client.ts";
 import { IconBack } from "../components/icons.tsx";
 import { ErrorText, PageHeader, SkeletonRows, buttonClass } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
-import { taskSessionPath } from "../lib/taskSession.ts";
+import { sessionRefPath } from "../lib/liveAccess.ts";
+import { useActiveTeam } from "../components/access/SessionContext.ts";
 
 /**
  * A session link (`/connections/<c>/sessions/<id>`, or historical `/sessions/<id>`): opens the task that owns the
@@ -12,6 +13,7 @@ import { taskSessionPath } from "../lib/taskSession.ts";
  */
 export function SessionRefPage() {
   const api = useApi();
+  const teams = useActiveTeam() !== null;
   const { connectionId, sessionId = "" } = useParams();
   const connection = connectionId === undefined ? null : Number(connectionId);
   const valid = sessionId !== "" && (connection === null || (Number.isSafeInteger(connection) && connection > 0));
@@ -26,13 +28,17 @@ export function SessionRefPage() {
   });
   if (valid && resolved.isPending) return <SkeletonRows />;
   const taskId = resolved.data?.taskId ?? null;
-  if (taskId !== null) return <Navigate replace to={taskSessionPath(taskId, resolved.data?.attempt)} />;
+  // Teams v1 (#908): a session the caller may not read opens its task (progress and result), never its session.
+  if (taskId !== null) return <Navigate replace to={sessionRefPath({ taskId, attempt: resolved.data?.attempt, readable: resolved.data?.readable }, teams)} />;
   // A 400 is a link that names no session here (no connection, or not this connection's).
   const failed = resolved.error !== null && !(resolved.error instanceof ApiError && resolved.error.status === 400);
   return (
     <>
-      <PageHeader title="Session" meta={<span className="break-all">{sessionId}</span>} />
-      {failed ? (
+      {/* Teams v1: a hidden session reads like an absent one and the page never echoes its identifier. */}
+      <PageHeader title="Session" {...(teams ? {} : { meta: <span className="break-all">{sessionId}</span> })} />
+      {teams && (resolved.error === null || (resolved.error instanceof ApiError && resolved.error.status < 500)) ? (
+        <p className="mb-3 text-ui text-muted">This session isn&apos;t available to you here.</p>
+      ) : failed ? (
         <ErrorText error={resolved.error} />
       ) : (
         <p className="mb-3 text-ui text-muted">

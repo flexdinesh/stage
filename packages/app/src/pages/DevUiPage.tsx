@@ -7,6 +7,12 @@ import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
 import { SessionComposer } from "../components/session/SessionComposer.tsx";
 import { ApiError } from "../api/client.ts";
+import type { GrantImpact, MachineRun, PublishedResult, RevocationDisposition } from "../api/types.ts";
+import { ResultPanel, ResultSection } from "../components/Result.tsx";
+import { PrivateSessionNotice } from "../components/session/SessionView.tsx";
+import { ActiveRunsView } from "../components/MachineRuns.tsx";
+import { RunChoice } from "../components/Sharing.tsx";
+import { WAITING_ELSEWHERE } from "../lib/liveAccess.ts";
 import { TASK_STATUSES, type ActionResult, type AgentInbox, type AgentQuestion, type Capabilities, type Delivery, type ExecutionConfig, type HarnessAction, type SessionRequest } from "../api/types.ts";
 import { OutcomeProvenance, StatusTag, statusChipView } from "../components/StateBadge.tsx";
 import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
@@ -756,6 +762,10 @@ export function DevUiPage() {
         </Panel>
       </Section>
 
+      <Section title="Teams v1 · results and private sessions" meta="components/Result.tsx · session/SessionView.tsx · MachineRuns.tsx · Sharing.tsx">
+        <TeamsResultDemos />
+      </Section>
+
       <Section title="Overlays">
         <Panel>
           <OverlayDemos />
@@ -772,6 +782,60 @@ export function DevUiPage() {
           </KeyHints>
         </div>
       </Section>
+    </div>
+  );
+}
+
+const DEMO_RESULT: PublishedResult = {
+  summary: "Shipped the **team inbox** API.\n\n- Scoped entries by team\n- Added receipts",
+  links: [{ label: "CI run", url: "https://ci.example/run/1" }, { label: "Design notes", url: "https://docs.example/inbox" }],
+  prUrl: "https://github.com/example/stage/pull/447",
+  commit: "d9ffa377c0ffee12",
+  source: "report",
+  publishedAt: new Date(Date.now() - 25 * 60_000).toISOString(),
+};
+const DEMO_PR_ONLY: PublishedResult = { prUrl: "https://github.com/example/stage/pull/9", source: "observation", publishedAt: DEMO_RESULT.publishedAt };
+const DEMO_RUNS: MachineRun[] = [
+  { handle: "run_demo_a", connectionId: 0, state: "running", startedAt: new Date(Date.now() - 12 * 60_000).toISOString(), stop: null,
+    task: { id: 412, title: "Isolate notification receipts per team" }, initiator: { userId: 3, displayName: "Bob" } },
+  { handle: "run_demo_b", connectionId: 0, state: "needs_input", startedAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    stop: { state: "pending", requestedAt: null, updatedAt: null } },
+  { handle: "run_demo_c", connectionId: 0, state: "running", startedAt: null, stop: { state: "failed", requestedAt: null, updatedAt: null, errorCode: "harness_error" } },
+];
+const DEMO_IMPACT: GrantImpact = {
+  impactRevision: "demo", affectedRuns: 2, runs: [{ handle: "run_demo_a", connectionId: 0 }, { handle: "run_demo_b", connectionId: 0 }],
+  accessLoss: { teamId: 1, machineId: 1, users: [3], connections: [], affectedRuns: 2, disposition: null },
+};
+
+/** Teams v1 fixtures (#908): the Result panel's states, the denied Session body, owner Active runs, the revoke run choice. */
+function TeamsResultDemos() {
+  const [runChoice, setRunChoice] = useState<RevocationDisposition | null>(null);
+  const [changed, setChanged] = useState(false);
+  return (
+    <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <ResultPanel result={DEMO_RESULT} />
+        <ResultPanel result={DEMO_PR_ONLY} />
+        <ResultPanel result={undefined} />
+        <ResultPanel result={undefined} error={new ApiError(503, "Stage is unavailable right now.")} onRetry={() => undefined} />
+        <Alert tone="need">T3 needs input. {WAITING_ELSEWHERE}</Alert>
+        <PrivateSessionNotice taskId={412} />
+        <section aria-label="Owner machine" className="min-w-0 border border-line bg-surface">
+          <div className="border-b border-line bg-panel px-3 py-2"><h2 className="text-body font-semibold">studio</h2></div>
+          <ActiveRunsView machineId={0} runs={DEMO_RUNS} />
+        </section>
+        <ConfirmInline danger stackActionsOnPhone confirmLabel="Remove access" disabled={runChoice === null} onConfirm={() => setChanged(true)} onCancel={() => setRunChoice(null)}>
+          <p className="font-medium">Remove Bob&apos;s access to studio?</p>
+          <p className="mt-1">Bob loses use of its connections, except any shared with them directly.</p>
+          <RunChoice impact={DEMO_IMPACT} changed={changed} connectionName={() => "Codex"} choice={runChoice} disabled={false} onChoose={setRunChoice} />
+        </ConfirmInline>
+      </div>
+      <Panel title="Task #412" flush>
+        <div className="flex min-w-0 flex-col gap-2 px-3 py-row">
+          <SubHeading title="Result" />
+          <ResultSection result={DEMO_RESULT} />
+        </div>
+      </Panel>
     </div>
   );
 }

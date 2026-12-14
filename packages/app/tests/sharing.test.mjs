@@ -4,6 +4,7 @@ import {
   accessRows, configuresConnection, configuresMachine, connectionAccessLine, connectionOnly, machineAccessLine, ownsConnection, ownsMachine,
   recipientOptions, removalPrompt, revokeResult, shareExplanation, shareResult, sharesMachine, sharingFailure,
 } from "../src/lib/sharing.ts";
+import { canRequestStop, DISPOSITIONS, dispositionResult, impactLine, runMeta, runName, runStarter, stopLabel, stopNotice, stopPrompt, stopWord } from "../src/lib/runs.ts";
 
 const dana = { userId: 3, displayName: "Dana" };
 const machine = (access, connections = [{ id: 11, harness: "codex", label: "" }]) => ({ id: 4, label: "studio", connections, access });
@@ -142,10 +143,9 @@ test("revocation results come from the server's account of who actually lost use
   assert.equal(shareResult("Bob", false, "studio"), "Bob already had this access to studio.");
 });
 
-test("sharing failures: a needed run choice keeps grants and asks for a refresh; other codes explain themselves", () => {
-  const failure = sharingFailure({ code: "revocation_disposition_required", details: { affectedRuns: 2 } });
-  assert.equal(failure?.refresh, true);
-  assert.match(failure?.text ?? "", /^2 active runs would lose access\. .*access is unchanged/);
+test("sharing failures: a needed or stale run choice is the confirm's own (#908); other codes explain themselves", () => {
+  assert.equal(sharingFailure({ code: "revocation_disposition_required", details: { affectedRuns: 2 } }), null, "the confirm reads the impact again and asks");
+  assert.equal(sharingFailure({ code: "revocation_impact_stale", details: { affectedRuns: 1 } }), null, "the confirm shows the current impact");
   assert.equal(sharingFailure({ code: "connection_retired" })?.refresh, true);
   assert.equal(sharingFailure({ code: "sharing_forbidden" })?.text, "Only its owner can share it.");
   assert.equal(sharingFailure({ code: "team_forbidden" }), null, "team refusals belong to the team boundary");
@@ -157,4 +157,46 @@ test("a connection missing from GET /connections (not running) reads its line fr
   assert.equal(connectionAccessLine(undefined, machine(grantee(["machine_team"]))), "owner Dana · via machine");
   assert.equal(connectionAccessLine(undefined, machine(owner())), null, "the owner's sharing of it is unknown: say nothing rather than 'private'");
   assert.equal(connectionAccessLine(undefined, { access: undefined }), null);
+});
+
+
+const stop = (state) => ({ state, requestedAt: null, updatedAt: null });
+
+test("the owner's run rows name only work the owner sees; a private run says nothing about itself", () => {
+  const hidden = { handle: "run_x", connectionId: 7, state: "running", startedAt: null, stop: null };
+  const seen = { ...hidden, task: { id: 12, title: "Ship API" }, initiator: { userId: 3, displayName: "Bob" } };
+  assert.equal(runName(hidden), "Private run");
+  assert.deepEqual(runMeta(hidden, "Codex"), ["Codex", "running"], "no task or handle for hidden work");
+  assert.equal(runStarter(hidden), null, "nor who started it");
+  assert.equal(runName(seen), "Ship API");
+  assert.deepEqual(runMeta({ ...seen, state: "needs_input" }, "Codex"), ["Codex", "needs input"]);
+  assert.equal(runStarter(seen), "by Bob");
+  assert.equal(runStarter({ initiator: { userId: 4, displayName: "" } }), "by a former member");
+  assert.match(stopPrompt(hidden), /you won't see its session/);
+  assert.doesNotMatch(stopPrompt(hidden), /run_x/);
+});
+
+test("stops: offered until requested, retried after a refusal, and pending reads as unconfirmed (maybe offline)", () => {
+  assert.equal(canRequestStop({ stop: null }), true);
+  for (const s of ["pending", "acknowledged", "stopped"]) assert.equal(canRequestStop({ stop: stop(s) }), false, s);
+  for (const s of ["failed", "unsupported"]) {
+    assert.equal(canRequestStop({ stop: stop(s) }), true, s);
+    assert.equal(stopLabel({ stop: stop(s) }), "Retry stop");
+  }
+  assert.equal(stopLabel({ stop: null }), "Stop");
+  assert.equal(stopWord(stop("pending")), "stop not confirmed");
+  assert.match(stopNotice(stop("pending")).text, /may be offline/);
+  assert.equal(stopNotice(stop("failed")).tone, "bad");
+  assert.equal(stopNotice(null), null);
+});
+
+const names = (id) => (id === 7 ? "Codex" : "T3");
+
+test("a revocation with affected runs offers Let runs finish or Stop runs, neither preselected, and words the outcome separately", () => {
+  assert.deepEqual(DISPOSITIONS.map((d) => d.label), ["Let runs finish", "Stop runs"]);
+  assert.equal(impactLine({ affectedRuns: 2, runs: [{ handle: "run_a", connectionId: 7 }, { handle: "run_b", connectionId: 7 }] }, names), "2 active runs on Codex would lose access.");
+  assert.equal(impactLine({ affectedRuns: 1, runs: [] }, names), "1 active run would lose access.");
+  assert.equal(dispositionResult("stop", 2), "Stop requested for 2 runs; follow them under Active runs.");
+  assert.equal(dispositionResult("finish", 1), "1 run keeps running until done.");
+  assert.equal(dispositionResult(null, 0), null);
 });

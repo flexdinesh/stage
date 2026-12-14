@@ -485,6 +485,11 @@ consume:
   (discarded attempt) or replayed report publishes nothing; an identical
   retry adds no revision; a late report on completed work publishes a new
   revision with its replacement acceptance.
+- **Shared app (#908).** A Result panel on the Task tab (and a compact one
+  in the tree side panel) shows only the returned fields; once the work is
+  to review or completed without one it reads "No result published.".
+  Task rows preview the published summary for anyone who may not read the
+  session.
 - **Accepted evidence for others.** For a viewer who may not read the run's
   live session, `acceptances[].evidence` and the completion preview's
   `evidence` keep only the shared summary (when reported), `prUrl`,
@@ -684,6 +689,21 @@ servers and personal mode are unchanged.
   session refs show only when readable. Each session ref is decided by
   the attempt that owns it. Agent claim sessions stay visible, except a
   takeover of a launched session.
+- **Access flags (#908).** Task responses (lists, detail, trees, ready
+  work) carry `liveAccess: {read, interact}`: `read` when the caller may
+  read the current attempt's live session (false before launch, for an
+  unattributed attempt and for everyone but its initiator), `interact`
+  when they may also answer, message and queue in person (never an agent
+  credential). Detail `sessions[]` entries carry `readable` per attempt,
+  and `GET /api/refs/resolve` carries `readable` on a resolved session
+  reference. Legacy servers and personal mode send none of them; a Teams
+  client treats a missing flag as denied.
+- **Shared app (#908).** The app decides from these flags before mounting
+  any session view or read: a denied viewer sees progress and a generic
+  private notice, and sends no activity, request, queue, action, snapshot
+  or stop request; rows, tree nodes, the palette, notifications and
+  session links offer no session door and open the task instead. The
+  initiator's Stop shows a pending (unconfirmed, maybe offline) stop.
 - **Notifications.** Session-derived notifications (needs input, failed,
   follow-ups, sessions no task tracks) go only to the run's initiator, and
   none at all without one. Lists, groups, the stream and its replay show a
@@ -891,9 +911,17 @@ show the owner and the caller's effective access from `access`; the owner
 shares and revokes through the grant routes above (subject only, never
 `/api/admin`). Minimal machine and connection views are filled with empty
 defaults and offer no setup or owner actions. A revoke `409
-revocation_disposition_required` leaves the grant in place; the in-flight
-run choice (impact preview, `disposition` and `impactRevision`) is #908's. Pairing names the active team, and a code from
+revocation_disposition_required` leaves the grant in place. Pairing names the active team, and a code from
 another team reads as ended.
+
+**Shared app (#908).** Remove access reads the impact route first: a
+failed read changes nothing and offers Retry. With affected runs the owner
+must choose Let runs finish (`finish`) or Stop runs (`stop`), sent with the
+`impactRevision` it saw; a `409 revocation_impact_stale` shows the current
+impact and asks again, and a `409 revocation_disposition_required` (a run
+started meanwhile) reads the impact again. The owner's machine panel lists
+[machine runs](#machine-runs) and stops them by handle without reading the
+session or the task; work the owner cannot see reads "Private run".
 
 ### Worker registrations
 

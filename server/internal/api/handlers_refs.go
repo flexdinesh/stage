@@ -32,6 +32,9 @@ type refJSON struct {
 	ScheduleID   *int64          `json:"scheduleId,omitempty"`
 	ProjectID    *int64          `json:"projectId,omitempty"`
 	EntryID      *int64          `json:"entryId,omitempty"`
+	// Readable: on Teams v1, whether the caller may read a resolved
+	// session's live session (#908); clients route others to the task.
+	Readable *bool `json:"readable,omitempty"`
 }
 
 func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
@@ -229,6 +232,7 @@ func (s *server) scopedSessionRef(ctx context.Context, target db.SessionRef, out
 			return false, ignoreNotFound(err)
 		}
 		out.TaskID, out.State, out.Session = &t.ID, &t.State, &target
+		out.Readable = s.sessionReadable(ctx, target, t.ID, t.LaunchAttempt)
 		return true, nil
 	}
 	if !errors.Is(err, db.ErrNotFound) {
@@ -246,7 +250,19 @@ func (s *server) scopedSessionRef(ctx context.Context, target db.SessionRef, out
 		return false, ignoreNotFound(err)
 	}
 	out.TaskID, out.Attempt = &t.ID, &history.Attempt
+	out.Readable = s.sessionReadable(ctx, target, t.ID, history.Attempt)
 	return true, nil
+}
+
+// sessionReadable is whether ctx's viewer may read target, the session of
+// task's attempt n (#900); false when the decision fails.
+func (s *server) sessionReadable(ctx context.Context, target db.SessionRef, task int64, n int) *bool {
+	var c liveRefs
+	c.ref(&target)
+	c.attempt(task, n)
+	view := s.liveView(ctx, c)
+	readable := view.Attempt(task, n) && view.Ref(&target)
+	return &readable
 }
 
 // ignoreNotFound is err unless it is db.ErrNotFound.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRows, mergeInboxPages, newCount } from "../src/lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask } from "../src/lib/notification-inbox.ts";
 
 const group = (key, id, extra = {}) => ({
   key,
@@ -47,4 +47,16 @@ test("N new shows on unread groups of more than one event only", () => {
   // Read here before the refetch lands: no count.
   assert.equal(newCount({ group: group("c", 3, { eventCount: 3, unreadCount: 2 }), unread: false }), null);
   assert.equal(newCount({ group: group("d", 4, { eventCount: 3, unreadCount: 0 }), unread: true }), null);
+});
+
+
+const row = (extra) => ({ taskId: 12, externalSessionId: "thr-908", agentRun: false, ...extra });
+
+test("a notification row reads its task's requests only where the server kept its session (Teams: the initiator's)", () => {
+  assert.equal(notificationRequestsTask(row(), true), 12, "the initiator's row keeps its session");
+  assert.equal(notificationRequestsTask(row({ externalSessionId: null }), true), null, "someone else's run: no request read");
+  assert.equal(notificationRequestsTask(row({ externalSessionId: "" }), true), null);
+  assert.equal(notificationRequestsTask(row({ externalSessionId: null, agentRun: true }), true), 12, "an agent run's questions follow the task");
+  assert.equal(notificationRequestsTask(row({ taskId: null }), true), null);
+  assert.equal(notificationRequestsTask(row({ externalSessionId: null }), false), 12, "legacy and personal unchanged");
 });

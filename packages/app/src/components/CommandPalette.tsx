@@ -13,7 +13,8 @@ import { paletteHint, paletteHits } from "../lib/palette.ts";
 import { taskClosedLabel, treeMeta, treeOutcomeChip } from "../lib/trees.ts";
 import { IconSearch } from "./icons.tsx";
 import { KindMark } from "./KindMark.tsx";
-import { useSharedAccount } from "./access/SessionContext.ts";
+import { useActiveTeam, useSharedAccount } from "./access/SessionContext.ts";
+import { canReadLive } from "../lib/liveAccess.ts";
 import { subjectLinks, type LinkSubject } from "./StageLinks.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
 import { Button, Chip, EmptyState, Highlight, KeyHints, ModalLayer, activeRowClass, cx, rovingIndex, useCopy } from "./ui.tsx";
@@ -87,6 +88,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
   const api = useApi();
   const { links } = usePlatform();
   const destination = useSessionDestination();
+  const teams = useActiveTeam() !== null;
   const [query, setQuery] = useState("");
   /** Highlighted item by key, so late results never move the highlight; null = first. */
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -123,7 +125,8 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           badge: <ClosedBadge label={taskClosedLabel(t)}><NodeChip task={t} /></ClosedBadge>,
           marks: <HarnessMark kind={t.harness} />,
           run: go(`/tasks/${t.id}`),
-          sessionUrl: destination(t),
+          // Teams v1 (#908): Ctrl+Enter opens a run's session only for its initiator.
+          sessionUrl: canReadLive(t, teams) ? destination(t) : null,
           link: { kind: "task", id: t.id },
         });
       for (const { item: tr, byId } of paletteHits(trees.data?.trees ?? [], q, 4))
@@ -178,7 +181,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
     ];
     out.push(...(q === "" ? actions : actions.filter((a) => has(a.label, q))));
     return out;
-  }, [q, tasks.data, trees.data, schedules.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, account, connectionActive, connectionHarness, order]);
+  }, [q, tasks.data, trees.data, schedules.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, teams, account, connectionActive, connectionHarness, order]);
 
   const found = items.findIndex((item) => item.key === activeKey);
   const active = found < 0 ? 0 : found;

@@ -186,6 +186,8 @@ function RenameForm({ tree, onDone }: { tree: TreeDetail; onDone: () => void }) 
 }
 
 function TreeBody({ tree }: { tree: TreeDetail }) {
+  // Same cache entry as the page's read: a failed refresh reaches the side panel's Result as Retry.
+  const treeQuery = useTree(tree.id);
   const api = useApi();
   const navigate = useNavigate();
   const invalidate = useInvalidateWork();
@@ -439,6 +441,8 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
                 task={selected}
                 onSelect={setPicked}
                 onClose={() => setPicked(null)}
+                readError={treeQuery.error}
+                onRetry={() => void treeQuery.refetch()}
                 // Fits between the strip and the page's 2.5rem bottom padding, so at the page end the list's bottom never pushes its header under the strip.
                 className="max-h-[calc(100dvh-var(--tree-pane-top)-2.5rem)]"
               />

@@ -3,7 +3,8 @@ import type {
   IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
-  AccessLoss, Grant, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, MinimalConnection, MinimalMachine,
+  AccessLoss, Grant, GrantImpact, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, MachineRun, MinimalConnection, MinimalMachine,
+  RevocationDisposition, RunStop,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
   AcceptanceRequest,
@@ -307,12 +308,24 @@ export function createApi(transport: Transport) {
       const grant: Grant = await res.json();
       return { grant, created: res.status === 201 };
     },
+    /** What revoking `grantId` would do now (#900): affected active runs as opaque handles, and who loses use. */
+    grantImpact: (kind: GrantResourceKind, id: number, grantId: number) =>
+      apiFetch<GrantImpact>(`${grantBase(kind, id)}/grants/${grantId}/impact`),
     /**
      * No disposition: active runs that would lose access answer 409 revocation_disposition_required (`affectedRuns` in
-     * ApiError.details) and nothing changes. The run choice belongs to the session UI.
+     * ApiError.details) and nothing changes. A `choice` (from the impact route) sends `{disposition, impactRevision}`;
+     * a stale revision answers 409 revocation_impact_stale with the current impact in ApiError.details.
      */
-    revokeGrant: (kind: GrantResourceKind, id: number, grantId: number) =>
-      apiFetch<{accessLoss: AccessLoss}>(`${grantBase(kind, id)}/grants/${grantId}`, del),
+    revokeGrant: (kind: GrantResourceKind, id: number, grantId: number, choice?: { disposition: RevocationDisposition; impactRevision: string }) =>
+      apiFetch<{accessLoss: AccessLoss}>(`${grantBase(kind, id)}/grants/${grantId}`, choice === undefined ? del : { method: "DELETE", body: choice }),
+    /** Teams v1, the machine's owner: its active runs, task and initiator only where the owner sees the work. */
+    machineRuns: (id: number) => apiFetch<{runs: MachineRun[]}>(`/machines/${id}/runs`),
+    /**
+     * Stops one run by its opaque handle without reading it. 202 pending or acknowledged, 200 stopped; 409
+     * operation_unavailable or run_not_active and 502 stop_failed carry `stop` in ApiError.details.
+     */
+    stopMachineRun: (id: number, handle: string) =>
+      apiFetch<{handle: string; stop: RunStop | null}>(`/machines/${id}/runs/${encodeURIComponent(handle)}/stop`, post()),
     /** 400 blank or over 100 characters; 404 unknown or removed. */
     renameMachine: (id: number, label: string) => apiFetch<Machine>(`/machines/${id}`, patch({label})),
     /** A remote machine's worker update policy (409 `local_machine` for machine 1). */
@@ -405,7 +418,8 @@ export function createApi(transport: Transport) {
     archiveTask: (id: number) => apiFetch<Task>(`/tasks/${id}/archive`, post()),
     unarchiveTask: (id: number) => apiFetch<Task>(`/tasks/${id}/unarchive`, post()),
     startTask: (id: number) => apiFetch<Task>(`/tasks/${id}/start`, post()),
-    stopTask: (id: number) => apiFetch<Task>(`/tasks/${id}/stop`, post()),
+    /** Teams v1 adds the persisted `stop` (202 while pending: the machine has not acknowledged it). */
+    stopTask: (id: number) => apiFetch<Task & { stop?: RunStop }>(`/tasks/${id}/stop`, post()),
     /**
      * Teams v1 (docs/api.md#automation): makes the caller the authorizer of the task's automatic start at
      * `expectedRevision`. 409 `automation_revision_changed` when its instructions moved on, 403 `destination_unavailable`
@@ -504,7 +518,7 @@ export function createApi(transport: Transport) {
     },
     deleteAttachment: (id: number) => apiSend(`/attachments/${id}`, del),
 
-    resolveRef: (ref: string, connectionId?: number, cached?: boolean, signal?: AbortSignal) => apiFetch<{ kind: string; taskId: number | null; attempt?: number; session: SessionRef | null; links: ExecutionLinks; state?: TaskState; sessionTitle?: string }>(`/refs/resolve${toQuery({ ref, connectionId, cached })}`, { signal }),
+    resolveRef: (ref: string, connectionId?: number, cached?: boolean, signal?: AbortSignal) => apiFetch<{ kind: string; taskId: number | null; attempt?: number; session: SessionRef | null; links: ExecutionLinks; state?: TaskState; sessionTitle?: string; readable?: boolean }>(`/refs/resolve${toQuery({ ref, connectionId, cached })}`, { signal }),
 
     snippets: () => apiFetch<SnippetList>("/snippets"),
     createSnippet: (body: CreateSnippetRequest) => apiFetch<Snippet>("/snippets", post(body)),

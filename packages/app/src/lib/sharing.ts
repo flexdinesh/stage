@@ -203,13 +203,11 @@ export interface SharingFailure { text: string; refresh: boolean }
 /** Maps a grant route error (ApiError-like) to its message; null for anything not specific to sharing. */
 export function sharingFailure(err: unknown): SharingFailure | null {
   if (typeof err !== "object" || err === null || !("code" in err)) return null;
-  const details = "details" in err ? err.details : null;
   switch (err.code) {
-    case "revocation_disposition_required": {
-      const runs = typeof details === "object" && details !== null && "affectedRuns" in details && typeof details.affectedRuns === "number" ? details.affectedRuns : 0;
-      const what = runs > 0 ? `${plural(runs, "active run")} would lose access.` : "Active runs would lose access.";
-      return { text: `${what} Stage can't ask what happens to them here yet, so access is unchanged. Let them finish or stop them, then remove access again.`, refresh: true };
-    }
+    // Handled in the confirm itself (#908): the impact is read again and the run choice asked.
+    case "revocation_disposition_required":
+    case "revocation_impact_stale":
+      return null;
     case "connection_retired":
       return { text: "This connection was replaced. Share its current connection instead.", refresh: true };
     case "grant_unavailable":

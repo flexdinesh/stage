@@ -9,12 +9,15 @@ import { CompletionDrawer } from "./Completion.tsx";
 import { DiscardRunDrawer } from "./DiscardRun.tsx";
 import { OutcomeProvenance, statusChipView } from "./StateBadge.tsx";
 import { Combobox, Marker, Muted } from "./ui.tsx";
+import { useActiveTeam } from "./access/SessionContext.ts";
+import { reportPrefill } from "../lib/liveAccess.ts";
 
 /**
  * The State picker: the task's current status and the manual changes it allows (Completed, accepted or reported
  * finished elsewhere; Closed; back from either; backlog, discarding the run), each with its consequence on the same line. Picking a change opens its confirm
  * drawer; the picker always shows the current state. `action` holds buttons that act (Start, Retry, Open in T3), never
- * a state change. `reply` prefills a report's summary (else the task's last word). `small` for dense panels.
+ * a state change. `reply` prefills a report's summary (else the task's last word); on Teams only for a reader of the
+ * session, anyone else gets the published summary or nothing (#908). `small` for dense panels.
  */
 export function StateControl({ task, action, reply, small = false }: { task: Task; action?: ReactNode; reply?: string | undefined; small?: boolean }) {
   const [confirming, setConfirming] = useState<StateMove | null>(null);
@@ -22,6 +25,7 @@ export function StateControl({ task, action, reply, small = false }: { task: Tas
   const current = statusChipView(statusChip(task));
   const moves = stateMoves(task);
   const close = () => setConfirming(null);
+  const teams = useActiveTeam() !== null;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Combobox
@@ -42,7 +46,7 @@ export function StateControl({ task, action, reply, small = false }: { task: Tas
       <AgentRunLine task={task} />
       {action}
       {confirming === null ? null : confirming.kind === "report" ? (
-        <ReportDoneDrawer task={task} reply={reply ?? task.lastWordPreview} onClose={close} />
+        <ReportDoneDrawer task={task} reply={reportPrefill(task, reply, teams) ?? null} onClose={close} />
       ) : confirming.kind === "discard" ? (
         <DiscardRunDrawer task={task} onClose={close} />
       ) : confirming.kind === "close" ? (

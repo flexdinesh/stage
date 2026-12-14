@@ -17,6 +17,9 @@ import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
 import { Button, Combobox, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
 import { NeedsPicker } from "./NeedsPicker.tsx";
 import { NodeAction, NodeChip } from "./TreeNode.tsx";
+import { ResultSection } from "../Result.tsx";
+import { resultPanel } from "../../lib/result.ts";
+import { useActiveTeam } from "../access/SessionContext.ts";
 
 /** Unlike run by, a member may override its tree's review; null inherits. */
 type ReviewChoice = "inherit" | Review;
@@ -73,6 +76,8 @@ export function TreeNodePanel({
   onSelect,
   onClose,
   className,
+  readError,
+  onRetry,
 }: {
   tree: TreeDetail;
   task: Task;
@@ -80,8 +85,12 @@ export function TreeNodePanel({
   onClose: () => void;
   /** Caps the panel's height; its body scrolls under the header. */
   className?: string;
+  /** The tree's last read failed (its result may be stale): the Result section offers Retry. */
+  readError?: unknown;
+  onRetry?: () => void;
 }) {
   const api = useApi();
+  const result = resultPanel(task, useActiveTeam() !== null);
   return (
     <Panel
       title={`Task #${task.id}`}
@@ -113,6 +122,11 @@ export function TreeNodePanel({
         <StateControl small task={task} action={<NodeAction task={task} pending={[]} review={false} />} />
         <AutomationPauseAlert subject="task" automation={task.automation} resume={(revision) => api.resumeTaskAutomation(task.id, revision)} />
       </Section>
+      {result === null ? null : (
+        <Section label="Result">
+          <ResultSection result={task.result} error={readError} onRetry={onRetry} />
+        </Section>
+      )}
       <TreeNodeEditor tree={tree} task={task} onSelect={onSelect} onRemoved={onClose} />
     </Panel>
   );

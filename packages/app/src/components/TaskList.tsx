@@ -13,6 +13,8 @@ import { IconChainLink, IconRepeat, IconTree } from "./icons.tsx";
 import { CompletionButton } from "./Completion.tsx";
 import { useCompletionLinger, useQuickComplete, useUndoComplete } from "./QuickComplete.tsx";
 import { LastWordLine } from "./LastWord.tsx";
+import { useActiveTeam } from "./access/SessionContext.ts";
+import { canInteractLive, canReadLive, rowPreview } from "../lib/liveAccess.ts";
 import { taskPath, taskSessionPath } from "../lib/taskSession.ts";
 import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
@@ -200,8 +202,11 @@ export function TaskRow({
   const treeLink = showTree && task.treeId !== null && taskClosedLabel(task) === null ? task.treeId : null;
   const needsInput = task.state === "needs_input";
   const destination = useSessionDestination()(task);
+  // Teams v1 (#908): only the run's initiator reads or answers its session from a row; an agent run's questions follow the task.
+  const teams = useActiveTeam() !== null;
+  const live = agentRun || canReadLive(task, teams);
   // Stage no longer follows a session an agent run took over: no door to it from the row.
-  const appLink = sessionUnfollowed(task) ? null : destination;
+  const appLink = sessionUnfollowed(task) || !live ? null : destination;
   const { kindName, descriptor } = useHarnesses();
   // Completed here a moment ago: the row stays in place with a completed chip and Undo (Dashboard linger).
   const justCompleted = useCompletionLinger().lingering.has(task.id);
@@ -219,7 +224,7 @@ export function TaskRow({
   const rowError = review ? quick.error : justCompleted ? undo.error : null;
   // A request Stage can answer leads the row; the harness's own Open steps back to secondary and the resume command goes
   // (task detail keeps it). Otherwise a waiting row's resume command is a line under the title.
-  const { requests } = useSessionRequests({ taskId: task.id, connectionId: task.connectionId, needsInput, agentRun });
+  const { requests } = useSessionRequests({ taskId: agentRun || canInteractLive(task, teams) ? task.id : null, connectionId: task.connectionId, needsInput, agentRun });
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
   const open = session?.kind === "open" ? session : null;
@@ -230,7 +235,7 @@ export function TaskRow({
   const phoneActions = justCompleted || review || showStart || agentRun || phoneOpen || answer.action !== null;
   // An agent-run row previews its latest note (its progress) in place of a session reply.
   const notes = task.agentRun !== null;
-  const preview = notes ? agentNotePreview(task) : task.lastWordPreview;
+  const preview = notes ? agentNotePreview(task) : rowPreview(task, teams);
   // Phone's reply line: the approval summary, else the reply while it needs input, else an agent run's latest note.
   const phoneRequest = answer.action?.kind === "inline";
   const phonePreview = preview !== null && (needsInput || (notes && task.acceptanceId === null));
