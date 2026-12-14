@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -90,6 +91,7 @@ func (s *server) journal(w http.ResponseWriter, r *http.Request, owner db.Journa
 	if err != nil {
 		return err
 	}
+	page.Entries = s.journalEntries(r.Context(), page.Entries)
 	writeJSON(w, http.StatusOK, page)
 	return nil
 }
@@ -103,6 +105,32 @@ func (s *server) getJournalEntry(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, entry)
+	writeJSON(w, http.StatusOK, s.journalEntries(r.Context(), []db.JournalEntry{entry})[0])
 	return nil
+}
+
+// journalEntries drops from es the session refs ctx's viewer may not read
+// (#900, #901 "nested attribution"): a source session or cause session
+// that is a launched attempt's session. Entry text is never rewritten.
+func (s *server) journalEntries(ctx context.Context, es []db.JournalEntry) []db.JournalEntry {
+	var c liveRefs
+	for _, e := range es {
+		c.ref(e.SourceSession)
+		if e.Cause != nil {
+			c.ref(e.Cause.Session)
+		}
+	}
+	view := s.liveView(ctx, c)
+	if !view.Restricted() {
+		return es
+	}
+	for i := range es {
+		if view.HidesLaunched(es[i].SourceSession) {
+			es[i].SourceSession = nil
+		}
+		if es[i].Cause != nil && view.HidesLaunched(es[i].Cause.Session) {
+			es[i].Cause = withoutCauseSession(es[i].Cause)
+		}
+	}
+	return es
 }

@@ -352,7 +352,9 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
   before `q`, paging and truncation. Entries of a deleted task stay.
   Cursors are bound to the caller and team (`400` for anyone else) and to
   the tree's membership revision, as before. Entry text is never
-  rewritten.
+  rewritten. An entry's `sourceSession` and `cause.session`, when they
+  are a launched attempt's session, show only to a viewer who may read
+  that session ([Live sessions](#live-sessions), #901).
 - **Images.** `POST /api/uploads` stages the image for the caller's team
   and account. It needs a person's session or agent credential (`400` for
   a machine agent). `GET` and `DELETE /api/attachments/{id}` (also
@@ -382,12 +384,75 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
   claim, ready or pickup brief composes must share the dependent's team,
   visibility and private owner. A conflicting fan-in fails the launch or
   brief with `409` before anything is composed. On Teams servers a
-  dependent's handoff and tree brief carry the projected result: summary
-  as reported, branch, PR, commit, links, reporter label and harness. The
-  source session, its link and external ID, the worktree path, run IDs,
-  an observed (unreported) reply and the reporter's URL are left out
-  (`db.ProjectResult`). Captured handoff text and accepted snapshots stay
-  byte for byte.
+  dependent's handoff and tree brief carry the projected result: the
+  need's [shared result](#published-results) (summary, PR, commit, links)
+  plus Stage's acceptance record (task, tree, times, provenance, journal
+  entry, acceptance note). The source session, its link and external ID,
+  the worktree path, branch, run IDs, an observed (unreported) reply and
+  the reporter are left out (`db.ProjectResult`, #901). Every block of a
+  launch, its retries included, is composed from the frozen accepted
+  inputs; captured handoff text and accepted snapshots stay byte for byte
+  in storage, and `currentHandoffs[].text` shows the rebuilt block.
+
+### Published results
+
+Teams v1 only (#901, [ADR 0033](adr/0033-teams-v1.md) "Results",
+[execution](execution.md#published-results)). Legacy servers and personal
+mode are unchanged: no `result` field anywhere.
+
+When work finishes, Stage publishes its shareable result to everyone who
+sees the task (Team work: every member; private work: its owner and the
+owner's agents). It is the one result projection #902, #903 and #908
+consume:
+
+```json
+"result": {
+  "summary": "Shipped the API.",
+  "links": [{ "label": "CI", "url": "https://ci.example/run/1" }],
+  "prUrl": "https://github.com/o/r/pull/9",
+  "commit": "abc1234",
+  "source": "report",
+  "publishedAt": "2026-12-14T10:00:00Z"
+}
+```
+
+- **Fields.** `summary`, `links`, `prUrl` and `commit` are each optional and
+  omitted when absent: never invented, never filled from a final reply or
+  the conversation. `source` is `report` (a done report), `observation` (a
+  harness that declares `results`, [harnesses](harnesses.md)) or
+  `snapshot` (an accepted result captured before publications: only what
+  a verified report named). `publishedAt` is when Stage published it.
+- **What is never shared.** The session, its links and external ID, the
+  raw final reply, conversation, approvals and requests, the worktree or
+  any local path, the branch, run IDs and the reporter (label, harness and
+  URL). Live session content stays the initiator's ([Live
+  sessions](#live-sessions)), also for private owners and admins.
+- **Sanitizing.** Only explicit report or harness metadata is read. A link
+  or `prUrl` is kept only as an absolute `http(s)` URL on a public host
+  (not localhost, `.local`, `.internal`, single-label or private,
+  loopback or link-local addresses), without userinfo or credential query
+  or fragment parameters (`token`, `key`, `sig`, `X-Amz-Signature`...),
+  and not at or under a session URL of the task or the reporter's URL. A
+  label that names a URL or local path drops its link. `commit` must be 7
+  to 64 hex characters (lower-cased). Unsafe fields are omitted; the
+  report itself is never refused for them.
+- **Where.** Task responses (`GET /api/tasks`, `GET /api/tasks/:id`, trees,
+  ready work, refs, CLI and MCP) carry `result`: the task's newest
+  publication. `acceptances[].result` is what each acceptance pinned (or
+  its snapshot fields). `GET /api/tasks/:id/completion-preview` carries the
+  `result` an acceptance would pin, and its `evidenceVersion` changes when
+  a newer publication arrives.
+- **Published is not accepted.** A done report held for review, or sent
+  with `complete: false`, publishes without completing: `result` is
+  visible, the task stays open and dependents wait. Dependents read only
+  an accepted result's pinned snapshot. A failed, closed, superseded
+  (discarded attempt) or replayed report publishes nothing; an identical
+  retry adds no revision; a late report on completed work publishes a new
+  revision with its replacement acceptance.
+- **Accepted evidence for others.** For a viewer who may not read the run's
+  live session, `acceptances[].evidence` and the completion preview's
+  `evidence` keep only the shared summary (when reported), `prUrl`,
+  `commit` and `links`, sanitized as above.
 
 ### Team catalog
 
@@ -572,7 +637,8 @@ servers and personal mode are unchanged.
 - **Projections.** Task responses (`GET /api/tasks`, `GET
   /api/tasks/:id`, trees, ready work, refs, completion preview, CLI and
   MCP) keep progress for everyone who sees the work (`status`, `state`,
-  `sessionActivity`, run times, counts, `startEligibility`). For a viewer
+  `sessionActivity`, run times, counts, `startEligibility`, and the
+  [published result](#published-results) `result`). For a viewer
   who may not read the current attempt they omit `session`,
   `externalSessionId`, `links`, `lastWordPreview`, `lastWordAt`,
   `lastError`, `launch.reason`, `launch.session`, `finalReply`, `usage`,

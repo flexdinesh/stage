@@ -380,7 +380,9 @@ func caseScopedEvidenceHandoffs(t *testing.T, open Factory) {
 			t.Fatalf("projection leaks %q: %s", leak, raw)
 		}
 	}
-	if projected.Branch == nil || *projected.Branch != "feat/x" || projected.Summary != nil || projected.Reporter == nil || projected.Reporter.Harness != "codex" {
+	// #901: an observed reply, the branch and the reporter are not shared;
+	// with nothing reported the result is absent, not invented.
+	if projected.Result != nil || strings.Contains(string(raw), "feat/x") || strings.Contains(string(raw), "codex") || projected.Title != hist.Title {
 		t.Fatalf("projection = %s", raw)
 	}
 	err = s.ScopedEvidence(carol, db.WorkTask, hist.ID, func(db.ScopedEvidence) error { return nil })

@@ -56,6 +56,15 @@ describes where sessions live.
   The wrapped adapter reports the native origin. Stage then gives attribution
   to the wrapper and refuses duplicate tracking on the wrapped connection.
   See [caller attribution](execution.md#ownership-stage-and-the-harness).
+- **Structured results.** Declare `Results` only when the harness records
+  a result its agent chose to share (summary, links, PR, commit) apart
+  from the conversation. The adapter sets `Observation.Result`
+  (`execution.Result`) on the execution's observations; leave it nil
+  otherwise. Never derive it from the final reply. Stage refuses a result
+  from a harness that does not declare it, sanitizes the rest and, on
+  Teams v1, publishes it to the task's audience
+  ([published results](execution.md#published-results)). Every harness
+  degrades to `report_task`, which publishes the same result.
 
 ## Setup ports and placement
 

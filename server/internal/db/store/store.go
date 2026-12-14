@@ -56,6 +56,7 @@ type Tx interface {
 	AgentClaims() AgentClaims
 	AgentQuestions() AgentQuestions
 	Scopes() TeamScopes
+	Publications() Publications
 }
 
 // Migrator applies the engine's embedded migrations (same version numbers

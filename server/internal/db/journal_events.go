@@ -363,7 +363,21 @@ func insertAcceptance(ctx context.Context, tx store.Tx, taskID int64, provenance
 	if err != nil {
 		return 0, err
 	}
-	return tx.Acceptances().Insert(ctx, taskID, provenance, evidence, note, st.SessionID, WorkAttribution(ctx))
+	id, err := tx.Acceptances().Insert(ctx, taskID, provenance, evidence, note, st.SessionID, WorkAttribution(ctx))
+	if err != nil {
+		return 0, err
+	}
+	// The acceptance pins the publication it saw (#901): the task's
+	// newest of its current attempt. Servers that never publish pin none.
+	t, err := tx.Tasks().Get(ctx, taskID)
+	if err != nil {
+		return 0, err
+	}
+	p, err := pinCandidate(ctx, tx, t)
+	if err != nil || p == nil {
+		return id, err
+	}
+	return id, tx.Publications().Pin(ctx, id, p.ID)
 }
 
 // recordHandoff stores the handoff with its source session: the evidence's

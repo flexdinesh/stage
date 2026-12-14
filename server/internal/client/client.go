@@ -217,6 +217,15 @@ type Task struct {
 	// Links are from the session's latest stored observation.
 	Links execution.Links `json:"links"`
 	db.Task
+	// Result: the newest published result (Teams v1, #901); omitted when
+	// none and on legacy servers.
+	Result *db.PublishedResult `json:"result,omitempty"`
+}
+
+// Acceptance is an accepted result with its shared result (Teams v1, #901).
+type Acceptance struct {
+	db.Acceptance
+	Result *db.PublishedResult `json:"result,omitempty"`
 }
 
 // TaskDetail is GET /api/tasks/:id.
@@ -225,7 +234,7 @@ type TaskDetail struct {
 	Usage       *execution.Usage `json:"usage,omitempty"` // the current session's, when its harness reports one
 	Facts       []execution.Fact `json:"facts,omitempty"`
 	Sessions    []TaskSession    `json:"sessions"`
-	Acceptances []db.Acceptance  `json:"acceptances"`
+	Acceptances []Acceptance     `json:"acceptances"`
 	Task
 	Events []db.TaskEvent `json:"events"`
 	Tree   *TreeDetail    `json:"tree"` // the task's tree (null outside one)

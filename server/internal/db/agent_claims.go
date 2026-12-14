@@ -492,6 +492,15 @@ func (in ReportInput) completes() bool {
 // needs_input asks the user a question and keeps the claim open (askTx).
 // requestId replays exactly.
 func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (ReportResult, error) {
+	return s.ReportTaskIn(ctx, id, in, false)
+}
+
+// ReportTaskIn is ReportTask on a server whose Teams v1 selection is teams:
+// there a done report also publishes its shareable result (#901,
+// publishTx) after the replay, superseded and closed checks and before
+// review or complete=false holds it, so a held result is visible without
+// releasing dependents.
+func (s *Store) ReportTaskIn(ctx context.Context, id int64, in ReportInput, teams bool) (ReportResult, error) {
 	var r ReportResult
 	if err := in.normalize(); err != nil {
 		return r, err
@@ -633,6 +642,24 @@ func (s *Store) ReportTask(ctx context.Context, id int64, in ReportInput) (Repor
 		}
 		if in.State == ReportClosed {
 			return s.reportClosedTx(ctx, tx, t, in, claim, caller, digest, &r)
+		}
+		if teams && in.State == StateDone {
+			// Explicit shareable metadata only: never the reporter, worktree
+			// or branch; the reporter's URL is a session link to leave out.
+			var private []string
+			if reporter.URL != "" {
+				private = append(private, reporter.URL)
+			}
+			share := Shareable{Summary: in.Summary, Links: in.Links}
+			if in.PRURL != nil {
+				share.PRURL = *in.PRURL
+			}
+			if in.Commit != nil {
+				share.Commit = *in.Commit
+			}
+			if _, err := publishTx(ctx, tx, t, store.PublicationReport, share, private); err != nil {
+				return err
+			}
 		}
 		// Review required holds an agent's report at done; a person's
 		// report (no caller session) is the review.
@@ -1119,4 +1146,3 @@ func (s *Store) SelfReportHolds(ctx context.Context, id int64, attempt int, exec
 func (s *Store) TouchAgentClaim(ctx context.Context, id int64) error {
 	return s.e.Write(ctx, func(tx store.Tx) error { return tx.AgentClaims().Touch(ctx, id) })
 }
-

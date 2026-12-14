@@ -382,12 +382,37 @@ type Observation struct {
 	Operations map[Op]Availability `json:"operations,omitempty"`
 	// StateReason qualifies State; "" when the state speaks for itself.
 	StateReason string `json:"stateReason,omitempty"`
+	// Result is the execution's structured result, from a harness that
+	// declares Results (harness.Descriptor): only metadata its agent chose
+	// to share (summary, links, PR, commit), never the reply or the
+	// conversation. Nil when it has none; Stage never derives one from text.
+	// On a Teams v1 server Stage publishes it to the task's audience after
+	// sanitizing it (#901, docs/execution.md "Published results").
+	Result *Result `json:"result,omitempty"`
 	// Origin is the client that started the session as the harness
 	// records it (Claude Code's entrypoint, Codex's originator), raw; ""
 	// when it records none. The coordinator refuses a session whose origin
 	// another registered harness wraps (harness.Wraps).
 	Origin string `json:"origin,omitempty"`
 }
+
+// Result is a harness's neutral structured result for an execution
+// (Observation.Result). Every field is optional.
+type Result struct {
+	Summary string       `json:"summary,omitempty"`
+	Links   []ResultLink `json:"links,omitempty"`
+	PRURL   string       `json:"prUrl,omitempty"`
+	Commit  string       `json:"commit,omitempty"`
+}
+
+// ResultLink is a labelled link a result names.
+type ResultLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+// resultMaxBytes bounds a result's encoded fields.
+const resultMaxBytes = 64 * 1024
 
 // ReasonOwnerExited: the process that owned the execution exited without
 // reporting an outcome, so the execution is interrupted. The coordinator
@@ -420,6 +445,15 @@ func (o Observation) Valid() error {
 	}
 	if o.StateReason == ReasonOwnerExited && o.State != "interrupted" {
 		return fmt.Errorf("malformed observation: %s with state %q", o.StateReason, o.State)
+	}
+	if r := o.Result; r != nil {
+		size := len(r.Summary) + len(r.PRURL) + len(r.Commit)
+		for _, l := range r.Links {
+			size += len(l.Label) + len(l.URL)
+		}
+		if size > resultMaxBytes || len(r.Links) > 100 {
+			return errors.New("malformed observation: result too large")
+		}
 	}
 	return nil
 }

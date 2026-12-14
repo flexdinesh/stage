@@ -14,6 +14,52 @@ import (
 type taskJSON struct {
 	Links execution.Links `json:"links"`
 	db.Task
+	// Result: the task's newest published result (Teams v1, #901), for
+	// everyone who sees the task; omitted when none and on legacy servers.
+	// Published is not accepted: acceptances carry what was accepted.
+	Result *db.PublishedResult `json:"result,omitempty"`
+}
+
+// acceptanceJSON is an accepted result with its shared result (Teams v1,
+// #901: the publication it pinned, or its verified snapshot fields).
+type acceptanceJSON struct {
+	db.Acceptance
+	Result *db.PublishedResult `json:"result,omitempty"`
+}
+
+// acceptances shapes as for ctx's request: on Teams v1 each carries its
+// shared result, and an accepted result whose live session view may not
+// read is projected like a published result (#900, #901).
+func (s *server) acceptances(as []db.Acceptance, view *db.LiveProjection) []acceptanceJSON {
+	out := make([]acceptanceJSON, len(as))
+	for i, a := range as {
+		if view.Restricted() && view.HidesLaunched(a.Evidence.Session) {
+			a = redactEvidence(a)
+		}
+		out[i] = acceptanceJSON{Acceptance: a}
+		if s.Teams.Enabled() {
+			out[i].Result = db.SharedResult(as[i])
+		}
+	}
+	return out
+}
+
+// results are the newest published results of ts on a Teams v1 server
+// (nil elsewhere); a failed read leaves them absent.
+func (s *server) results(ctx context.Context, ts []db.Task) map[int64]*db.PublishedResult {
+	if !s.Teams.Enabled() || len(ts) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
+	}
+	out, err := s.Store.LatestResults(ctx, ids)
+	if err != nil {
+		s.log.Warn("published results", "err", err)
+		return nil
+	}
+	return out
 }
 
 type taskDetailJSON struct {
@@ -30,8 +76,8 @@ type taskDetailJSON struct {
 	Sessions          []taskSessionJSON                       `json:"sessions"`
 	// Reported: the branch and directory the current session's harness reports
 	// (its observation); omitted when it reports neither.
-	Reported    *reportedJSON   `json:"reported,omitempty"`
-	Acceptances []db.Acceptance `json:"acceptances"`
+	Reported    *reportedJSON    `json:"reported,omitempty"`
+	Acceptances []acceptanceJSON `json:"acceptances"`
 	taskJSON
 	Events []db.TaskEvent `json:"events"`
 	// Tree: the task's tree (null outside one).
@@ -114,6 +160,12 @@ func (s *server) task(ctx context.Context, t db.Task) taskJSON {
 
 // taskIn shapes t with view's live session decision.
 func (s *server) taskIn(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
+	out := s.taskShape(ctx, t, view)
+	out.Result = s.results(ctx, []db.Task{t})[t.ID]
+	return out
+}
+
+func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
 	redactLive(&t, view)
 	t.ExecutionConfig = configForClient(t.ExecutionConfig)
@@ -182,8 +234,10 @@ func (s *server) tasks(ctx context.Context, ts []db.Task) []taskJSON {
 // tasksIn shapes ts with view's live session decision.
 func (s *server) tasksIn(ctx context.Context, ts []db.Task, view *db.LiveProjection) []taskJSON {
 	out := make([]taskJSON, len(ts))
+	results := s.results(ctx, ts)
 	for i, t := range ts {
-		out[i] = s.taskIn(ctx, t, view)
+		out[i] = s.taskShape(ctx, t, view)
+		out[i].Result = results[t.ID]
 	}
 	return out
 }
@@ -352,24 +406,28 @@ func redactEvents(es []db.TaskEvent, view *db.LiveProjection, current map[int64]
 	return out
 }
 
-// redactEvidence is accepted result a in its wire shape with only what
-// db.ProjectResult allows a new audience (#897): no session, link or
-// external id, worktree path, run or item ids, observed reply, observation
-// times or reporter URL. A reported summary stays.
+// redactEvidence is accepted result a in its wire shape with only what a
+// new audience may read (#897, #901): no session, link or external id,
+// worktree path, branch, run or item ids, observed reply, observation
+// times or reporter. A reported summary, PR, commit and links stay as the
+// shared result has them (sanitized, db.SharedResult).
 func redactEvidence(a db.Acceptance) db.Acceptance {
+	shared := db.SharedResult(a)
+	if shared == nil {
+		shared = &db.PublishedResult{}
+	}
 	e := a.Evidence
-	e.Session, e.ExternalSessionID, e.SessionLink, e.WorktreePath = nil, nil, nil, nil
+	e.Session, e.ExternalSessionID, e.SessionLink, e.WorktreePath, e.Branch = nil, nil, nil, nil, nil
 	e.RunID, e.ReplyRunID, e.ReplyItemID, e.ReplyAt, e.ObservedAt = nil, nil, nil, nil, nil
 	e.ExecutionState = ""
-	if e.ReportedBy == nil {
-		e.Reply, e.ReplyTruncated = nil, false
+	e.Reply, e.ReplyTruncated = nil, false
+	if e.ReportedBy != nil {
+		e.Reply = shared.Summary
 	}
-	if r := e.Reporter; r != nil {
-		e.Reporter = nil
-		if r.Label != "" || r.Harness != "" {
-			e.Reporter = &db.Reporter{Label: r.Label, Harness: r.Harness}
-		}
+	if e.Reply == nil {
+		e.ReportedBy = nil
 	}
+	e.PRURL, e.Commit, e.Links, e.Reporter = shared.PRURL, shared.Commit, shared.Links, nil
 	a.Evidence = e
 	a.Cause = withoutCauseSession(a.Cause)
 	return a

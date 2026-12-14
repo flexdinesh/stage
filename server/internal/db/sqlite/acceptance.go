@@ -10,12 +10,12 @@ type acceptances struct{ *runner }
 
 func (t *tx) Acceptances() store.Acceptances { return acceptances{t.r} }
 
-var acceptanceColumns = `a.id,a.task_id,a.accepted_at,a.captured_at,a.provenance,a.evidence,a.note,(SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=a.source_session_id),` + attributionColumns("a.attribution")
+var acceptanceColumns = `a.id,a.task_id,a.accepted_at,a.captured_at,a.provenance,a.evidence,a.note,(SELECT json_object('connectionId',connection_id,'externalSessionId',external_id) FROM session_identities WHERE id=a.source_session_id),` + publicationJSON + `,` + attributionColumns("a.attribution")
 
 func scanAcceptance(r rowScanner) (store.Acceptance, error) {
 	var a store.Acceptance
 	var session *store.SessionRef
-	err := r.Scan(&a.ID, &a.TaskID, &a.AcceptedAt, &a.CapturedAt, &a.Provenance, &a.Evidence, &a.Note, &session, &a.Attribution, &a.Actor.DisplayName)
+	err := r.Scan(&a.ID, &a.TaskID, &a.AcceptedAt, &a.CapturedAt, &a.Provenance, &a.Evidence, &a.Note, &session, &a.Published, &a.Attribution, &a.Actor.DisplayName)
 	if a.Evidence.Session == nil {
 		a.Evidence.Session = session
 	}

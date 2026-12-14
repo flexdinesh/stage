@@ -383,18 +383,39 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 		out.Sessions = append(out.Sessions, taskSessionJSON{taskSessionStateJSON: state, RecordedAt: session.RecordedAt})
 	}
 	if view.Restricted() {
-		for i, a := range acceptances {
-			if view.HidesLaunched(a.Evidence.Session) {
-				acceptances[i] = redactEvidence(a)
-			}
-		}
 		for i := range handoffs {
 			if handoffs[i].Session != nil && !view.Ref(handoffs[i].Session) {
 				handoffs[i].Session = nil
 			}
 		}
 	}
-	out.Acceptances = acceptances
+	if s.Teams.Enabled() && len(handoffs) > 0 {
+		// Captured text may predate publications: show each block as
+		// rebuilt from its frozen accepted input (#901), never the stored
+		// text, and nothing for a block with no input to rebuild it from.
+		inputs, err := s.Store.AcceptedLaunchInputs(ctx, id, task.LaunchAttempt)
+		var conflict *db.ConflictError
+		if errors.As(err, &conflict) {
+			// A source outside the task's audience: display rebuilds none.
+			inputs, err = nil, nil
+		}
+		if err != nil {
+			return err
+		}
+		shared := coordinator.ResultHandoffs(inputs)
+		for i, h := range handoffs {
+			text := ""
+			if h.SourceTaskID != nil {
+				text = shared[*h.SourceTaskID]
+			}
+			if h.Text != "" {
+				handoffs[i].Text = text
+			}
+		}
+	}
+	out.CurrentHandoffs = handoffs
+	out.Acceptances = s.acceptances(acceptances, view)
+	out.Result = s.results(ctx, []db.Task{task})[task.ID]
 	if task.Session != nil && !hidden {
 		obs, e := s.Store.Observation(ctx, *task.Session)
 		if e == nil {

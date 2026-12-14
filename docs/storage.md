@@ -1408,11 +1408,12 @@ change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
   (display) leaves the record out.
 - **Projection.** Loading is separate from output. `db.ProjectResult` is an
   explicit allow list (`ResultEvidence`): task, tree, project, provenance,
-  times, journal-through ID, reported summary, branch, PR, commit, links,
-  reporter label and harness, note. It never includes the session, its
-  link or external ID, the worktree path, run IDs, an observed reply or
-  the reporter URL, so it is safe for a new audience even after the source
-  harness is gone. Stored snapshots are never rewritten.
+  times, journal-through ID, note and the shared result
+  (`db.SharedResult`, [Published results](#published-results)). It never
+  includes the session, its link or external ID, the worktree path, the
+  branch, run IDs, an observed reply or the reporter, so it is safe for a
+  new audience even after the source harness is gone. Stored snapshots
+  are never rewritten.
 - **Journal.** `appendNote` authorizes the owner (`journalScope`) before the
   request replay and before `ensureSession`. A new note's source task must
   be visible and `withinAudience` of the journal. `GetJournalEntry` checks
@@ -1430,6 +1431,45 @@ change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
   changes nothing. Unattributed staged rows are inaccessible to viewers
   until `SweepStaged` removes them; `CopyToTask` runs only under an
   already guarded parent.
+
+### Published results
+
+`task_publications` (0084, #890) holds Teams v1 published results (#901,
+[api](api.md#published-results)); no new migration. Legacy servers never
+write it.
+
+- **Rows.** One row per publication: `task_id`, `attempt` (the task's launch
+  attempt, NULL before any), `revision` (per task, the next under the task
+  lock; `UNIQUE (task_id, revision)`), `version` (the sanitizing rule set,
+  1), `source` (`report` or `observation`), the optional `summary`,
+  `pr_url`, `commit_sha` and `links` (JSON array, `[]` when none) and
+  `created_at`. Rows hold sanitized metadata only, never a reply, path,
+  branch, session or reporter.
+- **One publisher.** `db.publishTx` runs in the reporting or observing
+  write (`ReportTaskIn` with `teams`, `PublishObservedResult`). It
+  collects the task's session links (every attempt's observation) and the
+  reporter's URL as private, sanitizes, and writes nothing when nothing
+  shareable remains, when the content equals the newest row of the same
+  attempt and source (a retry), or when an observation follows a report of
+  the same attempt. Report replays return before it.
+- **Pinning.** `insertAcceptance` sets `task_acceptances.publication_id` to
+  the task's newest publication when it belongs to the current attempt
+  (`pinCandidate`); servers that never publish pin nothing. The
+  completion preview adds that candidate's id to the hashed evidence, so
+  `evidenceVersion` is unchanged where there is none and a newer
+  publication refuses a stale confirmation. Evidence bytes stay as
+  captured.
+- **Reads.** `Publications.Latest`/`LatestFor` serve task responses;
+  acceptance reads join the pinned row (`Acceptance.Published`, never
+  serialized raw). `db.SharedResult` projects an acceptance: its pinned
+  publication, else (a snapshot from before publications) the summary
+  only with `reportedBy` provenance (set by `acceptReport`) and the links,
+  PR and commit that pass today's rules; nothing is inferred and today's
+  result never stands in for history. Teams handoffs are rebuilt from the
+  frozen launch inputs on every read and retry; stored handoff text stays.
+- **Tests.** The `PublishedResult*` contract cases (both engines),
+  `TestShareableURL`/`TestSanitizeShareable`, the data copy round trip
+  (a pinned publication) and the API `TestTeamsResult*` cases.
 
 ### Team catalog
 

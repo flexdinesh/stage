@@ -72,9 +72,9 @@ func TestReplyCap(t *testing.T) {
 	}
 }
 
-// Teams v1 (#897): a dependent's handoff from a projected result carries
-// what the need produced, never its session, session link, worktree path,
-// an observed (unreported) reply or the reporter's URL.
+// Teams v1 (#897, #901): a dependent's handoff from a projected result
+// carries the shared result, never its session, session link, worktree
+// path, branch, an observed (unreported) reply or the reporter.
 func TestComposeResultHandoff(t *testing.T) {
 	session := db.SessionRef{ConnectionID: 3, ExternalSessionID: "session-secret"}
 	link, path, observed, run := "http://127.0.0.1:3773/env/session-secret", "/home/alice/wt/secret", "observed secret reply", "r1"
@@ -86,19 +86,19 @@ func TestComposeResultHandoff(t *testing.T) {
 		Links:    []db.ReportLink{{Label: "CI", URL: "https://ci.example/1"}},
 		Reporter: &db.Reporter{Label: "agent", Harness: "codex", URL: "https://harness.example/secret-run"}}}
 	got := coordinator.ComposeResultHandoff(db.ProjectResult(a), 4000)
-	for _, want := range []string{"task #12", "Accepted result #7", "entry #99", "Branch: feat/x\n", "Commit: abc1234\n", "Pull request: " + pr, "- CI: https://ci.example/1", "Reported by: agent (codex)\n", "Reported summary: none.", "User acceptance note:\nReviewed"} {
+	for _, want := range []string{"task #12", "Accepted result #7", "entry #99", "Commit: abc1234\n", "Pull request: " + pr, "- CI: https://ci.example/1", "Shared summary: none.", "User acceptance note:\nReviewed"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q: %s", want, got)
 		}
 	}
-	for _, leak := range []string{"secret", "Harness session", "Worktree", "127.0.0.1"} {
+	for _, leak := range []string{"secret", "Harness session", "Worktree", "127.0.0.1", "feat/x", "codex", "Reported by"} {
 		if strings.Contains(got, leak) {
 			t.Fatalf("leaks %q: %s", leak, got)
 		}
 	}
 	summary, by := "Shipped it", "agent"
 	a.Evidence.Reply, a.Evidence.ReportedBy = &summary, &by
-	if got := coordinator.ComposeResultHandoff(db.ProjectResult(a), 4); !strings.Contains(got, "Reported summary (by agent):\nShip\n[Summary truncated") {
+	if got := coordinator.ComposeResultHandoff(db.ProjectResult(a), 4); !strings.Contains(got, "Shared summary:\nShip\n[Summary truncated") {
 		t.Fatal(got)
 	}
 }

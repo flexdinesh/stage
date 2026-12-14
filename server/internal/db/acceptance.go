@@ -28,6 +28,9 @@ type CompletionPreview struct {
 	Evidence        AcceptedEvidence   `json:"evidence"`
 	BlockedReason   string             `json:"blockedReason"`
 	Dependents      []AcceptanceImpact `json:"dependents"`
+	// Result is the published result an acceptance now pins (#901;
+	// omitted when none, as on every server that never publishes).
+	Result *PublishedResult `json:"result,omitempty"`
 }
 
 func completionPreview(ctx context.Context, tx store.Tx, id int64) (CompletionPreview, error) {
@@ -96,6 +99,17 @@ func completionPreview(ctx context.Context, tx store.Tx, id int64) (CompletionPr
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return p, err
+	}
+	// The publication an acceptance would pin is part of what is reviewed
+	// (#901): a newer one changes the version. None (every server that
+	// never publishes) leaves the version as before.
+	candidate, err := pinCandidate(ctx, tx, task)
+	if err != nil {
+		return p, err
+	}
+	if candidate != nil {
+		raw = fmt.Appendf(raw, "\npublication:%d", candidate.ID)
+		p.Result = PublicationResult(*candidate)
 	}
 	p.EvidenceVersion = fmt.Sprintf("%x", sha256.Sum256(raw))
 	p.Dependents = []AcceptanceImpact{}
