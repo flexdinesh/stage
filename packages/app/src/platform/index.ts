@@ -90,6 +90,13 @@ export interface NotificationDelivery {
    * keeps pushes away from the device in use. Never rejects; absent where the server does not push (native).
    */
   endpoint?(): Promise<string | null>;
+  /**
+   * Teams v1 (#903): this delivery bound to one team, its requests over that team's transport. Web Push binds the
+   * browser's one subscription to the team it is enabled in. Absent where delivery is not per team (native).
+   */
+  forTeam?(teamId: number, transport: Transport): NotificationDelivery;
+  /** The team a `forTeam` delivery is bound to; absent otherwise. */
+  team?: number;
 }
 
 /** Ambient needs-input signal outside the page (tab icon, app badge). */

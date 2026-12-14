@@ -2596,7 +2596,7 @@ Body `{ "endpoint": string }`. Sends a test notification to the current browser 
 
 ### `POST /api/push/delivery`
 
-Body `{ "binding": string, "eventId": number }`, where zero represents a test. Resolves a shared push reference using the active browser cookie without extending its idle window. Returns the display payload for an unread event belonging to that account and binding, or 204 when no delivery remains. Signed-out and revoked sessions receive 401. CLI and agent credentials cannot manage or redeem browser push.
+Body `{ "binding": string, "eventId": number }`, where zero represents a test. Resolves a shared push reference using the active browser cookie without extending its idle window. It takes no team selector: on Teams v1 the binding names the team ([Team delivery](#team-delivery-903)). Returns the display payload for an unread event belonging to that account and binding, or 204 when no delivery remains. Signed-out and revoked sessions receive 401. CLI and agent credentials cannot manage or redeem browser push.
 
 ### `GET /api/badge`
 200 `{ "needsInput": number, "unread"?: number }`. `needsInput` counts shared tasks and external sessions needing input. Shared human sessions also receive their own unread count: notification groups (a task, tree, schedule or session) with unread events, not events. Installed app badges use `unread` in shared access and `needsInput` in personal mode.
@@ -2684,8 +2684,21 @@ Events, in order:
 - `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud" }`. `tag`, `title`, `body`, `url` and `tier` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
 - `unread` (no id) carries `{ "tags": string[], "badge": number }` with the recipient's unread tags and displayed badge count. Sent once after replay, then on changes.
 - `access-ended` (no id) carries `{}` and terminates a shared stream when its session loses access. The host clears that session's badge, alerts, and reconnect cursor. A reconnect without valid credentials returns 401.
+- `team-ended` (no id, Teams v1 only): see [Team delivery](#team-delivery-903).
 
 Each new inbox row, read, prune, or task transition wakes the stream. It sends rows after the most recent row it sent and any changed unread snapshot. A ping every 15 seconds also recomputes the snapshot. Shared streams periodically recheck credentials without extending browser idle expiry. Reconnect after network loss or a server restart with the same session and its `Last-Event-ID`.
+
+### Team delivery (#903)
+
+Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md#inbox-push-and-badges-903)); other servers keep the contract above unchanged. Every inbox, badge, push and preference route except `POST /api/push/delivery` and `POST /api/presence` is team-scoped ([team selection](#team-selection)); the stream takes `teamId` too.
+
+- **Entries.** Each entry takes its subject's team, visibility and owner when recorded (a task, tree or schedule; a live session's entry is private to the run's initiator, #900). A request lists, counts, marks read and replays only the entries of its team that its account sees now: team entries, and private entries it owns. Receipts are per account and team-independent, so reading in one team never changes another. Filters stay global per account (`PUT /api/preferences/notifications`). A team-visible entry about a live session keeps `externalSessionId`, `connectionId`, `links` and the `/session` page only for viewers who may read that session live; others get the task link without them, in the list, the stream and push payloads. Entries recorded before Teams appear once their subject's team scope is backfilled; a session entry no task owns stays hidden.
+- **Stream.** Event IDs (`hello`, `notification`) are opaque cursors (`v1.` prefix) bound to the installation, account, team and membership generation; clients store and send them back unchanged. A cursor from another team, account or membership resets to the visible baseline (`reset: true`), never a replay. A numeric cursor (desktop and older clients) is accepted unbound: the replay is filtered to the team anyway. Before hello, replay, every live row and every snapshot the stream rechecks the credential and the membership it was admitted with:
+  - `team-ended` (no id) carries `{}`: the account left the team. The host clears that team's badge, alerts and cursor; a reconnect gets `403 team_forbidden`.
+  - `access-ended`: the credential ended, as above; a reconnect gets 401.
+  - A removal and re-add (a new generation) closes the stream without an event; the reconnect resets.
+- **Push.** A browser's subscription delivers for one team, the one its last explicit `POST /api/push/subscriptions` named. Enabling it in another team moves it there and rotates its binding, so the old team's in-flight references redeem nothing; a refresh in the same team keeps the binding. `POST /api/push/subscriptions/check`, `DELETE` and `POST /api/push/test` act only on the binding of the request's team. Each device keeps its own team: another device of the same account changing teams changes nothing here. Fan-out and redemption push an entry only to devices bound to its team whose account is still an active member that sees it, unread; a push delayed past removal or logout redeems 204 or 401.
+- **Payload.** A redeemed payload adds `teamId` and its `url` carries the team (`/t/<teamId>/tasks/7`); `badge` is that team's unread count. The service worker shows, counts, suppresses on focus and opens a payload only in its own team's windows, drops a payload whose `url` leaves its team, and on `{ "type": "notification-scope-changed", "teamId": n }` (sent when push is enabled in team `n`) drops the previous team's alerts, badge and in-flight deliveries.
 
 ## Notification rules
 

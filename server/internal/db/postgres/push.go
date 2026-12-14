@@ -24,9 +24,13 @@ ON CONFLICT (id) DO NOTHING`, k.PublicKey, k.PrivateKey)
 	return err
 }
 
+// pushTeamSQL is a subscription's delivery team (0: none). Teams v1
+// servers keep exactly one (#903).
+const pushTeamSQL = `COALESCE((SELECT min(t.team_id) FROM push_subscription_teams t WHERE t.subscription_id = p.id), 0)`
+
 const pushSubSelect = `SELECT p.id, COALESCE(s.user_id, 1), COALESCE(p.auth_session_id, 0),
   COALESCE(p.binding, ''), p.endpoint, p.p256dh, p.auth, p.user_agent, p.created_at, p.updated_at,
-  p.last_success_at, p.last_error
+  p.last_success_at, p.last_error, ` + pushTeamSQL + `
 FROM push_subscriptions p
 JOIN installation_access i ON i.id = 1
 LEFT JOIN auth_sessions s ON s.id = p.auth_session_id
@@ -39,7 +43,7 @@ const activePushSession = `s.audience = 'browser' AND s.revoked_at IS NULL AND u
 func scanPushSub(row rowScanner) (store.PushSubscription, error) {
 	var p store.PushSubscription
 	err := row.Scan(&p.ID, &p.UserID, &p.SessionID, &p.Binding, &p.Endpoint, &p.P256dh, &p.Auth, &p.UserAgent,
-		&p.CreatedAt, &p.UpdatedAt, &p.LastSuccessAt, &p.LastError)
+		&p.CreatedAt, &p.UpdatedAt, &p.LastSuccessAt, &p.LastError, &p.TeamID)
 	return p, notFound(err)
 }
 
@@ -59,6 +63,7 @@ ON CONFLICT (endpoint) DO UPDATE SET
   auth_session_id = EXCLUDED.auth_session_id,
   binding = CASE WHEN push_subscriptions.auth_session_id = EXCLUDED.auth_session_id
     AND push_subscriptions.p256dh = EXCLUDED.p256dh AND push_subscriptions.auth = EXCLUDED.auth
+    AND ($7::bigint = 0 OR $7::bigint = COALESCE((SELECT min(t.team_id) FROM push_subscription_teams t WHERE t.subscription_id = push_subscriptions.id), 0))
     THEN push_subscriptions.binding ELSE EXCLUDED.binding END,
   last_success_at = CASE WHEN push_subscriptions.auth_session_id = EXCLUDED.auth_session_id
     OR EXCLUDED.auth_session_id IS NULL THEN push_subscriptions.last_success_at END,
@@ -67,20 +72,33 @@ ON CONFLICT (endpoint) DO UPDATE SET
   updated_at = `+nowSQL+`
 WHERE COALESCE(push_subscriptions.auth_session_id, 0) = $5
   OR (push_subscriptions.p256dh = EXCLUDED.p256dh AND push_subscriptions.auth = EXCLUDED.auth)`,
-		sub.Endpoint, sub.P256dh, sub.Auth, sub.UserAgent, sub.SessionID, sub.Binding)
+		sub.Endpoint, sub.P256dh, sub.Auth, sub.UserAgent, sub.SessionID, sub.Binding, sub.TeamID)
 	if err == nil && res.RowsAffected() == 0 {
 		return store.ErrNotFound
 	}
+	if err != nil || sub.TeamID == 0 {
+		return err
+	}
+	// A Teams v1 device delivers for exactly the team it was enabled in.
+	if _, err := r.Exec(ctx, `DELETE FROM push_subscription_teams WHERE team_id <> $2
+AND subscription_id = (SELECT id FROM push_subscriptions WHERE endpoint = $1)`, sub.Endpoint, sub.TeamID); err != nil {
+		return err
+	}
+	_, err = r.Exec(ctx, `INSERT INTO push_subscription_teams(subscription_id, team_id)
+SELECT id, $2 FROM push_subscriptions WHERE endpoint = $1
+ON CONFLICT DO NOTHING`, sub.Endpoint, sub.TeamID)
 	return err
 }
 
-func (r push) DeleteSubscription(ctx context.Context, sessionID int64, endpoint string) error {
-	_, err := r.Exec(ctx, `DELETE FROM push_subscriptions WHERE endpoint = $1 AND COALESCE(auth_session_id, 0) = $2`, endpoint, sessionID)
+func (r push) DeleteSubscription(ctx context.Context, sessionID int64, endpoint string, team int64) error {
+	_, err := r.Exec(ctx, `DELETE FROM push_subscriptions AS p WHERE p.endpoint = $1 AND COALESCE(p.auth_session_id, 0) = $2
+AND ($3::bigint = 0 OR `+pushTeamSQL+` = $3::bigint)`, endpoint, sessionID, team)
 	return err
 }
 
-func (r push) GetSubscription(ctx context.Context, sessionID int64, endpoint string) (store.PushSubscription, error) {
-	return scanPushSub(r.QueryRow(ctx, pushSubSelect+` AND p.endpoint = $1 AND COALESCE(p.auth_session_id, 0) = $2`, endpoint, sessionID))
+func (r push) GetSubscription(ctx context.Context, sessionID int64, endpoint string, team int64) (store.PushSubscription, error) {
+	return scanPushSub(r.QueryRow(ctx, pushSubSelect+` AND p.endpoint = $1 AND COALESCE(p.auth_session_id, 0) = $2
+AND ($3::bigint = 0 OR `+pushTeamSQL+` = $3::bigint)`, endpoint, sessionID, team))
 }
 
 func (r push) GetBinding(ctx context.Context, sessionID int64, binding string) (store.PushSubscription, error) {

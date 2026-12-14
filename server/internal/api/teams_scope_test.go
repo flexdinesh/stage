@@ -392,9 +392,13 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections/{connectionId}/sessions/{id}/context", "POST /api/trees/{id}/target",
 			"GET /api/machines/{id}/runs", "POST /api/machines/{id}/runs/{handle}/stop",
 			"GET /api/connections/{id}/grants/{grantId}/impact", "GET /api/machines/{id}/grants/{grantId}/impact",
+			// Inboxes, badges and push (#903).
+			"GET /api/notifications", "GET /api/notifications/groups", "GET /api/notifications/unread-tags",
+			"POST /api/notifications/read", "GET /api/badge", "PUT /api/preferences/notifications",
+			"GET /api/push/config", "POST /api/push/subscriptions", "DELETE /api/push/subscriptions",
+			"POST /api/push/subscriptions/check", "POST /api/push/test",
 		},
-		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
-		"query":           {"GET /api/notifications/stream"},
+		"query+converted": {"GET /api/attachments/{id}", "GET /api/notifications/stream", "GET /api/projects/{id}/events"},
 		"path": {
 			"DELETE /api/admin/teams/{teamId}/first-admin-invitations/{id}", "DELETE /api/teams/{teamId}/invitations/{id}",
 			"DELETE /api/teams/{teamId}/members/{userId}", "GET /api/admin/teams/{teamId}/first-admin-invitations",
@@ -410,6 +414,8 @@ func TestRouteTeamClassification(t *testing.T) {
 			"POST /api/account/password", "POST /api/admin/accounts/{id}/disable", "POST /api/admin/accounts/{id}/reset",
 			"POST /api/admin/invitations", "POST /api/admin/invitations/{id}/replace", "POST /api/admin/teams",
 			"POST /api/auth/invite/accept", "POST /api/auth/logout",
+			// Presence and push redemption carry their own scope (#903).
+			"POST /api/presence", "POST /api/push/delivery",
 		},
 	}
 	for class, patterns := range want {
@@ -420,7 +426,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			t.Errorf("%s routes =\n%s\nwant\n%s", class, strings.Join(got, "\n"), strings.Join(patterns, "\n"))
 		}
 	}
-	if len(byClass["scoped"]) < 25 {
+	if len(byClass["scoped"]) < 15 {
 		t.Errorf("only %d scoped product routes", len(byClass["scoped"]))
 	}
 }

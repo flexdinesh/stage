@@ -287,10 +287,12 @@ func notificationSession(n db.Notification) *db.SessionRef {
 }
 
 // notificationLinks are n's session links; when view may not read its
-// session they are empty and n names no session (#900).
+// session they are empty, n names no session and its URL no session page
+// (#900, #903: unverifiable legacy session details stay hidden).
 func (s *server) notificationLinks(ctx context.Context, n *db.Notification, view *db.LiveProjection) execution.Links {
-	if ref := notificationSession(*n); ref != nil && view.Restricted() && !view.Ref(ref) {
+	if ref := notificationSession(*n); view.Restricted() && (ref == nil || !view.Ref(ref)) {
 		n.ConnectionID, n.ExternalSessionID = 0, nil
+		n.URL = strings.TrimSuffix(n.URL, "/session")
 		return execution.Links{}
 	}
 	return s.sessionLinks(ctx, n.ConnectionID, n.ExternalSessionID)

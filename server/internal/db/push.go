@@ -33,9 +33,22 @@ func (s *Store) VAPIDKeys(ctx context.Context) (VAPIDKeys, error) {
 	})
 }
 
+// pushTeam is the team a browser session's device binds to: a Teams v1
+// request's verified team (#903), 0 elsewhere (legacy servers, personal
+// subscriptions).
+func pushTeam(ctx context.Context, sessionID int64) int64 {
+	if v, ok := WorkViewerFrom(ctx); ok && sessionID != 0 && !v.System {
+		return v.TeamID
+	}
+	return 0
+}
+
 // UpsertPushSubscription inserts or refreshes (keys, user agent) by endpoint.
+// On a Teams v1 request the device delivers for the request's team only;
+// enabling it in another team moves it there and rotates its binding,
+// while a refresh in the same team keeps it (#903).
 func (s *Store) UpsertPushSubscription(ctx context.Context, sessionID int64, endpoint, p256dh, auth, userAgent string) error {
-	sub := PushSubscription{SessionID: sessionID, Endpoint: endpoint, P256dh: p256dh, Auth: auth, UserAgent: userAgent}
+	sub := PushSubscription{SessionID: sessionID, Endpoint: endpoint, P256dh: p256dh, Auth: auth, UserAgent: userAgent, TeamID: pushTeam(ctx, sessionID)}
 	if sessionID != 0 {
 		sub.Binding = rand.Text()
 	}
@@ -44,21 +57,29 @@ func (s *Store) UpsertPushSubscription(ctx context.Context, sessionID int64, end
 	})
 }
 
-// DeletePushSubscription removes a subscription (no error when unknown).
+// DeletePushSubscription removes a subscription (no error when unknown). On
+// a Teams v1 request only a device bound to the request's team.
 func (s *Store) DeletePushSubscription(ctx context.Context, sessionID int64, endpoint string) error {
-	return s.e.Write(ctx, func(tx store.Tx) error { return tx.Push().DeleteSubscription(ctx, sessionID, endpoint) })
+	return s.e.Write(ctx, func(tx store.Tx) error {
+		return tx.Push().DeleteSubscription(ctx, sessionID, endpoint, pushTeam(ctx, sessionID))
+	})
 }
 
-// GetPushSubscription returns ErrNotFound for an unknown endpoint.
+// GetPushSubscription returns ErrNotFound for an unknown endpoint, or on a
+// Teams v1 request one bound to another team.
 func (s *Store) GetPushSubscription(ctx context.Context, sessionID int64, endpoint string) (PushSubscription, error) {
 	return read(ctx, s, func(tx store.Tx) (PushSubscription, error) {
-		return tx.Push().GetSubscription(ctx, sessionID, endpoint)
+		return tx.Push().GetSubscription(ctx, sessionID, endpoint, pushTeam(ctx, sessionID))
 	})
 }
 
 // PushDelivery resolves a reference against the current browser session and
-// its inbox. Event zero is an explicit test notification.
-func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding string, eventID int64) (n Notification, badge int, err error) {
+// its inbox. Event zero is an explicit test notification. teams (a Teams
+// v1 server, #903) resolves it in the binding's team only: the account must
+// still be an active member, see the event and hold its unread receipt;
+// the badge counts that team's unread groups. team is the binding's team
+// (0 on legacy servers).
+func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding string, eventID int64, teams bool) (n Notification, badge int, team int64, err error) {
 	err = s.e.Read(ctx, func(tx store.Tx) error {
 		sub, err := tx.Push().GetBinding(ctx, sessionID, binding)
 		if err != nil {
@@ -67,16 +88,50 @@ func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding strin
 		if sub.UserID != ActingUser(ctx) {
 			return ErrNotFound
 		}
+		var v *store.InboxViewer
+		if teams {
+			if v, err = pushViewer(ctx, tx, sub); err != nil {
+				return err
+			}
+			team = sub.TeamID
+		}
 		if eventID != 0 {
-			n, err = tx.Notifications().ForDelivery(ctx, sub.UserID, eventID)
+			n, err = tx.Notifications().ForDelivery(ctx, sub.UserID, eventID, v)
 			if err != nil {
 				return err
 			}
 		}
-		badge, err = tx.Notifications().UnreadCount(ctx, sub.UserID)
+		badge, err = tx.Notifications().UnreadCount(ctx, sub.UserID, v)
 		return err
 	})
 	return
+}
+
+// NotificationForPush returns event id when sub may still receive it on a
+// Teams v1 server (#903): sub is bound to a team whose active member sees
+// the event now and holds its unread receipt. ErrNotFound otherwise.
+func (s *Store) NotificationForPush(ctx context.Context, sub PushSubscription, id int64) (Notification, error) {
+	return read(ctx, s, func(tx store.Tx) (Notification, error) {
+		v, err := pushViewer(ctx, tx, sub)
+		if err != nil {
+			return Notification{}, err
+		}
+		return tx.Notifications().ForDelivery(ctx, sub.UserID, id, v)
+	})
+}
+
+// pushViewer is sub's verified inbox scope: its bound team and account.
+// An unbound device (a personal subscription, or a legacy binding not
+// re-enabled) and a lost membership read as ErrNotFound.
+func pushViewer(ctx context.Context, tx store.Tx, sub PushSubscription) (*store.InboxViewer, error) {
+	if sub.TeamID == 0 || sub.SessionID == 0 {
+		return nil, ErrNotFound
+	}
+	v, err := verifiedInbox(ctx, tx, WorkViewer{TeamID: sub.TeamID, AccountID: sub.UserID})
+	if errors.Is(err, ErrNoTeamScope) {
+		return nil, ErrNotFound
+	}
+	return v, err
 }
 
 func (s *Store) ListPushSubscriptions(ctx context.Context) ([]PushSubscription, error) {

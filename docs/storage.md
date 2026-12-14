@@ -202,6 +202,25 @@ gets every event except `schedule_started` (`DefaultNotifyEvents`; the
 shared recipient insert applies the same default in SQL). The default connection remains
 an installation-wide setting in `preferences`.
 
+On a Teams v1 shared server (#903) the event and its
+`notification_scopes` row (team, visibility, owner) commit together: the
+scope comes from the task, tree or schedule's team scope, or the live
+session's initiator (private). `InsertTeamRecipients` then adds unread
+receipts for active members of that team who see the entry (any member for
+team visibility, the owner for private) and whose global filter allows it.
+An entry with no resolvable scope gets no receipts and stays hidden. Every
+inbox read and write filters by the viewer's team and account in SQL
+(`inboxVisibleSQL`), rechecking the subject's current scope, so a
+visibility change or removal applies at once; a session entry without a
+task is visible only when private to the viewer. Receipts carry no team,
+so read state survives upgrade and is never shared across accounts.
+Pre-Teams rows get scopes from the team-scope backfill. A push
+subscription's team is its `push_subscription_teams` row (0085 backfilled
+the default team): an upsert naming another team replaces that row and
+rotates the binding; one naming the same team keeps it. Delivery to a
+subscription rechecks its team, the account's active membership, the
+entry's visibility and an unread receipt.
+
 In shared access, browser push subscriptions reference an active browser
 session. Soft revocation deletes the affected bindings in the same
 transaction. Expired sessions are excluded immediately and their bindings

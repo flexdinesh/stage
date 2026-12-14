@@ -41,7 +41,7 @@ import {
   TextLink,
   type ChipTone,
 } from "../components/ui.tsx";
-import { HTTPS_DOCS_URL, type PushState } from "../lib/push.ts";
+import { HTTPS_DOCS_URL, teamPushIntro, type PushState } from "../lib/push.ts";
 import { NOTIFICATION_EVENT_GROUPS, NOTIFICATION_EVENTS, notificationEventTone } from "../lib/notification-events.ts";
 import type { NotificationDelivery } from "../platform/index.ts";
 import { connectedRows, connectionRows } from "../lib/connectionRows.ts";
@@ -49,7 +49,7 @@ import { settingsTabs, settingsTabLabel, type SettingsTab } from "../lib/setting
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { dateTime, shortDate } from "../lib/format.ts";
 import { AccountSettings } from "../components/access/AccountSettings.tsx";
-import { useAccountOnly, useSharedAccount } from "../components/access/SessionContext.ts";
+import { useAccountOnly, useActiveTeam, useSharedAccount } from "../components/access/SessionContext.ts";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 /** The acting user for a personal server. */
@@ -197,6 +197,10 @@ function DeviceNotificationsCard({ notifications }: { notifications: Notificatio
   const qc = useQueryClient();
   const channel = notifications.channel ?? "web-push";
   const copy = DEVICE_COPY[channel];
+  const active = useActiveTeam();
+  const intro = channel === "web-push" && notifications.team !== undefined && active !== null
+    ? teamPushIntro(active.team.name, active.teams.length)
+    : copy.intro;
   const canOpenSettings = notifications.openSystemSettings !== undefined;
   // Recheck permission and delivery on focus, including the current Web Push binding.
   const state = useQuery({ queryKey: keys.device.push, queryFn: () => notifications.state(), refetchInterval: false });
@@ -219,7 +223,7 @@ function DeviceNotificationsCard({ notifications }: { notifications: Notificatio
         <EventFilter />
         <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="This device">
           <SubHeading title="This device" />
-          <Muted>{copy.intro}</Muted>
+          <Muted>{intro}</Muted>
           <QueryState isPending={state.isPending || checkingBinding} error={state.error} hasData={deviceState !== undefined}>
             {deviceState === "insecure" ? (
               <Alert

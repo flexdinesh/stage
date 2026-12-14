@@ -30,7 +30,7 @@ const platform: Platform = {
   transport,
   clipboard: browserClipboard(),
   links: browserLinks(),
-  notifications: webPushNotifications(createApi(transport)),
+  notifications: webPushNotifications(createApi(transport), { apiFor: createApi }),
   attention,
   appIdentity: attention,
   storage: browserStorage(),
