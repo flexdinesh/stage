@@ -37,6 +37,19 @@ type Payload struct {
 	Timestamp int64 `json:"timestamp,omitempty"`
 	// Tier is how loudly devices alert (TierFor).
 	Tier Tier `json:"tier"`
+	// TeamID is the team a redeemed Teams v1 push belongs to (#903); its
+	// URL then carries the team (/t/<id>/...). Omitted elsewhere.
+	TeamID int64 `json:"teamId,omitempty"`
+}
+
+// teamPayload scopes p to team: the team's app path and its ID.
+func teamPayload(p Payload, team int64) Payload {
+	if team == 0 {
+		return p
+	}
+	p.TeamID = team
+	p.URL = "/t/" + strconv.FormatInt(team, 10) + p.URL
+	return p
 }
 
 // Tier is how loudly a device alerts for an event (docs/api.md "Push payload").
@@ -281,6 +294,10 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 	}
 }
 
+// teamScoped reports whether entries are team-scoped: a Teams v1 shared
+// installation (#903).
+func (n *Notifier) teamScoped() bool { return n.Teams.Enabled() && n.SharedAccess }
+
 // private decides rec's delivery on a Teams v1 shared installation
 // (#900): a notification derived from a run's live session (a task's
 // needs_input, failed or follow-up; an untracked session's change) gets
@@ -289,7 +306,8 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 // one. Other events, legacy servers and personal mode: unchanged (nil,
 // true).
 func (n *Notifier) private(ctx context.Context, store *db.Store, e event, rec *db.NewNotification) (*db.LiveRecipient, bool, error) {
-	if !n.Teams.Enabled() || !n.SharedAccess || e.task == nil && e.session == nil {
+	rec.TeamScoped = n.teamScoped()
+	if !n.teamScoped() || e.task == nil && e.session == nil {
 		return nil, true, nil
 	}
 	var id int64
@@ -376,7 +394,9 @@ func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEven
 			continue
 		}
 		n.hold(ctx, func() {
-			if id != 0 {
+			// Teams v1: sendSubs rechecks each device's team, membership,
+			// visibility and receipt.
+			if id != 0 && !n.teamScoped() {
 				if _, err := n.store.NotificationForDelivery(db.WithUser(ctx, user), id); err != nil {
 					return // read meanwhile (or gone): nothing to tell
 				}
@@ -429,7 +449,14 @@ func (n *Notifier) sendSubs(ctx context.Context, id int64, ev db.NotificationEve
 		}
 		var message any = p
 		if sub.Binding != "" {
-			_, err := n.store.NotificationForDelivery(db.WithUser(ctx, sub.UserID), id)
+			var err error
+			if n.teamScoped() {
+				// Only a device bound to the event's team whose account is
+				// still an active member that sees it, unread (#903).
+				_, err = n.store.NotificationForPush(ctx, sub, id)
+			} else {
+				_, err = n.store.NotificationForDelivery(db.WithUser(ctx, sub.UserID), id)
+			}
 			if err != nil {
 				if !errors.Is(err, db.ErrNotFound) && ctx.Err() == nil {
 					n.log.Warn("check push recipient", "subscription", sub.ID, "err", err)
@@ -729,15 +756,18 @@ func testPayload(badge int) Payload {
 	return Payload{Title: "stage", Body: "Test notification", URL: "/settings", Tag: "test", Badge: badge, Tier: TierNormal}
 }
 
+// ResolvePush redeems a shared push reference for the browser session that
+// owns its binding. On a Teams v1 server it resolves only in the binding's
+// team and scopes the payload to it (#903).
 func (n *Notifier) ResolvePush(ctx context.Context, sessionID int64, ref PushReference) (Payload, error) {
-	row, badge, err := n.store.PushDelivery(ctx, sessionID, ref.Binding, ref.EventID)
+	row, badge, team, err := n.store.PushDelivery(ctx, sessionID, ref.Binding, ref.EventID, n.teamScoped())
 	if err != nil {
 		return Payload{}, err
 	}
 	if ref.EventID == 0 {
-		return testPayload(badge), nil
+		return teamPayload(testPayload(badge), team), nil
 	}
-	return n.payloadOf(ctx, row, badge), nil
+	return teamPayload(n.payloadOf(ctx, row, badge), team), nil
 }
 
 // topicFor is the Web Push Topic for tag: the push service keeps only the

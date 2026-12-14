@@ -25,6 +25,9 @@ type PushSubscription struct {
 	UpdatedAt     time.Time
 	LastSuccessAt *time.Time
 	LastError     *string
+	// TeamID is the team the device delivers for on a Teams v1 server
+	// (push_subscription_teams, #903); 0 when unbound.
+	TeamID int64
 }
 
 // Push is the Web Push repository: the VAPID key pair and subscriptions.
@@ -35,10 +38,13 @@ type Push interface {
 	InsertVAPIDKeys(ctx context.Context, k VAPIDKeys) error
 	// UpsertSubscription inserts or refreshes a device for an active browser
 	// session (zero for personal mode). Matching keys prove possession when
-	// the same browser subscription is rebound to another session.
+	// the same browser subscription is rebound to another session. A
+	// non-zero TeamID binds the device to that team only and rotates its
+	// binding when the team changes (#903).
 	UpsertSubscription(ctx context.Context, sub PushSubscription) error
-	DeleteSubscription(ctx context.Context, sessionID int64, endpoint string) error
-	GetSubscription(ctx context.Context, sessionID int64, endpoint string) (PushSubscription, error)
+	// DeleteSubscription and GetSubscription match team too when non-zero.
+	DeleteSubscription(ctx context.Context, sessionID int64, endpoint string, team int64) error
+	GetSubscription(ctx context.Context, sessionID int64, endpoint string, team int64) (PushSubscription, error)
 	GetBinding(ctx context.Context, sessionID int64, binding string) (PushSubscription, error)
 	ListSubscriptions(ctx context.Context) ([]PushSubscription, error)
 	PruneInactiveBindings(ctx context.Context) error

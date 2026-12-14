@@ -1,5 +1,5 @@
 import type { Api, PushSubscriptionBody } from "@stage/app";
-import type { NotificationDelivery, PushState } from "@stage/app/platform";
+import type { NotificationDelivery, PushState, Transport } from "@stage/app/platform";
 
 /** Server endpoints Web Push uses. */
 export type PushApi = Pick<Api, "pushConfig" | "subscribePush" | "checkPushSubscription" | "unsubscribePush" | "testPush" | "unreadNotificationTags">;
@@ -61,13 +61,25 @@ function tagOf(n: Notification): string | null {
   return typeof data.tag === "string" ? data.tag : null;
 }
 
-/** Closes shown system notifications with `tag` (all when omitted). Best effort. */
-async function closeSystemNotifications(tag?: string): Promise<void> {
+/** Team of a shown notification (the worker stores it in data, Teams v1); null without one. */
+function teamOf(n: Notification): number | null {
+  const data: unknown = n.data;
+  if (typeof data !== "object" || data === null || !("team" in data)) return null;
+  return typeof data.team === "number" ? data.team : null;
+}
+
+/**
+ * Closes shown system notifications with `tag` (all when omitted). Best effort. A team-scoped delivery closes only
+ * its own team's notifications (`team` undefined: every notification, as before Teams).
+ */
+async function closeSystemNotifications(tag?: string, team?: number): Promise<void> {
   if (!("serviceWorker" in navigator)) return;
   try {
     const reg = await registration();
     if (reg === null) return;
-    for (const n of await reg.getNotifications()) if (tag === undefined || tagOf(n) === tag) n.close();
+    for (const n of await reg.getNotifications()) {
+      if ((tag === undefined || tagOf(n) === tag) && (team === undefined || teamOf(n) === team)) n.close();
+    }
   } catch {
     // Not supported or no permission; nothing to close.
   }
@@ -105,12 +117,13 @@ export function staleTags(shown: readonly (string | null)[], unread: ReadonlySet
  * effort; WebKit ignores close() on notifications younger than ~30s, so a later
  * sync retries.
  */
-async function syncSystemNotifications(api: PushApi): Promise<void> {
+async function syncSystemNotifications(api: PushApi, team?: number): Promise<void> {
   if (!("serviceWorker" in navigator)) return;
   try {
     const reg = await registration();
     if (reg === null) return;
-    const shown = await reg.getNotifications();
+    // A team's unread tags only close that team's notifications.
+    const shown = (await reg.getNotifications()).filter((n) => team === undefined || teamOf(n) === team);
     if (shown.length === 0) return;
     const stale = staleTags(shown.map(tagOf), new Set((await api.unreadNotificationTags()).tags));
     for (const n of shown) {
@@ -164,6 +177,19 @@ function subscriptionBody(sub: PushSubscription): PushSubscriptionBody {
   return { endpoint: sub.endpoint, keys: { p256dh, auth } };
 }
 
+/**
+ * Tells the worker this device now delivers for `team` (Teams v1): it drops the previous team's in-flight
+ * deliveries, alerts and badge. Best effort.
+ */
+async function announceScope(team: number): Promise<void> {
+  try {
+    const reg = await registration();
+    reg?.active?.postMessage({ type: "notification-scope-changed", teamId: team });
+  } catch {
+    // The worker may be unavailable; the server's rotated binding still refuses old deliveries.
+  }
+}
+
 /** Call from a user gesture: asks permission, subscribes this browser and registers it with the server. */
 async function enablePush(api: PushApi): Promise<void> {
   // First await: Safari only shows the prompt while the gesture is still active.
@@ -207,17 +233,47 @@ function onPushMessage(listener: () => void): () => void {
   return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 }
 
-/** Web Push through the service worker (/sw.js), registered by main.tsx in production builds. */
-export function webPushNotifications(api: PushApi): NotificationDelivery {
-  return {
+export interface WebPushOptions {
+  /** Builds the push API over a team-bound transport, so a team session's delivery binds to its team. */
+  apiFor?: (transport: Transport) => PushApi;
+}
+
+/**
+ * Web Push through the service worker (/sw.js), registered by main.tsx in production builds. With `apiFor`, a
+ * Teams v1 session gets a delivery bound to its team (`forTeam`): enabling push there moves this browser's one
+ * subscription to that team (#903), and clearing and syncing touch only that team's notifications.
+ */
+export function webPushNotifications(api: PushApi, options: WebPushOptions = {}): NotificationDelivery {
+  const delivery: NotificationDelivery = {
     state: () => getPushState(api),
     enable: () => enablePush(api),
     disable: () => disablePush(api),
     test: () => sendTestPush(api),
-    closeShown: closeSystemNotifications,
+    closeShown: (tag) => closeSystemNotifications(tag),
     syncShown: () => syncSystemNotifications(api),
     onDelivered: onPushMessage,
     endpoint: subscriptionEndpoint,
+  };
+  const { apiFor } = options;
+  if (apiFor !== undefined) delivery.forTeam = (team, transport) => teamPushNotifications(apiFor(transport), team);
+  return delivery;
+}
+
+/** One team's Web Push delivery: the team-bound API, the team's notifications only. */
+function teamPushNotifications(api: PushApi, team: number): NotificationDelivery {
+  return {
+    state: () => getPushState(api),
+    async enable() {
+      await enablePush(api);
+      await announceScope(team);
+    },
+    disable: () => disablePush(api),
+    test: () => sendTestPush(api),
+    closeShown: (tag) => closeSystemNotifications(tag, team),
+    syncShown: () => syncSystemNotifications(api, team),
+    onDelivered: onPushMessage,
+    endpoint: subscriptionEndpoint,
+    team,
   };
 }
 

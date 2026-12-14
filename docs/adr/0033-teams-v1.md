@@ -331,6 +331,28 @@ attempts in its commit. Deviations: the disposition keeps #893's
 disposition (the owner can still stop); worker-gateway machine agents
 read no live session until #902; non-session inbox isolation stays #903's.
 
+### Inbox, push and badges (#903)
+
+**Landed in #903** (Teams v1 shared servers only, [api.md](../api.md#team-delivery-903),
+[storage](../storage.md#notification-receipts)): the notifier records each
+entry with its subject's team, visibility and owner (`notification_scopes`)
+and team receipts for active members that see it, in one transaction; an
+entry without a resolvable scope gets none. Inbox, groups, counts, tags,
+read actions, badge and stream replay read the request's team as its
+account sees it now; receipts stay per account, filters global. Session
+details and the `/session` page follow live read rights. Stream IDs are
+opaque cursors bound to installation, account, team and membership
+generation (a foreign one resets, numeric ones stay accepted); the stream
+ends with `team-ended` on removal. A browser's push subscription binds to
+one team (`push_subscription_teams`); enabling it in another team moves it
+and rotates the binding, and fan-out and redemption recheck the device's
+team, membership, visibility and receipt. Payloads carry `teamId` and a
+`/t/` URL; the service worker and the web host keep alerts, badges and
+clicks in that team. Deviations: no migration (0084's tables suffice);
+notification filters stay per account, not per team; desktop native
+alerts send no team selector yet, so they serve single-team accounts
+until #908/#909 adopt the cursor contract.
+
 ### Wire contract (#892)
 
 One explicit contract for browser, desktop, CLI, MCP and agents.

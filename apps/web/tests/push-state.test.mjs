@@ -94,3 +94,46 @@ test("browser teardown closes existing OS alerts and cancels worker deliveries",
   assert.deepEqual(messages, [{ type: "notification-session-changed" }]);
   assert.equal(closed, 2);
 });
+
+test("a team delivery binds through its team's API, announces the move and touches only its team's alerts", async (t) => {
+  const endpoint = "https://push.example/subscription";
+  const sub = {
+    endpoint,
+    options: { applicationServerKey: new Uint8Array([0]).buffer },
+    toJSON: () => ({ keys: { p256dh: "key", auth: "auth" } }),
+  };
+  const messages = [];
+  const closed = [];
+  const note = (tag, team) => ({ tag, data: team === undefined ? { tag } : { tag, team }, close: () => closed.push([tag, team]) });
+  installPushBrowser(t, {
+    active: { postMessage: (data) => messages.push(data) },
+    pushManager: { getSubscription: async () => sub, subscribe: () => assert.fail("reuse the existing subscription") },
+    getNotifications: async () => [note("task-1", 3), note("task-1", 4), note("task-2", 3), note("task-9")],
+  });
+  const calls = [];
+  const apiFor = (transport) => ({
+    pushConfig: async () => ({ publicKey: "AA" }),
+    checkPushSubscription: async () => ({ bound: transport === "red" }),
+    subscribePush: async () => calls.push(["subscribe", transport]),
+    unreadNotificationTags: async () => {
+      calls.push(["tags", transport]);
+      return { tags: ["task-2"] };
+    },
+  });
+  const account = webPushNotifications(apiFor("account"));
+  assert.equal(account.forTeam, undefined, "without a team API factory the delivery is not per team");
+  const red = webPushNotifications(apiFor("account"), { apiFor }).forTeam(3, "red");
+  const blue = webPushNotifications(apiFor("account"), { apiFor }).forTeam(4, "blue");
+  assert.equal(red.team, 3);
+  assert.equal(await red.state(), "on");
+  assert.equal(await blue.state(), "off", "the browser's one binding belongs to Red");
+  await blue.enable();
+  assert.deepEqual(calls, [["subscribe", "blue"]]);
+  assert.deepEqual(messages, [{ type: "notification-scope-changed", teamId: 4 }]);
+  await red.closeShown("task-1");
+  assert.deepEqual(closed, [["task-1", 3]], "Blue's same-tag alert stays open");
+  closed.length = 0;
+  await red.syncShown();
+  assert.deepEqual(calls.at(-1), ["tags", "red"]);
+  assert.deepEqual(closed, [["task-1", 3]], "only Red's viewed alerts close; Blue and untagged stay");
+});

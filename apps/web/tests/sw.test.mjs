@@ -12,21 +12,25 @@ const deliveryPath = "/api/push/delivery";
 const statusPath = "/api/auth/status";
 const tagsPath = "/api/notifications/unread-tags";
 
-function runWorker({ respond, userAgent = "Firefox/100", focused = false }) {
+function runWorker({ respond, userAgent = "Firefox/100", focused = false, windows = [{ path: "/dashboard", focused }] }) {
   const handlers = new Map();
   const requests = [];
   const shown = [];
   const badges = [];
   const messages = [];
   const destinations = [];
-  const client = {
-    focused,
-    visibilityState: "visible",
-    url: `${origin}/dashboard`,
-    postMessage: (message) => messages.push(structuredClone(message)),
-    focus: async () => client,
-    navigate: async (url) => destinations.push(url),
-  };
+  const opened = [];
+  const clients = windows.map(({ path, focused: isFocused = false }) => {
+    const client = {
+      focused: isFocused,
+      visibilityState: "visible",
+      url: `${origin}${path}`,
+      postMessage: (message) => messages.push({ ...structuredClone(message), to: path }),
+      focus: async () => client,
+      navigate: async (url) => destinations.push(url),
+    };
+    return client;
+  });
   const self = {
     location: { origin },
     navigator: {
@@ -34,7 +38,7 @@ function runWorker({ respond, userAgent = "Firefox/100", focused = false }) {
       setAppBadge: async (count) => badges.push(count),
       clearAppBadge: async () => badges.push(0),
     },
-    clients: { matchAll: async () => [client] },
+    clients: { matchAll: async () => clients, openWindow: async (url) => opened.push(url) },
     registration: {
       getNotifications: async () => shown.filter((item) => !item.closed),
       async showNotification(title, options) {
@@ -62,7 +66,8 @@ function runWorker({ respond, userAgent = "Firefox/100", focused = false }) {
     push: (data) => dispatch("push", { data: { json: () => data } }),
     click: (notification) => dispatch("notificationclick", { notification }),
     clear: () => dispatch("message", { data: { type: "notification-session-changed" } }),
-    requests, shown, badges, messages, destinations,
+    scope: (teamId) => dispatch("message", { data: { type: "notification-scope-changed", teamId } }),
+    requests, shown, badges, messages, destinations, opened,
   };
 }
 
@@ -74,7 +79,7 @@ test("shared push redeems the reference with the current cookie and shows the se
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(ref),
   }]);
   assert.deepEqual(worker.badges, [2]);
-  assert.deepEqual(worker.messages, [{ type: "push" }]);
+  assert.deepEqual(worker.messages, [{ type: "push", to: "/dashboard" }]);
   const [shown] = worker.shown;
   assert.equal(shown.title, payload.title);
   assert.equal(shown.body, payload.body);
@@ -144,7 +149,7 @@ test("verified personal pushes still update a focused Chromium client without sh
   await worker.push(payload);
   assert.deepEqual(worker.shown, []);
   assert.deepEqual(worker.badges, [2]);
-  assert.deepEqual(worker.messages, [{ type: "push" }]);
+  assert.deepEqual(worker.messages, [{ type: "push", to: "/dashboard" }]);
 });
 
 test("a previously shown shared alert opens home after this browser changes accounts", async () => {
@@ -168,7 +173,7 @@ test("session teardown closes displayed notifications and discards an in-flight 
   assert.equal(worker.shown.length, 1);
   assert.equal(worker.shown[0].closed, true);
   assert.deepEqual(worker.badges, [2, 0]);
-  assert.deepEqual(worker.messages, [{ type: "push" }]);
+  assert.deepEqual(worker.messages, [{ type: "push", to: "/dashboard" }]);
 });
 
 test("tiers set how loudly the alert shows, with the monochrome badge and the event time", async (t) => {
@@ -200,4 +205,102 @@ test("an unknown tier or bad timestamp falls back to a normal alert stamped by t
   assert.equal(shown.renotify, true);
   assert.equal(shown.silent, undefined);
   assert.equal(shown.timestamp, undefined);
+});
+
+// Teams v1 (#903): a device binds push to one team; the worker keeps alerts, badges and clicks in that team.
+const redTeam = 3;
+const blueTeam = 4;
+const redPayload = { ...payload, url: `/t/${redTeam}/tasks/7`, teamId: redTeam };
+const bluePayload = { ...payload, url: `/t/${blueTeam}/tasks/8`, teamId: blueTeam };
+
+test("a team push reaches only that team's windows, and another team's focused window does not swallow it", async () => {
+  const worker = runWorker({
+    userAgent: "Chrome/100",
+    windows: [{ path: `/t/${blueTeam}/dashboard`, focused: true }, { path: `/t/${redTeam}/tasks` }],
+    respond: () => Response.json(redPayload),
+  });
+  await worker.push(ref);
+  assert.deepEqual(worker.messages, [{ type: "push", to: `/t/${redTeam}/tasks` }]);
+  assert.equal(worker.shown.length, 1, "the focused Blue window is not Red's toast surface");
+  assert.deepEqual(worker.shown[0].data, { ...ref, tag: payload.tag, team: redTeam });
+  assert.deepEqual(worker.requests.at(-1), [tagsPath, {
+    credentials: "same-origin", cache: "no-store", redirect: "error", headers: { "Stage-Team-Id": String(redTeam) },
+  }], "viewed alerts are cleared against the push's own team");
+});
+
+test("a focused window of the push's team still replaces the system alert on Chromium", async () => {
+  const worker = runWorker({
+    userAgent: "Chrome/100",
+    windows: [{ path: `/t/${redTeam}/dashboard`, focused: true }],
+    respond: () => Response.json(redPayload),
+  });
+  await worker.push(ref);
+  assert.deepEqual(worker.shown, []);
+  assert.deepEqual(worker.badges, [2]);
+});
+
+test("a click opens the team's own window and never navigates another team's", async () => {
+  const worker = runWorker({ windows: [{ path: `/t/${blueTeam}/dashboard` }], respond: () => Response.json(redPayload) });
+  await worker.push(ref);
+  await worker.click(worker.shown[0]);
+  assert.deepEqual(worker.destinations, [], "the Blue window stays where it is");
+  assert.deepEqual(worker.opened, [redPayload.url]);
+});
+
+test("a payload whose link leaves its team is dropped", async () => {
+  const worker = runWorker({ respond: () => Response.json({ ...redPayload, url: `/t/${blueTeam}/tasks/7` }) });
+  await worker.push(ref);
+  assert.deepEqual(worker.shown, []);
+  assert.deepEqual(worker.messages, []);
+});
+
+test("moving this device to another team closes the old team's alerts and drops its delayed pushes", async () => {
+  const pending = Promise.withResolvers();
+  let delayed = false;
+  const worker = runWorker({
+    windows: [{ path: `/t/${redTeam}/dashboard` }, { path: `/t/${blueTeam}/dashboard` }],
+    respond: () => (delayed ? pending.promise : Response.json(redPayload)),
+  });
+  await worker.scope(redTeam);
+  await worker.push(ref);
+  assert.equal(worker.shown[0].closed, false);
+  delayed = true;
+  const late = worker.push({ ...ref, eventId: ref.eventId + 1 });
+  await worker.scope(blueTeam);
+  pending.resolve(Response.json(redPayload));
+  await late;
+  assert.equal(worker.shown.length, 1, "the in-flight Red delivery never shows");
+  assert.equal(worker.shown[0].closed, true);
+  assert.equal(worker.badges.at(-1), 0);
+  delayed = false;
+  await worker.push({ ...ref, eventId: ref.eventId + 2 });
+  assert.equal(worker.shown.length, 1, "a later Red delivery is stale on a Blue-bound device");
+});
+
+test("after a scope change the bound team's alerts stay and its pushes still show", async () => {
+  let next = redPayload;
+  const worker = runWorker({ respond: () => Response.json(next) });
+  await worker.scope(blueTeam);
+  next = bluePayload;
+  await worker.push(ref);
+  const badges = worker.badges.length;
+  await worker.scope(blueTeam);
+  assert.equal(worker.shown[0].closed, false, "a passive re-announce keeps the bound team's alerts");
+  assert.equal(worker.badges.length, badges, "and its badge");
+  next = redPayload;
+  await worker.push({ ...ref, eventId: ref.eventId + 1 });
+  assert.equal(worker.shown.length, 1);
+});
+
+test("an unredeemable team alert opens home inside its own team's window", async () => {
+  let bound = true;
+  const worker = runWorker({
+    windows: [{ path: `/t/${blueTeam}/dashboard` }, { path: `/t/${redTeam}/dashboard` }],
+    respond: () => (bound ? Response.json(redPayload) : new Response(null, { status: 204 })),
+  });
+  await worker.push(ref);
+  bound = false;
+  await worker.click(worker.shown[0]);
+  assert.deepEqual(worker.destinations, ["/"]);
+  assert.deepEqual(worker.opened, []);
 });

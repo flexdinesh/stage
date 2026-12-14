@@ -1,5 +1,7 @@
 // Service worker: shows Web Push notifications (docs/api.md "Push payload") and opens their url on click.
 // While an app window is focused (Chromium only) the in-app toast replaces the system notification.
+// Teams v1 (#903): a redeemed payload names its team; focus suppression, clearing, badges and clicks stay in that
+// team, and a device moved to another team discards the old team's in-flight deliveries.
 // No offline caching. Built as a standalone entry at /sw.js; must import nothing.
 
 // tsconfig.sw.json forces module detection, so this shadows the lib's global `self` without an export.
@@ -20,6 +22,8 @@ interface Payload {
   badge: number | null;
   timestamp: number | null;
   tier: Tier | null;
+  /** Teams v1: the team the push belongs to (its url carries `/t/<team>`); null on personal and pre-Teams servers. */
+  team: number | null;
 }
 
 interface DeliveryRef {
@@ -27,9 +31,30 @@ interface DeliveryRef {
   eventId: number;
 }
 
-const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null, timestamp: null, tier: null };
+const FALLBACK: Payload = { title: "stage", body: "Something changed. Open stage to see it.", url: "/", tag: null, badge: null, timestamp: null, tier: null, team: null };
 const PRIVATE_REQUEST: RequestInit = { credentials: "same-origin", cache: "no-store", redirect: "error" };
 let sessionGeneration = 0;
+/** The team this device last bound push to (the app tells the worker); null when unknown. */
+let boundTeam: number | null = null;
+
+function teamId(raw: unknown): number | null {
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+}
+
+/** The team of an app path (`/t/<team>/...`); null for an unscoped path. */
+function pathTeam(path: string): number | null {
+  const match = /^\/t\/([1-9][0-9]{0,15})(?=\/|$|\?|#)/.exec(path);
+  return match === null ? null : Number(match[1]);
+}
+
+/** The team of a window client's location. */
+function windowTeam(client: { url: string }): number | null {
+  try {
+    return pathTeam(new URL(client.url).pathname);
+  } catch {
+    return null;
+  }
+}
 
 /** Same-origin path for `raw`. Never return a scheme-relative URL. */
 function safeUrl(raw: unknown): string | null {
@@ -45,7 +70,7 @@ function safeUrl(raw: unknown): string | null {
 
 function parsePayload(raw: unknown, shared: boolean): Payload | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, body, url, tag, badge, timestamp, tier }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  const { title, body, url, tag, badge, timestamp, tier, teamId: team }: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
   if (typeof title !== "string" || title === "") return null;
   const path = safeUrl(url);
   const count = typeof badge === "number" && Number.isFinite(badge) && badge >= 0 ? Math.floor(badge) : null;
@@ -58,6 +83,7 @@ function parsePayload(raw: unknown, shared: boolean): Payload | null {
     badge: count,
     timestamp: typeof timestamp === "number" && Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null,
     tier: tier === "loud" || tier === "normal" || tier === "quiet" ? tier : null,
+    team: teamId(team),
   };
 }
 
@@ -109,7 +135,11 @@ async function redeem(ref: DeliveryRef, generation: number): Promise<Payload | n
       body: JSON.stringify(ref),
     });
     if (response.status === 401 && generation === sessionGeneration) await clearNotificationSession();
-    return response.status === 200 ? parsePayload(await response.json(), true) : null;
+    const payload = response.status === 200 ? parsePayload(await response.json(), true) : null;
+    // A delivery for a team this device no longer binds to is stale: never shown, never counted.
+    if (payload === null || payload.team !== null && boundTeam !== null && payload.team !== boundTeam) return null;
+    if (payload.team !== null && payload.url !== "/" && pathTeam(payload.url) !== payload.team) return null;
+    return payload;
   } catch {
     return null;
   }
@@ -137,6 +167,29 @@ async function closeAllShown(): Promise<void> {
   }
 }
 
+/** The team a shown notification belongs to (stored in its data); null when it has none. */
+function shownTeam(n: Notification): number | null {
+  const data: unknown = n.data;
+  return typeof data === "object" && data !== null && "team" in data ? teamId(data.team) : null;
+}
+
+/**
+ * The app moved this device's push to `team`: in-flight deliveries of the old binding are discarded, its alerts
+ * closed and its badge cleared. Another team's tabs and the account's session are untouched.
+ */
+async function changeScope(team: number | null): Promise<void> {
+  // Re-announcing the bound team changes nothing.
+  if (team !== null && team === boundTeam) return;
+  sessionGeneration++;
+  boundTeam = team;
+  try {
+    for (const n of await self.registration.getNotifications()) if (shownTeam(n) !== team) n.close();
+  } catch {
+    // Best effort.
+  }
+  await updateBadge(0);
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -150,6 +203,9 @@ self.addEventListener("message", (event) => {
   if (typeof data === "object" && data !== null && "type" in data && data.type === "notification-session-changed") {
     event.waitUntil(clearNotificationSession());
   }
+  if (typeof data === "object" && data !== null && "type" in data && data.type === "notification-scope-changed") {
+    event.waitUntil(changeScope("teamId" in data ? teamId(data.teamId) : null));
+  }
 });
 
 /**
@@ -161,12 +217,18 @@ function maySkipNotification(): boolean {
   return /Chrome\/|Chromium\/|Edg\//.test(ua) && !/Firefox\//.test(ua);
 }
 
+/** Windows a push of `team` belongs to: every window without Teams, else that team's windows only. */
+function inTeam<T extends { url: string }>(windows: readonly T[], team: number | null): T[] {
+  return team === null ? [...windows] : windows.filter((w) => windowTeam(w) === team);
+}
+
 async function showPush(p: Payload, ref: DeliveryRef | null, generation: number): Promise<void> {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const windows = inTeam(await self.clients.matchAll({ type: "window", includeUncontrolled: true }), p.team);
   if (generation !== sessionGeneration) return;
   // Client.postMessage takes no targetOrigin (same-origin clients only).
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
   for (const w of windows) w.postMessage({ type: "push" });
+  // Only a focused window of the push's own team shows its toast instead.
   const focused = windows.some((w) => w.focused && w.visibilityState === "visible");
   const tasks: Promise<void>[] = [updateBadge(p.badge)];
   if (!(focused && maySkipNotification())) {
@@ -175,13 +237,13 @@ async function showPush(p: Payload, ref: DeliveryRef | null, generation: number)
       body: p.body,
       icon: ICON,
       badge: BADGE,
-      data: ref === null ? { url: p.url, tag: p.tag } : { ...ref, tag: p.tag },
+      data: ref === null ? { url: p.url, tag: p.tag } : p.team === null ? { ...ref, tag: p.tag } : { ...ref, tag: p.tag, team: p.team },
     };
-    tasks.push(showReplacing(p.title, options, p.tag, generation));
+    tasks.push(showReplacing(p.title, options, p.tag, p.team, generation));
   }
   await Promise.all(tasks);
   // Only after showing: iOS revokes the subscription unless a push shows a notification promptly.
-  if (generation === sessionGeneration) await closeViewed(generation);
+  if (generation === sessionGeneration) await closeViewed(generation, p.team);
 }
 
 /**
@@ -190,11 +252,12 @@ async function showPush(p: Payload, ref: DeliveryRef | null, generation: number)
  * Same rule as staleTags in the browser adapter. Best effort; WebKit ignores close() on
  * notifications younger than ~30s, so a later push or app open retries.
  */
-async function closeViewed(generation: number): Promise<void> {
+async function closeViewed(generation: number, team: number | null): Promise<void> {
   try {
-    const shown = await self.registration.getNotifications();
+    // A team's unread tags only ever close that team's alerts.
+    const shown = (await self.registration.getNotifications()).filter((n) => shownTeam(n) === team);
     if (shown.length === 0) return;
-    const res = await fetch("/api/notifications/unread-tags", PRIVATE_REQUEST);
+    const res = await fetch("/api/notifications/unread-tags", team === null ? PRIVATE_REQUEST : { ...PRIVATE_REQUEST, headers: { "Stage-Team-Id": String(team) } });
     if (res.status === 401 && generation === sessionGeneration) await clearNotificationSession();
     if (!res.ok || generation !== sessionGeneration) return;
     const raw: unknown = await res.json();
@@ -219,12 +282,12 @@ function tagOf(n: Notification): string | null {
 }
 
 /** iOS ignores tag replacement (WebKit bug 258922): close same-tag notifications first. */
-async function showReplacing(title: string, options: NotificationOptions, tag: string | null, generation: number): Promise<void> {
+async function showReplacing(title: string, options: NotificationOptions, tag: string | null, team: number | null, generation: number): Promise<void> {
   if (tag !== null) {
     try {
       const shown = await self.registration.getNotifications();
       if (generation !== sessionGeneration) return;
-      for (const n of shown) if (tagOf(n) === tag) n.close();
+      for (const n of shown) if (tagOf(n) === tag && shownTeam(n) === team) n.close();
     } catch {
       // Best effort; tag replacement still applies where supported.
     }
@@ -255,19 +318,23 @@ self.addEventListener("push", (event) => {
   event.waitUntil(onPush(event.data));
 });
 
-async function clickUrl(data: unknown, generation: number): Promise<string> {
+/** Where a click goes, and the team whose window may open it (null: any window, as before Teams). */
+async function clickTarget(data: unknown, generation: number): Promise<{ url: string; team: number | null }> {
   if (hasDeliveryRef(data)) {
     const ref = deliveryRef(data);
-    return ref === null ? "/" : (await redeem(ref, generation))?.url ?? "/";
+    const stored = typeof data === "object" && data !== null && "team" in data ? teamId(data.team) : null;
+    const payload = ref === null ? null : await redeem(ref, generation);
+    // An unredeemable alert opens home, and still never in another team's window.
+    return payload === null ? { url: "/", team: stored } : { url: payload.url, team: payload.team };
   }
-  if (typeof data !== "object" || data === null || !("url" in data)) return "/";
-  return await isPersonal() ? safeUrl(data.url) ?? "/" : "/";
+  if (typeof data !== "object" || data === null || !("url" in data)) return { url: "/", team: null };
+  return { url: await isPersonal() ? safeUrl(data.url) ?? "/" : "/", team: null };
 }
 
 async function openNotification(data: unknown): Promise<void> {
   const generation = sessionGeneration;
-  const url = await clickUrl(data, generation);
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const { url, team } = await clickTarget(data, generation);
+  const windows = inTeam(await self.clients.matchAll({ type: "window", includeUncontrolled: true }), team);
   const existing = windows.find((c) => new URL(c.url).origin === self.location.origin);
   if (existing !== undefined) {
     const focused = await existing.focus();

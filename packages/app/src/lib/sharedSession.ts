@@ -109,9 +109,17 @@ export function createSharedSession(platform: Platform, onUnauthorized: () => vo
       return tracked;
     },
   };
+  const notifications = team === undefined ? platform.notifications : platform.notifications?.forTeam?.(team.id, transport) ?? platform.notifications;
   const scoped: Platform = {
     ...platform,
     transport,
+    // A retired view's late writes never reach the host badge (a newer view or team owns it).
+    attention: {
+      setNeedsInput(count) {
+        if (!abort.signal.aborted) platform.attention.setNeedsInput(count);
+      },
+    },
+    ...(notifications === undefined ? {} : { notifications }),
     links: team === undefined ? platform.links : { ...platform.links, stageLink: (path) => platform.links.stageLink(teamLink(team.id, path)) },
     storage: {
       get: (key) => key === "stage-theme" ? platform.storage.get(key) : preferences.get(key) ?? null,

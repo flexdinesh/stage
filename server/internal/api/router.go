@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/coordinator"
@@ -121,6 +122,10 @@ type routeInfo struct {
 var accountRoutes = map[string]bool{
 	"GET /api/me":          true,
 	"GET /api/agent-setup": true,
+	// Presence is per account (docs/api.md "Presence"); a shared push
+	// reference resolves in its binding's team (#903), never a selection.
+	"POST /api/presence":      true,
+	"POST /api/push/delivery": true,
 }
 
 // queryRoutes are the scoped GETs that browsers issue without custom
@@ -280,6 +285,21 @@ var convertedRoutes = map[string]bool{
 	"POST /api/connections/{connectionId}/observations":         true,
 	"GET /api/connections/{id}/actions":                         true,
 	"POST /api/connections/{id}/actions/{action}":               true,
+	// Inbox, stream, badge and push (#903): each request reads and changes
+	// only the entries of its team its account sees; a device delivers for
+	// the one team it was enabled in. Notification filters stay global.
+	"GET /api/notifications":             true,
+	"GET /api/notifications/groups":      true,
+	"POST /api/notifications/read":       true,
+	"GET /api/notifications/unread-tags": true,
+	"GET /api/notifications/stream":      true,
+	"GET /api/badge":                     true,
+	"GET /api/push/config":               true,
+	"POST /api/push/subscriptions":       true,
+	"DELETE /api/push/subscriptions":     true,
+	"POST /api/push/subscriptions/check": true,
+	"POST /api/push/test":                true,
+	"PUT /api/preferences/notifications": true,
 }
 
 // workRouteKind is the work a route's {id} names (tasks, trees, schedules),
@@ -772,6 +792,9 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": gone.Msg, "code": gone.Code})
 	case errors.Is(err, coordinator.ErrStopFailed):
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": coordinator.ErrStopFailed.Error(), "code": "stop_failed"})
+	case errors.Is(err, db.ErrNoTeamScope):
+		// The request's membership ended after it was admitted.
+		writeTeamError(w, auth.ErrTeamForbidden)
 	case errors.Is(err, db.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &changed):

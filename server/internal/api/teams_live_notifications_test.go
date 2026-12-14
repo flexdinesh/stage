@@ -92,6 +92,12 @@ func (le *liveNotifyEnv) running(t *testing.T, starter, title string) int64 {
 // cookie's browser session, with real browser-style keys.
 func (le *liveNotifyEnv) bindPush(t *testing.T, cookie, name string) string {
 	t.Helper()
+	return le.bindPushIn(t, cookie, name, nil)
+}
+
+// bindPushIn is bindPush with request headers (a team selector).
+func (le *liveNotifyEnv) bindPushIn(t *testing.T, cookie, name string, headers [][2]string) string {
+	t.Helper()
 	priv, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +106,7 @@ func (le *liveNotifyEnv) bindPush(t *testing.T, cookie, name string) string {
 	if _, err := rand.Read(secret); err != nil {
 		t.Fatal(err)
 	}
-	le.do(t, call{method: "POST", path: "/api/push/subscriptions", cookie: cookie, body: fmt.Sprintf(`{"endpoint":"https://push.example/%s","keys":{"p256dh":%q,"auth":%q}}`,
+	le.do(t, call{method: "POST", path: "/api/push/subscriptions", cookie: cookie, headers: headers, body: fmt.Sprintf(`{"endpoint":"https://push.example/%s","keys":{"p256dh":%q,"auth":%q}}`,
 		name, base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(secret))}, 204, nil)
 	return "/" + name
 }

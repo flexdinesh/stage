@@ -462,3 +462,36 @@ test("a Teams create carries visibility; a duplicate sends none (it copies its s
   assert.equal(seen[0].body.visibility, "private");
   assert.equal("visibility" in seen[1].body, false);
 });
+
+test("a team session's push delivery and stream are bound to its team, and a retired view never writes the badge", async () => {
+  const { platform, requests } = sessionWorld();
+  const badge = [];
+  const bound = [];
+  const subscribed = [];
+  platform.attention = { setNeedsInput: (count) => badge.push(count) };
+  platform.transport.subscribe = (path) => { subscribed.push(path); return { close() {} }; };
+  const account = { state: async () => "off" };
+  platform.notifications = {
+    ...account,
+    forTeam(teamId, transport) {
+      bound.push(teamId);
+      return { state: async () => "on", team: teamId, transport };
+    },
+  };
+  const red = createSharedSession(platform, () => {}, () => {}, { id: 2, onDenied() {} });
+  assert.deepEqual(bound, [2]);
+  assert.equal(red.platform.notifications.team, 2);
+  await red.platform.notifications.transport.request("/push/subscriptions/check", { method: "POST" });
+  assert.equal(teamHeader(requests.at(-1)), "2", "push binding requests carry the session's team");
+  red.platform.transport.subscribe("/notifications/stream", { events: {} });
+  assert.deepEqual(subscribed, ["/notifications/stream?teamId=2"]);
+  red.platform.attention.setNeedsInput(4);
+  const late = red.platform.attention;
+  red.retire();
+  late.setNeedsInput(9);
+  assert.deepEqual(badge, [4, 0], "the retired Red view cannot overwrite the next view's badge");
+  const legacy = createSharedSession(platform, () => {}, () => {});
+  assert.equal(legacy.platform.notifications, platform.notifications, "pre-Teams views keep the account delivery");
+  assert.deepEqual(bound, [2]);
+  legacy.retire();
+});

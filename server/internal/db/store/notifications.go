@@ -88,6 +88,27 @@ type NewNotification struct {
 	// a notification derived from a run's live session on a Teams v1
 	// server (#900). nil: every account the installation's mode selects.
 	Recipient *int64
+	// TeamScoped: a Teams v1 shared server (#903). The entry takes its
+	// subject's team, visibility and owner (private to Recipient when set)
+	// in the insert transaction, and receipts go to the team's active
+	// members who see it.
+	TeamScoped bool
+}
+
+// NotificationScope is an entry's delivery scope (notification_scopes):
+// its team, and its visibility and private owner.
+type NotificationScope struct {
+	TeamID      int64
+	Visibility  Visibility
+	OwnerUserID *int64
+}
+
+// InboxViewer restricts inbox reads and writes to one verified team and
+// account (#903): entries scoped to the team that the account sees now.
+// nil: unrestricted (legacy servers, personal mode, background work).
+type InboxViewer struct {
+	TeamID    int64
+	AccountID int64
 }
 
 // NotificationGroup summarizes all retained notifications for one task or session.
@@ -124,30 +145,36 @@ type Notifications interface {
 	Insert(ctx context.Context, n NewNotification, sessionID *int64) (int64, error)
 	// InsertRecipients records unread receipts for an event in the same
 	// write transaction; only, when set, limits a shared installation's
-	// receipts to that account.
+	// receipts to that account. Legacy servers and personal mode.
 	InsertRecipients(ctx context.Context, id, ownerID int64, only *int64) error
-	// ForDelivery returns ErrNotFound when the user has no unread receipt for id.
-	ForDelivery(ctx context.Context, userID, id int64) (Notification, error)
+	// InsertScope records id's delivery scope.
+	InsertScope(ctx context.Context, id int64, scope NotificationScope) error
+	// InsertTeamRecipients records unread receipts for a scoped event: its
+	// team's active human members who see it (Team, or its private owner)
+	// and whose filter allows the event.
+	InsertTeamRecipients(ctx context.Context, id int64) error
+	// ForDelivery returns ErrNotFound when the user has no unread receipt for
+	// id (or, with v, id is not visible to v).
+	ForDelivery(ctx context.Context, userID, id int64, v *InboxViewer) (Notification, error)
 	// List returns up to limit entries, newest first, with id < beforeID
-	// when set, only of group key when set. own keeps only the entries
-	// userID received (a Teams v1 request, #900) in List, After, ReadState
-	// and Groups.
-	List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string, own bool) ([]Notification, error)
+	// when set, only of group key when set. v keeps only the entries
+	// visible to that viewer in every read and write below.
+	List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string, v *InboxViewer) ([]Notification, error)
 	// After returns up to limit entries with id > after, ascending; newest
 	// takes the newest ones in the same order.
-	After(ctx context.Context, userID, after int64, limit int, newest, own bool) ([]Notification, error)
-	// ReadState returns the newest event id and UnreadCount.
-	ReadState(ctx context.Context, userID int64, own bool) (latestID int64, unread int, err error)
+	After(ctx context.Context, userID, after int64, limit int, newest bool, v *InboxViewer) ([]Notification, error)
+	// ReadState returns the newest (visible) event id and UnreadCount.
+	ReadState(ctx context.Context, userID int64, v *InboxViewer) (latestID int64, unread int, err error)
 	// Groups aggregates entries with id <= upToID before the cursor/limit.
 	// unreadOnly keeps groups with unread entries and groups currently
 	// needing input.
-	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64, unreadOnly, own bool) ([]NotificationGroup, error)
+	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64, unreadOnly bool, v *InboxViewer) ([]NotificationGroup, error)
 	// UnreadCount counts groups (not entries) with unread entries.
-	UnreadCount(ctx context.Context, userID int64) (int, error)
-	MarkRead(ctx context.Context, userID, upTo int64) error
-	MarkGroupsRead(ctx context.Context, userID int64, groupKeys []string) error
+	UnreadCount(ctx context.Context, userID int64, v *InboxViewer) (int, error)
+	MarkRead(ctx context.Context, userID, upTo int64, v *InboxViewer) error
+	MarkGroupsRead(ctx context.Context, userID int64, groupKeys []string, v *InboxViewer) error
 	// UnreadKeys returns the distinct group keys with unread entries, sorted.
-	UnreadKeys(ctx context.Context, userID int64) ([]string, error)
+	UnreadKeys(ctx context.Context, userID int64, v *InboxViewer) ([]string, error)
 	// Prune deletes entries created before t.
 	Prune(ctx context.Context, before time.Time) (int64, error)
 	// Waiting lists external sessions needing input with no entry <= upToID.
