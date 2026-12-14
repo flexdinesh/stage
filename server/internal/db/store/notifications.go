@@ -84,6 +84,10 @@ type NewNotification struct {
 	ProjectTitle *string
 	URL          string
 	ObservedAt   *time.Time // observation time for created_at
+	// Recipient, when set, is the one account that may receive the entry:
+	// a notification derived from a run's live session on a Teams v1
+	// server (#900). nil: every account the installation's mode selects.
+	Recipient *int64
 }
 
 // NotificationGroup summarizes all retained notifications for one task or session.
@@ -118,22 +122,26 @@ type WaitingSession struct {
 type Notifications interface {
 	// Insert stores n with its resolved session identity and returns its id.
 	Insert(ctx context.Context, n NewNotification, sessionID *int64) (int64, error)
-	// InsertRecipients records unread receipts for an event in the same write transaction.
-	InsertRecipients(ctx context.Context, id, ownerID int64) error
+	// InsertRecipients records unread receipts for an event in the same
+	// write transaction; only, when set, limits a shared installation's
+	// receipts to that account.
+	InsertRecipients(ctx context.Context, id, ownerID int64, only *int64) error
 	// ForDelivery returns ErrNotFound when the user has no unread receipt for id.
 	ForDelivery(ctx context.Context, userID, id int64) (Notification, error)
 	// List returns up to limit entries, newest first, with id < beforeID
-	// when set, only of group key when set.
-	List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string) ([]Notification, error)
+	// when set, only of group key when set. own keeps only the entries
+	// userID received (a Teams v1 request, #900) in List, After, ReadState
+	// and Groups.
+	List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string, own bool) ([]Notification, error)
 	// After returns up to limit entries with id > after, ascending; newest
 	// takes the newest ones in the same order.
-	After(ctx context.Context, userID, after int64, limit int, newest bool) ([]Notification, error)
+	After(ctx context.Context, userID, after int64, limit int, newest, own bool) ([]Notification, error)
 	// ReadState returns the newest event id and UnreadCount.
-	ReadState(ctx context.Context, userID int64) (latestID int64, unread int, err error)
+	ReadState(ctx context.Context, userID int64, own bool) (latestID int64, unread int, err error)
 	// Groups aggregates entries with id <= upToID before the cursor/limit.
 	// unreadOnly keeps groups with unread entries and groups currently
 	// needing input.
-	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64, unreadOnly bool) ([]NotificationGroup, error)
+	Groups(ctx context.Context, userID int64, limit int, cursor *NotificationCursor, upToID int64, unreadOnly, own bool) ([]NotificationGroup, error)
 	// UnreadCount counts groups (not entries) with unread entries.
 	UnreadCount(ctx context.Context, userID int64) (int, error)
 	MarkRead(ctx context.Context, userID, upTo int64) error

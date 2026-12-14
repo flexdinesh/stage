@@ -43,15 +43,16 @@ func (r notifications) Insert(ctx context.Context, n store.NewNotification, sid 
 	return id, err
 }
 
-func (r notifications) InsertRecipients(ctx context.Context, id, ownerID int64) error {
+func (r notifications) InsertRecipients(ctx context.Context, id, ownerID int64, only *int64) error {
 	_, err := r.Exec(ctx, `INSERT INTO notification_recipients(notification_id, user_id)
 SELECT n.id, u.id FROM notifications n CROSS JOIN installation_access a CROSS JOIN users u
 LEFT JOIN notification_preferences p ON p.user_id = u.id
 WHERE n.id = $1 AND a.id = 1 AND (
   (a.mode = 'personal' AND u.id = $2) OR
   (a.mode <> 'personal' AND u.email IS NOT NULL AND u.status = 'active'
+    AND ($3 IS NULL OR u.id = $3)
     AND (p.user_id IS NULL AND n.event <> 'schedule_started' OR n.event IN (SELECT value FROM json_each(p.notify_events))))
-)`, id, ownerID)
+)`, id, ownerID, only)
 	return err
 }
 
@@ -62,14 +63,15 @@ WHERE r.user_id = $1 AND r.notification_id = $2 AND r.read_at IS NULL`, userID, 
 	return n, notFound(err)
 }
 
-func (r notifications) List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string) ([]store.Notification, error) {
+func (r notifications) List(ctx context.Context, userID int64, limit int, beforeID *int64, key *string, own bool) ([]store.Notification, error) {
 	rows, err := r.Query(ctx, `SELECT `+notificationColumns+`
 FROM notifications n`+notificationJoins+`
 LEFT JOIN notification_recipients r ON r.notification_id = n.id AND r.user_id = $4
 WHERE ($2 IS NULL OR n.id < $2)
   AND ($3 IS NULL OR (`+notificationKeySQL+`) = $3)
+  AND (NOT $5 OR r.notification_id IS NOT NULL)
 ORDER BY n.id DESC
-LIMIT $1`, limit, beforeID, key, userID)
+LIMIT $1`, limit, beforeID, key, userID, own)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +85,7 @@ func scanNotification(row rowScanner) (store.Notification, error) {
 	return n, err
 }
 
-func (r notifications) After(ctx context.Context, userID, after int64, limit int, newest bool) ([]store.Notification, error) {
+func (r notifications) After(ctx context.Context, userID, after int64, limit int, newest, own bool) ([]store.Notification, error) {
 	order := "ASC"
 	if newest {
 		order = "DESC"
@@ -91,9 +93,9 @@ func (r notifications) After(ctx context.Context, userID, after int64, limit int
 	rows, err := r.Query(ctx, `SELECT `+notificationColumns+`
 FROM notifications n`+notificationJoins+`
 LEFT JOIN notification_recipients r ON r.notification_id = n.id AND r.user_id = $3
-WHERE n.id > $1
+WHERE n.id > $1 AND (NOT $4 OR r.notification_id IS NOT NULL)
 ORDER BY n.id `+order+`
-LIMIT $2`, after, limit, userID)
+LIMIT $2`, after, limit, userID, own)
 	if err != nil {
 		return nil, err
 	}
@@ -110,12 +112,13 @@ const unreadNotificationCountSQL = `SELECT count(DISTINCT ` + notificationKeySQL
 FROM notification_recipients r JOIN notifications n ON n.id = r.notification_id
 WHERE r.user_id = $1 AND r.read_at IS NULL`
 
-func (r notifications) ReadState(ctx context.Context, userID int64) (latestID int64, unread int, err error) {
-	err = r.QueryRow(ctx, `SELECT COALESCE(max(id), 0), (`+unreadNotificationCountSQL+`) FROM notifications`, userID).Scan(&latestID, &unread)
+func (r notifications) ReadState(ctx context.Context, userID int64, own bool) (latestID int64, unread int, err error) {
+	err = r.QueryRow(ctx, `SELECT COALESCE(max(id), 0), (`+unreadNotificationCountSQL+`) FROM notifications
+WHERE NOT $2 OR id IN (SELECT notification_id FROM notification_recipients WHERE user_id = $1)`, userID, own).Scan(&latestID, &unread)
 	return
 }
 
-func (r notifications) Groups(ctx context.Context, userID int64, limit int, cursor *store.NotificationCursor, upToID int64, unreadOnly bool) ([]store.NotificationGroup, error) {
+func (r notifications) Groups(ctx context.Context, userID int64, limit int, cursor *store.NotificationCursor, upToID int64, unreadOnly, own bool) ([]store.NotificationGroup, error) {
 	var waiting *bool
 	var beforeID *int64
 	if cursor != nil {
@@ -126,7 +129,7 @@ WITH keyed AS (
   SELECT n.id, r.notification_id IS NOT NULL AND r.read_at IS NULL AS unread, `+notificationKeySQL+` AS group_key
   FROM notifications n
   LEFT JOIN notification_recipients r ON r.notification_id = n.id AND r.user_id = $5
-  WHERE n.id <= $4
+  WHERE n.id <= $4 AND (NOT $7 OR r.notification_id IS NOT NULL)
 ), grouped AS (
   SELECT group_key, max(id) AS id, count(*) AS event_count,
     count(*) FILTER (WHERE unread) AS unread_count
@@ -140,7 +143,7 @@ SELECT * FROM resolved
 WHERE (NOT $6 OR unread_count > 0 OR COALESCE(current_state = 'needs_input', false))
   AND ($2 IS NULL OR (COALESCE(current_state = 'needs_input', false), id) < ($2, $3))
 ORDER BY COALESCE(current_state = 'needs_input', false) DESC, id DESC
-LIMIT $1`, limit, waiting, beforeID, upToID, userID, unreadOnly)
+LIMIT $1`, limit, waiting, beforeID, upToID, userID, unreadOnly, own)
 	if err != nil {
 		return nil, err
 	}

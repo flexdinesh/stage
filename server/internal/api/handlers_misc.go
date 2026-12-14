@@ -99,6 +99,30 @@ func (s *server) sessionWorkspace(ctx context.Context, ref db.SessionRef, mode e
 	return o, db.ProjectBinding{ConnectionID: ref.ConnectionID, ExternalProjectID: p.ID, Workspace: p.WorkspaceRoot}, nil
 }
 
+// sessionContextAllowed admits a session context read (#900). With
+// restricted live session access the caller needs LiveRead on the session
+// (its owning attempt's initiator, or the initiator's agents), or must be
+// the agent inside it: a worker-gateway machine agent naming a session of
+// its own registration. Anything else, an unowned session included, is
+// db.ErrSessionUnavailable.
+func (s *server) sessionContextAllowed(ctx context.Context, ref db.SessionRef) error {
+	_, _, err := s.Store.AuthorizeLiveSession(ctx, ref, db.LiveRead)
+	var hidden *db.UnavailableError
+	if err == nil || !errors.As(err, &hidden) {
+		return err
+	}
+	actor, _ := principal.From(ctx)
+	machine, scoped := db.ScopedMachine(ctx)
+	if actor.Kind != principal.Agent || actor.AccountID != 0 || actor.MachineID == 0 || !scoped || machine != actor.MachineID {
+		return err
+	}
+	c, cerr := s.Store.GetHarnessConnection(ctx, ref.ConnectionID)
+	if cerr != nil || c.MachineID != machine {
+		return err
+	}
+	return nil
+}
+
 // Resolve an owner entirely from Stage: the task the session runs, else the
 // task it claimed. Observe only an explicitly named unowned session.
 func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
@@ -107,6 +131,9 @@ func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
+	if err := s.sessionContextAllowed(ctx, ref); err != nil {
+		return err
+	}
 	out := struct {
 		UnavailableReason string          `json:"unavailableReason,omitempty"`
 		Workspace         string          `json:"workspace,omitempty"`
@@ -126,7 +153,7 @@ func (s *server) sessionContext(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		shaped := s.task(t)
+		shaped := s.task(r.Context(), t)
 		out.Task = &shaped
 		p = s.projectView(p)
 		out.Project = &p

@@ -73,7 +73,16 @@ func (s *server) resolveActionSite(r *http.Request, target execution.ActionTarge
 			return site, err
 		}
 		if task.Session == nil || task.Session.ConnectionID != task.Connection() {
-			return site, fmt.Errorf("%w: the task has no linked session", db.ErrNotFound)
+			return site, s.noLinkedSession(ctx)
+		}
+		// Listing reads the live session, running acts on it (#900):
+		// decided before any adapter is reached.
+		right := db.LiveInteract
+		if r.Method == http.MethodGet {
+			right = db.LiveRead
+		}
+		if _, _, err := s.Store.AuthorizeLiveSession(ctx, *task.Session, right); err != nil {
+			return site, err
 		}
 		site.connectionID, site.taskID, site.request.Session = task.Connection(), task.ID, task.Session
 		if pin := task.WorkspacePin; pin != nil {
@@ -115,6 +124,20 @@ func (s *server) resolveActionSite(r *http.Request, target execution.ActionTarge
 	}
 	site.adapter, err = s.Engine.Connections.Adapter(conn.ID)
 	return site, actionError(err)
+}
+
+// noLinkedSession answers a session action on a task without its linked
+// session: 404, the same session_unavailable a hidden session gets when
+// live session access is restricted.
+func (s *server) noLinkedSession(ctx context.Context) error {
+	restricted, err := s.Store.LiveRestricted(ctx)
+	if err != nil {
+		return err
+	}
+	if restricted {
+		return db.ErrSessionUnavailable
+	}
+	return fmt.Errorf("%w: the task has no linked session", db.ErrNotFound)
 }
 
 func (s *server) projectActionWorkspace(ctx context.Context, site actionSite) (*execution.ActionWorkspace, error) {

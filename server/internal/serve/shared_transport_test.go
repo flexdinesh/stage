@@ -466,7 +466,7 @@ func mcpText(result *mcp.CallToolResult) string {
 }
 
 func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
-	sharedWorkerReadinessAndPrivateGateway(t, serve.Run)
+	sharedWorkerReadinessAndPrivateGateway(t, serve.Run, 200)
 }
 
 // On a Teams v1 server a machine agent's team derives from its
@@ -474,7 +474,9 @@ func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
 // work, a matching selector is accepted, and any other is refused. It sees
 // only its own registration (#893), never the server's local machine.
 func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
-	gw := sharedWorkerReadinessAndPrivateGateway(t, serve.RunTeams)
+	// A machine agent carries no account, so on Teams it reads no live
+	// session (#900): the run's requests are as absent as a hidden session.
+	gw := sharedWorkerReadinessAndPrivateGateway(t, serve.RunTeams, 404)
 	// The default team is a fresh installation's first team (#888).
 	for header, want := range map[string]int{"1": 200, "9999": 403, "abc": 400} {
 		(transportRequest{method: "GET", path: "/api/projects", headers: http.Header{api.TeamHeader: {header}}}).send(t, gw.HTTP, "http://stage", want, nil)
@@ -487,7 +489,7 @@ func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
 	(transportRequest{method: "GET", path: "/api/machines/1"}).send(t, gw.HTTP, "http://stage", 403, nil)
 }
 
-func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc) *client.Client {
+func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc, liveRead int) *client.Client {
 	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
@@ -572,9 +574,10 @@ func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc) *client.C
 	} {
 		restricted.send(t, gw.HTTP, "http://stage", 403, nil)
 	}
-	// Only people answer a session's requests; agents still list them (ADR 0021).
+	// Only people answer a session's requests; agents still list them (ADR
+	// 0021), except a machine agent on Teams (liveRead, #900).
 	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 403, nil)
-	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", 200, nil)
+	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", liveRead, nil)
 	(transportRequest{method: "GET", path: api.GatewayPrefix + "/api/projects"}).send(t, gw.HTTP, "http://stage", 404, nil)
 	(transportRequest{method: "GET", path: "/api/me"}).send(t, gw.HTTP, "http://stage", 403, nil)
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, nil)

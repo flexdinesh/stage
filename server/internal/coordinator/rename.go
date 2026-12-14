@@ -61,6 +61,15 @@ func (s *Service) RenameSession(ctx context.Context, id int64) {
 		return
 	}
 	ref := *t.Session
+	// Only a caller who may interact with the live session renames it
+	// (#900): another member's title edit leaves the session as it is.
+	if _, _, err := s.store.AuthorizeLiveSession(ctx, ref, db.LiveInteract); err != nil {
+		var hidden *db.UnavailableError
+		if !errors.As(err, &hidden) {
+			s.log.Warn("rename session: authorize", "task", id, "err", err)
+		}
+		return
+	}
 	skipped, err := s.renameSession(ctx, ref, t.Title)
 	if skipped || err == nil {
 		return

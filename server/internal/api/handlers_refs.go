@@ -106,6 +106,15 @@ func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
 		}
 		out.TaskID = &t.ID
 		out.Session = t.Session
+		if t.Session != nil {
+			// The session is its attempt initiator's on Teams v1 (#900).
+			var c liveRefs
+			c.ref(t.Session)
+			c.attempt(t.ID, t.LaunchAttempt)
+			if view := s.liveView(ctx, c); !view.Attempt(t.ID, t.LaunchAttempt) || !view.Ref(t.Session) {
+				out.Session = nil
+			}
+		}
 	case refs.KindTree:
 		t, err := s.Store.GetTree(ctx, ref.TreeID)
 		if err != nil {

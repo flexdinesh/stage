@@ -102,7 +102,7 @@ func (s *server) createTree(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusCreated, s.treeDetail(tree))
+	writeJSON(w, http.StatusCreated, s.treeDetail(r.Context(), tree))
 	return nil
 }
 
@@ -131,7 +131,7 @@ func (s *server) writeTree(w http.ResponseWriter, r *http.Request, status int, i
 	if err != nil {
 		return err
 	}
-	writeJSON(w, status, s.treeDetail(tree))
+	writeJSON(w, status, s.treeDetail(r.Context(), tree))
 	return nil
 }
 
@@ -294,7 +294,7 @@ func (s *server) addToTree(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.treeDetail(tree))
+	writeJSON(w, http.StatusOK, s.treeDetail(r.Context(), tree))
 	return nil
 }
 
@@ -340,7 +340,7 @@ func (s *server) startTree(w http.ResponseWriter, r *http.Request) error {
 			failed = append(failed, treeStartError{TaskID: taskID, Error: err.Error()})
 			continue
 		}
-		started = append(started, s.task(task))
+		started = append(started, s.task(r.Context(), task))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"started": started, "errors": failed})
 	return nil

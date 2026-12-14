@@ -255,7 +255,7 @@ func (s *server) respondRequest(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.task(t))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), t))
 	return nil
 }
 
@@ -282,6 +282,6 @@ func (s *server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.task(t))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), t))
 	return nil
 }

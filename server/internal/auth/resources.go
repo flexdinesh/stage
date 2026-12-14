@@ -545,6 +545,9 @@ type AccessLoss struct {
 	// is unknown (a legacy run).
 	ActiveRuns  []store.ActiveRun
 	Disposition Disposition
+	// Handles are the affected runs' opaque handles (#900), in ActiveRuns
+	// order; set by RevokeGrant.
+	Handles []string
 }
 
 // Empty reports that nobody lost use.

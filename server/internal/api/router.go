@@ -15,6 +15,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/coordinator"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/execution"
@@ -133,11 +134,14 @@ var queryRoutes = map[string]bool{
 // convertedRoutes are the product routes whose data is team-scoped (ADR
 // 0033): tasks, trees and schedules, read and changed under the request's
 // work viewer (#896), their evidence and references (#897), and the team
-// catalog (#895), and direct starts with the capabilities and connection
-// resolution a start needs (#898), authorized at their destination. Run
-// control, live sessions, targets and session actions stay unconverted
-// until their slices (#899, #900) and admit only the default team, still
-// behind the visibility guard (workGuard).
+// catalog (#895), direct starts with the capabilities and connection
+// resolution a start needs (#898), authorized at their destination, and
+// live sessions (#900): activity, requests, queue, messages, attempt
+// sessions, session actions, session context, launch links, task stop
+// and discard, decided per run attempt (the initiator reads and
+// interacts, their agents read, the registration's owner only stops),
+// and tree targets on usable connections. Routes not listed admit only
+// the default team, still behind the visibility guard (workGuard).
 var convertedRoutes = map[string]bool{
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -187,6 +191,26 @@ var convertedRoutes = map[string]bool{
 	"POST /api/schedules/{id}/resume-automation":       true,
 	"GET /api/connections/{connectionId}/capabilities": true,
 	"GET /api/connections/resolve":                     true,
+	// Live sessions (#900): each operation is authorized on the run
+	// attempt that owns the session before any adapter is reached.
+	"GET /api/tasks/{id}/activity":                              true,
+	"GET /api/tasks/{id}/requests":                              true,
+	"POST /api/tasks/{id}/requests/{rid}":                       true,
+	"GET /api/tasks/{id}/queue":                                 true,
+	"DELETE /api/tasks/{id}/queue/{qid}":                        true,
+	"POST /api/tasks/{id}/queue/{qid}/steer":                    true,
+	"PATCH /api/tasks/{id}/queue/{qid}":                         true,
+	"POST /api/tasks/{id}/queue/{qid}/move":                     true,
+	"POST /api/tasks/{id}/messages":                             true,
+	"GET /api/tasks/{id}/sessions/{attempt}":                    true,
+	"POST /api/tasks/{id}/stop":                                 true,
+	"POST /api/tasks/{id}/discard-run":                          true,
+	"POST /api/tasks/{id}/launch-link/preview":                  true,
+	"POST /api/tasks/{id}/launch-link":                          true,
+	"GET /api/tasks/{id}/actions":                               true,
+	"POST /api/tasks/{id}/actions/{action}":                     true,
+	"GET /api/connections/{connectionId}/sessions/{id}/context": true,
+	"POST /api/trees/{id}/target":                               true,
 	// Evidence and references (#897): journals, images and refs follow the
 	// visibility of the work they belong to.
 	"GET /api/tasks/{id}/journal":  true,
@@ -236,6 +260,8 @@ var convertedRoutes = map[string]bool{
 	"DELETE /api/machines/{id}":                                 true,
 	"POST /api/machines/{id}/ping":                              true,
 	"POST /api/machines/{id}/update":                            true,
+	"GET /api/machines/{id}/runs":                               true,
+	"POST /api/machines/{id}/runs/{handle}/stop":                true,
 	"GET /api/harnesses":                                        true,
 	"GET /api/harnesses/{kind}/status":                          true,
 	"PUT /api/harnesses/{kind}/settings":                        true,
@@ -418,6 +444,11 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("DELETE /api/machines/{id}", s.guardMachine(needOwner, s.removeMachine))
 	h("POST /api/machines/{id}/ping", s.guardMachine(needManage, s.pingMachine))
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))
+	if s.Teams.Enabled() {
+		// The registration owner's run list and stop (#900).
+		agent("GET /api/machines/{id}/runs", s.listMachineRuns)
+		agent("POST /api/machines/{id}/runs/{handle}/stop", s.stopMachineRun)
+	}
 	mux.Handle("POST /api/worker/join", s.worker(false, true, false, s.joinWorker))
 	mux.Handle("GET /api/worker/machine", s.worker(true, true, true, s.workerMachine))
 	mux.Handle("GET /api/worker/channel", s.worker(true, false, true, s.workerChannelStream))
@@ -707,6 +738,7 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var answered *db.AlreadyAnsweredError
 	var held *db.ClaimHeldError
 	var denied *db.ForbiddenError
+	var gone *db.UnavailableError
 	switch {
 	case errors.As(err, &denied):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": denied.Msg, "code": denied.Code})
@@ -736,6 +768,10 @@ func (s *server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": invalid.Msg, "code": invalid.Code})
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, invalid.Msg)
+	case errors.As(err, &gone):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": gone.Msg, "code": gone.Code})
+	case errors.Is(err, coordinator.ErrStopFailed):
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": coordinator.ErrStopFailed.Error(), "code": "stop_failed"})
 	case errors.Is(err, db.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &changed):

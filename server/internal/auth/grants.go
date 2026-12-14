@@ -2,7 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -361,41 +365,111 @@ func (s *Service) ownGrants(ctx context.Context, tx db.ResourceTx, t target) (in
 	return len(gs), err
 }
 
+// RevocationImpact is what revoking one grant would do now, for its owner
+// to decide (#900, for #908): the active runs that would lose their
+// destination access as opaque handles, never their work, and a revision
+// bound to the team, resource, grant and those runs. A revocation with a
+// disposition must carry the current revision.
+type RevocationImpact struct {
+	Revision string
+	Loss     AccessLoss
+	// Handles are the affected runs' opaque handles, in Loss.ActiveRuns
+	// order.
+	Handles []string
+}
+
+// ImpactStaleError refuses a revocation whose disposition was decided on
+// an impact that no longer holds (or carried none): refresh it and decide
+// again. Nothing changed.
+type ImpactStaleError struct{ Impact RevocationImpact }
+
+func (e *ImpactStaleError) Error() string {
+	return "The runs this access affects changed. Review them and choose again."
+}
+
+// impactRevision binds an impact to its team, resource, grant and affected
+// run handles.
+func impactRevision(team int64, res Resource, grantID int64, handles []string) string {
+	sorted := slices.Clone(handles)
+	slices.Sort(sorted)
+	h := sha256.New()
+	fmt.Fprintf(h, "stage-revocation-impact/v1|%d|%s|%d|%d", team, res.Kind, res.ID, grantID)
+	for _, x := range sorted {
+		fmt.Fprintf(h, "|%s", x)
+	}
+	return "imp_" + base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:18])
+}
+
+// revocationImpact computes revoking grantID of t inside the owner's write.
+func revocationImpact(ctx context.Context, tx db.ResourceTx, f facts, rf resourceFacts, t target, team int64, res Resource, grantID int64) (*store.ResourceGrant, RevocationImpact, error) {
+	var found *store.ResourceGrant
+	for _, g := range rf.grants(t) {
+		if g.ID == grantID {
+			found = &g
+			break
+		}
+	}
+	if found == nil {
+		return nil, RevocationImpact{}, ErrGrantUnavailable
+	}
+	members, err := memberScopes(ctx, tx.Access(), f.state, rf.installation, team)
+	if err != nil {
+		return nil, RevocationImpact{}, err
+	}
+	next := rf.without(t, grantID)
+	l, err := accessLoss(ctx, tx.Scopes(), team, t.machine(), rf.uses(t.machine(), members), next.uses(t.machine(), members))
+	if err != nil {
+		return nil, RevocationImpact{}, err
+	}
+	handles, err := db.RunHandles(ctx, tx, l.ActiveRuns)
+	if err != nil {
+		return nil, RevocationImpact{}, err
+	}
+	return found, RevocationImpact{Revision: impactRevision(team, res, grantID, handles), Loss: l, Handles: handles}, nil
+}
+
+// GrantImpact previews revoking one of res's own grants for its owner in
+// person: who would lose use and which active runs (opaque handles) would
+// lose their destination access, with the impact revision a disposition
+// must carry. It changes no grant; affected attempts get a run handle.
+func (s *Service) GrantImpact(ctx context.Context, actor Actor, team int64, res Resource, grantID int64) (RevocationImpact, error) {
+	var out RevocationImpact
+	err := s.ownerWrite(ctx, actor, team, res, func(tx db.ResourceTx, f facts, rf resourceFacts, t target) error {
+		_, impact, err := revocationImpact(ctx, tx, f, rf, t, team, res, grantID)
+		out = impact
+		return err
+	})
+	return out, err
+}
+
 // RevokeGrant deletes one of res's own grants as the owner and returns who
 // actually lost use, computed from the remaining grants inside the commit.
 // When active runs would lose their destination access and disposition is
-// none, it changes nothing and returns *DispositionRequiredError. The
-// disposition is carried in the result for #900, which acts on it after
-// commit; nothing here stops a run.
-func (s *Service) RevokeGrant(ctx context.Context, actor Actor, team int64, res Resource, grantID int64, disposition Disposition) (AccessLoss, error) {
+// none, it changes nothing and returns *DispositionRequiredError. A
+// disposition must carry impact, the current GrantImpact revision, else it
+// changes nothing and returns *ImpactStaleError. In the same commit the
+// disposition is recorded on every affected attempt (#900): finish keeps
+// the run under its initiator's control, stop enters a pending stop that
+// fences interaction and further dispatch, which the caller sends after
+// commit. Fresh launches are blocked by the start checks either way.
+func (s *Service) RevokeGrant(ctx context.Context, actor Actor, team int64, res Resource, grantID int64, disposition Disposition, impact string) (AccessLoss, error) {
 	if _, err := ParseDisposition(string(disposition)); err != nil {
 		return AccessLoss{}, err
 	}
 	var loss AccessLoss
 	err := s.ownerWriteTx(ctx, actor, team, res, true, func(tx db.ResourceTx, f facts, rf resourceFacts, t target) error {
-		var found *store.ResourceGrant
-		for _, g := range rf.grants(t) {
-			if g.ID == grantID {
-				found = &g
-				break
-			}
-		}
-		if found == nil {
-			return ErrGrantUnavailable
-		}
-		r := tx.Access()
-		members, err := memberScopes(ctx, r, f.state, rf.installation, team)
+		found, current, err := revocationImpact(ctx, tx, f, rf, t, team, res, grantID)
 		if err != nil {
 			return err
 		}
-		next := rf.without(t, grantID)
-		l, err := accessLoss(ctx, tx.Scopes(), team, t.machine(), rf.uses(t.machine(), members), next.uses(t.machine(), members))
-		if err != nil {
-			return err
+		l := current.Loss
+		if disposition != DispositionNone && impact != current.Revision {
+			return &ImpactStaleError{Impact: current}
 		}
 		if len(l.ActiveRuns) > 0 && disposition == DispositionNone {
 			return &DispositionRequiredError{ActiveRuns: len(l.ActiveRuns)}
 		}
+		r := tx.Access()
 		action := "machine_grant_revoked"
 		if t.conn != nil {
 			action = "connection_grant_revoked"
@@ -410,7 +484,12 @@ func (s *Service) RevokeGrant(ctx context.Context, actor Actor, team int64, res 
 		if err := auditTeam(ctx, r, s.now(), action, &by, found.GranteeUserID, nil, &team); err != nil {
 			return err
 		}
-		l.Cause, l.Disposition = LossGrantRevoked, disposition
+		if disposition != DispositionNone && len(l.ActiveRuns) > 0 {
+			if err := db.RecordRunDispositions(ctx, tx, l.ActiveRuns, string(disposition), by, s.now()); err != nil {
+				return err
+			}
+		}
+		l.Cause, l.Disposition, l.Handles = LossGrantRevoked, disposition, current.Handles
 		loss = l
 		return nil
 	})

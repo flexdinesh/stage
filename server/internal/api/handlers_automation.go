@@ -47,7 +47,7 @@ func (s *server) resumeAutomation(kind db.WorkKind) func(http.ResponseWriter, *h
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, s.task(task))
+		writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 		return nil
 	}
 }

@@ -17,12 +17,15 @@ func (s *Service) DiscardRun(ctx context.Context, id int64, in db.DiscardRunInpu
 	}
 	unlock := s.lock(id)
 	defer unlock()
+	t, err := s.store.GetTask(ctx, id)
+	if err != nil {
+		return db.DiscardRunResult{}, err
+	}
+	if err := s.authorizeDiscard(ctx, t, in); err != nil {
+		return db.DiscardRunResult{}, err
+	}
 	stopped := false
 	if in.Stop {
-		t, err := s.store.GetTask(ctx, id)
-		if err != nil {
-			return db.DiscardRunResult{}, err
-		}
 		if t.State.Active() && t.State != db.StateLaunching && t.Session != nil && t.LaunchAttempt == in.Attempt && t.AcceptanceID == nil && (t.AgentRun == nil || !t.AgentRun.Active) {
 			if err := s.Stop(ctx, t); err != nil {
 				return db.DiscardRunResult{}, err
@@ -35,4 +38,22 @@ func (s *Service) DiscardRun(ctx context.Context, id int64, in db.DiscardRunInpu
 		s.publish(ctx, id, db.StateBacklog, r.Change)
 	}
 	return r, err
+}
+
+// authorizeDiscard: discarding a live run interrupts its live session
+// (#900). A running or needs_input run of a person's session needs ctx's
+// LiveInteract on it (its initiator); a stop also needs LiveStop. A run
+// with no live session (launching, an agent claim, a terminal run) keeps
+// the visible-work rules.
+func (s *Service) authorizeDiscard(ctx context.Context, t db.Task, in db.DiscardRunInput) error {
+	if t.State != db.StateRunning && t.State != db.StateNeedsInput || t.Session == nil || t.AgentRun != nil && t.AgentRun.Active {
+		return nil
+	}
+	if _, _, err := s.store.AuthorizeLiveSession(ctx, *t.Session, db.LiveInteract); err != nil {
+		return err
+	}
+	if in.Stop {
+		return s.store.AuthorizeLiveAttempt(ctx, t.ID, t.LaunchAttempt, t.Session.ConnectionID, db.LiveStop)
+	}
+	return nil
 }

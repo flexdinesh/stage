@@ -138,6 +138,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	84: {{"scope tables empty; scopes stay in one team, private work owned, grants and identities unique per team", seedV0084Work, checkV0084TeamScopes}},
 	85: {{"legacy rows map to the default team as team work; legacy machines to user 1 with one legacy grant; rerun unchanged", seedV0085Legacy, checkV0085Populated}},
 	86: {{"existing attempts keep no team; a claim records an existing team", seedV0086Attempt, checkV0086AttemptTeam}},
+	87: {{"existing attempts keep no handle or stop state; handles unique, states checked", seedV0087Attempts, checkV0087RunStop}},
 }
 
 // checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key

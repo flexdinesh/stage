@@ -84,7 +84,18 @@ func TagForKey(key string) string {
 	return ""
 }
 
-// InsertNotification stores n and its unread receipts, and returns the event ID.
+// ownInbox reports whether ctx reads only the entries its account
+// received: a Teams v1 request on a shared installation (#900), where a
+// notification derived from a run's live session reaches only the run's
+// initiator. Legacy servers, background work and personal mode read every
+// entry, as before.
+func ownInbox(ctx context.Context, tx store.Tx) (bool, error) {
+	_, scoped, err := liveScoped(ctx, tx)
+	return scoped, err
+}
+
+// InsertNotification stores n and its unread receipts (n.Recipient's only,
+// when set), and returns the event ID.
 func (s *Store) InsertNotification(ctx context.Context, n NewNotification) (int64, error) {
 	return write(ctx, s, func(tx store.Tx) (int64, error) {
 		var sid *int64
@@ -100,7 +111,7 @@ func (s *Store) InsertNotification(ctx context.Context, n NewNotification) (int6
 		if err != nil {
 			return 0, err
 		}
-		if err := notifications.InsertRecipients(ctx, id, DefaultUser); err != nil {
+		if err := notifications.InsertRecipients(ctx, id, DefaultUser, n.Recipient); err != nil {
 			return 0, err
 		}
 		return id, nil
@@ -115,33 +126,50 @@ func (s *Store) NotificationForDelivery(ctx context.Context, id int64) (Notifica
 }
 
 // ListNotifications returns up to limit entries, newest first, with id <
-// beforeID when beforeID is set.
+// beforeID when beforeID is set (only received ones: ownInbox).
 func (s *Store) ListNotifications(ctx context.Context, limit int, beforeID *int64) ([]Notification, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Notification, error) {
-		return tx.Notifications().List(ctx, ActingUser(ctx), limit, beforeID, nil)
+		own, err := ownInbox(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		return tx.Notifications().List(ctx, ActingUser(ctx), limit, beforeID, nil, own)
 	})
 }
 
 // ListNotificationHistory pages only events belonging to key.
 func (s *Store) ListNotificationHistory(ctx context.Context, key string, limit int, beforeID *int64) ([]Notification, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Notification, error) {
-		return tx.Notifications().List(ctx, ActingUser(ctx), limit, beforeID, &key)
+		own, err := ownInbox(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		return tx.Notifications().List(ctx, ActingUser(ctx), limit, beforeID, &key, own)
 	})
 }
 
 // NotificationsAfter returns up to limit entries with id > after in ascending
-// order: the oldest ones, or with newest the newest ones.
+// order: the oldest ones, or with newest the newest ones (only received
+// ones: ownInbox).
 func (s *Store) NotificationsAfter(ctx context.Context, after int64, limit int, newest bool) ([]Notification, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Notification, error) {
-		return tx.Notifications().After(ctx, ActingUser(ctx), after, limit, newest)
+		own, err := ownInbox(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		return tx.Notifications().After(ctx, ActingUser(ctx), after, limit, newest, own)
 	})
 }
 
-// NotificationReadState captures the read boundary before listing groups.
+// NotificationReadState captures the read boundary before listing groups:
+// the newest entry, or under ownInbox the newest received one.
 func (s *Store) NotificationReadState(ctx context.Context) (latestID int64, unread int, err error) {
 	err = s.e.Read(ctx, func(tx store.Tx) error {
-		var err error
-		latestID, unread, err = tx.Notifications().ReadState(ctx, ActingUser(ctx))
+		own, err := ownInbox(ctx, tx)
+		if err != nil {
+			return err
+		}
+		latestID, unread, err = tx.Notifications().ReadState(ctx, ActingUser(ctx), own)
 		return err
 	})
 	return
@@ -150,9 +178,14 @@ func (s *Store) NotificationReadState(ctx context.Context) (latestID int64, unre
 // ListNotificationGroups aggregates before applying the cursor/limit. upToID
 // prevents a racing insert from being included in the initial read boundary.
 // unreadOnly keeps unread groups and groups currently needing input.
+// Under ownInbox only received entries group.
 func (s *Store) ListNotificationGroups(ctx context.Context, limit int, cursor *NotificationCursor, upToID int64, unreadOnly bool) ([]NotificationGroup, error) {
 	return read(ctx, s, func(tx store.Tx) ([]NotificationGroup, error) {
-		return tx.Notifications().Groups(ctx, ActingUser(ctx), limit, cursor, upToID, unreadOnly)
+		own, err := ownInbox(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		return tx.Notifications().Groups(ctx, ActingUser(ctx), limit, cursor, upToID, unreadOnly, own)
 	})
 }
 
@@ -194,6 +227,14 @@ func (s *Store) PruneNotifications(ctx context.Context, age time.Duration) (int6
 	return write(ctx, s, func(tx store.Tx) (int64, error) { return tx.Notifications().Prune(ctx, time.Now().Add(-age)) })
 }
 
+// WaitingWithoutNotifications lists untracked sessions needing input with
+// no entry <= upToID. Under ownInbox none: a session no attempt owns is
+// closed (#900).
 func (s *Store) WaitingWithoutNotifications(ctx context.Context, upToID int64) ([]WaitingSession, error) {
-	return read(ctx, s, func(tx store.Tx) ([]WaitingSession, error) { return tx.Notifications().Waiting(ctx, upToID) })
+	return read(ctx, s, func(tx store.Tx) ([]WaitingSession, error) {
+		if own, err := ownInbox(ctx, tx); err != nil || own {
+			return []WaitingSession{}, err
+		}
+		return tx.Notifications().Waiting(ctx, upToID)
+	})
 }

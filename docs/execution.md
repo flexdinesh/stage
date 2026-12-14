@@ -353,6 +353,52 @@ Teams v1 servers only (#899, [api](api.md#automation),
   check and the claim fence keep one spawn and one launch per fire, across
   runners and restarts.
 
+### Live session access
+
+Teams v1 shared servers only (#900, [api](api.md#live-sessions),
+[storage](storage.md#live-session-access)). Legacy servers and personal
+mode skip it.
+
+- **Before the adapter.** The coordinator resolves the task's current
+  session (or the requested attempt's) and authorizes it with
+  `Store.AuthorizeLiveSession` / `AuthorizeLiveAttempt` before any
+  catalog, `Features` or adapter call: reads (requests, queue, activity,
+  action lists) need `LiveRead`, writes (answers, messages, queue edits,
+  session actions, link repair) `LiveInteract`. Writes recheck that the
+  session still belongs to the task's current attempt. Operation
+  declarations, `execution.As` traits and self-action checks are
+  unchanged.
+- **Who.** The attempt's verified initiator reads and interacts; agents it
+  delegated read; the registration owner may only stop. Attempts without
+  attribution and unowned sessions are closed.
+- **Stop fence.** A recorded stop makes writes `409 run_stopping` and the
+  next checkpoint save refuse, so nothing new reaches the session.
+- **Link repair.** Preview and attach need the initiator and a candidate
+  proven to belong to the attempt: the observed session of the attempt,
+  or a `Correlator` match of the intent's marker.
+- **Rename.** `RenameSession` renames only for an editor who may interact.
+
+### Run stop
+
+Teams v1 shared servers persist every stop (#900, [api](api.md#machine-runs),
+[storage](storage.md#run-stop)).
+
+- **RequestStop.** `Store.RequestStop` records the request (authorized as
+  `CanStopRun`: the initiator, or the registration owner who reads
+  nothing), then `DispatchStop` sends it to that attempt's own current
+  session only: a replaced attempt or an unconfirmed launch stays
+  pending. A declared stop unavailable is `unsupported`; an offline worker
+  (`execution.ErrUnavailable`) or a timeout keeps it `pending`; any other
+  harness error is `failed`; success is `acknowledged`.
+- **Retry after reconnect or restart.** The observation loop
+  (`observe.PollActive`) observes a task first, then `RetryStop` settles a
+  run that ended or retries a pending stop on the same session.
+- **Stopped.** `PublishObservation` settles the attempt's stop when its
+  task leaves an active state; only then does the stop read `stopped`.
+- **Revocation.** `auth.Service.RevokeGrant` records the owner's choice on
+  every affected attempt in its commit; the API sends stop choices after
+  commit (`dispatchRunStops`), and the loop retries them.
+
 ### Link repair
 
 An optional `LinkResolver` translates a pasted ID, URL or command.

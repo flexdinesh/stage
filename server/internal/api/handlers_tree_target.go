@@ -375,7 +375,12 @@ func (s *server) setTreeTarget(w http.ResponseWriter, r *http.Request) error {
 			return err
 		},
 	}
-	out, err := applyTreeTarget(ctx, serverTargets{s: s, labels: map[int64]string{}}, steps, tree.Tasks, req)
+	// A connection the caller cannot use (#898) is a harness skip.
+	use, err := s.Store.TeamConnectionUse(ctx)
+	if err != nil {
+		return err
+	}
+	out, err := applyTreeTarget(ctx, serverTargets{s: s, labels: map[int64]string{}, use: use}, steps, tree.Tasks, req)
 	if err != nil {
 		return err
 	}
@@ -386,11 +391,16 @@ func (s *server) setTreeTarget(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// serverTargets is the server's targetWorld.
+// serverTargets is the server's targetWorld. use is the caller's
+// connection use.
 type serverTargets struct {
 	s      *server
 	labels map[int64]string
+	use    db.Usable
 }
+
+// errTargetUnusable: the caller cannot use the target connection.
+var errTargetUnusable = errors.New("You cannot use this connection. Choose one you can use.")
 
 func (t serverTargets) machineOf(id int64) int64  { return t.s.Store.ConnectionMachine(id) }
 func (t serverTargets) harnessOf(id int64) string { return t.s.Store.Harness(id) }
@@ -398,6 +408,9 @@ func (t serverTargets) activeConnection(machine int64, harness string) int64 {
 	return t.s.Store.ActiveID(machine, harness)
 }
 func (t serverTargets) usable(ctx context.Context, id int64) error {
+	if !t.use.Has(id) {
+		return errTargetUnusable
+	}
 	return t.s.plannedConnection(ctx, id)
 }
 func (t serverTargets) harnessName(kind string) string { return t.s.registry().Name(kind) }

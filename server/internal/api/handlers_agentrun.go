@@ -50,7 +50,7 @@ func (s *server) claimTask(w http.ResponseWriter, r *http.Request) error {
 		status = http.StatusCreated
 		s.treeChanged()
 	}
-	writeJSON(w, status, claimJSON{Task: s.task(task), Brief: brief, Created: created})
+	writeJSON(w, status, claimJSON{Task: s.task(r.Context(), task), Brief: brief, Created: created})
 	return nil
 }
 
@@ -268,7 +268,7 @@ func (s *server) readyTasks(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := make([]readyTaskJSON, 0, len(list))
 	for _, t := range list {
-		row := readyTaskJSON{taskJSON: s.task(t), ReadySince: readySince(t)}
+		row := readyTaskJSON{taskJSON: s.task(r.Context(), t), ReadySince: readySince(t)}
 		if briefs {
 			if row.Brief, err = s.Engine.Coordinator.ReadyBrief(r.Context(), t); err != nil {
 				return err
@@ -318,7 +318,7 @@ func (s *server) claimNext(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	s.treeChanged()
-	shaped := s.task(task)
+	shaped := s.task(r.Context(), task)
 	writeJSON(w, http.StatusCreated, claimNextJSON{Task: &shaped, Brief: brief, Created: true, Scope: scope})
 	return nil
 }
@@ -371,7 +371,7 @@ func (s *server) reportTask(w http.ResponseWriter, r *http.Request) error {
 			s.Push.OnCompleted(r.Context(), id, *result.AcceptanceID)
 		}
 	}
-	out := reportJSON{Task: s.task(result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired, Superseded: result.Superseded, Replaced: result.Replaced}
+	out := reportJSON{Task: s.task(r.Context(), result.Task), AcceptanceID: result.AcceptanceID, Replayed: result.Replayed, Question: result.Question, ReviewRequired: result.ReviewRequired, Superseded: result.Superseded, Replaced: result.Replaced}
 	switch {
 	case result.Superseded:
 		out.Message = db.SupersededMessage
@@ -405,7 +405,7 @@ func (s *server) attachSession(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -420,7 +420,7 @@ func (s *server) releaseTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -455,7 +455,7 @@ func (s *server) discardRun(w http.ResponseWriter, r *http.Request) error {
 	if !result.Replayed {
 		s.treeChanged()
 	}
-	writeJSON(w, http.StatusOK, discardRunJSON{Task: s.task(result.Task), Replayed: result.Replayed})
+	writeJSON(w, http.StatusOK, discardRunJSON{Task: s.task(r.Context(), result.Task), Replayed: result.Replayed})
 	return nil
 }
 
@@ -467,13 +467,13 @@ type treeBriefJSON struct {
 
 func (s *server) writeTreeBrief(w http.ResponseWriter, r *http.Request, status int, tree db.TreeDetail, brief bool) error {
 	if !brief {
-		writeJSON(w, status, s.treeDetail(tree))
+		writeJSON(w, status, s.treeDetail(r.Context(), tree))
 		return nil
 	}
 	text, err := s.Engine.Coordinator.TreeBrief(r.Context(), tree)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, status, treeBriefJSON{treeDetailJSON: s.treeDetail(tree), Brief: text})
+	writeJSON(w, status, treeBriefJSON{treeDetailJSON: s.treeDetail(r.Context(), tree), Brief: text})
 	return nil
 }

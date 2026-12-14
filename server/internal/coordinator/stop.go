@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -34,4 +35,143 @@ func (s *Service) Stop(ctx context.Context, task db.Task) error {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return s.store.RecordTaskOperation(record, task.ID, *task.Session, "task_stopped", "Stop requested from Stage")
+}
+
+// RunStop is a run's persisted stop as its requester sees it.
+type RunStop struct {
+	Run    db.RunOwner
+	Handle string
+	Stop   db.AttemptStop
+}
+
+// RequestStop persists a stop of attempt n of task id by account by (ADR
+// 0033, #900), authorized as ctx's LiveStop (the initiator, or the
+// registration's owner without reading anything), then dispatches it to
+// that attempt's own session. Offline, a lost acknowledgement or a launch
+// not yet confirmed keep it pending: the observation loop retries it after
+// reconciling. It never targets a replacement attempt. The run is reported
+// stopped only after a terminal observation.
+func (s *Service) RequestStop(ctx context.Context, id int64, n int, by *int64) (RunStop, error) {
+	req, err := s.store.RequestStop(ctx, id, n, by)
+	out := RunStop{Run: req.Run, Handle: req.Handle, Stop: req.Stop}
+	if err != nil {
+		return out, err
+	}
+	if req.Dispatch {
+		st, err := s.DispatchStop(ctx, id, n)
+		out.Stop = st
+		if err != nil {
+			return out, err
+		}
+	}
+	if st, err := s.store.SettleStop(db.WithoutWorkViewer(ctx), id, n); err == nil {
+		out.Stop = st
+	}
+	return out, nil
+}
+
+// ErrStopFailed: the harness refused or failed a persisted stop (502
+// stop_failed). Harness text is withheld: the requester may be a machine
+// owner who cannot see the run.
+var ErrStopFailed = &db.HarnessError{Err: errors.New("The harness could not stop this run. Try again.")}
+
+// DispatchStop sends attempt n of task id's pending stop to that attempt's
+// own current session. A launch not confirmed yet, a replaced attempt, an
+// offline worker or an unknown outcome leave it pending; a declared stop
+// unavailable is unsupported (409 operation_unavailable); a harness
+// refusal is failed (ErrStopFailed).
+func (s *Service) DispatchStop(ctx context.Context, id int64, n int) (db.AttemptStop, error) {
+	ictx := db.WithoutWorkViewer(ctx)
+	a, err := s.store.Attempt(ictx, id, n)
+	if err != nil {
+		return db.AttemptStop{}, err
+	}
+	if a.Stop.State != db.StopPending {
+		return a.Stop, nil
+	}
+	t, err := s.store.GetTask(ictx, id)
+	if err != nil {
+		return a.Stop, err
+	}
+	if t.LaunchAttempt != n || t.Session == nil {
+		return a.Stop, nil
+	}
+	owner, err := s.store.TaskSessionOwner(ictx, *t.Session)
+	if err != nil || owner.TaskID != id || owner.Attempt != n {
+		return a.Stop, nil
+	}
+	adapter, err := s.conns.Adapter(t.Connection())
+	if err != nil {
+		return a.Stop, nil
+	}
+	settle := func(to, code string) db.AttemptStop {
+		if _, err := s.store.SetStopState(ictx, id, n, []string{db.StopPending}, to, code); err != nil {
+			s.log.Warn("record stop", "task", id, "attempt", n, "err", err)
+		}
+		if a, err := s.store.Attempt(ictx, id, n); err == nil {
+			return a.Stop
+		}
+		return a.Stop
+	}
+	caps, catalogErr := adapter.Features(ctx)
+	if op, declared := caps.Operations[execution.OpStop]; !op.Available && (catalogErr == nil || declared) {
+		reason := strings.TrimSpace(op.Reason)
+		if reason == "" {
+			reason = "This connection does not support stopping tasks."
+		}
+		return settle(db.StopUnsupported, ""), &db.ConflictError{Code: "operation_unavailable", Msg: reason}
+	}
+	call, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err = adapter.Stop(call, *t.Session)
+	switch {
+	case err == nil:
+		st := settle(db.StopAcknowledged, "")
+		record, done := context.WithTimeout(context.WithoutCancel(ictx), 5*time.Second)
+		defer done()
+		if err := s.store.RecordTaskOperation(record, id, *t.Session, "task_stopped", "Stop requested from Stage"); err != nil {
+			s.log.Warn("record stop event", "task", id, "err", err)
+		}
+		return st, nil
+	case errors.Is(err, execution.ErrUnavailable), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		// Not sent, or sent with no answer: stays pending and is retried
+		// on the same session after reconciliation.
+		return a.Stop, nil
+	default:
+		return settle(db.StopFailed, db.StopErrorHarness), ErrStopFailed
+	}
+}
+
+// RetryStop retries task t's pending stop after its session was observed
+// (the observation loop, after a reconnect or restart), and settles a stop
+// whose run ended. Only the task's current attempt and its own session are
+// ever targeted.
+func (s *Service) RetryStop(ctx context.Context, t db.Task) {
+	if t.LaunchAttempt <= 0 {
+		return
+	}
+	ictx := db.WithoutWorkViewer(ctx)
+	a, err := s.store.Attempt(ictx, t.ID, t.LaunchAttempt)
+	if err != nil || (a.Stop.State != db.StopPending && a.Stop.State != db.StopAcknowledged) {
+		return
+	}
+	if st, err := s.store.SettleStop(ictx, t.ID, t.LaunchAttempt); err != nil || st.State != db.StopPending {
+		return
+	}
+	if _, err := s.DispatchStop(ctx, t.ID, t.LaunchAttempt); err != nil {
+		s.log.Warn("retry stop", "task", t.ID, "attempt", t.LaunchAttempt, "err", err)
+	}
+}
+
+// settleStop settles task id's current attempt's stop after its run left
+// an active state.
+func (s *Service) settleStop(ctx context.Context, id int64) {
+	ictx := db.WithoutWorkViewer(ctx)
+	t, err := s.store.GetTask(ictx, id)
+	if err != nil || t.LaunchAttempt <= 0 {
+		return
+	}
+	if _, err := s.store.SettleStop(ictx, id, t.LaunchAttempt); err != nil && !errors.Is(err, db.ErrNotFound) {
+		s.log.Warn("settle stop", "task", id, "err", err)
+	}
 }

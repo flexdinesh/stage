@@ -344,7 +344,9 @@ func TestTeamsStartRestartAndRevocation(t *testing.T) {
 	// Dan has a run on the connection: the revocation names a disposition.
 	path := fmt.Sprintf("/api/connections/%d/grants/%d", dbtest.T3Connection, se.danGrant)
 	se.code(t, call{method: "DELETE", path: path, cookie: se.alice}, 409, "revocation_disposition_required")
-	se.do(t, call{method: "DELETE", path: path, body: `{"disposition":"finish"}`, cookie: se.alice}, 200, nil)
+	var impact struct{ ImpactRevision string }
+	se.do(t, call{method: "GET", path: path + "/impact", cookie: se.alice}, 200, &impact)
+	se.do(t, call{method: "DELETE", path: path, body: fmt.Sprintf(`{"disposition":"finish","impactRevision":%q}`, impact.ImpactRevision), cookie: se.alice}, 200, nil)
 	se.denied(t, call{method: "POST", path: startPath(stranded), cookie: se.dan})
 	se.wantEligibility(t, call{cookie: se.dan}, stranded, false, db.StartDestinationUnavailable)
 	if n := se.launches() - before; n != 0 {

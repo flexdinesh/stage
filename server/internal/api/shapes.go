@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -85,15 +87,35 @@ func (s *server) treeSummaries(trees []db.TreeSummary) []db.TreeSummary {
 	return trees
 }
 
-func (s *server) treeDetail(t db.TreeDetail) treeDetailJSON {
-	s.workScope(&t.WorkScopeFields)
-	return treeDetailJSON{Tree: t.Tree, TreeTimes: t.TreeTimes, Tasks: s.tasks(t.Tasks), Edges: t.Edges,
-		Levels: t.Levels, Events: t.Events}
+func (s *server) treeDetail(ctx context.Context, t db.TreeDetail) treeDetailJSON {
+	var c liveRefs
+	c.tree(t)
+	return s.treeDetailIn(ctx, t, s.liveView(ctx, c))
 }
 
-func (s *server) task(t db.Task) taskJSON {
-	ctx := context.Background()
+// treeDetailIn shapes t with view's live session decision.
+func (s *server) treeDetailIn(ctx context.Context, t db.TreeDetail, view *db.LiveProjection) treeDetailJSON {
+	s.workScope(&t.WorkScopeFields)
+	current := map[int64]int{}
+	for _, m := range t.Tasks {
+		current[m.ID] = m.LaunchAttempt
+	}
+	return treeDetailJSON{Tree: t.Tree, TreeTimes: t.TreeTimes, Tasks: s.tasksIn(ctx, t.Tasks, view), Edges: t.Edges,
+		Levels: t.Levels, Events: redactEvents(t.Events, view, current)}
+}
+
+// task shapes t for ctx's request (its work viewer decides live session
+// fields, #900).
+func (s *server) task(ctx context.Context, t db.Task) taskJSON {
+	var c liveRefs
+	c.task(t)
+	return s.taskIn(ctx, t, s.liveView(ctx, c))
+}
+
+// taskIn shapes t with view's live session decision.
+func (s *server) taskIn(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
+	redactLive(&t, view)
 	t.ExecutionConfig = configForClient(t.ExecutionConfig)
 	if t.WorkspacePin != nil {
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
@@ -149,10 +171,206 @@ func (s *server) sessionLinks(ctx context.Context, id int64, external *string) e
 	return execution.Links{}
 }
 
-func (s *server) tasks(ts []db.Task) []taskJSON {
+func (s *server) tasks(ctx context.Context, ts []db.Task) []taskJSON {
+	var c liveRefs
+	for _, t := range ts {
+		c.task(t)
+	}
+	return s.tasksIn(ctx, ts, s.liveView(ctx, c))
+}
+
+// tasksIn shapes ts with view's live session decision.
+func (s *server) tasksIn(ctx context.Context, ts []db.Task, view *db.LiveProjection) []taskJSON {
 	out := make([]taskJSON, len(ts))
 	for i, t := range ts {
-		out[i] = s.task(t)
+		out[i] = s.taskIn(ctx, t, view)
 	}
 	return out
+}
+
+// Live session projection (#900, ADR 0033 "Live session"). On a Teams v1
+// request a launched attempt's live session content (its session ref and
+// links, last word, raw errors, reply, usage, facts and reported
+// directory) is shown only to a viewer LiveRead allows: the attempt's
+// initiator and the initiator's agents. Everyone who sees the work keeps
+// its progress: status, state, activity, run times, counts, start
+// eligibility, needs and claim bookkeeping. Without a restricted viewer
+// (legacy servers, personal mode) nothing changes. One response makes one
+// decision (liveRefs, then liveView).
+
+// liveRefs collects one response's session refs and attempts.
+type liveRefs struct {
+	refs     []db.SessionRef
+	attempts []store.TaskSessionOwner
+}
+
+func (c *liveRefs) ref(r *db.SessionRef) {
+	if r != nil {
+		c.refs = append(c.refs, *r)
+	}
+}
+
+func (c *liveRefs) attempt(task int64, n int) {
+	if n > 0 {
+		c.attempts = append(c.attempts, store.TaskSessionOwner{TaskID: task, Attempt: n})
+	}
+}
+
+func (c *liveRefs) task(t db.Task) {
+	c.ref(t.Session)
+	c.ref(t.OriginSession)
+	c.attempt(t.ID, t.LaunchAttempt)
+	if r := t.AgentRun; r != nil {
+		c.ref(r.Session)
+		for _, cs := range r.Sessions {
+			c.ref(cs.Session)
+		}
+	}
+}
+
+func (c *liveRefs) events(es []db.TaskEvent) {
+	for _, e := range es {
+		if e.Cause != nil {
+			c.ref(e.Cause.Session)
+			c.attempt(eventAttempt(e))
+		}
+	}
+}
+
+func (c *liveRefs) tree(t db.TreeDetail) {
+	for _, m := range t.Tasks {
+		c.task(m)
+	}
+	c.events(t.Events)
+}
+
+// liveView decides c for ctx's request; a failed decision hides
+// everything.
+func (s *server) liveView(ctx context.Context, c liveRefs) *db.LiveProjection {
+	view, err := s.Store.LiveProjectionFor(ctx, c.refs, c.attempts)
+	if err != nil {
+		s.log.Warn("live session projection", "err", err)
+		return db.ClosedLiveProjection()
+	}
+	return view
+}
+
+// liveHidden reports whether t (its attempt loaded) has a launched attempt,
+// a session or an attempt row, whose live session view may not read.
+func liveHidden(t db.Task, view *db.LiveProjection) bool {
+	if !view.Restricted() || (t.Session == nil && t.Launch == nil) {
+		return false
+	}
+	return !view.Attempt(t.ID, t.LaunchAttempt) || (t.Session != nil && !view.Ref(t.Session))
+}
+
+// redactLive clears what view may not read of t (its attempt loaded): an
+// origin session, claim sessions that are a launched attempt's session,
+// and for a hidden current attempt its session, external id, last word,
+// raw errors and launch session. Reports whether the current attempt is
+// hidden.
+func redactLive(t *db.Task, view *db.LiveProjection) bool {
+	if !view.Restricted() {
+		return false
+	}
+	if t.OriginSession != nil && !view.Ref(t.OriginSession) {
+		t.OriginSession, t.OriginSessionTitle = nil, nil
+	}
+	if t.AgentRun != nil {
+		run := *t.AgentRun
+		if view.HidesLaunched(run.Session) {
+			run.Session, run.SessionTitle, run.Reporter = nil, nil, nil
+		}
+		if len(run.Sessions) > 0 {
+			run.Sessions = slices.Clone(run.Sessions)
+			for i := range run.Sessions {
+				if cs := &run.Sessions[i]; view.HidesLaunched(cs.Session) {
+					cs.Session, cs.SessionTitle, cs.Reporter = nil, nil, nil
+				}
+			}
+		}
+		t.AgentRun = &run
+	}
+	if !liveHidden(*t, view) {
+		return false
+	}
+	t.Session, t.ExternalSessionID = nil, nil
+	t.LastWordPreview, t.LastWordAt, t.LastError = nil, nil, nil
+	if t.Launch != nil {
+		launch := *t.Launch
+		launch.Session, launch.Error = nil, ""
+		launch.Cause = withoutCauseSession(launch.Cause)
+		t.Launch = &launch
+	}
+	return true
+}
+
+// withoutCauseSession is c without its session.
+func withoutCauseSession(c *db.Cause) *db.Cause {
+	if c == nil || c.Session == nil {
+		return c
+	}
+	out := *c
+	out.Session = nil
+	return &out
+}
+
+// eventAttempt is the attempt e's cause names on e's task (0: none).
+func eventAttempt(e db.TaskEvent) (int64, int) {
+	if c := e.Cause; c != nil && (c.TaskID == 0 || c.TaskID == e.TaskID) {
+		return e.TaskID, c.Attempt
+	}
+	return e.TaskID, 0
+}
+
+// launchRejected prefixes a rejected launch's event detail; the harness's
+// raw rejection follows it.
+const launchRejected = "launch rejected before execution"
+
+// redactEvents drops from es what view may not read: a cause session that
+// is a launched attempt's session, and the harness's raw rejection in an
+// event of an attempt it may not read (the event's attempt, else its
+// task's current one in current).
+func redactEvents(es []db.TaskEvent, view *db.LiveProjection, current map[int64]int) []db.TaskEvent {
+	if !view.Restricted() {
+		return es
+	}
+	out := make([]db.TaskEvent, len(es))
+	for i, e := range es {
+		task, n := eventAttempt(e)
+		if n == 0 {
+			n = current[task]
+		}
+		if e.Cause != nil && view.HidesLaunched(e.Cause.Session) {
+			e.Cause = withoutCauseSession(e.Cause)
+		}
+		if strings.HasPrefix(e.Detail, launchRejected+":") && !view.Attempt(task, n) {
+			e.Detail = launchRejected
+		}
+		out[i] = e
+	}
+	return out
+}
+
+// redactEvidence is accepted result a in its wire shape with only what
+// db.ProjectResult allows a new audience (#897): no session, link or
+// external id, worktree path, run or item ids, observed reply, observation
+// times or reporter URL. A reported summary stays.
+func redactEvidence(a db.Acceptance) db.Acceptance {
+	e := a.Evidence
+	e.Session, e.ExternalSessionID, e.SessionLink, e.WorktreePath = nil, nil, nil, nil
+	e.RunID, e.ReplyRunID, e.ReplyItemID, e.ReplyAt, e.ObservedAt = nil, nil, nil, nil, nil
+	e.ExecutionState = ""
+	if e.ReportedBy == nil {
+		e.Reply, e.ReplyTruncated = nil, false
+	}
+	if r := e.Reporter; r != nil {
+		e.Reporter = nil
+		if r.Label != "" || r.Harness != "" {
+			e.Reporter = &db.Reporter{Label: r.Label, Harness: r.Harness}
+		}
+	}
+	a.Evidence = e
+	a.Cause = withoutCauseSession(a.Cause)
+	return a
 }
