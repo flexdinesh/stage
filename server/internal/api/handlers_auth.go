@@ -133,6 +133,11 @@ func (s *server) authStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		if actor, ok := principal.From(r.Context()); ok && actor.Kind == principal.Agent {
 			status["agentOnly"] = true
+			if s.Teams.Enabled() && actor.MachineID != 0 {
+				// This private socket admits a team-bound agent
+				// credential in principal.AgentCredentialHeader (#902).
+				status["agentCredentials"] = true
+			}
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

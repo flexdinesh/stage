@@ -51,6 +51,28 @@ func claimActor(ctx context.Context) string {
 	return store.ClaimByUser
 }
 
+// claimBinding is the verified account and team a Teams v1 claim is bound
+// to (#902): the request's work viewer when it acts for an account. Legacy
+// servers, machine agents and team-bound internal work bind none (both
+// nil), and claims stay bound by session as before.
+func claimBinding(ctx context.Context) (account, team *int64) {
+	v, ok := WorkViewerFrom(ctx)
+	if !ok || v.System || v.AccountID == 0 || v.TeamID == 0 {
+		return nil, nil
+	}
+	return &v.AccountID, &v.TeamID
+}
+
+// sameBinding: the caller acts for the account and team claim is bound to
+// (nil and nil match: neither is bound). A session hint never stands in
+// for an account: another account is never the claimant.
+func sameBinding(ctx context.Context, claim store.AgentClaim) bool {
+	account, team := claimBinding(ctx)
+	return equalID(account, claim.AccountUserID) && equalID(team, claim.TeamID)
+}
+
+func equalID(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
 // agentReport: a report comes from an agent when its actor is one or it
 // names a caller session (a CLI or HTTP report from a harness session in
 // personal mode). A person reports with no caller session (ADR 0016, 0020).
@@ -91,10 +113,16 @@ type ClaimHeldError struct {
 	// State is the task's state (a claim waiting on the user's answer never
 	// reads stale).
 	State TaskState
+	// Redacted: another account holds the claim (Teams v1, #902); Holder
+	// names none of its sessions or reporters.
+	Redacted bool
 }
 
 func (e *ClaimHeldError) Error() string {
 	who := "no session"
+	if e.Redacted {
+		who = "another member's session"
+	}
 	if e.Holder.Session != nil {
 		who = fmt.Sprintf("connection %d session %s", e.Holder.Session.ConnectionID, e.Holder.Session.ExternalSessionID)
 		if e.Holder.SessionTitle != nil && *e.Holder.SessionTitle != "" {
@@ -187,7 +215,9 @@ func ready(t Task) bool {
 // caller's own (same session, or neither names one) is returned, made
 // exclusive when asked; a session listed on an exclusive claim works under
 // it; another session's is refused when either side is exclusive (only the
-// holder makes a claim exclusive).
+// holder makes a claim exclusive). On Teams v1 (#902) own and listed both
+// need the claim's verified account and team; a refusal to another account
+// names none of the holder's sessions or reporters.
 func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim, caller *SessionRef, exclusive bool) error {
 	var callerID *int64
 	if caller != nil {
@@ -197,7 +227,8 @@ func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim
 		}
 		callerID = &sid
 	}
-	own := (open.SessionID == nil && callerID == nil) || (open.SessionID != nil && callerID != nil && *open.SessionID == *callerID)
+	bound := sameBinding(ctx, open)
+	own := bound && ((open.SessionID == nil && callerID == nil) || (open.SessionID != nil && callerID != nil && *open.SessionID == *callerID))
 	if own {
 		if exclusive && !open.Exclusive {
 			return tx.AgentClaims().SetExclusive(ctx, open.ID)
@@ -207,8 +238,8 @@ func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim
 	if !open.Exclusive && !exclusive {
 		return nil
 	}
-	if open.Exclusive && callerID != nil {
-		// A session listed on the claim works it too.
+	if open.Exclusive && callerID != nil && bound {
+		// A session listed on the claim works it too, for the same account.
 		if _, err := tx.AgentClaims().SessionReporter(ctx, open.ID, *callerID); err == nil {
 			return nil
 		} else if !errors.Is(err, ErrNotFound) {
@@ -222,6 +253,11 @@ func heldOrOwn(ctx context.Context, tx store.Tx, id int64, open store.AgentClaim
 	held := &ClaimHeldError{TaskID: id, State: t.State}
 	if t.AgentRun != nil {
 		held.Holder = *t.AgentRun
+	}
+	if !bound {
+		// Another account holds it (Teams): name no session or reporter.
+		held.Holder.Session, held.Holder.SessionTitle, held.Holder.Reporter, held.Holder.Sessions = nil, nil, nil, nil
+		held.Redacted = true
 	}
 	return held
 }
@@ -280,8 +316,9 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 	}
 	actor := claimActor(ctx)
 	tookOver := t.Session != nil && (t.State == StateRunning || t.State == StateNeedsInput)
+	account, team := claimBinding(ctx)
 	if _, err := tx.AgentClaims().Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
-		Actor: actor, ViaTree: viaTree, TookOver: tookOver, Exclusive: exclusive, Reporter: reporter}); err != nil {
+		Actor: actor, ViaTree: viaTree, TookOver: tookOver, Exclusive: exclusive, Reporter: reporter, AccountUserID: account, TeamID: team}); err != nil {
 		return nil, err
 	}
 	if t.State == StateDone {
@@ -880,8 +917,9 @@ func (s *Store) selfReportTx(ctx context.Context, tx store.Tx, t Task, in Report
 		}
 	}
 	ac := tx.AgentClaims()
+	account, team := claimBinding(ctx)
 	if _, err := ac.Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: &sessionID,
-		Actor: claimActor(ctx), ViaTree: viaTree, SelfReport: true, ExecutionID: execution}); err != nil {
+		Actor: claimActor(ctx), ViaTree: viaTree, SelfReport: true, ExecutionID: execution, AccountUserID: account, TeamID: team}); err != nil {
 		return store.AgentClaim{}, err
 	}
 	return ac.Open(ctx, t.ID)
@@ -901,8 +939,9 @@ func (s *Store) lateReportTx(ctx context.Context, tx store.Tx, t Task, caller *S
 		sessionID = &id
 	}
 	ac := tx.AgentClaims()
+	account, team := claimBinding(ctx)
 	if _, err := ac.Insert(ctx, store.NewAgentClaim{TaskID: t.ID, LaunchAttempt: t.LaunchAttempt, SessionID: sessionID,
-		Actor: claimActor(ctx), SelfReport: true}); err != nil {
+		Actor: claimActor(ctx), SelfReport: true, AccountUserID: account, TeamID: team}); err != nil {
 		return store.AgentClaim{}, err
 	}
 	return ac.Open(ctx, t.ID)
@@ -1061,10 +1100,15 @@ func listedReporter(ctx context.Context, tx store.Tx, claim store.AgentClaim, ca
 	return reporterOrNil(listed), err
 }
 
-// isClaimant: the caller is claim's claimant: the same session, or neither
-// names one and the same actor gives the claimant's reporter (or the
-// claimant gave none).
+// isClaimant: the caller is claim's claimant: the same verified account
+// and team on Teams v1 (#902), and the same session, or neither names one
+// and the same actor gives the claimant's reporter (or the claimant gave
+// none). Identical or absent session hints never make another account the
+// claimant.
 func isClaimant(ctx context.Context, claim store.AgentClaim, sid *int64, reporter Reporter) bool {
+	if !sameBinding(ctx, claim) {
+		return false
+	}
 	if sid != nil || claim.SessionID != nil {
 		return sid != nil && claim.SessionID != nil && *sid == *claim.SessionID
 	}

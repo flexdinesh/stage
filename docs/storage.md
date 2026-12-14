@@ -259,6 +259,18 @@ SHA-256 of the report body) in the same `Write` as its note, transition
 and acceptance, so a retry with the same key replays and different content
 is refused. A release ends it (`released`) with no request. Rows cascade
 with their task.
+`account_user_id` and `team_id` (0084, set together) bind a Teams v1 claim
+to the verified account and team it was made for (#902): claims,
+takeovers, self-reports and late reports write the request's work viewer
+when it acts for an account; legacy servers, machine agents and internal
+work write NULL. Owning a claim, working it as a listed session and being
+its claimant (whose reporter a report records, rather than being listed
+as another session) need the same binding (NULL matches only NULL), so an
+identical or absent session hint never makes another account the claimant
+or lets it take an exclusive claim; a refused claim names none of
+another account's sessions or reporters (`ClaimHeldError.Redacted`).
+Claims opened before the binding stay NULL and are owned only by unbound
+callers.
 
 `reporter_label`, `reporter_harness` and `reporter_url` (0072, `''` when
 unset) hold the claimant's free-form reporter
@@ -1279,7 +1291,7 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
 | Team settings | `team_snippets`, `team_default_connections`, `team_notification_preferences` | per team beside the installation's global `snippets.name`, `preferences` singleton and per-user filters; `origin` `legacy` rows mirror the legacy row, `team` rows belong to the team |
 | Results and runs | `task_publications`, `task_acceptances.publication_id` | versioned structured results (#901) apart from acceptance evidence; an acceptance pins the publication it saw |
 | Results and runs | `execution_attempts.team_id` (0086), `initiator_user_id`, `initiator_kind`, `authorizer_user_id`, `stop_disposition`, `stop_requested_by_user_id`, `stop_requested_at` | run initiator and owner stop (#898, #900); NULL is a legacy unknown, never inferred; `run_handle`, `stop_state`, `stop_error_code`, `stop_updated_at` (0087, [Run stop](#run-stop)) |
-| Results and runs | `agent_claims.account_user_id`, `team_id` | the verified account and team behind a claim (#902), set together |
+| Results and runs | `agent_claims.account_user_id`, `team_id` | the verified account and team behind a claim, set together; written and enforced since #902 ([agent-run tasks](#agent-run-tasks)) |
 
 - **Constraints, not code.** Coupling keys tie a scope's link copy to the
   legacy row (`(id, link)` unique indexes, `ON UPDATE CASCADE ON DELETE

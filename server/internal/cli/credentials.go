@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -8,8 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
@@ -27,21 +31,142 @@ func (c *cmd) resolution() client.Resolution {
 	return client.ResolveAgent(c.url, c.env.Getenv)
 }
 
+// TeamEnv selects a Teams v1 team for one invocation when --team is
+// absent (docs/api.md "Team selection").
+const TeamEnv = "STAGE_TEAM_ID"
+
+// parseTeam reads the command's team selection: --team, else
+// STAGE_TEAM_ID. It is client-local and sent per request.
+func (c *cmd) parseTeam() error {
+	if c.teamFlag == nil {
+		return nil
+	}
+	raw, source := strings.TrimSpace(*c.teamFlag), "--team"
+	if !c.set("team") {
+		raw, source = strings.TrimSpace(c.env.Getenv(TeamEnv)), TeamEnv
+	}
+	if raw == "" {
+		return nil
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		return usagef("%s: want one positive team ID, got %q", source, raw)
+	}
+	c.teamID = id
+	return nil
+}
+
+// teamHint is the next step for a team refusal (docs/api.md "Team
+// selection"); never a fallback to another team or a person's session.
+func teamHint(code string) string {
+	switch code {
+	case "team_required":
+		return "Choose a team: pass --team ID or set " + TeamEnv + " (stage auth teams --human lists yours)."
+	case "team_forbidden":
+		return "Stage refused this team. Check it with stage auth teams; a new team needs its invitation accepted (stage auth teams accept), a removed one needs a new invitation, and an agent credential from before teams or for a team you left needs stage auth agent rotate --team ID."
+	case "agent_credential_team":
+		return "Use an agent credential for this machine's team, or that team's own agent socket."
+	}
+	return ""
+}
+
+// explicitAddress reports whether the caller chose an address (--url,
+// STAGE_AGENT_URL or STAGE_URL) rather than a default.
+func (c *cmd) explicitAddress() bool {
+	return c.url != "" || c.env.Getenv(client.AgentURLEnv) != "" || c.env.Getenv(URLEnv) != ""
+}
+
 func (c *cmd) apiClient() *client.Client {
 	res := c.resolution()
-	cl := client.New(res.URL)
 	if c.human {
+		cl := client.New(res.URL)
 		path, err := sessionPath(c.env, res.URL)
-		return cl.WithCredential(func() (client.Credential, error) {
+		human := cl.WithCredential(func() (client.Credential, error) {
 			return requiredHuman(path, err)
 		})
+		if c.teamID == 0 {
+			return human
+		}
+		return checkedTeam(human, c.teamID)
 	}
-	if path := c.env.Getenv(agentCredentialEnv); path != "" && !strings.HasPrefix(res.URL, "unix:") {
-		return cl.WithCredential(func() (client.Credential, error) {
-			return readCredential(path, store.SessionAgent)
+	path := c.env.Getenv(agentCredentialEnv)
+	if path == "" {
+		return client.New(res.URL).WithTeam(c.teamID)
+	}
+	// A team-bound credential names its own address: use it unless the
+	// caller chose one, and refuse a different private socket rather than
+	// silently acting as that machine in its team.
+	cred, readErr := readCredential(path, store.SessionAgent)
+	bound := readErr == nil && cred.TeamID != 0
+	if bound && !c.explicitAddress() {
+		res.URL = cred.Target
+	}
+	if bound && c.teamID != 0 && c.teamID != cred.TeamID {
+		return client.Failing(res.URL, fmt.Errorf("--team %d: the agent credential in %s is bound to team %d. Use that team's credential", c.teamID, agentCredentialEnv, cred.TeamID))
+	}
+	team := c.teamID
+	if bound {
+		team = cred.TeamID
+	}
+	if strings.HasPrefix(res.URL, "unix:") {
+		if !bound {
+			// Unbound credentials never travel to a socket: the socket
+			// acts as its machine agent (pre-Teams behavior).
+			return client.New(res.URL).WithTeam(team)
+		}
+		if target, err := client.CredentialTarget(res.URL); err != nil || target != cred.Target {
+			return client.Failing(res.URL, fmt.Errorf("the agent credential in %s is for %s. Select that address or unset %s", agentCredentialEnv, cred.Target, agentCredentialEnv))
+		}
+	}
+	return client.New(res.URL).WithTeam(team).WithCredential(pinnedCredential(path))
+}
+
+// checkedTeam selects team on a person's client after checking it once
+// with GET /api/teams/{teamId} (#892): a stale or unknown selection fails
+// before any product request, and is never replaced by another team.
+func checkedTeam(human *client.Client, team int64) *client.Client {
+	var once sync.Once
+	var checkErr error
+	load := func() (client.Credential, error) {
+		once.Do(func() {
+			_, checkErr = human.CheckTeam(context.Background(), team)
+			switch {
+			case client.IsStatus(checkErr, http.StatusNotFound):
+				checkErr = fmt.Errorf("--team %d: this Stage server has no teams. Drop --team and %s", team, TeamEnv)
+			case client.IsStatus(checkErr, http.StatusForbidden):
+				checkErr = fmt.Errorf("--team %d: you are not an active member of that team. Accept its invitation (stage auth teams accept), ask for a new one, or sign in again; stage auth teams lists yours", team)
+			}
 		})
+		if checkErr != nil {
+			return client.Credential{}, checkErr
+		}
+		return human.LoadCredential()
 	}
-	return cl
+	return human.WithTeam(team).WithCredential(load)
+}
+
+// pinnedCredential loads the agent credential file per request, so a
+// running stdio MCP process sees rotations, but pins the first identity
+// (installation, account, team, address) for the process lifetime: a
+// replaced file naming another identity is refused (#902).
+func pinnedCredential(path string) func() (client.Credential, error) {
+	var mu sync.Mutex
+	var pinned *client.Identity
+	return func() (client.Credential, error) {
+		cred, err := readCredential(path, store.SessionAgent)
+		if err != nil {
+			return cred, err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		id := cred.Identity()
+		if pinned == nil {
+			pinned = &id
+		} else if *pinned != id {
+			return client.Credential{}, errors.New("the Stage agent credential file now names a different installation, account, team or address. Restart the agent to use it")
+		}
+		return cred, nil
+	}
 }
 
 func requiredHuman(path string, pathErr error) (client.Credential, error) {

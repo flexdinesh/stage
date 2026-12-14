@@ -245,6 +245,9 @@ export interface AgentCredential {
   token: string;
   expiresAt: string;
   installationId: string;
+  /** Teams v1: the account and team the credential acts for (absent on personal and pre-Teams servers). */
+  userId?: number;
+  teamId?: number;
 }
 
 export interface Invitation {

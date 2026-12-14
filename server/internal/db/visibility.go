@@ -184,7 +184,7 @@ func creationScope(ctx context.Context, requested Visibility) (Visibility, *int6
 	}
 	v, ok := WorkViewerFrom(ctx)
 	if !ok || v.AccountID == 0 || v.System {
-		return "", nil, Invalid("private work needs a person, or their agent, in a team")
+		return "", nil, Invalid("private work needs a person, or their agent, in a team. An agent on a private socket needs its person's team agent credential (STAGE_AGENT_CREDENTIAL_FILE)")
 	}
 	owner := v.AccountID
 	return VisibilityPrivate, &owner, nil

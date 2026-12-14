@@ -449,7 +449,11 @@ servers select legacy and skip all of it until cutover (#911); only
   (worker gateway, owner-private agent socket): its registration's team
   (#894), refused when the registration's owner no longer has an active
   account and membership there; it names only its own connections' sessions
-  as caller or source (`403 session_forbidden`). Personal mode: the implicit default
+  as caller or source (`403 session_forbidden`). A team-bound agent
+  credential presented on that private socket (`Stage-Agent-Credential`,
+  [agent credentials on private sockets](#agent-credentials-on-private-sockets),
+  #902) acts as its account's agent in its bound team, which must be the
+  registration's team. Personal mode: the implicit default
   team. Background work (schedules, follow-ups, releases) carries its
   stored team and authorizer, never a launcher's selection (#899); until
   then it runs in the default team.
@@ -463,6 +467,35 @@ servers select legacy and skip all of it until cutover (#911); only
   extending browser idle time; removal ends them. A membership change also
   revokes the team's agent credentials in its commit, so rejoining never
   revives them.
+
+### Agent credentials on private sockets
+
+Teams v1 only (#902, [api.md](api.md#team-selection)). Without a
+credential, the owner-private agent socket and a worker's private gateway
+act as their machine in its registration's team: Team work only, no
+starts, private work or live session reads. No harness declares a way to
+hand a launched session a per-run delegation, so an agent that must act
+as a person uses that person's explicit team-bound agent credential:
+
+- **Channel.** `Stage-Agent-Credential: stage_agent_...`, never
+  `Authorization` (both sockets still refuse it). `GET /api/auth/status`
+  on such a socket reports `agentCredentials: true`; clients send the
+  credential only after that probe on the same connection shows an agent
+  socket of the credential's installation.
+- **Both proofs.** The local socket keeps its OS access; the gateway keeps
+  the machine token and private gateway proof (missing proof: `403
+  private_gateway_required`, credential or not). The server authenticates
+  the agent credential, resolves its team binding and requires it to equal
+  the machine's registration team (`403 agent_credential_team`). The
+  request then acts as that account's agent (destination rights, private
+  work, its own sessions) with the machine as provenance. Nested MCP calls
+  and streams recheck the credential, the membership and the machine token.
+- **No fallback.** A repeated, malformed, unbound, revoked or expired
+  credential is `401`; nothing downgrades to the machine agent. Legacy
+  servers ignore the header and report no `agentCredentials`.
+- **Shared machines.** A credential file acts as its person for any agent
+  that can read it. Issue one only for agents you run, never on a machine
+  whose agents other people launch.
 
 ## Worker routes
 
@@ -822,6 +855,10 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   `403 private_gateway_required`. Paired workers keep channel negotiation,
   heartbeats and status while setup is pending and when gateway support is
   unavailable. The general-purpose product socket requires authentication.
+- **Agent credentials (Teams v1, #902).** The worker forwards a caller's
+  `Stage-Agent-Credential` only from its owner-private default socket,
+  beside the machine token and the private gateway proof; other listeners
+  drop it. See [agent credentials on private sockets](#agent-credentials-on-private-sockets).
 - **Main server.** The worker route `/api/worker/gateway/{api/...|mcp}`
   checks the API version and the token, then serves the inner path with the
   same `/api` router or MCP handler as a direct request, with the machine

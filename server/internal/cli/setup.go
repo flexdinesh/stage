@@ -133,17 +133,28 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 	if directHTTP {
 		res = client.Resolve(raw, env.Getenv)
 	}
-	status, _ := client.New(res.URL).AccessStatus(ctx)
-	if file == "" && !strings.HasPrefix(res.URL, "unix:") {
+	explicit := file != ""
+	if file == "" {
 		file = env.Getenv(agentCredentialEnv)
 	}
+	var bound client.Credential
+	if file != "" && !directHTTP && raw == "" {
+		// A team-bound credential names its own address (#902).
+		if cred, err := readCredential(file, store.SessionAgent); err == nil && cred.TeamID != 0 {
+			bound, res.URL = cred, cred.Target
+		}
+	}
+	if !explicit && bound.TeamID == 0 && strings.HasPrefix(res.URL, "unix:") {
+		file = ""
+	}
+	status, _ := client.New(res.URL).AccessStatus(ctx)
 	if file != "" {
 		if directHTTP {
 			return "", "", usagef("setup mcp --http: configure the agent bearer in your HTTP MCP client's secret settings, or use stdio with --credential-file")
 		}
 		target, err := client.CredentialTarget(res.URL)
-		if err != nil || strings.HasPrefix(target, "unix:") {
-			return "", "", usagef("setup mcp: select the credential file's HTTPS or loopback HTTP address with --url")
+		if err != nil {
+			return "", "", usagef("setup mcp: select the credential file's address with --url")
 		}
 		file, err = filepath.Abs(file)
 		if err != nil {
@@ -152,6 +163,9 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 		cred, err := readCredential(file, store.SessionAgent)
 		if err != nil {
 			return "", "", err
+		}
+		if strings.HasPrefix(target, "unix:") && (cred.TeamID == 0 || !status.AgentOnly || !status.AgentCredentials) {
+			return "", "", usagef("setup mcp: a private agent socket takes only a team-bound agent credential on a Teams server. Select the credential's HTTPS or loopback HTTP address with --url, or rotate one for the socket with stage auth agent rotate --team ID --target unix:///path")
 		}
 		if cred.Target != target || status.InstallationID != "" && status.InstallationID != cred.InstallationID {
 			return "", "", errors.New("Stage agent credential is for a different address or installation")

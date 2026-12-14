@@ -129,6 +129,8 @@ type Client struct {
 	err           error
 	toolTransport bool
 	credential    func() (Credential, error)
+	// team is the Teams v1 selection sent as TeamHeader (zero: none).
+	team int64
 	// harnessRoot replaces /api/harnesses for harness setup ("": that).
 	harnessRoot string
 }
@@ -498,6 +500,9 @@ type AccessStatus struct {
 	Mode           string `json:"mode"`
 	InstallationID string `json:"installationId"`
 	AgentOnly      bool   `json:"agentOnly"`
+	// AgentCredentials: this agent socket admits a team-bound agent
+	// credential (Teams v1 servers, #902).
+	AgentCredentials bool `json:"agentCredentials,omitempty"`
 }
 
 func (c *Client) AccessStatus(ctx context.Context) (AccessStatus, error) {

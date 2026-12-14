@@ -11,6 +11,12 @@ const ToolTransportHeader = "Stage-Tool-Transport"
 // AgentTokenPrefix marks a wire bearer for an agent audience only.
 const AgentTokenPrefix = "stage_agent_"
 
+// AgentCredentialHeader carries a team-bound agent credential (with
+// AgentTokenPrefix) to a Teams v1 private agent socket: the owner-private
+// agent socket or a worker's private gateway socket, which keep their own
+// machine proof (#902). Those sockets refuse Authorization.
+const AgentCredentialHeader = "Stage-Agent-Credential"
+
 type Kind uint8
 
 const (

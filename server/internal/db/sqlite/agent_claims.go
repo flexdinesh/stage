@@ -30,11 +30,11 @@ type agentClaims struct{ *runner }
 
 func (t *tx) AgentClaims() store.AgentClaims { return agentClaims{t.r} }
 
-const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,exclusive,reporter_label,reporter_harness,reporter_url,ended_at IS NOT NULL,end_reason,report_request_id,report_digest,claimed_at`
+const agentClaimColumns = `id,task_id,launch_attempt,session_id,actor,via_tree,took_over,exclusive,reporter_label,reporter_harness,reporter_url,ended_at IS NOT NULL,end_reason,report_request_id,report_digest,claimed_at,account_user_id,team_id`
 
 func scanAgentClaim(row rowScanner) (store.AgentClaim, error) {
 	var c store.AgentClaim
-	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Exclusive, &c.Reporter.Label, &c.Reporter.Harness, &c.Reporter.URL, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest, &c.ClaimedAt)
+	err := row.Scan(&c.ID, &c.TaskID, &c.LaunchAttempt, &c.SessionID, &c.Actor, &c.ViaTree, &c.TookOver, &c.Exclusive, &c.Reporter.Label, &c.Reporter.Harness, &c.Reporter.URL, &c.Ended, &c.EndReason, &c.ReportRequestID, &c.ReportDigest, &c.ClaimedAt, &c.AccountUserID, &c.TeamID)
 	return c, notFound(err)
 }
 
@@ -70,9 +70,9 @@ func (r agentClaims) ByReport(ctx context.Context, taskID int64, requestID strin
 
 func (r agentClaims) Insert(ctx context.Context, c store.NewAgentClaim) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,self_report,execution_id,exclusive,reporter_label,reporter_harness,reporter_url,claimed_at,reported_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver, c.SelfReport, c.ExecutionID, c.Exclusive,
-		c.Reporter.Label, c.Reporter.Harness, c.Reporter.URL).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO agent_claims(task_id,launch_attempt,session_id,actor,via_tree,took_over,self_report,execution_id,exclusive,reporter_label,reporter_harness,reporter_url,account_user_id,team_id,claimed_at,reported_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,`+nowSQL+`,`+nowSQL+`) RETURNING id`, c.TaskID, c.LaunchAttempt, c.SessionID, c.Actor, c.ViaTree, c.TookOver, c.SelfReport, c.ExecutionID, c.Exclusive,
+		c.Reporter.Label, c.Reporter.Harness, c.Reporter.URL, c.AccountUserID, c.TeamID).Scan(&id)
 	return id, err
 }
 

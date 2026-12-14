@@ -57,6 +57,7 @@ Notes and reads
 - Read other sessions, including your own task's: list_requests for pending requests, get_session_activity for bounded recent activity (pass attempt for a past session listed by get_task) and queued_messages for the native queue where queueManage is available. CLI equivalents are {cli} task requests, activity and queue. You never answer, message or reorder a session: the user does that in Stage or the harness.
 - Use list_tasks with originSession to find work you created. Use read_ref with a Stage task, tree, schedule, project or journal entry link, a harness session link or a scoped session; get_project and get_project_group read a project or group by id. get_task returns stored results and available links. Use the native harness for the conversation.
 - For a shared server, use the agent address in the launch instructions or the configured Stage MCP integration. Keep passwords and credentials out of prompts, notes and callerSession.
+- Teams: you act in one team, your agent credential's ({cli} auth agent rotate --team ID), or on a private agent socket without one, the machine's (Team work only). Never switch teams or borrow a person's session: a refused team needs that person to select, join or reissue (--team ID or STAGE_TEAM_ID selects one per command).
 - The CLI exposes the same workflows through {cli} task, tree, schedule and show. Run {cli} help for flags.`
 
 // runnerGuide is the runner profile's MCP server instructions: working

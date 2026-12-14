@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/listen"
+	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -26,6 +27,9 @@ func TestPrivateGatewayHeader(t *testing.T) {
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, v := range r.Header.Values(workerchan.PrivateGatewayHeader) {
 			w.Header().Add(workerchan.PrivateGatewayHeader, v)
+		}
+		for _, v := range r.Header.Values(principal.AgentCredentialHeader) {
+			w.Header().Add("X-Seen-Agent-Credential", v)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -48,13 +52,14 @@ func TestPrivateGatewayHeader(t *testing.T) {
 	t.Cleanup(g.close)
 
 	for _, tc := range []struct {
-		name     string
-		listener int
-		spoof    bool
-		want     []string
+		name       string
+		listener   int
+		spoof      bool
+		want       []string
+		credential []string
 	}{
-		{name: "private socket", listener: 0, want: []string{workerchan.PrivateGatewayProof("machine-token")}},
-		{name: "private socket replaces caller values", listener: 0, spoof: true, want: []string{workerchan.PrivateGatewayProof("machine-token")}},
+		{name: "private socket", listener: 0, want: []string{workerchan.PrivateGatewayProof("machine-token")}, credential: []string{"stage_agent_x"}},
+		{name: "private socket replaces caller values", listener: 0, spoof: true, want: []string{workerchan.PrivateGatewayProof("machine-token")}, credential: []string{"stage_agent_x"}},
 		{name: "explicit Unix socket strips caller values", listener: 1, spoof: true},
 		{name: "loopback TCP strips caller values", listener: 2, spoof: true},
 	} {
@@ -73,6 +78,9 @@ func TestPrivateGatewayHeader(t *testing.T) {
 			if tc.spoof {
 				req.Header[strings.ToLower(workerchan.PrivateGatewayHeader)] = []string{"1", "0"}
 			}
+			// A caller's agent credential (#902) leaves only through the
+			// private socket, beside the machine proof.
+			req.Header.Set(principal.AgentCredentialHeader, "stage_agent_x")
 			res, err := cli.Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -83,6 +91,9 @@ func TestPrivateGatewayHeader(t *testing.T) {
 			}
 			if got := res.Header.Values(workerchan.PrivateGatewayHeader); !slices.Equal(got, tc.want) {
 				t.Fatalf("forwarded attestation %q, want %q", got, tc.want)
+			}
+			if got := res.Header.Values("X-Seen-Agent-Credential"); !slices.Equal(got, tc.credential) {
+				t.Fatalf("forwarded agent credential %q, want %q", got, tc.credential)
 			}
 		})
 	}

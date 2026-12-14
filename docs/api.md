@@ -164,7 +164,7 @@ authenticate with pairing or machine credentials independently of human sessions
 
 | Request | Credential and result |
 | --- | --- |
-| `GET /api/auth/status` | Public `{mode, installationId}`. Mode is `personal`, `setup_pending` or `claimed`. The ID identifies the installation across process restarts. Shared responses include `canonicalUrl`, the configured browser origin. Shared agent sockets also include `agentOnly: true`. |
+| `GET /api/auth/status` | Public `{mode, installationId}`. Mode is `personal`, `setup_pending` or `claimed`. The ID identifies the installation across process restarts. Shared responses include `canonicalUrl`, the configured browser origin. Shared agent sockets also include `agentOnly: true`, and on Teams v1 servers `agentCredentials: true` (they accept `Stage-Agent-Credential`, #902). |
 | `POST /api/auth/login` | Browser JSON `{email,password}`. Exact canonical origin. Returns the account and sets the browser session cookie. |
 | `POST /api/auth/cli/login` | Native JSON `{email,password}` without browser origin, cookie or fetch headers, at the canonical target or its product Unix socket. Returns `{token, expiresAt, installationId}` with CLI audience. |
 | `POST /api/auth/{setup\|invite\|reset}/inspect` | Exact browser origin and purpose-bound `{token}`. Returns `{email,expiresAt}` without consuming the grant (Teams v1 setup and invitations add `teamName` and `role`, [Teams](#teams)). |
@@ -174,7 +174,7 @@ authenticate with pairing or machine credentials independently of human sessions
 | `POST /api/auth/logout` | Revokes the presented human session. Clears the browser cookie when used and returns 204. |
 | `PATCH /api/account` | Human session and `{name}`. Returns the updated account. |
 | `POST /api/account/password` | Human session and `{currentPassword,password}`. Returns 204 and revokes all of that account's sessions. |
-| `POST /api/account/agent-credential` | Human session. Replaces the calling account's 30-day agent credential and returns `{token, expiresAt, installationId}` once. Issued tokens have the `stage_agent_` prefix. |
+| `POST /api/account/agent-credential` | Human session. Replaces the calling account's 30-day agent credential and returns `{token, expiresAt, installationId}` once. Issued tokens have the `stage_agent_` prefix. Teams v1: optional body `{teamId}` (else the sole team); replaces only that team's credential and also returns `userId` and `teamId`. `DELETE` takes the same body. |
 | `DELETE /api/account/agent-credential` | Human session. Revokes only that account's agent credential and returns 204. |
 | `GET /api/admin/accounts`, `GET /api/admin/invitations` | Admin session. Lists newest first with optional `beforeId` and `limit` (maximum 100). |
 | `PATCH /api/admin/accounts/{id}/role` | Admin session and `{role}`. Returns 204. |
@@ -198,7 +198,7 @@ acceptance enter the dashboard. Reset returns to sign-in. Ordinary sign-in
 restores the requested same-server route.
 
 Settings → Account manages the signed-in account and its scoped agent
-credential. Admin → People and Invitations manages access for the whole
+credential (on a Teams v1 server, the active team's credential, #902). Admin → People and Invitations manages access for the whole
 installation. Grant URLs and agent credentials are held by the issuing screen
 until a successful copy, dismissal, or navigation. Tabs signal session changes
 without sharing credentials. A session change discards its work cache, streams,
@@ -264,8 +264,10 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
    unbound (pre-Teams) agent credential is `403 team_forbidden` on scoped
    routes; issue a new one.
 5. A machine agent (worker gateway, owner-private agent socket) acts in its
-   registration's team, the default team until #894. A selector must
-   be absent or equal.
+   registration's team (#894): Team work only. A selector must be absent
+   or equal. A team-bound agent credential in `Stage-Agent-Credential` on
+   that socket (#902) acts as rule 4, and its team must be the
+   registration's (`403 agent_credential_team`).
 6. Until a product route's slice scopes its data, the route serves only the
    default team. A valid member of another team gets `403 team_forbidden`.
    Task, tree and schedule routes are scoped ([visibility](#visibility)),
@@ -284,7 +286,41 @@ instead of another team's data. New clients send the header on every
 scoped request and the query only on the three GETs above, keep the
 selection per tab or target, check it with `GET /api/teams/{teamId}`, and
 treat `403 team_forbidden` on a saved selection as stale (ask, never fall
-back to another team). CLI selection lands with #902.
+back to another team).
+
+**CLI and agents (#902).** Selection is per invocation and client-local:
+`--team ID`, else `STAGE_TEAM_ID`, sent as `Stage-Team-Id` on product
+requests (never on account routes).
+
+- **People** (`--human`, an account-wide CLI login): the flag, else the
+  environment, else none (the server's sole-team rule). A selection is
+  checked once with `GET /api/teams/{teamId}` before any product request;
+  a server without teams is told to drop it. `stage auth teams` lists
+  memberships; `stage auth teams accept` reads an invitation link from
+  stdin and accepts it for the signed-in account (`POST
+  /api/auth/invite/accept`), the step before selecting a new team.
+- **Agent credentials.** `stage auth agent rotate --out FILE [--team ID]
+  [--target URL]` sends `{"teamId"}` and stores `userId` and `teamId` with
+  the token (owner-only file, exact target, installation probe, single
+  connection, no redirects). `--team` on a server without teams is refused
+  before anything rotates. Rotating replaces only that team's credential;
+  `stage auth agent revoke [--team ID]` revokes it. A team-bound
+  credential acts only in its team: a different `--team` or
+  `STAGE_TEAM_ID` is refused locally, and the server refuses a disagreeing
+  selector. With no address chosen it uses its own target. An explicit
+  socket that is not its target is refused rather than silently acting as
+  that machine. A running process (stdio MCP) reloads same-scope rotations
+  but refuses a replaced file naming another installation, account, team
+  or address. An unbound (pre-Teams) credential is `403 team_forbidden` on
+  a Teams server: issue a new one with `--team`.
+- **Private sockets.** `--target unix:///path` names the owner-private
+  agent socket or a worker's private gateway socket. Only a Teams server's
+  socket (status `agentCredentials: true`) accepts it, in
+  `Stage-Agent-Credential`
+  ([runtime](runtime.md#agent-credentials-on-private-sockets)).
+- **Errors.** `team_required`, `team_forbidden` and `agent_credential_team`
+  print the next step (select, accept or ask for an invitation, sign in
+  again, reissue the credential), never another team or a person's session.
 
 **Shared app (#904).** The app turns Teams on only when `GET /api/me`
 returns a boolean `instanceAdmin` (a Teams v1 server); personal startup and
