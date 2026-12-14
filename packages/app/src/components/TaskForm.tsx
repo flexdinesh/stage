@@ -8,6 +8,7 @@ import {
   type RunBy,
   type Schedule,
   type Task,
+  type Visibility,
 } from "../api/types.ts";
 import {
   DEFAULT_REPEAT,
@@ -42,8 +43,10 @@ import {
   type ReviewChoice,
   type TaskTemplate,
 } from "../lib/taskForm.ts";
-import { operationReason } from "../lib/launch.ts";
-import { LaunchBlockAlert, useOperationGate } from "./LaunchGate.tsx";
+import { operationReason, startError } from "../lib/launch.ts";
+import { VISIBILITY_LABELS, createVisibility, visibilityHint, visibilityLine } from "../lib/visibility.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
+import { LaunchBlockAlert, useAccessRefresh, useOperationGate } from "./LaunchGate.tsx";
 import { useArmNotifyAsk } from "./NotifyAsk.tsx";
 import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
@@ -80,6 +83,11 @@ const START_OPTIONS: Record<StartMode, { value: StartMode; label: string; short:
   repeat: { value: "repeat", label: "Repeat", short: "Repeat" },
 };
 
+const VISIBILITY_OPTIONS: readonly { value: Visibility; label: string }[] = [
+  { value: "team", label: VISIBILITY_LABELS.team },
+  { value: "private", label: VISIBILITY_LABELS.private },
+];
+
 const PRESET_LABELS: Record<RepeatPreset, string> = { hourly: "Hourly", daily: "Daily", weekdays: "Weekdays", weekly: "Weekly", cron: "Cron" };
 
 // Phone cells are a fifth of 343px; "Weekdays" would clip, so it shortens.
@@ -103,6 +111,8 @@ interface FormState {
   repeat: RepeatSpec;
   /** IANA zone for the repeat. */
   tz: string;
+  /** Teams v1: a new standalone task's or schedule's visibility (others inherit or keep theirs). */
+  visibility: Visibility;
 }
 
 /** What the drawer saved: a task, or (Repeat) a schedule. */
@@ -116,7 +126,7 @@ type Template = Pick<
   | "prompt"
 >;
 
-function fromTemplate(t: Template): Omit<FormState, "mode" | "runBy" | "review" | "repeat" | "tz"> {
+function fromTemplate(t: Template): Omit<FormState, "mode" | "runBy" | "review" | "repeat" | "tz" | "visibility"> {
   return {
     projectId: String(t.projectId),
     title: t.title,
@@ -134,6 +144,8 @@ export interface TreePrefill {
   runBy?: RunBy;
   /** The tree's review policy (names what Inherit means). */
   review?: Review;
+  /** Teams v1: the tree's visibility, which the new task takes (shown read-only, never sent). */
+  visibility?: Visibility;
 }
 
 const REVIEW_CAPTIONS: Record<Review, string> = {
@@ -171,7 +183,7 @@ function initialState(
   const tz = browserTimeZone();
   const runBy: RunBy = task?.runBy ?? "stage";
   const review = task === undefined ? "inherit" : reviewChoice(task.review, task.treeId !== null);
-  const timing = { runBy, review, repeat: DEFAULT_REPEAT, tz };
+  const timing = { runBy, review, repeat: DEFAULT_REPEAT, tz, visibility: "team" as const };
   if (schedule !== undefined) {
     return { ...fromTemplate(schedule), notes: schedule.notes, ...timing, runBy: schedule.runBy, mode: "repeat", repeat: parseCron(schedule.cron), tz: schedule.tz };
   }
@@ -254,6 +266,7 @@ function TaskFormDrawer({
   const [openedSchedule] = useState(schedule);
   const set = (patch: Partial<FormState>) => setS((prev) => ({ ...prev, ...patch }));
   const invalidate = useInvalidateWork();
+  const refreshAccess = useAccessRefresh();
   const armNotifyAsk = useArmNotifyAsk();
   const existing = opened?.task ?? openedSchedule;
   const full = task === undefined || isFullyEditable(task);
@@ -326,6 +339,18 @@ function TaskFormDrawer({
   const inheritedReview = isNew ? (defaultTree?.review ?? null) : task !== undefined && task.review === null ? task.effectiveReview : null;
   const reviewChoices = reviewOptions(reviewInTree, inheritedReview);
   const { tzValid, cron, previewInput, preview, previewStale, previewError } = useRepeatTiming({ ...s, mode });
+  // Teams v1: new standalone work and schedules choose their visibility (default Team); an edit keeps it (set at
+  // creation only), a duplicate copies its source's and a new tree member takes its tree's, shown read-only.
+  const activeTeam = useActiveTeam();
+  const teams = activeTeam !== null;
+  const teamName = activeTeam?.team.name;
+  const choosesVisibility = teams && isNew && copySource === undefined && defaultTree === undefined;
+  const fixedVisibility = !teams || choosesVisibility ? null
+    : copySource !== undefined ? visibilityLine(copySource, { kind: "copy", sourceId: copySource.id }, teamName)
+    : defaultTree !== undefined ? visibilityLine(defaultTree, { kind: "tree", title: defaultTree.treeTitle }, teamName)
+    : task !== undefined && task.treeId !== null && task.treeTitle !== null ? visibilityLine(task, { kind: "tree", title: task.treeTitle }, teamName)
+    : existing === undefined ? null : visibilityLine(existing, { kind: "own" }, teamName);
+  const chosenVisibility = createVisibility(teams, s.visibility, !choosesVisibility);
 
   function resetConfig() {
     setKeepOriginalConfig(false);
@@ -362,7 +387,7 @@ function TaskFormDrawer({
       }
       if (mode === "repeat") {
         const body = scheduleBody(template(), { notes: s.notes, attachmentIds: images.ids, cron, tz: s.tz, runBy: s.runBy });
-        if (openedSchedule === undefined) return { kind: "schedule", schedule: await api.createSchedule(body) };
+        if (openedSchedule === undefined) return { kind: "schedule", schedule: await api.createSchedule({ ...body, ...chosenVisibility }) };
         const patch = scheduleUpdateBody(openedSchedule, body);
         const saved = Object.keys(patch).length === 0 ? openedSchedule : await api.updateSchedule(openedSchedule.id, patch);
         return { kind: "schedule", schedule: saved };
@@ -387,9 +412,16 @@ function TaskFormDrawer({
         tree: defaultTree,
         runBy: standalone ? s.runBy : "stage",
         review: s.review,
+        ...chosenVisibility,
       });
-      return { kind: "task", task: await api.createTask(body) };
+      try {
+        return { kind: "task", task: await api.createTask(body) };
+      } catch (error) {
+        // Save & start refused for access writes nothing: the draft stays open, access refreshes, nothing retries.
+        throw startError(error);
+      }
     },
+    onError: refreshAccess,
   });
 
   const missing = [
@@ -557,19 +589,41 @@ function TaskFormDrawer({
         {!bound || prefilled === undefined ? null : (
           <Hint className="-mt-1.5">Model and options use this connection’s defaults.</Hint>
         )}
-        {modes.length > 0 ? (
-          <FieldGroup label="Start">
-            <div className="md:self-start">
-              <Segmented
-                label="Start"
-                fill
-                options={modes.map((m) => ({ ...START_OPTIONS[m], disabled: offModes.includes(m) }))}
-                value={mode}
-                onChange={(m) => set({ mode: m })}
-              />
-            </div>
-          </FieldGroup>
+        {modes.length > 0 || choosesVisibility ? (
+          <div className="grid gap-3.5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-x-6">
+            {modes.length > 0 ? (
+              <FieldGroup label="Start">
+                <div className="md:self-start">
+                  <Segmented
+                    label="Start"
+                    fill
+                    options={modes.map((m) => ({ ...START_OPTIONS[m], disabled: offModes.includes(m) }))}
+                    value={mode}
+                    onChange={(m) => set({ mode: m })}
+                  />
+                </div>
+              </FieldGroup>
+            ) : null}
+            {choosesVisibility ? (
+              <FieldGroup label="Visibility" hint={<span role="status">{visibilityHint(s.visibility, teamName)}</span>}>
+                <div className="md:self-start">
+                  <Segmented
+                    label="Visibility"
+                    fill
+                    options={VISIBILITY_OPTIONS}
+                    value={s.visibility}
+                    onChange={(visibility) => set({ visibility })}
+                  />
+                </div>
+              </FieldGroup>
+            ) : null}
+          </div>
         ) : null}
+        {fixedVisibility === null ? null : (
+          <FieldGroup label="Visibility">
+            <p className="text-small break-words">{fixedVisibility}</p>
+          </FieldGroup>
+        )}
         {editsReview ? (
           <div className="grid gap-3.5 md:grid-cols-2">
             <Field label="Review">

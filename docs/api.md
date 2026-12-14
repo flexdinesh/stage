@@ -509,6 +509,18 @@ personal mode run schedules and releases as before and omit the field.
 - **Agent schedules** still spawn work without launching; a private one
   whose owner left the team pauses (`access_lost`).
 
+**Shared app (#907).** On Teams servers new standalone tasks and schedules
+send the chosen `visibility` (Team by default); tree members, duplicates and
+edits send none. New tree sends its root's visibility. Start, Restart, Start
+ready and Run now are disabled for `startEligibility.reason:
+"destination_unavailable"`; without the hint (schedules, paged task lists)
+a destination missing from `GET /api/connections` is unavailable, and
+unknown while it loads. A `403 destination_unavailable` refreshes
+connections and work without retrying. A reported `automation` pause shows
+its reason, and a caller with `canResume` confirms `resume-automation` with
+the revision on screen; `409`/`403` refresh and leave it paused. A task
+`404` replaces cached detail with not found.
+
 ### Live sessions
 
 Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md) "Live

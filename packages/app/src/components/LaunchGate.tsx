@@ -1,6 +1,6 @@
 // Connection operations and launch readiness for task and session controls. Read each connection's declarations
 // once for the whole app and reuse the status row's live queries.
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode } from "react";
 import { connectionCapabilityOptions, keys, useConnections, useDestinations, useHarnesses, useInvalidateWork, useMachines } from "../api/queries.ts";
 import { useApi } from "../platform/context.tsx";
@@ -8,7 +8,7 @@ import { useConnectionStatuses } from "../harnesses/index.ts";
 import type { HarnessConnection, StartTreeResponse, Task } from "../api/types.ts";
 import { connectionAvailability, connectionChoices, connectionSettingsPath, type ConnectionAvailability } from "../lib/connectionAvailability.ts";
 import { statusTargets, type HarnessSummary } from "../lib/connections.ts";
-import { NO_HARNESS_BLOCK, connectionBlock, launchBlock, operationReason, readyBlocked, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
+import { NO_HARNESS_BLOCK, accessBlock, accessChanged, startError, connectionBlock, launchBlock, operationReason, readyBlocked, readyTreeStarts, type LaunchBlock, type LaunchTarget, type SessionOperation } from "../lib/launch.ts";
 import { canStart, canStop } from "../lib/tasks.ts";
 import { retiredHint } from "../lib/harnesses.ts";
 import { machineSetupState, machineTag, withMachine } from "../lib/machines.ts";
@@ -16,6 +16,7 @@ import { POLL } from "../lib/polling.ts";
 import { MachineText } from "./MachineText.tsx";
 import { useRunDrafts } from "./RunDrafts.tsx";
 import { useArmNotifyAsk } from "./NotifyAsk.tsx";
+import { useActiveTeam } from "./access/SessionContext.ts";
 import { Alert, Hint, TextLink, cx, errorText } from "./ui.tsx";
 
 /** The block on launching a task on its saved destination, or null. */
@@ -26,10 +27,16 @@ type OperationGate = (connectionId: number | null, operation: SessionOperation) 
 type Availability = (connection: HarnessConnection | undefined) => ConnectionAvailability;
 type Picker = ReturnType<typeof connectionChoices<HarnessConnection>> & { availability: Availability };
 const CHECKING: LaunchBlock = { kind: "operation", reason: "Checking harness capabilities.", fix: null };
-const LaunchGateContext = createContext<{ launch: LaunchGate; operation: OperationGate; picker: Picker }>({
+/** Teams v1 destination access: `usable` is undefined until the caller's connections load (legacy: teams false). */
+export interface DestinationAccess {
+  teams: boolean;
+  usable: ((connectionId: number) => boolean) | undefined;
+}
+const LaunchGateContext = createContext<{ launch: LaunchGate; operation: OperationGate; picker: Picker; access: DestinationAccess }>({
   launch: () => CHECKING,
   operation: () => CHECKING,
   picker: { availability: () => ({ kind: "hidden" }), choices: [], broken: [], sole: undefined },
+  access: { teams: false, usable: undefined },
 });
 
 export const useLaunchGate = (): LaunchGate => useContext(LaunchGateContext).launch;
@@ -40,6 +47,9 @@ export const useReadyBlocked = (task: LaunchTarget): boolean => readyBlocked(tas
 /** Each connection's availability for new work (connectionAvailability), from the live statuses the gate reads. */
 export const useConnectionAvailability = (): Picker => useContext(LaunchGateContext).picker;
 
+/** Which destinations the caller may start on (Teams v1), for actions without a server hint (schedule Run now). */
+export const useDestinationAccess = (): DestinationAccess => useContext(LaunchGateContext).access;
+
 export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const api = useApi();
   const connections = useConnections();
@@ -47,6 +57,11 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
   const { machines, data } = useMachines();
   const destinations = useDestinations();
   const { drafts } = useRunDrafts();
+  // Teams v1: Start needs the caller's access to the destination; GET /api/connections lists only usable ones.
+  const teams = useActiveTeam() !== null;
+  const listed = connections.data?.connections;
+  const usable = listed === undefined ? undefined
+    : (id: number) => listed.some((c) => c.id === id && (c.access === undefined || c.access.use));
   const loaded = harnesses.loaded && data !== undefined;
   const targets = loaded ? statusTargets(machines, harnesses.connection) : [];
   const reads = useConnectionStatuses(
@@ -102,13 +117,16 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     if (draft !== undefined) return { kind: "operation", reason: draft.reason, fix: null };
     const id = t.connectionId;
     if (id === null) return NO_HARNESS_BLOCK;
+    // Access first: an inaccessible connection is not listed, so its health would read as "connect a harness".
+    const access = accessBlock(t, { teams, usable });
+    if (access !== null) return access;
     return launchBlock(t, {
       ...context(id),
       ...(destinations.data?.destinations === undefined ? {} : { destinations: destinations.data.destinations }),
       destinationError: destinations.data?.destinations === undefined && !destinations.isPending,
     }) ?? operation(id, "launch");
   };
-  return <LaunchGateContext.Provider value={{ launch, operation, picker }}>{children}</LaunchGateContext.Provider>;
+  return <LaunchGateContext.Provider value={{ launch, operation, picker, access: { teams, usable } }}>{children}</LaunchGateContext.Provider>;
 }
 
 export function useStartTask(task: Task | undefined, onStarted?: () => void) {
@@ -119,18 +137,35 @@ export function useStartTask(task: Task | undefined, onStarted?: () => void) {
   const armNotifyAsk = useArmNotifyAsk();
   const block = task === undefined ? CHECKING : gate(task);
   const start = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (block !== null) throw new Error(block.reason);
       if (task === undefined || !canStart(task)) throw new Error("This task cannot start yet.");
-      return api.startTask(task.id);
+      try {
+        return await api.startTask(task.id);
+      } catch (error) {
+        throw startError(error);
+      }
     },
     onSuccess: () => {
       armNotifyAsk();
       onStarted?.();
     },
+    // A refusal refreshes eligibility (the task and its connections) and leaves Start for the person to try again.
+    onError: (error) => accessRefresh(qc, error),
     onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.notifications })]),
   });
   return { start, block };
+}
+
+/** After a start refused for access, the connection list (what the gate reads as usable) is stale too. */
+function accessRefresh(qc: QueryClient, error: unknown) {
+  return accessChanged(error) ? qc.invalidateQueries({ queryKey: keys.connections }) : undefined;
+}
+
+/** A refused start or Run now refreshes the caller's usable connections (what the gate reads); see accessChanged. */
+export function useAccessRefresh(): (error: unknown) => Promise<void> | undefined {
+  const qc = useQueryClient();
+  return (error) => accessRefresh(qc, error);
 }
 
 export function useStopTask(task: Task, enabled: boolean) {
@@ -169,7 +204,9 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
         try {
           started.push(await api.startTask(task.id));
         } catch (error) {
-          errors.push({ taskId: task.id, error: errorText(error) ?? "Could not start the task." });
+          // One refusal never stops the rest: each member keeps its own outcome, in launch order.
+          if (accessChanged(error)) void qc.invalidateQueries({ queryKey: keys.connections });
+          errors.push({ taskId: task.id, error: errorText(startError(error)) ?? "Could not start the task." });
         }
       }
       return { started, errors };

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint } from "../src/lib/taskForm.ts";
+import { createVisibility, visibilityHint, visibilityLine } from "../src/lib/visibility.ts";
 
 test("going offline parks immediate work and leaves schedules intact", () => {
   assert.equal(planningMode("now", true), "backlog");
@@ -378,4 +379,45 @@ test("the selected start option never reads disabled while its harness cannot la
   assert.deepEqual(blockedStartModes(["now", "backlog", "repeat"], true, "now"), ["repeat"]);
   assert.deepEqual(blockedStartModes(["now", "backlog"], true, "backlog"), ["now"]);
   assert.deepEqual(blockedStartModes([], true, "backlog"), []);
+});
+
+// Teams v1 visibility (docs/api.md#visibility, #896).
+test("createVisibility: Teams standalone work and schedules send their choice; legacy servers and tree members send none", () => {
+  assert.deepEqual(createVisibility(true, "team", false), { visibility: "team" }, "Team is the default and is sent explicitly");
+  assert.deepEqual(createVisibility(true, "private", false), { visibility: "private" });
+  assert.deepEqual(createVisibility(false, "private", false), {}, "legacy servers reject the field");
+  assert.deepEqual(createVisibility(true, "private", true), {}, "a tree member takes its tree's scope");
+});
+
+test("taskCreateBody carries a standalone task's visibility, never a tree member's", () => {
+  const base = { notes: "", attachmentIds: [], startNow: false, tree: undefined, runBy: "stage", review: "inherit" };
+  assert.equal(taskCreateBody(template, { ...base, visibility: "private" }).visibility, "private");
+  assert.equal("visibility" in taskCreateBody(template, base), false);
+  const member = taskCreateBody(template, { ...base, tree: { treeId: 9, needs: [5] }, visibility: "team" });
+  assert.equal("visibility" in member, false, "inherited from the tree: sending one could only conflict");
+});
+
+test("a schedule edit never sends visibility (set at creation only)", () => {
+  const timing = { notes: "", attachmentIds: [], cron: "0 9 * * *", tz: "UTC", runBy: "stage" };
+  const before = { ...scheduleBody(template, timing), bindingId: null, attachments: [], paused: false, visibility: "private" };
+  const next = { ...scheduleBody({ ...template, title: "Renamed" }, timing), visibility: "team" };
+  assert.deepEqual(scheduleUpdateBody(before, next), { title: "Renamed" });
+});
+
+test("shared edit without Start: an untouched destination the editor can't use is never sent", () => {
+  // The form keeps the saved connection and workspace (not in the editor's list); only the edited fields go.
+  const foreign = { ...task, connectionId: 12, workspaceId: "ws_theirs", startEligibility: { allowed: false, reason: "destination_unavailable" } };
+  const kept = { projectId: 1, title: "T", prompt: "Sharper prompt", connectionId: 12, workspaceId: "ws_theirs", executionConfig: config };
+  assert.deepEqual(taskUpdateBody(update({ before: foreign, template: kept })), { prompt: "Sharper prompt" });
+  assert.deepEqual(taskUpdateBody(update({ before: foreign, template: { ...kept, prompt: foreign.prompt, title: "Renamed" } })), { title: "Renamed" });
+});
+
+test("visibilityLine: edit, duplicate and tree member forms show the scope they can't choose", () => {
+  assert.equal(visibilityLine({ visibility: "private" }, { kind: "own" }, "Blue"), "Private · only you and your agents");
+  assert.equal(visibilityLine({ visibility: "team" }, { kind: "own" }, "Blue"), "Team · everyone in Blue");
+  assert.equal(visibilityLine({ visibility: "private" }, { kind: "copy", sourceId: 12 }, "Blue"), "Private · only you and your agents · copies #12");
+  assert.equal(visibilityLine({ visibility: "private" }, { kind: "tree", title: "Ship auth" }, undefined), "Private · only you and your agents · from tree Ship auth");
+  assert.equal(visibilityLine({}, { kind: "own" }, "Blue"), null, "legacy rows carry none: nothing shown");
+  assert.equal(visibilityHint("private", "Blue"), "Only you and your agents.");
+  assert.equal(visibilityHint("team", "Blue"), "Everyone in Blue can see and edit it.");
 });

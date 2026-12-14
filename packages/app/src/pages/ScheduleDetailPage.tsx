@@ -14,7 +14,8 @@ import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
 import { ImageStrip } from "../components/Images.tsx";
-import { NextRun, ScheduleChip } from "../components/ScheduleList.tsx";
+import { NextRun, ScheduleChip, useRunNow } from "../components/ScheduleList.tsx";
+import { AutomationPauseAlert } from "../components/AutomationPause.tsx";
 import { NodeChip } from "../components/trees/TreeNode.tsx";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
@@ -42,6 +43,7 @@ import {
 import { configModelText, dateTime, executionModes } from "../lib/format.ts";
 import { useIdParam } from "../lib/params.ts";
 import { cronSummary, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
+import { privateWord } from "../lib/visibility.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
 export function ScheduleDetailPage() {
@@ -75,7 +77,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
   const invalidate = useInvalidateWork();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const run = useMutation({ mutationFn: () => api.runSchedule(s.id), onSettled: invalidate });
+  const { run, block: runBlock } = useRunNow(s);
   const pause = useMutation({ mutationFn: () => api.updateSchedule(s.id, { paused: !s.paused }), onSettled: invalidate });
   const remove = useMutation({
     mutationFn: () => api.deleteSchedule(s.id),
@@ -85,7 +87,6 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     },
   });
   const actionError = run.error ?? pause.error ?? remove.error;
-  const runBlock = scheduleDestinationBlock(s, "run") ?? undefined;
   const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
 
   return (
@@ -93,17 +94,20 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
       <PageHeader
         title={s.title}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}`, icon: <IconProject /> }, { label: `schedule ${s.id}` }]}
-        meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}`}
+        meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}${privateWord(s) === null ? "" : " · private"}`}
         titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
       />
       <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
-        <ScheduleChip paused={s.paused} />
+        <ScheduleChip paused={s.paused || s.automation?.state === "paused"} />
       </div>
 
       <div className="flex flex-col gap-3.5">
         {s.paused ? (
           <Alert tone="plain">Paused. No runs start until you resume; times missed while paused are skipped.</Alert>
         ) : null}
+        {/* Access (Teams v1) reads as a line on every width, like task detail's launch block; no harness yet keeps its Config panel prompt. */}
+        {runBlock === undefined || scheduleDestinationBlock(s, "run") !== null ? null : <Alert tone="plain">{runBlock}</Alert>}
+        <AutomationPauseAlert subject="schedule" automation={s.automation} resume={(revision) => api.resumeScheduleAutomation(s.id, revision)} />
 
         <div className="flex flex-wrap items-center gap-2">
           <BlockedReason reason={runBlock}>
@@ -178,7 +182,9 @@ const runNowTitle = (runBy: ScheduleDetail["runBy"]) =>
   runBy === "agent" ? "Spawn a task for an agent to claim now; the regular schedule is unchanged" : "Start a run now; the regular schedule is unchanged";
 
 function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
-  const preview = useSchedulePreview(s.paused ? null : { cron: s.cron, tz: s.tz });
+  // Either pause (manual, or Teams v1 automation awaiting authorization) has no next fires.
+  const stopped = s.paused || s.automation?.state === "paused";
+  const preview = useSchedulePreview(stopped ? null : { cron: s.cron, tz: s.tz });
   const next = preview.data?.next ?? [];
   return (
     <Panel title="When" meta={<NextRun schedule={s} />}>
@@ -187,7 +193,7 @@ function WhenPanel({ schedule: s }: { schedule: ScheduleDetail }) {
         <Detail label="Cron">{s.cron}</Detail>
         <Detail label="Zone">{s.tz}</Detail>
         <Detail label="Next">
-          {s.paused ? (
+          {stopped ? (
             "paused"
           ) : next.length === 0 ? (
             preview.isError ? (

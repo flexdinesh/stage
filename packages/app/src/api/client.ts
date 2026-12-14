@@ -403,6 +403,13 @@ export function createApi(transport: Transport) {
     unarchiveTask: (id: number) => apiFetch<Task>(`/tasks/${id}/unarchive`, post()),
     startTask: (id: number) => apiFetch<Task>(`/tasks/${id}/start`, post()),
     stopTask: (id: number) => apiFetch<Task>(`/tasks/${id}/stop`, post()),
+    /**
+     * Teams v1 (docs/api.md#automation): makes the caller the authorizer of the task's automatic start at
+     * `expectedRevision`. 409 `automation_revision_changed` when its instructions moved on, 403 `destination_unavailable`
+     * without Start, 409 out of backlog, 404 on legacy servers.
+     */
+    resumeTaskAutomation: (id: number, expectedRevision: number) =>
+      apiFetch<Task>(`/tasks/${id}/resume-automation`, post({ expectedRevision })),
     /** Makes the task agent-run (ADR 0016): Stage launches and watches nothing for it until a report or release. */
     claimTask: (id: number) => apiFetch<ClaimTaskResponse>(`/tasks/${id}/claim`, post()),
     /** Reports an agent-run task's outcome; without an open claim it takes a running or ended session over first. */
@@ -482,6 +489,9 @@ export function createApi(transport: Transport) {
     updateSchedule: (id: number, body: UpdateScheduleRequest) => apiFetch<Schedule>(`/schedules/${id}`, patch(body)),
     deleteSchedule: (id: number) => apiSend(`/schedules/${id}`, del),
     runSchedule: (id: number) => apiFetch<Task>(`/schedules/${id}/run`, post()),
+    /** Teams v1: resumes the schedule's automatic fires as the caller at `expectedRevision` (as resumeTaskAutomation). */
+    resumeScheduleAutomation: (id: number, expectedRevision: number) =>
+      apiFetch<Schedule>(`/schedules/${id}/resume-automation`, post({ expectedRevision })),
     previewSchedule: (body: SchedulePreviewRequest) => apiFetch<SchedulePreview>("/schedules/preview", post(body)),
 
     uploadImage: (file: File) => {

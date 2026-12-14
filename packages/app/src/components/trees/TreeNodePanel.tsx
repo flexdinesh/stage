@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useInvalidateWork } from "../../api/queries.ts";
 import { useNewTask } from "../NewTask.tsx";
 import type { Review, Task, TreeDetail } from "../../api/types.ts";
+import { AutomationPauseAlert } from "../AutomationPause.tsx";
 import { useApi } from "../../platform/context.tsx";
 import { needCandidates, treeClosed } from "../../lib/trees.ts";
 import { canHandToAgent } from "../../lib/agentRun.ts";
@@ -80,6 +81,7 @@ export function TreeNodePanel({
   /** Caps the panel's height; its body scrolls under the header. */
   className?: string;
 }) {
+  const api = useApi();
   return (
     <Panel
       title={`Task #${task.id}`}
@@ -109,6 +111,7 @@ export function TreeNodePanel({
       </div>
       <Section label="State">
         <StateControl small task={task} action={<NodeAction task={task} pending={[]} review={false} />} />
+        <AutomationPauseAlert subject="task" automation={task.automation} resume={(revision) => api.resumeTaskAutomation(task.id, revision)} />
       </Section>
       <TreeNodeEditor tree={tree} task={task} onSelect={onSelect} onRemoved={onClose} />
     </Panel>
@@ -216,7 +219,7 @@ export function TreeNodeEditor({
                 small
                 aria-describedby={newHintId}
                 className="w-full justify-start"
-                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], runBy: tree.runBy, review: tree.review })}
+                onClick={() => newTask(task.projectId, undefined, { treeId: tree.id, treeTitle: tree.title, needs: [task.id], runBy: tree.runBy, review: tree.review, ...(tree.visibility === undefined ? {} : { visibility: tree.visibility }) })}
               >
                 <IconPlus size={12} />
                 New task

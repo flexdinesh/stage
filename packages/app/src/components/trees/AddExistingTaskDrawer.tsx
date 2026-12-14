@@ -4,6 +4,7 @@ import { useInvalidateWork, useTasks } from "../../api/queries.ts";
 import type { Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
 import { joinSummary } from "../../lib/trees.ts";
+import { memberJoinReason, privateWord } from "../../lib/visibility.ts";
 import { NodeChip } from "./TreeNode.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { Button, Checkbox, ChoiceRow, Drawer, EmptyState, ErrorText, Field, FieldGroup, IdTag, Input, Meta, QueryState, Radio, cx, rowButtonClass } from "../ui.tsx";
@@ -31,7 +32,9 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
   const [query, setQuery] = useState("");
   // The id only: the task itself is read from the live list, so a task that started meanwhile no longer offers needs.
   const [pickedId, setPickedId] = useState<number | null>(null);
-  const picked = tasks.data?.tasks.find((t) => t.id === pickedId) ?? null;
+  // A task of the other visibility can't join (Teams v1): listed, disabled, with why.
+  const pickedTask = tasks.data?.tasks.find((t) => t.id === pickedId) ?? null;
+  const picked = pickedTask !== null && memberJoinReason(pickedTask, tree) === null ? pickedTask : null;
   const [needs, setNeeds] = useState<number[]>(after === undefined ? [] : [after]);
   const results = matches(tasks.data?.tasks ?? [], tree.id, query);
   const canNeed = picked !== null && picked.state === "backlog";
@@ -72,23 +75,31 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
             {results.length === 0 ? (
               <EmptyState inset>No task matches. Tasks already in this tree are not listed.</EmptyState>
             ) : (
-              results.map((t) => (
-                <label
-                  key={t.id}
-                  className={cx(rowButtonClass(picked?.id === t.id), "cursor-pointer border-b border-line last:border-b-0")}
-                >
-                  <Radio name="task" checked={picked?.id === t.id} onChange={() => setPickedId(t.id)} />
-                  <span className="min-w-0 flex-1">
-                    <IdTag id={t.id} className="mr-1.5" />
-                    <span className="text-small font-medium break-words">{t.title}</span>
-                    <Meta className="mt-0.5 block truncate">
-                      <ProjectLabel projects={[{ id: t.projectId, title: t.projectTitle }]} link={false} />
-                      {t.treeTitle === null ? "" : ` · moves from ${t.treeTitle}`}
-                    </Meta>
-                  </span>
-                  <NodeChip task={t} />
-                </label>
-              ))
+              results.map((t) => {
+                const reason = memberJoinReason(t, tree);
+                const word = privateWord(t);
+                return (
+                  <label
+                    key={t.id}
+                    className={cx(rowButtonClass(picked?.id === t.id), "border-b border-line last:border-b-0", reason === null ? "cursor-pointer" : "cursor-not-allowed")}
+                  >
+                    <Radio name="task" checked={picked?.id === t.id} disabled={reason !== null} onChange={() => setPickedId(t.id)} />
+                    <span className="min-w-0 flex-1">
+                      <span className={cx("block", reason !== null && "opacity-55")}>
+                        <IdTag id={t.id} className="mr-1.5" />
+                        <span className="text-small font-medium break-words">{t.title}</span>
+                        <Meta className="mt-0.5 block truncate">
+                          <ProjectLabel projects={[{ id: t.projectId, title: t.projectTitle }]} link={false} />
+                          {t.treeTitle === null ? "" : ` · moves from ${t.treeTitle}`}
+                          {word === null ? "" : ` · ${word}`}
+                        </Meta>
+                      </span>
+                      {reason === null ? null : <Meta className="mt-0.5 block break-words">{reason}</Meta>}
+                    </span>
+                    <NodeChip task={t} />
+                  </label>
+                );
+              })
             )}
           </div>
         </QueryState>

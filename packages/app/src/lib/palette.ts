@@ -1,3 +1,5 @@
+import type { Visibility } from "../api/types.ts";
+
 /** The ID a query names ("409" or "#409"), or null when it is not one. */
 export function idQuery(query: string): number | null {
   const m = /^#?(\d+)$/.exec(query.trim());
@@ -24,4 +26,9 @@ export function paletteHits<T extends { id: number; title: string }>(list: reado
     if (item !== exact && item.title.toLowerCase().includes(q)) hits.push({ item, byId: false });
   }
   return hits.slice(0, limit);
+}
+
+/** A palette row's hint: its own (the project), then the neutral private word for private work (Teams v1). */
+export function paletteHint(hint: string, w: { visibility?: Visibility | undefined }): string {
+  return w.visibility === "private" ? `${hint} · private` : hint;
 }

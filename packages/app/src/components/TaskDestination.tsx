@@ -18,6 +18,10 @@ import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { Combobox, ErrorText, Field, IconButton, Marker, TextLink, type ComboboxOption } from "./ui.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
+
+/** The Workspace line of saved work whose destination the caller cannot use (Teams v1). */
+export const SAVED_WITHOUT_ACCESS = "You don't have access to this destination. Saving keeps it; choose one of yours to start it yourself.";
 
 /** The Connection option for no harness yet (connection null). */
 const NONE = "none";
@@ -68,6 +72,10 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
   const connection = draft.connection ?? null;
   const picked = harnesses.connection(connection);
   const { availability, choices, broken, sole } = useConnectionAvailability();
+  // Teams v1 lists only connections the caller may use: a saved one missing from the list is someone else's
+  // destination. The form keeps it untouched (an edit sends only what changed) and never swaps it silently.
+  const teams = useActiveTeam() !== null;
+  const noAccess = teams && connection !== null && harnesses.loaded && picked === undefined;
   const pickedState = availability(picked);
   const offline = pickedState.kind === "offline";
   const usable = pickedState.kind === "runnable" || offline;
@@ -168,7 +176,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
   // A saved connection that can't take new work stays shown (never swapped silently), with why.
   if (connection !== null && !usable) {
     connectionOptions.push(picked === undefined
-      ? { value: String(connection), label: harnesses.loaded ? "Saved connection" : "Loading connection…", disabled: true }
+      ? { value: String(connection), label: harnesses.loaded ? "Saved connection" : "Loading connection…", ...(noAccess ? { chip: "no access" } : {}), disabled: true }
       : !picked.active ? { ...describe(picked), chip: "retired", disabled: true }
       : { ...describe(picked), chip: pickedState.kind === "broken" ? pickedState.label : "not set up", disabled: true });
   }
@@ -176,7 +184,8 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
   const loading = opening || connection !== null && (!harnesses.loaded || refreshing || (usable && (inventory.isPending || state === "pending" || state === "refreshing")));
   const machine = picked === undefined ? undefined : machineLabel(picked);
   let status: string | null = null;
-  if (loading) status = "Discovering workspaces…";
+  if (noAccess) status = SAVED_WITHOUT_ACCESS;
+  else if (loading) status = "Discovering workspaces…";
   else if (connection !== null && pickedState.kind === "broken" && picked !== undefined) {
     status = `${harnesses.kindName(picked.harness)} on ${machine} is ${pickedState.label}.`;
   } else if (connection !== null && (!usable || state === "unavailable" || state === "retired")) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_HARNESS_BLOCK, connectionBlock, launchBlock, launchNotice, operationReason, readyBlocked, readyTreeStarts } from "../src/lib/launch.ts";
+import { ACCESS_BLOCK, CHECKING_ACCESS_BLOCK, NO_HARNESS_BLOCK, accessBlock, accessChanged, connectionBlock, launchBlock, launchNotice, operationReason, readyBlocked, readyTreeStarts, startError } from "../src/lib/launch.ts";
+import { ApiError } from "../src/api/client.ts";
 
 const NOW = Date.parse("2026-11-24T04:10:00Z");
 const launch = (over = {}) => ({ attempt: 1, revision: 4, phase: "unconfirmed", reason: "", retryAt: null, retryCount: 0, session: null, ...over });
@@ -169,4 +170,57 @@ test("readyTreeStarts leaves out a ready member with no harness yet and names wh
   assert.deepEqual(ready.tasks.map((task) => task.id), [1]);
   assert.equal(ready.readyCount, 2);
   assert.equal(ready.firstBlock?.reason, "Choose a harness and workspace in Edit before starting.");
+});
+
+// Teams v1 destination access (docs/api.md#starts, #898).
+const access = (over = {}) => ({ teams: true, usable: () => true, ...over });
+
+test("accessBlock: the server's startEligibility decides on Teams; legacy servers are never blocked by access", () => {
+  const denied = { connectionId: 4, workspaceId: "ws", startEligibility: { allowed: false, reason: "destination_unavailable" } };
+  assert.equal(accessBlock(denied, access()), ACCESS_BLOCK, "a hint of no access blocks even when the connection looks usable");
+  assert.equal(accessBlock(denied, { teams: false, usable: undefined }), null, "legacy and personal servers keep their own checks");
+  assert.equal(accessBlock({ ...denied, startEligibility: { allowed: true } }, access({ usable: () => false })), null);
+  // A missing destination is left to the connection and workspace checks, which say what to choose.
+  assert.equal(accessBlock({ ...denied, startEligibility: { allowed: false, reason: "destination_required" } }, access()), null);
+  assert.equal(accessBlock({ connectionId: null, startEligibility: { allowed: false, reason: "destination_required" } }, access()), null);
+  assert.match(ACCESS_BLOCK.reason, /don't have access/);
+  assert.doesNotMatch(ACCESS_BLOCK.reason, /machine|#\d/, "never names the destination it hides");
+});
+
+test("accessBlock: without a hint, a destination missing from the caller's connections is unavailable, unknown while they load", () => {
+  const bare = { connectionId: 7, workspaceId: "ws" };
+  assert.equal(accessBlock(bare, access({ usable: undefined })), CHECKING_ACCESS_BLOCK, "an uncertain launch stays disabled");
+  assert.equal(accessBlock(bare, access({ usable: (id) => id !== 7 })), ACCESS_BLOCK);
+  assert.equal(accessBlock(bare, access({ usable: (id) => id === 7 })), null, "connection-only access is enough to start");
+});
+
+test("an access block leaves ready work ready: an agent (or a member with access) can still take it", () => {
+  assert.equal(readyBlocked({ connectionId: 4 }, ACCESS_BLOCK), false);
+  assert.equal(readyBlocked({ connectionId: 4 }, CHECKING_ACCESS_BLOCK), false);
+});
+
+const onlyConnectionOne = (task) => accessBlock(task, access({ usable: (id) => id === 1 }));
+
+test("Start ready of a mixed tree skips members the caller can't start, keeping order, and sends none of them", () => {
+  const ready = readyTreeStarts([
+    member(9, { connectionId: 2 }),
+    member(4, { connectionId: 1, startEligibility: { allowed: true } }),
+    member(6, { connectionId: 1, startEligibility: { allowed: false, reason: "destination_unavailable" } }),
+    member(2, { connectionId: 1 }),
+  ], onlyConnectionOne);
+  assert.deepEqual(ready.tasks.map((t) => t.id), [2, 4], "only these reach POST /start, in ID order");
+  assert.equal(ready.readyCount, 4);
+  assert.equal(ready.firstBlock, ACCESS_BLOCK);
+});
+
+test("a refused start is authoritative: destination_unavailable reads plainly and asks for an access refresh", () => {
+  const refused = new ApiError(403, "destination unavailable", "destination_unavailable");
+  const mapped = startError(refused);
+  assert.ok(mapped instanceof Error);
+  assert.match(mapped.message, /no longer have access/);
+  assert.match(mapped.message, /Nothing started/);
+  assert.equal(accessChanged(refused), true);
+  const other = new ApiError(409, "launch in progress", "launch_in_progress");
+  assert.equal(startError(other), other, "other errors pass through");
+  assert.equal(accessChanged(other), false);
 });

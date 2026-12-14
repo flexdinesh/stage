@@ -1,5 +1,5 @@
 // Request bodies the task form (components/TaskForm.tsx) saves: a new task, a task edit, or a schedule.
-import type { CreateScheduleRequest, CreateTaskRequest, Destination, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Workspace, WorkspaceInventory } from "../api/types.ts";
+import type { CreateScheduleRequest, CreateTaskRequest, Destination, ExecutionConfig, Review, RunBy, Schedule, Task, TaskWorkspace, UpdateScheduleRequest, UpdateTaskRequest, Visibility, Workspace, WorkspaceInventory } from "../api/types.ts";
 import { changedFields } from "./changes.ts";
 import { buildCron, parseCron } from "./schedules.ts";
 import { taskEditBaseline, taskEditChanges } from "./tasks.ts";
@@ -245,7 +245,9 @@ export function scheduleBody(
  * A schedule edit sends only changed fields, so other edits keep the saved destination and repeat. Clearing the
  * connection also clears the workspace and pauses it in the same request.
  */
-export function scheduleUpdateBody(before: Schedule, next: CreateScheduleRequest): UpdateScheduleRequest {
+export function scheduleUpdateBody(before: Schedule, created: CreateScheduleRequest): UpdateScheduleRequest {
+  // Visibility is set at creation only: an edit never sends it.
+  const { visibility: _visibility, ...next } = created;
   const body = changedFields<UpdateScheduleRequest>({
     ...taskEditBaseline(before),
     notes: before.notes,
@@ -273,6 +275,8 @@ export function taskCreateBody(
     runBy: RunBy;
     /** Unlike run by, a member may override its tree's review; inherit is not sent. */
     review: ReviewChoice;
+    /** Teams v1, standalone only (lib/visibility.ts createVisibility); omitted inherits or suits a legacy server. */
+    visibility?: Visibility;
   },
 ): CreateTaskRequest {
   return {
@@ -284,6 +288,7 @@ export function taskCreateBody(
     ...(s.tree === undefined || s.tree.needs.length === 0 ? {} : { needs: s.tree.needs }),
     ...(s.tree !== undefined || s.runBy === "stage" ? {} : { runBy: s.runBy }),
     ...(s.review === "inherit" ? {} : { review: s.review }),
+    ...(s.visibility === undefined || s.tree !== undefined ? {} : { visibility: s.visibility }),
   };
 }
 

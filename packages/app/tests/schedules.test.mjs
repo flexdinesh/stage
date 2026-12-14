@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   scheduleDestinationBlock,
+  scheduleRunAccess,
   DEFAULT_REPEAT,
   buildCron,
   cronSummary,
@@ -12,6 +13,8 @@ import {
   repeatSummary,
   wallTime,
 } from "../src/lib/schedules.ts";
+import { automationPause, resumeFailure, resumeQuestion } from "../src/lib/automation.ts";
+import { ApiError } from "../src/api/client.ts";
 
 const spec = (patch) => ({ ...DEFAULT_REPEAT, ...patch });
 
@@ -89,4 +92,51 @@ test("scheduleDestinationBlock: a schedule with no harness yet cannot resume or 
   // Run by agent, it needs no harness.
   assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "agent" }, "run"), null);
   assert.equal(scheduleDestinationBlock({ connectionId: null, runBy: "agent" }, "resume"), null);
+});
+
+// Teams v1 automation (docs/api.md#automation, #899).
+const paused = (reason, over = {}) => ({ state: "paused", reason, revision: 5, approvedRevision: 4, authorizerId: 2, canResume: true, ...over });
+
+test("automationPause shows only a pause the server reports, with its reason in words", () => {
+  assert.equal(automationPause(undefined, "schedule"), null, "legacy and personal servers report none");
+  assert.equal(automationPause({ state: "active", revision: 5, canResume: false }, "schedule"), null);
+  const edited = automationPause(paused("confirmation_required"), "schedule");
+  assert.match(edited.reason, /^Scheduled runs are paused: its instructions were changed by someone who can't start work at this destination\.$/);
+  assert.equal(edited.short, "needs confirmation");
+  assert.equal(edited.revision, 5, "a resume confirms the revision on screen");
+  const lost = automationPause(paused("access_lost"), "task");
+  assert.match(lost.reason, /^Its automatic start is paused: the person who authorized it lost access/);
+  assert.equal(lost.short, "access lost");
+  assert.equal(automationPause(paused("authorization_required"), "schedule").short, "needs authorization");
+});
+
+test("only a person with Start is offered resume; others are told who can", () => {
+  const can = automationPause(paused("access_lost"), "schedule");
+  assert.equal(can.canResume, true);
+  assert.match(can.next, /Review the current instructions/);
+  const cannot = automationPause(paused("access_lost", { canResume: false }), "schedule");
+  assert.equal(cannot.canResume, false);
+  assert.match(cannot.next, /Someone who can use this destination/);
+  assert.match(resumeQuestion("schedule"), /Future runs start on your access/);
+  assert.match(resumeQuestion("task"), /starts it on your access/);
+});
+
+test("a refused resume leaves automation paused and says why", () => {
+  const changed = resumeFailure(new ApiError(409, "automation revision changed", "automation_revision_changed"));
+  assert.match(changed, /changed meanwhile\. Still paused/);
+  const denied = resumeFailure(new ApiError(403, "destination unavailable", "destination_unavailable"));
+  assert.match(denied, /Still paused/);
+  assert.equal(resumeFailure(new ApiError(409, "task is running", "conflict")), null, "unknown refusals show as sent");
+  assert.equal(resumeFailure(new Error("network")), null);
+});
+
+test("Run now of a Stage schedule needs access to its destination on Teams; agent schedules and legacy servers don't", () => {
+  const stage = { connectionId: 4, runBy: "stage" };
+  const none = { teams: true, usable: () => false };
+  assert.match(scheduleRunAccess(stage, none), /don't have access to this schedule's destination/);
+  assert.equal(scheduleRunAccess(stage, { teams: true, usable: (id) => id === 4 }), null, "connection-only access runs it");
+  assert.match(scheduleRunAccess(stage, { teams: true, usable: undefined }), /Checking access/, "uncertain: disabled until known");
+  assert.equal(scheduleRunAccess({ connectionId: 4, runBy: "agent" }, none), null, "run by agent spawns without launching");
+  assert.equal(scheduleRunAccess({ connectionId: null, runBy: "agent" }, none), null, "agent schedules need no connection");
+  assert.equal(scheduleRunAccess(stage, { teams: false, usable: undefined }), null);
 });

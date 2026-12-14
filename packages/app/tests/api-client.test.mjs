@@ -432,3 +432,33 @@ test("minimal machines and connections (grants only) read with their omitted fie
   assert.deepEqual([connections[0].tasks, connections[0].bindings, connections[0].newTaskConfig, connections[0].forgottenAt, connections[0].autoComplete], [0, 0, null, null, false]);
   assert.equal(connections[0].access.configure, false);
 });
+
+test("resume automation posts the reviewed revision; a changed revision rejects with its code and nothing else is sent", async () => {
+  const seen = [];
+  const { api } = fakeApi(async (path, init) => {
+    seen.push({ path, method: init.method, body: JSON.parse(init.body) });
+    if (path === "/schedules/3/resume-automation") {
+      return Response.json({ error: "automation revision changed", code: "automation_revision_changed" }, { status: 409 });
+    }
+    return Response.json({ id: 9, automation: { state: "active", revision: 6, canResume: false } });
+  });
+  const task = await api.resumeTaskAutomation(9, 6);
+  assert.equal(task.automation.state, "active");
+  await assert.rejects(api.resumeScheduleAutomation(3, 5), (err) => err instanceof ApiError && err.status === 409 && err.code === "automation_revision_changed");
+  assert.deepEqual(seen, [
+    { path: "/tasks/9/resume-automation", method: "POST", body: { expectedRevision: 6 } },
+    { path: "/schedules/3/resume-automation", method: "POST", body: { expectedRevision: 5 } },
+  ]);
+});
+
+test("a Teams create carries visibility; a duplicate sends none (it copies its source's)", async () => {
+  const seen = [];
+  const { api } = fakeApi(async (path, init) => {
+    seen.push({ path, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    return Response.json({ id: 1 });
+  });
+  await api.createTree({ title: "T", tasks: [{ taskId: 14 }], visibility: "private" });
+  await api.duplicateTask(14, { title: "T", prompt: "", connectionId: null, workspaceId: null });
+  assert.equal(seen[0].body.visibility, "private");
+  assert.equal("visibility" in seen[1].body, false);
+});
