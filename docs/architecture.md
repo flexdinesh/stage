@@ -174,14 +174,16 @@ Migration 0017 seeds `users` with ID 1 (`db.DefaultUser`) and adds
 Migration 0040 adds the durable access mode, installation ID, account and local
 credential fields, sessions and grants specified in [ADR 0009](adr/0009-shared-access.md).
 [ADR 0033](adr/0033-teams-v1.md) (Teams v1) refines it: isolated teams with
-explicit memberships, Team or Private work and owned, shared machines. It is
-staged behind the internal `rollout.Teams` selection, which `serve.Run`
-keeps at legacy until cutover (#911).
+explicit memberships, Team or Private work and owned, shared machines. Every
+shared server runs it since the cutover (#911); `serve.Run` is the only
+startup path.
 
-Personal startup uses the implicit user 1 and existing listener defaults.
-Shared opt-in is sticky. A successful setup claim attaches the first admin's
-credentials to user 1 in place. Internal shared startup gates requests and
-pauses work-producing runners until claim. Public opt-in ships in task #460.
+Personal startup uses the implicit user 1 and existing listener defaults,
+and runs the same request path on an implicit default team (user 1 its
+admin); the app shows no team UI there. Shared opt-in is sticky. A
+successful setup claim attaches the first admin's credentials to user 1 in
+place and makes them instance admin and default team admin. Shared startup
+gates requests and pauses work-producing runners until claim.
 
 `GET /api/me` reports the acting user. Projects, tasks, trees, journal entries,
 schedules and machines expose their durable `created_by_user_id` as `createdBy`.

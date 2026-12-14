@@ -26,7 +26,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -182,7 +181,7 @@ func TestSharedBrowseDirectoriesThroughWorker(t *testing.T) {
 		local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileServer, LocalProcesses: true}, machine.LocalOps{})
 		d.Harnesses = harness.MustRegistry(claudecode.Descriptor, t3.Descriptor)
 		d.Engine = engine.NewForMachines(d.Store, d.Harnesses, machine.MustSet(local, rig.Machine()), d.Logger)
-		accounts = auth.New(d.Store, notificationOrigin, func() time.Time { return now }, rollout.Teams{})
+		accounts = auth.New(d.Store, notificationOrigin, func() time.Time { return now })
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {
@@ -199,7 +198,7 @@ func TestSharedBrowseDirectoriesThroughWorker(t *testing.T) {
 	notifyRequest(t, e, auth.SignInResult{}, http.MethodPost, "/api/auth/setup",
 		fmt.Sprintf(`{"token":%q,"name":"Owner","email":"owner@example.test","password":%q}`, setupToken, ownerPassphrase), http.StatusOK, nil)
 	member := addNotificationMember(t, accounts)
-	cred, err := accounts.RotateAgent(ctx, member.Token.Reveal(), store.SessionBrowser)
+	cred, err := accounts.RotateTeamAgent(ctx, member.Token.Reveal(), store.SessionBrowser, 0)
 	agent := "Bearer " + principal.AgentTokenPrefix + mustValue(t, cred, err).Token.Reveal()
 
 	p := directoriesPath(remoteID, "?path=/srv/app")

@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
-	"github.com/flexdinesh/stage/server/internal/execution"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // automation is a schedule's automation field as c's caller reads it.
@@ -60,21 +57,4 @@ func TestTeamsAutomationScheduleResume(t *testing.T) {
 	if n := se.launches(); n != 0 {
 		t.Fatalf("launches = %d", n)
 	}
-}
-
-// Legacy servers have no automation field or resume route.
-func TestTeamsAutomationLegacyUnchanged(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	root := "/w/legacy"
-	ext := te.fake.AddProject("Legacy", root)
-	if _, err := te.store.RefreshWorkspaces(t.Context(), dbtest.T3Connection, []execution.WorkspaceInfo{{ID: ext.ID, Title: "Legacy", WorkspaceRoot: root}}); err != nil {
-		t.Fatal(err)
-	}
-	sc := te.do(t, call{method: "POST", path: "/api/schedules", cookie: owner,
-		body: fmt.Sprintf(`{"connectionId":%d,"workspaceId":%q,"title":"nightly","prompt":"p","cron":"0 3 * * *","tz":"UTC"}`, dbtest.T3Connection, db.WorkspaceID(dbtest.T3Connection, ext.ID, root))}, 201, nil)
-	if _, ok := sc["automation"]; ok {
-		t.Fatalf("legacy schedule has automation: %v", sc)
-	}
-	te.do(t, call{method: "POST", path: fmt.Sprintf("/api/schedules/%d/resume-automation", int64(sc["id"].(float64))), cookie: owner, body: `{"expectedRevision":0}`}, 404, nil)
 }

@@ -38,7 +38,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/release"
 	"github.com/flexdinesh/stage/server/internal/remote"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/schedule"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/updates"
@@ -96,9 +95,6 @@ type Ready struct {
 	Listeners []listen.Addr // resolved
 	AgentURL  string        // owner-private local agent endpoint, when shared
 	Meta      instance.Meta
-	// teams is the server's Teams v1 selection; tests read it through
-	// export_test.go.
-	teams rollout.Teams
 }
 
 type agentListenerKey struct{}
@@ -118,17 +114,7 @@ type agentListenerKey struct{}
 // HTTP server drains for up to ShutdownTimeout, then harness clients and the database
 // close, sockets are removed with their locks released, and the data dir
 // lock is released last.
-//
-// Run always selects legacy behavior: Teams v1 stays internal until its
-// cutover (docs/adr/0033-teams-v1.md), with no public setting.
 func Run(ctx context.Context, o Options) error {
-	return run(ctx, o, rollout.Teams{})
-}
-
-// run is Run with an immutable per-server Teams v1 selection, passed
-// through composition to the handlers and background work. Only tests
-// select Teams v1 (export_test.go).
-func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	cfg := o.Config
 	logger := o.Logger
 	if logger == nil {
@@ -212,21 +198,14 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		}
 		return err
 	}
-	if teams.Enabled() {
-		// The one-time Teams reconciliation; legacy servers never run it
-		// before cutover (docs/storage.md "Teams").
-		if _, err := database.ReconcileTeams(ctx, time.Now()); err != nil {
-			return fmt.Errorf("reconcile teams: %w", err)
-		}
-	}
 	var access *api.Access
 	var control *ownercontrol.Server
 	var localAgent *listen.Listener
 	var agentURL string
 	var setup auth.Link
 	var prepareWork func(time.Time)
-	// startAccess authorizes starts at their destination on a Teams v1
-	// shared server (#898); nil elsewhere.
+	// startAccess authorizes starts at their destination on a shared
+	// server (#898); nil in personal mode.
 	var startAccess db.StartAccess
 	workReady := make(chan time.Time, 1)
 	origins := cfg.AllowedOrigins
@@ -250,10 +229,8 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		}
 		defer localAgent.Close()
 		agentURL = agentAddr.URL()
-		svc := auth.New(database, origin, time.Now, teams)
-		if teams.Enabled() {
-			startAccess = svc.StartAccess
-		}
+		svc := auth.New(database, origin, time.Now)
+		startAccess = svc.StartAccess
 		control, err = ownercontrol.Open(cfg.DataDir, svc)
 		if err != nil {
 			return config.Invalid(fmt.Errorf("open private owner socket: %w", err))
@@ -310,7 +287,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	// machine per joined worker (below, ADR 0002).
 	local = &localMachine{Local: machine.NewLocal(db.LocalMachine, profile, machine.LocalOps{})}
 	machines := machine.MustSet(local)
-	eng := engine.New(engine.Options{Store: store, Machines: machines, Harnesses: registry, Log: logger, Teams: teams})
+	eng := engine.New(engine.Options{Store: store, Machines: machines, Harnesses: registry, Log: logger})
 	eng.Coordinator.PublicURL = cfg.PublicURL
 	eng.Coordinator.SharedAccess = access != nil
 	eng.Coordinator.LocalAgentURL = agentURL
@@ -322,7 +299,6 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	eng.Discovery.OnFullSync = moved.Kick
 	notifier := notify.New(store, cfg.PublicURL, logger)
 	notifier.SharedAccess = access != nil
-	notifier.Teams = teams
 	// One release and one Stage schedule runner per active connection, on
 	// every machine; the sets follow instance switches. Ready marking runs once,
 	// with or without connections (a member with no harness reads ready).
@@ -330,7 +306,6 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		r := release.NewRunner(store, eng.Coordinator, logger)
 		r.ConnectionID = id
 		r.Ready = false
-		r.Teams = teams.Enabled()
 		return r
 	})
 	ready := release.NewReadyRunner(store, logger)
@@ -341,8 +316,8 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		sc.ConnectionID = id
 		sc.Since = scheduleSince
 		sc.OnRun = notifier.OnScheduleRun
-		// Unattended Teams fires run under their authorizer (#899).
-		sc.Teams, sc.StartAccess = teams.Enabled(), startAccess
+		// Unattended fires run under their authorizer (#899).
+		sc.StartAccess = startAccess
 		return sc
 	})
 	kickTrees := func() {
@@ -504,7 +479,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		agentSchedules.RunBy = db.RunByAgent
 		agentSchedules.Since = scheduleSince
 		agentSchedules.OnRun = notifier.OnScheduleRun
-		agentSchedules.Teams, agentSchedules.StartAccess = teams.Enabled(), startAccess
+		agentSchedules.StartAccess = startAccess
 		wg.Go(func() { agentSchedules.Run(systemCtx) })
 		wg.Go(func() { moved.Run(systemCtx) })
 		wg.Go(func() { sweepStagedAttachments(systemCtx, store, logger) })
@@ -519,7 +494,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	apiHandler := api.NewRouter(api.Deps{
 		Config: cfg, Store: store, Engine: eng, Push: notifier, Logger: logger,
 		Inbox: inbox, Instance: meta, OnTreeChange: kickTrees,
-		Access: access, InstallationID: state.ID, Teams: teams,
+		Access: access, InstallationID: state.ID,
 		LiveConnectors: func() harness.Connectors {
 			c, err := machines.Connectors(registry)
 			if err != nil {
@@ -587,7 +562,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		logger.Warn("readiness notification", "err", err)
 	}
 	if o.Ready != nil {
-		o.Ready(Ready{DataDir: cfg.DataDir, Listeners: addrs, AgentURL: agentURL, Meta: meta, teams: teams})
+		o.Ready(Ready{DataDir: cfg.DataDir, Listeners: addrs, AgentURL: agentURL, Meta: meta})
 	}
 	var serveErr error
 	select {

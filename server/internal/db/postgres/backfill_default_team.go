@@ -17,9 +17,9 @@ func runDefaultTeam(ctx context.Context, tx *sql.Tx) error {
 	return backfill.SeedDefaultTeam(ctx, defaultTeamPort{sqlTxMapping{tx}}, time.Now())
 }
 
-// The default team mapping's SQL, shared by the migration (database/sql,
-// goose's transaction) and Access.ReconcileTeams (pgx). It reads only the
-// schema of migration 0080.
+// The default team mapping's SQL, run by migrations 0081 and 0088 in
+// goose's database/sql transaction. It reads only the schema of migration
+// 0080.
 const (
 	defaultTeamIDSQL        = `SELECT default_team_id FROM installation_teams WHERE id = 1`
 	insertDefaultTeamSQL    = `INSERT INTO teams(name, created_at) VALUES ($1, $2) RETURNING id`
@@ -38,7 +38,7 @@ const (
 		WHERE purpose = 'invite' AND team_id IS NULL`
 )
 
-// mappingDB is the one query shape the mapping needs on either driver.
+// mappingDB is the one query shape the mappings need.
 type mappingDB interface {
 	exec(ctx context.Context, q string, args ...any) error
 	execCount(ctx context.Context, q string, args ...any) (int64, error)
@@ -117,32 +117,4 @@ func (m sqlTxMapping) accounts(ctx context.Context) ([]backfill.Account, error) 
 		out = append(out, a)
 	}
 	return out, rows.Err()
-}
-
-// runnerMapping runs the mapping in an Access transaction.
-type runnerMapping struct{ r *runner }
-
-func (m runnerMapping) exec(ctx context.Context, q string, args ...any) error {
-	_, err := m.r.Exec(ctx, q, args...)
-	return err
-}
-
-func (m runnerMapping) execCount(ctx context.Context, q string, args ...any) (int64, error) {
-	res, err := m.r.Exec(ctx, q, args...)
-	return res.RowsAffected(), err
-}
-
-func (m runnerMapping) queryInt(ctx context.Context, q string, args ...any) (int64, error) {
-	return rowTo[int64](m.r.QueryRow(ctx, q, args...))
-}
-
-func (m runnerMapping) accounts(ctx context.Context) ([]backfill.Account, error) {
-	rows, err := m.r.Query(ctx, mappingAccountsSQL)
-	if err != nil {
-		return nil, err
-	}
-	return collectRows(rows, func(row rowScanner) (backfill.Account, error) {
-		var a backfill.Account
-		return a, row.Scan(&a.ID, &a.Role)
-	})
 }

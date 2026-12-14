@@ -220,7 +220,7 @@ type Task struct {
 	Links execution.Links `json:"links"`
 	db.Task
 	// Result: the newest published result (Teams v1, #901); omitted when
-	// none and on legacy servers.
+	// none.
 	Result *db.PublishedResult `json:"result,omitempty"`
 }
 
@@ -501,7 +501,7 @@ type AccessStatus struct {
 	InstallationID string `json:"installationId"`
 	AgentOnly      bool   `json:"agentOnly"`
 	// AgentCredentials: this agent socket admits a team-bound agent
-	// credential (Teams v1 servers, #902).
+	// credential (shared servers, #902).
 	AgentCredentials bool `json:"agentCredentials,omitempty"`
 }
 

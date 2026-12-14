@@ -233,7 +233,7 @@ func TestSessionWritesAreHumanOnly(t *testing.T) {
 func TestSharedSessionWritesAreHumanOnly(t *testing.T) {
 	e, _, accounts, owner, _ := sharedNotificationEnv(t)
 	ctx := t.Context()
-	cred, err := accounts.RotateAgent(ctx, owner.Token.Reveal(), store.SessionBrowser)
+	cred, err := accounts.RotateTeamAgent(ctx, owner.Token.Reveal(), store.SessionBrowser, 0)
 	agent := "Bearer " + principal.AgentTokenPrefix + mustValue(t, cred, err).Token.Reveal()
 	project, err := e.store.InsertProject(ctx, db.Project{Title: "Shared"})
 	project = mustValue(t, project, err)

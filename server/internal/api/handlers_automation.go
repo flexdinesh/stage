@@ -13,13 +13,9 @@ type resumeAutomationReq struct {
 }
 
 // resumeAutomation confirms a task's or schedule's paused automatic start
-// as the caller (POST /api/{tasks|schedules}/{id}/resume-automation, Teams
-// v1 servers only; 404 elsewhere).
+// as the caller (POST /api/{tasks|schedules}/{id}/resume-automation).
 func (s *server) resumeAutomation(kind db.WorkKind) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if !s.Teams.Enabled() {
-			return db.ErrNotFound
-		}
 		id, err := pathID(r)
 		if err != nil {
 			return err

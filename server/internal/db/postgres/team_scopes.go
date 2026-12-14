@@ -22,7 +22,7 @@ func runTeamScopes(ctx context.Context, tx *sql.Tx) error {
 }
 
 // teamScopesPort is backfill.TeamScopesPort over this adapter's SQL, on
-// goose's database/sql transaction or a pgx runner (mappingDB).
+// goose's database/sql transaction (mappingDB).
 type teamScopesPort struct{ db mappingDB }
 
 func (p teamScopesPort) DefaultTeamID(ctx context.Context) (int64, bool, error) {
@@ -324,8 +324,4 @@ func (r teamScopes) TeamDefaultConnection(ctx context.Context, teamID int64) (in
 		return 0, false, nil
 	}
 	return id, err == nil, err
-}
-
-func (r teamScopes) ReconcileScopes(ctx context.Context, at time.Time) (backfill.ScopeReport, error) {
-	return backfill.MapTeamScopes(ctx, teamScopesPort{runnerMapping{r.runner}}, at)
 }

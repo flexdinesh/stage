@@ -13,7 +13,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/observe"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
@@ -22,9 +21,6 @@ type Engine struct {
 	Coordinator *coordinator.Service
 	Observe     *observe.Service
 	Discovery   *discovery.Service
-	// Teams is this server's Teams v1 selection (docs/adr/0033-teams-v1.md).
-	// Later slices gate background work on it; it changes nothing yet.
-	Teams rollout.Teams
 }
 
 type Options struct {
@@ -32,17 +28,15 @@ type Options struct {
 	Machines  *machine.Set
 	Harnesses *harness.Registry
 	Log       *slog.Logger
-	// Teams is the server's immutable Teams v1 selection (zero: legacy).
-	Teams rollout.Teams
 }
 
 func New(o Options) *Engine {
 	conns := machine.NewConnections(o.Store, o.Machines, o.Harnesses)
 	reader := discovery.NewReader(o.Store, conns)
-	coord := coordinator.New(coordinator.Options{Store: o.Store, Connections: conns, Workspaces: reader, Log: o.Log, Teams: o.Teams})
+	coord := coordinator.New(coordinator.Options{Store: o.Store, Connections: conns, Workspaces: reader, Log: o.Log})
 	obs := observe.New(observe.Options{Store: o.Store, Adapters: conns, Coordinator: coord, Log: o.Log})
 	disc := discovery.New(discovery.Options{Store: o.Store, Connections: conns, Reader: reader, Poller: coord, Log: o.Log})
-	return &Engine{Connections: conns, Coordinator: coord, Observe: obs, Discovery: disc, Teams: o.Teams}
+	return &Engine{Connections: conns, Coordinator: coord, Observe: obs, Discovery: disc}
 }
 
 func NewForMachines(store *db.Store, reg *harness.Registry, set *machine.Set, log *slog.Logger) *Engine {

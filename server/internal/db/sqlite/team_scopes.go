@@ -320,7 +320,3 @@ func (r teamScopes) TeamDefaultConnection(ctx context.Context, teamID int64) (in
 	}
 	return id, err == nil, err
 }
-
-func (r teamScopes) ReconcileScopes(ctx context.Context, at time.Time) (backfill.ScopeReport, error) {
-	return backfill.MapTeamScopes(ctx, teamScopesPort{r.runner}, at)
-}

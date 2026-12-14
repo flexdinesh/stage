@@ -83,7 +83,7 @@ func casePublishedResultFromReport(t *testing.T, open Factory) {
 		{Label: "http://127.0.0.1/sentinel", URL: "https://docs.example/a"}, // a label naming a URL
 	}
 	self := asAgent(ctx, &own)
-	res, err := s.ReportTaskIn(self, task.ID, in, true)
+	res, err := s.ReportTask(self, task.ID, in)
 	if err != nil || res.AcceptanceID == nil {
 		t.Fatalf("report %+v %v", res, err)
 	}
@@ -111,7 +111,7 @@ func casePublishedResultFromReport(t *testing.T, open Factory) {
 		t.Fatalf("evidence changed: %+v", a.Evidence)
 	}
 	// A replay publishes nothing new.
-	if replay, err := s.ReportTaskIn(self, task.ID, in, true); err != nil || !replay.Replayed {
+	if replay, err := s.ReportTask(self, task.ID, in); err != nil || !replay.Replayed {
 		t.Fatalf("replay %+v %v", replay, err)
 	}
 	if again := latestResult(t, s, ctx, task.ID); again.PublishedAt != got.PublishedAt {
@@ -125,7 +125,7 @@ func casePublishedResultFromReport(t *testing.T, open Factory) {
 	onlyUnsafe := done("Just this.", "bare-1")
 	onlyUnsafe.Links = []db.ReportLink{{Label: "Local", URL: "file:///home/alice/x"}}
 	onlyUnsafe.Commit = ptr("not-a-sha")
-	if _, err := s.ReportTaskIn(agent, bare.ID, onlyUnsafe, true); err != nil {
+	if _, err := s.ReportTask(agent, bare.ID, onlyUnsafe); err != nil {
 		t.Fatal(err)
 	}
 	b := latestResult(t, s, ctx, bare.ID)
@@ -137,7 +137,7 @@ func casePublishedResultFromReport(t *testing.T, open Factory) {
 	// Failed reports publish nothing.
 	failed := mustTask(t, s, ctx, p.ID, "failed", nil)
 	mustClaim(t, s, agent, failed.ID)
-	if _, err := s.ReportTaskIn(agent, failed.ID, db.ReportInput{State: db.StateFailed, Reason: "tests fail", RequestID: "f-1"}, true); err != nil {
+	if _, err := s.ReportTask(agent, failed.ID, db.ReportInput{State: db.StateFailed, Reason: "tests fail", RequestID: "f-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if r := latestResult(t, s, ctx, failed.ID); r != nil {
@@ -151,26 +151,13 @@ func casePublishedResultFromReport(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	old := session("old-session")
-	if res, err := s.ReportTaskIn(asAgent(ctx, &old), gone.ID, done("Finished after all.", "late-1"), true); err != nil || !res.Superseded {
+	if res, err := s.ReportTask(asAgent(ctx, &old), gone.ID, done("Finished after all.", "late-1")); err != nil || !res.Superseded {
 		t.Fatalf("superseded %+v %v", res, err)
 	}
 	if r := latestResult(t, s, ctx, gone.ID); r != nil {
 		t.Fatalf("superseded report published %+v", r)
 	}
 
-	// A legacy server publishes nothing and pins nothing.
-	legacy := mustTask(t, s, ctx, p.ID, "legacy", nil)
-	mustClaim(t, s, agent, legacy.ID)
-	res, err = s.ReportTask(agent, legacy.ID, done("Shipped.", "legacy-1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := latestResult(t, s, ctx, legacy.ID); r != nil {
-		t.Fatalf("legacy published %+v", r)
-	}
-	if a := currentAcceptance(t, s, ctx, res.Task); a.Published != nil {
-		t.Fatalf("legacy acceptance pinned %+v", a.Published)
-	}
 }
 
 // casePublishedResultHeldAndReplaced: a held review result is published
@@ -189,7 +176,7 @@ func casePublishedResultHeldAndReplaced(t *testing.T, open Factory) {
 	dep := mustTask(t, s, ctx, p.ID, "dependent", nil)
 	mustTree(t, s, ctx, "Held", db.RunByAgent, db.TreeMember{TaskID: need.ID}, db.TreeMember{TaskID: dep.ID, Needs: []int64{need.ID}})
 	mustClaim(t, s, agent, need.ID)
-	res, err := s.ReportTaskIn(agent, need.ID, done("Please review.", "held-1"), true)
+	res, err := s.ReportTask(agent, need.ID, done("Please review.", "held-1"))
 	if err != nil || !res.ReviewRequired || res.Task.AcceptanceID != nil {
 		t.Fatalf("held %+v %v", res, err)
 	}
@@ -204,7 +191,7 @@ func casePublishedResultHeldAndReplaced(t *testing.T, open Factory) {
 		t.Fatalf("preview %+v %v", preview.Result, err)
 	}
 	// A newer publication changes what is reviewed.
-	if _, err := s.ReportTaskIn(agent, need.ID, done("Revised.", "held-2"), true); err != nil {
+	if _, err := s.ReportTask(agent, need.ID, done("Revised.", "held-2")); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.ChangeAcceptance(ctx, need.ID, db.AcceptanceRequest{RequestID: "acc-stale", Revision: preview.Revision, EvidenceVersion: preview.EvidenceVersion}, false)
@@ -231,7 +218,7 @@ func casePublishedResultHeldAndReplaced(t *testing.T, open Factory) {
 	no := false
 	in := done("Halfway.", "partial-1")
 	in.Complete = &no
-	if res, err := s.ReportTaskIn(agent, partial.ID, in, true); err != nil || res.Task.AcceptanceID != nil {
+	if res, err := s.ReportTask(agent, partial.ID, in); err != nil || res.Task.AcceptanceID != nil {
 		t.Fatalf("complete=false %+v %v", res, err)
 	}
 	if r := latestResult(t, s, ctx, partial.ID); r == nil || *r.Summary != "Halfway." {
@@ -241,10 +228,10 @@ func casePublishedResultHeldAndReplaced(t *testing.T, open Factory) {
 	// A late report on completed work replaces the result (review optional).
 	solo := mustTask(t, s, ctx, p.ID, "solo", nil)
 	mustClaim(t, s, agent, solo.ID)
-	if _, err := s.ReportTaskIn(agent, solo.ID, done("v1", "solo-1"), true); err != nil {
+	if _, err := s.ReportTask(agent, solo.ID, done("v1", "solo-1")); err != nil {
 		t.Fatal(err)
 	}
-	res, err = s.ReportTaskIn(agent, solo.ID, done("v2", "solo-2"), true)
+	res, err = s.ReportTask(agent, solo.ID, done("v2", "solo-2"))
 	if err != nil || !res.Replaced {
 		t.Fatalf("late %+v %v", res, err)
 	}
@@ -295,7 +282,7 @@ func casePublishedResultObservation(t *testing.T, open Factory) {
 	first := r.PublishedAt
 	// A report then decides this attempt; a later observation leaves it.
 	own := db.SessionRef{ConnectionID: s.ActiveID(db.LocalMachine, "t3"), ExternalSessionID: "obs-session"}
-	if _, err := s.ReportTaskIn(asAgent(ctx, &own), task.ID, done("Reported.", "obs-report"), true); err != nil {
+	if _, err := s.ReportTask(asAgent(ctx, &own), task.ID, done("Reported.", "obs-report")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PublishObservedResult(ctx, task.ID, execution.Result{Summary: "Observed later."}); err != nil {

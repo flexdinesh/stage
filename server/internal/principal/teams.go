@@ -8,9 +8,7 @@ package principal
 // createdBy, attribution, machine provenance or caller-session hints: an
 // Actor says who acts, a Scope says what they may do. Every input has an
 // invalid zero value, so missing, unknown or mismatched facts deny.
-//
-// Nothing in production calls it before the Teams cutover (#911); later
-// slices gate their use on rollout.Teams. Personal mode stays outside it.
+// Personal mode stays outside it.
 
 import "errors"
 

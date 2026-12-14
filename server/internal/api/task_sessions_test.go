@@ -104,10 +104,12 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		e.must("GET", path+subpath, nil, 400, nil)
 	}
 	ref := fmt.Sprintf("/connections/%d/sessions/%s", refs[0].ConnectionID, url.PathEscape(refs[0].ExternalSessionID))
+	// The owning task and attempt resolve; a reference carries no session
+	// content (#900, #911).
 	var resolved client.Ref
 	e.must("GET", "/api/refs/resolve?cached=true&ref="+url.QueryEscape(ref), nil, 200, &resolved)
 	if resolved.TaskID == nil || *resolved.TaskID != task.ID || resolved.Attempt == nil || *resolved.Attempt != 1 ||
-		resolved.Session == nil || *resolved.Session != refs[0] || resolved.Links != past.Links {
+		resolved.Session == nil || *resolved.Session != refs[0] {
 		t.Fatalf("historical ref %+v", resolved)
 	}
 }

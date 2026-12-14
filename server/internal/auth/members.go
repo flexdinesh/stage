@@ -36,9 +36,6 @@ type MembershipChange struct {
 
 // ListMembers lists a team's active memberships for its admins.
 func (s *Service) ListMembers(ctx context.Context, actor Actor, teamID int64) ([]Member, error) {
-	if err := s.teamsOnly(); err != nil {
-		return nil, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) ([]Member, error) {
 		f, err := loadFacts(ctx, r, actor, false)
 		if err != nil {
@@ -70,9 +67,6 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, teamID int64) ([
 // last active admin is refused. Other memberships, the account and its
 // credentials outside this team are untouched.
 func (s *Service) SetMemberRole(ctx context.Context, actor Actor, teamID, target int64, role store.TeamRole) (MembershipChange, error) {
-	if err := s.teamsOnly(); err != nil {
-		return MembershipChange{}, err
-	}
 	if err := validTeamRole(role); err != nil {
 		return MembershipChange{}, err
 	}
@@ -104,9 +98,6 @@ func (s *Service) SetMemberRole(ctx context.Context, actor Actor, teamID, target
 // rejoin restores none of them. AccessLoss reports each registration on
 // which the member lost use (#900); removal is never blocked by runs.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, teamID, target int64) (MembershipChange, error) {
-	if err := s.teamsOnly(); err != nil {
-		return MembershipChange{}, err
-	}
 	var change MembershipChange
 	err := s.writeResources(ctx, true, []int64{teamID}, func(tx db.ResourceTx) error {
 		r := tx.Access()

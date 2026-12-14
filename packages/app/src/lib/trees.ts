@@ -1,6 +1,7 @@
 import type { Review, RunBy, Task, Tree, TreeCounts, TreeDetail, TreeSummary } from "../api/types.ts";
 import { age, relativeTime } from "./format.ts";
 import { finishedByLabel, REVIEW_LABELS, type StatusChip } from "./tasks.ts";
+import { privateWord } from "./visibility.ts";
 
 /** What layout and graph helpers need of a member. */
 type Node = Pick<Task, "id" | "needs">;
@@ -371,24 +372,36 @@ export function memberProjectCount(tasks: Iterable<Pick<Task, "projectId">>): nu
   return new Set(Array.from(tasks, (t) => t.projectId)).size;
 }
 
-/** "7 tasks · 2 projects · run by Stage" (then "review required" when it is) for a tree list row or a tree detail. */
-export function treeMeta(tree: TreeSummary | TreeDetail): string {
-  return treeMetaParts(tree).join(" · ");
+/**
+ * "7 tasks · 2 projects · run by Stage" (then "review required" when it is, and "private" for private work inside a
+ * team, `teams`) for a palette hit or a picker row.
+ */
+export function treeMeta(tree: TreeSummary | TreeDetail, teams: boolean): string {
+  return treeMetaParts(tree, teams).join(" · ");
 }
 
-/** The parts of `treeMeta`, the task count first (a tree list row makes it the members toggle). */
-export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, ...rest: string[]] {
+/** The parts of `treeMeta` up to the private word, the task count first. */
+function plainMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, projects: string, ...rest: string[]] {
   const tasks = "tasks" in tree ? tree.tasks.length : tree.counts.total;
   const projects = "tasks" in tree ? memberProjectCount(tree.tasks) : tree.projects.length;
-  const parts: [string, ...string[]] = [plural(tasks, "task"), plural(projects, "project"), `run by ${runByLabel(tree.runBy)}`];
-  // Agent may complete is the default, so only the exception is said; so is private (Teams v1), Team the default.
-  const reviewed: [string, ...string[]] = tree.review === "required" ? [...parts, "review required"] : parts;
-  return tree.visibility === "private" ? [...reviewed, "private"] : reviewed;
+  const parts: [string, string, ...string[]] = [plural(tasks, "task"), plural(projects, "project"), `run by ${runByLabel(tree.runBy)}`];
+  // Agent may complete is the default, so only the exception is said; so is private, Team the default.
+  return tree.review === "required" ? [...parts, "review required"] : parts;
 }
 
-/** A tree list row's meta parts: `treeMetaParts` less the project count, since the row names its projects. */
+/** The parts of `treeMeta`, the task count first. */
+export function treeMetaParts(tree: TreeSummary | TreeDetail, teams: boolean): [tasks: string, ...rest: string[]] {
+  const parts = plainMetaParts(tree);
+  const word = privateWord(tree, teams);
+  return word === null ? parts : [...parts, word];
+}
+
+/**
+ * A tree list row's meta parts: `treeMetaParts` less the project count, since the row names its projects, and less
+ * the private word, which the row marks itself (with its tooltip, and on phones too).
+ */
 export function treeRowMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, ...rest: string[]] {
-  const [tasks, , ...rest] = treeMetaParts(tree);
+  const [tasks, , ...rest] = plainMetaParts(tree);
   return [tasks, ...rest];
 }
 

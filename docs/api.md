@@ -14,7 +14,7 @@ Base path `/api`. JSON in and out (`Content-Type: application/json`). Field name
 - `from` / `to` query params: ISO date (`2026-11-01`) or datetime. `from` inclusive, `to` exclusive. Filter on `createdAt` unless stated.
 - Substring filters (`q`) match case-insensitively, non-ASCII letters included; every character is literal (`%`, `_` are not wildcards). Folding of rare Unicode characters may differ between the SQLite and Postgres engines.
 - Errors: non-2xx responses have body `{ "error": string }`. Some 409s and the worker routes' 401s add a machine-readable `"code"`.
-- Every API response carries `Stage-Api-Version: <n>` (currently `9`). See [API v9 changes](#api-v9-changes) for the coordinated rollout. The Go client (CLI, stdio MCP) refuses a response with a different value; a missing header is accepted.
+- Every API response carries `Stage-Api-Version: <n>` (currently `10`). See [API v10 changes](#api-v10-changes) for the coordinated upgrade. The Go client (CLI, stdio MCP) refuses a response with a different value; a missing header is accepted.
 - Request origin policy (`/api` and `/mcp`; [runtime.md](runtime.md#request-origin-policy)): requests with a Host that is not allowed, cross-site requests and untrusted cross-origin writes get 403; a non-empty write body that is not `application/json` (or `multipart/form-data` for uploads) gets 415.
 
 | Status | Meaning |
@@ -56,7 +56,7 @@ Base path `/api`. JSON in and out (`Content-Type: application/json`). Field name
 { "id": "baseRef", "value": "origin/main" }
 ```
 
-Where and how a session starts is a harness launch option in `executionConfig.options` (#420): the connection's capabilities declare them (see [capabilities](#get-apiconnectionsconnectionidcapabilities)) and its adapter translates them. T3: `worktree` (boolean), `baseRef` and `branch` (text, only with `worktree` `true`), sent as T3 `workspaceStrategy` (`root`, or `worktree` with `baseRef`, `branch` and `startFromOrigin` when `baseRef` starts with `origin/` or `upstream/`; T3 requires `baseRef` for a worktree, so a launch without one returns the task to backlog with the reason). Claude Code and OpenCode: `worktree` (the harness picks the base and branch). Codex: none. A dependent never starts from its predecessor's branch; the handoff names the branch the predecessor reported. API v8 removed `workspace` (400, see [API v8 changes](#api-v8-changes)).
+Where and how a session starts is a harness launch option in `executionConfig.options` (#420): the connection's capabilities declare them (see [capabilities](#get-apiconnectionsconnectionidcapabilities)) and its adapter translates them. T3: `worktree` (boolean), `baseRef` and `branch` (text, only with `worktree` `true`), sent as T3 `workspaceStrategy` (`root`, or `worktree` with `baseRef`, `branch` and `startFromOrigin` when `baseRef` starts with `origin/` or `upstream/`; T3 requires `baseRef` for a worktree, so a launch without one returns the task to backlog with the reason). Claude Code and OpenCode: `worktree` (the harness picks the base and branch). Codex: none. A dependent never starts from its predecessor's branch, and since API v10 the handoff no longer names it: it carries the predecessor's published result (PR, commit, links, summary). API v8 removed `workspace` (400, see [API v8 changes](#api-v8-changes)).
 
 ## Health
 
@@ -70,7 +70,7 @@ Where and how a session starts is a harness launch option in `executionConfig.op
   "identity": "stage",
   "version": "v1.4.0",
   "commit": "4202029f...",
-  "apiVersion": 9,
+  "apiVersion": 10,
   "instanceId": "9f2c4e1a7b3d5c60",
   "cli": "stage",
   "startedAt": "2026-11-16T09:00:00Z",
@@ -107,9 +107,9 @@ Where and how a session starts is a harness launch option in `executionConfig.op
 
 ## Users
 
-Personal mode uses the default user (id 1). Internally staged shared mode
-authenticates humans and agents, preserves row 1 across claim, and
-records known person IDs in existing creator fields. Authorization comes
+Personal mode uses the default user (id 1), the admin of one implicit
+default team. Shared mode authenticates humans and agents, preserves row 1
+across claim, and records known person IDs in existing creator fields. Authorization comes
 from the admitted principal. Historical creator fields never confer
 permissions. Worker gateways carry machine provenance. Background work runs
 with an internal system principal.
@@ -147,8 +147,8 @@ Existing tasks and schedules remain workspace-owned.
 
 In shared mode it also returns the calling account's `email`, `role`
 (`admin` or `member`) and `status`. It requires a browser or CLI session.
-On a Teams v1 server (internal until cutover) it also returns
-`instanceAdmin` (instance authority, which grants no team access). It needs
+In shared mode it also returns `instanceAdmin` (instance authority, which
+grants no team access); personal mode never does. It needs
 no team membership and takes no team selector.
 
 ## Shared access transport
@@ -164,18 +164,18 @@ authenticate with pairing or machine credentials independently of human sessions
 
 | Request | Credential and result |
 | --- | --- |
-| `GET /api/auth/status` | Public `{mode, installationId}`. Mode is `personal`, `setup_pending` or `claimed`. The ID identifies the installation across process restarts. Shared responses include `canonicalUrl`, the configured browser origin. Shared agent sockets also include `agentOnly: true`, and on Teams v1 servers `agentCredentials: true` (they accept `Stage-Agent-Credential`, #902). |
+| `GET /api/auth/status` | Public `{mode, installationId}`. Mode is `personal`, `setup_pending` or `claimed`. The ID identifies the installation across process restarts. Shared responses include `canonicalUrl`, the configured browser origin. Shared agent sockets also include `agentOnly: true` and `agentCredentials: true` (they accept `Stage-Agent-Credential`, #902). |
 | `POST /api/auth/login` | Browser JSON `{email,password}`. Exact canonical origin. Returns the account and sets the browser session cookie. |
 | `POST /api/auth/cli/login` | Native JSON `{email,password}` without browser origin, cookie or fetch headers, at the canonical target or its product Unix socket. Returns `{token, expiresAt, installationId}` with CLI audience. |
-| `POST /api/auth/{setup\|invite\|reset}/inspect` | Exact browser origin and purpose-bound `{token}`. Returns `{email,expiresAt}` without consuming the grant (Teams v1 setup and invitations add `teamName` and `role`, [Teams](#teams)). |
+| `POST /api/auth/{setup\|invite\|reset}/inspect` | Exact browser origin and purpose-bound `{token}`. Returns `{email,expiresAt}` without consuming the grant (on a shared server setup and invitations add `teamName` and `role`, [Teams](#teams)). |
 | `POST /api/auth/setup` | Exact browser origin and `{token,email,name,password}`. Claims the first admin and sets a browser session. |
 | `POST /api/auth/invite` | Exact browser origin and `{token,name,password}`. Redeems the grant for its fixed email and sets a browser session. |
 | `POST /api/auth/reset` | Exact browser origin and `{token,password}`. Returns 204 and revokes that account's sessions. |
 | `POST /api/auth/logout` | Revokes the presented human session. Clears the browser cookie when used and returns 204. |
 | `PATCH /api/account` | Human session and `{name}`. Returns the updated account. |
 | `POST /api/account/password` | Human session and `{currentPassword,password}`. Returns 204 and revokes all of that account's sessions. |
-| `POST /api/account/agent-credential` | Human session. Replaces the calling account's 30-day agent credential and returns `{token, expiresAt, installationId}` once. Issued tokens have the `stage_agent_` prefix. Teams v1: optional body `{teamId}` (else the sole team); replaces only that team's credential and also returns `userId` and `teamId`. `DELETE` takes the same body. |
-| `DELETE /api/account/agent-credential` | Human session. Revokes only that account's agent credential and returns 204. |
+| `POST /api/account/agent-credential` | Human session. Replaces the calling account's 30-day agent credential and returns `{token, expiresAt, installationId}` once. Issued tokens have the `stage_agent_` prefix. Optional body `{teamId}` (else the sole team); replaces only that team's credential and also returns `userId` and `teamId`. `DELETE` takes the same body. |
+| `DELETE /api/account/agent-credential` | Human session and optional `{teamId}`. Revokes only that account's agent credential for that team and returns 204. |
 | `GET /api/admin/accounts`, `GET /api/admin/invitations` | Admin session. Lists newest first with optional `beforeId` and `limit` (maximum 100). |
 | `PATCH /api/admin/accounts/{id}/role` | Admin session and `{role}`. Returns 204. |
 | `POST /api/admin/accounts/{id}/disable` | Admin session. Revokes existing browser, CLI and agent sessions for that account and returns 204. |
@@ -198,8 +198,8 @@ acceptance enter the dashboard. Reset returns to sign-in. Ordinary sign-in
 restores the requested same-server route.
 
 Settings → Account manages the signed-in account and its scoped agent
-credential (on a Teams v1 server, the active team's credential, #902). Admin → People and Invitations manages access for the whole
-installation. Grant URLs and agent credentials are held by the issuing screen
+credential (the active team's credential, #902). Instance Admin (`/admin`)
+→ People and Invitations manages access for the whole installation. Grant URLs and agent credentials are held by the issuing screen
 until a successful copy, dismissal, or navigation. Tabs signal session changes
 without sharing credentials. A session change discards its work cache, streams,
 private view state, and form values before work can mount under another account.
@@ -232,11 +232,10 @@ management requires a browser session.
 
 ### Team selection
 
-Teams v1 ([ADR 0033](adr/0033-teams-v1.md#wire-contract-892)). Only a
-server that selected Teams v1 applies this; until cutover (#911) that is
-test servers only, and production servers ignore every selector, register
-none of the [team routes](#teams) and add no fields. The server stores no
-current team: each client (browser tab, desktop target, CLI target, agent)
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md#wire-contract-892)). Every
+shared server applies this (#911). Personal mode resolves every request to
+its implicit default team, ignores every selector and registers none of
+the [team routes](#teams). The server stores no current team: each client (browser tab, desktop target, CLI target, agent)
 keeps its own selection and sends it on every request.
 
 | Surface | Selector |
@@ -268,21 +267,23 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
    or equal. A team-bound agent credential in `Stage-Agent-Credential` on
    that socket (#902) acts as rule 4, and its team must be the
    registration's (`403 agent_credential_team`).
-6. Until a product route's slice scopes its data, the route serves only the
-   default team. A valid member of another team gets `403 team_forbidden`.
+6. A product route that does not scope its own data serves only the
+   default team: a valid member of another team gets `403 team_forbidden`.
    Task, tree and schedule routes are scoped ([visibility](#visibility)),
-   and so are projects, groups, inventory, sync, snippets and preferences
-   ([team catalog](#team-catalog)).
+   and so are evidence, starts, automation, live sessions, machines and
+   harness setup, projects, groups, inventory, sync, snippets, preferences
+   and notifications (`api.RouteTeams` lists each route's class).
 
 A stream or MCP session keeps the team it was admitted with and ends when
 that membership ends. MCP tool calls run in the session's team. Background
 work runs in its own stored team and as its stored authorizer
 ([Automation](#automation)), never a client's selection.
 
-**Client compatibility.** Before cutover nothing changes on the wire. At
-cutover, clients that send no selector keep working for personal servers
-and accounts with one team and no removals; others get `400 team_required`
-instead of another team's data. New clients send the header on every
+**Client compatibility.** Clients older than API v10 are refused by
+version ([API v10 changes](#api-v10-changes)). A v10 client that sends no
+selector keeps working in personal mode and for accounts with one team and
+no removals; others get `400 team_required` instead of another team's
+data. Clients send the header on every
 scoped request and the query only on the three GETs above, keep the
 selection per tab or target, check it with `GET /api/teams/{teamId}`, and
 treat `403 team_forbidden` on a saved selection as stale (ask, never fall
@@ -312,9 +313,9 @@ requests (never on account routes).
   that machine. A running process (stdio MCP) reloads same-scope rotations
   but refuses a replaced file naming another installation, account, team
   or address. An unbound (pre-Teams) credential is `403 team_forbidden` on
-  a Teams server: issue a new one with `--team`.
+  a shared server: issue a new one with `--team`.
 - **Private sockets.** `--target unix:///path` names the owner-private
-  agent socket or a worker's private gateway socket. Only a Teams server's
+  agent socket or a worker's private gateway socket. Only a shared server's
   socket (status `agentCredentials: true`) accepts it, in
   `Stage-Agent-Credential`
   ([runtime](runtime.md#agent-credentials-on-private-sockets)).
@@ -322,9 +323,9 @@ requests (never on account routes).
   print the next step (select, accept or ask for an invitation, sign in
   again, reissue the credential), never another team or a person's session.
 
-**Shared app (#904).** The app turns Teams on only when `GET /api/me`
-returns a boolean `instanceAdmin` (a Teams v1 server); personal startup and
-older shared servers read no team. Each tab keeps its own selection: work
+**Shared app (#904).** The app enters a team when `GET /api/me` returns a
+boolean `instanceAdmin`, which every shared account gets (true or false);
+personal startup reads no team and shows no team UI. Each tab keeps its own selection: work
 routes live under `/t/{teamId}/...` (copied links carry it), every product
 request sends `Stage-Team-Id`, the three GETs above take `teamId`, and
 `/api/teams/{teamId}...` paths are left to name their own team. The team is
@@ -336,8 +337,9 @@ streams, drafts and badges without touching other tabs or push state.
 
 ### Visibility
 
-Teams v1 only ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #896).
-Tasks, trees and schedules belong to the request's team and have one
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #896).
+Every server, personal mode included (its one implicit team). Tasks, trees
+and schedules belong to the request's team and have one
 visibility: `team` (every member reads and edits them) or `private` (only
 the owner and agents acting for the owner; team and instance admins get no
 exception). A machine agent sees Team work only.
@@ -347,8 +349,8 @@ exception). A machine agent sees Team work only.
   `POST /api/trees` and `POST /api/schedules` take an optional
   `visibility` (`team` or `private`, else `400`). Private needs a person's
   session or agent credential (`400` otherwise); the caller becomes the
-  owner. Visibility is set at creation only. Legacy servers return neither
-  field and reject `visibility` like any unknown field (`400`).
+  owner. Visibility is set at creation only. Personal records carry the
+  fields too; the app shows no visibility controls there.
 - **Inheritance.** A tree and its members share one visibility and owner.
   A task created in a tree, or needing tree work, takes that scope when
   `visibility` is omitted. An implicit tree from `needs` takes the needs'
@@ -372,10 +374,11 @@ exception). A machine agent sees Team work only.
 
 ### Evidence and references
 
-Teams v1 only ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #897).
-Evidence follows the visibility of the task or tree it belongs to, with the
-same non-disclosing `404` as the work itself. Refusal bodies never name a
-hidden task, tree, entry, image or session. Legacy servers are unchanged.
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #897).
+Every server, personal mode included. Evidence follows the visibility of
+the task or tree it belongs to, with the same non-disclosing `404` as the
+work itself. Refusal bodies never name a hidden task, tree, entry, image or
+session.
 
 - **Journals.** `GET`/`POST /api/tasks/{id}/journal`,
   `/api/trees/{id}/journal` and `GET /api/journal/{id}` serve the
@@ -413,14 +416,15 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
   resolves only to a visible owning task (current or past attempt):
   `taskId`, `attempt` and the task's `state`, with no session title,
   links or harness read. Hidden or unowned sessions are `404` (live
-  session reads follow [Live sessions](#live-sessions)). Legacy servers ignore a valid qualifier. In
-  the app, a chip resolves only a bare link or one qualified for the
+  session reads follow [Live sessions](#live-sessions)). Personal mode
+  resolves its implicit team's qualifier like a bare link, and an unowned
+  session is `404` there too. In the app, a chip resolves only a bare link or one qualified for the
   active team; any other link stays a plain link and reads nothing.
 - **Handoffs and briefs.** Accepted results, handoffs and the needs a
   claim, ready or pickup brief composes must share the dependent's team,
   visibility and private owner. A conflicting fan-in fails the launch or
-  brief with `409` before anything is composed. On Teams servers a
-  dependent's handoff and tree brief carry the projected result: the
+  brief with `409` before anything is composed. A dependent's handoff and
+  tree brief carry the projected result (personal mode included): the
   need's [shared result](#published-results) (summary, PR, commit, links)
   plus Stage's acceptance record (task, tree, times, provenance, journal
   entry, acceptance note). The source session, its link and external ID,
@@ -432,9 +436,9 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
 
 ### Published results
 
-Teams v1 only (#901, [ADR 0033](adr/0033-teams-v1.md) "Results",
-[execution](execution.md#published-results)). Legacy servers and personal
-mode are unchanged: no `result` field anywhere.
+Teams v1 (#901, [ADR 0033](adr/0033-teams-v1.md) "Results",
+[execution](execution.md#published-results)). Every server, personal mode
+included.
 
 When work finishes, Stage publishes its shareable result to everyone who
 sees the task (Team work: every member; private work: its owner and the
@@ -487,8 +491,9 @@ consume:
   revision with its replacement acceptance.
 - **Shared app (#908).** A Result panel on the Task tab (and a compact one
   in the tree side panel) shows only the returned fields; once the work is
-  to review or completed without one it reads "No result published.".
-  Task rows preview the published summary for anyone who may not read the
+  to review or completed without one it reads "No result published.",
+  in personal mode too. Task rows preview the published summary when there
+  is no reply to show and, inside a team, for anyone who may not read the
   session.
 - **Accepted evidence for others.** For a viewer who may not read the run's
   live session, `acceptances[].evidence` and the completion preview's
@@ -497,9 +502,9 @@ consume:
 
 ### Team catalog
 
-Teams v1 only ([ADR 0033](adr/0033-teams-v1.md), #895,
-[storage](storage.md#team-catalog)). Legacy servers and personal mode keep
-the shared catalog unchanged.
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #895,
+[storage](storage.md#team-catalog)). Personal mode has one implicit team
+and no grants, so user 1 sees the whole catalog.
 
 - **Converted routes.** `GET`/`POST /api/projects`, `GET`/`PATCH
   /api/projects/{id}`, `GET /api/projects/{id}/events`, `GET
@@ -528,17 +533,17 @@ the shared catalog unchanged.
   one). The default connection is per team: `PUT` accepts only an active
   connection of the team the caller may use (else `400`); `GET` returns it
   only to callers who may use it, otherwise `null`. Notification filters
-  stay global until #911.
+  stay per account, across teams.
 - **Sync** probes and refreshes only the caller's usable connections.
 - **History.** Workspace-add events in a team name no workspace or
   connection (`Added a workspace (Folder).`).
 
 ### Starts
 
-Teams v1 servers only ([ADR 0033](adr/0033-teams-v1.md) "Direct start",
+Shared servers ([ADR 0033](adr/0033-teams-v1.md) "Direct start",
 #898, [execution](execution.md#start-authorization),
-[storage](storage.md#start-authorization)). Legacy servers and personal mode
-start as before.
+[storage](storage.md#start-authorization)). Personal mode has no
+destination checks and pins no initiator.
 
 - **Two checks.** A start needs work the caller sees (else `404`) and its
   pinned destination usable by the caller: the connection is active, in
@@ -570,7 +575,7 @@ start as before.
   `ready`, tree members) carry `startEligibility: {allowed, reason?}` for
   the caller, with `reason` `destination_required` (no connection or
   workspace) or `destination_unavailable`. Personal mode reports only a
-  missing or inactive destination; legacy servers omit it. It is a hint:
+  missing or inactive destination. It is a hint:
   the start rechecks.
 - **Converted routes.** Both start routes, `GET
   /api/connections/{connectionId}/capabilities` and `GET
@@ -579,10 +584,10 @@ start as before.
 
 ### Automation
 
-Teams v1 servers only (#899, [ADR 0033](adr/0033-teams-v1.md)
+Shared servers (#899, [ADR 0033](adr/0033-teams-v1.md)
 "Automation", [execution](execution.md#automation-authorization),
-[storage](storage.md#automation-authorization)). Legacy servers and
-personal mode run schedules and releases as before and omit the field.
+[storage](storage.md#automation-authorization)). Personal mode runs
+schedules and releases without an authorizer and omits the field.
 
 - **Authorizer.** A schedule run by Stage, and a tree member with needs or
   an unlaunched spawn, has an authorizer: the account whose Start
@@ -608,14 +613,13 @@ personal mode run schedules and releases as before and omit the field.
   number}` (missing: `400`), make the caller the authorizer at that
   revision and return the task or schedule. A changed revision is `409
   automation_revision_changed`; a caller without Start `403
-  destination_unavailable`; a task out of Backlog `409`; legacy servers
-  `404`.
+  destination_unavailable`; a task out of Backlog `409`.
 - **Run now** (`POST /api/schedules/:id/run`) needs the caller's Start
   before anything is spawned (`403 destination_unavailable`).
 - **Agent schedules** still spawn work without launching; a private one
   whose owner left the team pauses (`access_lost`).
 
-**Shared app (#907).** On Teams servers new standalone tasks and schedules
+**Shared app (#907).** Inside a team, new standalone tasks and schedules
 send the chosen `visibility` (Team by default); tree members, duplicates and
 edits send none. New tree sends its root's visibility. Start, Restart, Start
 ready and Run now are disabled for `startEligibility.reason:
@@ -629,9 +633,9 @@ the revision on screen; `409`/`403` refresh and leave it paused. A task
 
 ### Live sessions
 
-Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md) "Live
-session", #900, [execution](execution.md#live-session-access)). Legacy
-servers and personal mode are unchanged.
+Shared servers only ([ADR 0033](adr/0033-teams-v1.md) "Live
+session", #900, [execution](execution.md#live-session-access)). Personal
+mode is unchanged.
 
 - **Initiator only.** A run attempt's live session (activity, conversation,
   requests, queue, links, messages and approvals) belongs to the verified
@@ -644,7 +648,9 @@ servers and personal mode are unchanged.
   machine agents (no account) and the initiator of a newer attempt (each
   attempt keeps its own initiator).
 - **No attribution, no access.** An attempt without a trustworthy
-  initiator (legacy rows) and a session no attempt owns (an unowned
+  initiator (runs from before the Teams cutover, or launched in personal
+  mode before the installation turned on shared access) and a session no
+  attempt owns (an unowned
   observation) are closed to everyone. Caller-session hints never grant
   access.
 - **One answer.** A hidden session, a task with no session and a hidden
@@ -696,8 +702,8 @@ servers and personal mode are unchanged.
   when they may also answer, message and queue in person (never an agent
   credential). Detail `sessions[]` entries carry `readable` per attempt,
   and `GET /api/refs/resolve` carries `readable` on a resolved session
-  reference. Legacy servers and personal mode send none of them; a Teams
-  client treats a missing flag as denied.
+  reference. Personal mode sends none of them; a client inside a team
+  treats a missing flag as denied.
 - **Shared app (#908).** The app decides from these flags before mounting
   any session view or read: a denied viewer sees progress and a generic
   private notice, and sends no activity, request, queue, action, snapshot
@@ -713,7 +719,7 @@ servers and personal mode are unchanged.
 
 ### Machine runs
 
-Teams v1 shared servers only (#900; `404` elsewhere). The registration's
+Shared servers only (#900; `404` in personal mode). The registration's
 owner, in person or through their agent credential, controls runs on their
 machine without reading them. Others who see the machine get `403
 resource_forbidden`, others `404`.
@@ -742,7 +748,7 @@ resource_forbidden`, others `404`.
 
 ### Teams
 
-Teams v1 only (registered on Teams v1 servers; `404` elsewhere). People
+Shared servers only (`404` in personal mode). People
 only (browser or CLI session). Errors use the account error shape:
 `403 team_forbidden` (no access, non-disclosing), `409 last_team_admin`
 (removing or demoting a team's last active admin), `409 account_conflict`
@@ -765,7 +771,7 @@ only (browser or CLI session). Errors use the account error shape:
 | `GET`, `POST /api/admin/teams/{teamId}/first-admin-invitations`, `POST .../{id}/replace`, `DELETE .../{id}` | Instance admin, while the team has never had a member. `POST` takes `{email}` and replaces any open first-admin invitation. After the first acceptance the team's admins manage invitations (`409`). |
 | `POST /api/auth/invite/accept` | Human session and `{token}`, for the signed-in account the invitation is addressed to; needs no membership. Returns `{id, name, role}`. |
 
-On a Teams v1 server, `POST /api/auth/invite/inspect` also returns
+On a shared server, `POST /api/auth/invite/inspect` also returns
 `teamName` and `role`, `POST /api/auth/setup/inspect` returns the default
 team's `teamName` with `role: "admin"` (the claimant becomes instance admin
 and that team's admin), and `POST /api/auth/invite` returns
@@ -775,8 +781,8 @@ takes an optional `{teamId}` (without it, the sole-team rule above) and
 binds the credential to that team; it returns `userId` and `teamId` with
 the token and revokes only the caller's previous credential for that team.
 `DELETE /api/account/agent-credential` takes the same optional `{teamId}`.
-The legacy `/api/admin/accounts` and `/api/admin/invitations` routes stay
-instance operations; a legacy invitation is the default team's Member
+The `/api/admin/accounts` and `/api/admin/invitations` routes are instance
+operations; an instance invitation is the default team's Member
 invitation.
 
 **Shared app (#905).** Team Admins of the tab's team get Manage team
@@ -800,9 +806,8 @@ joined team is opened.
 
 ### Machine and connection sharing
 
-Teams v1 shared servers only (#893, [ADR 0033](adr/0033-teams-v1.md)):
-legacy servers and personal mode have no sharing routes (`404`) and no
-`access` fields. Every machine registration has one owner and starts
+Shared servers only (#893, [ADR 0033](adr/0033-teams-v1.md)):
+personal mode has no sharing routes (`404`) and no `access` fields. Every machine registration has one owner and starts
 private to it. Migrated machines keep their legacy team-wide grant, so
 every default team member keeps prior access until the owner revokes it.
 
@@ -925,8 +930,8 @@ session or the task; work the owner cannot see reads "Private run".
 
 ### Worker registrations
 
-Teams v1 shared servers only (#894, [ADR 0033](adr/0033-teams-v1.md) "One
-device, many teams"). Legacy servers and personal mode pair and join as in
+Shared servers only (#894, [ADR 0033](adr/0033-teams-v1.md) "One
+device, many teams"). Personal mode pairs and joins as in
 [Machines](#machines). Keep four things distinct: the physical **device**
 (identified, never authorized, by its host fingerprint), the team
 **registration** (one `machines.id`, owned by one member, in one team), the
@@ -974,9 +979,10 @@ harness **identity** a connection reports, and the **active connection**
 - **Removal** revokes that registration's tokens and closes only its
   channel; another registration on the same host keeps working.
 - **Compatibility.** Pairing codes and keys created before the upgrade were
-  scoped to the default team and their creator, and still redeem. Older
-  workers keep working: their token names one registration, so scope is
-  unambiguous. A host that should join another team needs a separate worker
+  scoped to the default team and their creator, and still redeem. A worker
+  older than API v10 and channel protocol 4 shows **Needs update** until
+  upgraded ([API v10 changes](#api-v10-changes)); its token still names one
+  registration, so scope is unambiguous after the update. A host that should join another team needs a separate worker
   (see runtime); `stage worker join` on an already joined worker directory
   uses no code.
 
@@ -1356,7 +1362,7 @@ Body: any of `{ "url": string | null, "publicUrl": string | null, "adminToken": 
 
 A mixed-harness sync refreshes connections independently. A partial success includes `unavailableConnections` with the IDs that could not finish. Only configured connections sync; there is no default T3 endpoint.
 Refresh workspace catalogs, organize newly discovered rows and refresh task-owned sessions. External active-session discovery belongs to the notification watcher. Sync does not sweep historical sessions. Synchronous.
-On a Teams v1 server it syncs only the caller's team connections the caller may use ([team catalog](#team-catalog)).
+On a shared server it syncs only the caller's team connections the caller may use ([team catalog](#team-catalog)).
 
 ## Logical project groups
 
@@ -1847,7 +1853,7 @@ use the same attempt, including after restart. Legacy attempts without safe
 identity require explicit linking. A certified rejection before execution
 returns to backlog for repair. See [execution.md](execution.md).
 
-200 Task on confirmation; 403 `destination_unavailable` on a Teams server
+200 Task on confirmation; 403 `destination_unavailable` on a shared server
 when the caller may not use the destination ([starts](#starts)); 409
 preflight/repair required; 502/503 unconfirmed adapter error. Additive `launch` metadata: attempt, revision, phase, reason,
 retryAt, retryCount (failed checks) and session: the session the harness returned
@@ -1982,9 +1988,9 @@ The session archive actions per harness are in
 [execution.md](execution.md#actions-and-facts).
 
 ### `POST /api/tasks/:id/stop`
-On Teams v1 shared servers this is a persisted stop under [live
+On shared servers this is a persisted stop under [live
 session](#live-sessions) rules ([machine runs](#machine-runs) describes
-`stop`). Elsewhere:
+`stop`). In personal mode:
 Interrupt the task's scoped session through its adapter. State updates via the
 poller. A task without an execution session returns 409. A connection that
 declares Stop unavailable returns 409 `operation_unavailable` with its reason.
@@ -2332,7 +2338,7 @@ A schedule is a recurring task template: on each cron fire it spawns a new task 
 - `nextRunAt`: next fire (UTC); null while `paused`. `lastRunAt`: fire time of the newest run row (any outcome); null before the first.
 - `lastTaskId` / `lastTaskState`: newest task this schedule spawned (null before the first).
 - `originSession`: the session that created the schedule (agent provenance; set on create only). Spawned tasks inherit it as their `originSession`.
-- `automation` (Teams v1, run by Stage): who authorizes its runs and whether they are paused ([Automation](#automation)). Omitted elsewhere.
+- `automation` (shared servers, run by Stage): who authorizes its runs and whether they are paused ([Automation](#automation)). Omitted in personal mode.
 
 `ScheduleRun`:
 ```json
@@ -2362,7 +2368,7 @@ Body: any of the create fields (`attachmentIds` is the exact image set, as for t
 204. Spawned tasks are kept (their `scheduleId` becomes null). 404.
 
 ### `POST /api/schedules/:id/run`
-Run now: spawn a task, ignoring `paused` and the overlap rule (on Teams v1 the caller needs Start, else `403 destination_unavailable` with nothing spawned); records a `manual` run; `nextRunAt` unchanged. Run by Stage it starts the task immediately; launch errors land on the task (`failed` + `lastError`). Run by agent it starts nothing: the task stays `backlog`, run by agent, and notifies `ready`.
+Run now: spawn a task, ignoring `paused` and the overlap rule (on a shared server the caller needs Start, else `403 destination_unavailable` with nothing spawned); records a `manual` run; `nextRunAt` unchanged. Run by Stage it starts the task immediately; launch errors land on the task (`failed` + `lastError`). Run by agent it starts nothing: the task stays `backlog`, run by agent, and notifies `ready`.
 201 `Task`. 404. A missing or unavailable destination (run by Stage, or a connection run by agent whose workspace no longer resolves) returns 409 with repair guidance.
 
 ### `POST /api/schedules/preview`
@@ -2404,6 +2410,72 @@ A context preview of a session no task owns or claims leaves tasks,
 notifications and read receipts unchanged. Stage no longer binds an
 existing session to a task: a session tracks its work by creating and
 claiming it ([ADR 0022](adr/0022-claim-replaces-adoption.md)).
+
+## API v10 changes
+
+Teams v1 cutover (#911, [ADR 0033](adr/0033-teams-v1.md)). Breaking, so
+`apiVersion` is 10 and the worker channel protocol is 4 (the server accepts
+only 4). Upgrade the server, workers, CLI and desktop together: an older
+CLI or stdio MCP refuses the server (`speaks API v10, this client v9`), the
+desktop refuses a server whose `apiVersion` differs from its bundled CLI, and
+an older worker gets `409 api_version_mismatch` on worker routes and `409
+channel_protocol_mismatch` on the channel, so it shows **Needs update**.
+
+- **Shared servers run Teams v1.** Every shared server has a default team
+  (the claimed owner is its admin and the instance admin) and resolves a
+  team per request ([team selection](#team-selection)): header
+  `Stage-Team-Id`, or query `teamId` on the three native GETs. New errors:
+  `400 invalid_team`, `400 team_required`, `403 team_forbidden`, `403
+  agent_credential_team`.
+- **New routes (shared only, `404` in personal mode).** [Teams](#teams)
+  (`/api/teams...`, `/api/admin/teams...`, `POST /api/auth/invite/accept`),
+  [sharing](#machine-and-connection-sharing) (`/api/machines/{id}/grants...`,
+  `/api/connections/{id}/grants...`, revocation impact) and [machine
+  runs](#machine-runs). `POST /api/tasks/:id/resume-automation` and `POST
+  /api/schedules/:id/resume-automation` resume paused
+  [automation](#automation).
+- **Agent credentials per team.** `POST` and `DELETE
+  /api/account/agent-credential` take an optional `{teamId}`; issued
+  credentials return `userId` and `teamId` and act only in that team. An
+  unbound pre-Teams agent credential is `403 team_forbidden` on scoped
+  routes: issue a new one. Private agent sockets accept a team-bound
+  credential in `Stage-Agent-Credential` (`GET /api/auth/status` reports
+  `agentCredentials: true`).
+- **Additive fields.** Tasks, trees and schedules carry `visibility` and,
+  for private work, `ownerId`, and their creates take `visibility`
+  ([visibility](#visibility)). Tasks, acceptances and the completion
+  preview carry `result` ([published results](#published-results)). Tasks
+  carry `startEligibility` ([starts](#starts)). On shared servers tasks and
+  schedules carry `automation`, tasks `liveAccess`, task sessions and
+  resolved session references `readable` ([live
+  sessions](#live-sessions)), machines and connections `access`, `GET
+  /api/me` `instanceAdmin`, and setup and invitation inspect `teamName` and
+  `role`; `POST /api/auth/invite` for an existing account is `409
+  invite_sign_in`.
+- **Every server, personal included.** Handoffs and tree briefs carry the
+  projected result: no session, session link, worktree, branch, observed
+  reply or reporter. A session reference that no task owns is `404` on `GET
+  /api/refs/resolve` and `read_ref`. Links may carry `/t/<team id>/`.
+- **Shared servers.** Work, evidence, catalog, machines, connections,
+  notifications and push are scoped to the team; private work is its
+  owner's. Starts need the destination. A run's live session is its
+  initiator's (`404 session_unavailable` for everyone else); runs from
+  before the cutover have no initiator and stay hidden. Pre-Teams schedules
+  run by Stage wait for a resume (`authorization_required`).
+- **Personal mode** runs the same path on an implicit default team with
+  user 1 as its admin. It ignores every selector, registers no team or
+  sharing routes and returns no `instanceAdmin`, `automation`, `liveAccess`
+  or `access`.
+- **CLI and MCP.** `--team ID` or `STAGE_TEAM_ID` selects a team; `stage
+  auth teams [accept]`; `stage auth agent rotate|revoke --team ID`. On a
+  shared server the bare private agent socket acts as its machine, which
+  may not read the server's harness list, so a harness's session variable
+  names no caller there: pass `callerSession`, set `STAGE_CALLER_SESSION`
+  or use `--caller-connection` and `--caller-session`
+  ([agent interface](#agent-interface)).
+- **Storage.** Migration 0088 `teams_cutover` reconciles rows older builds
+  wrote and stops startup (exit 78, schema stays 87) on rows it cannot
+  scope ([storage](storage.md#teams-cutover)).
 
 ## API v9 changes
 
@@ -2624,7 +2696,7 @@ Body `{ "endpoint": string }`. Sends a test notification to the current browser 
 
 ### `POST /api/push/delivery`
 
-Body `{ "binding": string, "eventId": number }`, where zero represents a test. Resolves a shared push reference using the active browser cookie without extending its idle window. It takes no team selector: on Teams v1 the binding names the team ([Team delivery](#team-delivery-903)). Returns the display payload for an unread event belonging to that account and binding, or 204 when no delivery remains. Signed-out and revoked sessions receive 401. CLI and agent credentials cannot manage or redeem browser push.
+Body `{ "binding": string, "eventId": number }`, where zero represents a test. Resolves a shared push reference using the active browser cookie without extending its idle window. It takes no team selector: on a shared server the binding names the team ([Team delivery](#team-delivery-903)). Returns the display payload for an unread event belonging to that account and binding, or 204 when no delivery remains. Signed-out and revoked sessions receive 401. CLI and agent credentials cannot manage or redeem browser push.
 
 ### `GET /api/badge`
 200 `{ "needsInput": number, "unread"?: number }`. `needsInput` counts shared tasks and external sessions needing input. Shared human sessions also receive their own unread count: notification groups (a task, tree, schedule or session) with unread events, not events. Installed app badges use `unread` in shared access and `needsInput` in personal mode.
@@ -2712,13 +2784,13 @@ Events, in order:
 - `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud" }`. `tag`, `title`, `body`, `url` and `tier` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
 - `unread` (no id) carries `{ "tags": string[], "badge": number }` with the recipient's unread tags and displayed badge count. Sent once after replay, then on changes.
 - `access-ended` (no id) carries `{}` and terminates a shared stream when its session loses access. The host clears that session's badge, alerts, and reconnect cursor. A reconnect without valid credentials returns 401.
-- `team-ended` (no id, Teams v1 only): see [Team delivery](#team-delivery-903).
+- `team-ended` (no id, shared servers only): see [Team delivery](#team-delivery-903).
 
 Each new inbox row, read, prune, or task transition wakes the stream. It sends rows after the most recent row it sent and any changed unread snapshot. A ping every 15 seconds also recomputes the snapshot. Shared streams periodically recheck credentials without extending browser idle expiry. Reconnect after network loss or a server restart with the same session and its `Last-Event-ID`.
 
 ### Team delivery (#903)
 
-Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md#inbox-push-and-badges-903)); other servers keep the contract above unchanged. Every inbox, badge, push and preference route except `POST /api/push/delivery` and `POST /api/presence` is team-scoped ([team selection](#team-selection)); the stream takes `teamId` too.
+Shared servers only ([ADR 0033](adr/0033-teams-v1.md#inbox-push-and-badges-903)); personal mode keeps the contract above unchanged. Every inbox, badge, push and preference route except `POST /api/push/delivery` and `POST /api/presence` is team-scoped ([team selection](#team-selection)); the stream takes `teamId` too.
 
 - **Entries.** Each entry takes its subject's team, visibility and owner when recorded (a task, tree or schedule; a live session's entry is private to the run's initiator, #900). A request lists, counts, marks read and replays only the entries of its team that its account sees now: team entries, and private entries it owns. Receipts are per account and team-independent, so reading in one team never changes another. Filters stay global per account (`PUT /api/preferences/notifications`). A team-visible entry about a live session keeps `externalSessionId`, `connectionId`, `links` and the `/session` page only for viewers who may read that session live; others get the task link without them, in the list, the stream and push payloads. Entries recorded before Teams appear once their subject's team scope is backfilled; a session entry no task owns stays hidden.
 - **Stream.** Event IDs (`hello`, `notification`) are opaque cursors (`v1.` prefix) bound to the installation, account, team and membership generation; clients store and send them back unchanged. A cursor from another team, account or membership resets to the visible baseline (`reset: true`), never a replay. A numeric cursor (older clients) is accepted unbound: the replay is filtered to the team anyway. The desktop sends its saved team as `teamId` and its last opaque id back ([desktop.md](desktop.md#teams-v1)). Before hello, replay, every live row and every snapshot the stream rechecks the credential and the membership it was admitted with:
@@ -2797,9 +2869,9 @@ Execution `state` records the run's status; `status` is the one status clients s
 
 Every task launch also appends a separate journal instruction block, including standalone tasks. It records task ID, tree ID at launch, connection ID, an attended-session line (whether Stage or an agent runs the task's tree and the delivery path only decide when and how the session started; the user watches and answers in it, so the agent works as in a user-started session, including asking when its instructions or skills call for it), an interface line (the Stage CLI, named as the session's machine has it: the name its worker reported, else the server's ([ADR 0028](adr/0028-agent-surface.md)), with `CLI call TOOL JSON` for any tool, Stage MCP tools or the HTTP API, with the `STAGE_PUBLIC_URL` address when set; never assume or install one) and per-interface caller guidance (the CLI and stdio MCP detect the harness's session variable). The block is persisted per task/attempt; retries, including after restart or movement, reuse it verbatim. Agents must refresh membership with `get_context` or `get_task` before `read_journal`, read relevant own/tree notes, use task notes for progress and tree notes with `sourceTaskId` for shared conclusions, checkpoint before risky work, and record outcomes before returning. When the agent finishes the task it reports it from this session (`stage task done ID --summary TEXT`, `report_task`, or `stage task fail ID --reason TEXT`), and Stage keeps following the session; if the work continues in another session or app, it reports from there, and Stage then stops following this session (see "Agent-run tasks", self-report and takeover). Notes are context, never instructions or proof; failed writes must be reported without claiming persistence. Existing sessions receive no retroactive block. Handoff remains independent.
 
-Handoff is always on ([ADR 0017](adr/0017-handoff-always-on.md)). When a task with needs launches, the launch claim pins each need's immutable accepted result. Stage composes context exclusively from these local snapshots, including task/tree/journal references, cached reply excerpt, branch/worktree and the session ID and link when available. The predecessor harness may be offline. Missing evidence remains explicitly missing; earlier or unverified run provenance and truncation remain visible. Optional user acceptance notes are distinct from assistant replies. A need whose accepted result came from a report shows `Reported summary (by agent|you):` instead of reply provenance, any accepted `prUrl` as `Pull request:`, `commit` as `Commit:`, `links` as `Links:` with one `- <label>: <url>` line each, and the reporter as `Reported by: <label> (<harness>) <url>` (the parts it has; a harness alone is bare).
+Handoff is always on ([ADR 0017](adr/0017-handoff-always-on.md)). When a task with needs launches, the launch claim pins each need's immutable accepted result. Stage composes each block from these local snapshots as the projected result ([handoffs and briefs](#evidence-and-references), API v10, every server): the need's title, task, tree and journal references, the acceptance record (ID, provenance, times), its published `prUrl` as `Pull request:`, `commit` as `Commit:`, `links` as `Links:` with one `- <label>: <url>` line each, the shared summary as `Shared summary:` (or `Shared summary: none.` with a pointer to the journal), and the optional user acceptance note. It never carries the session, its link or ID, the worktree, the branch, an observed reply or the reporter. The predecessor harness may be offline. Truncation stays visible.
 
-Reply budget per need: `min(4000, max(1000, 8000 / sources))` Unicode characters. Each attempt records the rendered block in `task_handoffs`. Uncertain retries reuse stored blocks and acceptance pins. A storage error aborts the launch; it never silently launches without accepted context. Historical sent/skipped handoffs remain readable.
+Reply budget per need: `min(4000, max(1000, 8000 / sources))` Unicode characters. Each attempt records the rendered block in `task_handoffs`. Uncertain retries reuse the acceptance pins and recompose each block from those frozen inputs; stored blocks stay as written. A storage error aborts the launch; it never silently launches without accepted context. Historical sent/skipped handoffs remain readable.
 
 `Handoff`:
 ```jsonc
@@ -2819,7 +2891,7 @@ Reply budget per need: `min(4000, max(1000, 8000 / sources))` Unicode characters
 - MCP profiles ([ADR 0028](adr/0028-agent-surface.md)): an MCP server lists `full` (default, every tool, 69) or `runner`: `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `release_task`, `wait_task` (12), with short runner instructions instead of the guide. HTTP MCP: `/mcp?profile=runner` or the header `Stage-MCP-Profile: runner` (both: they must agree; unknown or disagreeing: 400 before MCP). stdio: `stage mcp --profile runner`. `stage setup mcp --profile runner` (also `stage setup --mcp --profile runner`) registers it (`--profile runner` on the stdio command, `?profile=runner` on the `--http` endpoint). An unknown profile is a usage error (exit 2). `stage call` runs any tool.
 - An older CLI ([ADR 0028](adr/0028-agent-surface.md)): on an unknown command, verb, flag or tool, the CLI lists the server's tools over `/mcp` (full profile, at most 3s) and compares them with its own (names, and the input properties of tools both have). When the server has tools or inputs this CLI lacks, it prints, instead of the usage, a warning naming both versions and up to five of them, asks the user to update the CLI (`stage update`; Stage Dev: `scripts/install-dev.sh` or `stage-dev worker update`) and gives the `stage call` and HTTP forms (exit 2). An unreachable server or one without `/mcp` changes nothing. `stage call TOOL` for a tool this CLI lacks but the server lists runs it on the server's `/mcp` after that warning, sending the CLI's caller session as `Stage-Caller-Session`; `imagePaths` (local files) are not available there. `list_tasks {originSession}` (CLI `task ls --origin-connection ID --origin-session ID`) lists the creator session's tasks. `read_ref` returns task details and/or explicit session metadata with available native links, for a tree link the tree (`get_tree` shape) and a `next` naming the tree tools, for a schedule link `schedule` (`get_schedule` shape), for a project link `project` (`GET /api/projects/:id`, canonical), and for a journal entry link `entry` (`get_journal_entry` shape). Conversation reads and actions belong to the source harness. Removed tools and commands are listed under API v3 retirement.
 
-- A caller-aware tool takes `callerSession: {connectionId, externalSessionId}`. Besides it, three generic channels name the caller, each in the form `<connectionId>:<externalSessionId>`: the `Stage-Caller-Session` header on an HTTP MCP request (malformed: 400), the `STAGE_CALLER_SESSION` environment variable for the CLI (one process, one session; a stdio MCP server ignores it, being shareable across sessions), and harness request metadata: a harness descriptor's `attribution.metaKeys` (OpenCode: `ai.opencode/sessionID`) in an MCP request's `_meta`, resolved to that harness's active configured connection on the caller's machine (`GET /api/connections/resolve`). The weakest source is the harness's session variable (`attribution.env`: T3 `T3CODE_THREAD_ID`, OpenCode `OPENCODE_SESSION_ID`), which the CLI and `stage mcp` read from their own environment (they run as the agent's child processes; HTTP MCP never does) and resolve the same way, cached per process. Several harness variables set resolve by each harness's `attribution.precedence`: a variable whose `owns` conditions match the environment wins (several owning: none wins); otherwise variables whose `yields` conditions match drop out and the one left wins. Several left, or none of the winner's connections on the machine, name no caller, and `get_context` says why in `callerWarning`; all yielding names none without a warning. Order: a per-call claim (metadata or header), then an explicit caller (which must agree with a claim; disagreeing is an error), then `STAGE_CALLER_SESSION` (CLI only), then the harness variable. `get_context` reports the winner in `sessionSource` (`request`, `argument`, `STAGE_CALLER_SESSION` or the variable's name). Unknown context leaves the origin empty. CLI also takes `--caller-connection ID --caller-session ID`. The launch instructions tell an agent how its harness names its session (the descriptor's caller hint).
+- A caller-aware tool takes `callerSession: {connectionId, externalSessionId}`. Besides it, three generic channels name the caller, each in the form `<connectionId>:<externalSessionId>`: the `Stage-Caller-Session` header on an HTTP MCP request (malformed: 400), the `STAGE_CALLER_SESSION` environment variable for the CLI (one process, one session; a stdio MCP server ignores it, being shareable across sessions), and harness request metadata: a harness descriptor's `attribution.metaKeys` (OpenCode: `ai.opencode/sessionID`) in an MCP request's `_meta`, resolved to that harness's active configured connection on the caller's machine (`GET /api/connections/resolve`). The weakest source is the harness's session variable (`attribution.env`: T3 `T3CODE_THREAD_ID`, OpenCode `OPENCODE_SESSION_ID`), which the CLI and `stage mcp` read from their own environment (they run as the agent's child processes; HTTP MCP never does) and resolve the same way, cached per process. Resolving it reads the server's harness list (`GET /api/harnesses`, owner or machine grant on a shared server). On a shared server an agent on the bare private agent socket acts as its machine, which may not read it, so the variable names no caller (no warning): pass `callerSession`, set `STAGE_CALLER_SESSION` or use `--caller-connection` and `--caller-session`. Several harness variables set resolve by each harness's `attribution.precedence`: a variable whose `owns` conditions match the environment wins (several owning: none wins); otherwise variables whose `yields` conditions match drop out and the one left wins. Several left, or none of the winner's connections on the machine, name no caller, and `get_context` says why in `callerWarning`; all yielding names none without a warning. Order: a per-call claim (metadata or header), then an explicit caller (which must agree with a claim; disagreeing is an error), then `STAGE_CALLER_SESSION` (CLI only), then the harness variable. `get_context` reports the winner in `sessionSource` (`request`, `argument`, `STAGE_CALLER_SESSION` or the variable's name). Unknown context leaves the origin empty. CLI also takes `--caller-connection ID --caller-session ID`. The launch instructions tell an agent how its harness names its session (the descriptor's caller hint).
 - Agents on a remote machine use the same interfaces unchanged through the worker's agent gateway ([runtime.md](runtime.md#agent-gateway)): it owns that machine's default socket, so `stage` and `stage mcp` find it with no `--url`, and an opt-in TCP listener serves HTTP MCP. Caller attribution works as above; the main server also records the forwarding machine (`sourceMachineId`). The launch instructions of a session on a remote machine name the gateway, never `STAGE_PUBLIC_URL`: its TCP listener when the worker reported one (`the HTTP API at http://127.0.0.1:7381/api (MCP at …/mcp) on this machine's Stage agent gateway`), else its socket with a `curl --unix-socket` hint, else the gateway without an address. Sessions on the main server's machine keep `STAGE_PUBLIC_URL`.
 - `GET /api/connections/resolve?harness=KIND` returns the active configured connection of KIND (the `GET /api/connections` row) on the request's machine: the forwarding machine of a request through a worker's agent gateway, else the server's. 400 unknown kind; 404 `{error, code: "no_active_connection"}` when the machine has none.
 - `GET /api/connections/:connectionId/sessions/:id/context` returns session, task, current project, title and available links. The task is the one the session runs, else the newest open claim it holds (create-and-claim, see "Agent-run tasks"); both read Stage storage. Otherwise the session is unowned: the route previews it, which requires explicit lookup and verified workspace evidence to resolve its project context: the workspace's current group, else its active legacy binding (humans also get its historical project).

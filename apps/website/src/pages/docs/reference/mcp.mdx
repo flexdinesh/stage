@@ -36,7 +36,9 @@ Shared Stage serves HTTP MCP at the configured Stage origin. Set
 `Authorization: Bearer <agent token>` in the MCP client's secret settings
 for that exact `/mcp` endpoint. Disable credential forwarding on redirects.
 Use the installation ID from `GET /api/auth/status` to check the destination
-when configuring the client. [Create or rotate an agent credential](/docs/reference/cli#sign-in-to-shared-stage).
+when configuring the client. The credential is bound to one
+[team](/docs/guides/teams), and every tool call runs in that team; use one
+credential per team. [Create or rotate an agent credential](/docs/reference/cli#agent-credentials).
 
 ## Register
 
@@ -80,6 +82,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 | `callerSession` parameter with `connectionId` and `externalSessionId` | any front end; for intermediaries |
 
 - A shared MCP process uses per-call identity; stdio MCP never reads `STAGE_CALLER_SESSION` (the CLI does).
+- On a shared server, stdio MCP on the private agent socket or a worker's gateway acts as its machine, which may not manage the server's harnesses, so the harness's session variable names no caller there: pass `callerSession`.
 - A header or `callerSession` that conflicts with the OpenCode claim returns an error.
 - Without session context, supply a project or journal owner explicitly; Stage leaves the author session empty.
 - Launch instructions name the caller's connection. Supply the selected pair when launching new work.
@@ -139,7 +142,7 @@ Tools that create or claim tasks, write notes or read context need the calling s
 - `list_models` takes `connectionId` and optional `workspaceId`. Use the same pair to load workspace-specific options and send the advertised values in `executionConfig`.
 - `list_actions` and `run_action` target one connection, task or project. A project target also requires `onConnectionId` and `workspaceId`. The action must allow the caller.
 - Older clients should refresh the tool schemas and replace binding selectors with exact workspace selectors from `list_projects`. Select the replacement explicitly if a saved pin needs repair.
-- With shared access, MCP uses scoped agent access. Agents can create, rename and archive projects and move a workspace between groups (`preview_membership`, then `set_membership` with its `previewToken`); responses omit raw paths. Sync, raw inventory, connection settings and harness setup are human operations. Named session lookup remains available under its eligibility rules.
+- With shared access, MCP uses scoped agent access. Agents can create, rename and archive projects and move a workspace between groups (`preview_membership`, then `set_membership` with its `previewToken`); responses omit raw paths. Sync, raw inventory, connection settings and harness setup are human operations. Tools see only the credential's team: its team work and the credential owner's private work. Live session reads (`list_requests`, `get_session_activity`, queued messages) need the run's initiator's agent. A session that no task owns does not resolve.
 - Launch options go in `executionConfig.options` like any other option: a worktree (`{"id":"worktree","value":true}`), and on T3 its `baseRef` and `branch`. `list_models` lists them with their `kind` (`choice`, `boolean` or `text`) and `dependsOn` (T3's `baseRef` and `branch` apply only with `worktree` true). Claude Code and OpenCode pick the worktree's base and branch; Codex has none. The old `workspaceType`, `baseRef`, `branch`, `base` and `baseTaskId` arguments were removed.
 - Tasks have no one-shot start time; `create_schedule` covers recurring work. Its `runBy` is `stage` (each run launches on `connectionId` and `workspaceId`) or `agent` (each run is a ready task run by agent for an agent to claim; no connection needed); `update_schedule` switches it.
 

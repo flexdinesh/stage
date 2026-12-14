@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
@@ -213,7 +212,7 @@ func teamScopeSnapshot(t *testing.T, pool *sqlite.DB) []string {
 // work without renumbering; legacy machines go to user 1 with one legacy
 // team-wide grant each (workers and removed machines too) and keep their
 // tokens; only the unredeemed code is bound; evidence is untouched; the
-// staged file stays unbound (quarantined); a rerun changes nothing.
+// staged file stays unbound (quarantined); the rerun (0088) changes nothing.
 func checkV0085Populated(t *testing.T, pool *sqlite.DB) {
 	t.Helper()
 	wantRows(t, pool, `SELECT group_concat(id) FROM (SELECT id FROM tasks ORDER BY id)`, "6,7,8")
@@ -248,20 +247,14 @@ func checkV0085Populated(t *testing.T, pool *sqlite.DB) {
 	wantRows(t, pool, `SELECT evidence, publication_id FROM task_acceptances`, `{"summary": "ok  ✓"}|NULL`)
 	wantRows(t, pool, `SELECT mode FROM installation_access`, "personal")
 
+	// The rerun is the Teams cutover (0088): over rows 0085 mapped it changes
+	// nothing, and the quarantined staged file does not stop it.
 	before := teamScopeSnapshot(t, pool)
-	s := NewStore(pool)
-	for range 2 {
-		got, err := s.ReconcileTeamScopes(t.Context(), time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if total(got.Changed) != 0 || got.QuarantinedTotal() != 1 || got.Quarantined[backfill.CheckStagedFiles] != 1 {
-			t.Fatalf("rerun: %+v, want no change and one staged file quarantined", got)
-		}
-	}
+	migrateTo(t, pool, backfill.TeamsCutover.Version)
 	if after := teamScopeSnapshot(t, pool); !slices.Equal(before, after) {
 		t.Fatalf("rerun changed scope rows:\n before %q\n after  %q", before, after)
 	}
+	wantRows(t, pool, `SELECT reconciled_at IS NOT NULL FROM installation_teams`, "1")
 }
 
 // total sums a report's counts.

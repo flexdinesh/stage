@@ -157,7 +157,7 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 }
 
 // requireTeams refuses a team selection on a server without teams, before
-// anything changes there (a legacy server would ignore it).
+// anything changes there (personal mode would ignore it).
 func requireTeams(ctx context.Context, human *client.Client, team int64) error {
 	if team == 0 {
 		return nil

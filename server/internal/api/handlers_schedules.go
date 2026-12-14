@@ -23,7 +23,6 @@ type scheduleDetailJSON struct {
 }
 
 func (s *server) scheduleJSON(sc db.Schedule) db.Schedule {
-	s.workScope(&sc.WorkScopeFields)
 	sc.ExecutionConfig = configForClient(sc.ExecutionConfig)
 	if sc.WorkspacePin != nil {
 		sc.WorkspaceID = db.WorkspaceID(sc.Connection(), sc.WorkspacePin.ExternalID, sc.WorkspacePin.Root)

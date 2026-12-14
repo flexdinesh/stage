@@ -21,7 +21,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/guard"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -348,6 +347,7 @@ func TestWorkerRoutesNeedVersionAndToken(t *testing.T) {
 	for name, h := range map[string]map[string]string{
 		"no version":    {"Authorization": "Bearer " + j.Token},
 		"other version": {"Authorization": "Bearer " + j.Token, buildinfo.APIVersionHeader: "1"},
+		"pre-Teams v9":  {"Authorization": "Bearer " + j.Token, buildinfo.APIVersionHeader: "9"},
 	} {
 		if rec := raw(t, e.h, "GET", "/api/worker/machine", h, nil, &out); rec.Code != 409 || out.Code != "api_version_mismatch" {
 			t.Errorf("%s: %d %+v", name, rec.Code, out)
@@ -508,10 +508,7 @@ type sharingEnv struct {
 func newSharingEnv(t *testing.T) *sharingEnv {
 	t.Helper()
 	ctx := t.Context()
-	te := newTeamsEnv(t, rollout.EnableTeams())
-	if _, err := te.store.ReconcileTeams(ctx, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	te := newTeamsEnv(t)
 	se := &sharingEnv{teamsEnv: te, owner: te.owner.Token.Reveal()}
 	invite := fmt.Sprintf("/api/teams/%d/invitations", te.def)
 	alice := te.member(t, se.owner, invite, "alice@example.test", "member")
@@ -770,18 +767,10 @@ func TestTeamsAccessOwnerAndSharing(t *testing.T) {
 	se.do(t, call{method: "GET", path: c1 + "/workspaces", cookie: se.bob}, 404, nil)
 }
 
-// A legacy server and personal mode have no sharing routes and no access
-// fields: machines read as before.
-func TestSharingAbsentOnLegacyAndPersonal(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	te.do(t, call{method: "GET", path: "/api/machines/1/grants", cookie: owner}, 404, nil)
-	var list struct{ Machines []map[string]any }
-	te.do(t, call{method: "GET", path: "/api/machines", cookie: owner}, 200, &list)
-	if len(list.Machines) != 1 || list.Machines[0]["access"] != nil {
-		t.Fatalf("legacy machines = %v", list.Machines)
-	}
-	e := newEnv(t, func(d *api.Deps) { d.Teams = rollout.EnableTeams() })
+// Personal mode has no sharing: grants are refused and machines carry no
+// access fields.
+func TestSharingAbsentOnPersonal(t *testing.T) {
+	e := newEnv(t)
 	var personal struct{ Machines []map[string]any }
 	e.must("GET", "/api/machines", nil, 200, &personal)
 	if len(personal.Machines) != 1 || personal.Machines[0]["access"] != nil {

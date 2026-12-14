@@ -22,6 +22,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/remote"
@@ -30,6 +31,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/testport"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
+	"github.com/flexdinesh/stage/server/internal/workersetup"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -443,23 +445,6 @@ func TestAgentThroughGateway(t *testing.T) {
 	t.Setenv("STAGE_URL", "")
 	m := newMain(t, short)
 	ctx := context.Background()
-	// A fresh install has no T3 connection: the refreshed T3 status stamps
-	// the fake's environment, creating the one the caller sessions run on.
-	mainJSON(t, m, "GET", "/api/harnesses/t3/status", "", 200, nil)
-	h, err := m.client().Health(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conn int64
-	for _, x := range h.Harnesses {
-		if x.Kind == "t3" {
-			conn = x.ConnectionID
-		}
-	}
-	if conn == 0 {
-		t.Fatalf("no T3 connection: %+v", h.Harnesses)
-	}
-	t.Setenv(agentctx.CallerEnv, fmt.Sprintf("%d:agent-cli", conn))
 	p, err := m.client().PairMachine(ctx, "laptop")
 	if err != nil {
 		t.Fatal(err)
@@ -479,6 +464,23 @@ func TestAgentThroughGateway(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- worker.Run(runCtx, worker.RunOptions{ConfigPath: cfgPath, Logger: quiet(), Listen: addrs, MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond,
+			// The laptop's own T3 connection: its gateway may name only
+			// sessions of its own connections.
+			ScopedHost: func(id int64, identity string, call workerchan.Upcall) (worker.Host, func(context.Context) (bool, error)) {
+				host := remote.NewHost(machine.NewLocal(id, harness.Profile{Kind: harness.ProfileServer}, machine.LocalOps{}))
+				setup := workersetup.Attach(workersetup.Options{
+					Host: host, Ports: workersetup.Ports{Call: call, Creds: worker.NewCredentialStore(cfgPath, harnesses.LegacySecrets()...)},
+					Logger: quiet(), StateDir: filepath.Dir(cfgPath), CacheIdentity: identity, Getenv: func(string) string { return "" },
+					Overrides: map[string]any{t3.Kind: t3.NewFake()},
+				})
+				return host, func(ctx context.Context) (bool, error) {
+					err := setup.Restore(ctx)
+					if errors.Is(err, workersetup.ErrNoCache) {
+						return false, nil
+					}
+					return err == nil, err
+				}
+			},
 			OnState: func(s worker.State) {
 				if s.State == worker.StateOnline {
 					select {
@@ -507,6 +509,24 @@ func TestAgentThroughGateway(t *testing.T) {
 	if len(st.Gateway) != 2 || st.Gateway[0] != "unix://"+sock || st.Gateway[1] != "http://"+tcp {
 		t.Fatalf("gateway %v, want the default socket %s and %s", st.Gateway, sock, tcp)
 	}
+
+	var conn int64
+	deadline := time.Now().Add(20 * time.Second)
+	for conn == 0 {
+		var status struct {
+			ConnectionID int64 `json:"connectionId"`
+			Connected    bool  `json:"connected"`
+		}
+		mainJSON(t, m, "GET", fmt.Sprintf("/api/machines/%d/harnesses/t3/status", c.MachineID), "", 200, &status)
+		if status.Connected {
+			conn = status.ConnectionID
+		} else if time.Now().After(deadline) {
+			t.Fatalf("laptop T3 connection: %+v", status)
+		} else {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	t.Setenv(agentctx.CallerEnv, fmt.Sprintf("%d:agent-cli", conn))
 
 	// The project lives on the main server.
 	var proj struct{ ID int64 }

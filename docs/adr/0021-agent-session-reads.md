@@ -8,6 +8,11 @@ guards of [ADR 0016](0016-agent-run-tasks.md#one-way-to-finish) and first
 answer wins in [ADR 0018](0018-remove-tree-steering.md#first-answer-wins).
 [Current contract](../api.md#session-interaction-api-v6)
 
+Superseded in part by [ADR 0033](0033-teams-v1.md#supersession-at-cutover)
+(Teams v1), effective with its cutover (#911): on a shared server the agent
+reads below narrow to work the agent's account can see, and live session
+reads to the initiator's agents.
+
 ## Context
 
 ADR 0011 let agents answer another task's pending requests, message its
@@ -27,8 +32,8 @@ and carried a guard that only protected them.
 ### Reads stay agent operations
 
 `list_requests`, `get_session_activity` and `queued_messages` (now list
-only) stay, on any task's session, the caller's own included. At the
-Teams v1 cutover [ADR 0033](0033-teams-v1.md#supersession-at-cutover)
+only) stay, on any task's session, the caller's own included. Since the
+Teams v1 cutover (#911) [ADR 0033](0033-teams-v1.md#supersession-at-cutover)
 narrows them in shared mode to sessions of work the agent's account can
 see, and live session reads to the initiator's agents. CLI `task
 requests`, `task activity` and `task queue` stay. `GET

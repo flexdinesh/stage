@@ -484,39 +484,43 @@ func TestTeamsResultObserved(t *testing.T) {
 	wantResult(t, "pinned", latestAcceptance(t, row)["result"], "Reported shared", nil, "", "")
 }
 
-// A legacy server publishes nothing and keeps its handoff text.
-func TestLegacyResultUnchanged(t *testing.T) {
+// Personal mode follows the Teams path (#911): a report publishes its
+// shareable result, and a dependent's handoff carries that result, never
+// the session, worktree or reporter.
+func TestPersonalResultShared(t *testing.T) {
 	e := newEnv(t)
-	p := e.project("/w/legacy-results")
+	p := e.project("/w/personal-results")
 	a := e.task(p.ID, "A", map[string]any{"start": true})
 	thread := *a.ExternalSessionID
-	_ = e.fake.SetThread(thread, func(d *t3.ThreadDetail) { d.WorktreePath = "/w/wt-legacy" })
+	_ = e.fake.SetThread(thread, func(d *t3.ThreadDetail) { d.WorktreePath = "/w/wt-personal" })
 	_ = e.fake.SetStatus(thread, t3.StatusCompleted)
 	e.poll()
-	body := map[string]any{"state": "completed", "summary": "Legacy summary", "requestId": "l1", "prUrl": resPR,
+	body := map[string]any{"state": "completed", "summary": "Personal summary", "requestId": "l1", "prUrl": resPR,
 		"links": []map[string]string{{"label": "CI", "url": resCI}}}
 	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", a.ID), map[string]string{agentctx.CallerHeader: "1:" + thread}, body, nil); rec.Code != 200 {
 		t.Fatalf("report: %d %s", rec.Code, rec.Body)
 	}
 	var got map[string]any
 	e.must("GET", taskPath(a.ID), nil, 200, &got)
-	if _, ok := got["result"]; ok || got["status"] != "completed" {
-		t.Fatalf("legacy result: %v status %v", got["result"], got["status"])
+	if got["status"] != "completed" {
+		t.Fatalf("status %v", got["status"])
 	}
-	if _, ok := latestAcceptance(t, got)["result"]; ok {
-		t.Fatal("legacy acceptance result")
-	}
-	var preview map[string]any
-	e.must("GET", taskPath(a.ID)+"/completion-preview", nil, 200, &preview)
-	if _, ok := preview["result"]; ok || publications(t, a.ID) != 0 {
-		t.Fatalf("legacy publication: %v %d", preview["result"], publications(t, a.ID))
+	wantResult(t, "task", got["result"], "Personal summary", []string{resCI}, resPR, "")
+	wantResult(t, "acceptance", latestAcceptance(t, got)["result"], "Personal summary", []string{resCI}, resPR, "")
+	if publications(t, a.ID) != 1 {
+		t.Fatalf("publications = %d", publications(t, a.ID))
 	}
 	b := e.task(p.ID, "B", map[string]any{"needs": []int64{a.ID}})
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 200, nil)
 	msg := e.lastMessage()
-	for _, want := range []string{"Harness session: " + thread, "Reported summary (by ", "Legacy summary", "Pull request: " + resPR} {
+	for _, want := range []string{"Shared summary:\nPersonal summary", "Pull request: " + resPR, "- CI: " + resCI} {
 		if !strings.Contains(msg, want) {
-			t.Fatalf("legacy handoff misses %q: %s", want, msg)
+			t.Fatalf("handoff misses %q: %s", want, msg)
+		}
+	}
+	for _, leak := range []string{"Harness session", thread, "/w/wt-personal", "Reported by"} {
+		if strings.Contains(msg, leak) {
+			t.Fatalf("handoff leaks %q: %s", leak, msg)
 		}
 	}
 }

@@ -9,12 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 func TestPasswordPolicyAndVerifierBounds(t *testing.T) {
-	s := New(nil, "", nil, rollout.Teams{})
+	s := New(nil, "", nil)
 	ctx := t.Context()
 	for _, password := range []string{strings.Repeat("ひ", 15), strings.Repeat("🛠", 128), "Pockets full of blue clover"} {
 		checkErr(t, validatePassword(password), nil)
@@ -49,7 +47,7 @@ func TestPasswordPolicyAndVerifierBounds(t *testing.T) {
 }
 
 func TestSignInLimiterBoundsAndSaturation(t *testing.T) {
-	s := New(nil, "", nil, rollout.Teams{})
+	s := New(nil, "", nil)
 	l := &s.limiter
 	now := time.Date(2026, 10, 6, 13, 0, 0, 0, time.UTC)
 	for i := range accountLimit {

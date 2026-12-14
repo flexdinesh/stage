@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/flexdinesh/stage/server/internal/db/backfill"
 )
 
 // Team scope storage (docs/storage.md "Team scopes", ADR 0033). It holds no
@@ -297,10 +295,6 @@ type TeamScopes interface {
 	// TeamDefaultConnection is the team's default connection, ok false when
 	// it has none.
 	TeamDefaultConnection(ctx context.Context, teamID int64) (id int64, ok bool, err error)
-	// ReconcileScopes runs the scope mapping (backfill.MapTeamScopes) in
-	// this transaction: it scopes rows legacy paths wrote, fills matching
-	// link copies, rebuilds legacy mirrors and counts unresolved rows.
-	ReconcileScopes(ctx context.Context, at time.Time) (backfill.ScopeReport, error)
 	// Automations reads the stored automation of each scoped task or
 	// schedule in ids (kind WorkTask or WorkSchedule); unscoped IDs are
 	// absent.

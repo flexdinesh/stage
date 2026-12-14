@@ -123,10 +123,10 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if held, err := tx.SelfReportHolds(ctx, task.ID, task.LaunchAttempt, o.ExecutionID); err != nil || held {
 		return nil, false, err
 	}
-	// Teams v1 publishes a declared harness's structured result (#901)
+	// A declared harness's structured result publishes (#901)
 	// before the state moves or completion is inferred, so an inferred
 	// acceptance pins it. No result publishes nothing; text is never read.
-	if s.teams.Enabled() && o.Result != nil {
+	if o.Result != nil {
 		if err := tx.PublishObservedResult(ctx, task.ID, *o.Result); err != nil {
 			return nil, false, err
 		}

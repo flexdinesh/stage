@@ -19,7 +19,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -503,32 +502,4 @@ func toolText(res *mcp.CallToolResult) string {
 		}
 	}
 	return b.String()
-}
-
-// A legacy server keeps its start contract: no startEligibility, and the
-// start launches as before.
-func TestTeamsStartLegacyUnchanged(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	root := "/w/legacy"
-	ext := te.fake.AddProject("Legacy", root)
-	if _, err := te.store.RefreshWorkspaces(t.Context(), dbtest.T3Connection, []execution.WorkspaceInfo{{ID: ext.ID, Title: "Legacy", WorkspaceRoot: root}}); err != nil {
-		t.Fatal(err)
-	}
-	created := te.do(t, call{method: "POST", path: "/api/tasks", cookie: owner,
-		body: fmt.Sprintf(`{"connectionId":%d,"workspaceId":%q,"title":"t","prompt":"p"}`, dbtest.T3Connection, db.WorkspaceID(dbtest.T3Connection, ext.ID, root))}, 201, nil)
-	id := int64(created["id"].(float64))
-	got := te.do(t, call{method: "GET", path: fmt.Sprintf("/api/tasks/%d", id), cookie: owner}, 200, nil)
-	for name, body := range map[string]map[string]any{"create": created, "get": got} {
-		if _, ok := body["startEligibility"]; ok {
-			t.Fatalf("legacy %s response has startEligibility", name)
-		}
-	}
-	started := te.do(t, call{method: "POST", path: startPath(id), cookie: owner}, 200, nil)
-	if _, ok := started["startEligibility"]; ok || started["state"] != "running" {
-		t.Fatalf("legacy start = %v eligibility %v", started["state"], started["startEligibility"])
-	}
-	if n := len(te.t3.launchRequestIDs()); n != 1 {
-		t.Fatalf("legacy start launched %d", n)
-	}
 }

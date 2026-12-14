@@ -12,7 +12,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 const (
@@ -30,7 +29,6 @@ type fixture struct {
 	*Service
 	database *db.Store
 	nowAt    time.Time
-	teams    rollout.Teams
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -41,7 +39,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 func (f *fixture) restart() {
-	f.Service = New(f.database, testOrigin, func() time.Time { return f.nowAt }, f.teams)
+	f.Service = New(f.database, testOrigin, func() time.Time { return f.nowAt })
 }
 
 func require[T any](t *testing.T) func(T, error) T {
@@ -126,7 +124,7 @@ func TestSetupRestartsRotationExpiryAndOneClaim(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	yes := true
-	_, _, err := New(f.database, "http://stage.example.test?input=private", nil, rollout.Teams{}).Start(ctx, &yes)
+	_, _, err := New(f.database, "http://stage.example.test?input=private", nil).Start(ctx, &yes)
 	checkErr(t, err, ErrPublicOrigin)
 	first := startSetup(t, f)
 	oldToken := linkToken(t, first, store.GrantSetup)

@@ -305,9 +305,9 @@ data-dir lock prevents concurrent owners of the same database.
 
 ### Start authorization
 
-Teams v1 servers only (#898, [api](api.md#starts),
-[storage](storage.md#start-authorization)). Legacy servers and personal
-mode skip it.
+Shared servers (#898, [api](api.md#starts),
+[storage](storage.md#start-authorization)). Personal mode claims through
+the same path unrestricted and pins no initiator.
 
 - **Claim.** `Store.ClaimLaunch` authorizes inside the claim transaction:
   the request's work viewer must see the task and may use its pinned
@@ -331,10 +331,11 @@ mode skip it.
 
 ### Automation authorization
 
-Teams v1 servers only (#899, [api](api.md#automation),
-[storage](storage.md#automation-authorization)).
+Shared servers (#899, [api](api.md#automation),
+[storage](storage.md#automation-authorization)). Personal mode fires and
+launches through the same calls without an authorizer check.
 
-- **Fire.** `schedule.Runner` (`Teams`) fires through
+- **Fire.** `schedule.Runner` fires through
   `Store.FireScheduleAuthorized`: after the missed and overlap checks, the
   fire gate rechecks the schedule's authorizer (visible schedule, usable
   destination) in the fire transaction. Paused or denied records a
@@ -356,9 +357,8 @@ Teams v1 servers only (#899, [api](api.md#automation),
 
 ### Live session access
 
-Teams v1 shared servers only (#900, [api](api.md#live-sessions),
-[storage](storage.md#live-session-access)). Legacy servers and personal
-mode skip it.
+Shared servers only (#900, [api](api.md#live-sessions),
+[storage](storage.md#live-session-access)). Personal mode skips it.
 
 - **Before the adapter.** The coordinator resolves the task's current
   session (or the requested attempt's) and authorizes it with
@@ -371,7 +371,8 @@ mode skip it.
   unchanged.
 - **Who.** The attempt's verified initiator reads and interacts; agents it
   delegated read; the registration owner may only stop. Attempts without
-  attribution and unowned sessions are closed.
+  attribution (from before the cutover, or launched in personal mode
+  before shared access) and unowned sessions are closed.
 - **Stop fence.** A recorded stop makes writes `409 run_stopping` and the
   next checkpoint save refuse, so nothing new reaches the session.
 - **Link repair.** Preview and attach need the initiator and a candidate
@@ -381,7 +382,7 @@ mode skip it.
 
 ### Run stop
 
-Teams v1 shared servers persist every stop (#900, [api](api.md#machine-runs),
+Shared servers persist every stop (#900, [api](api.md#machine-runs),
 [storage](storage.md#run-stop)).
 
 - **RequestStop.** `Store.RequestStop` records the request (authorized as
@@ -537,8 +538,8 @@ follow commit. A reported gap asks for a fresh sample of the watch set.
 
 ### Published results
 
-On a Teams v1 server Stage publishes a finished execution's shareable
-result to the task's audience (#901, [api](api.md#published-results),
+Stage publishes a finished execution's shareable result to the task's
+audience, in personal mode too (#901, [api](api.md#published-results),
 [storage](storage.md#published-results)). It is separate from acceptance:
 publishing never completes a task, and only an accepted result releases
 dependents.

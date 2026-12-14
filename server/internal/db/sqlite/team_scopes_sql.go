@@ -9,7 +9,7 @@ import (
 )
 
 // The team scope mapping's SQL (docs/storage.md "Team scopes"), shared by
-// migration 0085 and TeamScopes.ReconcileScopes. Statements name :team (the
+// migrations 0085 and 0088 (the Teams cutover). Statements name :team (the
 // default team) and :at (the pass time); bindScopeSQL numbers them. It reads
 // only the schema of migration 0084.
 
@@ -229,7 +229,10 @@ var scopeCheckSQL = map[backfill.ScopeCheck]string{
 	backfill.CheckTaskSchedules: `SELECT count(*) FROM tasks t JOIN task_scopes s ON s.task_id = t.id WHERE t.schedule_id IS NOT NULL AND s.schedule_id IS NULL`,
 	backfill.CheckNeeds: `SELECT count(*) FROM task_needs n WHERE NOT EXISTS (SELECT 1 FROM task_need_scopes s
 		WHERE s.task_id = n.task_id AND s.need_id = n.need_id)`,
+	// A handoff whose source task is deleted keeps its target's captured
+	// history (docs/storage.md "Scoped evidence"): not unscoped.
 	backfill.CheckHandoffs: `SELECT count(*) FROM task_handoffs h WHERE h.source_task_id IS NOT NULL
+		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = h.source_task_id)
 		AND NOT EXISTS (SELECT 1 FROM handoff_scopes s WHERE s.handoff_id = h.id)`,
 	backfill.CheckBindings: `SELECT count(*) FROM project_bindings b WHERE NOT EXISTS (SELECT 1 FROM binding_scopes s WHERE s.binding_id = b.id)`,
 	backfill.CheckExternal: `SELECT count(*) FROM external_projects e WHERE NOT EXISTS (SELECT 1 FROM external_project_scopes s
@@ -240,9 +243,15 @@ var scopeCheckSQL = map[backfill.ScopeCheck]string{
 		 OR (e.historical_project_id IS NOT NULL AND s.historical_project_id IS NULL)))`,
 	backfill.CheckDismissals: `SELECT count(*) FROM project_merge_dismissals d WHERE NOT EXISTS (SELECT 1 FROM dismissal_scopes s
 		WHERE s.project_id = d.project_id AND s.other_id = d.other_id)`,
+	// A journal entry follows its task, or its tree when the task is null
+	// or deleted (journal references are provenance, not foreign keys); an
+	// entry whose owners are all deleted is unreachable, not unscoped.
 	backfill.CheckJournal: `SELECT count(*) FROM journal_entries j WHERE
-		(j.task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM task_scopes s WHERE s.task_id = j.task_id))
-		OR (j.task_id IS NULL AND NOT EXISTS (SELECT 1 FROM tree_scopes s WHERE s.tree_id = j.tree_id))`,
+		(j.task_id IS NOT NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = j.task_id)
+		 AND NOT EXISTS (SELECT 1 FROM task_scopes s WHERE s.task_id = j.task_id))
+		OR ((j.task_id IS NULL OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = j.task_id))
+		 AND EXISTS (SELECT 1 FROM task_trees tr WHERE tr.id = j.tree_id)
+		 AND NOT EXISTS (SELECT 1 FROM tree_scopes s WHERE s.tree_id = j.tree_id))`,
 	backfill.CheckNotifications: `SELECT count(*) FROM notifications n WHERE NOT EXISTS (SELECT 1 FROM notification_scopes s WHERE s.notification_id = n.id)`,
 	backfill.CheckStagedFiles: `SELECT count(*) FROM task_attachments a WHERE a.task_id IS NULL AND a.schedule_id IS NULL
 		AND NOT EXISTS (SELECT 1 FROM staged_attachment_scopes s WHERE s.attachment_id = a.id)`,

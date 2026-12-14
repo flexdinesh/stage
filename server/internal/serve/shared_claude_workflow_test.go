@@ -62,12 +62,9 @@ func TestSharedClaudeNonRootDestinationAndForgottenHistory(t *testing.T) {
 	}
 	destination := fixtureWorkflowDestination(t, member, origin, status.ConnectionID, row.WorkspaceID)
 
-	// A session Stage did not launch: named lookup only.
-	var lookup client.SessionContext
-	get(connection+"/sessions/"+listedID+"/context", http.StatusOK, &lookup)
-	if listed := (db.SessionRef{ConnectionID: status.ConnectionID, ExternalSessionID: listedID}); lookup.Session != listed || lookup.Task != nil {
-		t.Fatalf("nested session lookup: %+v", lookup)
-	}
+	// A session Stage did not launch: no attempt owns it, so it is closed on
+	// a shared server (#900), the same 404 a hidden session gets.
+	get(connection+"/sessions/"+listedID+"/context", http.StatusNotFound, nil)
 
 	var task client.Task
 	browserPost(t, member, origin, "/api/tasks", fmt.Sprintf(

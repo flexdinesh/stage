@@ -46,8 +46,8 @@ with recorded work can have no current workspace members.
 
 ### Teams
 
-On a Teams v1 server ([ADR 0033](adr/0033-teams-v1.md), #895) grouping
-runs inside one team: the same repo on several machines of a team joins
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #895): grouping runs inside
+one team: the same repo on several machines of a team joins
 one group, and identical remotes or external IDs in two teams stay two
 groups. A connection's evidence belongs to its machine registration's
 team, stored with the connection; a background refresh resolves that team

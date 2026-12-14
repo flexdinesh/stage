@@ -9,13 +9,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -31,10 +29,7 @@ type registrationsEnv struct {
 
 func newRegistrationsEnv(t *testing.T) *registrationsEnv {
 	t.Helper()
-	te := newTeamsEnv(t, rollout.EnableTeams(), withPublicURL)
-	if _, err := te.store.ReconcileTeams(t.Context(), time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	te := newTeamsEnv(t, withPublicURL)
 	re := &registrationsEnv{teamsEnv: te, owner: te.owner.Token.Reveal(), red: te.def}
 	invite := fmt.Sprintf("/api/teams/%d/invitations", te.def)
 	alice := te.member(t, re.owner, invite, "alice@example.test", "member")

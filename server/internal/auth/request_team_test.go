@@ -85,10 +85,6 @@ func TestTeamsResolveRequestTeam(t *testing.T) {
 		t.Fatalf("Bob selecting Red after Blue removal = %+v", got)
 	}
 
-	// The legacy server refuses request scoping outright.
-	legacy := newFixture(t)
-	_, err = legacy.ResolveRequestTeam(ctx, browser(1), "", 1)
-	checkErr(t, err, ErrForbidden)
 }
 
 // Agent credentials are bound to one team and membership generation when
@@ -138,7 +134,7 @@ func TestTeamsAgentCredentialBinding(t *testing.T) {
 	}
 
 	// An unbound (legacy) agent credential has no team.
-	legacy := require[SignInResult](t)(f.RotateAgent(ctx, issuer, store.SessionBrowser))
+	legacy := require[SignInResult](t)(unboundAgent(t, f.fixture, issuer))
 	_, err = resolve(t, f.fixture, agent, legacy.Token.Reveal(), def)
 	checkErr(t, err, ErrTeamForbidden)
 
@@ -164,6 +160,19 @@ func TestTeamsAgentCredentialBinding(t *testing.T) {
 	}
 	_, err = f.RevokeTeamAgent(ctx, issuer, store.SessionBrowser, 0)
 	checkErr(t, err, ErrTeamRequired)
+}
+
+// unboundAgent mints an agent credential with no team binding, as a
+// pre-Teams installation issued them, for issuer's account.
+func unboundAgent(t *testing.T, f *fixture, issuer string) (SignInResult, error) {
+	t.Helper()
+	return withAccess(f.db.WriteAccess, t.Context(), func(r store.Access) (SignInResult, error) {
+		account, err := f.lockAgentAccount(t.Context(), r, issuer, store.SessionBrowser)
+		if err != nil {
+			return SignInResult{}, err
+		}
+		return insertSession(t.Context(), r, account, store.SessionAgent, f.now())
+	})
 }
 
 func removeMember(t *testing.T, f *fixture, admin, team, user int64) {

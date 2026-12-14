@@ -424,7 +424,9 @@ func TestVersionRangeSelectsHighestOverlap(t *testing.T) {
 		local, peer VersionRange
 		version     int
 	}{
-		{CurrentRange(), CurrentRange(), 3},
+		{CurrentRange(), CurrentRange(), 4},
+		{CurrentRange(), VersionRange{3, 3}, 0},
+		{VersionRange{3, 3}, CurrentRange(), 0},
 		{CurrentRange(), VersionRange{2, 2}, 0},
 		{VersionRange{2, 2}, CurrentRange(), 0},
 		{VersionRange{1, 4}, VersionRange{2, 5}, 4},

@@ -155,9 +155,10 @@ func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
 	}
 	hs, err := o.Client.Harnesses(ctx)
 	if client.IsStatus(err, http.StatusNotFound) || client.IsStatus(err, http.StatusForbidden) {
-		// Teams v1 (#902): the server's machine is not this caller's to
-		// see (a member's agent without access to it). Nothing on it can
-		// name the caller; claims and reports still work by reporter.
+		// Shared server (#902): the server's machine is not this caller's
+		// to manage (a member's agent without access to it, or a bare
+		// socket's machine agent). Nothing on it can name the caller;
+		// callerSession, STAGE_CALLER_SESSION and reporters still work.
 		h := harnessCaller{}
 		o.harnessCaller = &h
 		return h, nil

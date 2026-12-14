@@ -15,13 +15,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
-// An agent finishes its own Stage-launched task by report, through its
-// worker gateway: a report on the done task (finished by its session, or
-// reported for review) completes it, attributed to the agent, and releases
-// the dependent. The agent reopens its own task too.
+// An agent finishes its own Stage-launched task by report: a report on the
+// done task (finished by its session, or reported for review) completes
+// it, attributed to the agent, and releases the dependent. The agent
+// reopens its own task too. Another machine's gateway cannot name the
+// session (#894, #911).
 func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 	e := gatewayEnv(t)
 	ctx := t.Context()
@@ -36,13 +36,21 @@ func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 	if _, err := e.store.TransitionTask(ctx, db.Transition{TaskID: worker.ID, To: db.StateDone}); err != nil {
 		t.Fatal(err)
 	}
-	headers := workerHeaders(j.Token)
-	headers[agentctx.CallerHeader] = fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
+	caller := fmt.Sprintf("%d:%s", st.Session.ConnectionID, st.Session.ExternalSessionID)
+	forwarded := workerHeaders(j.Token)
+	forwarded[agentctx.CallerHeader] = caller
+	var refused errOut
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, worker.ID), forwarded,
+		map[string]any{"state": "completed", "summary": "x", "requestId": "foreign"}, &refused); rec.Code != 403 || refused.Code != "session_forbidden" {
+		t.Fatalf("report naming another machine's session: %d %s", rec.Code, rec.Body)
+	}
+	// The agent's own tools on a personal server (MCP), as the session.
+	headers := map[string]string{agentctx.CallerHeader: caller, principal.ToolTransportHeader: "mcp"}
 	report := func(requestID string, complete bool) reportOut {
 		t.Helper()
 		var out reportOut
 		body := map[string]any{"state": "completed", "summary": "Shipped " + requestID, "complete": complete, "requestId": requestID}
-		if rec := raw(t, e.h, "POST", fmt.Sprintf("%s/api/tasks/%d/report", api.GatewayPrefix, worker.ID), headers, body, &out); rec.Code != 200 {
+		if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/report", worker.ID), headers, body, &out); rec.Code != 200 {
 			t.Fatalf("report %s: %d %s", requestID, rec.Code, rec.Body)
 		}
 		return out
@@ -61,7 +69,7 @@ func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 		t.Fatalf("acceptances %+v %v", acceptances, err)
 	}
 	a := acceptances[0]
-	if a.Attribution.Actor.Kind != "agent" || !machineIs(a.Attribution.SourceMachine, j.MachineID) || a.Attribution.Cause == nil ||
+	if a.Attribution.Actor.Kind != "agent" || a.Attribution.SourceMachine != nil || a.Attribution.Cause == nil ||
 		a.Attribution.Cause.Session == nil || *a.Attribution.Cause.Session != *st.Session ||
 		a.Evidence.Reply == nil || *a.Evidence.Reply != "Shipped finish" {
 		t.Fatalf("acceptance %+v", a)
@@ -78,7 +86,7 @@ func TestAgentFinishesOwnTaskByReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reopened db.AcceptanceResult
-	path := fmt.Sprintf("%s/api/tasks/%d/reopen", api.GatewayPrefix, worker.ID)
+	path := fmt.Sprintf("/api/tasks/%d/reopen", worker.ID)
 	if rec := raw(t, e.h, "POST", path, headers, map[string]any{"requestId": "own-reopen"}, &reopened); rec.Code != 200 || reopened.AcceptanceID != nil {
 		t.Fatalf("own reopen: %d %s", rec.Code, rec.Body)
 	}
@@ -102,7 +110,7 @@ func TestCompletionRoutesAreHumanOnly(t *testing.T) {
 	ctx := t.Context()
 	var accounts *auth.Service
 	e := newEnv(t, func(d *api.Deps) {
-		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
+		accounts = auth.New(d.Store, notificationOrigin, nil)
 		on := true
 		_, link, err := accounts.Start(ctx, &on)
 		if err != nil {
@@ -118,7 +126,7 @@ func TestCompletionRoutesAreHumanOnly(t *testing.T) {
 		d.Access = api.NewAccess(accounts, notificationOrigin, state, nil)
 	})
 	member := addNotificationMember(t, accounts)
-	cred, err := accounts.RotateAgent(ctx, member.Token.Reveal(), store.SessionBrowser)
+	cred, err := accounts.RotateTeamAgent(ctx, member.Token.Reveal(), store.SessionBrowser, 0)
 	agent := "Bearer " + principal.AgentTokenPrefix + mustValue(t, cred, err).Token.Reveal()
 	row, err := e.store.InsertProject(ctx, db.Project{Title: "Shared", Bindings: []db.ProjectBinding{
 		{ConnectionID: dbtest.T3Connection, ExternalProjectID: "shared", Workspace: "/w/shared"},

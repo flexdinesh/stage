@@ -59,8 +59,17 @@ func harnessEnv(t *testing.T, other execution.Adapter) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	adapters := map[int64]execution.Adapter{1: t3.NewAdapter(fake)}
 	if other != nil {
-		if _, err := pool.ExecContext(t.Context(), "INSERT INTO harness_connections(id,harness) VALUES(7,'opencode')"); err != nil {
-			t.Fatal(err)
+		// Raw inserts skip the creator's scoping: scope the connection to
+		// its machine's registration team as a created one would be.
+		for _, q := range []string{
+			"INSERT INTO harness_connections(id,harness) VALUES(7,'opencode')",
+			`INSERT INTO connection_scopes(connection_id, machine_id, team_id)
+				SELECT c.id, c.machine_id, r.team_id FROM harness_connections c
+				JOIN machine_registrations r ON r.machine_id = c.machine_id WHERE c.id = 7`,
+		} {
+			if _, err := pool.ExecContext(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
 		}
 		adapters[7] = other
 	}
@@ -1083,12 +1092,10 @@ func TestReadRefTool(t *testing.T) {
 		t.Fatalf("bare session id %q", msg)
 	}
 
-	// External session: no task.
+	// External session: no task owns it, so it does not resolve.
 	ext := e.session(p, "Outside")
-	r = agenttools.RefOut{}
-	mustCall(t, cs, "read_ref", map[string]any{"session": map[string]any{"connectionId": dbtest.T3Connection, "externalSessionId": ext}}, &r)
-	if r.Kind != "session" || r.Task != nil || r.Session == nil || r.Session.Title != "Outside" {
-		t.Fatalf("external ref %+v", r)
+	if msg := call(t, cs, "read_ref", map[string]any{"session": map[string]any{"connectionId": dbtest.T3Connection, "externalSessionId": ext}}, nil); !strings.Contains(msg, "not found") {
+		t.Fatalf("external ref %q", msg)
 	}
 
 	if msg := call(t, cs, "read_ref", map[string]any{"ref": "https://github.com/o/r/pull/3"}, nil); !strings.Contains(msg, "not a stage task, tree, schedule, project, journal entry or session reference") {
@@ -1097,8 +1104,9 @@ func TestReadRefTool(t *testing.T) {
 	if msg := call(t, cs, "read_ref", map[string]any{"ref": "#99999"}, nil); !strings.Contains(msg, "task 99999 not found") {
 		t.Fatalf("missing task error %q", msg)
 	}
-	// Team-qualified links (#897): a legacy server reads the task they
-	// name; a malformed qualifier is refused, never reread by a harness.
+	// Team-qualified links (#897): the personal team's qualifier reads the
+	// task it names; a malformed qualifier is refused, never reread by a
+	// harness.
 	r = agenttools.RefOut{}
 	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage task #%d](http://phone.lan/t/1/tasks/%d)", tk.ID, tk.ID)}, &r)
 	if r.Kind != "task" || r.Task == nil || r.Task.ID != tk.ID {

@@ -34,7 +34,7 @@ A worker always dials out to the main server, so laptops need no open ports and 
 - One server per data dir, on a local disk.
 - The database is SQLite in the data dir by default. A main server run from the Docker image can use [Postgres](#postgres) instead.
 - The Docker image never runs harnesses as local processes. Claude Code, Codex, OpenCode and T3 on your workers do the work.
-- Workers and the main server need the same API version. Update them together.
+- Workers and the main server need the same API version and worker protocol. Update them together; an older worker shows **Needs update**.
 
 ## Auth proxy
 
@@ -58,7 +58,9 @@ curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/insta
 
 ### Create a pairing link
 
-In Settings > Connections, click **Add machine**, or run `stage machine pair --label NAME` where the CLI reaches the main server. For a shared server, sign in first and pass `--human` to the CLI. The command shows a one-time link, valid for 10 minutes, and the command to run. [CLI sign-in](/docs/reference/cli#sign-in-to-shared-stage)
+In Settings > Connections, click **Add machine**, or run `stage machine pair --label NAME` where the CLI reaches the main server. For a shared server, sign in first and pass `--human` to the CLI (and `--team ID` if you are in several teams). The command shows a one-time link, valid for 10 minutes, and the command to run. [CLI sign-in](/docs/reference/cli#sign-in-to-shared-stage)
+
+On a shared server the link belongs to your current team, and the machine it joins is yours and private to you until you share it ([Machines and connections](/docs/guides/teams#machines-and-connections)).
 
 ### Join
 
@@ -86,6 +88,8 @@ Claude Code and Codex run as processes on the machine, with its own `claude` or 
 :::
 
 A machine runs either its own Stage server or a worker, not both. The worker service reads `worker.env`, next to `service.env` ([Configuration reference](/docs/reference/configuration)).
+
+One worker serves one team of a shared server. To serve a second team from the same device, install and join another worker under a separate OS user, with a link from that team: two workers under one OS user share its harness logins and files, so they do not isolate teams.
 
 ## Unattended workers
 
@@ -147,6 +151,7 @@ Agents on a worker's machine use Stage as usual: the `stage` CLI, `stage mcp` an
 
   This TCP option is for personal mode. Shared access requires the owner-private default worker socket. Anyone who reaches a personal TCP gateway has agent access to the main server.
 - The gateway cannot manage machines or change any machine's harness setup (403). If the main server is unreachable, it answers 502.
+- On a shared server the gateway acts as its machine in its team: team work only, no starts, private work or live session reads, and no caller detection from the harness's session variable (pass `callerSession` or `STAGE_CALLER_SESSION`). An agent acts as a person only with that person's agent credential for this team ([Teams](/docs/guides/teams#agents)).
 
 Setting up agents: [Agents that queue work](/docs/guides/agents).
 
@@ -184,7 +189,7 @@ docker compose up -d --build
 ## Remove and update
 
 - **Remove** a machine in Settings > Connections (or `stage machine rm ID`). That revokes its token at once; its worker stops, and `stage worker status` says it was revoked. Its connections become history; its tasks stay. From the worker itself, run `stage worker service uninstall`, then `stage worker leave`, which removes the machine on the main server and deletes the local config.
-- **Update** with `stage update` on each machine. It restarts a running worker service and rolls back if the new one does not start. Update the main server (its image, or `stage update` on its host) at the same time, since workers need the same API version.
+- **Update** with `stage update` on each machine. It restarts a running worker service and rolls back if the new one does not start. Update the main server (its image, or `stage update` on its host) at the same time, since workers need the same API version. Upgrading from before Teams: [Upgrading to Teams](/docs/guides/upgrading-to-teams).
 
 Every `stage worker` and `stage machine` command: [CLI reference](/docs/reference/cli).
 

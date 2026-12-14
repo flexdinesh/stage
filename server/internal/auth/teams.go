@@ -48,13 +48,6 @@ type TeamSummary struct {
 	Activated bool
 }
 
-func (s *Service) teamsOnly() error {
-	if !s.teams.Enabled() {
-		return ErrForbidden
-	}
-	return nil
-}
-
 // facts are the actor's current account and memberships, loaded in the
 // transaction that acts.
 type facts struct {
@@ -211,9 +204,6 @@ func existingTeam(ctx context.Context, r store.Access, id int64) (store.Team, er
 // ListMyTeams lists the actor's effective memberships. In personal mode it
 // is user 1's implicit default team.
 func (s *Service) ListMyTeams(ctx context.Context, actor Actor) (MyTeams, error) {
-	if err := s.teamsOnly(); err != nil {
-		return MyTeams{}, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) (MyTeams, error) {
 		f, err := loadFacts(ctx, r, actor, false)
 		if err != nil {
@@ -244,9 +234,6 @@ func (s *Service) ListMyTeams(ctx context.Context, actor Actor) (MyTeams, error)
 // left, and disabled accounts all fail with ErrTeamForbidden or
 // ErrForbidden, with no team metadata.
 func (s *Service) ResolveMembership(ctx context.Context, actor Actor, teamID int64) (TeamMembership, error) {
-	if err := s.teamsOnly(); err != nil {
-		return TeamMembership{}, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) (TeamMembership, error) {
 		f, err := loadFacts(ctx, r, actor, false)
 		if err != nil {
@@ -276,9 +263,6 @@ func (s *Service) ResolveMembership(ctx context.Context, actor Actor, teamID int
 // ListTeams is instance administration's view of the installation's teams,
 // newest first: names and activation only.
 func (s *Service) ListTeams(ctx context.Context, actor Actor, beforeID int64, limit int) ([]TeamSummary, error) {
-	if err := s.teamsOnly(); err != nil {
-		return nil, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) ([]TeamSummary, error) {
 		f, err := loadFacts(ctx, r, actor, false)
 		if err != nil {
@@ -306,9 +290,6 @@ func (s *Service) ListTeams(ctx context.Context, actor Actor, beforeID int64, li
 // CreateTeam provisions an empty team. The instance admin who creates it
 // gets no membership; InviteFirstAdmin names its first admin.
 func (s *Service) CreateTeam(ctx context.Context, actor Actor, name string) (TeamSummary, error) {
-	if err := s.teamsOnly(); err != nil {
-		return TeamSummary{}, err
-	}
 	name, err := validName(name)
 	if err != nil {
 		return TeamSummary{}, ErrTeamName
@@ -342,9 +323,6 @@ func (s *Service) CreateTeam(ctx context.Context, actor Actor, name string) (Tea
 // The instance admin may name themselves; acceptance still needs their
 // explicit action. After the first acceptance the route stays closed.
 func (s *Service) InviteFirstAdmin(ctx context.Context, actor Actor, teamID int64, email string) (IssuedTeamInvite, error) {
-	if err := s.teamsOnly(); err != nil {
-		return IssuedTeamInvite{}, err
-	}
 	email, err := validEmail(email)
 	if err != nil {
 		return IssuedTeamInvite{}, err

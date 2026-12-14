@@ -10,7 +10,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // auditEngine records every audit row a write attempts and can fail one
@@ -72,7 +71,7 @@ type teamsFixture struct {
 func newTeamsFixture(t *testing.T) *teamsFixture {
 	t.Helper()
 	engine := &auditEngine{Engine: dbtest.FreshEngine(t)}
-	f := &fixture{database: db.NewStore(engine), nowAt: time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC), teams: rollout.EnableTeams()}
+	f := &fixture{database: db.NewStore(engine), nowAt: time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)}
 	f.restart()
 	return &teamsFixture{f, engine}
 }
@@ -121,28 +120,6 @@ func newTeamWithAdmin(t *testing.T, f *fixture, owner int64, name, email string)
 func inviteToken(t *testing.T, issued IssuedTeamInvite) string {
 	t.Helper()
 	return linkToken(t, issued.Link, store.GrantInvite)
-}
-
-func TestLegacyServerRefusesTeamOperationsAndKeepsDisable(t *testing.T) {
-	f := newFixture(t)
-	ctx := t.Context()
-	owner := claim(t, f).Account.ID
-	member := inviteMember(t, f).Account.ID
-	_, err := f.ListMyTeams(ctx, browser(owner))
-	checkErr(t, err, ErrForbidden)
-	_, err = f.CreateTeam(ctx, browser(owner), "Red")
-	checkErr(t, err, ErrForbidden)
-	_, err = f.InspectTeamInvite(ctx, "x")
-	checkErr(t, err, ErrForbidden)
-	// Legacy paths write no memberships and never consult them: the owner
-	// is still the default team's only admin row, yet can be disabled once
-	// another instance admin exists.
-	checkErr(t, f.SetRole(ctx, owner, member, store.RoleAdmin), nil)
-	checkErr(t, f.Disable(ctx, member, owner), nil)
-	checkErr(t, f.database.ReadAccess(ctx, func(r store.Access) error {
-		_, err := r.Membership(ctx, defaultTeamID(t, f), member)
-		return err
-	}), store.ErrNotFound)
 }
 
 func TestTeamsClaimAdministersInstanceAndDefaultTeam(t *testing.T) {

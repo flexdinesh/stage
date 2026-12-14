@@ -22,7 +22,6 @@ import (
 	"github.com/SherClockHolmes/webpush-go"
 
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -37,7 +36,7 @@ type Payload struct {
 	Timestamp int64 `json:"timestamp,omitempty"`
 	// Tier is how loudly devices alert (TierFor).
 	Tier Tier `json:"tier"`
-	// TeamID is the team a redeemed Teams v1 push belongs to (#903); its
+	// TeamID is the team a redeemed shared push belongs to (#903); its
 	// URL then carries the team (/t/<id>/...). Omitted elsewhere.
 	TeamID int64 `json:"teamId,omitempty"`
 }
@@ -153,12 +152,11 @@ type Notifier struct {
 	SendTimeout time.Duration
 	// Inbox is signalled after each recorded notification (nil = none).
 	Inbox *Hub
-	// SharedAccess records workspace events even when every recipient mutes them.
+	// SharedAccess records workspace events even when every recipient
+	// mutes them, scopes entries to their team (#903), and sends a
+	// notification derived from a run's live session only to the run's
+	// verified initiator (#900).
 	SharedAccess bool
-	// Teams is the server's Teams v1 selection: on a shared installation a
-	// notification derived from a run's live session reaches only the
-	// run's verified initiator (#900).
-	Teams rollout.Teams
 	// Presence holds or skips pushes while a client of the account is in
 	// active use (nil = always push at once).
 	Presence *Presence
@@ -294,20 +292,15 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 	}
 }
 
-// teamScoped reports whether entries are team-scoped: a Teams v1 shared
-// installation (#903).
-func (n *Notifier) teamScoped() bool { return n.Teams.Enabled() && n.SharedAccess }
-
-// private decides rec's delivery on a Teams v1 shared installation
+// private decides rec's delivery on a shared installation
 // (#900): a notification derived from a run's live session (a task's
 // needs_input, failed or follow-up; an untracked session's change) gets
 // one recipient, the owning attempt's verified initiator while that
 // account may read the session live, and is dropped (ok false) without
-// one. Other events, legacy servers and personal mode: unchanged (nil,
-// true).
+// one. Other events and personal mode: unchanged (nil, true).
 func (n *Notifier) private(ctx context.Context, store *db.Store, e event, rec *db.NewNotification) (*db.LiveRecipient, bool, error) {
-	rec.TeamScoped = n.teamScoped()
-	if !n.teamScoped() || e.task == nil && e.session == nil {
+	rec.TeamScoped = n.SharedAccess
+	if !n.SharedAccess || e.task == nil && e.session == nil {
 		return nil, true, nil
 	}
 	var id int64
@@ -394,9 +387,9 @@ func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEven
 			continue
 		}
 		n.hold(ctx, func() {
-			// Teams v1: sendSubs rechecks each device's team, membership,
+			// Shared: sendSubs rechecks each device's team, membership,
 			// visibility and receipt.
-			if id != 0 && !n.teamScoped() {
+			if id != 0 && !n.SharedAccess {
 				if _, err := n.store.NotificationForDelivery(db.WithUser(ctx, user), id); err != nil {
 					return // read meanwhile (or gone): nothing to tell
 				}
@@ -450,7 +443,7 @@ func (n *Notifier) sendSubs(ctx context.Context, id int64, ev db.NotificationEve
 		var message any = p
 		if sub.Binding != "" {
 			var err error
-			if n.teamScoped() {
+			if n.SharedAccess {
 				// Only a device bound to the event's team whose account is
 				// still an active member that sees it, unread (#903).
 				_, err = n.store.NotificationForPush(ctx, sub, id)
@@ -757,10 +750,10 @@ func testPayload(badge int) Payload {
 }
 
 // ResolvePush redeems a shared push reference for the browser session that
-// owns its binding. On a Teams v1 server it resolves only in the binding's
+// owns its binding. On a shared server it resolves only in the binding's
 // team and scopes the payload to it (#903).
 func (n *Notifier) ResolvePush(ctx context.Context, sessionID int64, ref PushReference) (Payload, error) {
-	row, badge, team, err := n.store.PushDelivery(ctx, sessionID, ref.Binding, ref.EventID, n.teamScoped())
+	row, badge, team, err := n.store.PushDelivery(ctx, sessionID, ref.Binding, ref.EventID, n.SharedAccess)
 	if err != nil {
 		return Payload{}, err
 	}

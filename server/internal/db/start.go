@@ -316,22 +316,15 @@ func authorizeStoredStart(ctx context.Context, tx store.Tx, access StartAccess, 
 
 // StartDecision is the early start check (#898): ctx's caller may start
 // task id at its destination now. It runs before any inventory or adapter
-// call; the launch claim rechecks it under lock. nil access: no check
-// (legacy servers).
-func (s *Store) StartDecision(ctx context.Context, id int64, access StartAccess, teams bool) error {
-	if !teams {
-		return nil
-	}
+// call; the launch claim rechecks it under lock.
+func (s *Store) StartDecision(ctx context.Context, id int64, access StartAccess) error {
 	_, err := read(ctx, s, func(tx store.Tx) (*AttemptIdentity, error) { return authorizeRequestStart(ctx, tx, access, id, false) })
 	return err
 }
 
 // AuthorizeAttempt rechecks a's pinned start authorization before an
-// adapter effect or retry (#898). nil when teams is off.
-func (s *Store) AuthorizeAttempt(ctx context.Context, a Attempt, access StartAccess, teams bool) error {
-	if !teams {
-		return nil
-	}
+// adapter effect or retry (#898).
+func (s *Store) AuthorizeAttempt(ctx context.Context, a Attempt, access StartAccess) error {
 	return s.e.Read(ctx, func(tx store.Tx) error { return authorizeStoredStart(ctx, tx, access, a, false) })
 }
 

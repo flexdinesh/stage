@@ -111,7 +111,7 @@ func (c *cmd) apiClient() *client.Client {
 	if strings.HasPrefix(res.URL, "unix:") {
 		if !bound {
 			// Unbound credentials never travel to a socket: the socket
-			// acts as its machine agent (pre-Teams behavior).
+			// acts as its machine agent (Team work only, #902).
 			return client.New(res.URL).WithTeam(team)
 		}
 		if target, err := client.CredentialTarget(res.URL); err != nil || target != cred.Target {

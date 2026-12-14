@@ -254,13 +254,13 @@ type MachineGrant struct {
 // of them), its suggested label, build version and host fingerprint (""
 // when the host has none). Live reports whether a machine's worker channel
 // is still live; a key join rotates the token of a joined machine only when
-// it is not (nil: never live). Teams joins into the code's or key's team
-// and issuer (redeemTeamPairing, redeemTeamKey); false keeps the legacy
-// join.
+// it is not (nil: never live). Shared (a shared server) joins into the
+// code's or key's team and issuer (redeemTeamPairing, redeemTeamKey);
+// false (personal pairing) keeps the plain join.
 type JoinRequest struct {
 	Code, Key, Label, Version, Fingerprint string
 	Live                                   func(machine int64) bool
-	Teams                                  bool
+	Shared                                 bool
 }
 
 // RedeemPairing exchanges a pairing code for a new remote machine and its
@@ -332,7 +332,7 @@ func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, er
 	if !ok {
 		return MachineGrant{}, ErrInvalidPairing
 	}
-	if j.Teams {
+	if j.Shared {
 		return s.redeemTeamPairing(ctx, id, secret, j)
 	}
 	label, fingerprint, version, tokenSecret, tokenHash, err := joinInputs(j)

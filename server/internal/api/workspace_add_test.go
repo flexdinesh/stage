@@ -22,7 +22,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -62,9 +61,7 @@ func TestWorkspaceAddLocalAndWorker(t *testing.T) {
 				machineID := db.LocalMachine
 				if placement == "worker" {
 					machineID = 2
-					if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-						t.Fatal(err)
-					}
+					insertWorker(t, ctx, 2, "Worker")
 				}
 				add := func(desc harness.Descriptor) int64 {
 					t.Helper()
@@ -142,7 +139,7 @@ func TestWorkspaceAddLocalAndWorker(t *testing.T) {
 			}
 			e.must("GET", fmt.Sprintf("/api/projects/%d/events", added.Group.ID), nil, 200, &events)
 			if len(events.Events) != 2 || events.Events[0].Type != "workspace_added" ||
-				!strings.Contains(events.Events[0].Text, "already") || !strings.HasPrefix(events.Events[1].Text, "Added workspace new on Hosted kit (Existing folder)") ||
+				events.Events[0].Text != "A workspace was requested again (Existing folder)." || events.Events[1].Text != "Added a workspace (Existing folder)." ||
 				events.Events[1].Actor.Kind != "personal" || events.Events[1].Cause == nil ||
 				events.Events[1].Cause.Kind != "workspace_add" || events.Events[1].Cause.RequestID != "req-new" {
 				t.Fatalf("events %+v", events.Events)
@@ -280,7 +277,7 @@ func TestWorkspaceAddSharedAccess(t *testing.T) {
 		conn = sw.New
 		d.Engine = engine.NewWithAdapters(d.Store, hostedHarnesses, map[int64]execution.Adapter{conn: kit}, d.Logger)
 		d.Harnesses = hostedHarnesses
-		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
+		accounts = auth.New(d.Store, notificationOrigin, nil)
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {
@@ -308,7 +305,7 @@ func TestWorkspaceAddSharedAccess(t *testing.T) {
 		t.Fatal("pending add reached the harness")
 	}
 	member := addNotificationMember(t, accounts)
-	agent, err := accounts.RotateAgent(ctx, member.Token.Reveal(), store.SessionBrowser)
+	agent, err := accounts.RotateTeamAgent(ctx, member.Token.Reveal(), store.SessionBrowser, 0)
 	agent = mustValue(t, agent, err)
 	post := func(token string, want int) string {
 		t.Helper()

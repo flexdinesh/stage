@@ -17,10 +17,10 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 87; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 87 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team` and 0087 `run_stop`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 87; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 87, schema head 88 with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team` and 0087 `run_stop`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)) and 0088 `teams_cutover` ([Teams cutover](#teams-cutover)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
-| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
+| [Teams](#teams) | storage, backfill and one-time reconciliation (migration 0088, [Teams cutover](#teams-cutover), #911) as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895) | resources: #890 |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
 | [Docker image and compose example](#docker-image-and-compose-example) | as described (#407) | |
 | [Legacy columns](#legacy-columns-and-compatibility-triggers) | audited (#402); load-bearing trigger logic in Go and those triggers dropped (#399, 0026); every other Drop row dropped from SQLite (#417: 0027 backfill, 0028 contract); the Postgres baseline omits them (#403); the `threads` mirror dropped on both engines (0032, #420); task and schedule `workspace` and `task_launch_bases` dropped (0034, #420); `tasks.settled_at` dropped (0035) | |
@@ -202,7 +202,7 @@ gets every event except `schedule_started` (`DefaultNotifyEvents`; the
 shared recipient insert applies the same default in SQL). The default connection remains
 an installation-wide setting in `preferences`.
 
-On a Teams v1 shared server (#903) the event and its
+On a shared server (#903) the event and its
 `notification_scopes` row (team, visibility, owner) commit together: the
 scope comes from the task, tree or schedule's team scope, or the live
 session's initiator (private). `InsertTeamRecipients` then adds unread
@@ -278,11 +278,11 @@ SHA-256 of the report body) in the same `Write` as its note, transition
 and acceptance, so a retry with the same key replays and different content
 is refused. A release ends it (`released`) with no request. Rows cascade
 with their task.
-`account_user_id` and `team_id` (0084, set together) bind a Teams v1 claim
-to the verified account and team it was made for (#902): claims,
-takeovers, self-reports and late reports write the request's work viewer
-when it acts for an account; legacy servers, machine agents and internal
-work write NULL. Owning a claim, working it as a listed session and being
+`account_user_id` and `team_id` (0084, set together) bind a claim to the
+verified account and team it was made for (#902): claims, takeovers,
+self-reports and late reports write the request's work viewer when it acts
+for an account; machine agents and internal work write NULL, as do claims
+from before #902. Owning a claim, working it as a listed session and being
 its claimant (whose reporter a report records, rather than being listed
 as another session) need the same binding (NULL matches only NULL), so an
 identical or absent session hint never makes another account the claimant
@@ -487,9 +487,8 @@ records through the released cursor. The main requests a resample.
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
-| Teams reconciliation | `ReconcileTeams` | the default team mapping runs once; its marker commits with it | `InstallationForUpdate` (installation row lock), then the marker read | `TeamsReconcileRace` |
+| Teams reconciliation | migration 0088 (`backfill.Cutover`) | the default team and scope mappings run once; the marker commits with them | goose's Postgres session lock (one migrator), the installation row lock, then the marker read | `TestTeamsCutoverConcurrentStartups` (Postgres) |
 | Team accounts | `auth` claim, team invitations, acceptance, redemption, role changes, removal, disable | one claim; a team invitation used once; a team keeps an active admin; a first-admin invitation is useless after activation | `InstallationForUpdate` before every check | `auth` `TestTeams*` races (both engines) |
-| Team scope reconciliation | `ReconcileTeamScopes` (and inside `ReconcileTeams`) | repeatable; never widens a scope or reissues a revoked legacy grant | `InstallationForUpdate`; every phase is set-based and skips rows already scoped | `TeamScopesLegacyCreators`, `TeamScopesGrants` |
 | Project identity | inventory refresh, resolve/apply, bind/unbind, primary, decline, merge, split and dismissals | placement sees all connections and serializes with evidence and binding changes | `Projects().LockIdentity` first. SQLite single writer, Postgres transaction advisory lock | `ConcurrentImportAcrossConnections` |
 
 Each row's lock was checked to matter: with it removed, its `storetest`
@@ -722,7 +721,7 @@ and paging. (Thread search was removed with API v3.)
   when applicable, and its time. The account service writes the event in
   the same transaction as the change. Audit rows carry no addresses or
   credential material. Grant IDs survive copy as historical references.
-  Since 0083 a Teams v1 action also records its team ID.
+  Since 0083 a team action also records its team ID.
   The migration also enforces a single unconsumed, unrevoked password
   reset per account. Reissuing revokes the outstanding row, including an
   expired one, before inserting the replacement.
@@ -1012,7 +1011,7 @@ and paging. (Thread search was removed with API v3.)
   engines, the `EnrollmentKey*` and `PairingCodeNeverRotates` contract
   cases, `TestEnrollmentKeyExpires` (SQLite) and the data copy round trip.
   Paired migration 0083 `access_audit_team` (#891) adds the nullable
-  `access_audit.team_id` (references `teams`): the team a Teams v1 access
+  `access_audit.team_id` (references `teams`): the team a team access
   action concerns. Existing rows, instance and legacy actions stay null.
   Tests: the step-wise scenario on both engines (existing rows unscoped, an
   unknown team refused) and the `TeamInviteLookups` contract case.
@@ -1041,6 +1040,13 @@ and paging. (Thread search was removed with API v3.)
   stay NULL. Tests: the step-wise scenario on both engines (NULL at
   upgrade, unique handles, closed `stop_state`, an automation authorizer
   row kept).
+- **0088 `teams_cutover`** (#911, [Teams cutover](#teams-cutover)) is a Go
+  backfill (`backfill.TeamsCutover`, no `.sql` file): the one-time Teams
+  reconciliation, which stamps `installation_teams.reconciled_at` or stops
+  the migration on blocking unscoped rows. No schema change. Tests: the
+  step-wise scenarios on both engines (writes of intermediate builds; an
+  already reconciled installation), the Teams upgrade tests,
+  `TestTeamsCutoverConcurrentStartups` and `backfill.TestCutover`.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1209,7 +1215,7 @@ holds no policy: services (#889, #891) decide who may call what.
 | Table or column | Holds |
 | --- | --- |
 | `teams` | `id`, `name` (presentation), `created_at` |
-| `installation_teams` | one row (`id` 1, referencing `installation_access`, even while its `installation_id` is null): `default_team_id`, the durable key every pre-Teams record migrates into (#890 reads it through `Access.DefaultTeam`), and `reconciled_at`, the one-time reconciliation marker |
+| `installation_teams` | one row (`id` 1, referencing `installation_access`, even while its `installation_id` is null): `default_team_id`, the durable key every pre-Teams record migrates into (#890 reads it through `Access.DefaultTeam`), and `reconciled_at`, the one-time reconciliation marker (stamped by migration 0088, so set on every database at head) |
 | `team_memberships` | `(team_id, user_id)`: `role` (`admin`, `member`), `status` (`active`, `removed`), `generation` (grows on every role or status change), times |
 | `auth_grants.team_id`, `team_role` | an invitation's scope, set together, only on invitations; setup and reset grants stay unscoped. Open invitations are unique per `(team_id, email_key)` and, for unscoped rows, per `email_key` |
 | `auth_grants.invitee_user_id` | the known account an invitation is bound to (`target_user_id` stays reset-only: migration 0040 requires it null on invitations) |
@@ -1233,9 +1239,10 @@ holds no policy: services (#889, #891) decide who may call what.
   a member, keeping digests, expiry, consumption and revocation. It creates
   no login and consumes no grant. Personal: user 1 is the implicit team's
   admin. Pending: user 1's row exists and grants nothing before the claim.
-- **Legacy paths until cutover.** Legacy reads and writes of `users.role`
-  and `status` stay authoritative and write no memberships. Legacy
-  `InsertGrant` binds a new invitation to the default team as a member;
+- **Instance account paths.** Reads and writes of `users.role` (the
+  instance role) and `status` stay authoritative and write no memberships.
+  `InsertGrant` binds a new instance invitation to the default team as a
+  member;
   `Grant`, `GrantByID`, `OpenGrant`, `ListInvites` and `ConsumeGrant` see
   only setup and reset grants and default team (or unscoped) invitations.
 - **Teams operations** (`store.TeamAccess`, usable inside `WriteAccess`):
@@ -1254,50 +1261,102 @@ holds no policy: services (#889, #891) decide who may call what.
   membership row), which keeps a request without a team selector from
   resolving to a remaining team after a removal.
 - **Account service (#891).** `internal/auth` composes this storage with
-  the #889 policy under `InstallationForUpdate`, on a Teams v1 server only
-  (`auth.New` takes `rollout.Teams`; the team operations refuse on a legacy
-  server). The claim makes user 1 an active admin of the default team in
+  the #889 policy under `InstallationForUpdate` on a shared server
+  (personal mode has no team routes). The claim makes user 1 an active admin of the default team in
   its commit. A team is activated by its first membership row, which closes
   its first-admin invitation for good. A legacy `RedeemInvite` redeems the
   default team Member invitation through the team path and writes its
-  membership. Membership changes bump the generation and revoke that
+  membership (#911 removed the pre-Teams redemption). Membership changes bump the generation and revoke that
   team's credentials (`RevokeTeamSessions`) and, for an admin, the
   invitations they issued in that team, in the same commit. Audit rows
-  carry `team_id`, actor, target and grant IDs, never secrets. Legacy
-  servers write no memberships.
-- **Reconciliation.** `Store.ReconcileTeams` takes `InstallationForUpdate`;
-  with the marker set it changes nothing. Otherwise it recomputes the
-  default team memberships from the current `users.role` (claims, new
-  members, promotions and demotions since 0081), binds remaining unscoped
-  invitations without creating memberships (an open unscoped invitation
-  that would duplicate an open default team one is revoked), and stamps the
-  marker in the same commit. A membership removed afterwards is never
-  recreated. Until cutover only a Teams v1 server runs it, at startup after
-  access configuration (`serve.RunTeams`; `TestOnlyTeamsStartupReconciles`
-  allows no other caller). Before the marker it runs the
-  [team scope](#team-scopes) mapping; #911 makes it unconditional. The migration and the reconciliation share
-  the mapping in `internal/db/backfill` (`MapDefaultTeam`) over each
-  adapter's SQL, which reads only the 0080 schema.
+  carry `team_id`, actor, target and grant IDs, never secrets.
+- **Reconciliation (0088, the Teams cutover).** Go migration 0088
+  `teams_cutover` (`backfill.Cutover`) runs once, in the migration
+  transaction, after locking the installation row (Postgres `FOR NO KEY
+  UPDATE`, as `InstallationForUpdate`; SQLite is single-writer under the
+  data-dir lock). With `reconciled_at` already set (a database a Teams v1
+  preview server reconciled at startup) it only checks the default team
+  exists. Otherwise it recomputes the default team memberships from the
+  current `users.role` (claims, new members, promotions and demotions since
+  0081), binds remaining unscoped invitations without creating memberships
+  (an open unscoped invitation that would duplicate an open default team
+  one is revoked), runs the [team scope](#team-scopes) mapping and stamps
+  the marker in the same commit. A blocking unscoped row stops it instead
+  ([Teams cutover](#teams-cutover)). Nothing reconciles at startup or
+  later, so a membership removed afterwards is never recreated. The
+  migration and 0081 share the mapping in `internal/db/backfill`
+  (`MapDefaultTeam`) over each adapter's SQL, which reads only the 0080
+  schema.
 - **Upgrade order.** 0080 then 0081 run in one startup. Rows written by
-  legacy paths between 0081 and cutover keep working on the expanded schema
-  and reach the default team at reconciliation.
-- **Upgrade proof (#910).** `TestTeamsUpgradeSQLite` and
+  legacy paths of intermediate builds (0081 to 0087) keep working on the
+  expanded schema and reach the default team at 0088.
+- **Upgrade proof (#910, #911).** `TestTeamsUpgradeSQLite` and
   `TestTeamsUpgradePostgres` (`checkTeamsUpgrade`) start populated
-  personal, setup-pending and claimed stores at 0079, migrate one version
-  at a time with legacy writes between steps, fail the reconciliation's
-  marker write (nothing is kept, and `ReconcileTeams` reports `false` with
-  the error), retry, then restart with nothing left to change. The
-  `TeamsRestoreKeepsDurable` contract case and `TestRoundTrip` show
-  `InvalidateRestoredAccess` dropping sessions, agent credentials and
-  invitations while teams, memberships, registrations, grants and scopes
-  stay. Map: [teams-acceptance.md](teams-acceptance.md).
+  personal, setup-pending and claimed stores at 0079 and migrate one
+  version at a time with legacy writes between steps through 0087. The
+  claimed store's cutover first stops on mirrors it cannot scope (the
+  error names `snippets 3`, the schema stays 0087, no row changed); after
+  the fix it succeeds; a restart changes nothing; a membership removal, a
+  revoked legacy grant and a deleted snippet mirror survive another
+  restart. `TestStepwiseMigrations` 0088 (both engines) covers the writes
+  of intermediate builds and an already reconciled installation;
+  `TestTeamsCutoverConcurrentStartups` (Postgres) applies it once from
+  concurrent startups; `backfill.TestCutover` covers the pass, tolerance
+  and error rules. The `TeamsRestoreKeepsDurable` contract case and
+  `TestRoundTrip` show `InvalidateRestoredAccess` dropping sessions, agent
+  credentials and invitations while teams, memberships, registrations,
+  grants and scopes stay. Map: [teams-acceptance.md](teams-acceptance.md).
+
+### Teams cutover
+
+Upgrading to schema 0088 runs the [reconciliation](#teams) once, as the
+last migration of the first start.
+
+1. **Back up first.** Stop the server and take your own backup before
+   starting the new binary. SQLite also writes
+   `<data dir>/backups/stage-schema<N>-<UTC time>.db` before migrating
+   ([Backups](#backups)) but keeps only the newest 3, one per attempted
+   start. Postgres takes no backup: run `pg_dump` (or your provider's
+   snapshot) before upgrading.
+2. **Start the new binary.** Pending migrations run in order, each in its
+   own transaction, 0088 last. Concurrent Postgres starts serialize on
+   goose's session lock; the second finds 0088 applied.
+3. **If 0088 stops,** startup exits 78 (systemd does not restart it) with
+   an error such as `migrate up: teams cutover (migration 0088) stopped:
+   rows the default team mapping cannot scope: snippets 3; nothing was
+   changed and the database stays at schema 87; see
+   docs/storage.md#teams-cutover`. It names each blocking check and its row
+   count, never row contents (`db.TeamsCutoverError`). 0088 rolled back
+   whole and earlier migrations of that start stay applied, so no restore
+   is needed. Each check is a query in `scopeCheckSQL`
+   (`internal/db/<engine>/team_scopes_sql.go`); select the rows instead of
+   counting them, fix or remove them (for example rename a global snippet
+   whose new name another snippet's mirror still holds), and start again.
+   If the rows are ordinary data, report the categories, counts and Stage
+   version: a check that fires on them is a mapping bug. Legacy staged
+   uploads (`staged_attachments`) never stop it: they name no uploader,
+   stay invisible and expire. A journal entry or handoff whose task was
+   deleted is not counted.
+4. **Downgrade** only by restoring a backup at a schema the older binary
+   knows (it refuses a newer schema with exit 78): stop the server, restore
+   the backup, run the older binary's `stage db invalidate-access` (server
+   stopped, `STAGE_DATA_DIR` set, and `STAGE_DATABASE_URL` for Postgres),
+   then start the older binary. Run `stage db invalidate-access` after any
+   restore; with the newer binary it applies pending migrations (0088
+   included) first ([Data copy and cutover](#data-copy-and-cutover)).
+5. **Owner access** is unchanged by the cutover. A pending installation
+   keeps its setup link; `stage owner reissue-setup` on the running server
+   replaces it. A claimed one recovers an active instance admin with
+   `stage owner recover-admin --email EMAIL` (a 30-minute reset link). Both
+   reach the running server over the owner control socket
+   ([runtime](runtime.md#shared-setup-and-owner-recovery)).
 
 ## Team scopes
 
 Team ownership, private work and resource grants ([ADR
 0033](adr/0033-teams-v1.md), #890). Storage only (`store.TeamScopes`,
-`tx.Scopes()`): services (#893 onward) decide who may call what, and until
-cutover (#911) no production path reads it. Scope rows live in side tables
+`tx.Scopes()`): services (#893 onward) decide who may call what; production
+reads it since #911. Scope rows live in side tables
 keyed by the stable legacy IDs, so no ID is renumbered and no legacy table
 is rebuilt (SQLite cannot add composite foreign keys to one).
 
@@ -1329,10 +1388,11 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
   visibility and owner; both ends of a need), `DEFERRABLE INITIALLY
   DEFERRED`, so one transaction changes a tree and its members together and
   a mismatch fails at commit. A NULL link copy is unchecked: a legacy write
-  that links an existing row (a task joining a tree) leaves it NULL until
-  reconciliation.
+  of an intermediate build that linked an existing row (a task joining a
+  tree) left it NULL; migration 0088 filled those, and since #911 every
+  write sets it, background work included (`linkTask`, `scopeEdges`).
 - **Teams joins (#894, [api.md](api.md#worker-registrations)).** On a
-  Teams v1 shared server, creating a pairing code or enrollment key
+  shared server, creating a pairing code or enrollment key
   overwrites its scope row with the request's team and issuer. Redemption
   runs in one write transaction: it rechecks the issuer's active account and
   membership and a re-pairing target's team, owner and removed state, looks
@@ -1343,35 +1403,43 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
   its `identity_key` instead of being revived; another team's rows are
   never read. `Moved` pairs connections only across registrations with the
   same team and owner. No migration: the 0084 columns carry it.
-- **Legacy creators.** Until cutover the legacy insert paths write the
-  default scope in the same transaction: projects (the imported
+- **Default scope on insert.** Insert paths write the default scope in the
+  same transaction, then apply the request's scope (a project goes to the
+  request's team, `placeProject`; work takes the requested visibility and
+  owner, `setCreatedScope`). Defaults: projects (the imported
   connection's team, else the default team), machines (a legacy
   registration of user 1 with its legacy grant), pairing codes, enrollment
   keys, connections,
   trees, schedules and tasks (Team work; a tree or schedule of the
   project's team gives the link and the tree's visibility).
-- **Mapping (0085) and reconciliation.** `backfill.MapTeamScopes` runs
-  ordered set-based phases over each adapter's SQL (reading only the 0084
-  schema): projects, registrations (legacy machines, removed and workers
-  included, to user 1; the fingerprint as identity when free in the team),
-  legacy grants, identities, connections, unredeemed codes, enrollment keys,
-  trees,
-  schedules, tasks, task links, needs, handoffs, bindings, external
-  projects, dismissals, notifications, devices, then the team settings
-  mirrors (snippets, default connection, notification filters). Every
-  existing tree, task and schedule becomes Team work of the default team,
-  automation `unknown`. Each phase skips rows already scoped, so a scope set
-  later is never widened, and a registration's legacy grant is issued once
-  (`legacy_access_at`): a revoked one is never restored. Evidence is never
-  rewritten. 0085 runs it once; `Store.ReconcileTeamScopes` reruns it under
-  `InstallationForUpdate`, inside `ReconcileTeams` before its marker and
-  for the cutover (#911); `TestOnlyTeamsStartupReconciles` allows no other
-  production caller.
+- **Mapping (0085) and reconciliation (0088).** `backfill.MapTeamScopes`
+  runs ordered set-based phases over each adapter's SQL (reading only the
+  0084 schema): projects, registrations (legacy machines, removed and
+  workers included, to user 1; the fingerprint as identity when free in
+  the team), legacy grants, identities, connections, unredeemed codes,
+  enrollment keys, trees, schedules, tasks, task links, needs, handoffs,
+  bindings, external projects, dismissals, notifications, devices, then the
+  team settings mirrors (snippets, default connection, notification
+  filters). Every existing tree, task and schedule becomes Team work of the
+  default team, automation `unknown`. Each phase skips rows already scoped,
+  so a scope set later is never widened, and a registration's legacy grant
+  is issued once (`legacy_access_at`): a revoked one is never restored.
+  Evidence is never rewritten. 0085 runs it once; the Teams cutover (0088)
+  runs it again for rows legacy paths wrote since, repeating the pass (at
+  most 3) while one still changes rows and leaves blocking ones: each phase
+  checks its guards against its statement's snapshot, so a key another row
+  frees in the same pass (a fingerprint a legacy re-pair moved, swapped
+  snippet names) is taken by the next.
 - **Quarantine.** Rows the mapping cannot scope stay unscoped and are
   counted in `ScopeReport.Quarantined`: work, catalog evidence or needs
   across teams, a staged file (legacy uploads name no uploader), an
-  external project or snippet whose project is in another team, journals
-  without a scoped owner. Services treat an unscoped row as invisible.
+  external project or snippet whose project is in another team, a snippet
+  mirror whose name another mirror holds, journals without a scoped owner.
+  A journal entry or handoff whose task was deleted is not counted: it
+  follows its tree or target ([Scoped evidence](#scoped-evidence)), or is
+  unreachable. Services treat an unscoped row as invisible. At 0088 any
+  non-zero check other than `staged_attachments` stops the migration
+  ([Teams cutover](#teams-cutover)).
 - **Personal mode** is the default team with user 1: nothing changes for
   it.
 - **Resource access (#893).** `store.TeamScopes` adds bulk team reads
@@ -1379,26 +1447,26 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
   forgotten, `TeamMachineGrants`, `TeamConnectionGrants`),
   `DeleteMemberGrants` (a member's explicit grants on both tables; team-wide
   grants stay), `SetRegistration` (a verified owner, origin `registered`,
-  the legacy grant deleted, so reconciliation never reissues it; moving to
+  the legacy grant deleted, so no mapping reissues it; moving to
   another team once connections or grants exist is
   `store.ErrRegistrationInUse`; #894 calls it at join) and `ActiveRuns`
   (launching, running or needs-input tasks on a machine's connections with
   their attempt's initiator). `db.Store.ReadResources`/`WriteResources`
   give a service Access, Scopes, Machines and Connections in one
   transaction. `internal/auth` evaluates them with the #889 policy on a
-  Teams v1 server. Grant writes lock the installation, then the machine,
+  shared server. Grant writes lock the installation, then the machine,
   then the connection. `RemoveMember` deletes the member's grants in its
   commit, so a rejoin restores none. Connection snapshots and default
   connection IDs are never authority.
 
 ### Visible work
 
-Teams v1 servers read tasks, trees and schedules under a **work viewer**
+Scoped routes read tasks, trees and schedules under a **work viewer**
 (#896, [api](api.md#visibility)): `db.WithWorkViewer` binds the request's
-verified team, account (0 for a machine agent) and, for an agent
-credential, its membership generation. Without a viewer (legacy servers,
-background work, personal mode before cutover) nothing is filtered and
-legacy creators keep writing the default scope.
+verified team, account (0 for a machine agent; user 1 in personal mode)
+and, for an agent credential, its membership generation. Without a viewer
+(background work) nothing is filtered and creators write the default
+scope.
 
 - **One lookup.** `db.VisibleWork(ctx, tx, kind, id)` (and
   `Store.VisibleWork`) returns the work's `WorkScope` if the viewer sees
@@ -1441,8 +1509,8 @@ change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
   and `Handoffs(attempt)`. Each validates every source task with
   `CheckSource`: same team, visibility and private owner as the parent.
   A deleted source keeps the parent's captured history. An unscoped live
-  source is refused under a viewer and allowed without one (legacy rows
-  awaiting reconciliation). `Store.ScopedEvidence(ctx, kind, id, fn)` runs
+  source is refused under a viewer and allowed without one (rows written
+  without a viewer). `Store.ScopedEvidence(ctx, kind, id, fn)` runs
   it in one read transaction: the single path for result publication
   (#901). `RecordHandoff` rechecks its source in its write.
   `LaunchHandoffs` fails on a conflicting source, while `GetHandoffs`
@@ -1475,9 +1543,9 @@ change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
 
 ### Published results
 
-`task_publications` (0084, #890) holds Teams v1 published results (#901,
-[api](api.md#published-results)); no new migration. Legacy servers never
-write it.
+`task_publications` (0084, #890) holds published results (#901,
+[api](api.md#published-results)), personal mode included since #911; no
+new migration.
 
 - **Rows.** One row per publication: `task_id`, `attempt` (the task's launch
   attempt, NULL before any), `revision` (per task, the next under the task
@@ -1514,13 +1582,13 @@ write it.
 
 ### Team catalog
 
-Teams v1 servers read projects, groups, workspace evidence, snippets and
-the default connection under the work viewer plus a **connection use**
-evaluator (#895, [api](api.md#team-catalog)). `db.WithConnectionUse` binds
+Scoped routes read projects, groups, workspace evidence, snippets and
+the default connection under the work viewer plus, on a shared server, a
+**connection use** evaluator (#895, [api](api.md#team-catalog)). `db.WithConnectionUse` binds
 `auth.Service.ConnectionUse` (an account's effective #893 access) or
 `auth.MachineConnectionUse` (a worker machine agent: its own registration's
-connections). Without a viewer nothing is filtered or partitioned
-differently from before. No schema change: the #890 side tables carry it.
+connections). Without a viewer, or without an evaluator (personal mode),
+nothing is filtered by access. No schema change: the #890 side tables carry it.
 
 - **Partitioned identity.** `WorkspaceRows` and `IdentityBindings` carry
   the connection's team (`connection_scopes`, else the default team);
@@ -1559,14 +1627,14 @@ differently from before. No schema change: the #890 side tables carry it.
   `team_default_connections`, returned only when active, in the team and
   usable; the default team also writes the legacy preference.
   `FollowReplacement` and `ClearDefault` keep the team row in step.
-  Notification filters stay global until #911.
+  Notification filters stay per account, across teams.
 - **Caches.** Discovery state stays per connection (`syncs`, `refreshes`)
   and harness settings per registration (`machine_id`, kind), so no cache
   crosses teams.
 
 ### Start authorization
 
-Teams v1 servers authorize every launch at its destination (#898,
+Shared servers authorize every launch at its destination (#898,
 [api](api.md#starts), [execution](execution.md#start-authorization)).
 
 - **Attempt identity.** Migration 0086 adds `execution_attempts.team_id`
@@ -1593,7 +1661,7 @@ Teams v1 servers authorize every launch at its destination (#898,
 
 ### Automation authorization
 
-Teams v1 servers persist who authorized unattended launches (#899,
+Shared servers persist who authorized unattended launches (#899,
 [api](api.md#automation), [execution](execution.md#automation-authorization)).
 No migration: #890's `task_scopes` and `schedule_scopes` columns hold it.
 
@@ -1617,7 +1685,7 @@ No migration: #890's `task_scopes` and `schedule_scopes` columns hold it.
 
 ### Live session access
 
-Teams v1 shared servers decide live session access in `db/live.go` (#900,
+Shared servers decide live session access in `db/live.go` (#900,
 [api](api.md#live-sessions), [execution](execution.md#live-session-access)).
 
 - **Facts.** One transaction reads the session's owning attempt
@@ -1630,9 +1698,8 @@ Teams v1 shared servers decide live session access in `db/live.go` (#900,
   `CanInteractLive` or `CanStopRun`. Every refusal is
   `ErrSessionUnavailable` (`404 session_unavailable`).
 - **Closed by default.** NULL attribution, an unowned session, a machine
-  agent and another team's facts deny. No viewer (legacy servers,
-  background work, observation ingestion) and personal mode are
-  unrestricted.
+  agent and another team's facts deny. No viewer (background work,
+  observation ingestion) and personal mode are unrestricted.
 - **Projections.** `LiveViewFor` and `LiveProjectionFor` decide every ref
   and attempt of one response in one read; `LiveNotificationRecipient`
   picks a session-private notification's single recipient, and
@@ -1689,7 +1756,8 @@ from the Docker image; any other binary exits 78 before touching anything.
   [backup](#backups)), stop it, then copy; above it, use a newer image. The
   target must be either fresh (no tables: the copy migrates it to the head) or
   at the head holding only default rows (user 1, machine 1, the
-  default team 1, its unreconciled mapping and user 1's admin membership,
+  default team 1, its mapping with the marker 0088 stamped and user 1's
+  admin membership,
   machine 1's legacy registration and team-wide grant, user 1's default
   team notification filter,
   the preferences row, empty settings on machine 1, status rows with both

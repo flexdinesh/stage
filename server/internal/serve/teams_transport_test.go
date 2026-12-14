@@ -76,10 +76,7 @@ func TestTeamsRequestScopeThroughHTTPSProxy(t *testing.T) {
 	c.PublicURL = origin
 	c.MultiUser = new(true)
 	output := &syncBuffer{}
-	i, _ := startSharedOwnerWith(t, serve.RunTeams, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: newT3()}})
-	if !i.ready.Teams().Enabled() {
-		t.Fatal("RunTeams composed a legacy server")
-	}
+	startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: newT3()}})
 	owner, ada, bob := browserClient(t, proxy), browserClient(t, proxy), browserClient(t, proxy)
 	claimBrowser(t, owner, origin, output.String())
 	send := func(h *http.Client, method, path string, headers http.Header, body string, want int, out any) {

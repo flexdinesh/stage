@@ -7,7 +7,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
-// meView is GET /api/me on a Teams v1 server: the account plus whether it
+// meView is GET /api/me on a shared server: the account plus whether it
 // holds instance authority, which grants no team access.
 type meView struct {
 	accountView
@@ -19,11 +19,7 @@ type meView struct {
 func (s *server) me(w http.ResponseWriter, r *http.Request) error {
 	if c, ok := credentialFrom(r.Context()); ok {
 		view := viewAccount(c.identity.Account)
-		if s.Teams.Enabled() {
-			writeJSON(w, http.StatusOK, meView{view, !s.Access.Pending() && view.Role == store.RoleAdmin})
-			return nil
-		}
-		writeJSON(w, http.StatusOK, view)
+		writeJSON(w, http.StatusOK, meView{view, !s.Access.Pending() && view.Role == store.RoleAdmin})
 		return nil
 	}
 	u, err := s.Store.GetUser(r.Context(), db.ActingUser(r.Context()))

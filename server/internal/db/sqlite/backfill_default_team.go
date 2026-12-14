@@ -13,9 +13,9 @@ func runDefaultTeam(ctx context.Context, tx *sql.Tx) error {
 	return backfill.SeedDefaultTeam(ctx, defaultTeamPort{&runner{tx}}, time.Now())
 }
 
-// defaultTeamPort is the default team mapping over this adapter's SQL. The
-// migration and Access.ReconcileTeams share it; its SQL reads only the
-// schema of migration 0080.
+// defaultTeamPort is the default team mapping over this adapter's SQL.
+// Migrations 0081 and 0088 share it; its SQL reads only the schema of
+// migration 0080.
 type defaultTeamPort struct{ r *runner }
 
 func (p defaultTeamPort) DefaultTeamID(ctx context.Context) (int64, bool, error) {

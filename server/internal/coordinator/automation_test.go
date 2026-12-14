@@ -44,7 +44,7 @@ func (e *authEnv) bobSchedule(t *testing.T) db.Schedule {
 // scheduleRunner is a Teams schedule runner at the given clock.
 func (e *authEnv) scheduleRunner(at time.Time) *schedule.Runner {
 	r := schedule.NewRunner(e.store, e.eng.Coordinator, nil)
-	r.Teams, r.StartAccess = true, e.gate.access
+	r.StartAccess = e.gate.access
 	r.Now = func() time.Time { return at }
 	return r
 }
@@ -261,7 +261,6 @@ func TestAutomationReleaseLaunchesAsAuthorizer(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := release.NewRunner(e.store, e.eng.Coordinator, nil)
-	r.Teams = true
 	for range 2 {
 		if err := r.Reconcile(context.Background()); err != nil {
 			t.Fatal(err)
@@ -293,7 +292,6 @@ func TestAutomationReleaseLegacyWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := release.NewRunner(e.store, e.eng.Coordinator, nil)
-	r.Teams = true
 	if err := r.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}

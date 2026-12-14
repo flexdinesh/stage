@@ -301,9 +301,8 @@ func (c *Client) Me(ctx context.Context) (Account, error) {
 	return account, err
 }
 
-// RotateAgent replaces the account's agent credential. team (Teams v1
-// servers only) binds it to that team; zero sends no body, so a Teams
-// server picks the sole team and a legacy server issues an unbound one.
+// RotateAgent replaces the account's agent credential. team binds it to
+// that team; zero sends no body, so the server picks the sole team.
 func (c *Client) RotateAgent(ctx context.Context, team int64) (Credential, error) {
 	target, err := CredentialTarget(c.BaseURL)
 	if err != nil {
@@ -319,8 +318,8 @@ func (c *Client) RotateAgent(ctx context.Context, team int64) (Credential, error
 	return cred, cred.Validate(store.SessionAgent)
 }
 
-// RevokeAgent revokes the account's agent credential (for team on a Teams
-// v1 server; zero: the sole team, or the only credential on legacy).
+// RevokeAgent revokes the account's agent credential for team (zero: the
+// sole team).
 func (c *Client) RevokeAgent(ctx context.Context, team int64) error {
 	return c.do(ctx, http.MethodDelete, "/api/account/agent-credential", agentTeamBody(team), nil)
 }
@@ -341,7 +340,7 @@ type Team struct {
 	Role string `json:"role"`
 }
 
-// ErrNoTeams: the server has no Teams v1 routes (personal, pre-Teams).
+// ErrNoTeams: the server has no team routes (personal mode).
 var ErrNoTeams = errors.New("this Stage server has no teams")
 
 // Teams lists the account's active memberships.

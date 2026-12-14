@@ -34,7 +34,7 @@ A worker always connects out to the main server. Laptops need no open ports and 
 
 An offline worker is an offline harness: its tasks keep their state, a new launch on it is refused, and a launch already sent waits until the worker is back.
 
-A worker and the main server need the same API version, so update them together.
+A worker and the main server need the same API version and worker protocol, so update them together.
 
 ## One role per install
 
@@ -51,6 +51,8 @@ Settings > Connections lists every machine, this server first, with online or of
 - **Add machine** creates a one-time pairing link, valid for 10 minutes, with the `stage worker join` command to run on the new machine.
 - Each machine's connections are set up from the same place, run on that machine through its worker.
 - Rename a machine inline. Removing one revokes its token at once: its worker stops, its connections become history, and its tasks stay.
+
+On a shared server, every machine has an owner (whoever paired it) and belongs to one team. It starts private to its owner, who can share the machine or single connections with the team or chosen members. You see and use only machines that are yours or shared with you. A device that serves two teams runs one worker per team. [Teams](/docs/guides/teams#machines-and-connections)
 
 With more than one machine, connection pickers (task and schedule harness, tracking a session, project workspaces) tag each harness with its machine. Workspaces on different machines can join one [project](/docs/concepts/projects) when their repository origin and checkout subpath match.
 

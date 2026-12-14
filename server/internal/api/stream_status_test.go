@@ -67,9 +67,7 @@ func TestStreamStatusParity(t *testing.T) {
 			var rig *remotetest.Rig
 			e := newEnv(t, func(d *api.Deps) {
 				const machineID = 2
-				if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Test host')`); err != nil {
-					t.Fatal(err)
-				}
+				insertWorker(t, ctx, 2, "Test host")
 				sw, err := d.Store.SwitchInstance(ctx, machineID, t3.Descriptor, t3.FakeEnvironmentID, name, 0)
 				if err != nil {
 					t.Fatal(err)

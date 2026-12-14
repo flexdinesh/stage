@@ -231,11 +231,11 @@ FROM external_projects e JOIN projects p ON p.id=e.group_project_id WHERE e.exte
 	}
 
 	var filtered struct{ Tasks []db.Task }
-	notifyRequest(t, e, b, "GET", fmt.Sprintf("/api/tasks?projectId=%d&finished=all", alias.ID), "", 200, &filtered)
+	notifyRequest(t, e, b, "GET", fmt.Sprintf("/api/tasks?project=%d&finished=all", alias.ID), "", 200, &filtered)
 	if len(filtered.Tasks) != 1 || filtered.Tasks[0].ID != work.ID {
 		t.Fatalf("legacy project filter changed: %+v", filtered)
 	}
-	agent, err := accounts.RotateAgent(ctx, b.Token.Reveal(), store.SessionBrowser)
+	agent, err := accounts.RotateTeamAgent(ctx, b.Token.Reveal(), store.SessionBrowser, 0)
 	agent = mustValue(t, agent, err)
 	agentRequest := func(method, route string, want int, body ...string) string {
 		t.Helper()

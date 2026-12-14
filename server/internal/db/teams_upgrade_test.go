@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
@@ -41,8 +42,9 @@ func TestTeamsUpgradeSQLite(t *testing.T) {
 
 // checkTeamsUpgrade upgrades pre-Teams installations (personal, setup
 // pending, claimed shared) from 0079 to head one migration at a time, with
-// the writes a pre-Teams binary issues between steps, then runs the Teams
-// startup reconciliation, a failed attempt first, and a restart. Shared by
+// the writes a pre-Teams or intermediate binary issues between steps, the
+// Teams cutover (0088) last: for the claimed installation an interrupted
+// attempt first, then a restart and a restart after revocations. Shared by
 // both engines.
 func checkTeamsUpgrade(t *testing.T, open func(t *testing.T) teamsUpgradeDB) {
 	t.Run("personal", func(t *testing.T) { checkTeamsUpgradePersonal(t, open(t)) })
@@ -50,8 +52,8 @@ func checkTeamsUpgrade(t *testing.T, open func(t *testing.T) teamsUpgradeDB) {
 	t.Run("claimed shared", func(t *testing.T) { checkTeamsUpgradeClaimed(t, open(t)) })
 }
 
-// teamsUpgradeNow is the reconciliation and fire time; schedules seeded
-// due fire at 11:55, within grace.
+// teamsUpgradeNow is the fire time; schedules seeded due fire at 11:55,
+// within grace.
 var teamsUpgradeNow = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 
 const (
@@ -195,12 +197,13 @@ func teamsUpgradeDurable(t *testing.T, pool *sql.DB) []string {
 	return out
 }
 
-// teamsUpgradeState is every row the Teams reconciliation may write: the
-// mapping and its marker, memberships, invitation scopes and every team
-// scope table.
+// teamsUpgradeState is every row the Teams cutover may write: the mapping
+// and its marker, memberships, invitation scopes, every team scope table
+// and the legacy snippets their mirrors follow.
 func teamsUpgradeState(t *testing.T, pool *sql.DB) []string {
 	t.Helper()
 	out := teamsRows(t, pool, `SELECT id, default_team_id, reconciled_at FROM installation_teams`)
+	out = append(out, teamsRows(t, pool, `SELECT id, name, body FROM snippets ORDER BY id`)...)
 	out = append(out, teamsRows(t, pool, `SELECT team_id, user_id, role, status, generation, updated_at FROM team_memberships ORDER BY 1, 2`)...)
 	out = append(out, teamsRows(t, pool, `SELECT id, purpose, team_id, team_role, invitee_user_id, consumed_at, revoked_at FROM auth_grants ORDER BY id`)...)
 	for _, table := range teamScopeTables {
@@ -214,10 +217,17 @@ func teamsUpgradeState(t *testing.T, pool *sql.DB) []string {
 // after each version that has one.
 func toHead(t *testing.T, d teamsUpgradeDB, between map[int64]func()) {
 	t.Helper()
-	if d.head < 87 {
+	upgradeTo(t, d, d.head, between)
+}
+
+// upgradeTo runs the migrations after 0079 up to last one at a time,
+// calling between after each version that has one.
+func upgradeTo(t *testing.T, d teamsUpgradeDB, last int64, between map[int64]func()) {
+	t.Helper()
+	if d.head < backfill.TeamsCutover.Version {
 		t.Fatalf("head %d is below the Teams migrations", d.head)
 	}
-	for v := int64(80); v <= d.head; v++ {
+	for v := int64(80); v <= last; v++ {
 		if err := d.migrate(v); err != nil {
 			t.Fatalf("migrate to %d: %v", v, err)
 		}
@@ -257,26 +267,36 @@ func teamsEffectiveRole(t *testing.T, s *Store, team, user int64) store.TeamRole
 	return role
 }
 
-// checkTeamsRestart is a restart after the reconciliation: a new Store on
-// the same engine reconciles nothing, the scope mapping changes and
-// quarantines nothing, and no reconciled row moves.
-func checkTeamsRestart(t *testing.T, d teamsUpgradeDB, e store.Engine) {
+// teamsSchemaVersion is the highest applied migration.
+func teamsSchemaVersion(t *testing.T, pool *sql.DB) int64 {
 	t.Helper()
-	before := teamsUpgradeState(t, d.pool)
-	s := NewStore(e)
-	if again, err := s.ReconcileTeams(t.Context(), teamsUpgradeNow.Add(time.Hour)); err != nil || again {
-		t.Fatalf("restart ReconcileTeams = %v, %v; want no reconciliation", again, err)
-	}
-	rep, err := s.ReconcileTeamScopes(t.Context(), teamsUpgradeNow.Add(time.Hour))
-	if err != nil {
+	var v int64
+	if err := pool.QueryRowContext(t.Context(), `SELECT MAX(version_id) FROM goose_db_version WHERE is_applied`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if total(rep.Changed) != 0 || rep.QuarantinedTotal() != 0 {
-		t.Fatalf("restart scope reconciliation changed %v, quarantined %v; want none", rep.Changed, rep.Quarantined)
+	return v
+}
+
+// checkTeamsRestart is a restart after the cutover: migrating again at
+// head and opening the engine and a new Store change no reconciled row
+// (nothing reconciles at startup; 0088 never reruns).
+func checkTeamsRestart(t *testing.T, d teamsUpgradeDB) *Store {
+	t.Helper()
+	before := teamsUpgradeState(t, d.pool)
+	if err := d.migrate(d.head); err != nil {
+		t.Fatalf("restart migrate: %v", err)
+	}
+	s := NewStore(d.engine())
+	if _, err := s.ConfigureAccess(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := teamsSchemaVersion(t, d.pool); v != d.head {
+		t.Fatalf("schema after restart = %d, want %d", v, d.head)
 	}
 	if after := teamsUpgradeState(t, d.pool); !slices.Equal(before, after) {
 		t.Fatalf("restart changed reconciled rows:\n before %q\n after  %q", before, after)
 	}
+	return s
 }
 
 // checkTeamsWork: every pre-Teams task, tree and schedule is Team work of
@@ -287,11 +307,11 @@ func checkTeamsWork(t *testing.T, pool *sql.DB, team int64) {
 	tm := fmt.Sprint(team)
 	wantTeamsRows(t, pool, "project scopes", `SELECT project_id, team_id FROM project_scopes ORDER BY 1`, []string{"100|" + tm})
 	wantTeamsRows(t, pool, "tree scopes", `SELECT tree_id, team_id, visibility, owner_user_id FROM tree_scopes ORDER BY 1`, []string{"100|" + tm + "|team|NULL"})
-	wantTeamsRows(t, pool, "task scopes", `SELECT task_id, team_id, visibility, owner_user_id, tree_id, automation_state, authorizer_user_id FROM task_scopes ORDER BY 1`, []string{
+	wantTeamsRows(t, pool, "task scopes", `SELECT task_id, team_id, visibility, owner_user_id, tree_id, automation_state, authorizer_user_id FROM task_scopes WHERE task_id BETWEEN 100 AND 102 ORDER BY 1`, []string{
 		"100|" + tm + "|team|NULL|100|unknown|NULL", "101|" + tm + "|team|NULL|100|unknown|NULL", "102|" + tm + "|team|NULL|NULL|unknown|NULL",
 	})
-	wantTeamsRows(t, pool, "need scopes", `SELECT task_id, need_id, team_id, visibility FROM task_need_scopes`, []string{"101|100|" + tm + "|team"})
-	wantTeamsRows(t, pool, "notification scopes", `SELECT notification_id, team_id, visibility FROM notification_scopes WHERE notification_id >= 100 ORDER BY 1`,
+	wantTeamsRows(t, pool, "need scopes", `SELECT task_id, need_id, team_id, visibility FROM task_need_scopes WHERE task_id = 101`, []string{"101|100|" + tm + "|team"})
+	wantTeamsRows(t, pool, "notification scopes", `SELECT notification_id, team_id, visibility FROM notification_scopes WHERE notification_id BETWEEN 100 AND 101 ORDER BY 1`,
 		[]string{"100|" + tm + "|team", "101|" + tm + "|team"})
 }
 
@@ -352,11 +372,7 @@ func checkTeamsUpgradePersonal(t *testing.T, d teamsUpgradeDB) {
 	teamsUpgradeWork(t, d.pool, 1)
 	before := teamsUpgradeDurable(t, d.pool)
 	toHead(t, d, nil)
-	e := d.engine()
-	s := NewStore(e)
-	if done, err := s.ReconcileTeams(ctx, teamsUpgradeNow); err != nil || !done {
-		t.Fatalf("ReconcileTeams = %v, %v", done, err)
-	}
+	s := NewStore(d.engine())
 	a, err := s.ConfigureAccess(ctx, nil)
 	if err != nil || a.Mode != store.AccessPersonal {
 		t.Fatalf("upgraded personal installation = %+v, %v", a, err)
@@ -371,7 +387,8 @@ func checkTeamsUpgradePersonal(t *testing.T, d teamsUpgradeDB) {
 	}
 	checkTeamsWork(t, d.pool, team)
 	checkTeamsEvidence(t, d.pool)
-	checkTeamsRestart(t, d, e)
+	wantTeamsRows(t, d.pool, "personal marker", `SELECT CASE WHEN reconciled_at IS NULL THEN 'unset' ELSE 'set' END FROM installation_teams`, []string{"set"})
+	s = checkTeamsRestart(t, d)
 	checkAgentScheduleFiresOnce(t, d, s, team)
 	// Personal mode authorizes nothing: the Stage schedule fires as before
 	// and stops on its missing destination, recorded once.
@@ -389,11 +406,7 @@ func checkTeamsUpgradePending(t *testing.T, d teamsUpgradeDB) {
 	teamsExec(t, d.pool, `UPDATE installation_access SET installation_id = 'install-pending', mode = 'setup_pending'`)
 	teamsExec(t, d.pool, `INSERT INTO auth_grants(id, token_digest, purpose, created_at, expires_at) VALUES (101, $1, 'setup', $2, $3)`, setup[:], teamsUpgradeAt, teamsUpgradeEnd)
 	toHead(t, d, nil)
-	e := d.engine()
-	s := NewStore(e)
-	if done, err := s.ReconcileTeams(ctx, teamsUpgradeNow); err != nil || !done {
-		t.Fatalf("ReconcileTeams = %v, %v", done, err)
-	}
+	s := NewStore(d.engine())
 	a, err := s.ConfigureAccess(ctx, nil)
 	if err != nil || a.Mode != store.AccessPending || a.ID != "install-pending" || a.ClaimedAt != nil {
 		t.Fatalf("upgraded pending installation = %+v, %v", a, err)
@@ -405,7 +418,7 @@ func checkTeamsUpgradePending(t *testing.T, d teamsUpgradeDB) {
 	wantTeamsRows(t, d.pool, "pending memberships", `SELECT team_id, user_id, role, status FROM team_memberships`, []string{fmt.Sprintf("%d|1|admin|active", team)})
 	wantTeamsRows(t, d.pool, "pending setup grant", `SELECT id, purpose, team_id, consumed_at, revoked_at FROM auth_grants`, []string{"101|setup|NULL|NULL|NULL"})
 	wantTeamsRows(t, d.pool, "pending user 1", `SELECT id, email, role FROM users`, []string{"1|NULL|admin"})
-	checkTeamsRestart(t, d, e)
+	s = checkTeamsRestart(t, d)
 
 	owner, err := s.ClaimInstallation(ctx, setup, store.AccountInput{DisplayName: "Owner", Email: "owner@example.test"}, "owner verifier", teamsUpgradeNow)
 	if err != nil || owner.ID != DefaultUser || owner.Role != store.RoleAdmin {
@@ -436,7 +449,8 @@ func checkTeamsUpgradePending(t *testing.T, d teamsUpgradeDB) {
 // local credential, 8 a member, 9 a disabled member, 10 a disabled admin.
 // Grants: consumed setup 101; invitations open 102, consumed 103, revoked
 // 104, open but expired 105; open reset 106. Sessions: browser 101 and agent
-// 102 of user 8. Worker 2 paired with a token. Work by user 7.
+// 102 of user 8. Worker 2 paired with a token. Work by user 7. Global
+// snippets 201 alpha, 202 beta and 203 gamma.
 func seedTeamsUpgradeClaimed(t *testing.T, pool *sql.DB) {
 	t.Helper()
 	teamsExec(t, pool, `UPDATE users SET display_name = 'Owner', email = 'Owner@example.test', email_key = 'owner@example.test' WHERE id = 1`)
@@ -469,6 +483,7 @@ func seedTeamsUpgradeClaimed(t *testing.T, pool *sql.DB) {
 			id, d[:], audience, teamsUpgradeAt, teamsUpgradeEnd)
 	}
 	teamsExec(t, pool, `INSERT INTO access_audit(action, actor_user_id, target_user_id, grant_id, created_at) VALUES ('invite_redeemed', 8, 8, 103, '2026-11-28T00:00:00.000000Z')`)
+	teamsExec(t, pool, `INSERT INTO snippets(id, name, body) VALUES (201, 'alpha', 'a'), (202, 'beta', 'b'), (203, 'gamma', 'c')`)
 	teamsUpgradeWork(t, pool, 7, 8)
 }
 
@@ -479,42 +494,10 @@ func teamsInvite(t *testing.T, pool *sql.DB, id int64, email string) {
 		id, d[:], email, strings.ToLower(email), "2026-12-01T00:00:00.000000Z", teamsUpgradeEnd)
 }
 
-// teamsUpgradeFailingMarker wraps an engine so the Teams reconciliation
-// fails at its last step, after the mapping and the scope reconciliation
-// ran in the transaction.
-type teamsUpgradeFailingMarker struct {
-	store.Engine
-	reached *bool
-}
-
-var errTeamsUpgradeInjected = errors.New("injected failure at the reconciliation marker")
-
-func (e teamsUpgradeFailingMarker) Write(ctx context.Context, fn func(store.Tx) error) error {
-	return e.Engine.Write(ctx, func(tx store.Tx) error { return fn(teamsUpgradeFailingTx{tx, e.reached}) })
-}
-
-type teamsUpgradeFailingTx struct {
-	store.Tx
-	reached *bool
-}
-
-func (tx teamsUpgradeFailingTx) Access() store.Access {
-	return teamsUpgradeFailingAccess{tx.Tx.Access(), tx.reached}
-}
-
-type teamsUpgradeFailingAccess struct {
-	store.Access
-	reached *bool
-}
-
-func (a teamsUpgradeFailingAccess) MarkTeamsReconciled(context.Context, time.Time) error {
-	*a.reached = true
-	return errTeamsUpgradeInjected
-}
-
-// Claimed shared: the stepwise upgrade with pre-Teams writes between the
-// migrations, a failed reconciliation that leaves nothing behind, the
-// reconciliation, and a restart.
+// Claimed shared: the stepwise upgrade with pre-Teams and intermediate
+// writes between the migrations; a Teams cutover stopped by rows it cannot
+// scope (rolled back: schema 0087, nothing changed), the fix and the
+// cutover; a restart; revocations that survive another restart.
 func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 	ctx := t.Context()
 	seedTeamsUpgradeClaimed(t, d.pool)
@@ -523,7 +506,7 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 	beforeAt79 := teamsUpgradeDurable(t, d.pool)
 	builder := teamsUpgradeWorker{machine: 3, token: 102, code: 102, secret: "builderworkersecret"}
 	late := teamsUpgradeWorker{machine: 4, token: 103, code: 103, secret: "lateworkersecret"}
-	toHead(t, d, map[int64]func(){
+	between := map[int64]func(){
 		// Expanded, not yet backfilled: a new member and a rotated
 		// invitation (102 revoked, 107 replaces it).
 		80: func() {
@@ -557,39 +540,63 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 			teamsExec(t, d.pool, `INSERT INTO schedules(id, project_id, title, prompt, cron, tz, next_run_at, created_by_user_id) VALUES (102, 100, 'Weekly', 'p', '0 0 * * 0', 'UTC', $1, 8)`, teamsUpgradeEnd)
 			teamsExec(t, d.pool, `INSERT INTO users(id, display_name, email, email_key) VALUES (13, 'Hal', 'hal@example.test', 'hal@example.test')`)
 		},
-	})
-	e := d.engine()
-	s := NewStore(e)
-
-	// A reconciliation that fails at its marker commits nothing.
-	unreconciled := teamsUpgradeState(t, d.pool)
-	var reached bool
-	failing := NewStore(teamsUpgradeFailingMarker{Engine: e, reached: &reached})
-	if done, err := failing.ReconcileTeams(ctx, teamsUpgradeNow); !errors.Is(err, errTeamsUpgradeInjected) || done {
-		t.Fatalf("failing ReconcileTeams = %v, %v; want the injected failure", done, err)
+		// Attempts carry a team: a legacy launch of task 102 records none
+		// (no initiator either), a notification for it reaches user 8 and
+		// a device registers.
+		86: func() {
+			teamsExec(t, d.pool, `INSERT INTO execution_attempts(task_id, attempt, phase) VALUES (102, 1, 'prepared')`)
+			teamsExec(t, d.pool, `INSERT INTO notifications(id, event, task_id, title, project_title, url) VALUES (102, 'failed', 102, 'Failed', 'Alpha ✓', '/tasks/102')`)
+			teamsExec(t, d.pool, `INSERT INTO notification_recipients(notification_id, user_id, read_at) VALUES (102, 8, NULL)`)
+			teamsExec(t, d.pool, `INSERT INTO push_subscriptions(id, endpoint, p256dh, auth) VALUES (100, 'https://push.example.test', 'k', 'a')`)
+		},
+		// Run stop: member 13 promoted, an unscoped invitation, task 103
+		// created into tree 100 by a legacy creator (no link copy) with a
+		// need on 101, and the global snippets renamed in a cycle through a
+		// temporary name (201 beta, 202 gamma, 203 alpha): every mirror's
+		// new name is held by another mirror, so the mapping cannot follow.
+		87: func() {
+			teamsExec(t, d.pool, `UPDATE users SET role = 'admin' WHERE id = 13`)
+			teamsInvite(t, d.pool, 110, "Ivy@example.test")
+			teamsExec(t, d.pool, `INSERT INTO tasks(id, project_id, title, prompt, tree_id, created_by_user_id) VALUES (103, 100, 'Fourth', 'p', 100, 7)`)
+			teamsExec(t, d.pool, `INSERT INTO task_scopes(task_id, project_id, team_id, visibility) SELECT 103, 100, default_team_id, 'team' FROM installation_teams`)
+			teamsExec(t, d.pool, `INSERT INTO task_needs(task_id, need_id) VALUES (103, 101)`)
+			for _, q := range []string{
+				`UPDATE snippets SET name = 'tmp' WHERE id = 201`,
+				`UPDATE snippets SET name = 'alpha' WHERE id = 203`,
+				`UPDATE snippets SET name = 'gamma' WHERE id = 202`,
+				`UPDATE snippets SET name = 'beta' WHERE id = 201`,
+			} {
+				teamsExec(t, d.pool, q)
+			}
+		},
 	}
-	if !reached {
-		t.Fatal("failing ReconcileTeams never reached its marker")
+	upgradeTo(t, d, backfill.TeamsCutover.Version-1, between)
+
+	// The cutover stops on the unscopable mirrors and names them by
+	// category and count: it rolls back whole, the schema stays at 0087.
+	unreconciled := teamsUpgradeState(t, d.pool)
+	err := d.migrate(backfill.TeamsCutover.Version)
+	var cut *TeamsCutoverError
+	if !errors.As(err, &cut) || !slices.Equal(cut.Unscoped, []backfill.Unscoped{{Check: backfill.CheckSnippets, Rows: 3}}) {
+		t.Fatalf("cutover over unscopable rows = %v, want a TeamsCutoverError naming snippets 3", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "snippets 3") || !strings.Contains(msg, "docs/storage.md#teams-cutover") || strings.Contains(msg, "partial migration") {
+		t.Errorf("cutover diagnostic = %q", msg)
+	}
+	if v := teamsSchemaVersion(t, d.pool); v != backfill.TeamsCutover.Version-1 {
+		t.Fatalf("schema after the stopped cutover = %d, want %d", v, backfill.TeamsCutover.Version-1)
 	}
 	if after := teamsUpgradeState(t, d.pool); !slices.Equal(unreconciled, after) {
-		t.Fatalf("failed reconciliation left rows behind:\n before %q\n after  %q", unreconciled, after)
-	}
-	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		at, err := r.TeamsReconciledAt(ctx)
-		if err != nil || at != nil {
-			t.Fatalf("marker after the failed reconciliation = %v, %v", at, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("the stopped cutover left rows behind:\n before %q\n after  %q", unreconciled, after)
 	}
 
-	if done, err := s.ReconcileTeams(ctx, teamsUpgradeNow); err != nil || !done {
-		t.Fatalf("ReconcileTeams retry = %v, %v", done, err)
-	}
+	// The operator renames one snippet; the cutover then succeeds.
+	teamsExec(t, d.pool, `UPDATE snippets SET name = 'beta 2' WHERE id = 201`)
+	toHead(t, d, nil)
 	if after := teamsUpgradeState(t, d.pool); slices.Equal(unreconciled, after) {
-		t.Fatal("the reconciliation changed nothing: the legacy writes between steps were not exercised")
+		t.Fatal("the cutover changed nothing: the legacy writes between steps were not exercised")
 	}
+	s := NewStore(d.engine())
 	a, err := s.ConfigureAccess(ctx, nil)
 	if err != nil || a.Mode != store.AccessClaimed || a.ID != "install-claimed" {
 		t.Fatalf("upgraded claimed installation = %+v, %v", a, err)
@@ -598,20 +605,21 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 	tm := fmt.Sprint(team)
 
 	// Memberships: instance admins are team admins, the admin demoted after
-	// the backfill is a member, members added between steps are members,
-	// disabled accounts keep their row and hold nothing.
+	// the backfill is a member, members added between steps are members
+	// (13, promoted since, an admin), disabled accounts keep their row and
+	// hold nothing.
 	wantTeamsRows(t, d.pool, "default team memberships", `SELECT user_id, role, status, generation FROM team_memberships WHERE team_id = $1 ORDER BY user_id`, []string{
 		"1|admin|active|1", "7|member|active|2", "8|member|active|1", "9|member|active|1",
-		"10|admin|active|1", "11|member|active|1", "12|member|active|1", "13|member|active|1",
+		"10|admin|active|1", "11|member|active|1", "12|member|active|1", "13|admin|active|1",
 	}, team)
 	wantTeamsRows(t, d.pool, "other memberships", `SELECT count(*) FROM team_memberships WHERE team_id <> $1`, []string{"0"}, team)
-	for user, want := range map[int64]store.TeamRole{1: store.TeamAdmin, 7: store.TeamMember, 8: store.TeamMember, 9: "", 10: "", 11: store.TeamMember, 12: store.TeamMember, 13: store.TeamMember} {
+	for user, want := range map[int64]store.TeamRole{1: store.TeamAdmin, 7: store.TeamMember, 8: store.TeamMember, 9: "", 10: "", 11: store.TeamMember, 12: store.TeamMember, 13: store.TeamAdmin} {
 		if got := teamsEffectiveRole(t, s, team, user); got != want {
 			t.Errorf("user %d effective team role = %q, want %q", user, got, want)
 		}
 	}
 	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		for user, want := range map[int64]store.AccountRole{1: store.RoleAdmin, 7: store.RoleMember, 10: store.RoleAdmin} {
+		for user, want := range map[int64]store.AccountRole{1: store.RoleAdmin, 7: store.RoleMember, 10: store.RoleAdmin, 13: store.RoleAdmin} {
 			acct, err := r.Account(ctx, user)
 			if err != nil || acct.Role != want {
 				t.Errorf("user %d instance role = %q, %v; want %q", user, acct.Role, err, want)
@@ -622,8 +630,8 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 				t.Errorf("user %d status = %q, %v; want disabled", user, acct.Status, err)
 			}
 		}
-		if n, err := r.CountActiveTeamAdmins(ctx, team); err != nil || n != 1 {
-			t.Errorf("effective default team admins = %d, %v; want 1", n, err)
+		if n, err := r.CountActiveTeamAdmins(ctx, team); err != nil || n != 2 {
+			t.Errorf("effective default team admins = %d, %v; want 2", n, err)
 		}
 		return nil
 	}); err != nil {
@@ -645,6 +653,7 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 		"107|invite|" + tm + "|member|open|live",
 		"108|invite|" + tm + "|member|open|revoked",
 		"109|invite|" + tm + "|member|open|live",
+		"110|invite|" + tm + "|member|open|live",
 	})
 
 	// Sessions keep working, unbound.
@@ -697,7 +706,28 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 		"100|" + tm + "|team|unknown|NULL", "101|" + tm + "|team|unknown|NULL", "102|" + tm + "|team|unknown|NULL",
 	})
 	checkTeamsEvidence(t, d.pool)
-	checkTeamsRestart(t, d, e)
+
+	// Intermediate writes: the joined task's link and its need are scoped;
+	// the legacy attempt keeps no team and no initiator (never inferred);
+	// the notification and the device reach the default team; mirrors
+	// follow the renamed snippets.
+	wantTeamsRows(t, d.pool, "joined task scope", `SELECT task_id, team_id, visibility, tree_id FROM task_scopes WHERE task_id = 103`, []string{"103|" + tm + "|team|100"})
+	wantTeamsRows(t, d.pool, "joined need scope", `SELECT task_id, need_id, team_id FROM task_need_scopes WHERE task_id = 103`, []string{"103|101|" + tm})
+	wantTeamsRows(t, d.pool, "legacy attempt", `SELECT task_id, team_id, initiator_user_id, initiator_kind FROM execution_attempts WHERE task_id = 102`, []string{"102|NULL|NULL|NULL"})
+	wantTeamsRows(t, d.pool, "notification 102 scope", `SELECT notification_id, team_id, visibility FROM notification_scopes WHERE notification_id = 102`, []string{"102|" + tm + "|team"})
+	wantTeamsRows(t, d.pool, "device", `SELECT subscription_id, team_id FROM push_subscription_teams`, []string{"100|" + tm})
+	wantTeamsRows(t, d.pool, "snippet mirrors", `SELECT legacy_snippet_id, team_id, name, origin FROM team_snippets ORDER BY 1`, []string{
+		"201|" + tm + "|beta 2|legacy", "202|" + tm + "|gamma|legacy", "203|" + tm + "|alpha|legacy",
+	})
+	wantTeamsRows(t, d.pool, "claimed marker", `SELECT CASE WHEN reconciled_at IS NULL THEN 'unset' ELSE 'set' END FROM installation_teams`, []string{"set"})
+
+	// Receipts and read state come through, read under the team.
+	for user, want := range map[int64]int{1: 1, 8: 2} {
+		if n, err := s.UnreadNotificationCount(WithWorkViewer(ctx, WorkViewer{TeamID: team, AccountID: user})); err != nil || n != want {
+			t.Errorf("user %d unread in the default team = %d, %v; want %d", user, n, err, want)
+		}
+	}
+	s = checkTeamsRestart(t, d)
 
 	// Schedules: the agent schedule fires once. The Stage schedule from
 	// before Teams has no authorizer (never inferred from its creator): it
@@ -713,6 +743,49 @@ func checkTeamsUpgradeClaimed(t *testing.T, d teamsUpgradeDB) {
 	if due, err := s.DueSchedules(ctx, teamsUpgradeNow.Add(24*time.Hour), 0, RunByStage); err != nil || slices.Contains(due, 100) {
 		t.Fatalf("due Stage schedules = %v, %v; want the paused schedule absent", due, err)
 	}
+
+	// A legacy mirror writes through to its global snippet, and a deleted
+	// mirror takes it along.
+	ownerCtx := WithWorkViewer(ctx, WorkViewer{TeamID: team, AccountID: DefaultUser})
+	var mirror int64
+	wantTeamsRows(t, d.pool, "mirror of 201", `SELECT count(*) FROM team_snippets WHERE legacy_snippet_id = 201`, []string{"1"})
+	if err := d.pool.QueryRowContext(ctx, `SELECT id FROM team_snippets WHERE legacy_snippet_id = 201`).Scan(&mirror); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateSnippet(ownerCtx, mirror, SnippetPatch{Body: store.Optional[string]{Set: true, V: "b2"}}); err != nil {
+		t.Fatal(err)
+	}
+	wantTeamsRows(t, d.pool, "written through", `SELECT name, body FROM snippets WHERE id = 201`, []string{"beta 2|b2"})
+	if err := s.DeleteSnippet(ownerCtx, mirror); err != nil {
+		t.Fatal(err)
+	}
+	wantTeamsRows(t, d.pool, "deleted through", `SELECT count(*) FROM snippets WHERE id = 201`, []string{"0"})
+
+	// Revocations after the cutover survive a restart: member 8 removed,
+	// worker 2's legacy grant revoked, the mirror gone.
+	if err := s.WriteAccess(ctx, func(r store.Access) error {
+		_, err := r.PutMembership(ctx, store.TeamMembership{TeamID: team, UserID: 8, Role: store.TeamMember, Status: store.MembershipRemoved}, teamsUpgradeNow)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.engine().Write(ctx, func(tx store.Tx) error {
+		grants, err := tx.Scopes().MachineGrants(ctx, paired.machine)
+		if err != nil || len(grants) != 1 {
+			t.Fatalf("worker 2 grants = %+v, %v", grants, err)
+		}
+		_, err = tx.Scopes().DeleteMachineGrant(ctx, paired.machine, grants[0].ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s = checkTeamsRestart(t, d)
+	if role := teamsEffectiveRole(t, s, team, 8); role != "" {
+		t.Errorf("removed member 8 after a restart holds %q", role)
+	}
+	wantTeamsRows(t, d.pool, "revoked legacy grant", `SELECT count(*) FROM machine_grants WHERE machine_id = 2`, []string{"0"})
+	wantTeamsRows(t, d.pool, "removed membership", `SELECT status FROM team_memberships WHERE user_id = 8`, []string{"removed"})
+	wantTeamsRows(t, d.pool, "deleted mirror", `SELECT count(*) FROM team_snippets WHERE legacy_snippet_id = 201 OR name = 'beta 2'`, []string{"0"})
 }
 
 // teamsDurableSuperset: every pre-upgrade durable row is still present in

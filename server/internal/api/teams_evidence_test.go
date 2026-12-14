@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // alicePNG sniffs as image/png; its tail is the sentinel no refusal may carry.
@@ -76,7 +75,7 @@ func wantSentinelFree(t *testing.T, label string, body map[string]any, sentinels
 // the visibility of the work they belong to; refusals look like absent IDs
 // and disclose nothing.
 func TestTeamsEvidence(t *testing.T) {
-	te := newTeamsEnv(t, rollout.EnableTeams())
+	te := newTeamsEnv(t)
 	owner := te.owner.Token.Reveal()
 	invite := fmt.Sprintf("/api/teams/%d/invitations", te.def)
 	aliceResult := te.member(t, owner, invite, "alice@example.test", "member")
@@ -162,20 +161,22 @@ func TestTeamsEvidence(t *testing.T) {
 	wantNoImage("removed uploader, header", te.raw(t, "GET", path("/api/attachments/%d", again), alice, nil, "", team(te.def)), 403)
 }
 
-// A legacy server keeps today's behavior: no team qualifier is enforced
-// and personal downloads stay cacheable.
-func TestLegacyEvidenceUnchanged(t *testing.T) {
+// Personal mode resolves references in its implicit default team: an
+// unqualified or default-team reference resolves, another team's is absent.
+func TestPersonalEvidenceRefs(t *testing.T) {
 	e := newEnv(t)
+	def := defaultTeam(t, e)
 	p, err := e.store.InsertProject(t.Context(), db.Project{Title: "Work"})
 	p = mustValue(t, p, err)
 	task, err := e.store.CreateTask(t.Context(), db.NewTask{ProjectID: p.ID, Title: "t", Prompt: "p"})
 	task = mustValue(t, task, err)
-	for _, r := range []string{fmt.Sprintf("/t/7/tasks/%d", task.ID), fmt.Sprintf("/tasks/%d", task.ID)} {
+	for _, r := range []string{fmt.Sprintf("/t/%d/tasks/%d", def, task.ID), fmt.Sprintf("/tasks/%d", task.ID)} {
 		var out struct{ TaskID *int64 }
 		e.must("GET", "/api/refs/resolve?ref="+url.QueryEscape(r), nil, 200, &out)
 		if out.TaskID == nil || *out.TaskID != task.ID {
 			t.Fatalf("%s resolved %v", r, out.TaskID)
 		}
 	}
+	e.must("GET", "/api/refs/resolve?ref="+url.QueryEscape(fmt.Sprintf("/t/%d/tasks/%d", def+100, task.ID)), nil, 404, nil)
 	e.must("GET", "/api/refs/resolve?ref="+url.QueryEscape("/t/x/tasks/1"), nil, 400, nil)
 }

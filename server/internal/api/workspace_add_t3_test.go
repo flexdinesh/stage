@@ -35,9 +35,7 @@ func TestT3WorkspaceAddLocalAndWorker(t *testing.T) {
 				fake = t3.NewFake()
 				reg := harness.MustRegistry(t3.Descriptor)
 				e = newEnv(t, func(d *api.Deps) {
-					if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-						t.Fatal(err)
-					}
+					insertWorker(t, ctx, 2, "Worker")
 					sw, err := d.Store.SwitchInstance(ctx, 2, t3.Descriptor, "new", t3.Descriptor.Name, 0)
 					if err != nil {
 						t.Fatal(err)

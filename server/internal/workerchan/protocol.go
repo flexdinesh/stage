@@ -134,7 +134,7 @@ const (
 )
 
 // ProtocolVersion is the current worker channel contract, independent of the API.
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 type VersionRange struct {
 	Min int `json:"min"`

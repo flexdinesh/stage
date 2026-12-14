@@ -13,8 +13,8 @@ import (
 )
 
 // Teams v1 request scope (docs/api.md "Team selection",
-// docs/adr/0033-teams-v1.md "Wire contract", #892). Only a server that
-// selected Teams v1 resolves it; legacy servers ignore every selector.
+// docs/adr/0033-teams-v1.md "Wire contract", #892). A shared server
+// resolves it; personal mode ignores every selector.
 
 // TeamHeader carries a client's team selection on scoped REST and HTTP MCP.
 const TeamHeader = "Stage-Team-Id"

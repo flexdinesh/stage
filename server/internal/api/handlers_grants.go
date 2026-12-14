@@ -14,8 +14,8 @@ import (
 )
 
 // Machine and connection sharing (docs/api.md "Machine and connection
-// sharing", #893). Registered only on Teams v1 servers; the registration's
-// owner, in person, manages its grants. The team comes from the verified
+// sharing", #893). The registration's owner, in person, manages its
+// grants; personal mode has no grants (404). The team comes from the verified
 // request scope, never from the body.
 
 func (s *server) registerGrants(mux *http.ServeMux) {

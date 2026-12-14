@@ -304,12 +304,7 @@ type TeamAccess interface {
 	// RevokeTeamSessions revokes an account's credentials bound to teamID.
 	RevokeTeamSessions(ctx context.Context, teamID, userID int64, at time.Time) error
 
-	// MapDefaultTeam creates the default team if missing and maps every
-	// current account (instance admins as team admins) and unscoped
-	// invitation onto it. It returns the default team's ID.
-	MapDefaultTeam(ctx context.Context, at time.Time) (int64, error)
-	// TeamsReconciledAt is when the one-time Teams reconciliation committed,
-	// nil before.
+	// TeamsReconciledAt is when the one-time Teams reconciliation
+	// (migration 0088, the Teams cutover) committed, nil before.
 	TeamsReconciledAt(context.Context) (*time.Time, error)
-	MarkTeamsReconciled(context.Context, time.Time) error
 }

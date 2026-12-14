@@ -52,11 +52,9 @@ type Runner struct {
 	// RunReady, RunSkipped or RunMissed) and the task it spawned (started and
 	// ready); nil = none.
 	OnRun func(ctx context.Context, scheduleID int64, outcome string, taskID *int64)
-	// Teams: this server authorizes starts (Teams v1, #899). Schedules run
-	// by Stage fire and their spawns launch only under their stored
-	// authorizer's current access, evaluated by StartAccess; legacy
-	// servers leave both zero.
-	Teams       bool
+	// StartAccess evaluates a stored authorizer's current access (#899):
+	// schedules run by Stage fire and their spawns launch only under it
+	// (nil on a personal server).
 	StartAccess db.StartAccess
 
 	mu sync.Mutex
@@ -102,12 +100,7 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, id := range due {
-		var res db.FireResult
-		if r.Teams {
-			res, err = r.store.FireScheduleAuthorized(ctx, id, now, Grace, r.Since, r.StartAccess)
-		} else {
-			res, err = r.store.FireScheduleSince(ctx, id, now, Grace, r.Since)
-		}
+		res, err := r.store.FireScheduleAuthorized(ctx, id, now, Grace, r.Since, r.StartAccess)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -153,19 +146,18 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// pending is the spawns to launch: on a Teams server only those whose
-// automation is authorized for their current instructions (#899); a paused
+// pending is the spawns to launch: only those whose automation is authorized for their current instructions (#899); a paused
 // spawn waits for confirmation, still suppressing its schedule's fires.
 func (r *Runner) pending(ctx context.Context) ([]db.DueTask, error) {
 	tasks, err := r.store.PendingLaunches(ctx, r.ConnectionID)
-	if err != nil || !r.Teams {
+	if err != nil {
 		return tasks, err
 	}
 	ids := make([]int64, 0, len(tasks))
 	for _, t := range tasks {
 		ids = append(ids, t.ID)
 	}
-	keep, err := r.store.RunnableAutomation(ctx, ids, true)
+	keep, err := r.store.RunnableAutomation(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

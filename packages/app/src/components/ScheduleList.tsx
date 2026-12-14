@@ -11,6 +11,7 @@ import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 import { IconRepeat } from "./icons.tsx";
 import { ProjectLabel } from "./ProjectLabel.tsx";
 import { BlockedReason, useAccessRefresh, useDestinationAccess } from "./LaunchGate.tsx";
+import { useActiveTeam } from "./access/SessionContext.ts";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
 import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
 
@@ -147,7 +148,7 @@ export function ScheduleRow({
   const error = run.error ?? pause.error;
   // Teams v1: fires paused for authorization, apart from the manual pause (the detail page explains and resumes).
   const held = automationPause(s.automation, "schedule");
-  const privateMark = privateWord(s);
+  const privateMark = privateWord(s, useActiveTeam() !== null);
   const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
   // Healthy last runs read as plain meta; failed or fire-blocking ones get the chip (lastRun).
   const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState, s.runBy);

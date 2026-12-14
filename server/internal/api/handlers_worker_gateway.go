@@ -62,11 +62,8 @@ func (s *server) workerGateway(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return db.ErrInvalidMachineToken
 	}
-	ctx := db.WithMachine(r.Context(), id)
-	if s.Teams.Enabled() {
-		// Provenance stays within the token's own registration (#894).
-		ctx = db.WithScopedMachine(r.Context(), id)
-	}
+	// Provenance stays within the token's own registration (#894).
+	ctx := db.WithScopedMachine(r.Context(), id)
 	ctx = principal.With(ctx, principal.Actor{Kind: principal.Agent, MachineID: id})
 	if s.Access != nil {
 		token := bearer(r)
@@ -79,7 +76,7 @@ func (s *server) workerGateway(w http.ResponseWriter, r *http.Request) error {
 			_, err := s.Store.AuthenticateMachine(ctx, token)
 			return err
 		})
-		// Teams v1: an agent credential the private gateway forwarded acts
+		// An agent credential the private gateway forwarded acts
 		// for its account in the registration's team, beside the machine
 		// proof checked above (#902).
 		var err error

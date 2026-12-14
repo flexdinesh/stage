@@ -12,9 +12,11 @@ On a personal server, anyone who can reach a product listener can read tasks and
 
 ## Shared access
 
-[Enable shared access](/docs/usage/server#enable-shared-access) for named accounts in one trusted workspace. Members can operate every project, task, worker and harness setting. Admins can also invite people, change roles and disable accounts. Members can run code on the server or workers wherever harnesses permit. Use separate OS accounts or hosts for stronger execution isolation.
+[Enable shared access](/docs/usage/server#enable-shared-access) for named accounts in isolated [teams](/docs/guides/teams). A team's members see and edit its projects and team work; private work is visible only to its owner and the owner's agents, with no exception for admins. Instance Admins create teams and manage accounts but get no team data without a membership. Team Admins manage only their team's members.
 
-Stage accepts email and password. An admin creates a single-use invite for a specific address and shares it privately. The OS user who runs Stage controls first-admin setup and admin recovery through a separate owner-only socket. Keep access to the data directory private.
+Every machine has one owner and starts private to it. The owner shares a machine or one connection with the team or chosen members; anyone given access can run code there wherever its harnesses permit. A run's live session is visible only to whoever started it; the machine owner can stop any run on their machine without reading it. One worker serves one team: for a device that serves several, run one worker per team under separate OS accounts. Use separate OS accounts or hosts for stronger execution isolation.
+
+Stage accepts email and password. An Instance Admin or Team Admin creates a single-use invite for a specific address and team and shares it privately; an existing account accepts it explicitly after signing in. The OS user who runs Stage controls first-admin setup and Instance Admin recovery through a separate owner-only socket. Keep access to the data directory private.
 
 ## Default binding
 
@@ -48,7 +50,7 @@ Binding to `127.0.0.1` keeps other machines out, not browsers on this machine. L
 
 - For a personal server outside your trusted network, require proxy authentication and keep the Stage listener reachable only from the proxy.
 - For shared access, use a canonical HTTPS `STAGE_PUBLIC_URL` and bind Stage to loopback TCP or a protected product Unix socket. Preserve the public Host and browser Origin at the proxy. Cookie-based writes require that exact Origin. Protected routes require a credential, even on the product Unix socket.
-- Health, version and access status stay available without signing in so clients can connect. Shared public health omits operational details. Protected requests return `401` for missing or invalid credentials and `403` when an admitted principal lacks permission.
+- Health, version and access status stay available without signing in so clients can connect. Shared public health omits operational details. Protected requests return `401` for missing or invalid credentials and `403` when an admitted principal lacks permission. A team selection that is not one of the caller's teams is `403 team_forbidden`, and work the caller may not see reads as absent (`404`), revealing nothing about it.
 
 HTTPS options and streaming settings are in [Self-hosted server](/docs/usage/server#https-and-push-notifications) and [Multiple machines](/docs/usage/workers#auth-proxy).
 
@@ -64,11 +66,11 @@ HTTPS options and streaming settings are in [Self-hosted server](/docs/usage/ser
 
 ## HTTP MCP and loopback
 
-Shared Stage accepts HTTP MCP at the canonical origin with a scoped agent credential. Personal HTTP MCP keeps its loopback Host check. For a personal proxy forwarding to loopback, use stdio MCP or the CLI at the proxy URL. [MCP tools](/docs/reference/mcp)
+Shared Stage accepts HTTP MCP at the canonical origin with an agent credential bound to one team. Personal HTTP MCP keeps its loopback Host check. For a personal proxy forwarding to loopback, use stdio MCP or the CLI at the proxy URL. [MCP tools](/docs/reference/mcp)
 
 ## Agent gateway
 
-A worker's agent gateway forwards `/api` and `/mcp` to the main server with its machine token. Shared mode admits agent operations through the worker's owner-private default socket. Update older workers for shared gateway access. A personal worker can also accept local HTTP MCP at a loopback address (`STAGE_WORKER_LISTEN=unix,127.0.0.1:7381`). Anyone who reaches that endpoint has agent access. The gateway refuses machine management and harness changes with `403`.
+A worker's agent gateway forwards `/api` and `/mcp` to the main server with its machine token. Shared mode admits agent operations through the worker's owner-private default socket. Without a credential, the gateway and the server's private agent socket act as their machine: team work only, no starts, private work or live session reads. An agent acts as a person only with that person's team-bound agent credential, which must belong to the machine's team. A credential file acts as its person for any agent that can read it: never place one on a machine whose agents other people launch. A personal worker can also accept local HTTP MCP at a loopback address (`STAGE_WORKER_LISTEN=unix,127.0.0.1:7381`). Anyone who reaches that endpoint has agent access. The gateway refuses machine management and harness changes with `403`.
 
 ## Releases
 

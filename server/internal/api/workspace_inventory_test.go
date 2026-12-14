@@ -29,7 +29,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/remote/remotetest"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -67,7 +66,7 @@ func TestConnectionInventoryAccessAndProjection(t *testing.T) {
 	var pending, claimed http.Handler
 	e := newEnv(t, func(d *api.Deps) {
 		d.Engine = engine.NewWithAdapters(d.Store, testHarnesses, map[int64]execution.Adapter{dbtest.T3Connection: a}, d.Logger)
-		accounts = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
+		accounts = auth.New(d.Store, notificationOrigin, nil)
 		on := true
 		state, link, err := accounts.Start(ctx, &on)
 		if err != nil {
@@ -110,7 +109,7 @@ func TestConnectionInventoryAccessAndProjection(t *testing.T) {
 	p = mustValue(t, p, err)
 
 	member := addNotificationMember(t, accounts)
-	agent, err := accounts.RotateAgent(ctx, member.Token.Reveal(), store.SessionBrowser)
+	agent, err := accounts.RotateTeamAgent(ctx, member.Token.Reveal(), store.SessionBrowser, 0)
 	agent = mustValue(t, agent, err)
 	e.h = claimed
 	var visible workspaceInventory
@@ -252,9 +251,7 @@ func TestWorkerInventoryKeepsLastGoodOnNegotiationFailureAndOffline(t *testing.T
 	var rig *remotetest.Rig
 	var conn int64
 	e := newEnv(t, func(d *api.Deps) {
-		if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-			t.Fatal(err)
-		}
+		insertWorker(t, ctx, 2, "Worker")
 		sw, err := d.Store.SwitchInstance(ctx, 2, claudecode.Descriptor, fake.ConfigDir(), "Worker harness", 0)
 		conn = mustValue(t, sw, err).New
 		rig = remotetest.NewWithConnectors(t, 2, map[int64]execution.Adapter{conn: fake.Adapter(conn)}, map[string]harness.Connector{

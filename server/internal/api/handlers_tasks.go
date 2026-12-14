@@ -141,16 +141,12 @@ type taskConfigReq struct {
 	Visibility json.RawMessage `json:"visibility"`
 }
 
-// visibilityField decodes a create body's visibility. A legacy server
-// answers it as the unknown field it was before Teams (no wire change until
-// cutover); a Teams server takes team or private, and the private owner is
-// always the caller's own account (an ownerId is an unknown field).
+// visibilityField decodes a create body's visibility: team or private,
+// and the private owner is always the caller's own account (an ownerId is
+// an unknown field).
 func (s *server) visibilityField(raw json.RawMessage) (db.Visibility, error) {
 	if raw == nil {
 		return "", nil
-	}
-	if !s.Teams.Enabled() {
-		return "", db.Invalid(`invalid JSON body: json: unknown field "visibility"`)
 	}
 	var v string
 	if err := json.Unmarshal(raw, &v); err != nil || v == "" {
@@ -371,7 +367,6 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	hidden := redactLive(&task, view)
 	task.ExecutionConfig = configForClient(task.ExecutionConfig)
 	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	s.workScope(&task.WorkScopeFields)
 	out := taskDetailJSON{taskJSON: taskJSON{Task: task, LiveAccess: access}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
 	out.Sessions = make([]taskSessionJSON, 0, len(sessions))
 	for _, session := range sessions {
@@ -394,7 +389,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
-	if s.Teams.Enabled() && len(handoffs) > 0 {
+	if len(handoffs) > 0 {
 		// Captured text may predate publications: show each block as
 		// rebuilt from its frozen accepted input (#901), never the stored
 		// text, and nothing for a block with no input to rebuild it from.
@@ -655,7 +650,7 @@ type taskStopJSON struct {
 	Stop stopJSON `json:"stop"`
 }
 
-// requestTaskStop is POST /api/tasks/{id}/stop on a Teams v1 server
+// requestTaskStop is POST /api/tasks/{id}/stop on a shared server
 // (#900): a persisted stop of the task's current attempt, authorized as
 // LiveStop (its initiator, or the registration's owner who sees the work).
 // 200 once acknowledged or stopped, 202 while pending. A declared stop

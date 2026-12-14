@@ -79,26 +79,27 @@ func TestTeamsLiveAccessFlags(t *testing.T) {
 	}
 }
 
-// A legacy server sends no live access flags.
-func TestLegacyLiveAccessAbsent(t *testing.T) {
+// Personal mode sends no live access flags on tasks; its one account reads
+// its own sessions, so a session reference resolves readable.
+func TestPersonalLiveAccess(t *testing.T) {
 	e := newEnv(t)
-	p := e.project("/w/legacy-live-access")
+	p := e.project("/w/personal-live-access")
 	a := e.task(p.ID, "A", map[string]any{"start": true})
 	var got map[string]any
 	e.must("GET", fmt.Sprintf("/api/tasks/%d", a.ID), nil, 200, &got)
 	if _, ok := got["liveAccess"]; ok {
-		t.Fatalf("legacy liveAccess = %v", got["liveAccess"])
+		t.Fatalf("personal liveAccess = %v", got["liveAccess"])
 	}
 	sessions, _ := got["sessions"].([]any)
 	for _, s := range sessions {
 		if _, ok := s.(map[string]any)["readable"]; ok {
-			t.Fatalf("legacy sessions readable: %v", got["sessions"])
+			t.Fatalf("personal sessions readable: %v", got["sessions"])
 		}
 	}
 	ref := url.QueryEscape(fmt.Sprintf("/connections/%d/sessions/%s", dbtest.T3Connection, *a.ExternalSessionID))
 	var resolved map[string]any
 	e.must("GET", "/api/refs/resolve?ref="+ref, nil, 200, &resolved)
-	if _, ok := resolved["readable"]; ok {
-		t.Fatalf("legacy ref readable = %v", resolved["readable"])
+	if resolved["readable"] != true {
+		t.Fatalf("personal ref readable = %v", resolved["readable"])
 	}
 }

@@ -18,7 +18,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/instance"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // Restore a snapshot with shared accounts and credentials, taken before
@@ -79,7 +78,7 @@ func restoredVerifier(t *testing.T) string {
 	if err := sqlite.Migrate(ctx, scratch); err != nil {
 		t.Fatal(err)
 	}
-	svc := auth.New(db.NewStore(scratch), "https://stage.example.test", nil, rollout.Teams{})
+	svc := auth.New(db.NewStore(scratch), "https://stage.example.test", nil)
 	shared := true
 	_, setup, err := svc.Start(ctx, &shared)
 	if err != nil {
@@ -175,7 +174,7 @@ func (fixture restoredAccessFixture) verify(t *testing.T, eng store.Engine, inva
 	if err != nil || machine != fixture.machine.MachineID {
 		t.Fatalf("restored worker pairing: %d %v", machine, err)
 	}
-	svc := auth.New(database, "https://stage.example.test", nil, rollout.Teams{})
+	svc := auth.New(database, "https://stage.example.test", nil)
 	for _, credential := range fixture.credentials {
 		_, err := svc.Authenticate(ctx, credential.token, credential.audience, false)
 		if !invalidated && err != nil || invalidated && !errors.Is(err, auth.ErrSession) {

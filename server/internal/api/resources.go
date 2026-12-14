@@ -11,9 +11,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
-// Machine and connection access on Teams v1 shared servers (docs/api.md
-// "Machine and connection sharing", #893). Legacy servers and personal mode
-// never enforce it and answer as before. A machine is visible to its owner,
+// Machine and connection access on shared servers (docs/api.md
+// "Machine and connection sharing", #893). Personal mode never enforces it. A machine is visible to its owner,
 // to machine grantees and, minimally, to holders of a grant on one of its
 // connections; a worker-gateway machine agent sees its own registration
 // only. Every check reads current grants (auth.Service.Inventory): cached
@@ -45,7 +44,7 @@ type resourceView struct {
 
 // resourceView loads the caller's access when the server enforces it.
 func (s *server) resourceView(ctx context.Context) (resourceView, error) {
-	if !s.Teams.Enabled() || s.Access == nil {
+	if s.Access == nil {
 		return resourceView{}, nil
 	}
 	v := resourceView{enforced: true}
@@ -162,11 +161,10 @@ func (v resourceView) allowsConnection(n need, id, machine int64) error {
 }
 
 // joinScope is the team and issuer a pairing code or enrollment key is
-// bound to on a Teams v1 shared server (#894): the request's verified team
-// and the person's account. false on legacy servers and personal mode,
-// which keep pre-Teams pairing.
+// bound to on a shared server (#894): the request's verified team and the
+// person's account. false in personal mode, which keeps plain pairing.
 func (s *server) joinScope(ctx context.Context) (db.JoinScope, bool) {
-	if !s.Teams.Enabled() || s.Access == nil {
+	if s.Access == nil {
 		return db.JoinScope{}, false
 	}
 	c, ok := credentialFrom(ctx)
@@ -190,8 +188,8 @@ func ownerRequired() error {
 // machine grantee only while the machine has no configured active
 // connection of kind, and never for a destructive change. Access is read
 // again here, so a grant revoked while the request waited for the lock
-// refuses it. Legacy servers, personal mode and a worker's own operator
-// routes are unchanged.
+// refuses it. Personal mode and a worker's own operator routes are
+// unchanged.
 func (s *server) recheckSetup(ctx context.Context, machine int64, kind string, destructive bool) error {
 	if machineOperator(ctx) {
 		return nil

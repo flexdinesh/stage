@@ -78,9 +78,6 @@ func caseTeamsRestoreKeepsDurable(t *testing.T, open Factory) {
 	s := db.NewStore(e)
 	ctx := t.Context()
 	claimTeams(t, s)
-	if done, err := s.ReconcileTeams(ctx, teamsNow); err != nil || !done {
-		t.Fatalf("ReconcileTeams = %v, %v", done, err)
-	}
 	team := defaultTeam(t, s).ID
 	red := insertTeam(t, s, "Red")
 	ada, bob := insertMember(t, s, "ada@example.test"), insertMember(t, s, "bob@example.test")

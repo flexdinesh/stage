@@ -3,13 +3,17 @@
 Accepted on 2026-12-13. Stage task #887, the root of tree #233 ("Stage
 Teams v1"). This ADR refines [ADR 0009](0009-shared-access.md) (shared
 access): one shared installation holds several isolated teams. It narrows
-the shared agent reads of [ADR 0021](0021-agent-session-reads.md). It
-takes effect at cutover (#911). Until then production keeps ADR 0009
-behavior and the new rules run only behind the internal rollout boundary
-below. It keeps [ADR 0007](0007-harness-boundary.md) and
+the shared agent reads of [ADR 0021](0021-agent-session-reads.md). In
+effect since the cutover (#911): every shared server runs it, and personal
+mode runs the same path on an implicit default team. It keeps [ADR 0007](0007-harness-boundary.md) and
 [ADR 0008](0008-harness-foundation.md): harnesses own sessions, workspaces,
 worktrees, branches and their processes; Stage owns teams, people, grants
 and work.
+
+The **Landed in** notes below record each slice as it merged, before the
+cutover: "Teams v1 servers only", "legacy servers" and "until cutover"
+there describe the split that #911 removed ([Landed in
+#911](#cutover-criteria-911)).
 
 ## Context
 
@@ -26,7 +30,7 @@ group, and execution on machines people own and share deliberately.
 
 - **Installation.** One logical server (`installation_id`, ADR 0009). One
   instance login per person (`users.id`, the account ID). Personal mode is
-  unchanged and implicit.
+  implicit: one default team with user 1 as its admin, and no team UI.
 - **Team.** A named, isolated data scope inside the installation, with a
   stable positive integer `teamId`. All team data lives in the one shared
   database, with the same contract on SQLite and Postgres.
@@ -151,7 +155,7 @@ task's team and authorizer, not the launcher's current selection.
 
 `server/internal/principal/teams.go` states these rules as one pure, typed
 policy over facts the caller loads in the acting transaction. It imports no
-storage, changes no handler and runs nowhere in production before #911.
+storage and changes no handler; production has used it since #911.
 #891 supplies current account and membership facts, #892 resolves the
 selected team per request, #893 loads registrations, connections and
 grants.
@@ -509,15 +513,15 @@ taken at merge time above the freshly fetched head.
 
 | Task | Migrations and backfill |
 | --- | --- |
-| #888 | One default team per installation; stable account IDs (`users.id` unchanged); memberships with team role and status; every existing account becomes an active default-team member; existing admins become instance admin and default-team admin; scoped invitations (team and role) beside existing instance invitations. Landed as 0080 `teams` and Go backfill 0081 `default_team`: the instance role stays `users.role` (no separate instance admin table); a disabled account keeps its membership row and holds no authority through its account status; a one-time reconciliation (`Store.ReconcileTeams`) runs at Teams startup ([storage](../storage.md#teams)). |
-| #890 | Team ownership on projects, tasks, trees, schedules and their evidence, backfilled to the default team; visibility backfilled to `team`; existing evidence preserved byte for byte; machines without an owner assigned to the initial admin (user 1) with a team grant that preserves every member's prior access. Landed as 0084 `team_scopes` and Go backfill 0085 `team_scopes`: scope side tables keyed by legacy IDs; legacy creators write the default scope in their transaction; rows legacy paths link or add without a scope (needs, handoffs, catalog evidence, notifications, a task joining a tree) reach it through the repeatable `Store.ReconcileTeamScopes`, which reports what it cannot scope ([storage](../storage.md#team-scopes)). |
-| #911 | Final reconciliation of rows written by older paths, and refusal by older binaries of the post-Teams schema. |
+| #888 | One default team per installation; stable account IDs (`users.id` unchanged); memberships with team role and status; every existing account becomes an active default-team member; existing admins become instance admin and default-team admin; scoped invitations (team and role) beside existing instance invitations. Landed as 0080 `teams` and Go backfill 0081 `default_team`: the instance role stays `users.role` (no separate instance admin table); a disabled account keeps its membership row and holds no authority through its account status; a one-time reconciliation (`Store.ReconcileTeams`) ran at Teams startup, replaced at #911 by migration 0088 ([storage](../storage.md#teams)). |
+| #890 | Team ownership on projects, tasks, trees, schedules and their evidence, backfilled to the default team; visibility backfilled to `team`; existing evidence preserved byte for byte; machines without an owner assigned to the initial admin (user 1) with a team grant that preserves every member's prior access. Landed as 0084 `team_scopes` and Go backfill 0085 `team_scopes`: scope side tables keyed by legacy IDs; legacy creators write the default scope in their transaction; rows legacy paths link or add without a scope (needs, handoffs, catalog evidence, notifications, a task joining a tree) reached it through the repeatable `Store.ReconcileTeamScopes`, which reported what it could not scope; #911 removed it, and migration 0088 runs the mapping once ([storage](../storage.md#team-scopes)). |
+| #911 | Final reconciliation of rows written by older paths, and refusal by older binaries of the post-Teams schema. Landed as Go migration 0088 `teams_cutover` (no `.sql` file): in the migration transaction it maps the default team and team scopes once, stamps `installation_teams.reconciled_at`, and stops on rows it cannot scope ([storage](../storage.md#teams-cutover)). Older binaries refuse schema 88. |
 
-Both #888 and #890 must tolerate intermediate legacy writes: rows created
-by the current (legacy) paths after their migration, before cutover, get
-the default team and `team` visibility (by column defaults or the write
-path), never a null scope. Until #911 every production path keeps working
-on the expanded schema.
+Both #888 and #890 tolerated intermediate legacy writes: rows created by
+the legacy paths after their migration, before cutover, got the default
+team and `team` visibility (by column defaults or the write path), never a
+null scope, and every production path kept working on the expanded schema
+until #911. Migration 0088 maps what they wrote.
 
 ### Vocabulary for parallel slices
 
@@ -559,7 +563,8 @@ REST, SSE and push, with adapter call counts. `TestTeamsMatrixAcrossTransports`
 covers REST, CLI, both MCP transports and native SSE through the real
 process, on SQLite and Postgres. `TestTeamsUpgrade*` upgrades populated
 personal, setup-pending and shared databases from 0079 on both engines.
-Production controls pin `serve.Run` to legacy behavior. The only defect
+Production controls pinned `serve.Run` to legacy behavior (inverted at
+#911 into production-default controls). The only defect
 found were `ReconcileTeams` reporting success alongside a rolled-back
 error, and the phone task row cutting off its `private` mark; both are
 fixed. Nora and Ivan reach "no team" by removal, so they have
@@ -576,7 +581,7 @@ after admission; they never widen what a principal kind may do.
 
 ### Supersession at cutover
 
-At #911:
+Since #911:
 
 - ADR 0009's single trusted workspace and global member powers (all active
   members operate all work, pair and manage workers, configure harness
@@ -586,27 +591,32 @@ At #911:
   agent's account can see, and live session reads to the initiator's
   agents.
 
-### Rollout boundary
+### Rollout boundary (removed at #911)
 
-`server/internal/rollout.Teams` is the per-server selection. Its zero value
-is legacy. `serve.Run` always selects legacy; a private `serve.run` takes
-the selection, which only external serve tests reach through
-`serve.RunTeams` in `export_test.go`. A boundary test rejects any non-test
-caller of `rollout.EnableTeams`. The selection flows by composition
-(`api.Deps.Teams`, `engine.Options.Teams`) so later slices gate handlers and
-background work on it. There is no global state, environment variable, flag,
-public setting, route or schema inference. No public toggle enables
-incomplete isolation.
+Until #911, `server/internal/rollout.Teams` was the per-server selection.
+Its zero value was legacy. `serve.Run` always selected legacy; a private
+`serve.run` took the selection, which only external serve tests reached
+through `serve.RunTeams` in `export_test.go`. A boundary test rejected any
+non-test caller of `rollout.EnableTeams`. The selection flowed by
+composition (`api.Deps.Teams`, `engine.Options.Teams`) so slices gated
+handlers and background work on it. There was no global state, environment
+variable, flag, public setting, route or schema inference, and no public
+toggle enabled incomplete isolation. #911 deleted the package, the
+boundary test, the `run`/`RunTeams` split and every legacy arm: `serve.Run`
+is the only path.
 
 ### API compatibility
 
-- Before cutover: no wire change. The selector is ignored by legacy paths.
-- At cutover: existing clients keep working where the scope is
-  unambiguous (personal, or an account with one team). Multi-team accounts
-  need a client that sends the selector; older clients get `400
-  team_required` instead of another team's data.
+- Before cutover there was no wire change: legacy paths ignored the
+  selector.
+- At cutover the API version became 10 and the worker channel protocol 4
+  ([API v10 changes](../api.md#api-v10-changes)), so older clients and
+  workers are refused by version and upgrade together with the server. A
+  v10 client that sends no selector keeps working where the scope is
+  unambiguous (personal, or an account with one team and no removals);
+  multi-team accounts need the selector and get `400 team_required`
+  instead of another team's data.
 - New fields (team, visibility, owner, grants) are additive in responses.
-  The API version bumps once, at cutover, in [api.md](../api.md).
 
 ### Cutover criteria (#911)
 
@@ -619,6 +629,46 @@ incomplete isolation.
 - Personal desktop shows no team UI and boots unchanged.
 - Then `serve.Run` selects Teams, the boundary test and legacy branches are
   removed, and operator and migration guides are published.
+
+**Landed in #911.** Production runs Teams v1 on every shared server:
+`internal/rollout` is deleted and `serve.Run` is the only path. Operator
+and upgrade guides are on the public site (Teams, Upgrading to Teams).
+Deviations and decisions:
+
+- **Personal mode follows the Teams path.** It runs on its implicit default
+  team (user 1 its admin) through the same handlers and storage. The app
+  hides only team UX there (switcher, team names, visibility controls and
+  private marks, sharing). Personal handoffs and briefs are the projected
+  structured result (no branch, reply, reporter or session link), task
+  responses carry `result`, `visibility` and `startEligibility`, and a
+  session reference no task owns is `404`, as on a shared server.
+- **API v10 and worker channel protocol 4** (accepted range 4 to 4), so
+  pre-Teams CLIs, stdio MCP, desktops and workers are refused (Needs update)
+  instead of meeting a changed contract.
+- **Reconciliation is migration 0088.** A Go step in the migration
+  transaction replaces the startup `ReconcileTeams`; `Store.ReconcileTeams`
+  and `Store.ReconcileTeamScopes` are removed. It aborts the migration
+  (schema stays 87, startup exits 78) when any quarantine check except
+  legacy staged uploads is non-zero, naming categories and counts only.
+- **Scope links and need scopes are written on every write**, background
+  work included (`linkTask`, `scopeEdges`): nothing reconciles after the
+  cutover.
+- **Tree rows mark private work** on laptop and phone, closing the #910 UI
+  gap.
+- **Notification filters stay per account**, across teams.
+- **Already shared servers** become Teams servers at upgrade, with no
+  opt-in: every account is a default team member (admins its admins),
+  migrated machines keep their legacy team-wide grant, live sessions of
+  runs from before the cutover (no initiator) stay hidden, and Stage-run
+  schedules from before Teams wait for a resume (`authorization_required`).
+- **Opting in after the cutover.** An installation that turns on shared
+  access later keeps its personal history in the default team, but runs
+  launched in personal mode have no initiator, so their live sessions are
+  hidden, and notifications recorded in personal mode are not in the team
+  inbox.
+
+[teams-acceptance.md](../teams-acceptance.md#911-verification) records the
+verification.
 
 ## Considered and dropped
 
@@ -633,8 +683,8 @@ incomplete isolation.
 
 ## Consequences and risks
 
-- Every later slice must thread the rollout selection and keep legacy
-  behavior byte for byte until cutover.
+- Until #911 every slice threaded the rollout selection and kept legacy
+  behavior byte for byte.
 - Sole-team inference is a compatibility convenience; an account joining a
   second team, or removed from one, turns old clients' requests into
   `400 team_required`.

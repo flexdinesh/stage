@@ -4,7 +4,7 @@ Stage task #452 establishes the identity and storage foundation. This ADR also s
 
 [ADR 0011](0011-agent-operation-parity.md) supersedes the agent limits here for acceptance, session interaction, project lifecycle, group membership, snippets and attachment deletion.
 
-[ADR 0033](0033-teams-v1.md) (Teams v1) supersedes, at its cutover, the single trusted workspace and the global member powers below: teams, memberships, visibility and machine and connection grants replace them. Until then this ADR describes production behavior.
+Superseded in part by [ADR 0033](0033-teams-v1.md) (Teams v1), effective with its cutover (#911): teams, memberships, visibility and machine and connection grants replace the single trusted workspace and the global member powers below. The rest (installation trust, access modes, credentials, principals, transport policy and owner recovery) stays in effect.
 
 ## Installation and trust
 

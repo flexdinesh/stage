@@ -24,16 +24,12 @@ type sharing struct {
 
 func newSharing(t *testing.T) *sharing {
 	t.Helper()
-	ctx := t.Context()
 	f := newTeamsFixture(t)
 	owner := claim(t, f.fixture)
 	sh := &sharing{teamsFixture: f, team: defaultTeamID(t, f.fixture), owner: owner.Account.ID}
 	sh.alice = person(t, f.fixture, sh.owner, "alice@example.test", "Alice").Account.ID
 	sh.bob = person(t, f.fixture, sh.owner, "bob@example.test", "Bob").Account.ID
 	sh.carl = person(t, f.fixture, sh.owner, "carol@example.test", "Carol").Account.ID
-	if _, err := f.database.ReconcileTeams(ctx, f.nowAt); err != nil {
-		t.Fatal(err)
-	}
 	sh.machine = joinMachine(t, f.database, "laptop")
 	sh.own(t, sh.machine, sh.team, sh.alice)
 	sh.c1 = sh.connection(t, sh.machine, "codex", "Codex")

@@ -12,11 +12,15 @@ configured listener. The listeners are not separate instances.
 
 Personal is the default, including desktop and trusted home LANs with
 workers. Anyone who can reach a personal product listener has implicit
-operator access. Shared access adds named accounts to one trusted workspace
-across all projects, machines and harnesses. Members can run code wherever
-configured harnesses permit. Use separate OS accounts or hosts when work
-requires stronger isolation. The installation owner's OS account protects
-secrets and recovery. See [ADR 0009](adr/0009-shared-access.md).
+operator access. Shared access adds named accounts in isolated teams: Team
+or Private work, machines owned by whoever paired them and shared
+deliberately, and live sessions private to whoever started the run
+([ADR 0033](adr/0033-teams-v1.md)). Every installation has a default
+team; the setup claimant becomes instance admin and its admin. Members
+run code wherever the machines they may use permit. Use separate OS
+accounts or hosts when work requires stronger process isolation. The
+installation owner's OS account protects secrets and recovery. See
+[ADR 0009](adr/0009-shared-access.md).
 
 Set `STAGE_MULTI_USER=1` (`true` also works) or pass `stage serve --multi-user`
 to opt in. An explicit foreground flag takes precedence over the environment.
@@ -87,8 +91,8 @@ Run `stage owner reissue-setup` on the server as the installation owner to
 replace the setup link. After claim, use
 `stage owner recover-admin --email EMAIL` to issue a 30-minute reset link for
 an active admin. The command prints the link for private delivery.
-Recovery follows the instance role only: under Teams v1 (internal until
-cutover) it never resets an account that only administers a team, and
+Recovery follows the instance role only (Teams v1, ADR 0033): it never
+resets an account that only administers a team, and
 team admins have no reset or disable power. Stage refuses to remove,
 demote or disable a team's last active admin. If that admin is
 unreachable, an instance admin can still issue a member password reset
@@ -340,15 +344,15 @@ SQLite's; Postgres backups are the operator's ([storage.md](storage.md#backups))
   and whether setup is pending. The local service probe on the product Unix
   socket also receives `instanceId` to match the data-dir holder. Active
   human sessions receive the detailed fields, including harness status.
-  On a Teams v1 server (internal until cutover) only active members of the
-  default team receive them, because the harness summaries describe the
-  main machine, a default team machine until #894. Instance admins without
-  that membership and members of other teams get the public subset. Health
-  takes no team selector.
+  Only active members of the default team receive them, because the
+  harness summaries describe the main machine, a default team machine.
+  Instance admins without that membership and members of other teams get
+  the public subset. Health takes no team selector.
 
 Every `/api` response carries `Stage-Api-Version: <n>` (`buildinfo.APIVersion`,
-currently 9). Health reports the same value in `apiVersion`. Upgrade servers
-and workers together for the [API v9 rollout](api.md#api-v9-changes).
+currently 10). Health reports the same value in `apiVersion`. Upgrade
+servers, workers, the CLI and desktop together for the [API v10
+changes](api.md#api-v10-changes) (Teams v1, worker channel protocol 4).
 
 API v2 replaces mutable task notes with append-only task/tree journals and
 `initialNote` on task creation/adoption. Old task notes are discarded; existing
@@ -416,9 +420,9 @@ nor listed in `STAGE_ALLOWED_ORIGINS` now gets 403. Add it before upgrading.
 
 ## Team request scope
 
-Teams v1 only ([ADR 0033](adr/0033-teams-v1.md), #892). Production
-servers select legacy and skip all of it until cutover (#911); only
-`serve.RunTeams` in tests selects it. Wire rules:
+Teams v1 ([ADR 0033](adr/0033-teams-v1.md), #892, #911). Every shared
+server applies it; personal mode resolves every scoped route to its
+implicit default team and ignores selectors. Wire rules:
 [api.md](api.md#team-selection).
 
 - **Order.** After the origin policy and credential admission (401), the
@@ -431,14 +435,14 @@ servers select legacy and skip all of it until cutover (#911); only
   separately, a team class (`internal/api` `routeTeam`): account and
   instance routes ignore selection, team administration takes its path's
   team, product REST takes `Stage-Team-Id`, and three enumerated GETs also
-  take `?teamId=`. An unclassified route is denied. Product routes are
-  unconverted until their slice scopes their data: they admit
-  only the default team, whose data every pre-Teams route serves. The
-  work routes (#896), machine and connection sharing routes (#893) and
-  the team catalog routes (#895, [api.md](api.md#team-catalog)), worker
-  registration, pairing, enrollment key and harness setup routes (#894)
-  are converted; connection capabilities and resolution stay unconverted.
-  All of them filter by the caller's access
+  take `?teamId=`. An unclassified route is denied. A product route that
+  does not scope its own data (unconverted) admits only the default team.
+  The work, evidence, start, automation and live session routes (#896 to
+  #900), machine and connection sharing routes (#893), the team catalog
+  routes (#895, [api.md](api.md#team-catalog)), worker registration,
+  pairing, enrollment key and harness setup routes (#894) and the inbox,
+  badge and push routes (#903) are converted. All of them filter by the
+  caller's access
   ([api.md](api.md#machine-and-connection-sharing),
   [worker registrations](api.md#worker-registrations)).
 - **Who decides the team.** A person's credential (browser, CLI, or MCP
@@ -455,25 +459,28 @@ servers select legacy and skip all of it until cutover (#911); only
   #902) acts as its account's agent in its bound team, which must be the
   registration's team. Personal mode: the implicit default
   team. Background work (schedules, follow-ups, releases) carries its
-  stored team and authorizer, never a launcher's selection (#899); until
-  then it runs in the default team.
+  stored team and authorizer, never a launcher's selection (#899).
 - **Immutable per request.** The verified team is fixed once admitted. MCP
   pins one team for its tool calls; nested in-process requests and the
   agent gateway reuse it and recheck membership, and a disagreeing nested
   selector is refused. The server stores no current team: two tabs under
   one cookie, a stream and an agent each keep their own.
 - **Long-lived access.** Streams and MCP recheck the credential and, on a
-  Teams server, the pinned team's membership every second without
+  shared server, the pinned team's membership every second without
   extending browser idle time; removal ends them. A membership change also
   revokes the team's agent credentials in its commit, so rejoining never
   revives them.
 
 ### Agent credentials on private sockets
 
-Teams v1 only (#902, [api.md](api.md#team-selection)). Without a
+Shared servers (#902, [api.md](api.md#team-selection)). Without a
 credential, the owner-private agent socket and a worker's private gateway
 act as their machine in its registration's team: Team work only, no
-starts, private work or live session reads. No harness declares a way to
+starts, private work or live session reads. A machine may not read the
+server's harness list, so on the bare owner-private socket a harness's
+session variable names no caller: agents pass `callerSession`, set
+`STAGE_CALLER_SESSION` or use `--caller-connection` and `--caller-session`
+([agent interface](api.md#agent-interface)). No harness declares a way to
 hand a launched session a per-run delegation, so an agent that must act
 as a person uses that person's explicit team-bound agent credential:
 
@@ -491,8 +498,8 @@ as a person uses that person's explicit team-bound agent credential:
   work, its own sessions) with the machine as provenance. Nested MCP calls
   and streams recheck the credential, the membership and the machine token.
 - **No fallback.** A repeated, malformed, unbound, revoked or expired
-  credential is `401`; nothing downgrades to the machine agent. Legacy
-  servers ignore the header and report no `agentCredentials`.
+  credential is `401`; nothing downgrades to the machine agent. Personal
+  mode reports no `agentCredentials`.
 - **Shared machines.** A credential file acts as its person for any agent
   that can read it. Issue one only for agents you run, never on a machine
   whose agents other people launch.
@@ -678,7 +685,7 @@ All take `--config PATH` and `--json`. Worker commands never use
 
 ### One device, several teams
 
-On a Teams v1 server (#894, [api.md](api.md#worker-registrations)) one
+On a shared server (#894, [api.md](api.md#worker-registrations)) one
 worker is one team registration: its token, credentials, channel, agent
 gateway and connections belong to one team. A host that serves two teams
 runs two independent workers, each joined with its own team's code.
@@ -855,7 +862,7 @@ so `stage`, `stage mcp` and HTTP MCP clients there can report work. Code:
   `403 private_gateway_required`. Paired workers keep channel negotiation,
   heartbeats and status while setup is pending and when gateway support is
   unavailable. The general-purpose product socket requires authentication.
-- **Agent credentials (Teams v1, #902).** The worker forwards a caller's
+- **Agent credentials (shared servers, #902).** The worker forwards a caller's
   `Stage-Agent-Credential` only from its owner-private default socket,
   beside the machine token and the private gateway proof; other listeners
   drop it. See [agent credentials on private sockets](#agent-credentials-on-private-sockets).

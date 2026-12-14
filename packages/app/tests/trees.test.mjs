@@ -254,26 +254,26 @@ test("next action text", () => {
 
 test("tree meta omits level counts for both summaries and details", () => {
   const summary = { runBy: "stage", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
-  assert.equal(treeMeta(summary), "7 tasks · 2 projects · run by Stage");
+  assert.equal(treeMeta(summary, true), "7 tasks · 2 projects · run by Stage");
   const detail = {
     runBy: "agent",
     tasks: [{ projectId: 1 }],
     levels: [[1]],
   };
-  assert.equal(treeMeta(detail), "1 task · 1 project · run by agent");
+  assert.equal(treeMeta(detail, true), "1 task · 1 project · run by agent");
 });
 
 test("tree meta says review required only when it is", () => {
   const summary = { runBy: "stage", review: "optional", counts: { total: 2 }, levels: 1, projects: ["api"] };
-  assert.equal(treeMeta(summary), "2 tasks · 1 project · run by Stage");
-  assert.equal(treeMeta({ ...summary, review: "required" }), "2 tasks · 1 project · run by Stage · review required");
-  assert.deepEqual(treeMetaParts({ ...summary, review: "required" }).at(-1), "review required");
+  assert.equal(treeMeta(summary, true), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeMeta({ ...summary, review: "required" }, true), "2 tasks · 1 project · run by Stage · review required");
+  assert.deepEqual(treeMetaParts({ ...summary, review: "required" }, true).at(-1), "review required");
 });
 
 test("tree meta parts lead with the task count a list row folds its members with", () => {
   const summary = { runBy: "stage", counts: { total: 16 }, levels: 5, projects: ["stage"] };
-  assert.deepEqual(treeMetaParts(summary), ["16 tasks", "1 project", "run by Stage"]);
-  assert.equal(treeMetaParts(summary).join(" · "), treeMeta(summary));
+  assert.deepEqual(treeMetaParts(summary, true), ["16 tasks", "1 project", "run by Stage"]);
+  assert.equal(treeMetaParts(summary, true).join(" · "), treeMeta(summary, true));
 });
 
 test("tree list rows drop the project count, since the row names its projects", () => {
@@ -281,7 +281,9 @@ test("tree list rows drop the project count, since the row names its projects", 
   assert.deepEqual(treeRowMetaParts(summary), ["7 tasks", "run by Stage", "review required"]);
   assert.deepEqual(treeRowMetaParts({ runBy: "agent", tasks: [{ projectId: 1 }], levels: [[1]] }), ["1 task", "run by agent"]);
   // The palette and Add to tree hints name no projects, so they keep the count.
-  assert.equal(treeMeta(summary), "7 tasks · 2 projects · run by Stage · review required");
+  assert.equal(treeMeta(summary, true), "7 tasks · 2 projects · run by Stage · review required");
+  // The row marks private itself (with its tooltip, on phones too), so its meta parts never carry it.
+  assert.deepEqual(treeRowMetaParts({ ...summary, visibility: "private" }), ["7 tasks", "run by Stage", "review required"]);
 });
 
 test("tree project refs agree for a summary and its current members", () => {
@@ -544,28 +546,44 @@ test("a narrow member row leads with its time in state, or the status where that
   assert.equal(memberLeadText("closed", null, "closed 1d ago"), "closed");
 });
 
-test("tree meta ends with private for a private tree (Teams v1), never for Team or legacy trees", () => {
+test("tree meta ends with private for a private tree inside a team, never for Team or legacy trees", () => {
   const small = { runBy: "stage", counts: { total: 2 }, levels: 1, projects: ["api"] };
-  assert.equal(treeMeta({ ...small, visibility: "private", ownerId: 3 }), "2 tasks · 1 project · run by Stage · private");
-  assert.equal(treeMeta({ ...small, visibility: "team" }), "2 tasks · 1 project · run by Stage");
-  assert.equal(treeMeta(small), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeMeta({ ...small, visibility: "private", ownerId: 3 }, true), "2 tasks · 1 project · run by Stage · private");
+  assert.equal(treeMeta({ ...small, visibility: "team" }, true), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeMeta(small, true), "2 tasks · 1 project · run by Stage");
+});
+
+test("personal mode shows no tree visibility: no private word and no join refusals, though rows carry visibility", () => {
+  const small = { runBy: "stage", counts: { total: 2 }, levels: 1, projects: ["api"] };
+  assert.equal(treeMeta({ ...small, visibility: "private", ownerId: 3 }, false), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeJoinReason({ id: 12, visibility: "team" }, { visibility: "private" }, false), null);
+  assert.equal(memberJoinReason({ id: 14, visibility: "private" }, { visibility: "team" }, false), null);
+  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "team", false), null);
 });
 
 test("a tree and its members share one visibility: moves that would change it are refused with why", () => {
   const teamTask = { id: 12, visibility: "team" };
   const privateTask = { id: 14, visibility: "private" };
-  assert.equal(treeJoinReason(teamTask, { visibility: "private" }), "Private tree: #12 is Team work and stays Team.");
-  assert.equal(treeJoinReason(privateTask, { visibility: "team" }), "Team tree: #14 is private and stays private.");
-  assert.equal(treeJoinReason(privateTask, { visibility: "private" }), null, "private work joins a private tree");
-  assert.equal(treeJoinReason({ id: 1 }, { visibility: "private" }), null, "legacy rows carry no scope: nothing to refuse");
-  assert.equal(memberJoinReason(privateTask, { visibility: "team" }), "Private: can't join a Team tree");
-  assert.equal(memberJoinReason(teamTask, { visibility: "private" }), "Team work: can't join a private tree");
-  assert.equal(memberJoinReason(teamTask, { visibility: "team" }), null);
+  assert.equal(treeJoinReason(teamTask, { visibility: "private" }, true), "Private tree: #12 is Team work and stays Team.");
+  assert.equal(treeJoinReason(privateTask, { visibility: "team" }, true), "Team tree: #14 is private and stays private.");
+  assert.equal(treeJoinReason(privateTask, { visibility: "private" }, true), null, "private work joins a private tree");
+  assert.equal(treeJoinReason({ id: 1 }, { visibility: "private" }, true), null, "legacy rows carry no scope: nothing to refuse");
+  assert.equal(memberJoinReason(privateTask, { visibility: "team" }, true), "Private: can't join a Team tree");
+  assert.equal(memberJoinReason(teamTask, { visibility: "private" }, true), "Team work: can't join a private tree");
+  assert.equal(memberJoinReason(teamTask, { visibility: "team" }, true), null);
 });
 
 test("a new tree takes its root's visibility: the other choice is disabled with why", () => {
-  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "private"), null);
-  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "team"), "A new tree takes its root's visibility: #14 is private.");
-  assert.equal(newTreeReason({ id: 12, visibility: "team" }, "private"), "A new tree takes its root's visibility: #12 is Team work.");
-  assert.equal(newTreeReason({ id: 1 }, "private"), null);
+  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "private", true), null);
+  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "team", true), "A new tree takes its root's visibility: #14 is private.");
+  assert.equal(newTreeReason({ id: 12, visibility: "team" }, "private", true), "A new tree takes its root's visibility: #12 is Team work.");
+  assert.equal(newTreeReason({ id: 1 }, "private", true), null);
+});
+
+test("Add to tree shows the New tree visibility control only inside a team; personal mode shows none", async () => {
+  const { readFileSync } = await import("node:fs");
+  const drawer = readFileSync(new URL("../src/components/trees/AddToTreeDrawer.tsx", import.meta.url), "utf8");
+  assert.match(drawer, /const shownVisibility = teams \? rootVisibility : undefined;/);
+  assert.match(drawer, /\{shownVisibility === undefined \? null : \(\s*<FieldGroup start label="Visibility"/);
+  assert.match(drawer, /treeMeta\(t, teams\), treeJoinReason\(task, t, teams\)/);
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -353,7 +354,10 @@ func TestContractSchedulesAndHandoffPreserveScopedConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text := coordinator.ComposeAcceptedHandoff(accepted[0], 4000); !strings.Contains(text, "connection 2") || !strings.Contains(text, "Saved result") {
+		// A dependent's handoff is the projected result: never the session
+		// or its observed reply (#901).
+		if text := coordinator.ComposeResultHandoff(db.ProjectResult(accepted[0]), 4000); !strings.Contains(text, fmt.Sprintf("Accepted result #%d", accepted[0].ID)) ||
+			strings.Contains(text, "connection 2") || strings.Contains(text, "Saved result") {
 			t.Fatal(text)
 		}
 		sc, err := store.CreateSchedule(ctx, db.NewSchedule{ConnectionID: 2, ProjectID: source.ProjectID, Title: "Scheduled document", Prompt: "scheduled", ExecutionConfig: source.ExecutionConfig, Cron: "0 * * * *", Tz: "UTC"})

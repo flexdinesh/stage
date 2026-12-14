@@ -2,6 +2,7 @@ package agenttools_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -107,8 +108,20 @@ func TestGetPreferencesTool(t *testing.T) {
 	if prefs.DefaultConnectionID != nil {
 		t.Fatalf("default connection before set: %+v", prefs)
 	}
-	if _, err := e.store.SetDefaultConnection(t.Context(), new(int64(dbtest.T3Connection))); err != nil {
+	// The default is the team's (ADR 0033), set as a person sets it.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, e.url+"/api/preferences/default-connection",
+		strings.NewReader(fmt.Sprintf(`{"connectionId":%d}`, dbtest.T3Connection)))
+	if err != nil {
 		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("set default connection: %d", res.StatusCode)
 	}
 	mustCall(t, cs, "get_preferences", nil, &prefs)
 	if prefs.DefaultConnectionID == nil || *prefs.DefaultConnectionID != dbtest.T3Connection {

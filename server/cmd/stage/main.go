@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -72,12 +73,14 @@ type errUsage struct{ msg string }
 func (e errUsage) Error() string { return e.msg }
 
 // exitCode maps a serve error: data dir or database held by another
-// server 75, invalid configuration 78 (neither is retried by systemd),
-// usage 2.
+// server 75, invalid configuration or a stopped Teams cutover 78 (neither
+// is retried by systemd: a restart would only rotate SQLite's automatic
+// backups), usage 2.
 func exitCode(err error) int {
 	var le *instance.LockedError
 	var oe *store.OwnedError
 	var ie *config.InvalidError
+	var ce *db.TeamsCutoverError
 	var ue errUsage
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
@@ -86,7 +89,7 @@ func exitCode(err error) int {
 		return 2
 	case errors.As(err, &le), errors.As(err, &oe):
 		return service.ExitConflict
-	case errors.As(err, &ie):
+	case errors.As(err, &ie), errors.As(err, &ce):
 		return service.ExitConfig
 	}
 	return 1

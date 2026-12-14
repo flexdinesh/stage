@@ -48,22 +48,20 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		}
 		// Only the initiator's own request (or background
 		// reconciliation) resumes a launch; another caller never forces it.
-		if s.authorizing() {
-			if ok, e := s.store.ResumeAllowed(ctx, a); e != nil {
-				return t, e
-			} else if !ok {
-				return t, &db.ConflictError{Code: "launch_in_progress", Msg: "This task is already launching. Wait for the launch to finish."}
-			}
+		if ok, e := s.store.ResumeAllowed(ctx, a); e != nil {
+			return t, e
+		} else if !ok {
+			return t, &db.ConflictError{Code: "launch_in_progress", Msg: "This task is already launching. Wait for the launch to finish."}
 		}
 		return s.resume(ctx, t, a)
 	}
 	// Start authorization before any inventory or adapter call (#898,
 	// #899 for unattended starts).
 	if unattended {
-		if e := s.store.AutomationDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
+		if e := s.store.AutomationDecision(ctx, id, s.StartAccess); e != nil {
 			return t, s.automationDenied(ctx, id, e)
 		}
-	} else if e := s.store.StartDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
+	} else if e := s.store.StartDecision(ctx, id, s.StartAccess); e != nil {
 		return t, e
 	}
 	if t.WorkspacePin == nil {
@@ -214,16 +212,14 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 	// Proven unsent work returns to backlog; once dispatch may have
 	// happened, recovery only observes or correlates.
 	observeOnly := false
-	if s.authorizing() {
-		if e := s.store.AuthorizeAttempt(ctx, attempt, s.StartAccess, true); e != nil {
-			if !errors.Is(e, db.ErrStartDenied) {
-				return t, e
-			}
-			if attempt.Phase == "prepared" {
-				return s.rejectDenied(ctx, t, attempt)
-			}
-			observeOnly = true
+	if e := s.store.AuthorizeAttempt(ctx, attempt, s.StartAccess); e != nil {
+		if !errors.Is(e, db.ErrStartDenied) {
+			return t, e
 		}
+		if attempt.Phase == "prepared" {
+			return s.rejectDenied(ctx, t, attempt)
+		}
+		observeOnly = true
 	}
 	if observeOnly && attempt.Intent.Marker == "" {
 		record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -261,7 +257,7 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 	var denied, unsent bool
 	save := func(ctx context.Context, cp execution.Checkpoint) error {
 		phase := attempt.Phase
-		err := s.store.SaveCheckpoint(ctx, &attempt, cp, s.StartAccess, s.authorizing())
+		err := s.store.SaveCheckpoint(ctx, &attempt, cp, s.StartAccess)
 		if errors.Is(err, db.ErrStartDenied) {
 			denied, unsent = true, phase == "prepared"
 		}
@@ -333,7 +329,7 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 // was refused because its stored authorizer lost access (#899), so the
 // runners stop selecting it; it returns err.
 func (s *Service) automationDenied(ctx context.Context, id int64, err error) error {
-	if !s.authorizing() || !errors.Is(err, db.ErrStartDenied) {
+	if !errors.Is(err, db.ErrStartDenied) {
 		return err
 	}
 	record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

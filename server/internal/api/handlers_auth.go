@@ -96,11 +96,8 @@ func (s *server) registerAuth(mux *http.ServeMux) {
 	protected("POST /api/admin/invitations", adminRoute, s.issueInvite)
 	protected("POST /api/admin/invitations/{id}/replace", adminRoute, s.replaceInvite)
 	protected("DELETE /api/admin/invitations/{id}", adminRoute, s.revokeInvite)
-	if !s.Teams.Enabled() {
-		return
-	}
 	// Teams v1 (docs/api.md "Teams"): a person's own teams, instance team
-	// provisioning, and each team's people. Absent on legacy servers.
+	// provisioning, and each team's people.
 	protected("POST /api/auth/invite/accept", humanRoute, s.acceptTeamInvite)
 	protected("GET /api/teams", humanRoute, s.listMyTeams)
 	protected("GET /api/teams/{teamId}", humanRoute, s.checkTeam)
@@ -133,7 +130,7 @@ func (s *server) authStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		if actor, ok := principal.From(r.Context()); ok && actor.Kind == principal.Agent {
 			status["agentOnly"] = true
-			if s.Teams.Enabled() && actor.MachineID != 0 {
+			if actor.MachineID != 0 {
 				// This private socket admits a team-bound agent
 				// credential in principal.AgentCredentialHeader (#902).
 				status["agentCredentials"] = true
@@ -215,7 +212,7 @@ func (s *server) inspectGrant(purpose store.GrantPurpose) func(http.ResponseWrit
 		if err := accountBody(r, &in); err != nil {
 			return err
 		}
-		if purpose == store.GrantInvite && s.Teams.Enabled() {
+		if purpose == store.GrantInvite {
 			info, err := s.Access.service.InspectTeamInvite(r.Context(), in.Token)
 			if err == nil {
 				writeJSON(w, http.StatusOK, map[string]any{"email": info.Email, "expiresAt": info.ExpiresAt,
@@ -228,7 +225,7 @@ func (s *server) inspectGrant(purpose store.GrantPurpose) func(http.ResponseWrit
 			return err
 		}
 		out := map[string]any{"email": info.Email, "expiresAt": info.ExpiresAt}
-		if purpose == store.GrantSetup && s.Teams.Enabled() {
+		if purpose == store.GrantSetup {
 			// The claimant becomes Instance Admin and the default team's
 			// Team Admin: name the team they will administer.
 			def, err := s.Access.service.DefaultTeam(r.Context())
@@ -306,17 +303,11 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) rotateAgent(w http.ResponseWriter, r *http.Request) error {
 	c, _ := credentialFrom(r.Context())
-	var result auth.SignInResult
-	var err error
-	if s.Teams.Enabled() {
-		var team int64
-		if team, err = agentTeamBody(r); err != nil {
-			return err
-		}
-		result, err = s.Access.service.RotateTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
-	} else {
-		result, err = s.Access.service.RotateAgent(r.Context(), c.token, c.identity.Session.Audience)
+	team, err := agentTeamBody(r)
+	if err != nil {
+		return err
 	}
+	result, err := s.Access.service.RotateTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
 	if err == nil {
 		s.writeCredential(w, result)
 	}
@@ -325,16 +316,11 @@ func (s *server) rotateAgent(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) revokeAgent(w http.ResponseWriter, r *http.Request) error {
 	c, _ := credentialFrom(r.Context())
-	var err error
-	if s.Teams.Enabled() {
-		var team int64
-		if team, err = agentTeamBody(r); err != nil {
-			return err
-		}
-		_, err = s.Access.service.RevokeTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
-	} else {
-		err = s.Access.service.RevokeAgent(r.Context(), c.token, c.identity.Session.Audience)
+	team, err := agentTeamBody(r)
+	if err != nil {
+		return err
 	}
+	_, err = s.Access.service.RevokeTeamAgent(r.Context(), c.token, c.identity.Session.Audience, team)
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 	}

@@ -287,7 +287,7 @@ test("Teams pairing: the sheet names the team, and a code the server no longer k
   assert.equal(pairingTeamHint("Red"), "It joins Red as yours, private until you share it. A computer already paired with another team joins again as a separate machine: run each team's worker under its own OS account.");
   assert.equal(pairingEndedText(false, "Red"), "The link was not used in time. Create a new link to try again.");
   assert.equal(pairingEndedText(true, "Red"), "This link no longer works in Red: it was revoked, expired, or created in another team. Create a new link to try again.");
-  assert.equal(pairingEndedText(true, null), "This link no longer works: it was revoked, expired, or created in another team. Create a new link to try again.");
+  assert.equal(pairingEndedText(true, null), "This link no longer works: it was revoked or expired. Create a new link to try again.", "personal mode names no team");
   // A 404 on the status poll (revoked, pruned, or another team's code) ends waiting at once.
   assert.equal(pairingPhase({ state: "expired" }, "2026-11-22T10:05:00Z", NOW), "expired");
 });

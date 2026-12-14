@@ -96,7 +96,10 @@ func TestAcceptanceAloneReleasesAndFreezesEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.handoffTask(b.ID)
-	if got.LaunchAttempt != 1 || got.one(t) == nil || !strings.Contains(got.one(t).Text, "accepted reply") || !strings.Contains(got.one(t).Text, "Reviewed locally.") {
+	// The handoff is the projected result (#901): the acceptance and its
+	// note, never the observed session reply.
+	if got.LaunchAttempt != 1 || got.one(t) == nil || strings.Contains(got.one(t).Text, "accepted reply") ||
+		!strings.Contains(got.one(t).Text, fmt.Sprintf("Accepted result #%d", *first.AcceptanceID)) || !strings.Contains(got.one(t).Text, "Reviewed locally.") {
 		t.Fatalf("accepted handoff: %+v", got)
 	}
 	e.reopen(a.ID)
@@ -154,7 +157,7 @@ func TestManualReadinessReopenAndMissingEvidence(t *testing.T) {
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 409, nil)
 	e.complete(a.ID)
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 200, nil)
-	if h := e.handoffTask(b.ID).one(t); h == nil || !strings.Contains(h.Text, "Final reply: missing at acceptance.") {
+	if h := e.handoffTask(b.ID).one(t); h == nil || !strings.Contains(h.Text, "Shared summary: none.") {
 		t.Fatal("missing evidence was not handed off")
 	}
 }

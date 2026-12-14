@@ -34,12 +34,16 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
   const [runBy, setRunBy] = useState<RunBy>(task.runBy);
   const [review, setReview] = useState<Review>(task.effectiveReview);
   const [after, setAfter] = useState<number | null>(null);
-  // Teams v1: a tree and its members share one visibility, set at creation. A new tree takes its root's; trees of the
-  // other visibility are listed with why the task can't join (a move never widens or narrows it).
-  const teamName = useActiveTeam()?.team.name;
+  // Inside a team: a tree and its members share one visibility, set at creation. A new tree takes its root's; trees of
+  // the other visibility are listed with why the task can't join (a move never widens or narrows it). Personal mode
+  // shows none of it.
+  const activeTeam = useActiveTeam();
+  const teams = activeTeam !== null;
+  const teamName = activeTeam?.team.name;
   const rootVisibility = task.visibility;
-  const visibilityOptions = (["team", "private"] as const).map((v: Visibility) => ({ value: v, label: VISIBILITY_LABELS[v], disabled: newTreeReason(task, v) !== null }));
-  const otherReason = rootVisibility === undefined ? null : newTreeReason(task, rootVisibility === "team" ? "private" : "team");
+  const shownVisibility = teams ? rootVisibility : undefined;
+  const visibilityOptions = (["team", "private"] as const).map((v: Visibility) => ({ value: v, label: VISIBILITY_LABELS[v], disabled: newTreeReason(task, v, teams) !== null }));
+  const otherReason = rootVisibility === undefined ? null : newTreeReason(task, rootVisibility === "team" ? "private" : "team", teams);
   const detail = useTree(typeof picked === "number" ? picked : 0, typeof picked === "number");
   const canNeed = task.state === "backlog";
   const members = typeof picked === "number" && detail.data?.id === picked ? detail.data.tasks : [];
@@ -105,7 +109,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
         <QueryState isPending={trees.isPending} error={trees.error} hasData={trees.data !== undefined}>
           <div role="radiogroup" aria-label="Tree" className="border border-line">
             {option("new", "New tree", "with this task as its root")}
-            {list.map((t) => option(t.id, t.title, treeMeta(t), treeJoinReason(task, t)))}
+            {list.map((t) => option(t.id, t.title, treeMeta(t, teams), treeJoinReason(task, t, teams)))}
           </div>
         </QueryState>
         {picked === "new" ? (
@@ -122,10 +126,10 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
                 <Segmented label="Review" options={REVIEW_OPTIONS} value={review} onChange={setReview} />
               </div>
             </FieldGroup>
-            {rootVisibility === undefined ? null : (
-              <FieldGroup start label="Visibility" hint={<>{visibilityHint(rootVisibility, teamName)}{otherReason === null ? null : <> {otherReason}</>}</>}>
+            {shownVisibility === undefined ? null : (
+              <FieldGroup start label="Visibility" hint={<>{visibilityHint(shownVisibility, teamName)}{otherReason === null ? null : <> {otherReason}</>}</>}>
                 <div>
-                  <Segmented label="Visibility" options={visibilityOptions} value={rootVisibility} onChange={() => undefined} />
+                  <Segmented label="Visibility" options={visibilityOptions} value={shownVisibility} onChange={() => undefined} />
                 </div>
               </FieldGroup>
             )}

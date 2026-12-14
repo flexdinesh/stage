@@ -659,21 +659,17 @@ func teamsMatrixAcrossTransports(t *testing.T, build func(t *testing.T, dataDir 
 	aliceStream.open(t, "SSE Alice red after Bob's removal")
 }
 
-// Paired production controls for the matrix: the normal construction
-// (serve.Run, legacy) is what ships until cutover. A personal server on
-// the private socket boots and serves with no team surface and ignores
-// Stage-Team-Id; a legacy shared server has no Teams routes. Shared setup
-// stays sticky under serve.Run: TestSharedDataNeverStartsPersonalRuntime
-// (SQLite) and TestPostgresSharedDataNeverStartsPersonalRuntime prove it,
-// and TestRolloutTeamsKeepsSharedBoot proves the same under Teams.
+// Paired production controls for the matrix (serve.Run, #911). A personal
+// server on the private socket boots and serves with no team surface and
+// ignores Stage-Team-Id; a shared server exposes the Teams routes and
+// enforces selection. Shared setup stays sticky:
+// TestSharedDataNeverStartsPersonalRuntime (SQLite) and
+// TestPostgresSharedDataNeverStartsPersonalRuntime prove it.
 func TestTeamsMatrixProductionControls(t *testing.T) {
 	short := isolate(t)
 
 	// Personal, private socket.
 	personal := start(t, cfg(t, filepath.Join(short, "p"), "unix:"+filepath.Join(short, "p.sock")), newT3())
-	if personal.ready.Teams().Enabled() {
-		t.Fatalf("serve.Run selected %s", personal.ready.Teams())
-	}
 	if h := health(t, personal.ready.Listeners[0]); h.SharedAccess || h.SetupPending {
 		t.Fatalf("personal startup left personal mode: %+v", h)
 	}
@@ -702,16 +698,13 @@ func TestTeamsMatrixProductionControls(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Legacy shared server: Teams routes are absent, the selector ignored.
+	// Shared server: Teams routes are present and selection is enforced.
 	addr := freePort(t)
 	c := cfg(t, filepath.Join(short, "s"), addr)
 	c.PublicURL = "http://" + addr
 	c.MultiUser = new(true)
 	output := &syncBuffer{}
-	shared, _ := startSharedOwnerWith(t, serve.Run, serve.Options{Config: c, BootstrapOutput: output})
-	if shared.ready.Teams().Enabled() {
-		t.Fatalf("serve.Run selected %s", shared.ready.Teams())
-	}
+	startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output})
 	owner := &http.Client{}
 	owner.Jar, _ = cookiejar.New(nil)
 	claimBrowser(t, owner, c.PublicURL, output.String())
@@ -723,18 +716,22 @@ func TestTeamsMatrixProductionControls(t *testing.T) {
 		}
 		req.send(t, owner, c.PublicURL, want, out)
 	}
-	for _, path := range []string{"/api/teams", "/api/teams/1", "/api/teams/1/members", "/api/admin/teams", "/api/admin/teams/1/first-admin-invitations"} {
-		send("GET", path, nil, "", 404, nil)
+	for _, path := range []string{"/api/teams", "/api/teams/1", "/api/teams/1/members", "/api/admin/teams"} {
+		send("GET", path, nil, "", 200, nil)
 	}
-	send("POST", "/api/admin/teams", nil, `{"name":"Blue"}`, 404, nil)
-	send("POST", "/api/auth/invite/accept", nil, `{"token":"x"}`, 404, nil)
+	send("POST", "/api/admin/teams", nil, `{"name":"Blue"}`, 201, nil)
 	me = nil
 	send("GET", "/api/me", nil, "", 200, &me)
-	if _, ok := me["instanceAdmin"]; ok {
-		t.Fatal("legacy shared /api/me reports instanceAdmin (the app's Teams switch)")
+	if me["instanceAdmin"] != true {
+		t.Fatalf("shared /api/me = %v, want instanceAdmin (the app's Teams switch)", me)
 	}
-	send("POST", "/api/projects", http.Header{api.TeamHeader: {"999999"}}, `{"title":"Legacy shared work"}`, 201, nil)
+	// An unknown or malformed selector is refused, never served; creating
+	// Blue gives the owner no membership there, so Default stays the sole
+	// team.
+	send("POST", "/api/projects", http.Header{api.TeamHeader: {"999999"}}, `{"title":"Shared work"}`, 403, nil)
+	send("GET", "/api/projects", http.Header{api.TeamHeader: {"abc"}}, "", 400, nil)
+	send("POST", "/api/projects", http.Header{api.TeamHeader: {"1"}}, `{"title":"Shared work"}`, 201, nil)
 	var projects json.RawMessage
-	send("GET", "/api/projects", http.Header{api.TeamHeader: {"abc"}}, "", 200, &projects)
-	hasMarkers(t, "legacy shared projects with selector", string(projects), "Legacy shared work")
+	send("GET", "/api/projects", nil, "", 200, &projects)
+	hasMarkers(t, "shared projects in the sole team", string(projects), "Shared work")
 }

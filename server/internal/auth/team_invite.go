@@ -134,9 +134,6 @@ func validTeamRole(role store.TeamRole) error {
 // InviteMember lets a team admin invite an address to the team with a team
 // role. The outcome does not reveal whether the address has an account.
 func (s *Service) InviteMember(ctx context.Context, actor Actor, teamID int64, email string, role store.TeamRole) (IssuedTeamInvite, error) {
-	if err := s.teamsOnly(); err != nil {
-		return IssuedTeamInvite{}, err
-	}
 	if err := validTeamRole(role); err != nil {
 		return IssuedTeamInvite{}, err
 	}
@@ -161,9 +158,6 @@ func (s *Service) InviteMember(ctx context.Context, actor Actor, teamID int64, e
 
 // ListTeamInvites lists a team's invitation history, newest first.
 func (s *Service) ListTeamInvites(ctx context.Context, actor Actor, teamID, beforeID int64, limit int) ([]TeamInvitation, error) {
-	if err := s.teamsOnly(); err != nil {
-		return nil, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) ([]TeamInvitation, error) {
 		if _, err := s.inviteManager(ctx, r, actor, teamID, false); err != nil {
 			return nil, err
@@ -224,9 +218,6 @@ func openTeamInvite(ctx context.Context, r store.Access, teamID, grantID int64) 
 // working. A pinned account stays pinned; an address registered since
 // issuance is pinned to that account now.
 func (s *Service) ReplaceTeamInvite(ctx context.Context, actor Actor, teamID, grantID int64) (IssuedTeamInvite, error) {
-	if err := s.teamsOnly(); err != nil {
-		return IssuedTeamInvite{}, err
-	}
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (IssuedTeamInvite, error) {
 		f, err := s.inviteManager(ctx, r, actor, teamID, true)
 		if err != nil {
@@ -246,9 +237,6 @@ func (s *Service) ReplaceTeamInvite(ctx context.Context, actor Actor, teamID, gr
 
 // RevokeTeamInvite revokes one open invitation of a team.
 func (s *Service) RevokeTeamInvite(ctx context.Context, actor Actor, teamID, grantID int64) error {
-	if err := s.teamsOnly(); err != nil {
-		return err
-	}
 	return s.db.WriteAccess(ctx, func(r store.Access) error {
 		f, err := s.inviteManager(ctx, r, actor, teamID, true)
 		if err != nil {
@@ -279,9 +267,6 @@ func usableTeamInvite(ctx context.Context, r store.Access, digest store.TokenDig
 
 // InspectTeamInvite lets a link holder see the invitation before deciding.
 func (s *Service) InspectTeamInvite(ctx context.Context, token string) (TeamInviteInfo, error) {
-	if err := s.teamsOnly(); err != nil {
-		return TeamInviteInfo{}, err
-	}
 	digest, ok := tokenDigest(token)
 	if !ok {
 		return TeamInviteInfo{}, ErrInvite
@@ -356,9 +341,6 @@ func issuerStillAuthorized(ctx context.Context, r store.Access, g store.AuthGran
 // the account whose login is that address. A typed address is never
 // consulted. An existing membership is refused and keeps its role.
 func (s *Service) AcceptTeamInvite(ctx context.Context, actor Actor, token string) (TeamMembership, error) {
-	if err := s.teamsOnly(); err != nil {
-		return TeamMembership{}, err
-	}
 	if actor.Audience != store.SessionBrowser && actor.Audience != store.SessionCLI {
 		return TeamMembership{}, ErrForbidden
 	}
@@ -416,9 +398,6 @@ func (s *Service) AcceptTeamInvite(ctx context.Context, actor Actor, token strin
 // since issuance, needs sign-in and acceptance instead; the invitation
 // stays usable.
 func (s *Service) RedeemTeamInvite(ctx context.Context, token, name, password string) (SignInResult, error) {
-	if err := s.teamsOnly(); err != nil {
-		return SignInResult{}, err
-	}
 	digest, ok := tokenDigest(token)
 	if !ok {
 		return SignInResult{}, ErrInvite

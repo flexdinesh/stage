@@ -253,12 +253,12 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 			t.Fatalf("stage %v: %v, stdout %s", args, err, &stdout)
 		}
 	}
-	checkContext := func(where string, out agenttools.ContextOut) {
+	checkContext := func(where, source string, out agenttools.ContextOut) {
 		t.Helper()
 		if out.Session == nil || *out.Session != ref || out.CallerTaskID == nil || *out.CallerTaskID != task.ID ||
-			out.Project == nil || out.Project.ID != task.ProjectID || out.SessionSource != callerEnv || out.APIURL != agent.BaseURL {
+			out.Project == nil || out.Project.ID != task.ProjectID || out.SessionSource != source || out.APIURL != agent.BaseURL {
 			t.Fatalf("%s: caller context %+v, want session %+v, task %d, project %d, source %s, URL %s",
-				where, out, ref, task.ID, task.ProjectID, callerEnv, agent.BaseURL)
+				where, out, ref, task.ID, task.ProjectID, source, agent.BaseURL)
 		}
 	}
 	checkNote := func(note db.JournalEntry, text string) {
@@ -271,9 +271,18 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 			t.Fatalf("local report-back actor %+v, want an agent without a human identity", note.Actor)
 		}
 	}
+	// The bare socket acts for its machine (#902), which may not manage the
+	// machine's harnesses, so the harness session variable alone names no
+	// caller: no session, no error. The explicit caller variable does.
+	var unnamed agenttools.ContextOut
+	runCLI(&unnamed, "context", "--json")
+	if unnamed.Session != nil || unnamed.CallerTaskID != nil || unnamed.ProjectError == "" {
+		t.Fatalf("bare socket derived a caller from %s: %+v", callerEnv, unnamed)
+	}
+	t.Setenv(agentctx.CallerEnv, fmt.Sprintf("%d:%s", ref.ConnectionID, ref.ExternalSessionID))
 	var selected agenttools.ContextOut
 	runCLI(&selected, "context", "--json")
-	checkContext("CLI", selected)
+	checkContext("CLI", agentctx.SourceEnv, selected)
 	const cliText = "Report from the launch CLI"
 	var cliNote db.JournalEntry
 	runCLI(&cliNote, "task", "notes", fmt.Sprint(task.ID), "add", "--text", cliText, "--request-id", "cli", "--json")
@@ -295,13 +304,18 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 		t.Fatalf("connect stdio MCP: %v", err)
 	}
 	defer stdio.Close()
+	var stdioUnnamed agenttools.ContextOut
+	launchMCPCall(t, stdio, "get_context", nil, &stdioUnnamed)
+	if stdioUnnamed.Session != nil {
+		t.Fatalf("stdio MCP on the bare socket derived a caller from %s: %+v", callerEnv, stdioUnnamed)
+	}
 	var fromStdio agenttools.ContextOut
-	launchMCPCall(t, stdio, "get_context", nil, &fromStdio)
-	checkContext("stdio MCP", fromStdio)
+	launchMCPCall(t, stdio, "get_context", map[string]any{"callerSession": ref}, &fromStdio)
+	checkContext("stdio MCP", agentctx.SourceArgument, fromStdio)
 	const stdioText = "Report from stdio MCP"
 	var stdioNote db.JournalEntry
 	launchMCPCall(t, stdio, "append_note", map[string]any{
-		"taskId": task.ID, "text": stdioText, "requestId": "stdio-mcp",
+		"taskId": task.ID, "text": stdioText, "requestId": "stdio-mcp", "callerSession": ref,
 	}, &stdioNote)
 	checkNote(stdioNote, stdioText)
 

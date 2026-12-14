@@ -6,16 +6,13 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
 func init() {
 	register("NotificationTeamInbox", caseNotificationTeamInbox)
-	register("NotificationTeamUpgrade", caseNotificationTeamUpgrade)
 }
 
 // Teams v1 inbox isolation (#903, docs/storage.md "Notification
@@ -172,48 +169,6 @@ func caseNotificationTeamInbox(t *testing.T, open Factory) {
 	all, err := s.ListNotifications(db.WithUser(ctx, db.DefaultUser), 20, nil)
 	if err != nil || len(all) != 7 {
 		t.Fatalf("unrestricted list %v, %v", ids(all), err)
-	}
-}
-
-// Upgrade (#903): entries recorded before Teams keep their receipts and
-// read state once reconciliation scopes them to the default team; a
-// legacy entry of a session no task owns stays hidden from Teams reads.
-func caseNotificationTeamUpgrade(t *testing.T, open Factory) {
-	w := newVisibleWorld(t, open)
-	s := w.s
-	ctx := context.Background()
-	task := w.task(t, ctx, "legacy", db.VisibilityTeam)
-	read, err := s.InsertNotification(ctx, db.NewNotification{Event: db.EventFailed, TaskID: &task.ID, Title: "legacy", URL: "/tasks/" + itoa(task.ID)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	unread, err := s.InsertNotification(ctx, db.NewNotification{Event: db.EventCompleted, TaskID: &task.ID, Title: "legacy", URL: "/tasks/" + itoa(task.ID)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.InsertNotification(ctx, db.NewNotification{Event: db.EventNeedsInput, Title: "secret session title", URL: "/?inbox",
-		Session: &db.SessionRef{ConnectionID: dbtest.T3Connection, ExternalSessionID: "unowned"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.MarkNotificationsRead(db.WithUser(ctx, w.alice), read); err != nil {
-		t.Fatal(err)
-	}
-	// Until reconciliation scopes them, legacy rows stay out of Teams reads.
-	if rows, err := s.ListNotifications(as(w.red, w.alice), 20, nil); err != nil || len(rows) != 0 {
-		t.Fatalf("unscoped legacy rows %+v, %v", rows, err)
-	}
-	if _, err := s.ReconcileTeamScopes(ctx, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := s.ListNotifications(as(w.red, w.alice), 20, nil)
-	if err != nil || len(rows) != 2 || rows[0].ID != unread || rows[0].ReadAt != nil || rows[1].ID != read || rows[1].ReadAt == nil {
-		t.Fatalf("reconciled rows %+v, %v", rows, err)
-	}
-	if n, err := s.UnreadNotificationCount(as(w.red, w.alice)); err != nil || n != 1 {
-		t.Fatalf("reconciled unread %d, %v", n, err)
-	}
-	if all, err := s.ListNotifications(db.WithUser(ctx, w.alice), 20, nil); err != nil || len(all) != 3 {
-		t.Fatalf("unrestricted rows %d, %v", len(all), err)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -181,10 +180,6 @@ func (r access) RevokeTeamSessions(ctx context.Context, teamID, userID int64, at
 	return err
 }
 
-func (r access) MapDefaultTeam(ctx context.Context, at time.Time) (int64, error) {
-	return backfill.MapDefaultTeam(ctx, defaultTeamPort{r.runner}, at)
-}
-
 func (r access) TeamsReconciledAt(ctx context.Context) (*time.Time, error) {
 	var at *time.Time
 	err := r.QueryRow(ctx, `SELECT reconciled_at FROM installation_teams WHERE id = 1`).Scan(&at)
@@ -192,14 +187,6 @@ func (r access) TeamsReconciledAt(ctx context.Context) (*time.Time, error) {
 		return nil, nil
 	}
 	return at, err
-}
-
-func (r access) MarkTeamsReconciled(ctx context.Context, at time.Time) error {
-	res, err := r.Exec(ctx, `UPDATE installation_teams SET reconciled_at = $1 WHERE id = 1 AND reconciled_at IS NULL`, at)
-	if err == nil && res.RowsAffected() != 1 {
-		return store.ErrNotFound
-	}
-	return err
 }
 
 // defaultTeamID is the installation's default team, nil before migration

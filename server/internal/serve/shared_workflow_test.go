@@ -136,7 +136,10 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 	}
 	var old client.TaskDetail
 	get(owner, fmt.Sprintf("/api/tasks/%d", previous.ID), http.StatusOK, &old)
-	if old.CreatedBy != ownerAccount.ID || old.Session == nil || previous.Session == nil || *old.Session != *previous.Session ||
+	// A run launched in personal mode has no verified initiator, so on the
+	// shared server nobody reads its live session: progress stays, the
+	// session is omitted (#900).
+	if old.CreatedBy != ownerAccount.ID || old.Session != nil || previous.Session == nil ||
 		old.LaunchAttempt != previous.LaunchAttempt || old.ProjectID != project || old.WorkspaceID != workspaceID ||
 		len(old.Events) == 0 || old.Events[0].Actor.Kind != "personal" || old.Events[0].Actor.UserID != 0 {
 		t.Fatalf("upgrade changed original task: %+v", old.Task)
@@ -241,8 +244,8 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 		note.SourceMachineID == nil || *note.SourceMachineID != firstID || note.SourceSession == nil || *note.SourceSession != session {
 		t.Fatalf("worker report attribution: %+v", note)
 	}
-	// The worker run waits on an approval: needs input is a shared work
-	// event in every account's inbox (a finished run is not).
+	// The worker run waits on an approval: needs input is derived from the
+	// run's live session, so only its initiator gets it (#900).
 	request, err := workerHarness.AddApproval(session.ExternalSessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -295,8 +298,17 @@ func sharedWorkflowAcrossPairedWorkers(t *testing.T, configure func(*testing.T, 
 		}
 		result := detail.Acceptances[0]
 		if result.ID != *accepted.AcceptanceID || result.Actor.Kind != "human" || result.Actor.UserID != memberAccount.ID || result.Actor.DisplayName != memberAccount.DisplayName ||
-			result.Evidence.Reply == nil || *result.Evidence.Reply != reply || result.Evidence.JournalThroughID < note.ID {
+			result.Evidence.JournalThroughID < note.ID {
 			t.Fatalf("accepted evidence or attribution: %+v", result)
+		}
+		// Only the run's initiator reads its live evidence (#900): the
+		// others get the projected result, with no session or observed reply.
+		if account == member {
+			if result.Evidence.Reply == nil || *result.Evidence.Reply != reply || result.Evidence.Session == nil || *result.Evidence.Session != session {
+				t.Fatalf("initiator's accepted evidence: %+v", result.Evidence)
+			}
+		} else if result.Evidence.Reply != nil || result.Evidence.Session != nil || result.Evidence.ExternalSessionID != nil {
+			t.Fatalf("non-initiator read live accepted evidence: %+v", result.Evidence)
 		}
 		var activity db.TreeDetail
 		get(account, treePath, http.StatusOK, &activity)
@@ -388,7 +400,13 @@ func assertSharedWorkflowSessions(t *testing.T, proxy *httptest.Server, creator 
 		t.Fatalf("agent did not launch on the selected worker workspace: %+v, %v", started, err)
 	}
 
-	// A worker session Stage did not launch: named lookup, no task.
+	// The agent's own launched run: its session context is readable.
+	if own, err := c.SessionContext(t.Context(), *started.Session); err != nil || own.Task == nil || own.Task.ID != task.ID {
+		t.Fatalf("initiator session context: %+v, %v", own, err)
+	}
+
+	// A worker session Stage did not launch: no attempt owns it, so it is
+	// closed on a shared server (#900), the same 404 a hidden session gets.
 	res, err := fake.LaunchThread(t.Context(), t3.LaunchInput{ProjectID: external, Title: "Worker session for named lookup"})
 	if err != nil {
 		t.Fatal(err)
@@ -399,9 +417,8 @@ func assertSharedWorkflowSessions(t *testing.T, proxy *httptest.Server, creator 
 		t.Fatal(err)
 	}
 	ref := db.SessionRef{ConnectionID: target.ConnectionID, ExternalSessionID: res.ThreadID}
-	preview, err := c.SessionContext(t.Context(), ref)
-	if err != nil || preview.Session != ref || preview.Task != nil {
-		t.Fatalf("named agent lookup: %+v, %v", preview, err)
+	if _, err := c.SessionContext(t.Context(), ref); !errors.As(err, &failure) || failure.Status != http.StatusNotFound || failure.Code != "session_unavailable" {
+		t.Fatalf("named agent lookup of an unowned session: %v", err)
 	}
 }
 
@@ -535,7 +552,9 @@ func awaitSharedWorkflow(t *testing.T, description string, ready func() bool) {
 	}
 }
 
-func assertSharedWorkflowInbox(t *testing.T, origin string, owner, member *http.Client, taskID int64) {
+// assertSharedWorkflowInbox checks a live-session event reaches only the
+// run's initiator (member, #900), and reading it moves only that inbox.
+func assertSharedWorkflowInbox(t *testing.T, origin string, other, member *http.Client, taskID int64) {
 	t.Helper()
 	find := func(h *http.Client) db.Notification {
 		t.Helper()
@@ -548,13 +567,13 @@ func assertSharedWorkflowInbox(t *testing.T, origin string, owner, member *http.
 		}
 		return db.Notification{}
 	}
-	var ownerItem, memberItem db.Notification
-	awaitSharedWorkflow(t, "the same work event in both inboxes", func() bool {
-		ownerItem, memberItem = find(owner), find(member)
-		return ownerItem.ID != 0 && memberItem.ID != 0
+	var memberItem db.Notification
+	awaitSharedWorkflow(t, "the work event in the initiator's inbox", func() bool {
+		memberItem = find(member)
+		return memberItem.ID != 0
 	})
-	if ownerItem.ID != memberItem.ID || ownerItem.ReadAt != nil || memberItem.ReadAt != nil {
-		t.Fatalf("initial inbox entries: owner %+v, member %+v", ownerItem, memberItem)
+	if otherItem := find(other); otherItem.ID != 0 || memberItem.ReadAt != nil {
+		t.Fatalf("initial inbox entries: other %+v, initiator %+v", otherItem, memberItem)
 	}
 	badge := func(h *http.Client) int {
 		t.Helper()
@@ -562,10 +581,10 @@ func assertSharedWorkflowInbox(t *testing.T, origin string, owner, member *http.
 		(transportRequest{method: "GET", path: "/api/badge"}).send(t, h, origin, http.StatusOK, &result)
 		return result.Unread
 	}
-	ownerBefore, memberBefore := badge(owner), badge(member)
+	otherBefore, memberBefore := badge(other), badge(member)
 	browserPost(t, member, origin, "/api/notifications/read", fmt.Sprintf(`{"groups":["task:%d"]}`, taskID), http.StatusNoContent, nil)
-	if ownerBefore < 1 || memberBefore < 1 || badge(owner) != ownerBefore || badge(member) != memberBefore-1 ||
-		find(owner).ReadAt != nil || find(member).ReadAt == nil {
+	if memberBefore < 1 || badge(other) != otherBefore || badge(member) != memberBefore-1 ||
+		find(other).ID != 0 || find(member).ReadAt == nil {
 		t.Fatal("reading the task updated the wrong account's inbox or badge")
 	}
 }
