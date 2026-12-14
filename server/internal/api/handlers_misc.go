@@ -113,7 +113,9 @@ func (s *server) sessionContextAllowed(ctx context.Context, ref db.SessionRef) e
 	}
 	actor, _ := principal.From(ctx)
 	machine, scoped := db.ScopedMachine(ctx)
-	if actor.Kind != principal.Agent || actor.AccountID != 0 || actor.MachineID == 0 || !scoped || machine != actor.MachineID {
+	// An agent credential over the same private socket keeps the machine
+	// proof (#902), so it names its machine's sessions the same way.
+	if actor.Kind != principal.Agent || actor.MachineID == 0 || !scoped || machine != actor.MachineID {
 		return err
 	}
 	c, cerr := s.Store.GetHarnessConnection(ctx, ref.ConnectionID)

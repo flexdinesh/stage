@@ -246,8 +246,11 @@ export function createApi(transport: Transport) {
     updateName: (name: string) => apiFetch<Account>("/account", patch({ name })),
     changePassword: (currentPassword: string, password: string) =>
       apiSend("/account/password", post({ currentPassword, password })),
-    issueAgentCredential: () => apiFetch<AgentCredential>("/account/agent-credential", post()),
-    revokeAgentCredential: () => apiSend("/account/agent-credential", del),
+    /** Teams v1 passes the team the credential acts in (account routes ignore Stage-Team-Id); without one the account's own credential. */
+    issueAgentCredential: (teamId?: number) =>
+      apiFetch<AgentCredential>("/account/agent-credential", post(teamId === undefined ? undefined : { teamId })),
+    revokeAgentCredential: (teamId?: number) =>
+      apiSend("/account/agent-credential", teamId === undefined ? del : { ...del, body: { teamId } }),
     accounts: (limit: number, beforeId?: number) => apiFetch<Account[]>(`/admin/accounts${toQuery({ limit, beforeId })}`),
     invitations: (limit: number, beforeId?: number) => apiFetch<Invitation[]>(`/admin/invitations${toQuery({ limit, beforeId })}`),
     setAccountRole: (id: number, role: AccountRole) => apiSend(`/admin/accounts/${id}/role`, patch({ role })),

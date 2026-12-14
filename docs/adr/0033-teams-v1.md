@@ -107,6 +107,28 @@ Projected handoffs and briefs no longer carry the branch or the reporter
 (a change from #897). Teams handoffs are rebuilt from frozen inputs;
 stored text and snapshots stay. Legacy servers write and show nothing new.
 
+**Landed in #902** (Teams v1 servers only, [api.md](../api.md#team-selection),
+[runtime](../runtime.md#agent-credentials-on-private-sockets),
+[storage](../storage.md#agent-run-tasks)): the CLI selects a team per
+invocation (`--team`, else `STAGE_TEAM_ID`; people check it once with
+`GET /api/teams/{teamId}`, agents use their credential's binding and
+refuse a different one). `stage auth teams [accept]` lists memberships and
+accepts an invitation for the signed-in account. Agent credential files
+carry `userId` and `teamId`; `auth agent rotate|revoke --team` issue and
+revoke per team, and a running process pins installation, account, team
+and address while reloading same-scope rotations. No harness declares a
+private channel for per-run delegation, so an agent acting as a person
+uses that person's explicit team-bound credential, now also on the
+owner-private agent socket and a worker's private gateway socket
+(`Stage-Agent-Credential`, beside the machine proof, its team equal to the
+registration's). Without one, private sockets keep machine-only Team-work
+pickup (no starts, private work or live reads). Claims record the verified
+account and team (`agent_claims.account_user_id`, `team_id`), and claim
+ownership and claimant checks require that account whatever the session
+hints; conflicts redact another account's holder. Deviation:
+`/api/agent-setup` fields are unchanged (no wire change before cutover);
+the guidance moved to the agent guide, the skill and the docs.
+
 ### Authorization context
 
 Every scoped decision takes exactly three IDs: `installationId`, `teamId`,
@@ -166,7 +188,8 @@ grants.
   agents, stops a run; the owner's stop discloses nothing. An agent starts
   work with its delegator's destination rights but never reshares or
   manages members. Worker-gateway agents carry no account, so they have no
-  delegation under Teams until a later slice (#894, #902) defines one.
+  delegation under Teams; #902 lets a person's team-bound agent credential
+  travel through the private gateway beside the machine proof instead.
 
 ### Resource access (#893)
 

@@ -159,6 +159,11 @@ type AgentClaim struct {
 	ReportRequestID *string
 	ReportDigest    *string
 	ClaimedAt       time.Time
+	// AccountUserID and TeamID are the verified account and team behind a
+	// Teams v1 claim (#902), set together; nil for legacy servers and
+	// machine agents.
+	AccountUserID *int64
+	TeamID        *int64
 }
 
 // NewAgentClaim is an agent_claims insert.
@@ -178,6 +183,10 @@ type NewAgentClaim struct {
 	Exclusive   bool
 	// Reporter: the claimant's reporter (zero: none).
 	Reporter Reporter
+	// AccountUserID and TeamID bind a Teams v1 claim to its verified
+	// account and team (#902); both nil or both set.
+	AccountUserID *int64
+	TeamID        *int64
 }
 
 // NewClaimSession lists a session on open claim ClaimID: by SessionID when

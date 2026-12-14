@@ -2,11 +2,12 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "../../api/client.ts";
 import type { Account } from "../../api/types.ts";
+import { agentCredentialCopy, agentCredentialScope, type AgentCredentialScope } from "../../lib/agentCredential.ts";
 import { useApi } from "../../platform/context.tsx";
 import { Button, ConfirmInline, Meta, Muted, Panel } from "../ui.tsx";
 import { EmailField, FormProblem, NameField, PasswordField, formText, useFormAction } from "./AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "./OneTimeSecret.tsx";
-import { useSharedAccount } from "./SessionContext.ts";
+import { useActiveTeam, useSharedAccount } from "./SessionContext.ts";
 
 function Profile({ account, onSave }: { account: Account; onSave: () => void }) {
   const api = useApi();
@@ -68,17 +69,19 @@ function Security({ account, sessionChanged }: { account: Account; sessionChange
   );
 }
 
-function AgentCredentials() {
+function AgentCredentials({ scope }: { scope: AgentCredentialScope }) {
   const api = useApi();
+  const copy = agentCredentialCopy(scope);
+  const teamId = scope.kind === "team" ? scope.teamId : undefined;
   const [secret, setSecret] = useState<IssuedSecret | null>(null);
   const [confirmed, setConfirmed] = useState<"issue" | "revoke" | null>(null);
   const change = useMutation({
     mutationFn: async (action: "issue" | "revoke") => {
       if (action === "issue") {
-        const result = await api.issueAgentCredential();
+        const result = await api.issueAgentCredential(teamId);
         setSecret({ value: result.token, expiresAt: result.expiresAt, label: "Agent credential" });
       } else {
-        await api.revokeAgentCredential();
+        await api.revokeAgentCredential(teamId);
         setSecret(null);
       }
       setConfirmed(null);
@@ -88,10 +91,17 @@ function AgentCredentials() {
     change.reset();
     setConfirmed(action);
   }
+  if (scope.kind === "choose") {
+    return (
+      <Panel title="Agent credential">
+        <Muted>{copy.description}</Muted>
+      </Panel>
+    );
+  }
   return (
-    <Panel title="Agent credential">
+    <Panel title="Agent credential" meta={scope.kind === "team" ? scope.teamName : undefined}>
       <div className="flex flex-col gap-3">
-        <Muted>Use this credential for Stage MCP and agent API requests on this server.</Muted>
+        <Muted>{copy.description}</Muted>
         <OneTimeSecret secret={secret} onClear={() => setSecret(null)} hint="Copy this credential now. Stage shows it once." />
         {secret !== null ? null : confirmed === null ? (
           <div className="flex flex-wrap gap-2">
@@ -102,9 +112,7 @@ function AgentCredentials() {
           <ConfirmInline confirmLabel={confirmed === "issue" ? "Issue credential" : "Revoke credential"}
             onConfirm={() => change.mutate(confirmed)} onCancel={() => setConfirmed(null)}
             busy={change.isPending} danger={confirmed === "revoke"} stackActionsOnPhone>
-            {confirmed === "issue"
-              ? "Issuing a credential replaces any existing agent credential for your account."
-              : "Agents using this credential will lose access to this server."}
+            {confirmed === "issue" ? copy.issueConfirm : copy.revokeConfirm}
           </ConfirmInline>
         )}
         <FormProblem error={change.error} />
@@ -116,12 +124,15 @@ function AgentCredentials() {
 
 export function AccountSettings() {
   const shared = useSharedAccount();
+  const active = useActiveTeam();
   if (shared === null) return null;
   return (
     <div className="flex max-w-[720px] flex-col gap-3.5">
       <Profile account={shared.account} onSave={shared.refresh} />
       <Security account={shared.account} sessionChanged={shared.sessionChanged} />
-      <AgentCredentials />
+      {/* A team change remounts the panel, so a shown secret never outlives its team. */}
+      <AgentCredentials key={active === null ? "account" : `team-${active.generation}`}
+        scope={agentCredentialScope({ instanceAdmin: shared.instanceAdmin, team: active?.team ?? null })} />
     </div>
   );
 }

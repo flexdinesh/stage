@@ -129,13 +129,16 @@ func (s *Service) httpAPI(connection int64) string {
 func (s *Service) httpAPIOn(id int64) string {
 	remote, gateways := s.conns.Machines().AgentGateways(id)
 	if s.SharedAccess {
+		hint := "the Stage server's HTTP API with a configured agent credential"
 		if remote {
-			return "the HTTP API through this machine's private Stage worker socket (the CLI and stdio MCP find the worker's default socket)"
+			hint = "the HTTP API through this machine's private Stage worker socket (the CLI and stdio MCP find the worker's default socket)"
+		} else if p, ok := strings.CutPrefix(s.LocalAgentURL, "unix://"); ok {
+			hint = agentSocketHint(s.LocalAgentURL, p, s.cliOn(id))
 		}
-		if p, ok := strings.CutPrefix(s.LocalAgentURL, "unix://"); ok {
-			return agentSocketHint(s.LocalAgentURL, p, s.cliOn(id))
+		if s.teams.Enabled() {
+			hint += teamsAgentHint(s.cliOn(id))
 		}
-		return "the Stage server's HTTP API with a configured agent credential"
+		return hint
 	}
 	return httpAPI(s.PublicURL, remote, gateways)
 }
@@ -166,6 +169,18 @@ func agentSocketHint(url, path, cli string) string {
 	return "the HTTP API on the private Stage agent socket (curl --unix-socket " + shellQuote(path) + " http://stage/api/...). " +
 		"Select this installation for CLI or stdio MCP with STAGE_AGENT_URL=" + shellQuote(url) +
 		" or run " + cli + " context --url " + shellQuote(url)
+}
+
+// teamsAgentHint is the Teams v1 note on agent identity (#902): a private
+// socket alone acts as its machine in the machine's team (Team work only);
+// acting as a person (private work, starts, their sessions) takes that
+// person's team-bound agent credential, which Stage never puts in a prompt.
+func teamsAgentHint(cli string) string {
+	if cli == "" {
+		cli = "stage"
+	}
+	return ". Without an agent credential the socket acts for this machine's team only (Team work, no starts or private work). " +
+		"To act as a person there, that person runs " + cli + " auth agent rotate --team TEAM_ID --target ADDRESS --out FILE and sets STAGE_AGENT_CREDENTIAL_FILE=FILE for the agent; never paste the credential into a prompt"
 }
 
 func shellQuote(s string) string {

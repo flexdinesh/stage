@@ -33,7 +33,7 @@ type (
 // Without a viewer nothing changes.
 
 // errNoUploader: a Teams upload has no account to be staged for.
-var errNoUploader = Invalid("uploads need a person, or their agent, in a team")
+var errNoUploader = Invalid("uploads need a person, or their agent, in a team. An agent on a private socket needs its person's team agent credential (STAGE_AGENT_CREDENTIAL_FILE)")
 
 func attachmentNotFound(id int64) error { return fmt.Errorf("attachment %d: %w", id, ErrNotFound) }
 

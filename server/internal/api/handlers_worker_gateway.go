@@ -79,11 +79,20 @@ func (s *server) workerGateway(w http.ResponseWriter, r *http.Request) error {
 			_, err := s.Store.AuthenticateMachine(ctx, token)
 			return err
 		})
+		// Teams v1: an agent credential the private gateway forwarded acts
+		// for its account in the registration's team, beside the machine
+		// proof checked above (#902).
+		var err error
+		if ctx, err = s.Access.machineAgentCredential(ctx, r, id); err != nil {
+			writeAgentCredentialError(w, err)
+			return nil
+		}
 	}
 	rest := strings.TrimPrefix(r.URL.Path, GatewayPrefix)
 	inner := r.Clone(ctx)
 	inner.Header.Del("Authorization")
 	inner.Header.Del(workerchan.PrivateGatewayHeader)
+	inner.Header.Del(principal.AgentCredentialHeader)
 	inner.URL.Path = rest
 	if inner.URL.RawPath != "" {
 		if raw, ok := strings.CutPrefix(inner.URL.RawPath, GatewayPrefix); ok {

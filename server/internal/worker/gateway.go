@@ -18,12 +18,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/guard"
 	"github.com/flexdinesh/stage/server/internal/listen"
+	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // strippedHeaders never leave the machine: browser context the local
 // origin policy already judged, caller credentials and gateway attestation.
-var strippedHeaders = []string{"Origin", "Referer", "Cookie", "Authorization", workerchan.PrivateGatewayHeader}
+var strippedHeaders = []string{"Origin", "Referer", "Cookie", "Authorization", workerchan.PrivateGatewayHeader, principal.AgentCredentialHeader}
 
 type privateGatewayKey struct{}
 
@@ -34,7 +35,8 @@ type privateGatewayKey struct{}
 // The caller's Stage-Caller-Session and body pass unchanged; browser
 // headers (Origin, Sec-Fetch-*, Cookie, Referer) and the caller's own
 // Authorization are dropped. Only requests from the private default socket
-// get the worker's private gateway header. Streams (SSE, streamable MCP)
+// get the worker's private gateway header and keep a caller's
+// principal.AgentCredentialHeader (#902); other listeners drop it. Streams (SSE, streamable MCP)
 // flush as they arrive. Other paths are 404.
 func NewGateway(cfg Config, transport http.RoundTripper, log *slog.Logger) (http.Handler, error) {
 	if log == nil {
@@ -63,6 +65,7 @@ func NewGateway(cfg Config, transport http.RoundTripper, log *slog.Logger) (http
 			// The main server's Host (its origin policy allows it), never the
 			// local one ("stage" on the socket).
 			out.Host = ""
+			agentCredential := pr.In.Header.Values(principal.AgentCredentialHeader)
 			for _, h := range strippedHeaders {
 				out.Header.Del(h)
 			}
@@ -76,6 +79,12 @@ func NewGateway(cfg Config, transport http.RoundTripper, log *slog.Logger) (http
 			out.Header.Set(workerchan.VersionHeader, buildinfo.Version)
 			if private, _ := pr.In.Context().Value(privateGatewayKey{}).(bool); private {
 				out.Header.Set(workerchan.PrivateGatewayHeader, workerchan.PrivateGatewayProof(cfg.Token))
+				// A team-bound agent credential travels only from the
+				// private socket, beside the machine proof; the server
+				// verifies both (#902).
+				for _, v := range agentCredential {
+					out.Header.Add(principal.AgentCredentialHeader, v)
+				}
 			}
 		},
 		Transport:     transport,

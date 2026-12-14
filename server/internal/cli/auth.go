@@ -1,15 +1,18 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/charmbracelet/x/term"
@@ -20,13 +23,21 @@ import (
 
 func runAuth(ctx context.Context, env Env, args []string) error {
 	action, args := verb(args, "")
-	if action == "agent" {
+	switch action {
+	case "agent":
 		action, args = verb(args, "")
 		if action != "rotate" && action != "revoke" {
 			return usagef("auth agent: use rotate or revoke")
 		}
-	} else if action != "login" && action != "logout" && action != "whoami" {
-		return usagef("auth: use login, logout, whoami, or agent")
+	case "teams":
+		if sub, rest := verb(args, ""); sub == "accept" {
+			action, args = "accept", rest
+		} else if sub != "" {
+			return usagef("auth teams: use accept or no verb")
+		}
+	case "login", "logout", "whoami":
+	default:
+		return usagef("auth: use login, logout, whoami, teams, or agent")
 	}
 	c := newCmd(env, "auth "+action)
 	var email, output, networkTarget string
@@ -36,6 +47,9 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 	case "rotate":
 		c.fs.StringVar(&output, "out", "", "private file for the agent credential")
 		c.fs.StringVar(&networkTarget, "target", "", "Stage address the agent will use")
+	}
+	if action == "rotate" || action == "revoke" {
+		c.teamFlag = c.fs.String("team", "", "Teams v1 team the agent credential is bound to (env "+TeamEnv+")")
 	}
 	if err := c.parse(args); err != nil {
 		return err
@@ -81,9 +95,50 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 				fmt.Fprintf(w, "%s (%s) at %s\n", *account.Email, account.Role, target)
 			}
 		})
-	case "revoke":
-		if err := human.RevokeAgent(ctx); err != nil {
+	case "teams":
+		teams, err := human.Teams(ctx)
+		if errors.Is(err, client.ErrNoTeams) {
+			fmt.Fprintln(env.Stdout, "This Stage server has no teams.")
+			return nil
+		}
+		if err != nil {
 			return err
+		}
+		return c.out(teams, func(w io.Writer) {
+			if len(teams) == 0 {
+				fmt.Fprintln(w, "You are not in a team yet. Accept an invitation with stage auth teams accept.")
+				return
+			}
+			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(tw, "ID\tTEAM\tROLE")
+			for _, t := range teams {
+				fmt.Fprintf(tw, "%d\t%s\t%s\n", t.ID, t.Name, t.Role)
+			}
+			tw.Flush()
+			fmt.Fprintf(w, "\nSelect one per command with --team ID or %s.\n", TeamEnv)
+		})
+	case "accept":
+		token, err := inviteToken(env)
+		if err != nil {
+			return err
+		}
+		team, err := human.AcceptTeamInvite(ctx, token)
+		if err != nil {
+			return err
+		}
+		return c.out(team, func(w io.Writer) {
+			fmt.Fprintf(w, "Joined %s (team %d) as %s. Select it with --team %d or %s=%d.\n", team.Name, team.ID, team.Role, team.ID, TeamEnv, team.ID)
+		})
+	case "revoke":
+		if err := requireTeams(ctx, human, c.teamID); err != nil {
+			return err
+		}
+		if err := human.RevokeAgent(ctx, c.teamID); err != nil {
+			return err
+		}
+		if c.teamID != 0 {
+			fmt.Fprintf(env.Stdout, "Revoked your Stage agent credential for team %d.\n", c.teamID)
+			return nil
 		}
 		fmt.Fprintln(env.Stdout, "Revoked your Stage agent credential.")
 		return nil
@@ -94,8 +149,46 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 		if networkTarget == "" {
 			networkTarget = target
 		}
-		return rotateAgent(ctx, env, human, cred, output, networkTarget)
+		if err := requireTeams(ctx, human, c.teamID); err != nil {
+			return err
+		}
+		return rotateAgent(ctx, env, human, cred, output, networkTarget, c.teamID)
 	}
+}
+
+// requireTeams refuses a team selection on a server without teams, before
+// anything changes there (a legacy server would ignore it).
+func requireTeams(ctx context.Context, human *client.Client, team int64) error {
+	if team == 0 {
+		return nil
+	}
+	if _, err := human.CheckTeam(ctx, team); client.IsStatus(err, http.StatusNotFound) {
+		return fmt.Errorf("--team %d: this Stage server has no teams. Drop --team and %s", team, TeamEnv)
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// inviteToken reads a team invitation link (or its bare token) from stdin,
+// never from arguments, so the single-use secret stays out of shell history.
+func inviteToken(env Env) (string, error) {
+	if f, ok := env.Stdin.(*os.File); ok && term.IsTerminal(f.Fd()) {
+		fmt.Fprint(env.Stderr, "Invitation link: ")
+	}
+	line, err := bufio.NewReader(io.LimitReader(env.Stdin, 4096)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	line = strings.TrimSpace(line)
+	if u, err := url.Parse(line); err == nil && u.Fragment != "" {
+		line = u.Fragment
+	}
+	line = strings.TrimPrefix(line, "token=")
+	if line == "" || strings.ContainsAny(line, " /?#&=") {
+		return "", usagef("auth teams accept: paste the invitation link on stdin")
+	}
+	return line, nil
 }
 
 func login(ctx context.Context, env Env, c *client.Client, path, email string) error {
@@ -195,17 +288,25 @@ func revokeSession(ctx context.Context, c *client.Client, cred client.Credential
 	return err
 }
 
-func rotateAgent(ctx context.Context, env Env, human *client.Client, session client.Credential, path, raw string) error {
+func rotateAgent(ctx context.Context, env Env, human *client.Client, session client.Credential, path, raw string, team int64) error {
 	target, err := client.CredentialTarget(raw)
-	if err != nil || strings.HasPrefix(target, "unix:") {
-		return errors.New("select the agent's HTTPS or loopback HTTP address with --target. Local agents can use the private agent socket")
+	if err != nil {
+		return errors.New("select the agent's HTTPS or loopback HTTP address, or a private agent socket, with --target")
 	}
+	socket := strings.HasPrefix(target, "unix:")
 	status, err := client.New(target).AccessStatus(ctx)
 	if err != nil {
 		return fmt.Errorf("check the agent target: %w", err)
 	}
-	if status.AgentOnly || status.Mode != string(store.AccessClaimed) || status.InstallationID != session.InstallationID {
+	if status.Mode != string(store.AccessClaimed) || status.InstallationID != session.InstallationID {
 		return errors.New("the agent target must reach the same shared Stage installation as your CLI session")
+	}
+	switch {
+	case socket && (!status.AgentOnly || !status.AgentCredentials):
+		// Only a Teams v1 private agent socket admits a credential (#902).
+		return errors.New("that socket does not accept agent credentials. Local agents can use the private agent socket without one, or select the product address with --target")
+	case !socket && status.AgentOnly:
+		return errors.New("the agent target must be the Stage product address, not an agent socket reached over the network")
 	}
 	path, err = filepath.Abs(path)
 	if err != nil {
@@ -219,17 +320,24 @@ func rotateAgent(ctx context.Context, env Env, human *client.Client, session cli
 		return err
 	}
 	defer lock.Release()
-	cred, err := human.RotateAgent(ctx)
+	cred, err := human.RotateAgent(ctx, team)
 	if err != nil {
 		return err
 	}
 	if cred.InstallationID != session.InstallationID {
 		return errors.New("Stage installation changed during rotation")
 	}
+	if socket && cred.TeamID == 0 {
+		return errors.New("Stage issued an unbound agent credential; agent sockets accept only team-bound ones")
+	}
 	cred.Target = target
 	if err := writeCredential(path, cred); err != nil {
 		return fmt.Errorf("Stage rotated the credential but could not save it. Fix the file and rotate again: %w", err)
 	}
-	fmt.Fprintf(env.Stdout, "Saved agent credential for %s to %s. Expires %s.\n", target, path, cred.ExpiresAt.UTC().Format(time.RFC3339))
+	scope := ""
+	if cred.TeamID != 0 {
+		scope = fmt.Sprintf(" bound to team %d", cred.TeamID)
+	}
+	fmt.Fprintf(env.Stdout, "Saved agent credential%s for %s to %s. Expires %s.\n", scope, target, path, cred.ExpiresAt.UTC().Format(time.RFC3339))
 	return nil
 }

@@ -131,6 +131,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 		if errors.As(err, &apiErr) && apiErr.Code == "authentication_required" {
 			fmt.Fprintln(env.Stderr, "For the CLI, run stage auth login and pass --human. For agents, use the private agent socket or a configured agent credential.")
 		}
+		if errors.As(err, &apiErr) {
+			if hint := teamHint(apiErr.Code); hint != "" {
+				fmt.Fprintln(env.Stderr, hint)
+			}
+		}
 		return 1
 	}
 }
@@ -152,9 +157,12 @@ Usage:
                                       (exit 1 unreachable or API mismatch, 3 --wait timeout)
   stage auth login --email EMAIL     sign in to the selected shared Stage server
   stage auth whoami | logout         show or revoke the saved CLI session for this address
-  stage auth agent rotate --out FILE [--target URL]
-                                      write a new 30-day agent credential to a private file
-  stage auth agent revoke            revoke your agent credential
+  stage auth teams [accept]          list your teams, or accept a team invitation (link on stdin)
+  stage auth agent rotate --out FILE [--target URL] [--team ID]
+                                      write a new 30-day agent credential to a private file; on a
+                                      Teams server it is bound to one team (--team, else your sole
+                                      team); --target may be a private agent socket (unix:///path)
+  stage auth agent revoke [--team ID] revoke your agent credential (for that team)
   stage harness [list]                the harnesses this server knows, its machine profile, and which
                                       ones can run here
   stage harness KIND [status]         KIND's connection setup on the server: state, settings, actions
@@ -360,7 +368,13 @@ Run by: a tree is run by Stage (default: roots wait for a start, other members l
 Global: --url URL (env STAGE_URL; unix:///abs/path.sock for a socket; default: the private default
         socket when a server owns it, else http://127.0.0.1:7380) --json
 Shared: --human uses the saved CLI session for the selected address.
-        Agents can set STAGE_AGENT_URL and, for network access, STAGE_AGENT_CREDENTIAL_FILE.
+        Agents can set STAGE_AGENT_URL and STAGE_AGENT_CREDENTIAL_FILE (a team-bound credential
+        uses its own address when none is selected, including a private agent socket).
+Teams:  --team ID (env STAGE_TEAM_ID) selects a team per invocation; nothing is saved on the
+        server. People: flag, else env, else the sole team. Agents act only in their credential's
+        team (a different --team is refused) or, on an agent socket, the machine's team.
+        stage auth teams [--json] lists yours; stage auth teams accept reads an invitation link
+        from stdin.
 Caller: context, creation, notes, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
@@ -377,6 +391,10 @@ type cmd struct {
 	json  bool
 	human bool
 	pos   []string
+	// teamFlag is --team on commands that select a team; teamID is the
+	// parsed selection (flag, else STAGE_TEAM_ID; zero: none).
+	teamFlag *string
+	teamID   int64
 }
 
 func newCmd(env Env, name string) *cmd {
@@ -389,6 +407,11 @@ func newCmd(env Env, name string) *cmd {
 	case "auth", "setup", "mcp", "call", "tools", "context":
 	default:
 		c.fs.BoolVar(&c.human, "human", false, "use the saved human CLI session for this address")
+	}
+	switch group {
+	case "auth", "setup", "status", "service", "install", "update", "uninstall", "version", "worker", "check":
+	default:
+		c.teamFlag = c.fs.String("team", "", "Teams v1 team ID (env "+TeamEnv+")")
 	}
 	return c
 }
@@ -424,7 +447,7 @@ func (c *cmd) parse(args []string) error {
 		}
 		rest := c.fs.Args()
 		if len(rest) == 0 {
-			return nil
+			return c.parseTeam()
 		}
 		c.pos = append(c.pos, rest[0])
 		args = rest[1:]

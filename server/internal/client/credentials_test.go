@@ -71,7 +71,7 @@ func TestBoundCredentialUsesVerifiedInstallationAndRejectsRedirect(t *testing.T)
 				target = tc.changeTarget
 			}
 			cl = cl.WithCredential(func() (Credential, error) {
-				return Credential{target, "original", store.SessionAgent, time.Now().Add(time.Hour), token}, nil
+				return Credential{Target: target, InstallationID: "original", Audience: store.SessionAgent, ExpiresAt: time.Now().Add(time.Hour), Token: token}, nil
 			})
 			_, err := cl.Projects(t.Context())
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
