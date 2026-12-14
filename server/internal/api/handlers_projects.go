@@ -194,6 +194,9 @@ type connectionAccessJSON struct {
 	Use       bool               `json:"use"`
 	Configure bool               `json:"configure"`
 	Sources   []auth.GrantSource `json:"sources"`
+	Owner     accessOwnerJSON    `json:"owner"`
+	// Shared summarizes the connection's own grants, for its owner only.
+	Shared *accessSharedJSON `json:"shared,omitempty"`
 }
 
 type connectionJSON struct {
@@ -220,7 +223,7 @@ func connectionView(v resourceView, c db.HarnessConnection) any {
 		return c
 	}
 	a := v.inv.Connections[c.ID]
-	access := connectionAccessJSON{Use: a.Use, Configure: a.Configure, Sources: a.Sources}
+	access := connectionAccessJSON{Use: a.Use, Configure: a.Configure, Sources: a.Sources, Owner: viewOwner(a.Owner), Shared: viewShared(a.Shared)}
 	if access.Sources == nil {
 		access.Sources = []auth.GrantSource{}
 	}

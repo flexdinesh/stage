@@ -13,8 +13,10 @@ import {
   removedMachineOption,
   machineTag,
   offlineGuide,
+  pairingEndedText,
   pairingPhase,
   pairingSteps,
+  pairingTeamHint,
   removePrompt,
   resumeLabel,
   resumeMachine,
@@ -279,4 +281,22 @@ test("pairing steps install the pinned worker when the server gives one, then st
   });
   assert.equal(pairingSteps({ cli: "stage-dev", install: "" }).install, null);
   assert.equal(pairingSteps({ cli: "stage-dev", install: "" }).start, "stage-dev worker service start");
+});
+
+test("Teams pairing: the sheet names the team, and a code the server no longer knows here reads as unusable, never another team's", () => {
+  assert.equal(pairingTeamHint("Red"), "It joins Red as yours, private until you share it. A computer already paired with another team joins again as a separate machine: run each team's worker under its own OS account.");
+  assert.equal(pairingEndedText(false, "Red"), "The link was not used in time. Create a new link to try again.");
+  assert.equal(pairingEndedText(true, "Red"), "This link no longer works in Red: it was revoked, expired, or created in another team. Create a new link to try again.");
+  assert.equal(pairingEndedText(true, null), "This link no longer works: it was revoked, expired, or created in another team. Create a new link to try again.");
+  // A 404 on the status poll (revoked, pruned, or another team's code) ends waiting at once.
+  assert.equal(pairingPhase({ state: "expired" }, "2026-11-22T10:05:00Z", NOW), "expired");
+});
+
+test("Teams: a connection-only machine (filled-in minimal view) has no update line, offline guide or setup", async () => {
+  const { fullMachine, connectionOnly, ownsMachine, configuresMachine } = await import("../src/lib/sharing.ts");
+  const m = fullMachine({ id: 4, label: "studio", kind: "remote", online: false, status: "offline", connections: [],
+    access: { use: false, addConnections: false, share: false, sources: [] } });
+  assert.equal(updateView(m), null, "no update state reaches a recipient");
+  assert.deepEqual([connectionOnly(m), ownsMachine(m), configuresMachine(m)], [true, false, false]);
+  assert.equal(m.lastSeenAt, null);
 });

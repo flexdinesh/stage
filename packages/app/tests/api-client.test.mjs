@@ -185,7 +185,7 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   const { api } = fakeApi(async (path, init) => {
     seen.push({ path, method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body) });
     if (init.method === "DELETE") return new Response(null, { status: 204 });
-    return Response.json({});
+    return Response.json(path === "/machines" ? { machines: [] } : {});
   });
   await api.machines();
   await api.renameMachine(2, "desk");
@@ -376,4 +376,59 @@ test("a refused team administration request neither ends the session nor recheck
   assert.equal(unauthorized, 0);
   assert.equal(denied, 0, "another team's refusal says nothing about the active team");
   session.close();
+});
+
+test("sharing calls: grants, recipients, share and revoke carry the team header and send only the subject", async () => {
+  const { platform, requests } = sessionWorld((path, init) => {
+    if (init.method === "PUT") return Response.json({ id: 9, subject: { kind: "team" } }, { status: path.startsWith("/machines") ? 201 : 200 });
+    if (init.method === "DELETE") return Response.json({ accessLoss: { teamId: 2, machineId: 4, users: [7], connections: [], affectedRuns: 0, disposition: null } });
+    return Response.json({ grants: [], recipients: [] });
+  });
+  const session = createSharedSession(platform, () => {}, () => {}, { id: 2, onDenied() {} });
+  const api = createApi(session.platform.transport);
+  await api.grants("machine", 4);
+  await api.grantRecipients("connection", 11);
+  const added = await api.putGrant("machine", 4, { kind: "team" });
+  const existing = await api.putGrant("connection", 11, { kind: "member", userId: 7, displayName: "Bob" });
+  const revoked = await api.revokeGrant("connection", 11, 9);
+  assert.deepEqual(requests.map((r) => [r.init.method, r.path, teamHeader(r), r.init.body ?? null]), [
+    ["GET", "/machines/4/grants", "2", null],
+    ["GET", "/connections/11/grants/recipients", "2", null],
+    ["PUT", "/machines/4/grants", "2", JSON.stringify({ subject: { kind: "team" } })],
+    ["PUT", "/connections/11/grants", "2", JSON.stringify({ subject: { kind: "member", userId: 7 } })],
+    ["DELETE", "/connections/11/grants/9", "2", null],
+  ]);
+  assert.equal(added.created, true);
+  assert.equal(existing.created, false, "200 means an identical grant already existed");
+  assert.deepEqual(revoked.accessLoss.users, [7]);
+  assert.ok(requests.every((r) => !r.path.startsWith("/admin") && !r.path.includes("/accounts")), "never the instance account directory");
+  session.close();
+});
+
+test("a revocation that needs a run choice keeps its affected run count on the error", async () => {
+  const { api } = fakeApi(() => Response.json({ error: "Active runs would lose access.", code: "revocation_disposition_required", affectedRuns: 2 }, { status: 409 }));
+  await assert.rejects(api.revokeGrant("machine", 4, 3), (err) =>
+    err instanceof ApiError && err.status === 409 && err.code === "revocation_disposition_required" && err.details.affectedRuns === 2);
+});
+
+test("minimal machines and connections (grants only) read with their omitted fields empty", async () => {
+  const access = { use: false, addConnections: false, share: false, sources: [], owner: { userId: 3, displayName: "Dana" } };
+  const { api } = fakeApi((path) => path === "/machines"
+    ? Response.json({ machines: [
+      { id: 4, label: "studio", kind: "remote", online: false, status: "offline", connections: [{ id: 11, harness: "codex", label: "" }], access },
+      { id: 1, label: "server", kind: "local", online: true, status: "online", lastSeenAt: null, version: "v1", os: "linux", cli: "stage", cliInferred: false,
+        createdBy: 1, createdAt: "2026-01-01T00:00:00Z", connections: [], build: null, update: null },
+    ] })
+    : Response.json({ connections: [{ id: 11, machineId: 4, harness: "codex", label: "", active: true, configured: true, retiredAt: null,
+      access: { use: true, configure: false, sources: ["connection_member"], owner: { userId: 3, displayName: "Dana" } } }] }));
+  const { machines } = await api.machines();
+  assert.deepEqual(
+    { lastSeenAt: machines[0].lastSeenAt, version: machines[0].version, os: machines[0].os, update: machines[0].update, build: machines[0].build, access: machines[0].access },
+    { lastSeenAt: null, version: null, os: null, update: null, build: null, access },
+  );
+  assert.equal(machines[1].version, "v1", "a full machine passes through unchanged");
+  assert.equal(machines[1].access, undefined, "legacy and personal machines carry no access");
+  const { connections } = await api.connections();
+  assert.deepEqual([connections[0].tasks, connections[0].bindings, connections[0].newTaskConfig, connections[0].forgottenAt, connections[0].autoComplete], [0, 0, null, null, false]);
+  assert.equal(connections[0].access.configure, false);
 });

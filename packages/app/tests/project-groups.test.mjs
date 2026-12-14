@@ -7,6 +7,7 @@ import {
   renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
+import { connectionAccessLine, fullMachine } from "../src/lib/sharing.ts";
 
 const facts = (id, over = {}) => ({ id, title: "stage", machines: ["studio"], connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
 const hintsOf = (projects) => Object.fromEntries(duplicateHints(projects));
@@ -299,4 +300,39 @@ test("a connection label shows beside harness and machine only when it names nei
   assert.equal(distinctLabel("work", "T3", "controlbox"), "work");
   // Machine not loaded yet: only the harness name can repeat.
   assert.equal(distinctLabel("controlbox", "T3", undefined), "controlbox");
+});
+
+test("Teams: project reads carry the team, and a hidden or another team's project is a 404 the client never retries elsewhere", async () => {
+  const requests = [];
+  const platform = {
+    transport: {
+      request: async (path, init) => {
+        requests.push({ path, team: new Headers(init.headers).get("Stage-Team-Id") });
+        return path === "/project-groups/9" ? Response.json({ error: "not found" }, { status: 404 }) : Response.json({ groups: [] });
+      },
+      assetUrl: (path) => path,
+      subscribe: () => ({ close() {} }),
+    },
+    links: { stageLink: (path) => path },
+    storage: { get: () => null, set() {} },
+    attention: { setNeedsInput() {} },
+  };
+  const session = createSharedSession(platform, () => {}, () => {}, { id: 2, onDenied() {} });
+  const api = createApi(session.platform.transport);
+  await api.projectGroups(new AbortController().signal);
+  await assert.rejects(api.projectGroup(9, new AbortController().signal), (err) => err.status === 404);
+  assert.deepEqual(requests, [{ path: "/project-groups?archived=all", team: "2" }, { path: "/project-groups/9", team: "2" }]);
+  session.close();
+});
+
+test("Teams: a workspace on a connection-only machine names that machine and how the viewer reaches it", () => {
+  const dana = { userId: 3, displayName: "Dana" };
+  const studio = fullMachine({ id: 4, label: "studio", kind: "remote", online: false, status: "offline", connections: [{ id: 11, harness: "codex", label: "" }],
+    access: { use: false, addConnections: false, share: false, sources: [], owner: dana } });
+  assert.deepEqual(workspaceMachines([groupMember(11, "/src/stage", "listed", 4)], [studio]), ["studio"]);
+  const viaConnection = { access: { use: true, configure: false, sources: ["connection_member"], owner: dana } };
+  assert.equal(connectionAccessLine(viaConnection, studio), "owner Dana · this connection only");
+  const viaMachine = { access: { use: true, configure: true, sources: ["machine_team"], owner: dana } };
+  assert.equal(connectionAccessLine(viaMachine, { access: { use: true, addConnections: true, share: false, sources: ["machine_team"], owner: dana } }), "owner Dana · via machine");
+  assert.equal(connectionAccessLine({}, { id: 1, label: "server" }), null, "no annotation before Teams");
 });

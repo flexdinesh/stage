@@ -147,6 +147,33 @@ type machineAccessJSON struct {
 	AddConnections bool               `json:"addConnections"`
 	Share          bool               `json:"share"`
 	Sources        []auth.GrantSource `json:"sources"`
+	Owner          accessOwnerJSON    `json:"owner"`
+	// Shared summarizes the machine's own grants, for its owner only.
+	Shared *accessSharedJSON `json:"shared,omitempty"`
+}
+
+// accessOwnerJSON is a registration's owner as every member who sees it may
+// know them (#906).
+type accessOwnerJSON struct {
+	UserID      int64  `json:"userId"`
+	DisplayName string `json:"displayName"`
+}
+
+// accessSharedJSON summarizes a resource's direct grants for its owner.
+type accessSharedJSON struct {
+	Team    bool `json:"team"`
+	Members int  `json:"members"`
+}
+
+func viewOwner(o auth.Owner) accessOwnerJSON {
+	return accessOwnerJSON{UserID: o.UserID, DisplayName: o.DisplayName}
+}
+
+func viewShared(s *auth.Sharing) *accessSharedJSON {
+	if s == nil {
+		return nil
+	}
+	return &accessSharedJSON{Team: s.Team, Members: s.Members}
 }
 
 // machineMinimalJSON is a machine seen only through grants on some of its
@@ -177,7 +204,8 @@ func (s *server) machineView(ctx context.Context, v resourceView, m db.MachineIn
 	m.Connections = conns
 	access := machineAccessJSON{Sources: []auth.GrantSource{}}
 	if a, ok := v.inv.Machines[m.ID]; ok {
-		access = machineAccessJSON{Use: a.Use, AddConnections: a.AddConnections, Share: a.Share, Sources: a.Sources}
+		access = machineAccessJSON{Use: a.Use, AddConnections: a.AddConnections, Share: a.Share, Sources: a.Sources,
+			Owner: viewOwner(a.Owner), Shared: viewShared(a.Shared)}
 		if access.Sources == nil {
 			access.Sources = []auth.GrantSource{}
 		}

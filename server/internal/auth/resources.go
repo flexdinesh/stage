@@ -44,6 +44,37 @@ type MachineAccess struct {
 	Share bool
 	// Sources are the machine-level sources (owner, machine grants).
 	Sources []GrantSource
+	// Owner is the registration's owner (#906: who to ask for access).
+	Owner Owner
+	// Shared summarizes the registration's own grants, for its owner in
+	// person only (nil otherwise).
+	Shared *Sharing
+}
+
+// Owner is a registration's owning member. DisplayName is filled by
+// Inventory.
+type Owner struct {
+	UserID      int64
+	DisplayName string
+}
+
+// Sharing summarizes a resource's direct grants for its owner: a whole-team
+// grant and the number of member grants.
+type Sharing struct {
+	Team    bool
+	Members int
+}
+
+func summarizeGrants(gs []store.ResourceGrant) *Sharing {
+	out := &Sharing{}
+	for _, g := range gs {
+		if g.GranteeUserID == nil {
+			out.Team = true
+		} else {
+			out.Members++
+		}
+	}
+	return out
 }
 
 // ConnectionAccess is an account's effective access to one connection.
@@ -55,6 +86,11 @@ type ConnectionAccess struct {
 	// Configure: change its settings and setup (owner or machine grant).
 	Configure bool
 	Sources   []GrantSource
+	// Owner is the registration's owner.
+	Owner Owner
+	// Shared summarizes the connection's own grants (not its machine's), for
+	// the owner in person only (nil otherwise).
+	Shared *Sharing
 }
 
 // Inventory is an account's effective access to its team's registrations and
@@ -160,10 +196,13 @@ func sources(gs []store.ResourceGrant, account int64, team, member GrantSource) 
 // machineAccess evaluates scope on one registration.
 func (f resourceFacts) machineAccess(scope principal.Scope, g store.Registration) MachineAccess {
 	reg := f.registration(g)
-	out := MachineAccess{MachineID: g.MachineID}
+	out := MachineAccess{MachineID: g.MachineID, Owner: Owner{UserID: g.OwnerUserID}}
 	out.AddConnections = principal.CanManageConnections(scope, reg, f.machinePolicyGrants(g.MachineID)) == nil
 	out.Use = out.AddConnections
 	out.Share = principal.CanShareMachine(scope, reg) == nil
+	if out.Share {
+		out.Shared = summarizeGrants(f.machineGrants[g.MachineID])
+	}
 	if out.Use {
 		account := int64(scope.Account())
 		if g.OwnerUserID == account {
@@ -182,6 +221,10 @@ func (f resourceFacts) connectionAccess(scope principal.Scope, c store.Connectio
 		return out
 	}
 	m := f.machineAccess(scope, g)
+	out.Owner = m.Owner
+	if m.Share {
+		out.Shared = summarizeGrants(f.connGrants[c.ConnectionID])
+	}
 	grants := f.machinePolicyGrants(c.MachineID)
 	for _, cg := range f.connGrants[c.ConnectionID] {
 		grants = append(grants, f.grant(cg, c.MachineID, c.ConnectionID))
@@ -212,7 +255,7 @@ func (f resourceFacts) inventory(scope principal.Scope) Inventory {
 		}
 		inv.Connections[id] = a
 		if _, ok := inv.Machines[c.MachineID]; !ok {
-			inv.Machines[c.MachineID] = MachineAccess{MachineID: c.MachineID}
+			inv.Machines[c.MachineID] = MachineAccess{MachineID: c.MachineID, Owner: Owner{UserID: f.regs[c.MachineID].OwnerUserID}}
 		}
 	}
 	return inv
@@ -258,11 +301,48 @@ func (s *Service) readResources(ctx context.Context, actor Actor, team int64, fn
 // connections (#895 destination filtering, #906 effective flags).
 func (s *Service) Inventory(ctx context.Context, actor Actor, team int64) (Inventory, error) {
 	var inv Inventory
-	err := s.readResources(ctx, actor, team, func(_ db.ResourceTx, scope principal.Scope, f resourceFacts) error {
+	err := s.readResources(ctx, actor, team, func(tx db.ResourceTx, scope principal.Scope, f resourceFacts) error {
 		inv = f.inventory(scope)
-		return nil
+		return ownerNames(ctx, tx.Access(), inv)
 	})
 	return inv, err
+}
+
+// ownerNames fills each owner's display name, read once per owner. An
+// account that no longer exists keeps an empty name.
+func ownerNames(ctx context.Context, r store.Access, inv Inventory) error {
+	names := map[int64]string{}
+	name := func(id int64) (string, error) {
+		if n, ok := names[id]; ok {
+			return n, nil
+		}
+		a, err := r.Account(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			err = nil
+		}
+		if err != nil {
+			return "", err
+		}
+		names[id] = a.DisplayName
+		return a.DisplayName, nil
+	}
+	for id, m := range inv.Machines {
+		n, err := name(m.Owner.UserID)
+		if err != nil {
+			return err
+		}
+		m.Owner.DisplayName = n
+		inv.Machines[id] = m
+	}
+	for id, c := range inv.Connections {
+		n, err := name(c.Owner.UserID)
+		if err != nil {
+			return err
+		}
+		c.Owner.DisplayName = n
+		inv.Connections[id] = c
+	}
+	return nil
 }
 
 // ConnectionUse is the actor's use of team's connections as a storage

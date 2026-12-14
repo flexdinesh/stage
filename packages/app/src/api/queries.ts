@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -18,6 +18,8 @@ export const keys = {
   removedMachines: ["machines", "removed"],
   enrollmentKeys: ["machines", "enrollment-keys"],
   pairing: ["pairing"],
+  /** Teams v1 sharing: `[...grants, kind, id]` and `[...grants, kind, id, "recipients"]` (owners only). */
+  grants: ["grants"],
   harnesses: ["harnesses"],
   projects: ["projects"],
   workspaces: ["workspaces"],
@@ -153,6 +155,47 @@ export function useRemoveMachine() {
         invalidateWork(qc),
       ]);
     },
+  });
+}
+
+/** A resource's own grants (owner only; `enabled` false skips the read). */
+export function useGrants(kind: GrantResourceKind, id: number, enabled = true) {
+  const api = useApi();
+  return useQuery({ queryKey: [...keys.grants, kind, id], queryFn: () => api.grants(kind, id), enabled, retry: false });
+}
+
+/** The members the owner can share a resource with. */
+export function useGrantRecipients(kind: GrantResourceKind, id: number) {
+  const api = useApi();
+  return useQuery({ queryKey: [...keys.grants, kind, id, "recipients"], queryFn: () => api.grantRecipients(kind, id), retry: false });
+}
+
+/**
+ * After a grant changes, everything access shapes refreshes: inventory, settings, project groups and destinations,
+ * workspaces, the default connection, capabilities and the grant lists.
+ */
+export function invalidateAccess(qc: QueryClient): Promise<void> {
+  return Promise.all([keys.machines, keys.connections, keys.projects, keys.workspaces, keys.preferences, keys.grants, ["capabilities"]]
+    .map((queryKey) => qc.invalidateQueries({ queryKey }))).then(() => undefined);
+}
+
+/** Share a resource with a subject; waits for the server, then refreshes what access shapes. */
+export function useShareResource() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id, subject }: { kind: GrantResourceKind; id: number; subject: GrantSubject }) => api.putGrant(kind, id, subject),
+    onSettled: () => invalidateAccess(qc),
+  });
+}
+
+/** Remove one grant (no run disposition: the session UI owns that choice). Refreshes whether it succeeds or not. */
+export function useRevokeGrant() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id, grantId }: { kind: GrantResourceKind; id: number; grantId: number }) => api.revokeGrant(kind, id, grantId),
+    onSettled: () => invalidateAccess(qc),
   });
 }
 

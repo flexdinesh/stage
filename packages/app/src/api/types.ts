@@ -577,6 +577,66 @@ export interface Machine {
   build: MachineBuild | null;
   /** A remote machine's worker update state (docs/adr/0015-worker-updates.md); null for the local machine. */
   update: MachineUpdate | null;
+  /**
+   * The caller's effective access (Teams v1 shared servers only; absent on personal and legacy servers). `use` false:
+   * reached only through connection grants, served minimally (lib/sharing.ts fills the fields it omits).
+   */
+  access?: MachineAccess;
+}
+/** Why the caller can use a machine or connection (docs/api.md "Machine and connection sharing"). */
+export type GrantSource = "owner" | "machine_team" | "machine_member" | "connection_team" | "connection_member";
+/** A registration's owning team member. */
+export interface ResourceOwner { userId: number; displayName: string }
+/** A resource's own grants, for its owner only: a whole-team grant and the number of member grants. */
+export interface ResourceSharing { team: boolean; members: number }
+export interface MachineAccess {
+  /** Every current and future connection (owner or machine grant). */
+  use: boolean;
+  /** Add, configure and list its connections (owner or machine grant). */
+  addConnections: boolean;
+  /** Grant and revoke access: the owner in person. */
+  share: boolean;
+  sources: GrantSource[];
+  owner?: ResourceOwner;
+  shared?: ResourceSharing;
+}
+export interface ConnectionAccess {
+  use: boolean;
+  /** Change its settings and setup (owner or machine grant). False: served minimally. */
+  configure: boolean;
+  sources: GrantSource[];
+  owner?: ResourceOwner;
+  shared?: ResourceSharing;
+}
+/** A machine seen only through grants on some of its connections (GET /api/machines, Teams v1). */
+export type MinimalMachine = Pick<Machine, "id" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
+/** A connection the caller may use but not configure (GET /api/connections, Teams v1). */
+export type MinimalConnection = Pick<HarnessConnection, "id" | "machineId" | "harness" | "label" | "active" | "configured" | "retiredAt"> & { access: ConnectionAccess };
+export type GrantResourceKind = "machine" | "connection";
+/** Who a grant names: the whole team, or one member. */
+export type GrantSubject = { kind: "team" } | { kind: "member"; userId: number; displayName?: string };
+/** One machine or connection grant (`GET /api/{machines|connections}/{id}/grants`, owners only). */
+export interface Grant {
+  id: number;
+  resource: { kind: GrantResourceKind; id: number };
+  machineId: number;
+  subject: GrantSubject;
+  /** legacy: the team-wide grant migrated from before Teams. */
+  origin: "explicit" | "legacy";
+  grantedBy: number | null;
+  createdAt: string;
+}
+export interface GrantList { resource: { kind: GrantResourceKind; id: number }; grants: Grant[] }
+/** A team member the owner can share with: no email, no other memberships. */
+export interface GrantRecipient { userId: number; displayName: string }
+/** A revocation's effect: only members who actually lost use. */
+export interface AccessLoss {
+  teamId: number;
+  machineId: number;
+  users: number[];
+  connections: { connectionId: number; users: number[] }[];
+  affectedRuns: number;
+  disposition: "stop" | "finish" | null;
 }
 /** A machine's OS. */
 export type MachineOS = "macos" | "linux" | "other";
@@ -705,6 +765,8 @@ export interface HarnessConnection {
   bindings: number;
   /** The model and options new tasks here start with (permission and mode empty); null = the harness default. */
   newTaskConfig: ExecutionConfig | null;
+  /** The caller's effective access (Teams v1 shared servers only). `configure` false: served minimally (no settings or counts). */
+  access?: ConnectionAccess;
 }
 /** The connection a pairing replaced. */
 export interface ReplacedConnection { id: number; label: string; tasks: number; bindings: number }
