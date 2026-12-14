@@ -162,6 +162,24 @@ func (s *Service) FullSync(ctx context.Context, skip ...int64) (Result, error) {
 	for _, id := range skip {
 		delete(connections, id)
 	}
+	return s.fullSync(ctx, connections)
+}
+
+// FullSyncOnly is FullSync over the installed connections among only (a
+// Teams request's usable connections, #895): no other connection is probed
+// or refreshed.
+func (s *Service) FullSyncOnly(ctx context.Context, only []int64) (Result, error) {
+	all := s.conns.All()
+	connections := make(map[int64]execution.Adapter, len(only))
+	for _, id := range only {
+		if a, ok := all[id]; ok {
+			connections[id] = a
+		}
+	}
+	return s.fullSync(ctx, connections)
+}
+
+func (s *Service) fullSync(ctx context.Context, connections map[int64]execution.Adapter) (Result, error) {
 	type response struct {
 		id     int64
 		result Result

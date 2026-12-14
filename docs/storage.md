@@ -20,7 +20,7 @@ that disagrees with this file updates it in the same PR.
 | [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 85; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 85 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team` and 0084 `team_scopes`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
-| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
+| [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
 | [Data copy and cutover](#data-copy-and-cutover) | as described (#406): `stage db copy` (`internal/db/datacopy` over the copy ports), cutover and rollback runbook | |
 | [Docker image and compose example](#docker-image-and-compose-example) | as described (#407) | |
 | [Legacy columns](#legacy-columns-and-compatibility-triggers) | audited (#402); load-bearing trigger logic in Go and those triggers dropped (#399, 0026); every other Drop row dropped from SQLite (#417: 0027 backfill, 0028 contract); the Postgres baseline omits them (#403); the `threads` mirror dropped on both engines (0032, #420); task and schedule `workspace` and `task_launch_bases` dropped (0034, #420); `tasks.settled_at` dropped (0035) | |
@@ -1407,6 +1407,57 @@ change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
   changes nothing. Unattributed staged rows are inaccessible to viewers
   until `SweepStaged` removes them; `CopyToTask` runs only under an
   already guarded parent.
+
+### Team catalog
+
+Teams v1 servers read projects, groups, workspace evidence, snippets and
+the default connection under the work viewer plus a **connection use**
+evaluator (#895, [api](api.md#team-catalog)). `db.WithConnectionUse` binds
+`auth.Service.ConnectionUse` (an account's effective #893 access) or
+`auth.MachineConnectionUse` (a worker machine agent: its own registration's
+connections). Without a viewer nothing is filtered or partitioned
+differently from before. No schema change: the #890 side tables carry it.
+
+- **Partitioned identity.** `WorkspaceRows` and `IdentityBindings` carry
+  the connection's team (`connection_scopes`, else the default team);
+  `Project.TeamID` comes from `project_scopes`. Identity resolution
+  (`loadIdentity`, `projectmatch`) runs per team: the same remote or
+  external ID on two machines of one team joins one group, and identical
+  evidence in two teams stays two groups. A refresh resolves only its
+  connection's team inside the commit transaction, so background scans use
+  the stored team, never a request's. New auto groups, historical
+  projects, splits and separated rows are placed in the evidence's team
+  (`PlaceProject`); a project created through the API takes the viewer's.
+- **Catalog scope.** `loadCatalogScope` rechecks the viewer
+  (`currentScope`) and evaluates connection use in the acting transaction.
+  A row is visible when its connection is in the team, not forgotten, on a
+  live registration and usable. A project is visible in its team when it
+  is manual, referenced by work, snippets or schedules, or holds a visible
+  row or usable binding; an auto group (`catalog_group`) of unshared
+  inventory stays hidden. Visible projects are trimmed to usable bindings
+  and repos. Lists, direct lookups (`visibleProject`), group members,
+  state, related IDs and activity use the same scope; another team's or a
+  hidden project is `ErrNotFound`. Disconnected machines keep their
+  projects, history and unconnected backlog work; only their rows leave.
+- **Group edits.** A preview and its confirm both rerun the scope; the
+  preview token also binds the team and viewer account, so a revoked grant
+  or another team's target voids it (`404`, never a fresh preview).
+- **Destinations.** `Store.ResolveTeamDestination(connection, selector,
+  project)` resolves an exact selector the viewer may launch to: team,
+  live registration, use, the row, then the project's group
+  (`409 destination_outside_project`). `Store.TeamConnectionUse` lists the
+  team's usable connections (sync, #898, #906).
+- **Team settings.** With a viewer, snippets read and write
+  `team_snippets` (name unique per team; a project of another team is
+  `unknown projectId`); a `legacy` row writes through to its global
+  `snippets` row. The default connection reads and writes
+  `team_default_connections`, returned only when active, in the team and
+  usable; the default team also writes the legacy preference.
+  `FollowReplacement` and `ClearDefault` keep the team row in step.
+  Notification filters stay global until #911.
+- **Caches.** Discovery state stays per connection (`syncs`, `refreshes`)
+  and harness settings per registration (`machine_id`, kind), so no cache
+  crosses teams.
 
 ## Data copy and cutover
 

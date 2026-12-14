@@ -29,11 +29,15 @@ const projectCols = `id,title,archived_at,created_at,updated_at,
  created_by_user_id,source_machine_id,
  COALESCE((SELECT json_group_array(json_object('id',a.alias_id,'title',a.title,
  'mergedAt',a.merged_at) ORDER BY a.alias_id)
- FROM project_aliases a WHERE a.project_id=projects.id),'[]')`
+ FROM project_aliases a WHERE a.project_id=projects.id),'[]'),
+ COALESCE((SELECT team_id FROM project_scopes WHERE project_id=projects.id),0),catalog_group,
+ (EXISTS (SELECT 1 FROM tasks WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM schedules WHERE project_id=projects.id)
+ OR EXISTS (SELECT 1 FROM snippets WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM team_snippets WHERE project_id=projects.id))`
 
 func scanProject(row rowScanner) (store.Project, error) {
 	var p store.Project
-	err := row.Scan(&p.ID, &p.Title, &p.ArchivedAt, &p.CreatedAt, &p.UpdatedAt, &p.LastActivityAt, &p.Bindings, &p.Origin, &p.ImportedAt, &p.Repos, &p.CreatedBy, &p.SourceMachineID, &p.Aliases)
+	err := row.Scan(&p.ID, &p.Title, &p.ArchivedAt, &p.CreatedAt, &p.UpdatedAt, &p.LastActivityAt, &p.Bindings, &p.Origin, &p.ImportedAt, &p.Repos, &p.CreatedBy, &p.SourceMachineID, &p.Aliases,
+		&p.TeamID, &p.CatalogGroup, &p.Referenced)
 	return p, notFound(err)
 }
 

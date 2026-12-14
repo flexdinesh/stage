@@ -35,4 +35,16 @@ type Snippets interface {
 	// EnsureByName returns the snippet named name, creating a global one
 	// with body when none exists (names are unique across scopes).
 	EnsureByName(ctx context.Context, name, body string) (Snippet, error)
+
+	// Team snippets (team_snippets, #895): names are unique per team. A
+	// legacy mirror's writes also apply to its global snippet, so a later
+	// reconciliation never reverts them; new rows are the team's own.
+
+	// TeamList orders the team's global snippets first, then by project
+	// title, then name.
+	TeamList(ctx context.Context, team int64) ([]Snippet, error)
+	TeamGet(ctx context.Context, team, id int64) (Snippet, error)
+	TeamCreate(ctx context.Context, team int64, p SnippetPatch) (Snippet, error)
+	TeamUpdate(ctx context.Context, team, id int64, p SnippetPatch) (Snippet, error)
+	TeamDelete(ctx context.Context, team, id int64) error
 }

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -33,6 +34,12 @@ func (s *Store) GetPreferences(ctx context.Context) (Preferences, error) {
 func getPreferences(ctx context.Context, tx store.Tx) (Preferences, error) {
 	row, err := tx.Preferences().Get(ctx, ActingUser(ctx))
 	p := Preferences{DefaultConnectionID: row.DefaultConnectionID}
+	if err == nil {
+		var ok bool
+		if p.DefaultConnectionID, ok, err = teamDefaultConnection(ctx, tx); !ok && err == nil {
+			p.DefaultConnectionID = row.DefaultConnectionID
+		}
+	}
 	// Display order (migrations append new events at the end). No saved
 	// filter reads as the default one.
 	p.NotifyEvents = make([]NotificationEvent, 0, len(NotificationEvents))
@@ -70,8 +77,20 @@ func (s *Store) SetNotifyEvents(ctx context.Context, events []NotificationEvent)
 }
 
 // SetDefaultConnection makes an active connection the one new tasks start on
-// (nil clears it). ErrInvalid for an unknown or replaced connection.
+// (nil clears it). ErrInvalid for an unknown or replaced connection. On a
+// Teams request it sets the viewer's team's default, which must be an
+// active connection of the team the caller may use now; the default team's
+// is also written to the installation preference, so reconciliation keeps
+// it.
 func (s *Store) SetDefaultConnection(ctx context.Context, id *int64) (Preferences, error) {
+	if _, ok := WorkViewerFrom(ctx); ok {
+		return write(ctx, s, func(tx store.Tx) (Preferences, error) {
+			if err := setTeamDefaultConnection(ctx, tx, id); err != nil {
+				return Preferences{}, err
+			}
+			return getPreferences(ctx, tx)
+		})
+	}
 	if id != nil && !s.ConnectionActive(*id) {
 		return Preferences{}, Invalid("Only an active connection can be the default.")
 	}
@@ -81,6 +100,68 @@ func (s *Store) SetDefaultConnection(ctx context.Context, id *int64) (Preference
 		}
 		return getPreferences(ctx, tx)
 	})
+}
+
+// teamDefaultConnection is the viewer's team's default connection when the
+// caller may use it now (ADR 0033: a default is never authority, and an
+// inaccessible one reads as none). ok false without a viewer.
+func teamDefaultConnection(ctx context.Context, tx store.Tx) (*int64, bool, error) {
+	c, err := loadCatalogScope(ctx, tx)
+	if err != nil || !c.viewer {
+		return nil, c.viewer, err
+	}
+	id, ok, err := tx.Scopes().TeamDefaultConnection(ctx, c.team)
+	if err != nil || !ok {
+		return nil, true, err
+	}
+	usable, err := usableDefault(ctx, tx, c, id)
+	if err != nil || !usable {
+		return nil, true, err
+	}
+	return &id, true, nil
+}
+
+// usableDefault: connection is active, the team's, and usable by the caller.
+func usableDefault(ctx context.Context, tx store.Tx, c catalogScope, id int64) (bool, error) {
+	team, err := tx.Scopes().ConnectionTeam(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !c.connection(team, id) {
+		return false, nil
+	}
+	conn, err := tx.Connections().Get(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && conn.Active && conn.ForgottenAt == nil, err
+}
+
+func setTeamDefaultConnection(ctx context.Context, tx store.Tx, id *int64) error {
+	c, err := loadCatalogScope(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if id != nil {
+		usable, err := usableDefault(ctx, tx, c, *id)
+		if err != nil {
+			return err
+		}
+		if !usable {
+			return Invalid("Only an active connection can be the default.")
+		}
+	}
+	if err := tx.Preferences().SetTeamDefaultConnection(ctx, c.team, id); err != nil {
+		return err
+	}
+	def, err := tx.Access().DefaultTeam(ctx)
+	if err != nil || def.ID != c.team {
+		return err
+	}
+	return tx.Preferences().SetDefaultConnection(ctx, id)
 }
 
 // AppIcon is the installation's app icon choice (docs/storage.md

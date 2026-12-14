@@ -268,7 +268,9 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
    be absent or equal.
 6. Until a product route's slice scopes its data, the route serves only the
    default team. A valid member of another team gets `403 team_forbidden`.
-   Task, tree and schedule routes are scoped ([visibility](#visibility)).
+   Task, tree and schedule routes are scoped ([visibility](#visibility)),
+   and so are projects, groups, inventory, sync, snippets and preferences
+   ([team catalog](#team-catalog)).
 
 A stream or MCP session keeps the team it was admitted with and ends when
 that membership ends. MCP tool calls run in the session's team. Background
@@ -385,6 +387,44 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
   an observed (unreported) reply and the reporter's URL are left out
   (`db.ProjectResult`). Captured handoff text and accepted snapshots stay
   byte for byte.
+
+### Team catalog
+
+Teams v1 only ([ADR 0033](adr/0033-teams-v1.md), #895,
+[storage](storage.md#team-catalog)). Legacy servers and personal mode keep
+the shared catalog unchanged.
+
+- **Converted routes.** `GET`/`POST /api/projects`, `GET`/`PATCH
+  /api/projects/{id}`, `GET /api/projects/{id}/events`, `GET
+  /api/project-groups`, `GET /api/project-groups/{id}`, `POST
+  /api/project-groups/membership`, `POST /api/sync`, `GET`/`POST
+  /api/connections/{connectionId}/workspaces`, `GET
+  /api/connections/{connectionId}/directories`, the five `/api/snippets`
+  routes, `GET /api/preferences` and `PUT
+  /api/preferences/default-connection` serve the caller's team.
+- **Grouping.** The same repo on several machines of one team is one
+  group; identical remotes or external IDs in two teams stay separate.
+- **What a member sees.** Every team project record that is manual or used
+  by work, schedules or snippets, plus groups that hold a workspace the
+  caller may use ([sharing](#machine-and-connection-sharing)). Members,
+  bindings, repos, `state`, `relatedProjectIds`, `lastActivityAt` and the
+  summary `destinations` list only rows on connections the caller may use;
+  auto groups of unshared inventory are hidden. Another team's or a hidden
+  project, group or row is `404`, on lists, direct reads, edits, events,
+  group targets and workspace-add `projectId`. A disconnected or forgotten
+  machine's projects and history stay; its rows leave.
+- **Membership edits.** Preview and confirm both recheck access. The
+  preview token binds the team and caller, so a confirm after a revoked
+  grant or a moved target is `404`, not a fresh preview.
+- **Settings.** Snippets are per team (a name is unique within a team; a
+  `projectId` from another team is `400 unknown projectId`, like a missing
+  one). The default connection is per team: `PUT` accepts only an active
+  connection of the team the caller may use (else `400`); `GET` returns it
+  only to callers who may use it, otherwise `null`. Notification filters
+  stay global until #911.
+- **Sync** probes and refreshes only the caller's usable connections.
+- **History.** Workspace-add events in a team name no workspace or
+  connection (`Added a workspace (Folder).`).
 
 ### Teams
 
@@ -877,6 +917,7 @@ Body: any of `{ "url": string | null, "publicUrl": string | null, "adminToken": 
 
 A mixed-harness sync refreshes connections independently. A partial success includes `unavailableConnections` with the IDs that could not finish. Only configured connections sync; there is no default T3 endpoint.
 Refresh workspace catalogs, organize newly discovered rows and refresh task-owned sessions. External active-session discovery belongs to the notification watcher. Sync does not sweep historical sessions. Synchronous.
+On a Teams v1 server it syncs only the caller's team connections the caller may use ([team catalog](#team-catalog)).
 
 ## Logical project groups
 

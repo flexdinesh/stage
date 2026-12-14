@@ -13,16 +13,25 @@ import (
 
 func (s *Store) ListProjects(ctx context.Context, archived string) ([]Project, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Project, error) {
+		c, err := loadCatalogScope(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		projects, err := tx.Projects().List(ctx, projectArchive(archived), false)
 		if err != nil {
 			return nil, err
 		}
+		rows, err := c.visibleRows(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		projects = c.projects(projects, rows)
 		return projects, visibleActivity(ctx, tx, projects)
 	})
 }
 
 // visibleActivity limits each project's last activity to the work ctx's
-// viewer may see (no viewer: unchanged). Project scoping itself is #895's.
+// viewer may see (no viewer: unchanged).
 func visibleActivity(ctx context.Context, tx store.Tx, projects []Project) error {
 	v := viewerFilter(ctx)
 	if v == nil || len(projects) == 0 {
@@ -60,11 +69,11 @@ func (s *Store) BoundProject(ctx context.Context, b ProjectBinding) (Project, er
 
 func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 	return read(ctx, s, func(tx store.Tx) (Project, error) {
-		canonical, err := projectID(ctx, tx, id)
+		c, err := loadCatalogScope(ctx, tx)
 		if err != nil {
 			return Project{}, err
 		}
-		p, err := tx.Projects().Get(ctx, canonical)
+		p, err := visibleProject(ctx, tx, c, id)
 		if err != nil {
 			return Project{}, err
 		}
@@ -72,6 +81,17 @@ func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 		err = visibleActivity(ctx, tx, one)
 		return one[0], err
 	})
+}
+
+// placeProject moves a project created in this transaction to team (0:
+// unscoped, keep the legacy creator's placement). Legacy creators place new
+// projects in the default team; catalog groups and Teams requests belong to
+// their row's or request's team.
+func placeProject(ctx context.Context, tx store.Tx, project, team int64) error {
+	if team == 0 {
+		return nil
+	}
+	return tx.Scopes().PlaceProject(ctx, project, team)
 }
 
 // requireProject is ErrNotFound (wrapped "project: ...") for an unknown project.
@@ -96,6 +116,12 @@ func (s *Store) InsertProject(ctx context.Context, p Project) (Project, error) {
 		id, err := tx.Projects().Insert(ctx, p.Title, ActingUser(ctx), ActingMachine(ctx))
 		if err != nil {
 			return Project{}, err
+		}
+		if v, ok := WorkViewerFrom(ctx); ok {
+			// A Teams request creates the project in its team.
+			if err := placeProject(ctx, tx, id, v.TeamID); err != nil {
+				return Project{}, err
+			}
 		}
 		for _, b := range p.Bindings {
 			b.ProjectID = id
@@ -126,14 +152,15 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, title *string, arch
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return Project{}, err
 		}
-		canonical, err := projectID(ctx, tx, id)
+		c, err := loadCatalogScope(ctx, tx)
 		if err != nil {
 			return Project{}, err
 		}
-		current, err := tx.Projects().Get(ctx, canonical)
+		current, err := visibleProject(ctx, tx, c, id)
 		if err != nil {
 			return Project{}, err
 		}
+		canonical := current.ID
 		next, archive := current.Title, current.ArchivedAt != nil
 		if title != nil {
 			next = *title
@@ -144,7 +171,7 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, title *string, arch
 		if err := tx.Projects().Update(ctx, canonical, next, archive); err != nil {
 			return Project{}, err
 		}
-		return tx.Projects().Get(ctx, canonical)
+		return visibleProject(ctx, tx, c, canonical)
 	})
 }
 

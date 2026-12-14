@@ -94,7 +94,10 @@ func (index groupingIndex) sole(key string) int64 {
 
 // organizeWorkspaces assigns only unplaced catalog rows. Existing membership
 // survives evidence changes, connection retirement and manual separation.
-func organizeWorkspaces(ctx context.Context, pr store.Projects, state identityState, connection int64) error {
+// It runs over one team's state: rows are grouped across every machine of
+// the team, independently of who asked, and new groups belong to the team.
+func organizeWorkspaces(ctx context.Context, tx store.Tx, state identityState, connection, team int64) error {
+	pr := tx.Projects()
 	index := groupIndex(state.rows)
 	// A manual binding anchors its row. An import's binding, or one a remote or
 	// local evidence match made, is the row's fallback project.
@@ -174,6 +177,9 @@ func organizeWorkspaces(ctx context.Context, pr store.Projects, state identitySt
 			if err != nil {
 				return err
 			}
+			if err := placeProject(ctx, tx, group, team); err != nil {
+				return err
+			}
 		}
 		if err := pr.SetWorkspaceGroup(ctx, row, group, attribution); err != nil {
 			return err
@@ -233,9 +239,30 @@ func groupViews(projects []Project, rows []store.StoredWorkspace) []ProjectGroup
 	return out
 }
 
+// teamGroups reads the projects and catalog rows the request sees: on a
+// Teams request, the team's projects and the rows on connections the viewer
+// may use, so members, states and related groups never count hidden rows.
+func teamGroups(ctx context.Context, tx store.Tx, archived string) ([]Project, []store.StoredWorkspace, error) {
+	c, err := loadCatalogScope(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr := tx.Projects()
+	projects, err := pr.List(ctx, projectArchive(archived), true)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := pr.WorkspaceRows(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows = c.rows(rows)
+	return c.projects(projects, rows), rows, nil
+}
+
 func (s *Store) ListProjectGroupSummaries(ctx context.Context, archived string) ([]ProjectGroupSummary, error) {
 	return read(ctx, s, func(tx store.Tx) ([]ProjectGroupSummary, error) {
-		projects, err := tx.Projects().List(ctx, projectArchive(archived), true)
+		projects, _, err := teamGroups(ctx, tx, archived)
 		if err != nil {
 			return nil, err
 		}
@@ -249,36 +276,50 @@ func (s *Store) ListProjectGroupSummaries(ctx context.Context, archived string) 
 
 func (s *Store) ListProjectGroups(ctx context.Context, archived string) ([]ProjectGroup, error) {
 	return read(ctx, s, func(tx store.Tx) ([]ProjectGroup, error) {
-		pr := tx.Projects()
-		projects, err := pr.List(ctx, projectArchive(archived), true)
+		projects, rows, err := teamGroups(ctx, tx, archived)
 		if err != nil {
 			return nil, err
 		}
-		rows, err := pr.WorkspaceRows(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return groupViews(projects, rows), nil
+		groups := groupViews(projects, rows)
+		return groups, groupActivity(ctx, tx, groups)
 	})
 }
 
 func (s *Store) GetProjectGroup(ctx context.Context, id int64) (ProjectGroup, error) {
 	return read(ctx, s, func(tx store.Tx) (ProjectGroup, error) {
-		pr := tx.Projects()
-		canonical, err := pr.CanonicalID(ctx, id)
+		c, err := loadCatalogScope(ctx, tx)
 		if err != nil {
 			return ProjectGroup{}, err
 		}
-		project, err := pr.Get(ctx, canonical)
+		project, err := visibleProject(ctx, tx, c, id)
 		if err != nil {
 			return ProjectGroup{}, err
 		}
-		rows, err := pr.WorkspaceRows(ctx)
+		rows, err := tx.Projects().WorkspaceRows(ctx)
 		if err != nil {
 			return ProjectGroup{}, err
 		}
-		return groupViews([]Project{project}, rows)[0], nil
+		groups := groupViews([]Project{project}, c.rows(rows))
+		return groups[0], groupActivity(ctx, tx, groups)
 	})
+}
+
+// groupActivity limits each group's last activity to work the viewer sees.
+func groupActivity(ctx context.Context, tx store.Tx, groups []ProjectGroup) error {
+	if _, ok := WorkViewerFrom(ctx); !ok || len(groups) == 0 {
+		return nil
+	}
+	projects := make([]Project, len(groups))
+	for i, g := range groups {
+		projects[i] = Project{ID: g.ID}
+	}
+	if err := visibleActivity(ctx, tx, projects); err != nil {
+		return err
+	}
+	for i := range groups {
+		groups[i].LastActivityAt = projects[i].LastActivityAt
+	}
+	return nil
 }
 
 type GroupEditInput struct {
@@ -330,6 +371,9 @@ func (s *Store) EditProjectGroup(ctx context.Context, in GroupEditInput) (GroupE
 			if err != nil {
 				return GroupEdit{}, err
 			}
+			if err := placeProject(ctx, tx, id, row.TeamID); err != nil {
+				return GroupEdit{}, err
+			}
 			preview.Target = &MergeSource{ID: id, Title: preview.NewTitle}
 		}
 		if err := pr.SetWorkspaceGroup(ctx, row, preview.Target.ID, WorkAttribution(ctx)); err != nil {
@@ -341,12 +385,24 @@ func (s *Store) EditProjectGroup(ctx context.Context, in GroupEditInput) (GroupE
 	})
 }
 
+// previewGroupEdit describes the edit to the request's viewer. On a Teams
+// request it is evaluated in the acting transaction: the row must be on a
+// connection of the team the viewer may use now, and the target a project
+// the viewer sees, so a confirmation after revocation is refused as absent
+// without a fresh preview. The token binds the installation, team, viewer
+// account, actor,
+// archive states, the edit and the visible members' revisions.
 func previewGroupEdit(ctx context.Context, tx store.Tx, in GroupEditInput) (GroupEdit, store.StoredWorkspace, error) {
-	pr := tx.Projects()
-	rows, err := pr.WorkspaceRows(ctx)
+	c, err := loadCatalogScope(ctx, tx)
 	if err != nil {
 		return GroupEdit{}, store.StoredWorkspace{}, err
 	}
+	pr := tx.Projects()
+	all, err := pr.WorkspaceRows(ctx)
+	if err != nil {
+		return GroupEdit{}, store.StoredWorkspace{}, err
+	}
+	rows := c.rows(all)
 	var row store.StoredWorkspace
 	for _, candidate := range rows {
 		if candidate.ConnectionID == in.ConnectionID && WorkspaceID(candidate.ConnectionID, candidate.ExternalID, candidate.Workspace.Workspace) == in.WorkspaceID {
@@ -361,20 +417,19 @@ func previewGroupEdit(ctx context.Context, tx store.Tx, in GroupEditInput) (Grou
 	if err != nil {
 		return GroupEdit{}, row, err
 	}
+	if c.viewer && source.TeamID != c.team {
+		return GroupEdit{}, row, ErrNotFound
+	}
 	var target Project
 	out := GroupEdit{Workspace: groupWorkspace(row), Source: MergeSource{ID: source.ID, Title: source.Title}}
 	if in.TargetProjectID == nil {
 		out.NewTitle = out.Workspace.Title
 	} else {
-		id, err := pr.CanonicalID(ctx, *in.TargetProjectID)
+		target, err = visibleProject(ctx, tx, c, *in.TargetProjectID)
 		if err != nil {
 			return GroupEdit{}, row, err
 		}
-		target, err = pr.Get(ctx, id)
-		if err != nil {
-			return GroupEdit{}, row, err
-		}
-		out.Target = &MergeSource{ID: id, Title: target.Title}
+		out.Target = &MergeSource{ID: target.ID, Title: target.Title}
 		if target.ID == source.ID {
 			out.Blocked = &MergeBlock{Code: "same_project", Reason: "This workspace already belongs to that group."}
 		}
@@ -394,13 +449,15 @@ func previewGroupEdit(ctx context.Context, tx store.Tx, in GroupEditInput) (Grou
 	if err != nil {
 		return GroupEdit{}, row, err
 	}
+	viewer, _ := WorkViewerFrom(ctx)
 	snapshot, err := json.Marshal(struct {
 		Installation                   string
+		Team, Account                  int64
 		Actor                          store.Actor
 		SourceArchived, TargetArchived *time.Time
 		Edit                           GroupEdit
 		Members                        []member
-	}{installation.ID, WorkAttribution(ctx).Actor, source.ArchivedAt, target.ArchivedAt, out, members})
+	}{installation.ID, c.team, viewer.AccountID, WorkAttribution(ctx).Actor, source.ArchivedAt, target.ArchivedAt, out, members})
 	if err != nil {
 		return GroupEdit{}, row, err
 	}

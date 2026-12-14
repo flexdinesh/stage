@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -59,17 +60,86 @@ type identityState struct {
 	byRef    map[workspaceRef]int
 }
 
-func loadIdentity(ctx context.Context, pr store.Projects) (identityState, error) {
-	var state identityState
+// identityRows are every catalog row, active binding and decline, before
+// partitioning by team.
+type identityRows struct {
+	rows     []store.StoredWorkspace
+	bindings []store.IdentityBinding
+	declines []store.WorkspaceDecline
+}
+
+func readIdentity(ctx context.Context, pr store.Projects) (identityRows, error) {
+	var raw identityRows
 	var err error
-	if state.rows, err = pr.WorkspaceRows(ctx); err != nil {
-		return state, err
+	if raw.rows, err = pr.WorkspaceRows(ctx); err != nil {
+		return raw, err
 	}
-	if state.bindings, err = pr.IdentityBindings(ctx); err != nil {
-		return state, err
+	if raw.bindings, err = pr.IdentityBindings(ctx); err != nil {
+		return raw, err
 	}
-	if state.declines, err = pr.WorkspaceDeclines(ctx); err != nil {
-		return state, err
+	raw.declines, err = pr.WorkspaceDeclines(ctx)
+	return raw, err
+}
+
+// teamOf is connection's stored team as the catalog records it (0 when
+// unscoped or unknown).
+func (raw identityRows) teamOf(connection int64) int64 {
+	for _, r := range raw.rows {
+		if r.ConnectionID == connection {
+			return r.TeamID
+		}
+	}
+	for _, b := range raw.bindings {
+		if b.ConnectionID == connection {
+			return b.TeamID
+		}
+	}
+	return 0
+}
+
+// teams lists the teams with catalog rows or bindings (0: unscoped).
+func (raw identityRows) teams() []int64 {
+	seen := map[int64]bool{}
+	for _, r := range raw.rows {
+		seen[r.TeamID] = true
+	}
+	for _, b := range raw.bindings {
+		seen[b.TeamID] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// loadIdentity is the identity state of connection's team: workspace
+// identity, matching and grouping never cross teams (ADR 0033, #895), so
+// identical remotes, native IDs and paths in two teams stay separate.
+func loadIdentity(ctx context.Context, pr store.Projects, connection int64) (identityState, error) {
+	raw, err := readIdentity(ctx, pr)
+	if err != nil {
+		return identityState{}, err
+	}
+	return raw.state(raw.teamOf(connection)), nil
+}
+
+// state partitions raw to team's rows, bindings and declines.
+func (raw identityRows) state(team int64) identityState {
+	var state identityState
+	connections := map[int64]bool{}
+	for _, r := range raw.rows {
+		if r.TeamID == team {
+			state.rows = append(state.rows, r)
+			connections[r.ConnectionID] = true
+		}
+	}
+	for _, b := range raw.bindings {
+		if b.TeamID == team {
+			state.bindings = append(state.bindings, b)
+			connections[b.ConnectionID] = true
+		}
+	}
+	for _, d := range raw.declines {
+		if connections[d.ConnectionID] {
+			state.declines = append(state.declines, d)
+		}
 	}
 	declined := make(map[store.WorkspaceDecline]bool, len(state.declines))
 	for _, d := range state.declines {
@@ -106,7 +176,7 @@ func loadIdentity(ctx context.Context, pr store.Projects) (identityState, error)
 			ID: b.ID, Project: b.ProjectID, Primary: b.Primary, Workspace: w, Retired: !b.ConnectionActive,
 		})
 	}
-	return state, nil
+	return state
 }
 
 func workspaceResolution(v projectmatch.Verdict) store.WorkspaceResolution {
@@ -126,10 +196,28 @@ func resolveAll(ctx context.Context, tx store.Tx) error {
 // inventory was refreshed, using the same snapshot as the legacy resolver.
 func resolveCatalog(ctx context.Context, tx store.Tx, connection int64) error {
 	pr := tx.Projects()
-	state, err := loadIdentity(ctx, pr)
+	raw, err := readIdentity(ctx, pr)
 	if err != nil {
 		return err
 	}
+	if connection != 0 {
+		team := raw.teamOf(connection)
+		state := raw.state(team)
+		if err := resolveState(ctx, pr, state); err != nil {
+			return err
+		}
+		return organizeWorkspaces(ctx, tx, state, connection, team)
+	}
+	for _, team := range raw.teams() {
+		if err := resolveState(ctx, pr, raw.state(team)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resolveState records each row's resolution within one team's state.
+func resolveState(ctx context.Context, pr store.Projects, state identityState) error {
 	resolver := projectmatch.NewResolver(state.input)
 	for i, c := range state.input.Workspaces {
 		var verdict projectmatch.Verdict
@@ -145,16 +233,16 @@ func resolveCatalog(ctx context.Context, tx store.Tx, connection int64) error {
 			return err
 		}
 	}
-	if connection != 0 {
-		return organizeWorkspaces(ctx, pr, state, connection)
-	}
 	return nil
 }
 
 // Workspaces returns the connection's currently available stored inventory.
 func (s *Store) Workspaces(ctx context.Context, connection int64) ([]Workspace, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Workspace, error) {
-		state, err := loadIdentity(ctx, tx.Projects())
+		if err := catalogConnection(ctx, tx, connection); err != nil {
+			return nil, err
+		}
+		state, err := loadIdentity(ctx, tx.Projects(), connection)
 		if err != nil {
 			return nil, err
 		}
@@ -173,12 +261,15 @@ func (s *Store) Workspaces(ctx context.Context, connection int64) ([]Workspace, 
 func (s *Store) WorkspaceCatalog(ctx context.Context, connection int64) ([]Workspace, WorkspaceRefresh, error) {
 	var refresh WorkspaceRefresh
 	rows, err := read(ctx, s, func(tx store.Tx) ([]Workspace, error) {
+		if err := catalogConnection(ctx, tx, connection); err != nil {
+			return nil, err
+		}
 		var err error
 		refresh, err = tx.Connections().WorkspaceRefresh(ctx, connection)
 		if err != nil {
 			return nil, err
 		}
-		state, err := loadIdentity(ctx, tx.Projects())
+		state, err := loadIdentity(ctx, tx.Projects(), connection)
 		if err != nil {
 			return nil, err
 		}
@@ -204,6 +295,21 @@ func (s *Store) WorkspaceCatalog(ctx context.Context, connection int64) ([]Works
 	return rows, refresh, err
 }
 
+// catalogConnection: on a Teams request, connection's catalog is readable
+// only when the connection is the viewer's team's and usable by the caller
+// now; otherwise it reads as absent.
+func catalogConnection(ctx context.Context, tx store.Tx, connection int64) error {
+	c, err := loadCatalogScope(ctx, tx)
+	if err != nil || !c.viewer {
+		return err
+	}
+	team, err := tx.Scopes().ConnectionTeam(ctx, connection)
+	if errors.Is(err, store.ErrNotFound) || err == nil && !c.connection(team, connection) {
+		return fmt.Errorf("harness connection %d: %w", connection, ErrNotFound)
+	}
+	return err
+}
+
 func (s *Store) RecordWorkspaceRefreshFailure(ctx context.Context, connection int64, failure string) error {
 	return s.e.Write(ctx, func(tx store.Tx) error {
 		return tx.Connections().RecordWorkspaceRefresh(ctx, connection, &failure)
@@ -215,10 +321,16 @@ func (s *Store) RecordWorkspaceRefreshFailure(ctx context.Context, connection in
 // (BlockedReason). Callers still check reachability and launch policy.
 func (s *Store) DestinationWorkspaces(ctx context.Context) ([]Workspace, error) {
 	return read(ctx, s, func(tx store.Tx) ([]Workspace, error) {
+		c, err := loadCatalogScope(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		rows, err := tx.Projects().WorkspaceRows(ctx)
 		if err != nil {
 			return nil, err
 		}
+		// A Teams viewer gets only its team's connections it may use.
+		rows = c.rows(rows)
 		fresh := make(map[int64]bool)
 		out := []Workspace{}
 		for _, row := range rows {
@@ -263,7 +375,7 @@ func (s *Store) SetWorkspaceDeclined(ctx context.Context, connection int64, exte
 		if err := connectionUsable(ctx, tx, connection); err != nil {
 			return err
 		}
-		state, err := loadIdentity(ctx, pr)
+		state, err := loadIdentity(ctx, pr, connection)
 		if err != nil {
 			return err
 		}
@@ -313,9 +425,16 @@ func (s *Store) ReviewWorkspaces(ctx context.Context) (WorkspaceReview, error) {
 	return read(ctx, s, func(tx store.Tx) (WorkspaceReview, error) {
 		out := WorkspaceReview{Workspaces: []ReviewWorkspace{}, Merges: []WorkspaceMergeSuggestion{}}
 		pr := tx.Projects()
-		state, err := loadIdentity(ctx, pr)
+		raw, err := readIdentity(ctx, pr)
 		if err != nil {
 			return out, err
+		}
+		var state identityState
+		for _, team := range raw.teams() {
+			if v, ok := WorkViewerFrom(ctx); ok && v.TeamID != team {
+				continue
+			}
+			state.rows = append(state.rows, raw.state(team).rows...)
 		}
 		dismissals, err := pr.MergeDismissals(ctx)
 		if err != nil {

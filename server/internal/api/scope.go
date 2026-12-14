@@ -194,7 +194,20 @@ func (a *Access) resolveTeam(ctx context.Context, r *http.Request, rt routeTeam)
 	if !rt.converted && !team.Default {
 		return ctx, auth.ErrTeamForbidden
 	}
-	return withTeam(ctx, team), nil
+	return a.withConnectionUse(withTeam(ctx, team), team), nil
+}
+
+// withConnectionUse binds the storage connection use evaluator (#895) for a
+// shared Teams request: an account's effective access, or a worker-gateway
+// machine agent's own registration. Personal mode binds none.
+func (a *Access) withConnectionUse(ctx context.Context, t requestTeam) context.Context {
+	if _, ok := credentialFrom(ctx); ok {
+		return db.WithConnectionUse(ctx, a.service.ConnectionUse(accountActor(ctx), t.ID))
+	}
+	if actor, _ := principal.From(ctx); actor.Kind == principal.Agent && actor.MachineID != 0 && actor.AccountID == 0 {
+		return db.WithConnectionUse(ctx, auth.MachineConnectionUse(t.ID, actor.MachineID))
+	}
+	return ctx
 }
 
 // verifyTeam resolves (or, for nested dispatch, rechecks) the team of the

@@ -26,6 +26,9 @@ type Preferences interface {
 	Get(ctx context.Context, userID int64) (PreferencesRow, error)
 	SetNotifyEvents(ctx context.Context, userID int64, events []string) error
 	SetDefaultConnection(ctx context.Context, id *int64) error
+	// SetTeamDefaultConnection stores team's own default connection (nil
+	// clears it). The connection must be the team's.
+	SetTeamDefaultConnection(ctx context.Context, team int64, id *int64) error
 	AppIcon(ctx context.Context) (AppIconRow, error)
 	SetAppIcon(ctx context.Context, icon AppIconRow) error
 	// AppNameSuffix is the optional app name suffix ("" names the app
