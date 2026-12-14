@@ -1,6 +1,7 @@
 // Navigation destinations shared by the shell (components/Layout.tsx, components/SettingsMenu.tsx) and the pages that list them.
 
-import { IconAdmin, IconFolder, IconSettings, IconSnippets } from "./icons.tsx";
+import { adminLinks, type AdminLink, type AdminScope } from "../lib/adminAccess.ts";
+import { IconAdmin, IconFolder, IconInstance, IconSettings, IconSnippets } from "./icons.tsx";
 import type { IconComponent } from "./ui.tsx";
 
 export interface Destination {
@@ -18,12 +19,20 @@ const SETTINGS_DESTINATIONS: readonly Destination[] = [
 /** Pages behind the phone tab bar's More tab; More stays highlighted on each. Projects leads: the phone has no sidebar list. */
 const MORE_DESTINATIONS: readonly Destination[] = [{ to: "/projects", label: "Projects", icon: IconFolder }, ...SETTINGS_DESTINATIONS];
 
-const ADMIN_DESTINATION: Destination = { to: "/admin", label: "Admin", icon: IconAdmin };
+/** Administration links, each shown only to someone who may open it (lib/adminAccess.ts). */
+const ADMIN_DESTINATIONS: Record<AdminLink, Destination> = {
+  team: { to: "/team", label: "Manage team", icon: IconAdmin },
+  instance: { to: "/admin", label: "Instance Admin", icon: IconInstance },
+  admin: { to: "/admin", label: "Admin", icon: IconAdmin },
+};
 
-export function settingsDestinations(admin: boolean): readonly Destination[] {
-  return admin ? [...SETTINGS_DESTINATIONS, ADMIN_DESTINATION] : SETTINGS_DESTINATIONS;
+const withAdmin = (base: readonly Destination[], scope: AdminScope): readonly Destination[] =>
+  [...base, ...adminLinks(scope).map((link) => ADMIN_DESTINATIONS[link])];
+
+export function settingsDestinations(scope: AdminScope): readonly Destination[] {
+  return withAdmin(SETTINGS_DESTINATIONS, scope);
 }
 
-export function moreDestinations(admin: boolean): readonly Destination[] {
-  return admin ? [...MORE_DESTINATIONS, ADMIN_DESTINATION] : MORE_DESTINATIONS;
+export function moreDestinations(scope: AdminScope): readonly Destination[] {
+  return withAdmin(MORE_DESTINATIONS, scope);
 }

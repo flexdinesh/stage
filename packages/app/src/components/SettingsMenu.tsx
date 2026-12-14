@@ -1,7 +1,7 @@
 import { NavLink } from "react-router";
 import { statusBadge } from "../lib/status.ts";
 import { THEMES, useTheme } from "../lib/theme.ts";
-import { useIsAdmin } from "./access/SessionContext.ts";
+import { useAdminScope } from "./access/SessionContext.ts";
 import { settingsDestinations } from "./destinations.ts";
 import { IconCog } from "./icons.tsx";
 import { StatusPanel, useStatus } from "./StatusRow.tsx";
@@ -11,14 +11,14 @@ const THEME_OPTIONS = THEMES.map((theme) => ({ value: theme, label: theme }));
 
 /**
  * Sidebar bottom-row settings menu: a cog that opens a panel above the row with the settings links (Settings,
- * Snippets, Admin for admins), the live Status section and the Theme control. The cog carries a corner badge in the
+ * Snippets, then Team and Instance Admin, or Admin, for those who administer), the live Status section and the Theme control. The cog carries a corner badge in the
  * worst tone while a connection has a problem; its name and title add the status sentence then. The wrapper stays
  * static so the panel anchors to the row (the nearest positioned ancestor).
  */
 export function SettingsMenu() {
   const { row, details } = useStatus();
   const { theme, setTheme } = useTheme();
-  const admin = useIsAdmin();
+  const admin = useAdminScope();
   const popover = usePopover();
   const badge = statusBadge(row);
   const label = badge === null ? "Settings" : `Settings: ${row.text}`;

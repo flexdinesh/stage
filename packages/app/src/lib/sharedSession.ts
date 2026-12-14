@@ -29,7 +29,7 @@ async function errorCodeOf(response: Response): Promise<string | null> {
 }
 
 /** Account and instance routes an account-only view may reach: none of them reads or honors a team. */
-const ACCOUNT_ONLY = /^\/(?:auth\/|me(?:$|\?)|account(?:\/|$|\?)|admin\/(?:accounts|invitations)(?:\/|$|\?)|teams(?:$|\?))/;
+const ACCOUNT_ONLY = /^\/(?:auth\/|me(?:$|\?)|account(?:\/|$|\?)|admin\/(?:accounts|invitations|teams)(?:\/|$|\?)|teams(?:$|\?))/;
 
 /**
  * One authenticated view owns all of its requests, streams, query data and private view preferences. `scope` binds

@@ -325,6 +325,18 @@ identity.
   from an instance admin); a global disable refuses a team's last active
   admin, so an instance admin cannot disable a sole team admin until the
   team has another; team audit rows record the team (migration 0083).
+- **Landed in #905** (shared app, [api.md](../api.md#teams)): Manage team
+  (`/team/people`, `/team/invitations`) for the active team's admins and
+  Instance Admin (`/admin`: Teams, People, Invitations) for instance
+  admins, each guarded before any read and otherwise Access unavailable.
+  Decisions taken there: setup inspect names the default team on a Teams
+  server so the claimant sees what they will administer; the invitation
+  secret is held above the per-team routers so inline sign-in keeps it;
+  existing accounts accept explicitly after signing in as the invited
+  address, and a different signed-in account signs out first; a sole
+  active Team Admin's demote and remove controls are hidden, and the
+  server's `last_team_admin` answer refreshes the rows; account reset and
+  disable stay instance-only.
 
 ### Migration order and backfill ownership
 

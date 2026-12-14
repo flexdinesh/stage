@@ -1,52 +1,55 @@
 import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { Navigate } from "react-router";
 import type { Account, Invitation } from "../api/types.ts";
+import { AccessUnavailable, LoadMore, PAGE_SIZE, nextPage } from "../components/access/AdminParts.tsx";
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
-import { useSharedAccount } from "../components/access/SessionContext.ts";
-import { Alert, Button, Chip, ConfirmInline, EmptyState, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, TabNav, type ChipTone } from "../components/ui.tsx";
+import { useAdminScope, useSharedAccount } from "../components/access/SessionContext.ts";
+import { Button, Chip, ConfirmInline, EmptyState, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, TabNav, type ChipTone } from "../components/ui.tsx";
+import { adminHome, canOpen } from "../lib/adminAccess.ts";
 import { dateTime } from "../lib/format.ts";
 import { useApi } from "../platform/context.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 const PEOPLE = ["admin", "people"];
 const INVITATIONS = ["admin", "invitations"];
-const PAGE_SIZE = 30;
 const ADMIN_TABS = [
   { to: "/admin/people", label: "People" },
   { to: "/admin/invitations", label: "Invitations" },
 ];
+const INSTANCE_TABS = [{ to: "/admin/teams", label: "Teams" }, ...ADMIN_TABS];
 
-function AdminPage({ title, children }: { title: string; children: ReactNode }) {
+/** Instance administration's frame: Admin before Teams v1, Instance Admin with it. Guards before anything is fetched. */
+export function AdminFrame({ title, area = "accounts", children }: { title: string; area?: "accounts" | "teams"; children: ReactNode }) {
   const shared = useSharedAccount();
+  const scope = useAdminScope();
   if (shared === null) return <NotFoundPage />;
-  if (shared.account.role !== "admin") {
+  const teams = shared.instanceAdmin !== null;
+  if (!canOpen(scope, area)) {
     return (
-      <>
-        <PageHeader title="Access forbidden" />
-        <Alert tone="bad">You need to be a Stage admin to open this page.</Alert>
-      </>
+      <AccessUnavailable>
+        {teams ? "Only an Instance Admin can open Instance Admin." : "Only a Stage admin can open Admin."}
+      </AccessUnavailable>
     );
   }
+  const heading = teams ? "Instance Admin" : "Admin";
   return (
     <>
-      <PageHeader title="Admin" name={`${title} · Admin`} />
-      <TabNav label="Admin" items={ADMIN_TABS} className="mb-4" />
+      <PageHeader title={heading} name={`${title} · ${heading}`} />
+      <TabNav label={heading} items={teams ? INSTANCE_TABS : ADMIN_TABS} className="mb-4" />
       <div className="flex max-w-[880px] flex-col gap-3.5">{children}</div>
     </>
   );
 }
 
-function nextPage(rows: readonly { id: number }[]): number | undefined {
-  return rows.length === PAGE_SIZE ? rows.at(-1)?.id : undefined;
-}
-
-function LoadMore({ more, pending, load }: { more: boolean; pending: boolean; load: () => void }) {
-  return more ? (
-    <div className="border-t border-line p-3">
-      <Button busy={pending} onClick={load}>Load more</Button>
-    </div>
-  ) : null;
+/** `/admin`: Teams for an Instance Admin, People before Teams v1. */
+export function AdminHomePage() {
+  const shared = useSharedAccount();
+  const scope = useAdminScope();
+  if (shared === null) return <NotFoundPage />;
+  if (!canOpen(scope, "accounts")) return <AdminFrame title="Admin">{null}</AdminFrame>;
+  return <Navigate to={adminHome(scope)} replace />;
 }
 
 type PersonChange = "promote" | "demote" | "disable" | "reset";
@@ -58,6 +61,14 @@ const PERSON_CHANGE = {
   reset: { label: "Create reset link", description: "Share the new link privately with this member. Any earlier reset link will stop working." },
 };
 
+/** Teams v1: the instance role is Instance Admin, separate from any team role; disabling an account ends it in every team. */
+const INSTANCE_CHANGE: typeof PERSON_CHANGE = {
+  promote: { label: "Make Instance Admin", description: "They’ll be able to create teams, manage accounts and issue instance invitations. It gives no access to a team’s work." },
+  demote: { label: "Remove Instance Admin", description: "They’ll keep their team memberships and lose access to Instance Admin." },
+  disable: { label: "Disable account", description: "Their sessions and agent credentials will be revoked immediately, in every team." },
+  reset: { label: "Create reset link", description: "Share the new link privately with this person. Any earlier reset link will stop working." },
+};
+
 function PersonRow({ person, lastAdmin, current, onReset }: {
   person: Account;
   lastAdmin: boolean;
@@ -67,6 +78,8 @@ function PersonRow({ person, lastAdmin, current, onReset }: {
   const api = useApi();
   const qc = useQueryClient();
   const shared = useSharedAccount();
+  const legacy = shared?.instanceAdmin === null;
+  const text = legacy ? PERSON_CHANGE : INSTANCE_CHANGE;
   const [pending, setPending] = useState<PersonChange | null>(null);
   const change = useMutation({
     mutationFn: async (action: PersonChange) => {
@@ -95,23 +108,23 @@ function PersonRow({ person, lastAdmin, current, onReset }: {
           <p className="text-small font-medium [overflow-wrap:anywhere]">{person.displayName}{current ? <span className="text-muted"> (you)</span> : null}</p>
           <p className="text-small text-muted [overflow-wrap:anywhere]">{person.email ?? "No email"}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Meta>{person.role === "admin" ? "Admin" : "Member"}</Meta>
+            <Meta>{person.role === "admin" ? legacy ? "Admin" : "Instance Admin" : legacy ? "Member" : "Account"}</Meta>
             <Chip tone={person.status === "active" ? "ok" : "idle"}>{person.status === "active" ? "Active" : "Disabled"}</Chip>
           </div>
         </div>
         {person.status === "active" && pending === null && !lastAdmin ? (
           <div className="flex flex-wrap gap-2 md:justify-end">
-            <Button small onClick={() => ask(roleAction)}>{PERSON_CHANGE[roleAction].label}</Button>
+            <Button small onClick={() => ask(roleAction)}>{text[roleAction].label}</Button>
             {person.role === "member" ? <Button small onClick={() => ask("reset")}>Create reset link</Button> : null}
-            <Button small onClick={() => ask("disable")}>Disable access</Button>
+            <Button small onClick={() => ask("disable")}>{text.disable.label}</Button>
           </div>
         ) : null}
-        {lastAdmin ? <Meta>Last active admin</Meta> : null}
+        {lastAdmin ? <Meta>{legacy ? "Last active admin" : "Last Instance Admin"}</Meta> : null}
       </div>
       {pending === null ? null : (
-        <ConfirmInline confirmLabel={PERSON_CHANGE[pending].label} onConfirm={() => change.mutate(pending)}
+        <ConfirmInline confirmLabel={text[pending].label} onConfirm={() => change.mutate(pending)}
           onCancel={() => setPending(null)} danger={pending === "disable"} busy={change.isPending} stackActionsOnPhone>
-          <span className="[overflow-wrap:anywhere]">{person.email ?? person.displayName}. {PERSON_CHANGE[pending].description}</span>
+          <span className="[overflow-wrap:anywhere]">{person.email ?? person.displayName}. {text[pending].description}</span>
         </ConfirmInline>
       )}
       <FormProblem error={change.error} />
@@ -214,6 +227,7 @@ function InviteRow({ invite, inviter, onReplace }: { invite: Invitation; inviter
 
 function Invitations() {
   const api = useApi();
+  const teams = typeof useSharedAccount()?.instanceAdmin === "boolean";
   const qc = useQueryClient();
   const [secret, setSecret] = useState<IssuedSecret | null>(null);
   const invites = useInfiniteQuery({
@@ -241,7 +255,11 @@ function Invitations() {
     <>
       <Panel title="Invite someone">
         <div className="flex flex-col gap-3">
-          <Muted>Create a single-use link to send in a private message or email.</Muted>
+          <Muted>
+            {teams
+              ? "Create a single-use link for someone new. They join the default team as a Member. Team Admins invite people to their own teams."
+              : "Create a single-use link to send in a private message or email."}
+          </Muted>
           <form onSubmit={form.submit} aria-busy={form.pending} className="flex max-w-md flex-col gap-3">
             <EmailField recipient />
             <FormProblem error={form.error} />
@@ -268,9 +286,9 @@ function Invitations() {
 }
 
 export function AdminPeoplePage() {
-  return <AdminPage title="People"><People /></AdminPage>;
+  return <AdminFrame title="People"><People /></AdminFrame>;
 }
 
 export function AdminInvitationsPage() {
-  return <AdminPage title="Invitations"><Invitations /></AdminPage>;
+  return <AdminFrame title="Invitations"><Invitations /></AdminFrame>;
 }

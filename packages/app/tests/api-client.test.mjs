@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError } from "../src/api/client.ts";
+import { ApiError, createApi } from "../src/api/client.ts";
+import { createSharedSession } from "../src/lib/sharedSession.ts";
 import { fakeApi } from "./fake-transport.mjs";
 
 test("JSON requests send Accept and Content-Type and return the parsed body", async () => {
@@ -270,4 +271,109 @@ test("harness setup calls: local routes stay, forMachine drives a remote machine
 test("a remote machine that cannot answer surfaces 503 with its code", async () => {
   const { api } = fakeApi(async () => Response.json({ error: "This machine is offline", code: "machine_offline" }, { status: 503 }));
   await assert.rejects(api.forMachine(3).harnessStatus("t3"), (e) => e instanceof ApiError && e.status === 503 && e.code === "machine_offline");
+});
+
+test("Teams v1 administration calls name the team in the path and send only their own fields", async () => {
+  const seen = [];
+  const { api } = fakeApi(async (path, init) => {
+    seen.push({ path, method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    return init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({});
+  });
+  await api.teamMembers(2);
+  await api.setMemberRole(2, 7, "admin");
+  await api.removeMember(2, 7);
+  await api.teamInvitations(2, 30, 41);
+  await api.inviteTeamMember(2, "new@x.test", "member");
+  await api.replaceTeamInvite(2, 41);
+  await api.revokeTeamInvite(2, 41);
+  await api.adminTeams(30);
+  await api.createTeam("Blue");
+  await api.firstAdminInvitations(9, 30);
+  await api.inviteFirstAdmin(9, "lead@x.test");
+  await api.replaceFirstAdminInvite(9, 3);
+  await api.revokeFirstAdminInvite(9, 3);
+  await api.acceptTeamInvite("secret");
+  assert.deepEqual(seen, [
+    { path: "/teams/2/members", method: "GET", body: undefined },
+    { path: "/teams/2/members/7", method: "PATCH", body: { role: "admin" } },
+    { path: "/teams/2/members/7", method: "DELETE", body: undefined },
+    { path: "/teams/2/invitations?limit=30&beforeId=41", method: "GET", body: undefined },
+    { path: "/teams/2/invitations", method: "POST", body: { email: "new@x.test", role: "member" } },
+    { path: "/teams/2/invitations/41/replace", method: "POST", body: undefined },
+    { path: "/teams/2/invitations/41", method: "DELETE", body: undefined },
+    { path: "/admin/teams?limit=30", method: "GET", body: undefined },
+    { path: "/admin/teams", method: "POST", body: { name: "Blue" } },
+    { path: "/admin/teams/9/first-admin-invitations?limit=30", method: "GET", body: undefined },
+    { path: "/admin/teams/9/first-admin-invitations", method: "POST", body: { email: "lead@x.test" } },
+    { path: "/admin/teams/9/first-admin-invitations/3/replace", method: "POST", body: undefined },
+    { path: "/admin/teams/9/first-admin-invitations/3", method: "DELETE", body: undefined },
+    { path: "/auth/invite/accept", method: "POST", body: { token: "secret" } },
+  ]);
+});
+
+test("the last Team Admin refusal reaches the caller with its code", async () => {
+  const { api } = fakeApi(async () => Response.json({ error: "A team needs an active admin.", code: "last_team_admin" }, { status: 409 }));
+  await assert.rejects(api.setMemberRole(2, 7, "member"), (err) => err instanceof ApiError && err.status === 409 && err.code === "last_team_admin");
+});
+
+function sessionWorld(respond = () => Response.json({})) {
+  const requests = [];
+  const platform = {
+    transport: {
+      request: async (path, init) => { requests.push({ path, init }); return respond(path, init); },
+      assetUrl: (path) => `/api${path}`,
+      subscribe: () => ({ close() {} }),
+    },
+    links: { stageLink: (path) => path },
+    storage: { get: () => null, set() {} },
+    attention: { setNeedsInput() {} },
+  };
+  return { platform, requests };
+}
+
+const teamHeader = (request) => new Headers(request.init.headers).get("Stage-Team-Id");
+
+test("a team-bound session leaves the header off team administration and instance routes", async () => {
+  const { platform, requests } = sessionWorld();
+  const session = createSharedSession(platform, () => {}, () => {}, { id: 2, onDenied() {} });
+  const api = createApi(session.platform.transport);
+  await api.teamMembers(2);
+  await api.inviteTeamMember(2, "x@x.test", "member");
+  await api.adminTeams(30);
+  await api.firstAdminInvitations(9, 30);
+  await api.tasks({});
+  assert.deepEqual(requests.map(teamHeader), [null, null, null, null, "2"]);
+  session.close();
+});
+
+test("an account-only session reaches instance team routes but never a team's members or invitations", async () => {
+  const { platform, requests } = sessionWorld();
+  const session = createSharedSession(platform, () => {}, () => {}, "account");
+  const api = createApi(session.platform.transport);
+  await api.adminTeams(30);
+  await api.createTeam("Blue");
+  await api.firstAdminInvitations(9, 30);
+  await api.inviteFirstAdmin(9, "lead@x.test");
+  await api.accounts(30);
+  await api.invitations(30);
+  await assert.rejects(api.teamMembers(2), (err) => err instanceof ApiError && err.code === "team_required");
+  await assert.rejects(api.teamInvitations(2, 30), (err) => err instanceof ApiError && err.code === "team_required");
+  assert.deepEqual(requests.map((r) => r.path), [
+    "/admin/teams?limit=30", "/admin/teams", "/admin/teams/9/first-admin-invitations?limit=30",
+    "/admin/teams/9/first-admin-invitations", "/admin/accounts?limit=30", "/admin/invitations?limit=30",
+  ]);
+  session.close();
+});
+
+test("a refused team administration request neither ends the session nor rechecks the active team", async () => {
+  let unauthorized = 0;
+  let denied = 0;
+  const { platform } = sessionWorld(() => Response.json({ error: "no", code: "team_forbidden" }, { status: 403 }));
+  const session = createSharedSession(platform, () => unauthorized++, () => {}, { id: 2, onDenied: () => denied++ });
+  const api = createApi(session.platform.transport);
+  await assert.rejects(api.teamMembers(5));
+  await assert.rejects(api.firstAdminInvitations(9, 30), "an activated team closes its first-admin routes");
+  assert.equal(unauthorized, 0);
+  assert.equal(denied, 0, "another team's refusal says nothing about the active team");
+  session.close();
 });

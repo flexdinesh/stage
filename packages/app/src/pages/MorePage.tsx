@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { moreDestinations } from "../components/destinations.ts";
-import { useIsAdmin } from "../components/access/SessionContext.ts";
+import { useAdminScope } from "../components/access/SessionContext.ts";
 import { IconStep } from "../components/icons.tsx";
 import { StatusPanel, useStatus } from "../components/StatusRow.tsx";
 import { MoreTeamRow, useTeamSwitcher } from "../components/TeamSwitcher.tsx";
@@ -12,7 +12,7 @@ const THEME_OPTIONS = THEMES.map((theme) => ({ value: theme, label: theme }));
 export function MorePage() {
   const { theme, setTheme } = useTheme();
   const { row, details } = useStatus();
-  const admin = useIsAdmin();
+  const admin = useAdminScope();
   const team = useTeamSwitcher();
 
   return (

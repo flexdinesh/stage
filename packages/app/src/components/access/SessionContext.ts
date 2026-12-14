@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
-import type { Account, TeamMembership } from "../../api/types.ts";
+import type { Account, GrantKind, TeamMembership, TeamRole } from "../../api/types.ts";
 import type { Access } from "../../lib/accessState.ts";
+import { adminScope, type AdminScope } from "../../lib/adminAccess.ts";
 
 interface SharedAccount {
   account: Account;
@@ -32,6 +33,13 @@ export const ActiveTeamContext = createContext<ActiveTeam | null>(null);
 /** The reusable active-team boundary: screens that scope by team read it; null means no team UI. */
 export const useActiveTeam = () => useContext(ActiveTeamContext);
 
+/** What this view may administer: hides controls and guards direct routes (the server decides every request). */
+export function useAdminScope(): AdminScope {
+  const shared = useSharedAccount();
+  const active = useActiveTeam();
+  return adminScope({ role: shared?.account.role ?? null, instanceAdmin: shared?.instanceAdmin ?? null, team: active?.team ?? null });
+}
+
 /** Account and administration pages render without team work while no team is selected. */
 export const AccountOnlyContext = createContext(false);
 export const useAccountOnly = () => useContext(AccountOnlyContext);
@@ -45,6 +53,8 @@ export interface AccessControls {
   confirmSwitch: () => void;
   dismiss: () => void;
   retry: () => void;
+  /** Enter a team just joined (null: the only membership), after refreshing the memberships. */
+  join: (id: number | null) => void;
 }
 
 export const AccessContext = createContext<{ view: Access; controls: AccessControls } | null>(null);
@@ -54,3 +64,30 @@ export function useAccess() {
   if (access === null) throw new Error("AccessRoot missing: render the router through StageApp");
   return access;
 }
+
+/**
+ * A single-use link's secret, held above every router so it survives inline sign-in, the identity recheck and the
+ * router swap into a team. `joined` is the membership an accepted invitation created (its team is null for a new
+ * account: its only membership). A released hold keeps no secret and only marks the screen as leaving.
+ */
+export interface HeldGrant {
+  kind: GrantKind;
+  token: string;
+  joined: { teamId: number | null; teamName: string; role: TeamRole } | null;
+  released: boolean;
+}
+
+export interface GrantHold {
+  held: HeldGrant | null;
+  /** A link's fragment was read: replaces any earlier held link. */
+  capture: (kind: GrantKind, token: string) => void;
+  markJoined: (joined: NonNullable<HeldGrant["joined"]>) => void;
+  /** Forget the secret now (completed, dismissed or abandoned); the screen stays blank while it navigates away. */
+  release: () => void;
+  /** The gate left the link's route: drop a released or spent hold. */
+  forget: () => void;
+}
+
+const noop = () => {};
+export const GrantHoldContext = createContext<GrantHold>({ held: null, capture: noop, markJoined: noop, release: noop, forget: noop });
+export const useGrantHold = () => useContext(GrantHoldContext);
