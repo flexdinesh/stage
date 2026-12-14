@@ -248,7 +248,7 @@ export function TaskRow({
   const [firstNeed] = task.needs;
   const blockedOn = outcome === null && isWaiting(task) && firstNeed !== undefined ? `blocked on #${firstNeed}${task.needs.length > 1 ? ` +${task.needs.length - 1}` : ""}` : null;
   const treeTitle = treeLink === null ? "" : `In tree: ${task.treeTitle ?? treeLink}. Open it with this task selected`;
-  const privateMark = privateWord(task);
+  const privateMark = privateWord(task, teams);
 
   return (
     <div

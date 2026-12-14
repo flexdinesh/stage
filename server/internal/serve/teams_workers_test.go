@@ -95,7 +95,7 @@ func TestTeamsTwoWorkersOnOneHost(t *testing.T) {
 	c.PublicURL = origin
 	c.MultiUser = new(true)
 	output := &syncBuffer{}
-	startSharedOwnerWith(t, serve.RunTeams, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: newT3()}})
+	startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: newT3()}})
 	owner, ada := browserClient(t, proxy), browserClient(t, proxy)
 	claimBrowser(t, owner, origin, output.String())
 	send := func(h *http.Client, method, path string, headers http.Header, body string, want int, out any) {

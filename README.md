@@ -61,7 +61,7 @@ Then open Settings > Connections and connect the harnesses you use: Claude Code 
 
 ## Share a Stage server
 
-Stage starts in personal mode. Anyone who can reach a personal listener on your trusted network can operate it. To share one workspace with named accounts, set `STAGE_MULTI_USER=1` and put Stage behind HTTPS with a private upstream. The first admin claims the installation, then copies single-use invites for trusted members. Members can run code wherever the workspace's harnesses permit. [Set up shared access](https://stage.hoplabs.dev/docs/usage/server#enable-shared-access)
+Stage starts in personal mode. Anyone who can reach a personal listener on your trusted network can operate it. To share one server with named accounts in isolated teams, set `STAGE_MULTI_USER=1` and put Stage behind HTTPS with a private upstream. The first admin claims the installation, becoming instance admin and admin of the default team, then invites people. Work is Team or Private, each machine belongs to the person who paired it and is shared deliberately, and a run's live session stays with whoever started it. [Set up shared access](https://stage.hoplabs.dev/docs/usage/server#enable-shared-access) · [Teams](https://stage.hoplabs.dev/docs/guides/teams)
 
 ## For agents
 

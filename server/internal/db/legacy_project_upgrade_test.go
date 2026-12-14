@@ -176,8 +176,9 @@ func checkUpgradedProjectHistory(t *testing.T, s *Store) {
 }
 
 // checkUpgradedScopes: the upgraded installation maps to the default team
-// with nothing quarantined; the paired worker is a legacy registration of
-// user 1 with its one legacy team-wide grant; reconciliation changes nothing.
+// with nothing quarantined (migration 0088 stamped its marker, which it
+// refuses to do over a blocking unscoped row); the paired worker is a
+// legacy registration of user 1 with its one legacy team-wide grant.
 func checkUpgradedScopes(t *testing.T, engine store.Engine, s *Store) {
 	t.Helper()
 	ctx := t.Context()
@@ -190,20 +191,12 @@ func checkUpgradedScopes(t *testing.T, engine store.Engine, s *Store) {
 		if err != nil || len(grants) != 1 || grants[0].GranteeUserID != nil || grants[0].Origin != store.GrantLegacy || grants[0].TeamID != reg.TeamID {
 			t.Fatalf("worker grants = %+v, %v", grants, err)
 		}
+		at, err := tx.Access().TeamsReconciledAt(ctx)
+		if err != nil || at == nil {
+			t.Fatalf("teams cutover marker = %v, %v", at, err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
-	}
-	rep, err := s.ReconcileTeamScopes(ctx, time.Date(2026, 11, 27, 0, 30, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for phase, n := range rep.Changed {
-		if n != 0 {
-			t.Errorf("reconciliation changed %d rows in %s after the upgrade", n, phase)
-		}
-	}
-	if rep.QuarantinedTotal() != 0 {
-		t.Fatalf("upgrade quarantined %+v", rep.Quarantined)
 	}
 }

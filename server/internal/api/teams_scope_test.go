@@ -13,11 +13,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
-// teamsEnv is a claimed shared server that selected Teams v1 (or legacy):
-// the owner is instance admin and default team admin.
+// teamsEnv is a claimed shared server: the owner is instance admin and
+// default team admin.
 type teamsEnv struct {
 	*env
 	auth  *auth.Service
@@ -26,18 +25,15 @@ type teamsEnv struct {
 	deps  *api.Deps
 }
 
-func newTeamsEnv(t *testing.T, teams rollout.Teams, opts ...func(*api.Deps)) *teamsEnv {
+func newTeamsEnv(t *testing.T, opts ...func(*api.Deps)) *teamsEnv {
 	t.Helper()
 	ctx := t.Context()
 	te := &teamsEnv{}
-	te.env = newEnvRollout(t, teams, nil, append(opts, func(d *api.Deps) {
+	te.env = newEnvOn(t, true, nil, append(opts, func(d *api.Deps) {
 		te.deps = d
-		d.Teams = teams
-		te.auth = auth.New(d.Store, notificationOrigin, nil, teams)
-		if teams.Enabled() {
-			// serve.run wires start authorization the same way (#898).
-			d.Engine.Coordinator.StartAccess = te.auth.StartAccess
-		}
+		te.auth = auth.New(d.Store, notificationOrigin, nil)
+		// serve.Run wires start authorization the same way (#898).
+		d.Engine.Coordinator.StartAccess = te.auth.StartAccess
 		on := true
 		_, link, err := te.auth.Start(ctx, &on)
 		if err != nil {
@@ -131,7 +127,7 @@ func (te *teamsEnv) member(t *testing.T, inviter, invitePath, email, role string
 // ambiguous selectors, unconverted product routes, team administration,
 // invitation acceptance, team-bound agent credentials and removal.
 func TestTeamsRequestScope(t *testing.T) {
-	te := newTeamsEnv(t, rollout.EnableTeams())
+	te := newTeamsEnv(t)
 	owner := te.owner.Token.Reveal()
 	def := te.def
 	p, err := te.store.InsertProject(t.Context(), db.Project{Title: "Teams"})
@@ -296,27 +292,76 @@ func accountID(t *testing.T, te *teamsEnv, cookie string) int64 {
 	return me.ID
 }
 
-// A legacy server keeps ADR 0009: no team routes, no new fields, selectors
-// ignored, and the instance admin still reads everything.
-func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	te.do(t, call{method: "GET", path: "/api/projects", cookie: owner, headers: [][2]string{{api.TeamHeader, "abc"}, team(9999)}}, 200, nil)
-	if got := te.do(t, call{method: "GET", path: "/api/me", cookie: owner}, 200, nil); got["instanceAdmin"] != nil {
-		t.Fatalf("legacy /api/me = %v", got)
+// Production defaults (#911): a shared server exposes the team routes and
+// enforces selection; personal mode has no team routes, ignores every
+// selector and serves user 1 through the implicit default team.
+func TestProductionDefaultTeamControls(t *testing.T) {
+	t.Run("shared", func(t *testing.T) {
+		te := newTeamsEnv(t)
+		owner := te.owner.Token.Reveal()
+		te.code(t, call{method: "GET", path: "/api/projects", cookie: owner, headers: [][2]string{{api.TeamHeader, "abc"}}}, 400, "invalid_team")
+		te.code(t, call{method: "GET", path: "/api/projects", cookie: owner, headers: [][2]string{team(9999)}}, 403, "team_forbidden")
+		te.do(t, call{method: "GET", path: "/api/projects", cookie: owner, headers: [][2]string{team(te.def)}}, 200, nil)
+		if got := te.do(t, call{method: "GET", path: "/api/me", cookie: owner}, 200, nil); got["instanceAdmin"] != true {
+			t.Fatalf("/api/me = %v", got)
+		}
+		for _, path := range []string{"/api/teams", fmt.Sprintf("/api/teams/%d", te.def), "/api/admin/teams"} {
+			te.do(t, call{method: "GET", path: path, cookie: owner}, 200, nil)
+		}
+		var cred map[string]any
+		te.do(t, call{method: "POST", path: "/api/account/agent-credential", cookie: owner}, 200, &cred)
+		if cred["teamId"] != float64(te.def) {
+			t.Fatalf("agent credential = %v", cred)
+		}
+		if got := te.do(t, call{method: "GET", path: "/api/health", cookie: owner}, 200, nil); got["harnesses"] == nil {
+			t.Fatalf("default team admin health = %v", got)
+		}
+	})
+	t.Run("personal", func(t *testing.T) {
+		e := newEnv(t)
+		def := defaultTeam(t, e)
+		for _, path := range []string{"/api/teams", fmt.Sprintf("/api/teams/%d", def), "/api/admin/teams"} {
+			e.must("GET", path, nil, 404, nil)
+		}
+		p := e.project("/w/personal")
+		send := func(method, path, body string, want int) map[string]any {
+			t.Helper()
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Add(api.TeamHeader, "9999")
+			req.Header.Add(api.TeamHeader, "abc")
+			w := httptest.NewRecorder()
+			e.h.ServeHTTP(w, req)
+			if w.Code != want {
+				t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, want, w.Body)
+			}
+			var out map[string]any
+			_ = json.Unmarshal(w.Body.Bytes(), &out)
+			return out
+		}
+		send("GET", "/api/projects?teamId=9999", "", 200)
+		created := send("POST", "/api/tasks?teamId=9999", fmt.Sprintf(`{"projectId":%d,"title":"t","prompt":"p"}`, p.ID), 201)
+		if created["visibility"] != "team" || created["ownerId"] != nil {
+			t.Fatalf("personal task scope = %v %v", created["visibility"], created["ownerId"])
+		}
+		got := send("GET", fmt.Sprintf("/api/tasks/%v?teamId=9999", created["id"]), "", 200)
+		if got["id"] != created["id"] {
+			t.Fatalf("personal task read = %v", got)
+		}
+	})
+}
+
+// defaultTeam is e's default team (a personal server's implicit team).
+func defaultTeam(t *testing.T, e *env) int64 {
+	t.Helper()
+	var def int64
+	if err := e.store.ReadAccess(t.Context(), func(r store.Access) error {
+		d, err := r.DefaultTeam(t.Context())
+		def = d.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/teams", fmt.Sprintf("/api/teams/%d", te.def), "/api/admin/teams"} {
-		te.do(t, call{method: "GET", path: path, cookie: owner}, 404, nil)
-	}
-	te.do(t, call{method: "POST", path: "/api/auth/invite/accept", body: `{"token":"x"}`, cookie: owner}, 404, nil)
-	var cred map[string]any
-	te.do(t, call{method: "POST", path: "/api/account/agent-credential", cookie: owner}, 200, &cred)
-	if _, ok := cred["teamId"]; ok {
-		t.Fatalf("legacy agent credential = %v", cred)
-	}
-	if got := te.do(t, call{method: "GET", path: "/api/health", cookie: owner}, 200, nil); got["harnesses"] == nil {
-		t.Fatalf("legacy health = %v", got)
-	}
+	return def
 }
 
 // Every authorized route declares its audience and, separately, its team
@@ -326,7 +371,7 @@ func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
 // sharing (#893), the team catalog (#895) and direct starts (#898) are
 // converted.
 func TestRouteTeamClassification(t *testing.T) {
-	te := newTeamsEnv(t, rollout.EnableTeams())
+	te := newTeamsEnv(t)
 	routes := api.RouteTeams(*te.deps)
 	byClass := map[string][]string{}
 	for p, v := range routes {
@@ -431,41 +476,27 @@ func TestRouteTeamClassification(t *testing.T) {
 	}
 }
 
-// A pending setup link names the default team its claimant will administer
-// on a Teams server, and stays the legacy shape otherwise.
+// A pending setup link names the default team its claimant will
+// administer.
 func TestSetupInspectNamesDefaultTeam(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		teams rollout.Teams
-		want  map[string]any
-	}{
-		{"teams", rollout.EnableTeams(), map[string]any{"teamName": "Default", "role": "admin"}},
-		{"legacy", rollout.Teams{}, map[string]any{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var token string
-			e := newEnv(t, func(d *api.Deps) {
-				d.Teams = tc.teams
-				a := auth.New(d.Store, notificationOrigin, nil, tc.teams)
-				on := true
-				state, link, err := a.Start(t.Context(), &on)
-				if err != nil {
-					t.Fatal(err)
-				}
-				token = notificationToken(t, link.URL())
-				d.Access = api.NewAccess(a, notificationOrigin, state, nil)
-			})
-			var got map[string]any
-			notifyRequest(t, e, auth.SignInResult{}, http.MethodPost, "/api/auth/setup/inspect",
-				fmt.Sprintf(`{"token":%q}`, token), http.StatusOK, &got)
-			if got["expiresAt"] == nil {
-				t.Fatalf("inspect %v: missing expiry", got)
-			}
-			for _, key := range []string{"teamName", "role"} {
-				if got[key] != tc.want[key] {
-					t.Fatalf("inspect %s = %v, want %v", key, got[key], tc.want[key])
-				}
-			}
-		})
+	var token string
+	e := newEnv(t, func(d *api.Deps) {
+		a := auth.New(d.Store, notificationOrigin, nil)
+		on := true
+		state, link, err := a.Start(t.Context(), &on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token = notificationToken(t, link.URL())
+		d.Access = api.NewAccess(a, notificationOrigin, state, nil)
+	})
+	var got map[string]any
+	notifyRequest(t, e, auth.SignInResult{}, http.MethodPost, "/api/auth/setup/inspect",
+		fmt.Sprintf(`{"token":%q}`, token), http.StatusOK, &got)
+	if got["expiresAt"] == nil {
+		t.Fatalf("inspect %v: missing expiry", got)
+	}
+	if got["teamName"] != "Default" || got["role"] != "admin" {
+		t.Fatalf("inspect = %v", got)
 	}
 }

@@ -643,20 +643,6 @@ func TestStartAuthorizationOtherRequestCannotResume(t *testing.T) {
 	}
 }
 
-// Legacy servers (no StartAccess, Teams off) check and record nothing,
-// even on a claimed installation whose evaluator would deny.
-func TestStartAuthorizationLegacyUnchanged(t *testing.T) {
-	e := newAuthEnv(t, authKind, true, false)
-	e.gate.revoke()
-	got, err := e.eng.Coordinator.StartTask(t.Context(), e.task.ID)
-	if err != nil || got.State != db.StateRunning || e.fake.n("Launch") != 1 {
-		t.Fatalf("legacy start: %s %v, calls %v", got.State, err, e.fake.snapshot())
-	}
-	if _, a, ok := e.state(t); !ok || a.Identity != nil {
-		t.Fatalf("legacy attempt %+v pinned an identity", a)
-	}
-}
-
 // A personal installation is unrestricted: a start with StartAccess wired
 // launches without pinning an identity, whatever the evaluator says.
 func TestStartAuthorizationPersonalUnrestricted(t *testing.T) {

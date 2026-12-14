@@ -4,7 +4,6 @@ package coordinator
 import (
 	"context"
 	"errors"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"log/slog"
 	"strings"
 	"sync"
@@ -22,7 +21,6 @@ type Service struct {
 	conns      *machine.Connections
 	workspaces Workspaces
 	log        *slog.Logger
-	teams      rollout.Teams
 	locks      sync.Map
 	renames    renamer
 
@@ -35,8 +33,8 @@ type Service struct {
 	// long reads stale (STAGE_CLAIM_STALE_AFTER; 0 = never, ADR 0025).
 	ClaimStaleAfter time.Duration
 	// StartAccess evaluates an account's destination use for start
-	// authorization (auth.Service.StartAccess, Teams v1 only, #898). A
-	// Teams server without one refuses every start (fail closed).
+	// authorization (auth.Service.StartAccess, shared servers, #898). A
+	// shared server without one refuses every start (fail closed).
 	StartAccess          db.StartAccess
 	OnTransition         func(context.Context, workevent.TaskChange)
 	OnObservedTransition func(context.Context, workevent.TaskChange) // observation inbox writes have already committed
@@ -54,9 +52,6 @@ type Options struct {
 	Connections *machine.Connections
 	Workspaces  Workspaces
 	Log         *slog.Logger
-	// Teams is the server's Teams v1 selection (zero: legacy): dependents'
-	// handoffs carry a projected result, without session content.
-	Teams rollout.Teams
 }
 
 // New coordinates execution across hosted harness connections.
@@ -66,7 +61,7 @@ func New(o Options) *Service {
 	}
 	return &Service{
 		store: o.Store, conns: o.Connections, workspaces: o.Workspaces,
-		log: o.Log, teams: o.Teams, LaunchAttemptTimeout: 40 * time.Second,
+		log: o.Log, LaunchAttemptTimeout: 40 * time.Second,
 	}
 }
 
@@ -89,7 +84,7 @@ func (s *Service) transition(ctx context.Context, t db.Transition) (db.Transitio
 
 // claim is transition for a launch claim, authorizing the start (#898).
 func (s *Service) claim(ctx context.Context, t db.Transition) (db.TransitionResult, error) {
-	r, e := s.store.ClaimLaunch(ctx, t, s.StartAccess, s.authorizing())
+	r, e := s.store.ClaimLaunch(ctx, t, s.StartAccess)
 	s.transitioned(ctx, t, r, e)
 	return r, e
 }
@@ -100,9 +95,6 @@ func (s *Service) transitioned(ctx context.Context, t db.Transition, r db.Transi
 	}
 }
 
-// authorizing: this server authorizes starts at their destination (Teams
-// v1, #898). Legacy servers check and record nothing.
-func (s *Service) authorizing() bool { return s.teams.Enabled() || s.StartAccess != nil }
 func harnessErr(err error) error {
 	if err == nil {
 		return nil
@@ -135,10 +127,7 @@ func (s *Service) httpAPIOn(id int64) string {
 		} else if p, ok := strings.CutPrefix(s.LocalAgentURL, "unix://"); ok {
 			hint = agentSocketHint(s.LocalAgentURL, p, s.cliOn(id))
 		}
-		if s.teams.Enabled() {
-			hint += teamsAgentHint(s.cliOn(id))
-		}
-		return hint
+		return hint + teamsAgentHint(s.cliOn(id))
 	}
 	return httpAPI(s.PublicURL, remote, gateways)
 }

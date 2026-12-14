@@ -1,0 +1,81 @@
+---
+title: Upgrading to Teams
+description: What changes when an existing personal or shared Stage install upgrades to the Teams release, and how to upgrade, recover and roll back safely.
+showAskAi: false
+---
+
+# Upgrading to Teams
+
+The Teams release changes how a shared server isolates work ([Teams](/docs/guides/teams)). It is a coordinated upgrade: API version 10 and worker channel protocol 4. The first start migrates the database once.
+
+## What changes
+
+**Every install**
+
+- The server, its workers, the CLI, stdio MCP processes and the desktop app must all be on the new release. An older CLI or stdio MCP refuses the server with an API version mismatch. An older worker is refused (`409 api_version_mismatch` at join, `409 channel_protocol_mismatch` on its channel) and shows **Needs update** in Settings > Connections. An older desktop app shows the server is on another API version.
+- A dependent task receives its needs' structured results (summary, links, pull request, commit), never the branch, the final reply or a session link. Briefs follow the same rule.
+- A session link that no task owns no longer resolves (`read_ref`, `stage show`, references): it reads as not found.
+
+**Personal installs** keep their startup, private socket and no sign-in. All work moves into one implicit team, and the app shows no team UI.
+
+**Shared installs** gain their default team automatically, with no opt-in:
+
+- Every account becomes a member of the default team; admins become Instance Admin and Team Admin of it. Account IDs, roles, disabled accounts, workers and their tokens stay.
+- All existing projects, tasks, trees and schedules become team work of the default team. Existing machines belong to the first admin and stay shared with the whole default team, so nobody loses access until the owner changes it.
+- Live sessions of runs started before the upgrade have no recorded initiator, so they stay hidden from everyone. Their progress and results stay on the Task tab.
+- Schedules run by Stage, and tree members waiting on their needs, from before the upgrade have no recorded authorizer. They never launch on their own (`authorization_required`) until someone with access to the destination chooses **Review and resume**. A paused schedule records skipped runs meanwhile.
+- Agent credentials from before the upgrade are not bound to a team and are refused on team routes. Issue new ones with `stage auth agent rotate --team ID` or in Settings > Account.
+- On the private agent socket and workers' gateways, agents act as their machine and pass their caller explicitly (`callerSession`, `STAGE_CALLER_SESSION`) ([Agents](/docs/guides/teams#agents)).
+
+**Turning on shared access later** on an upgraded personal install moves its work into the default team, as above. Runs launched while it was personal have no initiator, so their live sessions stay hidden, and notifications from the personal period do not appear in the team inbox.
+
+## Upgrade
+
+:::steps
+
+### Back up
+
+Stop the server and take a backup before the new binary starts.
+
+- **SQLite** (installed server, desktop app, default Docker image): copy `<data dir>/stage.db` while stopped. Stage also writes `<data dir>/backups/stage-schema<N>-<UTC time>.db` before it migrates, but keeps only the newest 3, one per attempted start, so take your own as well.
+- **Postgres**: Stage takes no backup. Run `pg_dump` or take your provider's snapshot.
+
+### Update everything together
+
+Update the server (`stage update`, or its image), then every worker (`stage update` on each), every machine whose CLI or agents reach it, and the desktop app. Restart running stdio MCP processes.
+
+### Start the server
+
+Pending migrations run in order, the Teams migration (0088) last. It maps everything written by older versions into the default team, then records that it ran. Later starts change nothing.
+
+:::
+
+## If the migration stops
+
+When some rows cannot be placed in a team, migration 0088 rolls back and startup exits 78 (a service manager does not restart it). The log says which kinds of rows and how many, never their contents:
+
+```txt
+migrate up: teams cutover (migration 0088) stopped: rows the default team mapping cannot scope: snippets 3; nothing was changed and the database stays at schema 87; see docs/storage.md#teams-cutover
+```
+
+Nothing changed and the database is still usable by this release once fixed, so no restore is needed. Find the rows with the checks described in [Teams cutover](https://github.com/flexdinesh/stage/blob/main/docs/storage.md#teams-cutover), fix or remove them (for example, rename a snippet whose name another snippet still holds), and start again. If the rows look like ordinary data, report the categories, counts and Stage version: that is a bug. Old staged uploads never stop the migration; they belong to no one and expire.
+
+## Roll back
+
+An older release refuses the newer schema and exits 78. To go back:
+
+1. Stop the server.
+2. Restore a backup taken before the upgrade (`stage.db`, or your Postgres dump).
+3. With the **older** binary, run `stage db invalidate-access` with the server stopped and `STAGE_DATA_DIR` set (and `STAGE_DATABASE_URL` for Postgres). It drops the restored sessions, agent credentials and invitations.
+4. Start the older server, workers, CLI and desktop app together.
+
+Work done on the new release after the upgrade is not in that backup.
+
+## Owner access
+
+The upgrade does not change owner recovery. A pending installation keeps its setup link; `stage owner reissue-setup` replaces it. On a claimed one, `stage owner recover-admin --email EMAIL` issues a 30-minute reset link for an active Instance Admin. [Recover access](/docs/usage/server#recover-access)
+
+## Next steps
+
+- [Teams](/docs/guides/teams): create teams, invite people and share machines.
+- [Install and update](/docs/reference/install): `stage update` and its exit codes.

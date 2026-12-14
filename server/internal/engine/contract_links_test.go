@@ -121,8 +121,11 @@ func TestContractTaskLinksAndAcceptedHandoff(t *testing.T) {
 		if _, err := svc.Coordinator.StartTask(ctx, next.ID); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(fake.input.Prompt, publishedLinks.Native) || strings.Contains(fake.input.Prompt, launchedLinks.Web) {
-			t.Fatalf("prompt lost the accepted handoff link: %q", fake.input.Prompt)
+		// The handoff is the projected accepted result (#901): it names the
+		// acceptance and carries no session link, published or launched.
+		if !strings.Contains(fake.input.Prompt, "Accepted result #") ||
+			strings.Contains(fake.input.Prompt, publishedLinks.Native) || strings.Contains(fake.input.Prompt, launchedLinks.Web) {
+			t.Fatalf("handoff is not the projected accepted result: %q", fake.input.Prompt)
 		}
 	})
 }

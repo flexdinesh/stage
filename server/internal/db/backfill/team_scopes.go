@@ -8,7 +8,7 @@ import (
 
 // TeamScopes is migration 0085: every pre-Teams record scoped to the default
 // team (docs/adr/0033-teams-v1.md, docs/storage.md "Team scopes"). The Teams
-// reconciliation (#911) reruns the same phases.
+// cutover (migration 0088, Cutover) reruns the same phases.
 var TeamScopes = Step{Version: 85, Name: "team_scopes"}
 
 // LegacyOwner is the account that owns every legacy machine registration:
@@ -155,8 +155,8 @@ func (r ScopeReport) QuarantinedTotal() int64 {
 	return n
 }
 
-// TeamScopesPort is the query port of the scope mapping. The migration and
-// Store.ReconcileTeamScopes each implement it inside their own transaction.
+// TeamScopesPort is the query port of the scope mapping. Migrations 0085 and
+// 0088 each implement it inside their own transaction.
 type TeamScopesPort interface {
 	// DefaultTeamID is the installation's default team, ok false before one
 	// exists.

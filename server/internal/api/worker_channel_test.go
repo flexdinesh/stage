@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func stream(t *testing.T, srv *httptest.Server, token string) (workerchan.Hello,
 	req.Header.Set(buildinfo.APIVersionHeader, "42")
 	req.Header.Set(workerchan.VersionHeader, "7.7.7")
 	req.Header.Set(workerchan.ProtocolMinHeader, "1")
-	req.Header.Set(workerchan.ProtocolMaxHeader, "3")
+	req.Header.Set(workerchan.ProtocolMaxHeader, strconv.Itoa(workerchan.ProtocolVersion))
 	res, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -196,6 +197,7 @@ func TestWorkerChannelRangeRejection(t *testing.T) {
 		{"legacy", "", "", "Update Stage on laptop", workerchan.CodeProtocolMismatch, 409, workerchan.CurrentRange()},
 		{"server older", fmt.Sprint(server.Max + 1), fmt.Sprint(server.Max + 2), "Update Stage on the main machine", workerchan.CodeProtocolMismatch, 409, server},
 		{"worker older", "1", "1", "Update Stage on laptop", workerchan.CodeProtocolMismatch, 409, workerchan.CurrentRange()},
+		{"pre-Teams worker", "3", "3", "Update Stage on laptop", workerchan.CodeProtocolMismatch, 409, workerchan.CurrentRange()},
 		{"non-integer", "a", "2", "", "invalid_channel_protocol", 400, workerchan.CurrentRange()},
 		{"zero", "0", "2", "", "invalid_channel_protocol", 400, workerchan.CurrentRange()},
 		{"inverted", "2", "1", "", "invalid_channel_protocol", 400, workerchan.CurrentRange()},
@@ -206,7 +208,7 @@ func TestWorkerChannelRangeRejection(t *testing.T) {
 				d.Channels = workerchan.NewHub(t.Context(), workerchan.Options{ProtocolRange: tc.server})
 			})
 			j := e.join("laptop")
-			h := map[string]string{buildinfo.APIVersionHeader: "9", workerchan.VersionHeader: "0.1.0"}
+			h := map[string]string{buildinfo.APIVersionHeader: apiVersion, workerchan.VersionHeader: "0.1.0"}
 			if tc.min != "" {
 				h[workerchan.ProtocolMinHeader] = tc.min
 			}

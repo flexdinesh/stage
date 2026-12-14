@@ -34,7 +34,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/release"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
 )
@@ -198,12 +197,12 @@ func newEnv(t *testing.T, opts ...func(*api.Deps)) *env {
 
 // newEnvWrapped is newEnv with the T3 adapter wrapped (nil: as is).
 func newEnvWrapped(t *testing.T, wrap func(*t3.Adapter) execution.Adapter, opts ...func(*api.Deps)) *env {
-	return newEnvRollout(t, rollout.Teams{}, wrap, opts...)
+	return newEnvOn(t, false, wrap, opts...)
 }
 
-// newEnvRollout is newEnvWrapped whose engine runs under teams, as
-// serve composes it (engine.Options.Teams).
-func newEnvRollout(t *testing.T, teams rollout.Teams, wrap func(*t3.Adapter) execution.Adapter, opts ...func(*api.Deps)) *env {
+// newEnvOn is newEnvWrapped whose engine runs on a machine set when
+// machines is true, as serve composes it.
+func newEnvOn(t *testing.T, machines bool, wrap func(*t3.Adapter) execution.Adapter, opts ...func(*api.Deps)) *env {
 	pool := testDB.Reset(t)
 	store := db.NewStore(pool)
 	// Tests complete tasks explicitly; inference tests turn auto-complete on.
@@ -218,10 +217,10 @@ func newEnvRollout(t *testing.T, teams rollout.Teams, wrap func(*t3.Adapter) exe
 		adapter = wrap(t3.NewAdapter(client))
 	}
 	svc := engine.NewWithAdapters(store, testHarnesses, map[int64]execution.Adapter{dbtest.T3Connection: adapter}, log)
-	if teams.Enabled() {
+	if machines {
 		local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileServer, LocalProcesses: true}, nil)
 		local.Install(dbtest.T3Connection, dbtest.T3Connection, adapter)
-		svc = engine.New(engine.Options{Store: store, Machines: machine.MustSet(local), Harnesses: testHarnesses, Log: log, Teams: teams})
+		svc = engine.New(engine.Options{Store: store, Machines: machine.MustSet(local), Harnesses: testHarnesses, Log: log})
 		local.OnChange(svc.ConnectionsChanged)
 	}
 	runner := release.NewRunner(store, svc.Coordinator, log)
@@ -240,6 +239,28 @@ func newEnvRollout(t *testing.T, teams rollout.Teams, wrap func(*t3.Adapter) exe
 	}
 	h := api.NewRouter(deps)
 	return &env{t: t, h: h, fake: fake, t3: client, engine: svc, runner: runner, store: store, push: push}
+}
+
+// insertWorker adds remote machine id as a legacy creator does (#911): a
+// registration of user 1 in the default team with its team-wide grant, so
+// its connections are scoped like a joined worker's.
+func insertWorker(t *testing.T, ctx context.Context, id int64, label string) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO machines(id,label) VALUES(?,?)`,
+		`INSERT INTO machine_registrations(machine_id, team_id, owner_user_id, identity_key, origin, legacy_access_at, created_at)
+		 SELECT ?, default_team_id, 1, '', 'legacy', stage_now(), stage_now() FROM installation_teams WHERE id = 1`,
+		`INSERT INTO machine_grants(team_id, machine_id, origin, created_at)
+		 SELECT team_id, machine_id, 'legacy', legacy_access_at FROM machine_registrations WHERE machine_id = ?`,
+	} {
+		args := []any{id}
+		if strings.Contains(q, "label") {
+			args = append(args, label)
+		}
+		if _, err := testDB.Pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // withT3Setup installs a T3 connector backed by the local machine, keeping
@@ -434,12 +455,12 @@ func TestHealthAndNotFound(t *testing.T) {
 	e := newEnv(t)
 	var h api.Health
 	e.must("GET", "/api/health", nil, 200, &h)
-	if h.Status != "ok" || h.DB != "ok" || h.Service != "stage" || h.Identity != "stage" || h.APIVersion != 9 || h.Version == "" || len(h.Harnesses) != 1 || h.Harnesses[0].Kind != "t3" || !h.Harnesses[0].Connected || !h.Harnesses[0].Configured || h.Schema != sqlite.MaxVersion() || h.Engine != "sqlite" {
+	if h.Status != "ok" || h.DB != "ok" || h.Service != "stage" || h.Identity != "stage" || h.APIVersion != 10 || h.Version == "" || len(h.Harnesses) != 1 || h.Harnesses[0].Kind != "t3" || !h.Harnesses[0].Connected || !h.Harnesses[0].Configured || h.Schema != sqlite.MaxVersion() || h.Engine != "sqlite" {
 		t.Fatalf("health %+v", h)
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/nope", nil))
-	if rec.Code != 404 || rec.Header().Get("Stage-Api-Version") != "9" {
+	if rec.Code != 404 || rec.Header().Get("Stage-Api-Version") != "10" {
 		t.Fatalf("404 with API version header %q", rec.Header().Get("Stage-Api-Version"))
 	}
 	// T3 offline: still a healthy Stage server, with T3 reported down.

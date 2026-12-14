@@ -13,7 +13,7 @@ import (
 )
 
 // Owner run control (ADR 0033 "Revocation", docs/api.md "Machine runs",
-// #900). Registered only on Teams v1 servers: a registration's owner, in
+// #900). On a shared server a registration's owner, in
 // person or through their agent credential, lists the active runs on their
 // machine and stops any of them by its opaque handle. Runs the owner
 // cannot see carry no task, title, prompt, session or link; stopping one
@@ -53,8 +53,8 @@ func runStop(st db.AttemptStop) *stopJSON {
 }
 
 // machineOwner checks the request's caller owns the {id} machine's
-// registration: 404 when the machine is not visible (and on legacy servers
-// and personal mode, which have no owner routes), 403 resource_forbidden
+// registration: 404 when the machine is not visible (and in personal
+// mode, which has no owner routes), 403 resource_forbidden
 // when it is visible but someone else's. A worker-gateway machine agent is
 // never an owner. It returns the machine and the owner's account.
 func (s *server) machineOwner(r *http.Request) (int64, int64, error) {

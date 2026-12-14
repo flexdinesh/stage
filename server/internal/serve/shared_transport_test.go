@@ -295,7 +295,9 @@ func TestSharedAccountsThroughHTTPSProxyAndUnix(t *testing.T) {
 	}
 	imageRequest := transportRequest{method: "GET", path: fmt.Sprintf("/api/attachments/%d", image.ID)}
 	imageRequest.send(t, anon, origin, 401, nil)
-	if h := imageRequest.send(t, owner, origin, 200, nil); h.Get("Content-Type") != "image/png" ||
+	// A staged upload is its uploader's alone until it joins work.
+	imageRequest.send(t, owner, origin, 404, nil)
+	if h := imageRequest.send(t, member, origin, 200, nil); h.Get("Content-Type") != "image/png" ||
 		!strings.Contains(h.Get("Cache-Control"), "no-store") {
 		t.Fatalf("authenticated attachment policy: %v", h)
 	}
@@ -465,18 +467,12 @@ func mcpText(result *mcp.CallToolResult) string {
 	return out.String()
 }
 
-func TestSharedWorkerReadinessAndPrivateGateway(t *testing.T) {
-	sharedWorkerReadinessAndPrivateGateway(t, serve.Run, 200)
-}
-
-// On a Teams v1 server a machine agent's team derives from its
-// registration (the default team until #894): the same gateway and MCP
-// work, a matching selector is accepted, and any other is refused. It sees
-// only its own registration (#893), never the server's local machine.
-func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
-	// A machine agent carries no account, so on Teams it reads no live
-	// session (#900): the run's requests are as absent as a hidden session.
-	gw := sharedWorkerReadinessAndPrivateGateway(t, serve.RunTeams, 404)
+// A machine agent's team derives from its registration (the default team
+// here, #894): the gateway and MCP work, a matching selector is accepted,
+// and any other is refused. It sees only its own registration (#893),
+// never the server's local machine.
+func TestSharedWorkerGatewayDerivesTeam(t *testing.T) {
+	gw := sharedWorkerReadinessAndPrivateGateway(t)
 	// The default team is a fresh installation's first team (#888).
 	for header, want := range map[string]int{"1": 200, "9999": 403, "abc": 400} {
 		(transportRequest{method: "GET", path: "/api/projects", headers: http.Header{api.TeamHeader: {header}}}).send(t, gw.HTTP, "http://stage", want, nil)
@@ -489,7 +485,7 @@ func TestRolloutTeamsWorkerGatewayDerivesTeam(t *testing.T) {
 	(transportRequest{method: "GET", path: "/api/machines/1"}).send(t, gw.HTTP, "http://stage", 403, nil)
 }
 
-func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc, liveRead int) *client.Client {
+func sharedWorkerReadinessAndPrivateGateway(t *testing.T) *client.Client {
 	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
@@ -511,7 +507,7 @@ func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc, liveRead 
 	}
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
-	startSharedOwnerWith(t, run, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}})
+	startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}})
 	private := listen.Addr{Network: "unix", Address: filepath.Join(short, "worker", "gateway.sock"), Private: true}
 	tcp := listen.Addr{Network: "tcp", Address: freePort(t)}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -574,10 +570,11 @@ func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc, liveRead 
 	} {
 		restricted.send(t, gw.HTTP, "http://stage", 403, nil)
 	}
-	// Only people answer a session's requests; agents still list them (ADR
-	// 0021), except a machine agent on Teams (liveRead, #900).
+	// Only people answer a session's requests (ADR 0021). A machine agent
+	// carries no account, so it reads no live session (#900): the run's
+	// requests are as absent as a hidden session.
 	(transportRequest{method: "POST", path: "/api/tasks/1/requests/1", body: "{}"}).send(t, gw.HTTP, "http://stage", 403, nil)
-	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", liveRead, nil)
+	(transportRequest{method: "GET", path: "/api/tasks/1/requests"}).send(t, gw.HTTP, "http://stage", 404, nil)
 	(transportRequest{method: "GET", path: api.GatewayPrefix + "/api/projects"}).send(t, gw.HTTP, "http://stage", 404, nil)
 	(transportRequest{method: "GET", path: "/api/me"}).send(t, gw.HTTP, "http://stage", 403, nil)
 	(transportRequest{method: "GET", path: "/api/machines"}).send(t, gw.HTTP, "http://stage", 200, nil)
@@ -586,22 +583,18 @@ func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc, liveRead 
 	return gw
 }
 
+// A claim resumes paused work once. An unattended schedule fire spawned
+// before setup has no recorded authorizer, so it is never dispatched: it
+// waits for a member who can start it to confirm it (ADR 0033
+// "Automation", #899).
 func TestSharedClaimResumesWorkOnce(t *testing.T) {
-	sharedClaimResumesWorkOnce(t, serve.Run, true)
-}
-
-// unattended: the server launches unattended work (schedule fires). A
-// Teams v1 server refuses it until the authorizer slice (#899): it has no
-// verified initiator, so the spawned task is never dispatched.
-func sharedClaimResumesWorkOnce(t *testing.T, run runFunc, unattended bool) {
-	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
 	proxy := proxyFor(t, upstream)
 	c := cfg(t, filepath.Join(short, "data"), upstream)
 	c.PublicURL = proxy.URL
 	fake := newT3()
-	personal := startRun(t, run, c, fake, quiet())
+	personal := start(t, c, fake)
 	seed := startTask(t, fake, personal.ready.Listeners[0])
 	if err := personal.stop(t); err != nil {
 		t.Fatal(err)
@@ -648,44 +641,24 @@ func sharedClaimResumesWorkOnce(t *testing.T, run runFunc, unattended bool) {
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c, BootstrapOutput: output, HarnessOverrides: map[string]any{t3.Kind: fake}}
-	instance, _ := startSharedOwnerWith(t, run, opts)
+	instance, _ := startSharedOwner(t, opts)
 	time.Sleep(150 * time.Millisecond)
 	if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err != nil || len(runs) != 0 || fake.launches.Load() != 1 {
 		t.Fatalf("background work started during setup: runs %+v launch count %d err %v", runs, fake.launches.Load(), err)
 	}
 	claimBrowser(t, browserClient(t, proxy), proxy.URL, output.String())
-	launches := int32(2)
-	if !unattended {
-		launches = 1
-		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err == nil && len(runs) == 1 {
-				break
-			}
-			if time.Now().After(end) {
-				t.Fatal("cron fire during setup was not recorded after claim")
-			}
-		}
-		time.Sleep(300 * time.Millisecond)
-		if got, err := database.GetTask(ctx, one.ID); err != nil || got.ExternalSessionID != nil || got.State != db.StateBacklog {
-			t.Fatalf("unattended spawn without an authorizer = %+v, %v; want unlaunched backlog", got, err)
-		}
-	}
-	deadline := time.After(5 * time.Second)
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for unattended {
-		got, err := database.GetTask(ctx, one.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.ExternalSessionID != nil {
+	const launches = int32(1)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err == nil && len(runs) == 1 {
 			break
 		}
-		select {
-		case <-deadline:
-			t.Fatalf("spawned task did not launch after claim: %s", got.State)
-		case <-tick.C:
+		if time.Now().After(end) {
+			t.Fatal("cron fire during setup was not recorded after claim")
 		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got, err := database.GetTask(ctx, one.ID); err != nil || got.ExternalSessionID != nil || got.State != db.StateBacklog {
+		t.Fatalf("unattended spawn without an authorizer = %+v, %v; want unlaunched backlog", got, err)
 	}
 	if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err != nil || len(runs) != 1 || runs[0].Outcome != db.RunMissed {
 		t.Fatalf("cron fire during setup was not recorded once as missed: %+v, %v", runs, err)
@@ -694,7 +667,7 @@ func sharedClaimResumesWorkOnce(t *testing.T, run runFunc, unattended bool) {
 		t.Fatal(err)
 	}
 	opts.Config.MultiUser = nil
-	startSharedOwnerWith(t, run, opts)
+	startSharedOwner(t, opts)
 	time.Sleep(150 * time.Millisecond)
 	if n := fake.launches.Load(); n != launches {
 		t.Fatalf("launch count across claim and restart %d, want %d", n, launches)

@@ -667,11 +667,11 @@ func TestRefusals(t *testing.T) {
 			},
 			want: "holds data (table team_memberships)",
 		},
-		"reconciled target": {
+		"unreconciled target": {
 			source: func(t *testing.T) string { return sourceDB(t, head) },
 			target: func(t *testing.T) *postgres.DB {
 				d := pgtest.Engine(t)
-				if _, err := d.Pool().Exec(ctx, `UPDATE installation_teams SET reconciled_at = now()`); err != nil {
+				if _, err := d.Pool().Exec(ctx, `UPDATE installation_teams SET reconciled_at = NULL`); err != nil {
 					t.Fatal(err)
 				}
 				return d

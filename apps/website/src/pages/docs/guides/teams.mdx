@@ -1,0 +1,103 @@
+---
+title: Teams
+description: Run one shared Stage server for several isolated teams. Turn on shared mode, create teams, invite people, share machines and keep work private.
+showAskAi: false
+---
+
+# Teams
+
+A shared Stage server holds one or more **teams**. Each team has its own projects, tasks, trees, schedules, snippets and machines, and people in one team cannot see another team's data. One person can belong to several teams with one sign-in. This guide is for whoever runs the server: you on a self-hosted box, or an operator running Stage for others.
+
+A personal install (the [desktop app](/docs/usage/desktop), or a [self-hosted server](/docs/usage/server) without shared access) runs on one implicit team and shows no team UI: no switcher, no visibility choice, no sharing.
+
+## Roles
+
+| Role | Can | Cannot |
+|---|---|---|
+| **Instance Admin** | create teams, invite each team's first Team Admin, invite people into the default team, change instance roles, disable accounts, issue member reset links | see or change any team's work, machines or settings without a membership there |
+| **Team Admin** | invite people to the team, change their team role, remove them | anything a Member cannot do with work, machines or settings |
+| **Member** | see and edit the team's projects and team work, create private work, add machines and share them | see other members' private work |
+
+Instance administration grants no team access, and no role opens private work. Stage refuses to remove or demote a team's last Team Admin, and an Instance Admin cannot disable an account that is the sole Team Admin of a team.
+
+The OS user that runs the Stage server holds two more powers through the owner control socket: replacing the first-admin setup link and issuing a reset link for an active Instance Admin ([Recover access](/docs/usage/server#recover-access)). No command recovers a team whose last Team Admin is unreachable: an Instance Admin can still send that account a reset link.
+
+## Set up a shared server
+
+:::steps
+
+### Turn on shared mode
+
+Follow [Enable shared access](/docs/usage/server#enable-shared-access): an HTTPS proxy, `STAGE_PUBLIC_URL`, `STAGE_MULTI_USER=1`, then the private first-admin setup link. While setup is pending, `stage owner reissue-setup` on the server replaces the link.
+
+### Claim it
+
+Whoever claims the setup link becomes the Instance Admin and the Team Admin of the **default team**. Claiming an existing personal installation keeps its work and paired workers, all of it in the default team. Shared mode is permanent: there is no path back to personal.
+
+### Invite people
+
+- **Into the default team**: **Instance Admin > Invitations**, or as its Team Admin, **Manage team > Invitations**.
+- **Into a new team**: **Instance Admin > Teams**, **Create team**, then invite its first Team Admin from the team's page. Creating a team gives you no access to it. To administer it yourself, invite your own address and accept.
+
+Each invitation is a single-use link for one address, one team and one role. Send it privately. After the first Team Admin accepts, that team's admins manage its invitations.
+
+:::
+
+## Accepting an invitation
+
+Opening the link shows **Join** and the team's name.
+
+- An address without a Stage account chooses a name and password: the account and the membership are created together.
+- An address that already has an account signs in as that address, then chooses **Accept invitation**. Signed in as someone else, sign out first. Acceptance is never implicit.
+- From a terminal, sign in with `stage auth login`, then paste the link into `stage auth teams accept`.
+
+Accepting changes only that team's membership. Removing someone from a team ends that membership, their agent credential for that team and the machine and connection access they were given there. Their account and other memberships stay.
+
+## Choosing a team
+
+The server keeps no current team: each browser tab, desktop sign-in, CLI command and agent credential carries its own.
+
+- **App**: team pages live under `/t/{teamId}/`, and copied links carry the team. With two or more teams the sidebar (on phone, **More**) has a **Team** row that opens **Switch team**. A switch changes only that tab.
+- **CLI**: `--team ID`, or `STAGE_TEAM_ID`, per command. `stage auth teams` lists your teams. With exactly one team you can omit it. With several, or after you have been removed from a team, commands without one fail with `team_required`.
+- **Agents**: an agent credential belongs to one team ([below](#agents)).
+
+## Machines and connections
+
+Every machine has one owner, the person who paired it, and starts private to them. The pairing link or enrollment key is bound to the team it was created in. To let others run work on it, the owner chooses **Share** on the machine or one connection in **Settings > Connections**:
+
+- **Share a machine** with the entire team or one member: they can use every current and future connection on it and add connections there.
+- **Share a connection**: they can use that connection only.
+
+Team Admins and Instance Admins get no access to machines they were not given. The server's own machine, and machines paired before the upgrade, belong to the first admin and start shared with the whole default team; the owner can remove that access.
+
+A device that serves two teams runs two workers, each joined from its own team, ideally under separate OS users. Nothing crosses teams through a shared connection or workspace. [Multiple machines](/docs/usage/workers)
+
+**Remove access** asks what to do with runs that would lose their destination: **Let runs finish** or **Stop runs**. The owner also sees **Active runs** under their machine and can stop any of them without seeing the session or, for private work, the task.
+
+## Work
+
+- **Projects** are team-wide: every member sees and edits every project of the team.
+- **Visibility**: new tasks, trees and schedules are **Team** (every member sees and edits them) or **Private** (only you and your agents). Choose it at creation; it does not change later. A tree and its tasks share one visibility.
+- **Starting** needs access to the destination machine or connection. Without it, Start is disabled with the reason; an agent can still claim visible work.
+- **Automation** (schedules, dependent tasks, follow-ups) runs under the access of whoever last set it up. When that person loses access, or someone without access edits where it runs, it pauses until someone with access chooses **Review and resume**.
+- **Results**: when a task finishes, everyone who can see it gets its structured result on the Task tab: the summary, links, pull request and commit. Dependent tasks receive the same result, never the session.
+- **Live sessions** are private to whoever started the run: activity, requests, queued messages and replies. Others see progress and the result. Notifications derived from a session reach only that person.
+
+## Agents
+
+Agents act for a person in one team.
+
+- **On the server's machine and on workers**, agents reach Stage through a private socket without a credential. There they act as the machine: team work only, no starts, private work or live session reads. The machine may not manage the server's harnesses, so the CLI and stdio MCP do not detect the caller from the harness's session variable there. Pass it explicitly: `callerSession` on MCP tools, or `STAGE_CALLER_SESSION` (or `--caller-connection` and `--caller-session`) on the CLI.
+- **To act as you**, give the agent your team-bound agent credential. Create it in **Settings > Account** (for the tab's team) or with `stage auth agent rotate --out FILE --team ID`; `--target` may name a private socket. One credential per team: rotating or revoking (`stage auth agent revoke --team ID`) touches only that team's. Issue one only for agents you run, never on a machine whose agents other people launch.
+
+Details: [CLI](/docs/reference/cli#agent-credentials), [MCP](/docs/reference/mcp).
+
+## Desktop app
+
+The desktop app's own personal server starts exactly as before, with no team UI. To use a shared server, add it in **Settings > General > Servers**, switch to it and sign in. Signing in does not pair this machine or turn it into a worker. The team is chosen inside the page, and the app remembers the last one per sign-in. [Desktop app](/docs/usage/desktop#other-machines)
+
+## Next steps
+
+- [Upgrading to Teams](/docs/guides/upgrading-to-teams): what changes for an existing install.
+- [Security](/docs/reference/security): exposing a shared server.
+- [Multiple machines](/docs/usage/workers): workers per team.

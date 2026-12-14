@@ -102,7 +102,7 @@ func (s *Service) CreateClaimedTask(ctx context.Context, in db.NewTask, opts db.
 func (s *Service) ReportTask(ctx context.Context, id int64, in db.ReportInput) (db.ReportResult, error) {
 	unlock := s.lock(id)
 	defer unlock()
-	r, err := s.store.ReportTaskIn(ctx, id, in, s.teams.Enabled())
+	r, err := s.store.ReportTask(ctx, id, in)
 	if err == nil {
 		s.publish(ctx, id, in.State, r.Change)
 	}
@@ -342,7 +342,7 @@ func (s *Service) taskBlock(ctx context.Context, b *strings.Builder, t db.Task) 
 		return err
 	}
 	for _, source := range sources {
-		b.WriteString("\n\n" + s.composeHandoff(source, replyCap(len(sources))))
+		b.WriteString("\n\n" + ComposeResultHandoff(db.ProjectResult(source), replyCap(len(sources))))
 	}
 	return nil
 }
@@ -456,18 +456,11 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 				if a.ID != *t.AcceptanceID {
 					continue
 				}
-				e := a.Evidence
-				branch, pr, commit, reply := e.Branch, e.PRURL, e.Commit, e.Reply
-				if s.teams.Enabled() {
-					// Teams v1: the shared result only (#901), no session
-					// content, branch or reporter.
-					branch, pr, commit, reply = nil, nil, nil, nil
-					if r := db.SharedResult(a); r != nil {
-						pr, commit, reply = r.PRURL, r.Commit, r.Summary
-					}
-				}
-				if branch != nil {
-					fmt.Fprintf(&b, "  Branch: %s\n", *branch)
+				// The shared result only (#901), no session content,
+				// branch or reporter.
+				var pr, commit, reply *string
+				if r := db.SharedResult(a); r != nil {
+					pr, commit, reply = r.PRURL, r.Commit, r.Summary
 				}
 				if pr != nil {
 					fmt.Fprintf(&b, "  Pull request: %s\n", *pr)

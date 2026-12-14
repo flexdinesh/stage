@@ -3,7 +3,6 @@ package storetest
 import (
 	"errors"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,8 +12,7 @@ import (
 
 func init() {
 	register("TeamsDefaultTeam", caseTeamsDefaultTeam)
-	register("TeamsReconcile", caseTeamsReconcile)
-	register("TeamsReconcileRace", caseTeamsReconcileRace)
+	register("TeamMembershipEdits", caseTeamMembershipEdits)
 	register("TeamInvites", caseTeamInvites)
 	register("TeamAgentSessions", caseTeamAgentSessions)
 	register("TeamInviteLookups", caseTeamInviteLookups)
@@ -179,102 +177,21 @@ func caseTeamsDefaultTeam(t *testing.T, open Factory) {
 	}
 }
 
-// The one-time reconciliation maps legacy account changes made after the
-// migration onto the default team, commits its marker with them, and never
-// runs again: a membership removed later stays removed across restarts.
-// A failed transaction leaves neither memberships nor the marker.
-func caseTeamsReconcile(t *testing.T, open Factory) {
+// Membership edits: a removal and a role change bump the generation, an
+// unchanged put does not, and another team's membership stays as it was.
+// Nothing recreates a removed membership: a new Store on the same engine
+// (a restart; migration 0088 is applied once and never reruns) keeps it.
+func caseTeamMembershipEdits(t *testing.T, open Factory) {
 	e := open(t)
 	s := db.NewStore(e)
-	ctx := t.Context()
 	claimTeams(t, s)
 	team := defaultTeam(t, s).ID
 	ada := insertMember(t, s, "ada@example.test")
-	bob := insertMember(t, s, "bob@example.test")
 	cy := insertMember(t, s, "cy@example.test")
-	if err := s.WriteAccess(ctx, func(r store.Access) error {
-		if err := r.SetAccountRole(ctx, ada, store.RoleAdmin); err != nil {
-			return err
-		}
-		return r.DisableAccount(ctx, bob)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Legacy paths stay authoritative: they write no memberships.
-	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		if _, err := r.Membership(ctx, team, ada); !errors.Is(err, db.ErrNotFound) {
-			t.Fatalf("legacy insert wrote a membership: %v", err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	errBoom := errors.New("boom")
-	if err := s.WriteAccess(ctx, func(r store.Access) error {
-		if _, err := r.MapDefaultTeam(ctx, teamsNow); err != nil {
-			return err
-		}
-		if err := r.MarkTeamsReconciled(ctx, teamsNow); err != nil {
-			return err
-		}
-		return errBoom
-	}); !errors.Is(err, errBoom) {
-		t.Fatalf("failing reconciliation = %v", err)
-	}
-	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		at, err := r.TeamsReconciledAt(ctx)
-		if err != nil || at != nil {
-			t.Fatalf("rolled back marker = %v, %v", at, err)
-		}
-		if _, err := r.Membership(ctx, team, ada); !errors.Is(err, db.ErrNotFound) {
-			t.Fatalf("rolled back membership = %v", err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if done, err := s.ReconcileTeams(ctx, teamsNow); err != nil || !done {
-		t.Fatalf("reconcile = %v, %v", done, err)
-	}
-	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		ms, err := r.TeamMemberships(ctx, team)
-		if err != nil {
-			return err
-		}
-		got := map[int64]store.TeamMembership{}
-		for _, m := range ms {
-			got[m.UserID] = m
-		}
-		for user, role := range map[int64]store.TeamRole{db.DefaultUser: store.TeamAdmin, ada: store.TeamAdmin, bob: store.TeamMember, cy: store.TeamMember} {
-			if m := got[user]; m.Role != role || m.Status != store.MembershipActive {
-				t.Fatalf("user %d membership = %+v, want active %s", user, m, role)
-			}
-		}
-		if len(ms) != 4 {
-			t.Fatalf("memberships = %+v", ms)
-		}
-		if n, err := r.CountActiveTeamAdmins(ctx, team); err != nil || n != 2 {
-			t.Fatalf("active team admins = %d, %v", n, err)
-		}
-		if _, err := r.ActiveMembership(ctx, team, bob); !errors.Is(err, db.ErrNotFound) {
-			t.Fatalf("disabled account has effective membership: %v", err)
-		}
-		at, err := r.TeamsReconciledAt(ctx)
-		if err != nil || at == nil || !at.Equal(teamsNow) {
-			t.Fatalf("marker = %v, %v", at, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Membership edits after reconciliation: a removal and a role change
-	// bump the generation; an unchanged put does not; other memberships
-	// stay as they were.
+	putMembership(t, s, team, ada, store.TeamAdmin, store.MembershipActive)
 	red := insertTeam(t, s, "Red")
 	putMembership(t, s, red, ada, store.TeamMember, store.MembershipActive)
+	putMembership(t, s, team, cy, store.TeamMember, store.MembershipActive)
 	before := putMembership(t, s, team, cy, store.TeamMember, store.MembershipActive)
 	removed := putMembership(t, s, team, ada, store.TeamAdmin, store.MembershipRemoved)
 	promoted := putMembership(t, s, team, cy, store.TeamAdmin, store.MembershipActive)
@@ -284,16 +201,12 @@ func caseTeamsReconcile(t *testing.T, open Factory) {
 	if role := activeRole(t, s, red, ada); role != store.TeamMember {
 		t.Fatalf("removal from the default team changed Red: %q", role)
 	}
-	for _, st := range []*db.Store{s, db.NewStore(e)} {
-		if done, err := st.ReconcileTeams(ctx, teamsNow.Add(time.Hour)); err != nil || done {
-			t.Fatalf("repeated reconcile = %v, %v", done, err)
-		}
+	restarted := db.NewStore(e)
+	if role := activeRole(t, restarted, team, ada); role != "" {
+		t.Fatalf("a restart recreated a removed membership: %q", role)
 	}
-	if role := activeRole(t, s, team, ada); role != "" {
-		t.Fatalf("repeated reconcile recreated a removed membership: %q", role)
-	}
-	if role := activeRole(t, s, team, cy); role != store.TeamAdmin {
-		t.Fatalf("repeated reconcile reverted a role change: %q", role)
+	if role := activeRole(t, restarted, team, cy); role != store.TeamAdmin {
+		t.Fatalf("a restart reverted a role change: %q", role)
 	}
 }
 
@@ -308,41 +221,6 @@ func insertTeam(t *testing.T, s *db.Store, name string) int64 {
 		t.Fatal(err)
 	}
 	return id
-}
-
-// Concurrent startups reconcile exactly once.
-func caseTeamsReconcileRace(t *testing.T, open Factory) {
-	s, ctx := setup(t, open)
-	claimTeams(t, s)
-	insertMember(t, s, "ada@example.test")
-	var done atomic.Int32
-	for _, err := range race(6, func(int) error {
-		ok, err := s.ReconcileTeams(ctx, teamsNow)
-		if ok {
-			done.Add(1)
-		}
-		return err
-	}) {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := done.Load(); n != 1 {
-		t.Fatalf("%d reconciliations committed, want 1", n)
-	}
-	if err := s.ReadAccess(ctx, func(r store.Access) error {
-		team, err := r.DefaultTeam(ctx)
-		if err != nil {
-			return err
-		}
-		ms, err := r.TeamMemberships(ctx, team.ID)
-		if err != nil || len(ms) != 2 {
-			t.Fatalf("memberships = %+v, %v", ms, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // Team invitations are bound to one team and role: the same address can

@@ -47,7 +47,8 @@ Stage is configured with a few environment variables. Harness connections (OpenC
 | Variable | Default | Purpose |
 |---|---|---|
 | `STAGE_URL` | the private default socket when a server owns it, else `http://127.0.0.1:7380` | the server the CLI and `stage mcp` reach: an `http(s)` URL or `unix:///abs/path.sock`. `--url` overrides it. Ignored by `stage service` and `stage worker`. |
-| `STAGE_CALLER_SESSION` | unset | the calling session, `<connectionId>:<externalSessionId>`, when the CLI cannot detect it ([CLI](/docs/reference/cli)) |
+| `STAGE_CALLER_SESSION` | unset | the calling session, `<connectionId>:<externalSessionId>`, when the CLI cannot detect it, as on a shared server's private agent socket ([CLI](/docs/reference/cli)) |
+| `STAGE_TEAM_ID` | unset | the [team](/docs/guides/teams) for each command on a shared server. `--team` overrides it. An agent credential acts only in its own team ([CLI](/docs/reference/cli#teams)) |
 
 ### Retired variables
 

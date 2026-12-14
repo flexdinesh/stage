@@ -416,8 +416,10 @@ test("visibilityLine: edit, duplicate and tree member forms show the scope they 
   assert.equal(visibilityLine({ visibility: "private" }, { kind: "own" }, "Blue"), "Private · only you and your agents");
   assert.equal(visibilityLine({ visibility: "team" }, { kind: "own" }, "Blue"), "Team · everyone in Blue");
   assert.equal(visibilityLine({ visibility: "private" }, { kind: "copy", sourceId: 12 }, "Blue"), "Private · only you and your agents · copies #12");
-  assert.equal(visibilityLine({ visibility: "private" }, { kind: "tree", title: "Ship auth" }, undefined), "Private · only you and your agents · from tree Ship auth");
+  assert.equal(visibilityLine({ visibility: "private" }, { kind: "tree", title: "Ship auth" }, "Blue"), "Private · only you and your agents · from tree Ship auth");
   assert.equal(visibilityLine({}, { kind: "own" }, "Blue"), null, "legacy rows carry none: nothing shown");
+  assert.equal(visibilityLine({ visibility: "team" }, { kind: "own" }, null), null, "personal mode (no team) shows no visibility line");
+  assert.equal(visibilityLine({ visibility: "team" }, { kind: "tree", title: "Ship auth" }, null), null);
   assert.equal(visibilityHint("private", "Blue"), "Only you and your agents.");
   assert.equal(visibilityHint("team", "Blue"), "Everyone in Blue can see and edit it.");
 });

@@ -1,5 +1,6 @@
-// Teams v1 published results in the app (#901, #908, docs/api.md "Published results"). Stage publishes a finished
-// run's shareable result to everyone who sees the task: Team work every member, private work its owner. The app
+// Published results in the app (#901, #908, docs/api.md "Published results"). Stage publishes a finished run's
+// shareable result to everyone who sees the task: Team work every member, private work its owner; in personal mode
+// (its implicit team) the one person. Not team UX, so it shows the same with or without an active team. The app
 // shows only what the server returned (summary, links, pull request, commit) and never fills a gap from a reply.
 // Published is not accepted: review and acceptance stay where they were. Pure: no React, no platform.
 import type { PublishedResult, TaskStatus } from "../api/types.ts";
@@ -16,10 +17,9 @@ export const NO_RESULT = "No result published.";
 
 /**
  * Whether a task shows its Result panel: `result` when one was published, `none` once its run finished without one,
- * null otherwise and always off Teams (personal and legacy servers publish nothing).
+ * null otherwise.
  */
-export function resultPanel(task: { result?: PublishedResult | undefined; status: TaskStatus; acceptanceId: number | null }, teams: boolean): "result" | "none" | null {
-  if (!teams) return null;
+export function resultPanel(task: { result?: PublishedResult | undefined; status: TaskStatus; acceptanceId: number | null }): "result" | "none" | null {
   if (task.result !== undefined) return "result";
   return task.status === "to_review" || task.status === "completed" || task.acceptanceId !== null ? "none" : null;
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // Team and private work over REST (docs/api.md "Visibility", #896): Team
@@ -15,7 +14,7 @@ import (
 // claim, a tree and its members share one scope, and schedules spawn their
 // own scope.
 func TestTeamsWorkVisibility(t *testing.T) {
-	te := newTeamsEnv(t, rollout.EnableTeams())
+	te := newTeamsEnv(t)
 	owner := te.owner.Token.Reveal()
 	invite := fmt.Sprintf("/api/teams/%d/invitations", te.def)
 	aliceResult := te.member(t, owner, invite, "alice@example.test", "member")
@@ -130,28 +129,4 @@ func TestTeamsWorkVisibility(t *testing.T) {
 		t.Fatalf("spawned = %v %v", spawned["visibility"], spawned["ownerId"])
 	}
 	te.do(t, call{method: "GET", path: path("/api/tasks/%v", spawned["id"]), cookie: carol}, 404, nil)
-}
-
-// A legacy server keeps its contract: no visibility in requests or
-// responses.
-func TestLegacyServerHasNoVisibility(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	p, err := te.store.InsertProject(t.Context(), db.Project{Title: "Legacy"})
-	p = mustValue(t, p, err)
-	te.do(t, call{method: "POST", path: "/api/tasks", cookie: owner,
-		body: fmt.Sprintf(`{"projectId":%d,"title":"t","prompt":"p","visibility":"team"}`, p.ID)}, 400, nil)
-	task := te.do(t, call{method: "POST", path: "/api/tasks", cookie: owner, body: fmt.Sprintf(`{"projectId":%d,"title":"t","prompt":"p"}`, p.ID)}, 201, nil)
-	got := te.do(t, call{method: "GET", path: fmt.Sprintf("/api/tasks/%v", task["id"]), cookie: owner}, 200, nil)
-	for _, key := range []string{"visibility", "ownerId", "teamId"} {
-		if _, ok := task[key]; ok {
-			t.Fatalf("legacy create response has %q", key)
-		}
-		if _, ok := got[key]; ok {
-			t.Fatalf("legacy task response has %q", key)
-		}
-	}
-	te.do(t, call{method: "POST", path: "/api/trees", cookie: owner, body: `{"title":"x","visibility":"team"}`}, 400, nil)
-	te.do(t, call{method: "POST", path: "/api/schedules", cookie: owner,
-		body: fmt.Sprintf(`{"projectId":%d,"title":"s","prompt":"p","cron":"0 9 * * *","tz":"UTC","visibility":"team"}`, p.ID)}, 400, nil)
 }

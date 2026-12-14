@@ -17,7 +17,6 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -33,7 +32,6 @@ func newLiveNotifyEnv(t *testing.T) *liveNotifyEnv {
 	t.Helper()
 	le := &liveNotifyEnv{startEnv: newStartEnv(t), pushes: &pushRecorder{byPath: map[string]int{}}}
 	le.push.SharedAccess = true
-	le.push.Teams = rollout.EnableTeams()
 	le.push.HTTPClient = le.pushes
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)

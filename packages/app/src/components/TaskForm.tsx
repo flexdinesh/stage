@@ -345,11 +345,13 @@ function TaskFormDrawer({
   const teams = activeTeam !== null;
   const teamName = activeTeam?.team.name;
   const choosesVisibility = teams && isNew && copySource === undefined && defaultTree === undefined;
-  const fixedVisibility = !teams || choosesVisibility ? null
-    : copySource !== undefined ? visibilityLine(copySource, { kind: "copy", sourceId: copySource.id }, teamName)
-    : defaultTree !== undefined ? visibilityLine(defaultTree, { kind: "tree", title: defaultTree.treeTitle }, teamName)
-    : task !== undefined && task.treeId !== null && task.treeTitle !== null ? visibilityLine(task, { kind: "tree", title: task.treeTitle }, teamName)
-    : existing === undefined ? null : visibilityLine(existing, { kind: "own" }, teamName);
+  // Outside a team (personal) the line reads nothing: visibilityLine needs the team's name.
+  const lineTeam = teamName ?? null;
+  const fixedVisibility = choosesVisibility ? null
+    : copySource !== undefined ? visibilityLine(copySource, { kind: "copy", sourceId: copySource.id }, lineTeam)
+    : defaultTree !== undefined ? visibilityLine(defaultTree, { kind: "tree", title: defaultTree.treeTitle }, lineTeam)
+    : task !== undefined && task.treeId !== null && task.treeTitle !== null ? visibilityLine(task, { kind: "tree", title: task.treeTitle }, lineTeam)
+    : existing === undefined ? null : visibilityLine(existing, { kind: "own" }, lineTeam);
   const chosenVisibility = createVisibility(teams, s.visibility, !choosesVisibility);
 
   function resetConfig() {

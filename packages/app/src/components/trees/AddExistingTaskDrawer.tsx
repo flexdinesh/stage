@@ -5,6 +5,7 @@ import type { Task, TreeDetail } from "../../api/types.ts";
 import { useApi } from "../../platform/context.tsx";
 import { joinSummary } from "../../lib/trees.ts";
 import { memberJoinReason, privateWord } from "../../lib/visibility.ts";
+import { useActiveTeam } from "../access/SessionContext.ts";
 import { NodeChip } from "./TreeNode.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { Button, Checkbox, ChoiceRow, Drawer, EmptyState, ErrorText, Field, FieldGroup, IdTag, Input, Meta, QueryState, Radio, cx, rowButtonClass } from "../ui.tsx";
@@ -32,9 +33,10 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
   const [query, setQuery] = useState("");
   // The id only: the task itself is read from the live list, so a task that started meanwhile no longer offers needs.
   const [pickedId, setPickedId] = useState<number | null>(null);
-  // A task of the other visibility can't join (Teams v1): listed, disabled, with why.
+  // A task of the other visibility can't join (inside a team): listed, disabled, with why.
+  const teams = useActiveTeam() !== null;
   const pickedTask = tasks.data?.tasks.find((t) => t.id === pickedId) ?? null;
-  const picked = pickedTask !== null && memberJoinReason(pickedTask, tree) === null ? pickedTask : null;
+  const picked = pickedTask !== null && memberJoinReason(pickedTask, tree, teams) === null ? pickedTask : null;
   const [needs, setNeeds] = useState<number[]>(after === undefined ? [] : [after]);
   const results = matches(tasks.data?.tasks ?? [], tree.id, query);
   const canNeed = picked !== null && picked.state === "backlog";
@@ -76,8 +78,8 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
               <EmptyState inset>No task matches. Tasks already in this tree are not listed.</EmptyState>
             ) : (
               results.map((t) => {
-                const reason = memberJoinReason(t, tree);
-                const word = privateWord(t);
+                const reason = memberJoinReason(t, tree, teams);
+                const word = privateWord(t, teams);
                 return (
                   <label
                     key={t.id}

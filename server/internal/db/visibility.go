@@ -218,20 +218,14 @@ func setCreatedScope(ctx context.Context, tx store.Tx, kind WorkKind, id int64, 
 	return tx.Scopes().SetWorkScope(ctx, kind, id, v, owner)
 }
 
-// linkTask writes the task's tree link into its scope row on a Teams
-// request (legacy paths leave it to reconciliation).
+// linkTask writes the task's tree link into its scope row on every write,
+// background work included: no reconciliation follows the cutover.
 func linkTask(ctx context.Context, tx store.Tx, id int64) error {
-	if _, ok := WorkViewerFrom(ctx); !ok {
-		return nil
-	}
 	return tx.Scopes().LinkTask(ctx, id)
 }
 
-// scopeEdges scopes new need edges on a Teams request.
+// scopeEdges scopes new need edges on every write, background work included.
 func scopeEdges(ctx context.Context, tx store.Tx, edges []store.TreeEdge) error {
-	if _, ok := WorkViewerFrom(ctx); !ok {
-		return nil
-	}
 	for _, e := range edges {
 		if err := tx.Scopes().ScopeNeed(ctx, e.TaskID, e.NeedID); err != nil {
 			return err

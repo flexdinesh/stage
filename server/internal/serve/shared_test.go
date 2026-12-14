@@ -21,16 +21,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/ownercontrol"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/serve"
 )
 
 func startSharedOwner(t *testing.T, opts serve.Options) (*inst, *syncBuffer) {
-	t.Helper()
-	return startSharedOwnerWith(t, serve.Run, opts)
-}
-
-func startSharedOwnerWith(t *testing.T, run runFunc, opts serve.Options) (*inst, *syncBuffer) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	i := &inst{cancel: cancel, done: make(chan error, 1)}
@@ -38,7 +32,7 @@ func startSharedOwnerWith(t *testing.T, run runFunc, opts serve.Options) (*inst,
 	opts.Logger = logger
 	ready := make(chan serve.Ready, 1)
 	opts.Ready = func(r serve.Ready) { ready <- r }
-	go func() { i.done <- run(ctx, opts) }()
+	go func() { i.done <- serve.Run(ctx, opts) }()
 	t.Cleanup(func() { i.stop(t) })
 	select {
 	case r := <-ready:
@@ -55,16 +49,16 @@ func startSharedOwnerWith(t *testing.T, run runFunc, opts serve.Options) (*inst,
 func TestSharedDataNeverStartsPersonalRuntime(t *testing.T) {
 	short := isolate(t)
 	c := cfg(t, filepath.Join(short, "data"), "unix:"+filepath.Join(short, "shared.sock"))
-	sharedDataNeverStartsPersonalRuntime(t, serve.Run, c)
+	sharedDataNeverStartsPersonalRuntime(t, c)
 }
 
-func sharedDataNeverStartsPersonalRuntime(t *testing.T, run runFunc, c config.Config) {
+func sharedDataNeverStartsPersonalRuntime(t *testing.T, c config.Config) {
 	t.Helper()
 	c.PublicURL = "https://stage.example"
 	output := &syncBuffer{}
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c, BootstrapOutput: output}
-	first, logs := startSharedOwnerWith(t, run, opts)
+	first, logs := startSharedOwner(t, opts)
 	link := setupLink(t, output.String(), c.PublicURL, "/auth/setup")
 	assertPrivateOwner(t, c, logs.String(), link)
 	probe := client.New(first.ready.Listeners[0].URL())
@@ -82,7 +76,7 @@ func sharedDataNeverStartsPersonalRuntime(t *testing.T, run runFunc, c config.Co
 	output = &syncBuffer{}
 	opts.Config.MultiUser = nil
 	opts.BootstrapOutput = output
-	restarted, logs := startSharedOwnerWith(t, run, opts)
+	restarted, logs := startSharedOwner(t, opts)
 	if output.String() != "" || !strings.Contains(logs.String(), "owner reissue-setup") {
 		t.Fatal("pending restart should offer the reissue command without showing a link")
 	}
@@ -101,7 +95,7 @@ func sharedDataNeverStartsPersonalRuntime(t *testing.T, run runFunc, c config.Co
 
 	opts.Config.MultiUser = new(false)
 	opts.Logger = quiet()
-	if err := run(t.Context(), opts); !errors.Is(err, db.ErrSharedAccessRequired) {
+	if err := serve.Run(t.Context(), opts); !errors.Is(err, db.ErrSharedAccessRequired) {
 		t.Fatalf("explicit false: %v", err)
 	}
 }
@@ -151,7 +145,7 @@ func TestPrivateBootstrapAndAdminRecoveryAcrossProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now, rollout.Teams{})
+			svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now)
 			if _, err := svc.InspectGrant(t.Context(), linkToken(t, link), store.GrantSetup); !errors.Is(err, auth.ErrPending) {
 				t.Fatalf("rotated link remained valid: %v", err)
 			}
@@ -302,17 +296,16 @@ func assertPrivateOwner(t *testing.T, c config.Config, logs, link string) {
 	}
 }
 
-// On a Teams v1 server the claimant administers the default team, and
-// owner recovery stays tied to instance authority: `stage owner
-// recover-admin` resets an instance admin and refuses an account that only
-// administers a team.
-func TestRolloutTeamsOwnerRecoveryStaysInstanceBound(t *testing.T) {
+// The claimant administers the default team, and owner recovery stays tied
+// to instance authority: `stage owner recover-admin` resets an instance
+// admin and refuses an account that only administers a team.
+func TestOwnerRecoveryStaysInstanceBound(t *testing.T) {
 	short := isolate(t)
 	c := cfg(t, filepath.Join(short, "data"), "unix:"+filepath.Join(short, "product.sock"))
 	c.PublicURL = "https://stage.example"
 	c.MultiUser = new(true)
 	opts := serve.Options{Config: c}
-	i, _ := startSharedOwnerWith(t, serve.RunTeams, opts)
+	i, _ := startSharedOwner(t, opts)
 	body, err := os.ReadFile(ownercontrol.BootstrapPath(c.DataDir))
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +320,7 @@ func TestRolloutTeamsOwnerRecoveryStaysInstanceBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now, rollout.EnableTeams())
+	svc := auth.New(db.NewStore(eng), c.PublicURL, time.Now)
 	owner, err := svc.ClaimSetup(t.Context(), linkToken(t, link), ownerEmail, "Owner", pass)
 	if err != nil {
 		_ = eng.Close()
@@ -353,7 +346,7 @@ func TestRolloutTeamsOwnerRecoveryStaysInstanceBound(t *testing.T) {
 	}
 
 	opts.Config.MultiUser = nil
-	startSharedOwnerWith(t, serve.RunTeams, opts)
+	startSharedOwner(t, opts)
 	if _, err := ownercontrol.RecoverAdmin(t.Context(), c.DataDir, adminEmail); err == nil {
 		t.Fatal("owner recovery reset an account that only administers a team")
 	}

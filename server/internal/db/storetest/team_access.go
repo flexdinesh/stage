@@ -32,7 +32,6 @@ func caseTeamScopesResourceAccess(t *testing.T, open Factory) {
 	m := join(t, s, ctx, "laptop", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	gone := join(t, s, ctx, "gone", "")
 	fresh := join(t, s, ctx, "fresh", "")
-	reconcileScopes(t, s)
 	if err := s.RemoveMachine(ctx, gone.MachineID); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +61,6 @@ func caseTeamScopesResourceAccess(t *testing.T, open Factory) {
 		// A fresh registration moves to another team with its owner.
 		return r.SetRegistration(ctx, fresh.MachineID, other, bob)
 	})
-	reconcileScopes(t, s)
 	mustScopes(t, e, func(r store.TeamScopes) error {
 		reg, err := r.Registration(ctx, m.MachineID)
 		if err != nil || reg.OwnerUserID != alice || reg.Origin != store.RegistrationRegistered || reg.TeamID != team || reg.IdentityKey != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {

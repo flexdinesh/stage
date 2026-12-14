@@ -99,7 +99,7 @@ type GrantInfo struct {
 // InspectGrant can populate a form after the client removes the fragment and
 // supplies the secret in a request body. Inspection never consumes a grant.
 func (s *Service) InspectGrant(ctx context.Context, token string, purpose store.GrantPurpose) (GrantInfo, error) {
-	if purpose == store.GrantInvite && s.teams.Enabled() {
+	if purpose == store.GrantInvite {
 		info, err := s.InspectTeamInvite(ctx, token)
 		if err != nil {
 			return GrantInfo{}, err
@@ -176,21 +176,17 @@ func (s *Service) ClaimSetup(ctx context.Context, token, email, name, password s
 		if err != nil {
 			return SignInResult{}, err
 		}
-		var team *int64
-		if s.teams.Enabled() {
-			// Teams v1: the claimant also administers the seeded default
-			// team, in the same commit as the claim.
-			def, err := r.DefaultTeam(ctx)
-			if err != nil {
-				return SignInResult{}, err
-			}
-			if _, err := r.PutMembership(ctx, store.TeamMembership{TeamID: def.ID, UserID: account.ID, Role: store.TeamAdmin,
-				Status: store.MembershipActive}, now); err != nil {
-				return SignInResult{}, err
-			}
-			team = &def.ID
+		// The claimant also administers the seeded default team, in the
+		// same commit as the claim.
+		def, err := r.DefaultTeam(ctx)
+		if err != nil {
+			return SignInResult{}, err
 		}
-		if err := auditTeam(ctx, r, now, "setup_claimed", &account.ID, &account.ID, &grant.ID, team); err != nil {
+		if _, err := r.PutMembership(ctx, store.TeamMembership{TeamID: def.ID, UserID: account.ID, Role: store.TeamAdmin,
+			Status: store.MembershipActive}, now); err != nil {
+			return SignInResult{}, err
+		}
+		if err := auditTeam(ctx, r, now, "setup_claimed", &account.ID, &account.ID, &grant.ID, &def.ID); err != nil {
 			return SignInResult{}, err
 		}
 		return insertSession(ctx, r, account, store.SessionBrowser, now)

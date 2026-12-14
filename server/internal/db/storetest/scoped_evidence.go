@@ -312,36 +312,22 @@ func caseScopedEvidenceHandoffs(t *testing.T, open Factory) {
 	_, err = s.GetHandoffs(carol, pb.ID, 1)
 	wantNotFound(t, "carol reads private handoffs", err)
 
-	// Conflicting fan-in: a legacy Team dependent whose need became private
-	// (a pre-Teams row reconciled later). Briefs and launches abort before
-	// anything is composed, naming no source.
-	src, err := s.CreateTask(bg, db.NewTask{ProjectID: w.redProject, Title: "secret fan-in source", Prompt: "p"})
+	// A conflicting fan-in (a Team dependent whose need is private) cannot
+	// be written: every need edge is scoped with its dependent when it is
+	// added, the matching keys refuse a later scope change, and migration
+	// 0088 refuses to finish on an unscopable need (CheckNeeds).
+	src, err := s.CreateTask(bg, db.NewTask{ProjectID: w.redProject, Title: "fan-in source", Prompt: "p"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := s.CreateTask(bg, db.NewTask{ProjectID: w.redProject, Title: "dependent", Prompt: "p", Needs: []int64{src.ID}})
-	if err != nil {
+	if _, err := s.CreateTask(bg, db.NewTask{ProjectID: w.redProject, Title: "dependent", Prompt: "p", Needs: []int64{src.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	acceptTask(t, s, bg, src.ID)
-	if err := s.RecordHandoff(bg, dep.ID, db.Handoff{Attempt: 1, Status: db.HandoffSent, SourceTaskID: &src.ID, SourceTitle: src.Title, Text: "cached"}); err != nil {
-		t.Fatal(err)
+	if err := w.e.Write(bg, func(tx store.Tx) error {
+		return tx.Scopes().SetWorkScope(bg, store.WorkTask, src.ID, store.VisibilityPrivate, &w.alice)
+	}); err == nil {
+		t.Fatal("a need's source became private under its Team dependent")
 	}
-	setScope(t, w.e, store.WorkTask, src.ID, store.VisibilityPrivate, &w.alice)
-	for label, ctx := range map[string]context.Context{"background": bg, "alice": alice, "carol": carol} {
-		_, err := s.NeedAcceptances(ctx, dep.ID)
-		wantConflict(t, err, "outside this task's audience")
-		if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "#") {
-			t.Fatalf("%s: conflict names its source: %v", label, err)
-		}
-		_, err = s.LaunchHandoffs(ctx, dep.ID, 1)
-		wantConflict(t, err, "outside this task's audience")
-		if got, err := s.GetHandoffs(ctx, dep.ID, 1); err != nil || len(got) != 0 {
-			t.Fatalf("%s display handoffs = %v %v", label, got, err)
-		}
-	}
-	err = s.RecordHandoff(bg, dep.ID, db.Handoff{Attempt: 2, Status: db.HandoffSent, SourceTaskID: &src.ID, Text: "new"})
-	wantConflict(t, err, "outside this task's audience")
 
 	// A historical acceptance: the projection never carries its session URL
 	// or raw local path, even with no harness behind it; the stored snapshot

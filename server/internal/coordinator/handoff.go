@@ -29,28 +29,22 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 		return "", err
 	}
 	// Cached retries are revalidated too: a source outside the task's
-	// audience aborts the launch before anything is composed (captured
-	// text is reused unchanged otherwise).
+	// audience aborts the launch before anything is composed.
 	previous, err := s.store.LaunchHandoffs(ctx, task.ID, task.LaunchAttempt)
 	if err != nil {
 		return "", err
 	}
-	// Teams v1 composes every block from the frozen accepted inputs (#901),
+	// Every block composes from the frozen accepted inputs (#901),
 	// including on a retry: text cached before publications may carry
 	// session content, and the stored record stays unchanged.
-	shared := map[int64]string{}
-	if s.teams.Enabled() {
-		shared = ResultHandoffs(sources)
-	}
+	shared := ResultHandoffs(sources)
 	sent := map[int64]string{}
 	var blocks []string
 	for _, h := range previous {
 		if h.Status == db.HandoffSent && h.SourceTaskID != nil {
-			text := h.Text
-			if block, ok := shared[*h.SourceTaskID]; ok {
-				text = block
-			} else if s.teams.Enabled() {
-				// No frozen input to rebuild it from: omit it.
+			// No frozen input to rebuild it from: omit it.
+			text, ok := shared[*h.SourceTaskID]
+			if !ok {
 				continue
 			}
 			sent[*h.SourceTaskID] = text
@@ -61,7 +55,7 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 		if _, ok := sent[source.TaskID]; ok {
 			continue
 		}
-		block := s.composeHandoff(source, replyCap(len(sources)))
+		block := ComposeResultHandoff(db.ProjectResult(source), replyCap(len(sources)))
 		h := db.Handoff{Session: source.Evidence.Session, Attempt: task.LaunchAttempt, Status: db.HandoffSent, SourceTaskID: &source.TaskID, SourceTitle: source.Evidence.Title, Text: block}
 		if err := s.store.RecordHandoff(ctx, task.ID, h); err != nil {
 			return "", err
@@ -71,7 +65,7 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-// ResultHandoffs are the Teams v1 handoff blocks of an attempt's accepted
+// ResultHandoffs are the handoff blocks of an attempt's accepted
 // inputs, by source task: each projected from its frozen acceptance and the
 // publication it pinned (#901), at the attempt's per-need cap.
 func ResultHandoffs(sources []db.Acceptance) map[int64]string {
@@ -80,15 +74,6 @@ func ResultHandoffs(sources []db.Acceptance) map[int64]string {
 		out[a.TaskID] = ComposeResultHandoff(db.ProjectResult(a), replyCap(len(sources)))
 	}
 	return out
-}
-
-// composeHandoff is a need's handoff block: the full accepted snapshot on
-// legacy servers, the projected result (no session content) on Teams v1.
-func (s *Service) composeHandoff(a db.Acceptance, maxChars int) string {
-	if s.teams.Enabled() {
-		return ComposeResultHandoff(db.ProjectResult(a), maxChars)
-	}
-	return ComposeAcceptedHandoff(a, maxChars)
 }
 
 // ComposeResultHandoff is a handoff block from a projected result (ADR
@@ -137,81 +122,4 @@ func ComposeResultHandoff(r db.ResultEvidence, maxChars int) string {
 	}
 	b.WriteString("</handoff>")
 	return b.String()
-}
-
-// ComposeAcceptedHandoff uses only the immutable Stage result, including when
-// the source harness is offline or the task has since been reopened.
-func ComposeAcceptedHandoff(a db.Acceptance, maxChars int) string {
-	e := a.Evidence
-	var b strings.Builder
-	fmt.Fprintf(&b, "<handoff from=\"stage\">\nThis task needs %q (task #%d), completed %s.\nAccepted result #%d (%s), captured %s.\n", e.Title, e.TaskID, a.AcceptedAt.UTC().Format(time.RFC3339), a.ID, a.Provenance, a.CapturedAt.UTC().Format(time.RFC3339))
-	fmt.Fprintf(&b, "Task context: #%d; journal through entry #%d (read_journal / get_journal_entry).\n", e.TaskID, e.JournalThroughID)
-	if e.TreeID != nil {
-		fmt.Fprintf(&b, "Tree at acceptance: #%d.\n", *e.TreeID)
-	}
-	if e.Session != nil {
-		fmt.Fprintf(&b, "Harness session: %s %s (connection %d)\n", e.Session.ExternalSessionID, deref(e.SessionLink), e.Session.ConnectionID)
-	} else if e.ExternalSessionID != nil {
-		fmt.Fprintf(&b, "Harness session: %s %s\n", *e.ExternalSessionID, deref(e.SessionLink))
-	}
-	if e.Branch != nil {
-		fmt.Fprintf(&b, "Branch: %s\n", *e.Branch)
-	}
-	if e.WorktreePath != nil {
-		fmt.Fprintf(&b, "Worktree: %s\n", *e.WorktreePath)
-	}
-	if e.PRURL != nil {
-		fmt.Fprintf(&b, "Pull request: %s\n", *e.PRURL)
-	}
-	if e.Commit != nil {
-		fmt.Fprintf(&b, "Commit: %s\n", *e.Commit)
-	}
-	for i, l := range e.Links {
-		if i == 0 {
-			b.WriteString("Links:\n")
-		}
-		fmt.Fprintf(&b, "- %s: %s\n", l.Label, l.URL)
-	}
-	if e.Reporter != nil {
-		fmt.Fprintf(&b, "Reported by: %s\n", e.Reporter.String())
-	}
-	if e.Reply == nil || strings.TrimSpace(*e.Reply) == "" {
-		b.WriteString("Final reply: missing at acceptance.\n")
-	} else if e.ReportedBy != nil {
-		text := []rune(*e.Reply)
-		truncated := false
-		if len(text) > maxChars {
-			text, truncated = text[:maxChars], true
-		}
-		fmt.Fprintf(&b, "Reported summary (by %s):\n%s\n", *e.ReportedBy, string(text))
-		if truncated {
-			b.WriteString("[Summary truncated; accepted snapshot retained in Stage.]\n")
-		}
-	} else {
-		if e.ReplyRunID == nil || e.RunID == nil || *e.ReplyRunID != *e.RunID {
-			b.WriteString("Reply provenance: earlier run or unverified run; not a verified current-run final reply.\n")
-		}
-		text := []rune(*e.Reply)
-		truncated := e.ReplyTruncated
-		if len(text) > maxChars {
-			text = text[:maxChars]
-			truncated = true
-		}
-		b.WriteString("Cached final-reply excerpt:\n" + string(text) + "\n")
-		if truncated {
-			b.WriteString("[Excerpt truncated; accepted snapshot retained in Stage.]\n")
-		}
-	}
-	if a.Note != "" {
-		b.WriteString("User acceptance note:\n" + a.Note + "\n")
-	}
-	b.WriteString("</handoff>")
-	return b.String()
-}
-
-func deref(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }

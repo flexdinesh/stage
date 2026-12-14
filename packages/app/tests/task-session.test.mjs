@@ -82,6 +82,8 @@ test("row previews: a raw reply only for its reader; everyone else on Teams read
   assert.equal(rowPreview(done({ ...alice, lastWordPreview: SECRET }), true), null);
   assert.equal(rowPreview(done({ lastWordPreview: SECRET }), true), null, "no flag: no reply");
   assert.equal(rowPreview(done({ lastWordPreview: "legacy" }), false), "legacy");
+  assert.equal(rowPreview(done({ result: { summary: "Shipped", source: "report", publishedAt: "" } }), false), "Shipped",
+    "personal mode previews the published summary when there is no reply, as on Teams");
 });
 
 test("a report's summary prefill reads the reply only for its reader; others start from the published summary", () => {
@@ -93,14 +95,16 @@ test("a report's summary prefill reads the reply only for its reader; others sta
   assert.equal(reportPrefill({ ...task }, undefined, false), SECRET, "legacy unchanged");
 });
 
-test("the Result panel shows a published result, says none only once the run finished, and never off Teams", () => {
+test("the Result panel shows a published result and says none only once the run finished, in personal mode as in a team", () => {
   const result = { summary: "Shipped", source: "report", publishedAt: "2026-12-14T10:00:00Z" };
-  assert.equal(resultPanel({ status: "running", acceptanceId: null }, true), null, "nothing to publish yet");
-  assert.equal(resultPanel({ status: "running", acceptanceId: null, result }, true), "result", "published while held for review");
-  assert.equal(resultPanel({ status: "to_review", acceptanceId: null }, true), "none");
-  assert.equal(resultPanel({ status: "completed", acceptanceId: 4 }, true), "none");
-  assert.equal(resultPanel({ status: "failed", acceptanceId: null }, true), null, "a failed run publishes nothing and claims nothing");
-  assert.equal(resultPanel({ status: "completed", acceptanceId: 4, result }, false), null, "personal and legacy servers have no results");
+  assert.equal(resultPanel({ status: "running", acceptanceId: null }), null, "nothing to publish yet");
+  assert.equal(resultPanel({ status: "running", acceptanceId: null, result }), "result", "published while held for review");
+  assert.equal(resultPanel({ status: "to_review", acceptanceId: null }), "none");
+  assert.equal(resultPanel({ status: "completed", acceptanceId: 4 }), "none");
+  assert.equal(resultPanel({ status: "failed", acceptanceId: null }), null, "a failed run publishes nothing and claims nothing");
+  // Results are not team UX: nothing about the active team decides the panel.
+  assert.match(src("pages/TaskDetailPage.tsx"), /resultPanel\(task\)/);
+  assert.match(src("components/trees/TreeNodePanel.tsx"), /resultPanel\(task\)/);
   assert.equal(NO_RESULT, "No result published.");
 });
 

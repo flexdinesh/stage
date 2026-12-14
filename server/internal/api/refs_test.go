@@ -70,15 +70,13 @@ func TestResolveRef(t *testing.T) {
 		t.Fatalf("bare id with connection %+v", bare)
 	}
 
-	// A session started in T3 and not mirrored yet is read from T3.
+	// A session started in T3 that no visible task owns is absent, as on
+	// every Teams path (#911): only a visible owning task resolves.
 	ext, err := e.fake.LaunchThread(context.Background(), t3.LaunchInput{ProjectID: p.T3ProjectID, Title: "outside"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got = e.resolve("http://localhost:7380/connections/1/sessions/"+url.PathEscape(ext.ThreadID), 200)
-	if got.Kind != "session" || !e.isT3Session(got.Session, ext.ThreadID) || got.TaskID != nil {
-		t.Fatalf("external %+v", got)
-	}
+	e.resolve("http://localhost:7380/connections/1/sessions/"+url.PathEscape(ext.ThreadID), 404)
 
 	e.resolve("http://localhost:7380/tasks/9999", 404)
 	e.resolve("http://localhost:7380/connections/1/sessions/nope", 404)

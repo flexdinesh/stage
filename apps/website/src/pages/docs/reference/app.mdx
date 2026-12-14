@@ -16,6 +16,7 @@ The same app runs in a browser (installable as a PWA) and in the desktop app. Th
 - **Back and forward**: on a laptop, the sidebar header holds back and forward arrows in the desktop app and the installed web app (a browser tab uses the browser's own). Right-click or long-press an arrow to jump further back through recent pages. On a phone, Back sits in the top bar on any page off the tabs. Both move through the app's own history only.
 - **Desktop shortcuts**: `Cmd+[` / `Cmd+]` (`Alt+Left` / `Alt+Right` on Linux) and the mouse side buttons go back and forward.
 - **Page titles**: every page sets the tab title to its name (for example `Fix login redirect · stage`), so browser history lists pages by name.
+- **Team** (shared servers, two or more teams): a Team row under the sidebar header (on a phone, at the top of More) opens **Switch team**. Each tab keeps its own team, in the URL (`/t/{teamId}/...`); copied links carry it. A link to another of your teams asks before switching. Personal servers and single-team accounts show no team UI. [Teams](/docs/guides/teams)
 
 ### Connection status
 
@@ -150,11 +151,25 @@ The per-event filter and this device's delivery: Enable, Send test, Disable (the
 
 ### Account
 
-On a [shared server](/docs/usage/server#enable-shared-access), open **Settings > Account** to edit your display name, change your password, manage your agent credential or sign out. Changing the password ends your existing sessions. Use the same email and password when signing in on another device.
+On a [shared server](/docs/usage/server#enable-shared-access), open **Settings > Account** to edit your display name, change your password, manage your agent credential for the current team or sign out. Changing the password ends your existing sessions. Use the same email and password when signing in on another device.
 
-## Admin
+### Sharing (shared servers)
 
-Admins open **Admin** from the sidebar or the phone's **More** menu. **Invitations** issues, replaces and revokes single-use links. **People** lists accounts and their roles, with actions to change roles, disable access and issue a member reset link. Disabling an account ends its sessions and keeps its work history. At least one active admin must remain. [Recover admin access](/docs/usage/server#recover-access)
+Each machine and connection in Settings > Connections says who owns it and who it is shared with. The owner's **Share** opens a drawer to share with the **Entire team** or **A member**, and lists who has access. **Remove access** asks whether runs that would lose access should finish or stop. Under the owner's machine, **Active runs** lists runs on it with **Stop**; a run of private work shows as "Private run". Others see only the machines and connections shared with them, without owner actions.
+
+## Visibility, results and sessions (shared servers)
+
+- **Visibility**: New task and New schedule choose **Team** or **Private**. Private work carries a `private` mark in rows and metadata. Visibility is fixed at creation.
+- **Result**: the Task tab shows a task's published result (summary, pull request, commit, links) to everyone who can see the task. Personal servers show it too.
+- **Private session**: a run's Session tab is for whoever started it. Others see its state and a note that the live session is private, with a link to the Task tab.
+- **Start access**: Start, Restart, Start ready and Run now are disabled, with the reason, when you cannot use the destination. A paused automation shows why, and someone with access can **Review and resume** it.
+
+## Administration
+
+On a shared server, **Manage team** (Team Admins of the current team) and **Instance Admin** (Instance Admins) open from the sidebar's settings menu or the phone's **More** page.
+
+- **Manage team**: **People** lists the team's members, with role changes and removal; **Invitations** issues, replaces and revokes single-use links with a role (Member or Team Admin). Removal keeps the account and its other memberships.
+- **Instance Admin**: **Teams** creates teams and invites each one's first Team Admin; **People** lists accounts with instance role changes, disable and member reset links; **Invitations** invites people into the default team as Members. Disabling an account ends its sessions and keeps its work history. At least one active Instance Admin must remain, and a team's last Team Admin cannot be removed, demoted or disabled. Instance Admin opens no team's work. [Recover admin access](/docs/usage/server#recover-access)
 
 ## Completion and recovery
 

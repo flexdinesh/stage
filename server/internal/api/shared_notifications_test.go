@@ -16,7 +16,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/notify"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 const (
@@ -33,20 +32,20 @@ func mustValue[T any](t *testing.T, value T, err error) T {
 	return value
 }
 
+// sharedNotificationEnv is a claimed shared server with one default team
+// task, whose ID it returns, for notifications to name.
 func sharedNotificationEnv(t *testing.T) (*env, *notify.Hub, *auth.Service, auth.SignInResult, int64) {
 	t.Helper()
 	ctx := t.Context()
 	hub := notify.NewHub(ctx)
 	var a *auth.Service
 	var owner auth.SignInResult
-	var historical int64
+	var task int64
 	e := newEnv(t, func(d *api.Deps) {
-		id, err := d.Store.InsertNotification(ctx, db.NewNotification{Event: db.EventDone, Title: "Existing work", URL: "/tasks/12"})
-		historical = mustValue(t, id, err)
 		if err := d.Store.UpsertPushSubscription(ctx, 0, "https://push.example/legacy", "key", "secret", "personal device"); err != nil {
 			t.Fatal(err)
 		}
-		a = auth.New(d.Store, notificationOrigin, nil, rollout.Teams{})
+		a = auth.New(d.Store, notificationOrigin, nil)
 		on := true
 		_, link, err := a.Start(ctx, &on)
 		if err != nil {
@@ -63,8 +62,18 @@ func sharedNotificationEnv(t *testing.T) (*env, *notify.Hub, *auth.Service, auth
 		d.Access = api.NewAccess(a, notificationOrigin, state, nil)
 		d.Push.SharedAccess = true
 		d.Inbox = hub
+		p, err := d.Store.InsertProject(ctx, db.Project{Title: "Shared"})
+		p = mustValue(t, p, err)
+		tk, err := d.Store.CreateTask(ctx, db.NewTask{ProjectID: p.ID, Title: "Shared work", Prompt: "p"})
+		task = mustValue(t, tk, err).ID
 	})
-	return e, hub, a, owner, historical
+	return e, hub, a, owner, task
+}
+
+// teamNotification is an entry about task as a shared server's notifier
+// records it: scoped to the task's team (#903).
+func teamNotification(task int64, event db.NotificationEvent, title string) db.NewNotification {
+	return db.NewNotification{Event: event, Title: title, URL: fmt.Sprintf("/tasks/%d", task), TaskID: &task, TeamScoped: true}
 }
 
 func notificationToken(t *testing.T, link string) string {
@@ -108,8 +117,23 @@ func notifyRequest(t *testing.T, e *env, session auth.SignInResult, method, path
 	}
 }
 
-// legacyRead is GET path's 200 body as session, with headers added.
-func legacyRead(t *testing.T, e *env, session auth.SignInResult, path string, headers ...[2]string) string {
+// selectRequest sends GET path as session with a team selector header and
+// wants status.
+func selectRequest(t *testing.T, e *env, session auth.SignInResult, path string, header [2]string, status int) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, notificationOrigin+path, nil)
+	req.RemoteAddr = "127.0.0.1:32101"
+	req.AddCookie(&http.Cookie{Name: "stage_session", Value: session.Token.Reveal()})
+	req.Header.Add(header[0], header[1])
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, req)
+	if w.Code != status {
+		t.Fatalf("GET %s %v: got %d, want %d: %s", path, header, w.Code, status, w.Body)
+	}
+}
+
+// selectedRead is GET path's 200 body as session, with headers added.
+func selectedRead(t *testing.T, e *env, session auth.SignInResult, path string, headers ...[2]string) string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, notificationOrigin+path, nil)
 	req.RemoteAddr = "127.0.0.1:32101"
@@ -126,7 +150,7 @@ func legacyRead(t *testing.T, e *env, session auth.SignInResult, path string, he
 }
 
 func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
-	e, hub, accounts, owner, historical := sharedNotificationEnv(t)
+	e, hub, accounts, owner, task := sharedNotificationEnv(t)
 	member := addNotificationMember(t, accounts)
 	memberDevice, err := accounts.SignIn(t.Context(), "member@example.test", memberPassphrase, netip.MustParseAddr("127.0.0.1"), store.SessionBrowser)
 	memberDevice = mustValue(t, memberDevice, err)
@@ -144,7 +168,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 		t.Fatalf("second device preferences: %+v", p)
 	}
 	insert := func(event db.NotificationEvent) int64 {
-		id, err := e.store.InsertNotification(t.Context(), db.NewNotification{Event: event, Title: "Shared work", URL: "/tasks/12"})
+		id, err := e.store.InsertNotification(t.Context(), teamNotification(task, event, "Shared work"))
 		return mustValue(t, id, err)
 	}
 	done, waiting := insert(db.EventDone), insert(db.EventNeedsInput)
@@ -156,7 +180,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 			t.Fatalf("badge %+v, want %d unread with no live needs input", badge, want)
 		}
 	}
-	// Every event is task 12: the badge counts unread groups, not events.
+	// Every event is one task: the badge counts unread groups, not events.
 	checkBadge(owner, 1)
 	checkBadge(member, 1)
 	srv := httptest.NewServer(e.h)
@@ -179,7 +203,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 		return replay
 	}
 	replay := open(member, 0, "")
-	for _, id := range []int64{historical, done, waiting} {
+	for _, id := range []int64{done, waiting} {
 		row := decodeEvent[streamRow](t, nextSSE(t, replay, true), "notification")
 		if row.ID != id || row.Read != (id != waiting) {
 			t.Fatalf("recipient replay: %+v", row)
@@ -188,11 +212,10 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, replay, true), "unread"); u.Badge != 1 {
 		t.Fatalf("recipient snapshot: %+v", u)
 	}
-	// Production (legacy shared) servers ignore Teams selectors (ADR 0033
-	// "API compatibility"): a teamId query replays the same stream, and a
-	// Stage-Team-Id header or teamId query changes no inbox read.
-	selected := open(member, 0, "&teamId=9999")
-	for _, id := range []int64{historical, done, waiting} {
+	// Selection is enforced (ADR 0033 "API compatibility"): the sole team
+	// selected reads the same inbox; another team is refused, never served.
+	selected := open(member, 0, fmt.Sprintf("&teamId=%d", defaultTeam(t, e)))
+	for _, id := range []int64{done, waiting} {
 		if row := decodeEvent[streamRow](t, nextSSE(t, selected, true), "notification"); row.ID != id || row.Read != (id != waiting) {
 			t.Fatalf("replay with a team query: %+v", row)
 		}
@@ -201,18 +224,19 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 		t.Fatalf("snapshot with a team query: %+v", u)
 	}
 	for _, path := range []string{"/api/notifications", "/api/notifications/groups", "/api/notifications/unread-tags", "/api/badge", "/api/preferences"} {
-		plain := legacyRead(t, e, member, path)
-		for _, got := range []string{
-			legacyRead(t, e, member, path, [2]string{api.TeamHeader, "9999"}),
-			legacyRead(t, e, member, path, [2]string{api.TeamHeader, "abc"}),
-			legacyRead(t, e, member, path+"?teamId=9999"),
-		} {
-			if got != plain {
-				t.Fatalf("GET %s with a team selector:\n%s\nwithout:\n%s", path, got, plain)
+		plain := selectedRead(t, e, member, path)
+		if got := selectedRead(t, e, member, path, [2]string{api.TeamHeader, fmt.Sprint(defaultTeam(t, e))}); got != plain {
+			t.Fatalf("GET %s selecting the sole team:\n%s\nwithout:\n%s", path, got, plain)
+		}
+		for _, h := range []string{"9999", "abc"} {
+			want := http.StatusForbidden
+			if h == "abc" {
+				want = http.StatusBadRequest
 			}
+			selectRequest(t, e, member, path, [2]string{api.TeamHeader, h}, want)
 		}
 	}
-	notifyRequest(t, e, memberDevice, "POST", "/api/notifications/read", `{"groups":["task:12"]}`, 204, nil)
+	notifyRequest(t, e, memberDevice, "POST", "/api/notifications/read", fmt.Sprintf(`{"groups":["task:%d"]}`, task), 204, nil)
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, replay, true), "unread"); u.Badge != 0 || len(u.Tags) != 0 {
 		t.Fatalf("second device failed to clear the recipient snapshot: %+v", u)
 	}
@@ -230,7 +254,9 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	insert(db.EventDone)
 	hub.Signal()
 	for _, stream := range []<-chan sseEvent{replay, reconnect} {
-		if ev := nextSSE(t, stream, true); ev.name != "access-ended" {
+		// Disabling also ends the account's team memberships: either end
+		// closes the stream before any entry.
+		if ev := nextSSE(t, stream, true); ev.name != "access-ended" && ev.name != "team-ended" {
 			t.Fatalf("disabled recipient stream: %+v", ev)
 		}
 	}
@@ -238,7 +264,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 }
 
 func TestSharedPushBindingLifecycle(t *testing.T) {
-	e, _, accounts, owner, _ := sharedNotificationEnv(t)
+	e, _, accounts, owner, task := sharedNotificationEnv(t)
 	member := addNotificationMember(t, accounts)
 	ctx := t.Context()
 	if subs, err := e.store.ListPushSubscriptions(ctx); err != nil || len(subs) != 0 {
@@ -267,7 +293,7 @@ func TestSharedPushBindingLifecycle(t *testing.T) {
 	notifyRequest(t, e, member, "POST", "/api/push/test", endpointBody, 404, nil)
 	notifyRequest(t, e, member, "DELETE", "/api/push/subscriptions", endpointBody, 204, nil)
 	bound(owner, true)
-	id, err := e.store.InsertNotification(ctx, db.NewNotification{Event: db.EventNeedsInput, Title: "Private work title", URL: "/tasks/12"})
+	id, err := e.store.InsertNotification(ctx, teamNotification(task, db.EventNeedsInput, "Private work title"))
 	id = mustValue(t, id, err)
 	redeem := func(session auth.SignInResult, binding string, status int, out any) {
 		t.Helper()
@@ -275,7 +301,7 @@ func TestSharedPushBindingLifecycle(t *testing.T) {
 	}
 	var payload notify.Payload
 	redeem(owner, first.Binding, 200, &payload)
-	if payload.Title != "Private work title" || payload.Badge != 1 { // one unread group (task 12)
+	if payload.Title != "Private work title" || payload.Badge != 1 { // one unread group (the task)
 		t.Fatalf("resolved recipient payload: %+v", payload)
 	}
 	redeem(member, first.Binding, 204, nil)

@@ -55,7 +55,7 @@ func newTeamsAgentFixtureWith(t *testing.T, build func(t *testing.T, dataDir str
 	c.PublicURL = "http://" + addr
 	c.MultiUser = new(true)
 	output := &syncBuffer{}
-	i, _ := startSharedOwnerWith(t, serve.RunTeams, serve.Options{Config: c, BootstrapOutput: output})
+	i, _ := startSharedOwner(t, serve.Options{Config: c, BootstrapOutput: output})
 	f := &teamsAgentFixture{t: t, inst: i, origin: c.PublicURL, home: t.TempDir(), bobPassword: "marigold lantern hedgehog"}
 	jar := func() *http.Client {
 		h := &http.Client{}

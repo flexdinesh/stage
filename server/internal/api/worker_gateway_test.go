@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,9 +47,18 @@ func (e *env) gw(token, method, path string, body any, out any) *httptest.Respon
 
 func machineIs(got *int64, want int64) bool { return got != nil && *got == want }
 
+// workerConnection connects a harness instance on joined machine id: an
+// agent there names only its own connections' sessions (#894).
+func (e *env) workerConnection(id int64) int64 {
+	e.t.Helper()
+	sw, err := e.store.SwitchInstance(e.t.Context(), id, harness.Descriptor{Kind: "codex", Name: "Codex"}, "codex-1", "Codex", 0)
+	return mustValue(e.t, sw, err).New
+}
+
 func TestWorkerGatewayRecordsForwardingMachine(t *testing.T) {
 	e := gatewayEnv(t)
 	j := e.join("laptop")
+	laptop := e.workerConnection(j.MachineID)
 	p := e.project("/w/gw")
 
 	var created sourced
@@ -59,12 +69,18 @@ func TestWorkerGatewayRecordsForwardingMachine(t *testing.T) {
 		t.Fatalf("created task %+v, want source machine %d and the default user", created, j.MachineID)
 	}
 	var note sourced
-	body := map[string]any{"text": "from the laptop", "requestId": "gw-1", "sourceSession": map[string]any{"connectionId": 1, "externalSessionId": "agent-1"}}
+	body := map[string]any{"text": "from the laptop", "requestId": "gw-1", "sourceSession": map[string]any{"connectionId": laptop, "externalSessionId": "agent-1"}}
 	if rec := e.gw(j.Token, "POST", fmt.Sprintf("/api/tasks/%d/journal", created.ID), body, &note); rec.Code != 201 {
 		t.Fatalf("append note: %d %s", rec.Code, rec.Body)
 	}
 	if !machineIs(note.SourceMachineID, j.MachineID) || note.SourceSession == nil || note.SourceSession.ExternalSessionID != "agent-1" {
 		t.Fatalf("note %+v", note)
+	}
+	// A session of another machine's connection is refused (#894).
+	foreign := map[string]any{"text": "spoofed", "requestId": "gw-2", "sourceSession": map[string]any{"connectionId": 1, "externalSessionId": "agent-1"}}
+	var refused errOut
+	if rec := e.gw(j.Token, "POST", fmt.Sprintf("/api/tasks/%d/journal", created.ID), foreign, &refused); rec.Code != 403 || refused.Code != "session_forbidden" {
+		t.Fatalf("foreign source session: %d %s", rec.Code, rec.Body)
 	}
 	var noteShape map[string]any
 	e.must("GET", fmt.Sprintf("/api/journal/%d", note.ID), nil, 200, &noteShape)
@@ -105,8 +121,8 @@ func TestWorkerGatewayScope(t *testing.T) {
 	if rec := e.gw(j.Token, "GET", "/api/machines", nil, nil); rec.Code != 200 {
 		t.Fatalf("read machines: %d", rec.Code)
 	}
-	// A forwarded Teams selector changes nothing on a production (legacy)
-	// gateway: the same answers with or without it.
+	// A forwarded team selector changes nothing on a gateway (its team
+	// comes from the machine): the same answers with or without it.
 	p := e.project("/w/gw-scope")
 	e.task(p.ID, "visible through the gateway", nil)
 	for _, path := range []string{"/api/machines", "/api/tasks", "/api/projects", fmt.Sprintf("/api/machines/%d", j.MachineID)} {
@@ -182,13 +198,14 @@ func (g gatewayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestWorkerGatewayMCPKeepsCallerAndMachine(t *testing.T) {
 	e := gatewayEnv(t)
 	j := e.join("laptop")
+	laptop := e.workerConnection(j.MachineID)
 	p := e.project("/w/mcp")
 	tk := e.task(p.ID, "mcp", nil)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
 	tr := &mcp.StreamableClientTransport{
 		Endpoint:   srv.URL + api.GatewayPrefix + "/mcp",
-		HTTPClient: &http.Client{Transport: gatewayTransport{token: j.Token, caller: "1:agent-mcp"}},
+		HTTPClient: &http.Client{Transport: gatewayTransport{token: j.Token, caller: fmt.Sprintf("%d:agent-mcp", laptop)}},
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "gateway-test", Version: "1"}, nil).Connect(t.Context(), tr, nil)
 	if err != nil {
@@ -207,7 +224,7 @@ func TestWorkerGatewayMCPKeepsCallerAndMachine(t *testing.T) {
 		t.Fatalf("entries %+v", page.Entries)
 	}
 	n := page.Entries[0]
-	if !machineIs(n.SourceMachineID, j.MachineID) || n.SourceSession == nil || n.SourceSession.ConnectionID != 1 || n.SourceSession.ExternalSessionID != "agent-mcp" {
+	if !machineIs(n.SourceMachineID, j.MachineID) || n.SourceSession == nil || n.SourceSession.ConnectionID != laptop || n.SourceSession.ExternalSessionID != "agent-mcp" {
 		t.Fatalf("mcp note %+v (source session %+v)", n, n.SourceSession)
 	}
 	if strings.Contains(fmt.Sprint(res.Content), "machine_token") {

@@ -397,16 +397,14 @@ func caseTeamCatalogGroupEdits(t *testing.T, open Factory) {
 	}
 }
 
-// Snippets are the team's, global and project snippets alike; a legacy
-// mirror's edits and deletion reach its global snippet.
+// Snippets are the team's, global and project snippets alike. A legacy
+// mirror's write-through to its global snippet is checked on the upgrade
+// path (TestTeamsUpgrade*): only migrations 0085 and 0088 create mirrors.
 func caseTeamCatalogSnippets(t *testing.T, open Factory) {
 	w := newTeamCatalog(t, open)
-	ctx := t.Context()
-	legacy, err := w.s.CreateSnippet(ctx, db.SnippetPatch{Name: some("Review"), Body: some("Review it")})
-	if err != nil {
+	if _, err := w.s.CreateSnippet(w.blueCtx, db.SnippetPatch{Name: some("Review"), Body: some("Review it")}); err != nil {
 		t.Fatal(err)
 	}
-	reconcileScopes(t, w.s)
 	redProject, err := w.s.InsertProject(w.redCtx, db.Project{Title: "Red"})
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +413,7 @@ func caseTeamCatalogSnippets(t *testing.T, open Factory) {
 	if err != nil || len(blueList) != 1 || blueList[0].Name != "Review" {
 		t.Fatalf("Blue snippets = %+v, %v", blueList, err)
 	}
-	mirror := blueList[0]
+	review := blueList[0]
 	// Red has its own namespace: the same name is fine, the IDs are scoped.
 	redSnip, err := w.s.CreateSnippet(w.redCtx, db.SnippetPatch{Name: some("Review"), Body: some("Red review"), ProjectID: some(redProject.ID)})
 	if err != nil {
@@ -440,27 +438,14 @@ func caseTeamCatalogSnippets(t *testing.T, open Factory) {
 	if err != nil || len(redList) != 1 || redList[0].Body != "Red review" {
 		t.Fatalf("Red snippets = %+v, %v", redList, err)
 	}
-	// Write-through: the legacy row follows its mirror.
-	if _, err := w.s.UpdateSnippet(w.blueCtx, mirror.ID, db.SnippetPatch{Body: some("Review carefully")}); err != nil {
+	if _, err := w.s.UpdateSnippet(w.blueCtx, review.ID, db.SnippetPatch{Body: some("Review carefully")}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := w.s.GetSnippet(ctx, legacy.ID)
-	if err != nil || got.Body != "Review carefully" {
-		t.Fatalf("legacy snippet after mirror edit = %+v, %v", got, err)
-	}
-	reconcileScopes(t, w.s)
-	if again, err := w.s.GetSnippet(w.blueCtx, mirror.ID); err != nil || again.Body != "Review carefully" {
-		t.Fatalf("mirror after reconciliation = %+v, %v", again, err)
-	}
-	if err := w.s.DeleteSnippet(w.blueCtx, mirror.ID); err != nil {
+	if err := w.s.DeleteSnippet(w.blueCtx, review.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.s.GetSnippet(ctx, legacy.ID); !errors.Is(err, db.ErrNotFound) {
-		t.Fatalf("legacy snippet after mirror delete = %v", err)
-	}
-	reconcileScopes(t, w.s)
 	if after, err := w.s.ListSnippets(w.blueCtx); err != nil || len(after) != 0 {
-		t.Fatalf("deleted mirror returned after reconciliation: %+v, %v", after, err)
+		t.Fatalf("Blue snippets after delete: %+v, %v", after, err)
 	}
 }
 

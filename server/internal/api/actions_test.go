@@ -141,9 +141,7 @@ func TestDeclaredActionsLocalAndWorker(t *testing.T) {
 				machineID := db.LocalMachine
 				if placement == "worker" {
 					machineID = remoteID
-					if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-						t.Fatal(err)
-					}
+					insertWorker(t, ctx, 2, "Worker")
 				}
 				add := func(desc harness.Descriptor) int64 {
 					t.Helper()

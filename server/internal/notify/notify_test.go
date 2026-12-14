@@ -96,7 +96,10 @@ func subscribeSession(t *testing.T, store *db.Store, sessionID int64, endpoint s
 	}
 }
 
-func TestSharedFanoutUsesCurrentRecipients(t *testing.T) {
+// A needs_input derives from the run's live session: on a shared server
+// only the attempt's initiator gets it (#900). A run with no initiator
+// records and pushes nothing, whoever subscribed.
+func TestSharedLiveEventWithoutInitiatorReachesNobody(t *testing.T) {
 	n, database := newNotifier(t)
 	n.SharedAccess = true
 	ctx := t.Context()
@@ -153,13 +156,13 @@ func TestSharedFanoutUsesCurrentRecipients(t *testing.T) {
 	}
 	task := seedTask(t, database, db.StateNeedsInput)
 	n.handle(ctx, event{task: &workevent.TaskChange{TaskID: task.ID, To: db.StateNeedsInput}})
-	requests := srv.requests()
-	if len(requests) != 2 || requests[0].path != "/owner-one" || requests[1].path != "/owner-two" ||
-		requests[0].header.Get("Topic") == requests[1].header.Get("Topic") {
+	if requests := srv.requests(); len(requests) != 0 {
 		t.Fatalf("shared push requests: %v", requests)
 	}
-	if inbox, err := database.ListNotifications(memberCtx, 10, nil); err != nil || len(inbox) != 1 || inbox[0].ReadAt == nil {
-		t.Fatalf("muted event did not remain in history as read: %v, %v", inbox, err)
+	for _, user := range []int64{owner, member} {
+		if inbox, err := database.ListNotifications(db.WithUser(ctx, user), 10, nil); err != nil || len(inbox) != 0 {
+			t.Fatalf("account %d inbox: %v, %v", user, inbox, err)
+		}
 	}
 }
 

@@ -130,9 +130,7 @@ func (c setupConnector) Status(context.Context, bool) (harness.Status, error) {
 func TestHarnessListLocalSetupOnWorker(t *testing.T) {
 	var rig *remotetest.Rig
 	e := newEnv(t, func(d *api.Deps) {
-		if _, err := testDB.Pool.ExecContext(t.Context(), `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-			t.Fatal(err)
-		}
+		insertWorker(t, t.Context(), 2, "Worker")
 		rig = remotetest.NewWithConnectors(t, 2, nil, map[string]harness.Connector{
 			t3.Kind: setupConnector{actions: []harness.ActionState{
 				{ID: t3.ActionPair, Available: true},

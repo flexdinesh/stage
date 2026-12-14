@@ -161,10 +161,7 @@ func (a *Access) LocalAgent(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		ctx := db.WithMachine(r.Context(), db.LocalMachine)
-		if a.service.Teams().Enabled() {
-			ctx = db.WithScopedMachine(r.Context(), db.LocalMachine)
-		}
+		ctx := db.WithScopedMachine(r.Context(), db.LocalMachine)
 		ctx = principal.With(ctx, principal.Actor{Kind: principal.Agent, MachineID: db.LocalMachine})
 		ctx = context.WithValue(ctx, localAgentKey{}, struct{}{})
 		ctx, err := a.machineAgentCredential(ctx, r, db.LocalMachine)
@@ -185,11 +182,10 @@ func (a *Access) LocalAgent(next http.Handler) http.Handler {
 // account agent in its bound team, which must be machine's registration
 // team, with the machine kept as provenance. No header leaves ctx a
 // machine agent. A repeated, invalid, revoked or unbound credential, or one
-// for another team, is refused: never a machine-only fallback. Legacy
-// servers ignore the header.
+// for another team, is refused: never a machine-only fallback.
 func (a *Access) machineAgentCredential(ctx context.Context, r *http.Request, machine int64) (context.Context, error) {
 	values := r.Header.Values(principal.AgentCredentialHeader)
-	if len(values) == 0 || !a.service.Teams().Enabled() {
+	if len(values) == 0 {
 		return ctx, nil
 	}
 	raw, scoped := strings.CutPrefix(strings.TrimSpace(values[0]), principal.AgentTokenPrefix)
@@ -259,15 +255,12 @@ func (s *server) authorize(scope routeScope, rt routeTeam, next http.HandlerFunc
 				}
 				r = r.WithContext(ctx)
 			}
-			if s.Teams.Enabled() {
-				ctx, err := s.personalScope(r.Context(), rt)
-				if err != nil {
-					writeTeamError(w, err)
-					return
-				}
-				r = r.WithContext(ctx)
+			ctx, err := s.personalScope(r.Context(), rt)
+			if err != nil {
+				writeTeamError(w, err)
+				return
 			}
-			next(w, r)
+			next(w, r.WithContext(ctx))
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -295,11 +288,9 @@ func (s *server) authorize(scope routeScope, rt routeTeam, next http.HandlerFunc
 			accessError(w, http.StatusForbidden, "principal_forbidden", "Your credential does not allow this operation.")
 			return
 		}
-		if s.Teams.Enabled() {
-			if ctx, err = s.Access.resolveTeam(ctx, r, rt); err != nil {
-				writeTeamError(w, err)
-				return
-			}
+		if ctx, err = s.Access.resolveTeam(ctx, r, rt); err != nil {
+			writeTeamError(w, err)
+			return
 		}
 		next(w, r.WithContext(ctx))
 	}
@@ -344,13 +335,11 @@ func (a *Access) MCP(next http.Handler) http.Handler {
 				accessError(w, http.StatusForbidden, "principal_forbidden", "Use an agent credential to connect to Stage MCP.")
 				return
 			}
-			if a.service.Teams().Enabled() {
-				// The tool calls' own routes gate unconverted data; the
-				// session is pinned to this one verified team.
-				if ctx, err = a.resolveTeam(ctx, r, routeTeam{class: teamScoped, converted: true}); err != nil {
-					writeTeamError(w, err)
-					return
-				}
+			// The tool calls' own routes gate unconverted data; the
+			// session is pinned to this one verified team.
+			if ctx, err = a.resolveTeam(ctx, r, routeTeam{class: teamScoped, converted: true}); err != nil {
+				writeTeamError(w, err)
+				return
 			}
 			// guard.Policy already checked the Host and Origin on the
 			// configured proxy upstream. The SDK should not reapply its
@@ -464,14 +453,10 @@ func (s *server) accessHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 // fullHealth reports whether an admitted person may read the harness
-// summaries and errors in GET /api/health. On a Teams server they describe
-// machine 1, a default-team machine until #894, so only active default-team
-// members see them; everyone else gets the public subset. Health takes no
-// team selector.
+// summaries and errors in GET /api/health. They describe machine 1, a
+// default-team machine, so only active default-team members see them;
+// everyone else gets the public subset. Health takes no team selector.
 func (s *server) fullHealth(ctx context.Context) bool {
-	if !s.Teams.Enabled() {
-		return true
-	}
 	c, ok := credentialFrom(ctx)
 	if !ok {
 		return false

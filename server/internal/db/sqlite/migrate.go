@@ -19,8 +19,9 @@ type goRunner func(ctx context.Context, tx *sql.Tx) error
 // shared logic in internal/db/backfill over this adapter's SQL
 // (docs/storage.md "Adding a migration").
 var goMigrations = map[int64]goRunner{
-	backfill.DefaultTeam.Version: runDefaultTeam,
-	backfill.TeamScopes.Version:  runTeamScopes,
+	backfill.DefaultTeam.Version:  runDefaultTeam,
+	backfill.TeamScopes.Version:   runTeamScopes,
+	backfill.TeamsCutover.Version: runTeamsCutover,
 }
 
 // newProvider is the goose provider over the embedded migrations and the Go
@@ -50,7 +51,7 @@ func Migrate(ctx context.Context, d *DB) error {
 		return err
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("migrate up: %w", err)
+		return fmt.Errorf("migrate up: %w", backfill.Surface(err))
 	}
 	return nil
 }
@@ -62,7 +63,7 @@ func MigrateTo(ctx context.Context, d *DB, version int64) error {
 		return err
 	}
 	if _, err := provider.UpTo(ctx, version); err != nil {
-		return fmt.Errorf("migrate to %d: %w", version, err)
+		return fmt.Errorf("migrate to %d: %w", version, backfill.Surface(err))
 	}
 	return nil
 }

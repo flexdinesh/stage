@@ -91,17 +91,20 @@ func TestAPIVersionGate(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(srv.URL)
-	for _, v := range []string{"", "9"} { // older server without the header; same version
+	for _, v := range []string{"", "10"} { // older server without the header; same version
 		version = v
 		if _, err := c.Projects(context.Background()); err != nil {
 			t.Fatalf("version %q: %v", v, err)
 		}
 	}
-	version = "1"
-	_, err := c.Projects(context.Background())
-	var ve *VersionError
-	if !errors.As(err, &ve) || ve.Server != "1" || !strings.Contains(err.Error(), "API v1, this client v9") {
-		t.Fatalf("mismatch: %v", err)
+	// A pre-Teams v9 server and an ancient one are refused.
+	for _, v := range []string{"9", "1"} {
+		version = v
+		_, err := c.Projects(context.Background())
+		var ve *VersionError
+		if !errors.As(err, &ve) || ve.Server != v || !strings.Contains(err.Error(), "API v"+v+", this client v10") {
+			t.Fatalf("mismatch %q: %v", v, err)
+		}
 	}
 }
 

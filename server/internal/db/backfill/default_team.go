@@ -22,9 +22,9 @@ type Account struct {
 	Role string
 }
 
-// DefaultTeamPort is the query port of the default team mapping. The
-// migration and the Teams reconciliation each implement it inside their
-// own transaction.
+// DefaultTeamPort is the query port of the default team mapping. Migrations
+// 0081 and 0088 (the Teams cutover) each implement it inside their own
+// transaction.
 type DefaultTeamPort interface {
 	// DefaultTeamID is the installation's default team, ok false before one
 	// exists.

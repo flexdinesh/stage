@@ -277,9 +277,6 @@ func actorScope(f facts, team int64) (principal.Scope, error) {
 // readResources loads the actor's facts and scope and team's resource facts
 // in one read transaction.
 func (s *Service) readResources(ctx context.Context, actor Actor, team int64, fn func(db.ResourceTx, principal.Scope, resourceFacts) error) error {
-	if err := s.teamsOnly(); err != nil {
-		return err
-	}
 	return s.db.ReadResources(ctx, func(tx db.ResourceTx) error {
 		f, err := loadFacts(ctx, tx.Access(), actor, false)
 		if err != nil {
@@ -350,9 +347,6 @@ func ownerNames(ctx context.Context, r store.Access, inv Inventory) error {
 // it inside the transaction that acts, so revocation is honored at commit.
 func (s *Service) ConnectionUse(actor Actor, team int64) db.ConnectionUse {
 	return func(ctx context.Context, tx db.ResourceTx) (db.Usable, error) {
-		if err := s.teamsOnly(); err != nil {
-			return db.Usable{}, err
-		}
 		f, err := loadFacts(ctx, tx.Access(), actor, false)
 		if err != nil {
 			return db.Usable{}, err

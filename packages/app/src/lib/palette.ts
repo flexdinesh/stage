@@ -1,4 +1,4 @@
-import type { Visibility } from "../api/types.ts";
+import { privateWord, type Scoped } from "./visibility.ts";
 
 /** The ID a query names ("409" or "#409"), or null when it is not one. */
 export function idQuery(query: string): number | null {
@@ -28,7 +28,8 @@ export function paletteHits<T extends { id: number; title: string }>(list: reado
   return hits.slice(0, limit);
 }
 
-/** A palette row's hint: its own (the project), then the neutral private word for private work (Teams v1). */
-export function paletteHint(hint: string, w: { visibility?: Visibility | undefined }): string {
-  return w.visibility === "private" ? `${hint} · private` : hint;
+/** A palette row's hint: its own (the project), then the neutral private word for private work (inside a team). */
+export function paletteHint(hint: string, w: Scoped, teams: boolean): string {
+  const word = privateWord(w, teams);
+  return word === null ? hint : `${hint} · ${word}`;
 }

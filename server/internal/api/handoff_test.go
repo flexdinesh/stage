@@ -123,41 +123,23 @@ func TestHandoffAppendedForNeed(t *testing.T) {
 	if msg := e.lastMessage(); !strings.HasPrefix(msg, "reply OK\n\n"+h.Text+"\n\n<stage-journal>") {
 		t.Fatalf("launch prompt must be prompt + stored block:\n%q\nblock:\n%q", msg, h.Text)
 	}
+	// The block is the projected result (#901): no session, branch,
+	// worktree or observed reply.
 	for _, want := range []string{
-		`<handoff from="stage">`, fmt.Sprintf(`This task needs "Build API" (task #%d), completed `, a.ID), "Harness session: " + thread,
-		"Branch: feat/api\nWorktree: /w/wt-api",
-		"Cached final-reply excerpt:\nShipped the API; see PR 41.", "</handoff>",
+		`<handoff from="stage">`, fmt.Sprintf(`This task needs "Build API" (task #%d), completed `, a.ID),
+		"Shared summary: none.", "</handoff>",
 	} {
 		if !strings.Contains(h.Text, want) {
 			t.Fatalf("block missing %q:\n%s", want, h.Text)
 		}
 	}
-	if strings.Contains(h.Text, "[truncated") {
-		t.Fatalf("short reply must not be marked truncated:\n%s", h.Text)
+	for _, leak := range []string{"Harness session", thread, "feat/api", "/w/wt-api", "Shipped the API"} {
+		if strings.Contains(h.Text, leak) {
+			t.Fatalf("block leaks %q:\n%s", leak, h.Text)
+		}
 	}
 	if !e.hasEvent(b.ID, fmt.Sprintf("handoff from #%d appended", a.ID)) {
 		t.Fatal("missing handoff event")
-	}
-}
-
-func TestHandoffCapsReplyAndMarksTruncation(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/cap")
-	a := e.task(p.ID, "a", map[string]any{"start": true})
-	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
-	thread := *a.ExternalSessionID
-	_ = e.fake.SetReply(thread, t3.Reply{Text: strings.Repeat("x", 5000) + "TAIL"})
-	e.acceptSession(thread)
-	h := e.handoffTask(b.ID).one(t)
-	if h == nil || h.Status != "sent" {
-		t.Fatalf("handoff %+v", h)
-	}
-	if strings.Contains(h.Text, "TAIL") || !strings.Contains(h.Text, strings.Repeat("x", 4000)) ||
-		strings.Contains(h.Text, strings.Repeat("x", 4001)) {
-		t.Fatal("reply must be capped at 4000 chars")
-	}
-	if !strings.Contains(h.Text, "[Excerpt truncated;") {
-		t.Fatalf("missing truncation marker:\n%s", h.Text[len(h.Text)-200:])
 	}
 }
 
@@ -170,12 +152,13 @@ func TestHandoffMissingReplyIsExplicit(t *testing.T) {
 	e.acceptSession(*a.ExternalSessionID)
 	got := e.handoffTask(b.ID)
 	h := got.one(t)
-	if got.State != "running" || h == nil || h.Status != "sent" || !strings.Contains(h.Text, "Final reply: missing at acceptance.") {
+	if got.State != "running" || h == nil || h.Status != "sent" || !strings.Contains(h.Text, "Shared summary: none.") {
 		t.Fatalf("missing evidence must be explicit: %+v", got)
 	}
 }
 
-// Fan-in: one block per finished need, by id, each capped at replyCap(n).
+// Fan-in: one block per finished need, by id, none carrying an observed
+// reply.
 func TestHandoffFanInPerNeed(t *testing.T) {
 	e := newEnv(t)
 	p := e.project("/w/fanin")
@@ -199,11 +182,10 @@ func TestHandoffFanInPerNeed(t *testing.T) {
 			t.Fatalf("record %d %+v", i, hs[i])
 		}
 	}
-	// 3 needs: each reply capped at min(4000, max(1000, 8000/3)) = 2666.
-	if strings.Contains(hs[0].Text, "TAIL") || !strings.Contains(hs[0].Text, strings.Repeat("a", 2666)) ||
-		strings.Contains(hs[0].Text, strings.Repeat("a", 2667)) ||
-		!strings.Contains(hs[0].Text, "[Excerpt truncated;") {
-		t.Fatal("fan-in reply must be capped at 2666 chars")
+	for i, h := range hs {
+		if strings.Contains(h.Text, "TAIL") || strings.Contains(h.Text, " done") || !strings.Contains(h.Text, "Shared summary: none.") {
+			t.Fatalf("block %d carries an observed reply:\n%s", i, h.Text)
+		}
 	}
 	if want := "reply OK\n\n" + hs[0].Text + "\n\n" + hs[1].Text + "\n\n" + hs[2].Text; !strings.HasPrefix(e.lastMessage(), want+"\n\n<stage-journal>") {
 		t.Fatalf("prompt must append the blocks by need id:\n%q", e.lastMessage())
@@ -232,7 +214,7 @@ func TestHandoffNoReplyStillSendsContext(t *testing.T) {
 	b := e.task(p.ID, "b", map[string]any{"needs": []int64{a.ID}})
 	e.acceptSession(*a.ExternalSessionID)
 	h := e.handoffTask(b.ID).one(t)
-	if h == nil || h.Status != "sent" || !strings.Contains(h.Text, "Final reply: missing at acceptance.") ||
+	if h == nil || h.Status != "sent" || !strings.Contains(h.Text, "Shared summary: none.") ||
 		strings.Contains(h.Text, "Branch:") || strings.Contains(h.Text, "Pull requests:") {
 		t.Fatalf("no-reply handoff %+v", h)
 	}
@@ -247,18 +229,21 @@ func TestHandoffAcceptedSnapshotSurvivesNewAttempt(t *testing.T) {
 	_ = e.fake.SetReply(thread, t3.Reply{ItemID: "r1", Text: "first"})
 	e.t3.failLaunch.Store(true)
 	e.acceptSession(thread)
-	if got := e.handoffTask(b.ID); got.State != "backlog" || got.one(t) == nil || got.one(t).Attempt != 1 {
-		t.Fatalf("first attempt %+v", got)
+	before := e.handoffTask(b.ID)
+	if before.State != "backlog" || before.one(t) == nil || before.one(t).Attempt != 1 {
+		t.Fatalf("first attempt %+v", before)
 	}
 	e.t3.failLaunch.Store(false)
 	_ = e.fake.SetReply(thread, t3.Reply{ItemID: "r1", Text: "second"})
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", b.ID), nil, 200, nil)
 	got := e.handoffTask(b.ID)
 	h := got.one(t)
-	if got.State != "running" || h == nil || h.Attempt != 2 || !strings.Contains(h.Text, "Cached final-reply excerpt:\nfirst") {
+	// Rebuilt from the frozen acceptance: the same block, never a later
+	// (or any observed) reply.
+	if got.State != "running" || h == nil || h.Attempt != 2 || h.Text != before.one(t).Text || strings.Contains(h.Text, "second") {
 		t.Fatalf("new attempt must retain accepted snapshot: %+v / %+v", got, h)
 	}
-	if !strings.Contains(e.lastMessage(), "first") {
+	if !strings.Contains(e.lastMessage(), h.Text) {
 		t.Fatal("restart prompt must carry the accepted block")
 	}
 }
@@ -282,7 +267,7 @@ func TestHandoffReusedForSameAttempt(t *testing.T) {
 	if got.LaunchAttempt != first.LaunchAttempt || got.one(t) == nil || got.one(t).Text != first.one(t).Text {
 		t.Fatalf("same attempt must resend the stored block: %+v", got.CurrentHandoffs)
 	}
-	if msg := e.lastMessage(); !strings.Contains(msg, "original") || strings.Contains(msg, "changed") {
+	if msg := e.lastMessage(); !strings.Contains(msg, first.one(t).Text) || strings.Contains(msg, "changed") {
 		t.Fatalf("prompt %q", msg)
 	}
 }

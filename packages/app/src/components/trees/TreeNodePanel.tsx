@@ -19,7 +19,6 @@ import { NeedsPicker } from "./NeedsPicker.tsx";
 import { NodeAction, NodeChip } from "./TreeNode.tsx";
 import { ResultSection } from "../Result.tsx";
 import { resultPanel } from "../../lib/result.ts";
-import { useActiveTeam } from "../access/SessionContext.ts";
 
 /** Unlike run by, a member may override its tree's review; null inherits. */
 type ReviewChoice = "inherit" | Review;
@@ -90,7 +89,7 @@ export function TreeNodePanel({
   onRetry?: () => void;
 }) {
   const api = useApi();
-  const result = resultPanel(task, useActiveTeam() !== null);
+  const result = resultPanel(task);
   return (
     <Panel
       title={`Task #${task.id}`}

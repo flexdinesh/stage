@@ -53,14 +53,14 @@ func (s *server) listTrees(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"trees": s.treeSummaries(trees)})
+		writeJSON(w, http.StatusOK, map[string]any{"trees": trees})
 		return nil
 	}
 	page, err := s.Store.ListTreePage(r.Context(), f, cursor, limit)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trees": s.treeSummaries(page.Trees), "nextCursor": page.NextCursor, "total": page.Total})
+	writeJSON(w, http.StatusOK, map[string]any{"trees": page.Trees, "nextCursor": page.NextCursor, "total": page.Total})
 	return nil
 }
 

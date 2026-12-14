@@ -94,13 +94,13 @@ A foreground server reads its config from the environment, not `service.env`, an
 Personal access is the default. Anyone who can reach a personal listener can read tasks and journals, stop tasks, and launch agents on configured machines. Only expose it on a network where everyone with access can be trusted with that control.
 :::
 
-- To give trusted people their own accounts, [enable shared access](#enable-shared-access).
+- To give people their own accounts and teams, [enable shared access](#enable-shared-access).
 - For personal access outside a trusted network, use an authenticating HTTPS reverse proxy as the only way to reach Stage. Set `STAGE_PUBLIC_URL` to the proxy's origin.
 - Stage also checks which Host and browser Origin it receives. See the [Security reference](/docs/reference/security).
 
 ## Enable shared access
 
-Shared access gives each person their own sign-in and inbox. Everyone works in the same projects and can run tasks through the same workers and harnesses. Invite people you trust to manage the workspace and run code wherever those harnesses permit.
+Shared access gives each person their own sign-in and inbox, and splits work into [teams](/docs/guides/teams). Members of a team share its projects and team work; private work stays with its owner. Machines are private to the person who paired them until shared. Anyone you let use a machine can run code there wherever its harnesses permit.
 
 1. Back up existing data. Set up an HTTPS proxy that forwards to a Stage loopback TCP listener or a protected product Unix socket. Preserve the public Host, browser Origin, cookies and Authorization headers.
 2. For a per-user service, add these settings to `service.env`, then run `stage service restart`. For a foreground server, export the same settings or pass `--multi-user` to `stage serve` in place of `STAGE_MULTI_USER=1`.
@@ -111,8 +111,8 @@ Shared access gives each person their own sign-in and inbox. Everyone works in t
    STAGE_MULTI_USER=1
    ```
 
-3. Open the first-admin setup link privately. Interactive foreground Stage prints it to the terminal. Managed and redirected runs write it to `<data dir>/owner/bootstrap.txt` with mode `0600`. The link expires after 30 minutes. Claiming an existing installation keeps its work and paired workers and makes the existing default user the first admin.
-4. In **Admin > Invitations**, enter the person's email and choose **Create invitation**, then **Copy invitation link**. Send it privately to the recipient. They open it and choose a name and password to join. Each invite works once and expires after seven days.
+3. Open the first-admin setup link privately. Interactive foreground Stage prints it to the terminal. Managed and redirected runs write it to `<data dir>/owner/bootstrap.txt` with mode `0600`. The link expires after 30 minutes. The claimant becomes the Instance Admin and the Team Admin of the default team. Claiming an existing installation keeps its work and paired workers in the default team and makes the existing default user the first admin.
+4. In **Instance Admin > Invitations**, enter the person's email and choose **Create invitation**, then copy the link. Send it privately to the recipient. They open it and choose a name and password to join the default team as a Member. Each invite works once and expires after seven days. To create more teams and invite their admins, see [Teams](/docs/guides/teams).
 
 Shared mode persists across restarts. Keep the HTTPS origin and private listener configured. Setting `STAGE_MULTI_USER=0` on shared data causes startup to fail.
 
@@ -125,7 +125,7 @@ stage owner reissue-setup
 stage owner recover-admin --email admin@example.com
 ```
 
-Use the first command before claim to replace the setup link. Use the second to issue a password reset link for an active admin. Both links expire in 30 minutes. Share a reset link privately with its recipient. Admins can issue member reset links from **Admin > People**.
+Use the first command before claim to replace the setup link. Use the second to issue a password reset link for an active Instance Admin. Both links expire in 30 minutes. Share a reset link privately with its recipient. Instance Admins can issue member reset links from **Instance Admin > People**.
 
 ### Shared access in a container
 
@@ -215,4 +215,5 @@ Every `stage service` command: [CLI reference](/docs/reference/cli).
 
 - [Answer from your phone](/docs/guides/phone): Tailscale, the PWA and push notifications.
 - [Multiple machines](/docs/usage/workers): one main server, harnesses on your laptops.
+- [Teams](/docs/guides/teams): teams, invitations and machine sharing on a shared server.
 - [Your first tree](/docs/guides/first-tree): plan and run dependent tasks.

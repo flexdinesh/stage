@@ -50,12 +50,18 @@ test("title search is case-insensitive and the limit holds with the ID hit first
   assert.deepEqual(hits(""), []);
 });
 
-test("a private hit's hint ends with the neutral private word; Team and legacy hits don't", () => {
-  assert.equal(paletteHint("stage", { visibility: "private" }), "stage · private");
-  assert.equal(paletteHint("stage", { visibility: "team" }), "stage");
-  assert.equal(paletteHint("stage", {}), "stage");
-  assert.equal(privateWord({ visibility: "private" }), "private");
-  assert.equal(privateWord({ visibility: "team" }), null);
+test("a private hit's hint ends with the neutral private word inside a team; Team and legacy hits don't", () => {
+  assert.equal(paletteHint("stage", { visibility: "private" }, true), "stage · private");
+  assert.equal(paletteHint("stage", { visibility: "team" }, true), "stage");
+  assert.equal(paletteHint("stage", {}, true), "stage");
+  assert.equal(privateWord({ visibility: "private" }, true), "private");
+  assert.equal(privateWord({ visibility: "team" }, true), null);
+});
+
+test("personal mode marks nothing: its work carries visibility (the implicit team) but shows no private word", () => {
+  assert.equal(privateWord({ visibility: "private" }, false), null);
+  assert.equal(paletteHint("stage", { visibility: "private" }, false), "stage");
+  assert.equal(paletteHint("stage", { visibility: "team" }, false), "stage");
 });
 
 test("palette hits come only from the list it is given: a list emptied by a team switch or a hidden task offers no stale title", () => {

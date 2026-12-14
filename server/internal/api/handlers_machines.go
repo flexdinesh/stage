@@ -449,9 +449,9 @@ func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 	g, err := s.Store.RedeemJoin(r.Context(), db.JoinRequest{
 		Code: body.Code, Key: body.Key, Label: body.Label, Version: body.Version,
 		Fingerprint: r.Header.Get(workerchan.FingerprintHeader),
-		// Teams v1 shared servers register the machine in the code's team,
-		// owned by its issuer (#894).
-		Teams: s.Teams.Enabled() && s.Access != nil,
+		// Shared servers register the machine in the code's team, owned by
+		// its issuer (#894); personal pairing keeps the plain join.
+		Shared: s.Access != nil,
 		Live: func(machine int64) bool {
 			p := s.Channels.Presence(machine)
 			return p.Online || p.Negotiating

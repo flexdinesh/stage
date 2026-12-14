@@ -164,9 +164,6 @@ func (s *Service) grantView(ctx context.Context, r store.Access, t target, g sto
 
 // ownerRead resolves res for its owner in a read transaction.
 func (s *Service) ownerRead(ctx context.Context, actor Actor, team int64, res Resource, fn func(db.ResourceTx, resourceFacts, target) error) error {
-	if err := s.teamsOnly(); err != nil {
-		return err
-	}
 	return s.db.ReadResources(ctx, func(tx db.ResourceTx) error {
 		f, err := loadFacts(ctx, tx.Access(), actor, false)
 		if err != nil {
@@ -198,9 +195,6 @@ func (s *Service) ownerWrite(ctx context.Context, actor Actor, team int64, res R
 // ownerWriteTx is ownerWrite; revoke also pauses, in the same commit, the
 // team's automation whose authorizer the change left without access (#899).
 func (s *Service) ownerWriteTx(ctx context.Context, actor Actor, team int64, res Resource, revoke bool, fn func(db.ResourceTx, facts, resourceFacts, target) error) error {
-	if err := s.teamsOnly(); err != nil {
-		return err
-	}
 	return s.writeResources(ctx, revoke, []int64{team}, func(tx db.ResourceTx) error {
 		f, err := loadFacts(ctx, tx.Access(), actor, true)
 		if err != nil {

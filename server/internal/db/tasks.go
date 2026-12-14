@@ -645,19 +645,19 @@ func (s *Store) TransitionTask(ctx context.Context, t Transition) (TransitionRes
 	return res, err
 }
 
-// ClaimLaunch is TransitionTask for a launch claim (t.BeginAttempt) on a
-// server that authorizes starts (Teams v1, #898): under the claim's locks
+// ClaimLaunch is TransitionTask for a launch claim (t.BeginAttempt),
+// authorizing the start (#898): under the claim's locks
 // and a shared hold on the installation (serialized with grant and
 // membership changes) it rechecks the request's visibility and destination
 // access, then pins the verified initiator and team to the new attempt with
 // its destination and request ID. A personal installation is unrestricted
 // and pins nothing; a request without a verified account (unattended
 // release and schedule fires, machine agents) is refused (#899, #902).
-// teams false is TransitionTask. t.Automation (an unattended release or
+// Any other transition is TransitionTask. t.Automation (an unattended release or
 // scheduled start, #899) authorizes and pins the stored authorizer instead
 // of the request.
-func (s *Store) ClaimLaunch(ctx context.Context, t Transition, access StartAccess, teams bool) (TransitionResult, error) {
-	if !teams || !t.BeginAttempt {
+func (s *Store) ClaimLaunch(ctx context.Context, t Transition, access StartAccess) (TransitionResult, error) {
+	if !t.BeginAttempt {
 		return s.TransitionTask(ctx, t)
 	}
 	var res TransitionResult

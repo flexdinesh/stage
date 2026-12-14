@@ -44,6 +44,7 @@ import { configModelText, dateTime, executionModes } from "../lib/format.ts";
 import { useIdParam } from "../lib/params.ts";
 import { cronSummary, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
 import { privateWord } from "../lib/visibility.ts";
+import { useActiveTeam } from "../components/access/SessionContext.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
 export function ScheduleDetailPage() {
@@ -78,6 +79,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { run, block: runBlock } = useRunNow(s);
+  const teams = useActiveTeam() !== null;
   const pause = useMutation({ mutationFn: () => api.updateSchedule(s.id, { paused: !s.paused }), onSettled: invalidate });
   const remove = useMutation({
     mutationFn: () => api.deleteSchedule(s.id),
@@ -94,7 +96,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
       <PageHeader
         title={s.title}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}`, icon: <IconProject /> }, { label: `schedule ${s.id}` }]}
-        meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}${privateWord(s) === null ? "" : " · private"}`}
+        meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}${privateWord(s, teams) === null ? "" : " · private"}`}
         titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
       />
       <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">

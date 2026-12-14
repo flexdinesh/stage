@@ -203,12 +203,12 @@ func (w *startWorld) due(t *testing.T, id int64, at time.Time) {
 func (w *startWorld) autoClaim(id int64, auto bool) (db.TransitionResult, error) {
 	tr := claimTransition(id)
 	tr.Automation, tr.RequireAuto = true, auto
-	return w.s.ClaimLaunch(context.Background(), tr, grantAccess, true)
+	return w.s.ClaimLaunch(context.Background(), tr, grantAccess)
 }
 
 func (w *startWorld) runnable(t *testing.T, ids ...int64) []int64 {
 	t.Helper()
-	got, err := w.s.RunnableAutomation(context.Background(), ids, true)
+	got, err := w.s.RunnableAutomation(context.Background(), ids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func caseAutomationScheduleFires(t *testing.T, open Factory) {
 		t.Fatalf("second claim %+v, %v", again, err)
 	}
 	// The attempt rechecks Dave at dispatch.
-	if err := w.s.AuthorizeAttempt(bg, a, grantAccess, true); err != nil {
+	if err := w.s.AuthorizeAttempt(bg, a, grantAccess); err != nil {
 		t.Fatalf("authorize scheduled attempt: %v", err)
 	}
 
@@ -546,12 +546,12 @@ func caseAutomationPersonal(t *testing.T, open Factory) {
 	if err != nil || res.Outcome != db.RunStarted || res.TaskID == nil {
 		t.Fatalf("personal fire %+v, %v", res, err)
 	}
-	if got, err := s.RunnableAutomation(ctx, []int64{*res.TaskID}, true); err != nil || len(got) != 1 {
+	if got, err := s.RunnableAutomation(ctx, []int64{*res.TaskID}); err != nil || len(got) != 1 {
 		t.Fatalf("personal runnable %v, %v", got, err)
 	}
 	tr := claimTransition(*res.TaskID)
 	tr.Automation = true
-	claim, err := s.ClaimLaunch(ctx, tr, nil, true)
+	claim, err := s.ClaimLaunch(ctx, tr, nil)
 	if err != nil || !claim.Changed {
 		t.Fatalf("personal scheduled claim %+v, %v", claim, err)
 	}

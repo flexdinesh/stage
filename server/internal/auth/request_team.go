@@ -7,7 +7,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 // Request scoping (docs/adr/0033-teams-v1.md "Wire contract", #892). The
@@ -31,9 +30,6 @@ type RequestTeam struct {
 	Default  bool
 }
 
-// Teams is the server's Teams v1 selection this service was composed with.
-func (s *Service) Teams() rollout.Teams { return s.teams }
-
 // ResolveRequestTeam resolves the team of a request admitted with actor's
 // credential. token is the raw credential (needed to read an agent
 // credential's binding); selected is the client's selector, zero for none.
@@ -48,9 +44,6 @@ func (s *Service) Teams() rollout.Teams { return s.teams }
 // Unknown teams, teams the account is not an active member of and stale
 // selections fail with ErrTeamForbidden, disclosing nothing.
 func (s *Service) ResolveRequestTeam(ctx context.Context, actor Actor, token string, selected int64) (RequestTeam, error) {
-	if err := s.teamsOnly(); err != nil {
-		return RequestTeam{}, err
-	}
 	if selected < 0 {
 		return RequestTeam{}, ErrTeamForbidden
 	}
@@ -159,9 +152,6 @@ func describeTeam(ctx context.Context, r store.Access, team int64, role store.Te
 // machine without a registration, or whose owner no longer has an active
 // account and membership there, is ErrTeamForbidden.
 func (s *Service) MachineTeam(ctx context.Context, machine int64) (RequestTeam, error) {
-	if err := s.teamsOnly(); err != nil {
-		return RequestTeam{}, err
-	}
 	var out RequestTeam
 	err := s.db.ReadResources(ctx, func(tx db.ResourceTx) error {
 		g, err := tx.Scopes().Registration(ctx, machine)
@@ -195,9 +185,6 @@ func (s *Service) MachineTeam(ctx context.Context, machine int64) (RequestTeam, 
 
 // DefaultTeam is the installation's default team.
 func (s *Service) DefaultTeam(ctx context.Context) (RequestTeam, error) {
-	if err := s.teamsOnly(); err != nil {
-		return RequestTeam{}, err
-	}
 	return withAccess(s.db.ReadAccess, ctx, func(r store.Access) (RequestTeam, error) {
 		def, err := r.DefaultTeam(ctx)
 		if err != nil {
@@ -213,9 +200,6 @@ func (s *Service) DefaultTeam(ctx context.Context) (RequestTeam, error) {
 // generation, so any later change to the membership retires it. Only the
 // account's previous credential for that team is revoked.
 func (s *Service) RotateTeamAgent(ctx context.Context, issuer string, audience store.SessionAudience, teamID int64) (SignInResult, error) {
-	if err := s.teamsOnly(); err != nil {
-		return SignInResult{}, err
-	}
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (SignInResult, error) {
 		account, team, err := s.agentTeam(ctx, r, issuer, audience, teamID)
 		if err != nil {
@@ -251,9 +235,6 @@ func (s *Service) RotateTeamAgent(ctx context.Context, issuer string, audience s
 // team the account has no membership of revokes nothing and discloses
 // nothing.
 func (s *Service) RevokeTeamAgent(ctx context.Context, issuer string, audience store.SessionAudience, teamID int64) (int64, error) {
-	if err := s.teamsOnly(); err != nil {
-		return 0, err
-	}
 	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (int64, error) {
 		account, team, err := s.agentTeam(ctx, r, issuer, audience, teamID)
 		if err != nil {

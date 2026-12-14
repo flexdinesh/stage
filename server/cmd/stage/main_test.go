@@ -16,6 +16,8 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/instance"
@@ -45,6 +47,7 @@ func TestExitCode(t *testing.T) {
 		{fmt.Errorf("open: %w", &store.OwnedError{Holder: "stage abc"}), 75},
 		{store.ErrOwnershipLost, 1},
 		{config.Invalid(errors.New("bad")), 78},
+		{fmt.Errorf("migrate up: %w", &db.TeamsCutoverError{Unscoped: []backfill.Unscoped{{Check: backfill.CheckJournal, Rows: 1}}}), 78},
 		{errors.New("bind: address in use"), 1},
 	}
 	for _, c := range cases {

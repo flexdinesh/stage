@@ -8,6 +8,8 @@ import { harnessSet } from "../../lib/harnessSets.ts";
 import { HarnessMarks, useHarnessOrder } from "../HarnessMark.tsx";
 import { MachinesLabel, useConnectionMachines } from "../MachineLabel.tsx";
 import { RowCopyLink } from "../StageLinks.tsx";
+import { PRIVATE_TITLE, privateWord } from "../../lib/visibility.ts";
+import { useActiveTeam } from "../access/SessionContext.ts";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
 import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "../ui.tsx";
@@ -20,9 +22,9 @@ const NO_MEMBER_PROJECTS = "No member projects";
 
 /**
  * Line three on laptop: last activity (relative, the list's sort key) and creation (date anchor), exact times on
- * hover, then the rest of the tree meta, the way a task row's line three opens with its time.
+ * hover, then the rest of the tree meta and the private mark, the way a task row's line three opens with its time.
  */
-function TreeWhenLine({ tree, meta }: { tree: TreeSummary; meta: string[] }) {
+function TreeWhenLine({ tree, meta, privateMark }: { tree: TreeSummary; meta: string[]; privateMark: string | null }) {
   return (
     <MetaLine className="mt-0.5 tabular max-md:hidden">
       <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className={cx(rowTipClass, "text-fg")}>
@@ -30,6 +32,7 @@ function TreeWhenLine({ tree, meta }: { tree: TreeSummary; meta: string[] }) {
       </span>
       <span title={`Created ${dateTime(tree.createdAt)}`} className={rowTipClass}>created {shortDate(tree.createdAt)}</span>
       {meta}
+      {privateMark === null ? "" : <span className={rowTipClass} title={PRIVATE_TITLE}>{privateMark}</span>}
     </MetaLine>
   );
 }
@@ -96,6 +99,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const failures = start.data?.errors ?? [];
   const error = errorText(start.error) ?? (failures[0] === undefined ? null : `#${failures[0].taskId}: ${failures[0].error}`);
   const [memberCount, ...meta] = treeRowMetaParts(tree);
+  const privateMark = privateWord(tree, useActiveTeam() !== null);
   const projects = treeProjectRefs(tree);
   const order = useHarnessOrder();
   const marks = harnessSet(tree.harnesses, order);
@@ -145,6 +149,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         </KindTitleLine>
         <MetaLine className="text-fg tabular [overflow-wrap:anywhere] md:hidden">
           <span>
+            {/* Private leads the project, as on a phone task row: the project is what gives way. */}
+            {privateMark === null ? null : (
+              <>
+                <span title={PRIVATE_TITLE} className="text-muted">{privateMark}</span>
+                <span aria-hidden className="text-muted">{" · "}</span>
+              </>
+            )}
             {projects.length === 0 ? NO_MEMBER_PROJECTS : <ProjectLabel projects={projects} compact linkClassName={rowLiftClass} />}
             {marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="text-muted">{" · "}</span>}
             {marks.length === 0 ? null : <HarnessMarks kinds={marks} />}
@@ -175,7 +186,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             <TreeRunTarget treeId={tree.id} tasks={targets} inline="hover" />
           )}
         </p>
-        <TreeWhenLine tree={tree} meta={meta} />
+        <TreeWhenLine tree={tree} meta={meta} privateMark={privateMark} />
       </div>
 
       <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">

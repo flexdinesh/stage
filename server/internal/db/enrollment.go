@@ -153,7 +153,7 @@ func (s *Store) redeemKey(ctx context.Context, key string, j JoinRequest) (Machi
 	if !ok {
 		return MachineGrant{}, ErrInvalidEnrollmentKey
 	}
-	if j.Teams {
+	if j.Shared {
 		return s.redeemTeamKey(ctx, id, secret, j)
 	}
 	label, fingerprint, version, tokenSecret, tokenHash, err := joinInputs(j)

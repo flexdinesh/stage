@@ -25,7 +25,7 @@ var baselineSeeds = map[string]string{
 	"users":                         "id = 1 AND email IS NULL AND role = 'admin' AND status = 'active'",
 	"installation_access":           "id = 1 AND mode = 'personal'",
 	"teams":                         "id = 1 AND name = 'Default'",
-	"installation_teams":            "id = 1 AND default_team_id = 1 AND reconciled_at IS NULL",
+	"installation_teams":            "id = 1 AND default_team_id = 1 AND reconciled_at IS NOT NULL",
 	"team_memberships":              "team_id = 1 AND user_id = 1 AND role = 'admin' AND status = 'active' AND generation = 1",
 	"machines":                      "id = 1",
 	"machine_registrations":         "machine_id = 1 AND team_id = 1 AND owner_user_id = 1 AND identity_key = '' AND origin = 'legacy' AND legacy_access_at IS NOT NULL",

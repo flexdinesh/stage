@@ -663,11 +663,7 @@ func authorizeAutomationStart(ctx context.Context, tx store.Tx, access StartAcce
 
 // AutomationDecision is the early check of an unattended start (#899),
 // before any inventory or adapter call; the claim rechecks it under lock.
-// teams false: no check.
-func (s *Store) AutomationDecision(ctx context.Context, id int64, access StartAccess, teams bool) error {
-	if !teams {
-		return nil
-	}
+func (s *Store) AutomationDecision(ctx context.Context, id int64, access StartAccess) error {
 	_, err := read(ctx, s, func(tx store.Tx) (*AttemptIdentity, error) {
 		return authorizeAutomationStart(ctx, tx, access, id, false)
 	})
@@ -725,10 +721,10 @@ func pauseLost(ctx context.Context, tx store.Tx, kind WorkKind, id int64) error 
 }
 
 // RunnableAutomation keeps the tasks of ids that may start on their own
-// now (#899): authorized for their current instructions. teams false, and
-// personal mode, keep every ID.
-func (s *Store) RunnableAutomation(ctx context.Context, ids []int64, teams bool) ([]int64, error) {
-	if !teams || len(ids) == 0 {
+// now (#899): authorized for their current instructions. Personal mode
+// keeps every ID.
+func (s *Store) RunnableAutomation(ctx context.Context, ids []int64) ([]int64, error) {
+	if len(ids) == 0 {
 		return ids, nil
 	}
 	return read(ctx, s, func(tx store.Tx) ([]int64, error) {

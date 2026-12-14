@@ -522,22 +522,17 @@ type FireResult struct {
 // then launches it, PendingLaunches) or ready (run by agent: nothing
 // launches it). next_run_at always advances past now.
 func (s *Store) FireSchedule(ctx context.Context, id int64, now time.Time, grace time.Duration) (FireResult, error) {
-	return s.FireScheduleSince(ctx, id, now, grace, time.Time{})
+	return s.fire(ctx, id, now, grace, time.Time{}, nil)
 }
 
-// FireScheduleSince records a due fire before the installation claim as
-// missed even when the normal scheduler grace period has not elapsed.
-func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, grace time.Duration, since time.Time) (FireResult, error) {
-	return s.fire(ctx, id, now, grace, since, nil)
-}
-
-// FireScheduleAuthorized is FireScheduleSince on a server that authorizes
-// starts (Teams v1, #899): a schedule run by Stage fires only while its
+// FireScheduleAuthorized is FireSchedule authorizing starts (#899). A due
+// fire before since (the installation claim) is recorded missed even when
+// the normal scheduler grace period has not elapsed. A schedule run by Stage fires only while its
 // stored authorizer is authorized for its current instructions and can
 // still start it (fireGate); each task it spawns records that authorizer.
 // A paused fire records a skipped run and stops the schedule's next fire
 // until a member who can start it confirms it. Personal mode fires as
-// FireScheduleSince.
+// FireSchedule.
 func (s *Store) FireScheduleAuthorized(ctx context.Context, id int64, now time.Time, grace time.Duration, since time.Time, access StartAccess) (FireResult, error) {
 	return s.fire(ctx, id, now, grace, since, &fireAuthorization{access: access})
 }

@@ -114,8 +114,6 @@ func TestLegacyProjectAliasResolvesRelatedAPIRequests(t *testing.T) {
 	e.must("POST", "/api/trees", map[string]any{
 		"title": "Move this tree member", "runBy": "agent", "tasks": []db.TreeMember{{TaskID: member.ID}},
 	}, 201, &tree)
-	var sn db.Snippet
-	e.must("POST", "/api/snippets", map[string]any{"name": "Move this snippet", "body": "body", "projectId": from.ID}, 201, &sn)
 	_, err := e.store.MergeProjects(t.Context(), into.ID, from.ID, true)
 	mustValue(t, struct{}{}, err)
 	var project db.Project
@@ -123,10 +121,7 @@ func TestLegacyProjectAliasResolvesRelatedAPIRequests(t *testing.T) {
 	if project.ID != into.ID {
 		t.Fatalf("alias returned %+v", project)
 	}
-	e.must("GET", fmt.Sprintf("/api/snippets/%d", sn.ID), nil, 200, &sn)
-	if sn.ProjectID == nil || *sn.ProjectID != into.ID {
-		t.Fatalf("snippet stayed on the merged project: %+v", sn)
-	}
+	var sn db.Snippet
 	e.must("POST", "/api/snippets", map[string]any{"name": "Using the alias", "body": "body", "projectId": from.ID}, 201, &sn)
 	if sn.ProjectID == nil || *sn.ProjectID != into.ID {
 		t.Fatalf("alias snippet: %+v", sn)

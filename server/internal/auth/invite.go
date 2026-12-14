@@ -92,56 +92,10 @@ func openInvite(ctx context.Context, r store.Access, grantID int64) (store.AuthG
 	return grant, err
 }
 
-// RedeemInvite creates an account from an invitation. On a Teams v1 server
-// it is RedeemTeamInvite: a legacy invitation is a default team Member
-// invitation.
+// RedeemInvite creates an account from an invitation: RedeemTeamInvite,
+// where a legacy invitation is a default team Member invitation.
 func (s *Service) RedeemInvite(ctx context.Context, token, name, password string) (SignInResult, error) {
-	if s.teams.Enabled() {
-		return s.RedeemTeamInvite(ctx, token, name, password)
-	}
-	digest, _, err := s.inspect(ctx, token, store.GrantInvite)
-	if err != nil {
-		return SignInResult{}, err
-	}
-	name, err = validName(name)
-	if err != nil {
-		return SignInResult{}, err
-	}
-	verifier, err := s.hashPassword(ctx, password)
-	if err != nil {
-		return SignInResult{}, err
-	}
-	return withAccess(s.db.WriteAccess, ctx, func(r store.Access) (SignInResult, error) {
-		if err := lockedMode(ctx, r, store.AccessClaimed, ErrInvite); err != nil {
-			return SignInResult{}, err
-		}
-		now := s.now()
-		grant, err := consume(ctx, r, digest, store.GrantInvite, now)
-		if err != nil {
-			return SignInResult{}, err
-		}
-		if err := emailAvailable(ctx, r, *grant.Email); err != nil {
-			if errors.Is(err, ErrAccountExists) {
-				err = ErrInvite
-			}
-			return SignInResult{}, err
-		}
-		id, err := r.InsertMember(ctx, store.AccountInput{DisplayName: name, Email: *grant.Email})
-		if err != nil {
-			return SignInResult{}, err
-		}
-		if err := r.InsertLocalCredential(ctx, id, verifier); err != nil {
-			return SignInResult{}, err
-		}
-		if err := audit(ctx, r, now, "invite_redeemed", &id, &id, &grant.ID); err != nil {
-			return SignInResult{}, err
-		}
-		account, err := r.Account(ctx, id)
-		if err != nil {
-			return SignInResult{}, err
-		}
-		return insertSession(ctx, r, account, store.SessionBrowser, now)
-	})
+	return s.RedeemTeamInvite(ctx, token, name, password)
 }
 
 type Invitation struct {

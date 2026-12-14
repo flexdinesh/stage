@@ -94,9 +94,9 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const agentRun = isAgentRun(task);
   const agentView = agentRunView(task);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
-  const privateMark = privateWord(task);
   // Teams v1: only the run's initiator answers its harness session; an agent run's questions follow the task (#900).
   const teams = useActiveTeam() !== null;
+  const privateMark = privateWord(task, teams);
   const answerable = agentRun || canInteractLive(task, teams);
 
   return (
@@ -295,7 +295,7 @@ export function TaskRoute() {
   const { barProps, spacer } = usePhoneActionBar();
   const teams = useActiveTeam() !== null;
   const answerable = agentRun || canInteractLive(task, teams);
-  const result = resultPanel(task, teams);
+  const result = resultPanel(task);
   // Same cache as the layout's read: a failed refresh offers Retry rather than a stale empty result.
   const read = useTask(task.id);
 

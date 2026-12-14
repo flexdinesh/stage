@@ -1,10 +1,12 @@
-# Teams v1 acceptance evidence (#910)
+# Teams v1 acceptance evidence (#910, #911)
 
-Evidence that the [ADR 0033](adr/0033-teams-v1.md) two-team matrix holds
-before cutover (#911). Every test here runs the internal Teams path only:
-`serve.RunTeams` (serve tests) or `newTeamsEnv` (API handler tests).
-Production construction (`serve.Run`) stays legacy, and the paired controls
-below prove it.
+Evidence that the [ADR 0033](adr/0033-teams-v1.md) two-team matrix holds.
+#910 collected it before cutover on the internal Teams path. Since #911
+production runs Teams v1 on every shared server and the same tests run
+through production construction: `serve.Run` (serve tests) or `newTeamsEnv`
+(API handler tests: a claimed shared installation wired as `serve.Run`
+wires it). Personal mode runs the same path on its implicit default team;
+the controls below pin both defaults.
 
 ## Fixture identities
 
@@ -59,8 +61,10 @@ test failed every time.
 
 | Case | Test | Engines |
 | --- | --- | --- |
-| Personal, setup-pending and claimed shared stores at 0079, migrated one version at a time to head with legacy writes between steps (members, demotion, invitation rotation, workers, default connection, schedules) | `TestTeamsUpgradeSQLite`, `TestTeamsUpgradePostgres` (`checkTeamsUpgrade`) | SQLite, Postgres |
-| Injected reconciliation failure rolls back whole; retry; restart changes nothing, quarantines nothing | same | SQLite, Postgres |
+| Personal, setup-pending and claimed shared stores at 0079, migrated one version at a time to head with legacy writes between steps (members, demotion, promotion, invitation rotation, workers, default connection, schedules, attempts, notifications, devices, a tree join and need, snippet renames) | `TestTeamsUpgradeSQLite`, `TestTeamsUpgradePostgres` (`checkTeamsUpgrade`) | SQLite, Postgres |
+| The Teams cutover (0088) stops on unscopable rows, naming category and count: rolled back, schema 0087, nothing changed; after the fix it succeeds; restart changes nothing; a removed membership, revoked legacy grant and deleted mirror stay gone across a restart | same | SQLite, Postgres |
+| Writes of intermediate builds map at 0088 (memberships, invitation, link, need, handoff, notification, device), schedule automation and attempt initiator stay unknown, a revoked legacy grant is not recreated; an already reconciled installation is unchanged | `TestStepwiseMigrations` 0088 | SQLite, Postgres |
+| Concurrent startups apply the cutover once | `TestTeamsCutoverConcurrentStartups` | Postgres |
 | IDs, disabled status, admin mapping, legacy machine registration and grant, worker tokens, acceptance bytes, receipts, single schedule fire (`authorization_required` for pre-Teams Stage-run schedules) | same | SQLite, Postgres |
 | Pending setup claim after upgrade makes user 1 instance admin and default team admin | same | SQLite, Postgres |
 | Restore drops sessions, agent credentials and invitations, keeps durable Teams state | `TeamsRestoreKeepsDurable` (storetest `TestContract`), `TestRoundTrip` (datacopy) | SQLite and Postgres; copy SQLite to Postgres |
@@ -75,13 +79,18 @@ test failed every time.
 
 ## Production controls
 
+Inverted at #911: the legacy controls became production-default controls.
+
 | Control | Test |
 | --- | --- |
-| `serve.Run` selects legacy | `TestRolloutPublicRunSelectsLegacy`, `TestRolloutSimultaneousSelectionsStayIndependent` |
-| Personal startup on the private socket ignores `Stage-Team-Id` and `teamId`; Teams routes 404 | `TestTeamsMatrixProductionControls` |
-| A legacy shared server keeps Teams routes closed and ignores selectors | `TestTeamsMatrixProductionControls`, `TestSharedInboxPreferencesAndReconnect`, `TestWorkerGatewayScope` |
-| Sticky shared setup | `TestSharedDataNeverStartsPersonalRuntime`, `TestPostgresSharedDataNeverStartsPersonalRuntime`, `TestRolloutTeamsKeepsSharedBoot` |
-| Pre-shared database boots legacy | `TestRolloutSeededDatabaseBootsLegacy` |
+| A shared `serve.Run` server exposes the Teams routes, reports `instanceAdmin`, refuses a malformed (`400 invalid_team`) or unknown (`403 team_forbidden`) selector and serves the sole team without one | `TestTeamsMatrixProductionControls` (serve), `TestProductionDefaultTeamControls` `shared` (api) |
+| Personal startup on the private socket ignores `Stage-Team-Id` and `teamId` (REST and the notification stream), has no Teams routes (`404`) and reports no `instanceAdmin`; its work is Team work of the implicit team | `TestTeamsMatrixProductionControls`, `TestProductionDefaultTeamControls` `personal` |
+| A pre-shared database boots personal, migrates to head and keeps its data across restarts | `TestSeededDatabaseBootsPersonal` |
+| Personal mode has no sharing routes and no `access` on machines | `TestSharingAbsentOnPersonal` |
+| Personal references: the implicit team's `/t/` qualifier and bare links resolve, another team's is `404`, a malformed one `400` | `TestPersonalEvidenceRefs` |
+| Personal mode sends no `liveAccess` or `sessions[].readable`; a resolved session reference is readable | `TestPersonalLiveAccess` |
+| Personal mode publishes a structured result, and a dependent's handoff carries it without session, worktree or reporter | `TestPersonalResultShared` |
+| Sticky shared setup | `TestSharedDataNeverStartsPersonalRuntime`, `TestPostgresSharedDataNeverStartsPersonalRuntime` |
 | Shared desktop | `TestDesktopSharedServer` |
 
 ## Commands
@@ -103,10 +112,10 @@ sets).
 
 ## Defects found
 
-- `Store.ReconcileTeams` returned `true` together with the error when the
-  reconciliation rolled back (marker or commit failure). It now returns
-  `false` with any error. The only caller ignored the flag on error, so
-  nothing broke in practice.
+- (#910) `Store.ReconcileTeams` returned `true` together with the error
+  when the reconciliation rolled back (marker or commit failure). It was
+  fixed to return `false` with any error, then removed at #911 with the
+  startup reconciliation (migration 0088 replaces it).
 
 - On phones the task row's meta line is cut at its end, and the `private`
   mark came after the project name, so a private task looked like team
@@ -118,7 +127,7 @@ No isolation case failed.
 
 ## Browser check
 
-A scratch `serve.RunTeams` server (not committed) with the owner in
+(#910) A scratch `serve.RunTeams` server (not committed) with the owner in
 Default and Blue, team and private work in each. Checked at 1280 and
 375 in light theme:
 
@@ -129,7 +138,9 @@ Default and Blue, team and private work in each. Checked at 1280 and
 - the private mark on both widths
 - no horizontal scroll
 
-## Remaining gaps for #911
+## Gaps at #911
+
+Closed or accepted at #911:
 
 - The full REST matrix (`TestTeamsIsolation`) runs on SQLite only, because
   the API test package's database is SQLite. Postgres gets the process
@@ -142,12 +153,13 @@ Default and Blue, team and private work in each. Checked at 1280 and
   they are not restored when switching back (a fresh view, as #904
   decided). The app tests have no renderer, so drafts are proven through
   per-view storage and caches.
-- Tree rows in lists carry no `private` mark. Tree detail does, and so
-  do the task rows of its members. This is a UI gap, not an isolation
-  failure.
-- The app turns Teams on only for instance admins until cutover (#904),
-  so the browser check could only exercise multi-team switching as an
-  instance admin.
+- Closed: tree rows in lists carry the `private` mark on laptop and phone
+  (`packages/app/tests/private-mark.test.mjs`, `trees.test.mjs`; DESIGN.md
+  "Tree row").
+- Corrected: the app never limited Teams to instance admins. It enters a
+  team whenever `GET /api/me` returns a boolean `instanceAdmin`, which
+  every account on a shared server gets (true or false), so members switch
+  teams like admins. Before #911 only test servers returned the field.
 - The service worker remembers the bound team in memory only. After a
   worker restart, dropping a stale team's push relies on the server's
   binding rotation (#903).
@@ -155,5 +167,24 @@ Default and Blue, team and private work in each. Checked at 1280 and
   `TestTeamsAgentBindingAcrossTransports`, `TestTeamsGatewayAgentCredential`
   and `TestTeamsAgentSocketCredential`, not by the integrated fixture.
 - Desktop end-to-end (`desktop:e2e`) needs a display. Whether it ran, and
-  which `dist` targets were cross-built rather than run, is recorded in
-  the #910 handoff.
+  which `dist` targets were cross-built rather than run, is recorded below
+  for #911.
+- Accepted: the SQLite-only REST matrix, the process matrix without a
+  harness destination, push checked at redemption, per-view drafts, the
+  in-memory service worker binding and the gateway cells covered by
+  dedicated tests stay as listed above.
+
+## #911 verification
+
+Run on the integrated branch, production defaults (`serve.Run`).
+
+| Command | Result |
+| --- | --- |
+| `mise run check` | Pass, including `check:storage`, `check:desktop`, `check:fixture`, `check:release` and `website:check`. |
+| `mise run check:postgres` | Pass (run by `check` because db code changed; throwaway `stage-pgtest-*` container). |
+| `mise run build` | Pass. |
+| `TARGETS=all mise run dist` | Pass: 16 artifacts verified; linux-amd64 server and desktop smoke-run. linux-arm64 and darwin (arm64, amd64, universal) cross-built, not run; deb, rpm and PKGBUILD packages not installed. |
+| `mise run desktop:e2e` | Not run: no display or WebKitGTK 4.1 on the build machine. |
+| `docker build -t stage-verify .` | Not required: no `Dockerfile` or workspace manifest change. |
+| Upgrade rehearsal | A shared server on the 50457ed1 binary (schema 87) with legacy writes (project, tasks with a need, a tree, an accepted and an open invitation, a promote then demote), then this build with the setting omitted: SQLite backup taken, 0088 applied, memberships, demotion, invitations and tree and need scopes mapped, existing browser sessions kept, a foreign selector `403 team_forbidden`, restart unchanged. The v9 CLI refuses the v10 server; the 50457ed1 server refuses schema 88 (exit 78); an explicit `STAGE_MULTI_USER=0` refuses (exit 78). |
+| Browser check (shared, two teams; personal) | 1280 and 375, light and dark: personal shows no team UI, no visibility and the Result panel; Teams tree rows show `private` (before the project on phones) with its tooltip; keyboard team switching (Enter, Tab, Enter) lands on the other team with focus on its heading. |

@@ -24,7 +24,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/remote"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -70,10 +69,6 @@ type Deps struct {
 	// Updates assesses and updates workers (nil: one without GitHub, on
 	// Channels, for this binary's build).
 	Updates *updates.Service
-	// Teams is the server's immutable Teams v1 selection (zero: legacy,
-	// docs/adr/0033-teams-v1.md). Later slices gate handlers on it; it
-	// changes nothing yet.
-	Teams rollout.Teams
 }
 
 // MachineHosts follows the remote machines the server hosts
@@ -320,9 +315,9 @@ func workRouteKind(pattern string) db.WorkKind {
 
 // workGuard answers a work route whose {id} the request's work viewer may
 // not see with the response an absent ID gets, before the handler runs
-// (Teams servers only; storage rechecks inside each transaction).
+// (storage rechecks inside each transaction).
 func (s *server) workGuard(kind db.WorkKind, next func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
-	if kind == "" || !s.Teams.Enabled() {
+	if kind == "" {
 		return next
 	}
 	return func(w http.ResponseWriter, r *http.Request) error {
@@ -405,9 +400,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	}
 
 	s.registerAuth(mux)
-	if s.Teams.Enabled() {
-		s.registerGrants(mux)
-	}
+	s.registerGrants(mux)
 	mux.HandleFunc("GET /api/health", s.accessHealth)
 	h("GET /api/me", s.me)
 	h("GET /api/agent-setup", s.agentSetup)
@@ -464,11 +457,9 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("DELETE /api/machines/{id}", s.guardMachine(needOwner, s.removeMachine))
 	h("POST /api/machines/{id}/ping", s.guardMachine(needManage, s.pingMachine))
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))
-	if s.Teams.Enabled() {
-		// The registration owner's run list and stop (#900).
-		agent("GET /api/machines/{id}/runs", s.listMachineRuns)
-		agent("POST /api/machines/{id}/runs/{handle}/stop", s.stopMachineRun)
-	}
+	// The registration owner's run list and stop (#900).
+	agent("GET /api/machines/{id}/runs", s.listMachineRuns)
+	agent("POST /api/machines/{id}/runs/{handle}/stop", s.stopMachineRun)
 	mux.Handle("POST /api/worker/join", s.worker(false, true, false, s.joinWorker))
 	mux.Handle("GET /api/worker/machine", s.worker(true, true, true, s.workerMachine))
 	mux.Handle("GET /api/worker/channel", s.worker(true, false, true, s.workerChannelStream))

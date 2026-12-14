@@ -164,7 +164,7 @@ Fields and actions: [Connections](/docs/reference/connections).
 | `stage serve --managed` | run as the per-user service (what `stage service` registers) |
 | `stage status [--wait DUR]` | the server this CLI reaches: version, readiness, harness states; exit 1 unreachable or another API version, 3 when `--wait` expires |
 | `stage owner reissue-setup` | replace the private first-admin setup link while setup is pending |
-| `stage owner recover-admin --email EMAIL` | issue a 30-minute password reset link for an active admin |
+| `stage owner recover-admin --email EMAIL` | issue a 30-minute password reset link for an active Instance Admin |
 | `stage db invalidate-access` | clear copied sessions and grants after restoring a database, before starting the server |
 
 Run the owner commands on the server as its OS user. For restore, set `STAGE_DATA_DIR` explicitly and leave the server stopped until invalidation succeeds. [Configuration](/docs/reference/configuration#data)
@@ -252,20 +252,43 @@ and installation in an owner-only file under
 Use the same address for later commands. A human CLI session has the signed-in
 account's current role. Logout revokes that session and removes the file.
 
-Use the private agent socket for local agents. For a network integration,
-create a separate 30-day agent credential. Use `--target URL` if the agent
-will connect to the same installation at a different address from your CLI.
+### Teams
 
 ```sh
-stage auth agent rotate --url https://stage.example.com --out "$HOME/.config/stage-agent/stage.json"
-stage setup mcp --url https://stage.example.com --credential-file "$HOME/.config/stage-agent/stage.json"
-stage auth agent revoke --url https://stage.example.com
+stage auth teams --url https://stage.example.com                   # your teams: ID, name, role
+stage auth teams accept --url https://stage.example.com < link.txt   # accept an invitation (link on stdin)
+stage task ls --human --team 3 --url https://stage.example.com
 ```
 
-The credential file and its directory are owner-only. A network CLI or stdio
-MCP process reads the file from `STAGE_AGENT_CREDENTIAL_FILE`. Rotation
-invalidates the previous bearer for your account. After revocation, remove
-the retired file from the integration's secret storage.
+`--team ID`, or `STAGE_TEAM_ID`, selects the [team](/docs/guides/teams) per
+command; nothing is saved on the server. With one team you can omit it. With
+several, or after a removal from a team, a command without one fails with
+`team_required`. `team_forbidden` means you are not an active member of that
+team: accept its invitation or ask for a new one. A personal server has no
+teams and ignores the selection.
+
+### Agent credentials
+
+Use the private agent socket for local agents. Without a credential it acts
+as the machine: team work only, no starts, private work or live session
+reads. To let an agent act as you, or for a network integration, create a
+30-day agent credential bound to one team. Use `--target URL` if the agent
+will connect to the same installation at a different address from your CLI,
+including a private agent socket (`unix:///abs/path.sock`).
+
+```sh
+stage auth agent rotate --url https://stage.example.com --team 3 --out "$HOME/.config/stage-agent/stage.json"
+stage setup mcp --url https://stage.example.com --credential-file "$HOME/.config/stage-agent/stage.json"
+stage auth agent revoke --url https://stage.example.com --team 3
+```
+
+Without `--team` the credential is for your only team. The credential acts
+only in its team: a different `--team` or `STAGE_TEAM_ID` is refused. A
+credential from before Teams is refused on team routes; rotate it with
+`--team`. The credential file and its directory are owner-only. A network
+CLI or stdio MCP process reads the file from `STAGE_AGENT_CREDENTIAL_FILE`.
+Rotation invalidates your previous credential for that team only. After
+revocation, remove the retired file from the integration's secret storage.
 
 ## Caller context
 
@@ -276,6 +299,8 @@ Commands that create or claim tasks, write notes or show context know the callin
 3. the harness's session variable (`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` for Codex, `OPENCODE_SESSION_ID` for OpenCode, `T3CODE_THREAD_ID` for T3; inside a Claude process T3 runs, T3's wins), on that harness's connection on this machine. The CLI and `stage mcp` run as the agent's child processes, so they read it themselves.
 
 `stage context` shows the session and where it came from. Without a session, supply a project or journal owner explicitly.
+
+On a shared server, the private agent socket and a worker's gateway act as their machine, which may not manage the server's harnesses, so the harness's session variable names no caller there: use the flags or `STAGE_CALLER_SESSION`.
 
 ## Output
 

@@ -14,7 +14,6 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 )
 
 const (
@@ -74,20 +73,17 @@ type Service struct {
 	clock     func() time.Time
 	hashSlots chan struct{}
 	limiter   loginLimiter
-	teams     rollout.Teams
 }
 
 // New takes the canonical origin from ParsePublicOrigin. Personal startup
 // may pass an empty origin. Start refuses shared mode without a valid origin.
-// teams is the server's Teams v1 selection: its zero value keeps every
-// account operation on the legacy behavior and refuses the team operations.
-func New(database *db.Store, origin string, clock func() time.Time, teams rollout.Teams) *Service {
+func New(database *db.Store, origin string, clock func() time.Time) *Service {
 	if clock == nil {
 		clock = time.Now
 	}
 	canonical, _ := ParsePublicOrigin(origin)
 	return &Service{db: database, origin: canonical, clock: clock, hashSlots: make(chan struct{}, argonSlots),
-		limiter: loginLimiter{accounts: make(map[[32]byte]attempts), addresses: make(map[netip.Addr]attempts)}, teams: teams}
+		limiter: loginLimiter{accounts: make(map[[32]byte]attempts), addresses: make(map[netip.Addr]attempts)}}
 }
 
 func (s *Service) now() time.Time { return s.clock().UTC().Truncate(time.Microsecond) }

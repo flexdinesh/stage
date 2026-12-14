@@ -49,9 +49,7 @@ func TestClaudeTrustLocalAndWorker(t *testing.T) {
 				machineID := db.LocalMachine
 				if placement == "worker" {
 					machineID = 2
-					if _, err := testDB.Pool.ExecContext(ctx, `INSERT INTO machines(id,label) VALUES(2,'Worker')`); err != nil {
-						t.Fatal(err)
-					}
+					insertWorker(t, ctx, 2, "Worker")
 				}
 				sw, err := d.Store.SwitchInstance(ctx, machineID, claudecode.Descriptor, f.ConfigDir(), "Claude", 0)
 				conn = mustValue(t, sw, err).New

@@ -333,7 +333,7 @@ func (f teamsFixture) code(t *testing.T, sc db.JoinScope, label string, target *
 }
 
 func (f teamsFixture) redeem(code, label, fp string) (db.MachineGrant, error) {
-	return f.s.RedeemJoin(f.ctx, db.JoinRequest{Code: code, Label: label, Version: "1.2.3", Fingerprint: fp, Teams: true})
+	return f.s.RedeemJoin(f.ctx, db.JoinRequest{Code: code, Label: label, Version: "1.2.3", Fingerprint: fp, Shared: true})
 }
 
 // join adds or restores a machine with a new Teams code of sc.
@@ -599,7 +599,7 @@ func caseTeamJoinRequiresActiveIssuer(t *testing.T, open Factory) {
 	if _, err := f.redeem(p.Code, "", fpA); !errors.Is(err, db.ErrInvalidPairing) {
 		t.Fatalf("code of a removed issuer: %v", err)
 	}
-	if _, err := f.s.RedeemJoin(f.ctx, db.JoinRequest{Key: k.Key, Fingerprint: fpA, Teams: true}); !errors.Is(err, db.ErrInvalidEnrollmentKey) {
+	if _, err := f.s.RedeemJoin(f.ctx, db.JoinRequest{Key: k.Key, Fingerprint: fpA, Shared: true}); !errors.Is(err, db.ErrInvalidEnrollmentKey) {
 		t.Fatalf("key of a removed issuer: %v", err)
 	}
 	if n := f.machineCount(t); n != before {
@@ -716,7 +716,7 @@ func caseTeamKeyJoinRotatesOnlyOwned(t *testing.T, open Factory) {
 		return k.Key
 	}
 	join := func(k, fp string, live ...int64) (db.MachineGrant, error) {
-		return f.s.RedeemJoin(f.ctx, db.JoinRequest{Key: k, Label: "pod", Version: "1.2.3", Fingerprint: fp, Teams: true, Live: func(m int64) bool {
+		return f.s.RedeemJoin(f.ctx, db.JoinRequest{Key: k, Label: "pod", Version: "1.2.3", Fingerprint: fp, Shared: true, Live: func(m int64) bool {
 			return slices.Contains(live, m)
 		}})
 	}

@@ -22,8 +22,7 @@ import (
 	"github.com/flexdinesh/stage/desktop/app/target"
 )
 
-// teamsServer is a scripted Teams v1 shared server (the real server only
-// selects Teams v1 in its own tests until cutover, #911): sign-in, account
+// teamsServer is a scripted Teams v1 shared server: sign-in, account
 // bootstrap, team membership checks, a team-scoped task and attachment, a
 // slow scoped request and a notification stream per team with opaque
 // cursors and team-ended.

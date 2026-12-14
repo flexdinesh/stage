@@ -54,9 +54,13 @@ stage setup --check    # CLI on PATH, server, caller detection, per-agent MCP
 Every task Stage launches tells the agent how to reach Stage and use its
 journal, naming the CLI as that machine has it (`stage-dev` on a Stage Dev
 install). On shared Stage, local agents get the private agent socket and
-remote agents get their worker's private socket. Use a separate
-[agent credential](/docs/reference/cli#sign-in-to-shared-stage) when an
-integration connects over the network.
+remote agents get their worker's private socket. There they act as the
+machine in its [team](/docs/guides/teams): team work only, no starts,
+private work or live session reads, and they pass their caller explicitly
+(`callerSession` on MCP tools, `STAGE_CALLER_SESSION` on the CLI). Use an
+[agent credential](/docs/reference/cli#agent-credentials) for that team when
+an agent should act as you, or when an integration connects over the
+network.
 
 ## From inside an agent session
 
@@ -70,7 +74,7 @@ These are the commands an agent runs. You ask in plain words ("queue a follow-up
 stage context
 ```
 
-Shows the calling session, its working directory and the Stage project it resolves to. The CLI detects the session from the harness on its own.
+Shows the calling session, its working directory and the Stage project it resolves to. The CLI detects the session from the harness on its own, except on a shared server's private sockets, where you set `STAGE_CALLER_SESSION`.
 
 ### Add a task
 

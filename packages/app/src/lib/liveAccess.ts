@@ -42,12 +42,11 @@ interface Previewed extends LiveScoped {
 }
 
 /**
- * A task row's reply preview. On Teams a raw reply previews only for its reader (their own run); everyone else reads
- * the shared published summary, else nothing. Elsewhere the last word as before.
+ * A task row's reply preview: the raw reply for a reader of the session (on Teams only their own run), else the shared
+ * published summary, else nothing.
  */
 export function rowPreview(task: Previewed, teams: boolean): string | null {
   if (canReadLive(task, teams) && task.lastWordPreview !== null) return task.lastWordPreview;
-  if (!teams) return task.lastWordPreview;
   const summary = task.result?.summary;
   return summary === undefined || summary === "" ? null : summary;
 }

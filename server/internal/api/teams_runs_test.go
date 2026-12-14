@@ -10,12 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -495,23 +493,5 @@ func TestTeamsMachineRunsRevokeFinishAndOverlap(t *testing.T) {
 	re.do(t, call{method: "POST", path: stopRunPath(db.LocalMachine, r.Handle), cookie: re.alice}, 202, nil)
 	if s := re.stopOf(t, id); s.Disposition != db.DispositionStop || re.hook.calls() != 1 {
 		t.Fatalf("stop after finish %+v, %d Stop calls", s, re.hook.calls())
-	}
-}
-
-// Without Teams the owner routes do not exist.
-func TestTeamsMachineRunsLegacyAbsent(t *testing.T) {
-	te := newTeamsEnv(t, rollout.Teams{})
-	owner := te.owner.Token.Reveal()
-	for _, c := range []call{
-		{method: "GET", path: runsPath(db.LocalMachine), cookie: owner},
-		{method: "POST", path: stopRunPath(db.LocalMachine, "run_x"), cookie: owner},
-	} {
-		te.do(t, c, 404, nil)
-	}
-	routes := api.RouteTeams(*te.deps)
-	for _, p := range []string{"GET /api/machines/{id}/runs", "POST /api/machines/{id}/runs/{handle}/stop"} {
-		if _, ok := routes[p]; ok {
-			t.Fatalf("legacy server registers %s", p)
-		}
 	}
 }

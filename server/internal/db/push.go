@@ -74,12 +74,12 @@ func (s *Store) GetPushSubscription(ctx context.Context, sessionID int64, endpoi
 }
 
 // PushDelivery resolves a reference against the current browser session and
-// its inbox. Event zero is an explicit test notification. teams (a Teams
-// v1 server, #903) resolves it in the binding's team only: the account must
+// its inbox. Event zero is an explicit test notification. shared (a shared
+// server, #903) resolves it in the binding's team only: the account must
 // still be an active member, see the event and hold its unread receipt;
 // the badge counts that team's unread groups. team is the binding's team
-// (0 on legacy servers).
-func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding string, eventID int64, teams bool) (n Notification, badge int, team int64, err error) {
+// (0 on a personal server).
+func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding string, eventID int64, shared bool) (n Notification, badge int, team int64, err error) {
 	err = s.e.Read(ctx, func(tx store.Tx) error {
 		sub, err := tx.Push().GetBinding(ctx, sessionID, binding)
 		if err != nil {
@@ -89,7 +89,7 @@ func (s *Store) PushDelivery(ctx context.Context, sessionID int64, binding strin
 			return ErrNotFound
 		}
 		var v *store.InboxViewer
-		if teams {
+		if shared {
 			if v, err = pushViewer(ctx, tx, sub); err != nil {
 				return err
 			}

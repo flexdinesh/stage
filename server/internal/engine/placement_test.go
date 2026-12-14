@@ -40,8 +40,16 @@ func (p placement) machine(t *testing.T, pool *sqlite.DB) int64 {
 	if !p.remote {
 		return db.LocalMachine
 	}
-	if _, err := pool.ExecContext(t.Context(), "INSERT OR IGNORE INTO machines(id,label) VALUES($1,'remote')", remoteMachine); err != nil {
-		t.Fatal(err)
+	// Raw inserts skip the creator's scoping: register the machine in the
+	// default team as a joined one would be, so its connections can scope.
+	for _, q := range []string{
+		"INSERT OR IGNORE INTO machines(id,label) VALUES($1,'remote')",
+		`INSERT OR IGNORE INTO machine_registrations(machine_id, team_id, owner_user_id, identity_key, origin, legacy_access_at, created_at)
+		 SELECT $1, default_team_id, 1, '', 'legacy', stage_now(), stage_now() FROM installation_teams WHERE id = 1`,
+	} {
+		if _, err := pool.ExecContext(t.Context(), q, remoteMachine); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return remoteMachine
 }

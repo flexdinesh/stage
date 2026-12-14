@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/api"
@@ -22,7 +21,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/notify"
-	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
 
@@ -124,18 +122,13 @@ func newIsoEnv(t *testing.T) *isoEnv {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	hub := notify.NewHub(ctx)
-	te := newTeamsEnv(t, rollout.EnableTeams(), withPublicURL, func(d *api.Deps) { d.Inbox = hub })
-	// serve.run wires releases, the notifier and the inbox hub this way on
-	// Teams servers.
-	te.runner.Teams = true
+	te := newTeamsEnv(t, withPublicURL, func(d *api.Deps) { d.Inbox = hub })
+	// serve.Run wires the notifier and the inbox hub this way on shared
+	// servers.
 	te.push.Inbox = hub
-	if _, err := te.store.ReconcileTeams(t.Context(), time.Now()); err != nil {
-		t.Fatal(err)
-	}
 	iso := &isoEnv{teamsEnv: te, red: te.def, bobInRed: true, pushes: &pushRecorder{byPath: map[string]int{}}, adapters: map[int64]*dispatchHook{}}
 	iso.owner = who{name: "owner (instance admin, Red admin)", cookie: te.owner.Token.Reveal(), account: "owner"}
 	te.push.SharedAccess = true
-	te.push.Teams = rollout.EnableTeams()
 	te.push.HTTPClient = iso.pushes
 	go te.push.Run(ctx)
 	iso.srv = httptest.NewServer(te.h)

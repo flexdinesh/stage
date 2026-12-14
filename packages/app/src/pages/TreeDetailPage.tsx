@@ -26,6 +26,7 @@ import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts"
 import { closeBlocker, countMembers, pickedTask, runByLabel, treeClosed, treeCompleted, treeOutcomeChip, treeProjectRefs, treeProjects, treeRollup, treeShortProject } from "../lib/trees.ts";
 import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
+import { useActiveTeam } from "../components/access/SessionContext.ts";
 import type { TrailSegment } from "../components/navContext.ts";
 
 /** A tree trail's project step: the project glyph and its one project (linked), else `2 projects`. */
@@ -250,6 +251,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   });
   const remove = useMutation({ mutationFn: () => api.deleteTree(tree.id), onSuccess: leave });
   const startFailures = start.data?.errors ?? [];
+  const privateMark = privateWord(tree, useActiveTeam() !== null);
   // Start ready rides with Stage in who runs it: primary when Stage runs the tree, "myself" when an agent does.
   const startReady = (primary: boolean) => (
     <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={readyCount > 0}>
@@ -325,7 +327,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
         trail={[projectStep(tree), { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
-        {...(privateWord(tree) === null ? {} : { meta: <span title={PRIVATE_TITLE}>private</span> })}
+        {...(privateMark === null ? {} : { meta: <span title={PRIVATE_TITLE}>{privateMark}</span> })}
         titleAction={
           <>
             {renaming ? null : <CopyLink subject={linkSubject} />}

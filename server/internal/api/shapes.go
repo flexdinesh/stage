@@ -15,12 +15,12 @@ type taskJSON struct {
 	Links execution.Links `json:"links"`
 	db.Task
 	// Result: the task's newest published result (Teams v1, #901), for
-	// everyone who sees the task; omitted when none and on legacy servers.
+	// everyone who sees the task; omitted when none.
 	// Published is not accepted: acceptances carry what was accepted.
 	Result *db.PublishedResult `json:"result,omitempty"`
 	// LiveAccess: what the request's viewer may do with the current
 	// attempt's live session (Teams v1, #908); omitted where no live
-	// projection applies (legacy servers, personal mode).
+	// projection applies (personal mode).
 	LiveAccess *liveAccessJSON `json:"liveAccess,omitempty"`
 }
 
@@ -52,8 +52,8 @@ type acceptanceJSON struct {
 	Result *db.PublishedResult `json:"result,omitempty"`
 }
 
-// acceptances shapes as for ctx's request: on Teams v1 each carries its
-// shared result, and an accepted result whose live session view may not
+// acceptances shapes as for ctx's request: each carries its shared
+// result, and an accepted result whose live session view may not
 // read is projected like a published result (#900, #901).
 func (s *server) acceptances(as []db.Acceptance, view *db.LiveProjection) []acceptanceJSON {
 	out := make([]acceptanceJSON, len(as))
@@ -61,18 +61,15 @@ func (s *server) acceptances(as []db.Acceptance, view *db.LiveProjection) []acce
 		if view.Restricted() && view.HidesLaunched(a.Evidence.Session) {
 			a = redactEvidence(a)
 		}
-		out[i] = acceptanceJSON{Acceptance: a}
-		if s.Teams.Enabled() {
-			out[i].Result = db.SharedResult(as[i])
-		}
+		out[i] = acceptanceJSON{Acceptance: a, Result: db.SharedResult(as[i])}
 	}
 	return out
 }
 
-// results are the newest published results of ts on a Teams v1 server
-// (nil elsewhere); a failed read leaves them absent.
+// results are the newest published results of ts; a failed read leaves
+// them absent.
 func (s *server) results(ctx context.Context, ts []db.Task) map[int64]*db.PublishedResult {
-	if !s.Teams.Enabled() || len(ts) == 0 {
+	if len(ts) == 0 {
 		return nil
 	}
 	ids := make([]int64, len(ts))
@@ -142,22 +139,6 @@ type treeDetailJSON struct {
 	Events []db.TaskEvent `json:"events"`
 }
 
-// workScope drops the Teams-only scope fields (visibility, ownerId) on a
-// legacy server: no wire change before cutover (ADR 0033).
-func (s *server) workScope(f *store.WorkScopeFields) {
-	if !s.Teams.Enabled() {
-		f.ClearScope()
-	}
-}
-
-// treeSummaries are list rows with their scope fields shaped.
-func (s *server) treeSummaries(trees []db.TreeSummary) []db.TreeSummary {
-	for i := range trees {
-		s.workScope(&trees[i].WorkScopeFields)
-	}
-	return trees
-}
-
 func (s *server) treeDetail(ctx context.Context, t db.TreeDetail) treeDetailJSON {
 	var c liveRefs
 	c.tree(t)
@@ -166,7 +147,6 @@ func (s *server) treeDetail(ctx context.Context, t db.TreeDetail) treeDetailJSON
 
 // treeDetailIn shapes t with view's live session decision.
 func (s *server) treeDetailIn(ctx context.Context, t db.TreeDetail, view *db.LiveProjection) treeDetailJSON {
-	s.workScope(&t.WorkScopeFields)
 	current := map[int64]int{}
 	for _, m := range t.Tasks {
 		current[m.ID] = m.LaunchAttempt
@@ -199,7 +179,6 @@ func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjecti
 		t.WorkspaceID = db.WorkspaceID(t.Connection(), t.WorkspacePin.ExternalID, t.WorkspacePin.Root)
 	}
 	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	s.workScope(&t.WorkScopeFields)
 	out := taskJSON{Task: t, LiveAccess: access}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)
@@ -275,7 +254,7 @@ func (s *server) tasksIn(ctx context.Context, ts []db.Task, view *db.LiveProject
 // initiator and the initiator's agents. Everyone who sees the work keeps
 // its progress: status, state, activity, run times, counts, start
 // eligibility, needs and claim bookkeeping. Without a restricted viewer
-// (legacy servers, personal mode) nothing changes. One response makes one
+// (personal mode) nothing changes. One response makes one
 // decision (liveRefs, then liveView).
 
 // liveRefs collects one response's session refs and attempts.

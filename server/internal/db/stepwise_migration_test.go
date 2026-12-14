@@ -139,6 +139,10 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	85: {{"legacy rows map to the default team as team work; legacy machines to user 1 with one legacy grant; rerun unchanged", seedV0085Legacy, checkV0085Populated}},
 	86: {{"existing attempts keep no team; a claim records an existing team", seedV0086Attempt, checkV0086AttemptTeam}},
 	87: {{"existing attempts keep no handle or stop state; handles unique, states checked", seedV0087Attempts, checkV0087RunStop}},
+	88: {
+		{"legacy writes since 0081 map to the default team; nothing inferred, nothing revoked recreated; marker set", seedV0088Legacy, checkV0088Cutover},
+		{"an installation already reconciled is left unchanged", seedV0088Reconciled, checkV0088AlreadyReconciled},
+	},
 }
 
 // checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key

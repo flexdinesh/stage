@@ -52,7 +52,10 @@ describes where sessions live.
   `Stage-Caller-Session` for HTTP MCP and `STAGE_CALLER_SESSION` for the CLI.
   The header and environment variable take `<connectionId>:<externalSessionId>`.
   Declare native MCP `_meta` keys or a native session environment variable
-  where the harness supplies them. A wrapper declares `Wraps.Origins`.
+  where the harness supplies them; never rely on the variable alone, since
+  on a shared server an agent on the bare private agent socket cannot
+  resolve it ([agent interface](api.md#agent-interface)). A wrapper
+  declares `Wraps.Origins`.
   The wrapped adapter reports the native origin. Stage then gives attribution
   to the wrapper and refuses duplicate tracking on the wrapped connection.
   See [caller attribution](execution.md#ownership-stage-and-the-harness).
@@ -61,8 +64,8 @@ describes where sessions live.
   from the conversation. The adapter sets `Observation.Result`
   (`execution.Result`) on the execution's observations; leave it nil
   otherwise. Never derive it from the final reply. Stage refuses a result
-  from a harness that does not declare it, sanitizes the rest and, on
-  Teams v1, publishes it to the task's audience
+  from a harness that does not declare it, sanitizes the rest and
+  publishes it to the task's audience
   ([published results](execution.md#published-results)). Every harness
   degrades to `report_task`, which publishes the same result.
 

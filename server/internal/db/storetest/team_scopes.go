@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/db"
-	"github.com/flexdinesh/stage/server/internal/db/backfill"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
@@ -39,30 +38,13 @@ func workScope(t *testing.T, e store.Engine, kind store.WorkKind, id int64) stor
 	return w
 }
 
-func reconcileScopes(t *testing.T, s *db.Store) backfill.ScopeReport {
-	t.Helper()
-	rep, err := s.ReconcileTeamScopes(t.Context(), teamsNow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rep
-}
-
-func changedTotal(r backfill.ScopeReport) int64 {
-	var n int64
-	for _, v := range r.Changed {
-		n += v
-	}
-	return n
-}
-
 // Legacy creators scope what they write in the same transaction: projects,
 // tasks, trees and schedules are Team work, an enrollment key is bound to
-// the default team of the default team; a joined
-// machine is a legacy registration of user 1 with one legacy team-wide
-// grant. Reconciliation scopes rows legacy writes left unscoped (a raw
-// connection insert, bindings) and the link a legacy move left (a task
-// joining a tree), quarantines nothing and then changes nothing.
+// the default team; a joined machine is a legacy registration of user 1
+// with one legacy team-wide grant. A join links the task's scope row to its
+// tree with or without a work viewer. Rows legacy
+// paths left unscoped before the Teams cutover are migration 0088's
+// (TestStepwiseMigrations 0088, TestTeamsUpgrade*).
 func caseTeamScopesLegacyCreators(t *testing.T, open Factory) {
 	e := open(t)
 	s := db.NewStore(e)
@@ -104,31 +86,19 @@ func caseTeamScopesLegacyCreators(t *testing.T, open Factory) {
 		t.Fatalf("schedule scope = %+v", w)
 	}
 	w := workScope(t, e, store.WorkTask, task.ID)
-	if w.TeamID != team || w.Visibility != store.VisibilityTeam || w.ProjectID == nil || *w.ProjectID != p.ID || w.TreeID != nil {
-		t.Fatalf("task scope before reconciliation = %+v", w)
+	if w.TeamID != team || w.Visibility != store.VisibilityTeam || w.ProjectID == nil || *w.ProjectID != p.ID || w.TreeID == nil || *w.TreeID != tree.ID {
+		t.Fatalf("task scope = %+v", w)
 	}
-	rep := reconcileScopes(t, s)
-	if rep.QuarantinedTotal() != 0 || rep.Changed[backfill.PhaseTaskLinks] != 1 || rep.Changed[backfill.PhaseEnrollmentKeys] != 0 {
-		t.Fatalf("reconciliation = %+v", rep)
-	}
-	if w := workScope(t, e, store.WorkTask, task.ID); w.TreeID == nil || *w.TreeID != tree.ID {
-		t.Fatalf("task scope after reconciliation = %+v", w)
-	}
-	// dbtest seeds T3Connection with a raw insert, as a legacy write: the
-	// reconciliation scopes it.
 	mustScopes(t, e, func(r store.TeamScopes) error {
 		if got, err := r.ConnectionTeam(ctx, dbtest.T3Connection); err != nil || got != team {
 			t.Fatalf("connection team = %d, %v", got, err)
 		}
 		return nil
 	})
-	if again := reconcileScopes(t, s); changedTotal(again) != 0 || again.QuarantinedTotal() != 0 {
-		t.Fatalf("second reconciliation = %+v", again)
-	}
 }
 
 // Grants stay inside the registration's team: a member grant is idempotent,
-// a grant to a non-member fails; a revoked legacy grant is never reissued.
+// a grant to a non-member fails; a revoked legacy grant stays revoked.
 func caseTeamScopesGrants(t *testing.T, open Factory) {
 	e := open(t)
 	s := db.NewStore(e)
@@ -141,7 +111,6 @@ func caseTeamScopesGrants(t *testing.T, open Factory) {
 	other := otherTeam(t, s)
 	putMembership(t, s, other, outsider, store.TeamMember, store.MembershipActive)
 	worker := join(t, s, ctx, "worker", "")
-	reconcileScopes(t, s)
 
 	var legacy store.ResourceGrant
 	mustScopes(t, e, func(r store.TeamScopes) error {
@@ -189,11 +158,10 @@ func caseTeamScopesGrants(t *testing.T, open Factory) {
 		}
 		return nil
 	})
-	reconcileScopes(t, s)
 	mustScopes(t, e, func(r store.TeamScopes) error {
 		grants, err := r.MachineGrants(ctx, worker.MachineID)
 		if err != nil || len(grants) != 1 || grants[0].GranteeUserID == nil || *grants[0].GranteeUserID != ada {
-			t.Fatalf("grants after reconciliation = %+v, %v; want only ada's", grants, err)
+			t.Fatalf("grants after revoking the legacy grant = %+v, %v; want only ada's", grants, err)
 		}
 		return nil
 	})
@@ -213,9 +181,9 @@ func otherTeam(t *testing.T, s *db.Store) int64 {
 	return id
 }
 
-// A tree turns private with its members and their needs in one call;
-// reconciliation never widens it; an owner outside the team, a private
-// scope without an owner and a member diverging from its tree fail.
+// A tree turns private with its members and their needs in one call; an
+// owner outside the team, a private scope without an owner and a member
+// diverging from its tree fail.
 func caseTeamScopesPrivateWork(t *testing.T, open Factory) {
 	e := open(t)
 	s := db.NewStore(e)
@@ -228,8 +196,10 @@ func caseTeamScopesPrivateWork(t *testing.T, open Factory) {
 	p := mustProject(t, s, ctx, "private")
 	a := mustTask(t, s, ctx, p.ID, "a", nil)
 	b := mustTask(t, s, ctx, p.ID, "b", nil)
-	tree := mustTree(t, s, ctx, "Tree", "", db.TreeMember{TaskID: a.ID}, db.TreeMember{TaskID: b.ID, Needs: []int64{a.ID}})
-	reconcileScopes(t, s)
+	// A Teams request links the members and scopes the need; without a
+	// viewer the link copies stay NULL (nothing reconciles them since the
+	// Teams cutover).
+	tree := mustTree(t, s, as(team, db.DefaultUser), "Tree", "", db.TreeMember{TaskID: a.ID}, db.TreeMember{TaskID: b.ID, Needs: []int64{a.ID}})
 
 	mustScopes(t, e, func(r store.TeamScopes) error {
 		return r.SetWorkScope(ctx, store.WorkTree, tree.ID, store.VisibilityPrivate, &ada)
@@ -243,10 +213,6 @@ func caseTeamScopesPrivateWork(t *testing.T, open Factory) {
 		}
 	}
 	wantPrivate("set private")
-	if rep := reconcileScopes(t, s); changedTotal(rep) != 0 || rep.QuarantinedTotal() != 0 {
-		t.Fatalf("reconciliation = %+v", rep)
-	}
-	wantPrivate("after reconciliation")
 	for label, fn := range map[string]func(r store.TeamScopes) error{
 		"owner outside the team": func(r store.TeamScopes) error {
 			return r.SetWorkScope(ctx, store.WorkTree, tree.ID, store.VisibilityPrivate, &outsider)

@@ -136,7 +136,7 @@ func claimTransition(id int64) db.Transition {
 }
 
 func (w *startWorld) claim(ctx context.Context, id int64) (db.TransitionResult, error) {
-	return w.s.ClaimLaunch(ctx, claimTransition(id), grantAccess, true)
+	return w.s.ClaimLaunch(ctx, claimTransition(id), grantAccess)
 }
 
 // wantUnclaimed: a refused claim wrote nothing.
@@ -256,15 +256,6 @@ func caseStartAuthorizationClaims(t *testing.T, open Factory) {
 	wantDenied(t, "removed registration", err)
 	w.wantUnclaimed(t, "removed registration", desk.ID)
 
-	// A legacy claim (no start authorization) is unchanged and pins nothing.
-	legacy := w.task(t, w.laptopConn)
-	res, err := w.s.ClaimLaunch(context.Background(), claimTransition(legacy.ID), nil, false)
-	if err != nil || !res.Changed {
-		t.Fatalf("legacy claim %+v, %v", res, err)
-	}
-	if a, err := w.s.Attempt(context.Background(), legacy.ID, res.Attempt); err != nil || a.Identity != nil {
-		t.Fatalf("legacy attempt identity %+v, %v", a.Identity, err)
-	}
 }
 
 // Every checkpoint save rechecks the pinned identity: a revoked grant or a
@@ -288,10 +279,10 @@ func caseStartAuthorizationCheckpoints(t *testing.T, open Factory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.s.AuthorizeAttempt(bg, a, grantAccess, true); err != nil {
+	if err := w.s.AuthorizeAttempt(bg, a, grantAccess); err != nil {
 		t.Fatalf("authorized attempt: %v", err)
 	}
-	if err := w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 1}, grantAccess, true); err != nil || a.Phase != "unconfirmed" {
+	if err := w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 1}, grantAccess); err != nil || a.Phase != "unconfirmed" {
 		t.Fatalf("approval save: %v, phase %s", err, a.Phase)
 	}
 
@@ -300,14 +291,10 @@ func caseStartAuthorizationCheckpoints(t *testing.T, open Factory) {
 		return err
 	})
 	revision := a.Revision
-	wantDenied(t, "save after revocation", w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 2}, grantAccess, true))
-	wantDenied(t, "authorize after revocation", w.s.AuthorizeAttempt(bg, a, grantAccess, true))
+	wantDenied(t, "save after revocation", w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 2}, grantAccess))
+	wantDenied(t, "authorize after revocation", w.s.AuthorizeAttempt(bg, a, grantAccess))
 	if stored, err := w.s.Attempt(bg, task.ID, res.Attempt); err != nil || stored.Revision != revision || stored.Checkpoint.Version != 1 {
 		t.Fatalf("refused save changed the attempt: %+v, %v", stored, err)
-	}
-	// Without teams the save is the legacy one.
-	if err := w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 2}, nil, false); err != nil {
-		t.Fatalf("legacy save: %v", err)
 	}
 
 	var grant store.ResourceGrant
@@ -316,11 +303,11 @@ func caseStartAuthorizationCheckpoints(t *testing.T, open Factory) {
 		grant, err = r.PutConnectionGrant(bg, store.ResourceGrant{TeamID: w.blue, ResourceID: w.laptopConn, GranteeUserID: &w.dave, GrantedBy: &w.alice}, teamsNow)
 		return err
 	})
-	if err := w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 3}, grantAccess, true); err != nil {
+	if err := w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 3}, grantAccess); err != nil {
 		t.Fatalf("save after the grant returned: %v", err)
 	}
 	putMembership(t, w.s, w.blue, w.dave, store.TeamMember, store.MembershipRemoved)
-	wantDenied(t, "save after membership removal", w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 4}, grantAccess, true))
+	wantDenied(t, "save after membership removal", w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 4}, grantAccess))
 	putMembership(t, w.s, w.blue, w.dave, store.TeamMember, store.MembershipActive)
 
 	// Serialization: a revocation holding the installation commits before a
@@ -336,7 +323,7 @@ func caseStartAuthorizationCheckpoints(t *testing.T, open Factory) {
 		}
 		once.Do(func() {
 			go func() {
-				saved <- w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 5}, grantAccess, true)
+				saved <- w.s.SaveCheckpoint(bg, &a, execution.Checkpoint{Version: 5}, grantAccess)
 			}()
 			time.Sleep(200 * time.Millisecond)
 		})
@@ -411,7 +398,7 @@ func caseStartAuthorizationPersonal(t *testing.T, open Factory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.ClaimLaunch(ctx, claimTransition(task.ID), nil, true)
+	res, err := s.ClaimLaunch(ctx, claimTransition(task.ID), nil)
 	if err != nil || !res.Changed {
 		t.Fatalf("personal claim %+v, %v", res, err)
 	}
@@ -419,7 +406,7 @@ func caseStartAuthorizationPersonal(t *testing.T, open Factory) {
 	if err != nil || a.Identity != nil {
 		t.Fatalf("personal attempt identity %+v, %v", a.Identity, err)
 	}
-	if err := s.AuthorizeAttempt(ctx, a, nil, true); err != nil {
+	if err := s.AuthorizeAttempt(ctx, a, nil); err != nil {
 		t.Fatalf("personal authorize: %v", err)
 	}
 }

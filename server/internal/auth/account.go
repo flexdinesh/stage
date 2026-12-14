@@ -104,21 +104,18 @@ func (s *Service) SetRole(ctx context.Context, actor, target int64, role store.A
 }
 
 func (s *Service) Disable(ctx context.Context, actor, target int64) error {
-	if s.teams.Enabled() {
-		// The account's automation stops in the same commit (#899).
-		return s.db.WriteResourcesPausing(ctx, s.StartAccess, func(tx db.ResourceTx) ([]int64, error) {
-			memberships, err := tx.Access().AccountMemberships(ctx, target)
-			if err != nil {
-				return nil, err
-			}
-			teams := make([]int64, 0, len(memberships))
-			for _, m := range memberships {
-				teams = append(teams, m.TeamID)
-			}
-			return teams, s.disable(ctx, tx.Access(), actor, target)
-		})
-	}
-	return s.db.WriteAccess(ctx, func(r store.Access) error { return s.disable(ctx, r, actor, target) })
+	// The account's automation stops in the same commit (#899).
+	return s.db.WriteResourcesPausing(ctx, s.StartAccess, func(tx db.ResourceTx) ([]int64, error) {
+		memberships, err := tx.Access().AccountMemberships(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		teams := make([]int64, 0, len(memberships))
+		for _, m := range memberships {
+			teams = append(teams, m.TeamID)
+		}
+		return teams, s.disable(ctx, tx.Access(), actor, target)
+	})
 }
 
 func (s *Service) disable(ctx context.Context, r store.Access, actor, target int64) error {
@@ -132,10 +129,8 @@ func (s *Service) disable(ctx context.Context, r store.Access, actor, target int
 	if err := ensureOtherAdmin(ctx, r, account); err != nil {
 		return err
 	}
-	if s.teams.Enabled() {
-		if err := ensureTeamAdmins(ctx, r, account); err != nil {
-			return err
-		}
+	if err := ensureTeamAdmins(ctx, r, account); err != nil {
+		return err
 	}
 	if err := r.DisableAccount(ctx, target); err != nil {
 		return err
@@ -144,10 +139,8 @@ func (s *Service) disable(ctx context.Context, r store.Access, actor, target int
 	if err := r.RevokeUserSessions(ctx, target, now); err != nil {
 		return err
 	}
-	if s.teams.Enabled() {
-		if err := disableTeams(ctx, r, target, now); err != nil {
-			return err
-		}
+	if err := disableTeams(ctx, r, target, now); err != nil {
+		return err
 	}
 	if err := revokeOpen(ctx, r, store.GrantPasswordReset, target, now); err != nil {
 		return err
