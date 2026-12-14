@@ -57,7 +57,8 @@ import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.ts
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NotifyAskCard } from "./NotifyAsk.tsx";
 import { canStart } from "../lib/tasks.ts";
-import { inboxRows, mergeInboxPages, newCount, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
 
 const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
@@ -666,7 +667,9 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   const live = subject === "task" || subject === "session";
   const waiting = live && n.currentState === "needs_input";
   // The task's requests Stage can answer: one approval on the row, else Answer on the task.
-  const { requests } = useSessionRequests({ taskId: n.taskId, connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
+  // Teams v1 (#903, #908): a row whose session details the server left out is someone else's run: no request read.
+  const teams = useActiveTeam() !== null;
+  const { requests } = useSessionRequests({ taskId: notificationRequestsTask(n, teams), connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
   const answer = useRowRequest(n.taskId, requests);
   const resume = rowResume({ action, waiting, answered: answer.action !== null, agentRun: n.agentRun });
   const project = projectOf(n);

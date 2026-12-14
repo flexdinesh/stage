@@ -367,18 +367,23 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	view := s.liveView(ctx, c)
 	current := task.Session
 	s.loadTaskAttempt(ctx, &task)
+	access := liveAccess(ctx, task, view)
 	hidden := redactLive(&task, view)
 	task.ExecutionConfig = configForClient(task.ExecutionConfig)
 	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
 	s.workScope(&task.WorkScopeFields)
-	out := taskDetailJSON{taskJSON: taskJSON{Task: task}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
+	out := taskDetailJSON{taskJSON: taskJSON{Task: task, LiveAccess: access}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
 	out.Sessions = make([]taskSessionJSON, 0, len(sessions))
 	for _, session := range sessions {
 		state := taskSessionState(session)
 		state.Current = current != nil && *current == state.Session
-		if !view.Attempt(id, session.Attempt) || !view.Ref(&session.Session) {
+		readable := view.Attempt(id, session.Attempt) && view.Ref(&session.Session)
+		if !readable {
 			// Attempt history is progress; its session is the initiator's.
 			state.Session, state.Links = db.SessionRef{}, nil
+		}
+		if view.Restricted() {
+			state.Readable = &readable
 		}
 		out.Sessions = append(out.Sessions, taskSessionJSON{taskSessionStateJSON: state, RecordedAt: session.RecordedAt})
 	}

@@ -1,18 +1,20 @@
 // Teams v1 machine and connection sharing (#906, docs/api.md "Machine and connection sharing"): one Share drawer per
 // resource, opened by its owner from Settings › Connections. Pick the entire team or a member, read what that permits,
 // Share; below, everyone with access, this resource's grants removable, a connection's inherited machine grants linked
-// to the machine's drawer. Nothing changes until the server confirms; a revocation the server would need a run choice
-// for leaves the grants as they are. Logic: lib/sharing.ts.
+// to the machine's drawer. Nothing changes until the server confirms; a revocation that cuts active runs off asks to
+// let them finish or stop them first (#908). Logic: lib/sharing.ts, lib/runs.ts.
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { invalidateAccess, useGrantRecipients, useGrants, useRevokeGrant, useShareResource } from "../api/queries.ts";
-import type { Grant, GrantRecipient, GrantResourceKind, GrantSubject, Machine } from "../api/types.ts";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ApiError } from "../api/client.ts";
+import { invalidateAccess, useGrantImpact, useGrantRecipients, useGrants, useHarnesses, useRevokeGrant, useShareResource } from "../api/queries.ts";
+import type { Grant, GrantImpact, GrantRecipient, GrantResourceKind, GrantSubject, Machine, RevocationDisposition } from "../api/types.ts";
+import { DISPOSITIONS, dispositionResult, impactLine, staleImpact } from "../lib/runs.ts";
 import {
   accessRows, hasTeamGrant, recipientOptions, removalPrompt, revokeResult, shareExplanation, shareResult, sharingFailure, subjectName, type AccessRow,
 } from "../lib/sharing.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { MachineName } from "./MachineLabel.tsx";
-import { Alert, Button, Combobox, ConfirmInline, Drawer, ErrorText, Field, Hint, Meta, Muted, QueryState, Row, RowList, Segmented, SubHeading, TextButton } from "./ui.tsx";
+import { Alert, Button, ChoiceRow, Combobox, ConfirmInline, Drawer, ErrorText, Field, Hint, Meta, Muted, QueryState, Radio, Row, RowList, Segmented, SubHeading, TextButton } from "./ui.tsx";
 
 /** What a Share drawer shares: the machine, or one of its connections. */
 export type ShareTarget = { kind: "machine" } | { kind: "connection"; id: number; name: string };
@@ -183,7 +185,19 @@ function AddAccess({ kind, id, destination, team, grants, recipients, loaded, on
 
 const VIA: Record<AccessRow["via"], string> = { owner: "owner", direct: "", machine: "from machine" };
 
-/** Everyone with access, sources together; direct rows remove, inherited rows link to the machine. */
+/** A removal being confirmed: the impact it was checked against, the run choice, and whether that impact just changed. */
+interface Removal {
+  grantId: number;
+  impact: GrantImpact;
+  choice: RevocationDisposition | null;
+  changed: boolean;
+}
+
+/**
+ * Everyone with access, sources together; direct rows remove, inherited rows link to the machine. Remove access reads
+ * what revoking would do first (#900): with active runs losing access the owner must pick Let runs finish or Stop runs,
+ * sent with the impact revision it saw; a changed impact (409) is shown again before anything commits.
+ */
 function AccessList({ kind, id, destination, grants, machineGrants, names, onOpenMachine, onDone }: {
   kind: GrantResourceKind;
   id: number;
@@ -196,17 +210,61 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
 }) {
   const rows = accessRows(kind, grants, machineGrants);
   const revoke = useRevokeGrant();
-  const [removing, setRemoving] = useState<number | null>(null);
+  const impact = useGrantImpact();
+  const harnesses = useHarnesses();
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  // The grant whose impact read failed: its confirm stays closed and offers Retry.
+  const [checkFailed, setCheckFailed] = useState<number | null>(null);
+  const triggers = useRef(new Map<number, HTMLButtonElement>());
+  const refocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (removal !== null || refocus.current === null) return;
+    triggers.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [removal]);
   const failure = sharingFailure(revoke.error);
   const onlyOwner = rows.length === 1;
+  const close = (grantId: number) => {
+    refocus.current = grantId;
+    setRemoval(null);
+  };
+  const check = (grantId: number, changed: boolean) => {
+    revoke.reset();
+    setCheckFailed(null);
+    impact.mutate({ kind, id, grantId }, {
+      onSuccess: (fresh) => setRemoval({ grantId, impact: fresh, choice: null, changed }),
+      onError: () => {
+        setRemoval(null);
+        setCheckFailed(grantId);
+      },
+    });
+  };
+  const commit = (r: Removal) => {
+    const choice = r.impact.affectedRuns > 0 && r.choice !== null ? { disposition: r.choice, impactRevision: r.impact.impactRevision } : undefined;
+    revoke.mutate({ kind, id, grantId: r.grantId, ...(choice === undefined ? {} : { choice }) }, {
+      onSuccess: ({ accessLoss }) => {
+        setRemoval(null);
+        onDone([revokeResult(accessLoss, names, destination), dispositionResult(accessLoss.disposition, accessLoss.affectedRuns)].filter((t) => t !== null).join(" "));
+      },
+      onError: (err) => {
+        // The runs changed since the impact was read: show the current impact and ask again; nothing changed.
+        const fresh = staleImpact(err);
+        if (fresh !== null) setRemoval({ grantId: r.grantId, impact: fresh, choice: null, changed: true });
+        else if (err instanceof ApiError && err.code === "revocation_disposition_required") check(r.grantId, true);
+      },
+    });
+  };
+  const connectionName = (connection: number) => harnesses.connection(connection) === undefined ? "a connection" : harnesses.name(connection);
   return (
     <>
       {onlyOwner ? <Hint>Private: only you can use {kind === "machine" ? "it and its connections" : "it"}.</Hint> : null}
       <RowList label={`Who has access to ${destination}`} className="border-y border-line">
         {rows.map((row) => {
           const grant = row.grant;
-          const confirming = grant !== null && removing === grant.id;
+          const confirming = grant !== null && removal?.grantId === grant.id ? removal : null;
+          const checking = grant !== null && impact.isPending && impact.variables.grantId === grant.id;
           const where = row.via === "direct" ? (kind === "machine" ? "machine" : "this connection") : VIA[row.via];
+          const affected = confirming !== null && confirming.impact.affectedRuns > 0;
           return (
             <Row key={row.key} className="flex flex-col gap-2">
               <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 md:min-h-control">
@@ -218,35 +276,54 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
                 </span>
                 {row.via === "machine" ? (
                   <TextButton className="min-h-11 text-small text-muted md:min-h-control" onClick={onOpenMachine}>Machine sharing</TextButton>
-                ) : grant !== null && !confirming ? (
-                  <Button small variant="ghost" className="max-md:h-11" aria-label={`Remove access for ${row.who}`} disabled={revoke.isPending}
-                    onClick={() => {
-                      revoke.reset();
-                      setRemoving(grant.id);
-                    }}>
+                ) : grant !== null && confirming === null ? (
+                  <Button small variant="ghost" className="max-md:h-11" aria-label={`Remove access for ${row.who}`} disabled={revoke.isPending || impact.isPending}
+                    busy={checking}
+                    ref={(el) => {
+                      if (el === null) triggers.current.delete(grant.id);
+                      else triggers.current.set(grant.id, el);
+                    }}
+                    onClick={() => check(grant.id, false)}>
                     Remove access
                   </Button>
                 ) : null}
               </div>
-              {confirming && grant !== null ? (
-                <ConfirmInline
-                  danger
-                  stackActionsOnPhone
-                  confirmLabel="Remove access"
-                  busy={revoke.isPending}
-                  error={failure === null ? revoke.error : null}
-                  onCancel={() => setRemoving(null)}
-                  onConfirm={() => revoke.mutate({ kind, id, grantId: grant.id }, {
-                    onSuccess: ({ accessLoss }) => {
-                      setRemoving(null);
-                      onDone(revokeResult(accessLoss, names, destination));
-                    },
-                  })}
-                >
-                  {removalPrompt(kind, grant, grants, machineGrants, destination).map((line, i) => (
-                    <p key={i} className={i === 0 ? "font-medium" : "mt-1"}>{line}</p>
-                  ))}
-                </ConfirmInline>
+              {grant !== null && checkFailed === grant.id && confirming === null ? (
+                <Alert tone="bad" stackActionsOnPhone actions={<Button small busy={checking} onClick={() => check(grant.id, false)}>Retry</Button>}>
+                  Couldn&apos;t check what removing this access would affect. Nothing changed.
+                </Alert>
+              ) : null}
+              {confirming !== null && grant !== null ? (
+                <div onKeyDown={(e) => {
+                  if (e.key !== "Escape" || revoke.isPending) return;
+                  e.stopPropagation();
+                  close(grant.id);
+                }}>
+                  <ConfirmInline
+                    danger
+                    stackActionsOnPhone
+                    confirmLabel="Remove access"
+                    busy={revoke.isPending}
+                    disabled={affected && confirming.choice === null}
+                    error={failure === null && staleImpact(revoke.error) === null ? revoke.error : null}
+                    onCancel={() => close(grant.id)}
+                    onConfirm={() => commit(confirming)}
+                  >
+                    {removalPrompt(kind, grant, grants, machineGrants, destination).map((line, i) => (
+                      <p key={i} className={i === 0 ? "font-medium" : "mt-1"}>{line}</p>
+                    ))}
+                    {affected ? (
+                      <RunChoice
+                        impact={confirming.impact}
+                        changed={confirming.changed}
+                        connectionName={connectionName}
+                        choice={confirming.choice}
+                        disabled={revoke.isPending}
+                        onChoose={(choice) => setRemoval({ ...confirming, choice })}
+                      />
+                    ) : null}
+                  </ConfirmInline>
+                </div>
               ) : null}
             </Row>
           );
@@ -255,9 +332,35 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
       {failure === null ? null : (
         <Alert tone="need" actions={<Button small onClick={() => {
           revoke.reset();
-          setRemoving(null);
+          setRemoval(null);
         }}>Dismiss</Button>}>{failure.text}</Alert>
       )}
     </>
+  );
+}
+
+/** What happens to the active runs that would lose access: neither choice is preselected. */
+export function RunChoice({ impact, changed, connectionName, choice, disabled, onChoose }: {
+  impact: GrantImpact;
+  changed: boolean;
+  connectionName: (id: number) => string;
+  choice: RevocationDisposition | null;
+  disabled: boolean;
+  onChoose: (choice: RevocationDisposition) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="mt-2 min-w-0">
+      <legend className="text-small font-medium">{impactLine(impact, connectionName)}</legend>
+      {changed ? <p className="mt-1 text-small" role="status">The active runs changed since you opened this. Choose again.</p> : null}
+      <div className="mt-1.5 flex flex-col">
+        {DISPOSITIONS.map((d) => (
+          <ChoiceRow key={d.value} control={<Radio name={name} checked={choice === d.value} disabled={disabled} onChange={() => onChoose(d.value)} />}>
+            <span className="block font-medium">{d.label}</span>
+            <span className="block text-muted">{d.hint}</span>
+          </ChoiceRow>
+        ))}
+      </div>
+    </fieldset>
   );
 }

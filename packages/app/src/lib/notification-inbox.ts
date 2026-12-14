@@ -1,4 +1,4 @@
-import type { NotificationGroup } from "../api/types.ts";
+import type { Notification, NotificationGroup } from "../api/types.ts";
 
 /** Inbox drawer tabs: `unread` (unread groups plus current needs input) or `all`. */
 export type InboxFilter = "unread" | "all";
@@ -45,4 +45,15 @@ export function inboxRows(
   return [...items, ...gone]
     .toSorted(inboxOrder)
     .map((group) => ({ group, unread: group.unreadCount > 0 && group.id > (readNow.get(group.key) ?? 0) }));
+}
+
+/**
+ * The task whose pending requests a notification row may read; null for none. On Teams (#903, #908) the server leaves a
+ * session's details out of a row for anyone but the run's initiator: no session ID, no request read. An agent run's
+ * questions follow the task (any member who sees it).
+ */
+export function notificationRequestsTask(n: Pick<Notification, "taskId" | "externalSessionId" | "agentRun">, teams: boolean): number | null {
+  if (n.taskId === null) return null;
+  if (!teams || n.agentRun) return n.taskId;
+  return n.externalSessionId === null || n.externalSessionId === "" ? null : n.taskId;
 }

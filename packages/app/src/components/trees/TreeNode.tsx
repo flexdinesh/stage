@@ -14,6 +14,8 @@ import { TaskRunTarget } from "../RunTarget.tsx";
 import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 import { isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
+import { canReadLive } from "../../lib/liveAccess.ts";
+import { useActiveTeam } from "../access/SessionContext.ts";
 import { AgentRunLine, useReleaseTask } from "../AgentRun.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
@@ -128,7 +130,9 @@ export function NodeAction({
   const error = errorText(start.error ?? release.error);
   const startable = offersStart(task, review);
   const destination = useSessionDestination()(task);
-  const appLink = sessionUnfollowed(task) ? null : destination;
+  // Teams v1 (#908): no door to a run's session for anyone but its initiator.
+  const live = canReadLive(task, useActiveTeam() !== null);
+  const appLink = sessionUnfollowed(task) || !live ? null : destination;
   let action: ReactNode = null;
   if (isAgentRun(task)) {
     action = (

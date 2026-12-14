@@ -40,6 +40,10 @@ import { SessionComposer } from "./SessionComposer.tsx";
 import { useSessionDraft } from "./SessionDraft.tsx";
 import { SESSION_ACTIONS_ANCHOR, SessionHeader } from "./SessionHeader.tsx";
 import { SessionQueue } from "./SessionQueue.tsx";
+import { useActiveTeam } from "../access/SessionContext.ts";
+import { canReadAttempt, canReadLive, PRIVATE_SESSION_HINT, PRIVATE_SESSION_TEXT } from "../../lib/liveAccess.ts";
+import { stopNotice } from "../../lib/runs.ts";
+import { taskPath } from "../../lib/taskSession.ts";
 
 export function SessionRoute() {
   const task = useOutletContext<TaskDetail>();
@@ -59,8 +63,46 @@ export function SessionRoute() {
  * it); past attempts stay sessions.
  */
 export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
+  const teams = useActiveTeam() !== null;
   const current = attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt);
-  return current && agentRunView(task) ? <AgentView task={task} /> : <HarnessSessionView task={task} attempt={attempt} />;
+  if (current && agentRunView(task)) return <AgentView task={task} />;
+  // Teams v1 (#900, #908): a run's live session is its initiator's. Decide before mounting anything that reads it
+  // (requests, activity, the past snapshot, actions, queue, composer, stop); a never-launched task has nothing to hide.
+  const readable = current
+    ? task.launchAttempt === 0 || canReadLive(task, teams)
+    : canReadAttempt(task.sessions.find((session) => session.attempt === attempt), teams);
+  return readable ? <HarnessSessionView task={task} attempt={attempt} /> : <PrivateSessionView task={task} attempt={attempt} current={current} />;
+}
+
+/**
+ * A run attempt's session for anyone but its initiator (Teams v1): the header keeps progress (harness, attempt, state)
+ * without the session ID or any session action, then one generic line that names nobody and no session.
+ */
+function PrivateSessionView({ task, attempt, current }: { task: TaskDetail; attempt: number | undefined; current: boolean }) {
+  const harnesses = useHarnesses();
+  const summary = current ? task.sessions.find((session) => session.current) : task.sessions.find((session) => session.attempt === attempt);
+  const kind = current ? task.harness : harnesses.connection(summary?.session.connectionId ?? task.connectionId)?.harness ?? task.harness;
+  const harness = harnesses.kindName(kind);
+  const state = current ? summary?.state || task.state : summary?.state;
+  const discarded = current && task.session === null && task.runDiscardedAt !== null;
+  return (
+    <section aria-label={kind === null ? "Session" : `${harness} session`} className="flex min-w-0 flex-col gap-3.5">
+      <SessionHeader kind={kind} task={task} harness={harness} attempt={summary?.attempt ?? attempt} state={state} />
+      {current || attempt === undefined ? null : <PastSessionBanner taskId={task.id} attempt={attempt} />}
+      <PrivateSessionNotice taskId={task.id} text={discarded ? discardedText(task.launchAttempt) : null} />
+    </section>
+  );
+}
+
+/** The denied Session body: one generic line (or `text`) and the way to the Task tab. */
+export function PrivateSessionNotice({ taskId, text = null }: { taskId: number; text?: string | null }) {
+  return (
+    <Panel>
+      <EmptyState action={<TextLink to={taskPath(taskId)} className="inline-flex min-h-11 items-center gap-1 text-small md:min-h-control">Task <IconArrowRight size={12} /></TextLink>}>
+        {text ?? <>{PRIVATE_SESSION_TEXT} {PRIVATE_SESSION_HINT}</>}
+      </EmptyState>
+    </Panel>
+  );
 }
 
 /** The current Session after a discarded run (ADR 0029): no session; the discarded attempt is a past attempt. */
@@ -180,6 +222,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
         {recovering ? <LaunchRecovery task={task} /> : null}
         {current && stopBlock !== null && connectionActive ? <LaunchBlockAlert block={stopBlock} tone="plain" /> : null}
         <ErrorText error={current ? stop.error : null} />
+        {current && stop.data?.stop !== undefined ? <StopNotice text={stopNotice(stop.data.stop)} /> : null}
         {current && !recovering && task.lastError !== null ? (
           <Alert tone="bad"><span className="font-medium">Last error:</span> {task.lastError}</Alert>
         ) : null}
@@ -252,4 +295,9 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       {spacer}
     </section>
   );
+}
+
+/** What became of the initiator's stop on Teams (persisted, #900): pending until the machine confirms it. */
+function StopNotice({ text }: { text: { text: string; tone: "plain" | "bad" } | null }) {
+  return text === null ? null : <Alert tone={text.tone}>{text.text}</Alert>;
 }

@@ -19,6 +19,9 @@ type taskSessionStateJSON struct {
 	StateReason string           `json:"stateReason"`
 	ObservedAt  *time.Time       `json:"observedAt"`
 	Links       *execution.Links `json:"links,omitempty"`
+	// Readable: whether the viewer may read this attempt's live session
+	// (Teams v1, #908); omitted where no live projection applies.
+	Readable *bool `json:"readable,omitempty"`
 }
 
 type taskSessionJSON struct {

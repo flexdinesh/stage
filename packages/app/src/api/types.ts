@@ -651,6 +651,23 @@ export type GrantResourceKind = "machine" | "connection";
 /** Who a grant names: the whole team, or one member. */
 export type GrantSubject = { kind: "team" } | { kind: "member"; userId: number; displayName?: string };
 /** One machine or connection grant (`GET /api/{machines|connections}/{id}/grants`, owners only). */
+/**
+ * Teams v1 (#901): the shareable result of finished work. Every field but `source` and `publishedAt` is optional and
+ * omitted when absent; never the session, reply, paths, branch or reporter.
+ */
+export interface PublishedResult {
+  summary?: string;
+  links?: { label: string; url: string }[];
+  prUrl?: string;
+  commit?: string;
+  source: "report" | "observation" | "snapshot";
+  publishedAt: string;
+}
+/** Teams v1 (#908): what the caller may do with a task's current live session. */
+export interface LiveAccess {
+  read: boolean;
+  interact: boolean;
+}
 export interface Grant {
   id: number;
   resource: { kind: GrantResourceKind; id: number };
@@ -672,6 +689,36 @@ export interface AccessLoss {
   connections: { connectionId: number; users: number[] }[];
   affectedRuns: number;
   disposition: "stop" | "finish" | null;
+}
+/** What revoking a grant would do now (#900): opaque run handles only, never their work. */
+export interface GrantImpact {
+  impactRevision: string;
+  affectedRuns: number;
+  runs: { handle: string; connectionId: number }[];
+  accessLoss: AccessLoss;
+}
+/** The run choice a revocation with affected active runs needs. */
+export type RevocationDisposition = "stop" | "finish";
+/** A run stop's delivery state (docs/api.md "Machine runs"). */
+export type RunStopState = "pending" | "acknowledged" | "unsupported" | "failed" | "stopped";
+export interface RunStop {
+  state: RunStopState;
+  disposition?: string;
+  requestedAt: string | null;
+  updatedAt: string | null;
+  errorCode?: string;
+}
+/** One active run on a machine, as its owner sees it (GET /api/machines/{id}/runs, Teams v1). */
+export interface MachineRun {
+  handle: string;
+  connectionId: number;
+  state: TaskState;
+  startedAt: string | null;
+  /** null when no stop was requested. */
+  stop: RunStop | null;
+  /** Only when the owner sees the work. */
+  task?: { id: number; title: string };
+  initiator?: { userId: number; displayName: string };
 }
 /** A machine's OS. */
 export type MachineOS = "macos" | "linux" | "other";
@@ -951,6 +998,10 @@ export interface Task {
   automation?: AutomationView;
   visibility?: Visibility;
   ownerId?: number;
+  /** Teams v1 (#901): the newest published result, for everyone who sees the task; omitted when none and elsewhere. */
+  result?: PublishedResult;
+  /** Teams v1 (#908): the caller's rights on the current attempt's live session; omitted on legacy and personal servers. */
+  liveAccess?: LiveAccess;
   acceptanceId: number | null;
   acceptanceRevision: number;
   /** The task's one status (see `TaskStatus`). */
@@ -1228,6 +1279,8 @@ interface TaskSessionState {
   stateReason: string;
   observedAt: string | null;
   links?: ExecutionLinks;
+  /** Teams v1 (#908): whether the caller may read this attempt's live session; omitted elsewhere. */
+  readable?: boolean;
 }
 
 export interface TaskSessionSummary extends TaskSessionState {
@@ -1360,6 +1413,8 @@ export interface Acceptance extends WorkAttribution {
   provenance: Provenance;
   evidence: AcceptedEvidence;
   note: string;
+  /** Teams v1 (#901): the shared result this acceptance pinned. */
+  result?: PublishedResult;
 }
 export interface CompletionPreview {
   revision: number;

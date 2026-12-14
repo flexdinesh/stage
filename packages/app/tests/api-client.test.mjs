@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { ApiError, createApi } from "../src/api/client.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 import { fakeApi } from "./fake-transport.mjs";
+import { refusedStop, staleImpact, stopFailureText, stopNotice } from "../src/lib/runs.ts";
 
 test("JSON requests send Accept and Content-Type and return the parsed body", async () => {
   let seen;
@@ -494,4 +495,84 @@ test("a team session's push delivery and stream are bound to its team, and a ret
   assert.equal(legacy.platform.notifications, platform.notifications, "pre-Teams views keep the account delivery");
   assert.deepEqual(bound, [2]);
   legacy.retire();
+});
+
+test("owner run control reads and stops runs by handle only; refused stops keep their state on the error (#900, #908)", async () => {
+  const requests = [];
+  const stop = { state: "pending", disposition: "stop", requestedAt: "2026-12-14T10:00:00Z", updatedAt: "2026-12-14T10:00:00Z" };
+  const { api } = fakeApi(async (path, init) => {
+    requests.push({ path, method: init.method ?? "GET", body: init.body });
+    if (path === "/machines/4/runs") return Response.json({ runs: [{ handle: "run_a", connectionId: 7, state: "running", startedAt: null, stop: null }] });
+    if (path === "/machines/4/runs/run_a/stop") return Response.json({ handle: "run_a", stop }, { status: 202 });
+    if (path === "/machines/4/runs/run_b/stop") return Response.json({ error: "x", code: "stop_failed", stop: { ...stop, state: "failed", errorCode: "harness_error" } }, { status: 502 });
+    return Response.json({}, { status: 404 });
+  });
+  const { runs } = await api.machineRuns(4);
+  assert.equal(runs[0].task, undefined, "a hidden run carries no task");
+  assert.deepEqual((await api.stopMachineRun(4, "run_a")).stop, stop, "202: pending until the machine confirms");
+  await assert.rejects(api.stopMachineRun(4, "run_b"), (err) => {
+    assert.equal(refusedStop(err)?.state, "failed");
+    assert.equal(stopFailureText(err), "Stop failed: the harness refused it. Try again.");
+    return true;
+  });
+  assert.deepEqual(requests.map((r) => `${r.method} ${r.path}`), ["GET /machines/4/runs", "POST /machines/4/runs/run_a/stop", "POST /machines/4/runs/run_b/stop"]);
+  assert.ok(requests.every((r) => !r.path.startsWith("/tasks")), "never a task detail or session read");
+});
+
+test("a revocation reads its impact, sends the explicit choice with that impact revision, and a stale one returns the current impact", async () => {
+  const sent = [];
+  const fresh = { impactRevision: "r2", affectedRuns: 1, runs: [{ handle: "run_a", connectionId: 7 }], accessLoss: { teamId: 2, machineId: 4, users: [9], connections: [{ connectionId: 7, users: [9] }], affectedRuns: 1, disposition: null } };
+  const { api } = fakeApi(async (path, init) => {
+    sent.push({ path, method: init.method ?? "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    if (path === "/machines/4/grants/3/impact") return Response.json({ ...fresh, impactRevision: "r1", affectedRuns: 2 });
+    if (init.body !== undefined && JSON.parse(init.body).impactRevision === "r1") return Response.json({ error: "changed", code: "revocation_impact_stale", ...fresh }, { status: 409 });
+    return Response.json({ accessLoss: { ...fresh.accessLoss, disposition: "finish" } });
+  });
+  const impact = await api.grantImpact("machine", 4, 3);
+  assert.equal(impact.affectedRuns, 2);
+  let stale = null;
+  await assert.rejects(api.revokeGrant("machine", 4, 3, { disposition: "stop", impactRevision: impact.impactRevision }), (err) => {
+    stale = staleImpact(err);
+    return err instanceof ApiError && err.code === "revocation_impact_stale";
+  });
+  assert.deepEqual(stale, fresh, "the confirm shows the current impact, not the one it opened with");
+  const done = await api.revokeGrant("machine", 4, 3, { disposition: "finish", impactRevision: stale.impactRevision });
+  assert.equal(done.accessLoss.disposition, "finish");
+  assert.deepEqual(sent.map((r) => [r.method, r.path, r.body]), [
+    ["GET", "/machines/4/grants/3/impact", undefined],
+    ["DELETE", "/machines/4/grants/3", { disposition: "stop", impactRevision: "r1" }],
+    ["DELETE", "/machines/4/grants/3", { disposition: "finish", impactRevision: "r2" }],
+  ]);
+  const plain = fakeApi(async (path, init) => { sent.push({ path, method: init.method, body: init.body }); return Response.json({ accessLoss: fresh.accessLoss }); });
+  await plain.api.revokeGrant("connection", 7, 5);
+  assert.equal(sent.at(-1).body, undefined, "no affected runs: no choice sent");
+});
+
+test("a Teams task stop carries its persisted stop; pending reads as not confirmed", async () => {
+  const { api } = fakeApi(() => Response.json({ id: 12, state: "running", stop: { state: "pending", requestedAt: null, updatedAt: null } }, { status: 202 }));
+  const got = await api.stopTask(12);
+  assert.equal(got.stop.state, "pending");
+  assert.match(stopNotice(got.stop).text, /hasn't confirmed it yet and may be offline/);
+});
+
+test("a team switch drops a delayed private response and sends nothing more from the retired view", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { platform, requests } = sessionWorld(async (path) => {
+    if (path === "/tasks/12") {
+      await gate;
+      return Response.json({ id: 12, finalReply: { text: "SENTINEL-PRIVATE-REPLY-908" }, liveAccess: { read: true, interact: true } });
+    }
+    return Response.json({});
+  });
+  const red = createSharedSession(platform, () => {}, () => {}, { id: 2, onDenied() {} });
+  const api = createApi(red.platform.transport);
+  const late = api.task(12);
+  red.retire();
+  release();
+  await assert.rejects(late, (err) => err.name === "AbortError", "the delayed response never reaches the next team's view");
+  const before = requests.length;
+  await assert.rejects(api.task(12));
+  assert.equal(requests.length, before, "a retired view sends no further request");
+  assert.equal(JSON.stringify(red.client.getQueryCache().getAll().map((q) => q.state.data)).includes("SENTINEL"), false, "no private text left in its cache");
 });

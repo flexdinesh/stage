@@ -17,6 +17,7 @@ import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from ".
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { ConnectionRowList, GrantedConnectionRows, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { ShareDrawer, type ShareTarget } from "./Sharing.tsx";
+import { MachineRuns } from "./MachineRuns.tsx";
 import { IconMachine } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
@@ -176,6 +177,8 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage}
         onShare={share ? (c) => setSharing({ kind: "connection", id: c.id, name: c.name }) : undefined} />
+      {/* Teams v1 owner in person (the one who can share): stop runs here without reading them (#900, #908). */}
+      <MachineRuns machineId={m.id} enabled={share} />
       {remote && owner && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
       {sharing === null ? null : <ShareDrawer machine={m} target={sharing} onClose={() => setSharing(null)} onOpenMachine={() => setSharing({ kind: "machine" })} />}

@@ -18,6 +18,31 @@ type taskJSON struct {
 	// everyone who sees the task; omitted when none and on legacy servers.
 	// Published is not accepted: acceptances carry what was accepted.
 	Result *db.PublishedResult `json:"result,omitempty"`
+	// LiveAccess: what the request's viewer may do with the current
+	// attempt's live session (Teams v1, #908); omitted where no live
+	// projection applies (legacy servers, personal mode).
+	LiveAccess *liveAccessJSON `json:"liveAccess,omitempty"`
+}
+
+// liveAccessJSON is a viewer's live session rights on a task's current
+// attempt (#900, #908): read it, and interact with it in person. Both are
+// false before launch, for an attempt without a trustworthy initiator and
+// for everyone but that initiator.
+type liveAccessJSON struct {
+	Read     bool `json:"read"`
+	Interact bool `json:"interact"`
+}
+
+// liveAccess decides t's current attempt (before redactLive) for ctx's
+// viewer under view; nil when view restricts nothing.
+func liveAccess(ctx context.Context, t db.Task, view *db.LiveProjection) *liveAccessJSON {
+	if !view.Restricted() {
+		return nil
+	}
+	read := t.LaunchAttempt > 0 && view.Attempt(t.ID, t.LaunchAttempt) && (t.Session == nil || view.Ref(t.Session))
+	v, ok := db.WorkViewerFrom(ctx)
+	person := ok && !v.Agent && !v.System && v.AccountID != 0
+	return &liveAccessJSON{Read: read, Interact: read && person}
 }
 
 // acceptanceJSON is an accepted result with its shared result (Teams v1,
@@ -167,6 +192,7 @@ func (s *server) taskIn(ctx context.Context, t db.Task, view *db.LiveProjection)
 
 func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjection) taskJSON {
 	s.loadTaskAttempt(ctx, &t)
+	access := liveAccess(ctx, t, view)
 	redactLive(&t, view)
 	t.ExecutionConfig = configForClient(t.ExecutionConfig)
 	if t.WorkspacePin != nil {
@@ -174,7 +200,7 @@ func (s *server) taskShape(ctx context.Context, t db.Task, view *db.LiveProjecti
 	}
 	t.MarkClaimStale(s.claimStaleAfter(), time.Now())
 	s.workScope(&t.WorkScopeFields)
-	out := taskJSON{Task: t}
+	out := taskJSON{Task: t, LiveAccess: access}
 	if t.Session != nil {
 		out.Links = s.sessionLinks(ctx, t.Session.ConnectionID, &t.Session.ExternalSessionID)
 	}

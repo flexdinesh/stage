@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useApi } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
-import { taskSessionPath } from "../lib/taskSession.ts";
+import { canReadAttempt, sessionRefPath } from "../lib/liveAccess.ts";
 import { keys } from "../api/queries.ts";
 import type { TaskStatus, TreeStatus } from "../api/types.ts";
 import {
@@ -114,6 +114,7 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
   // Links resolve in the active team (null on personal and pre-Teams servers). A link qualified for another team
   // (`/t/<id>/...`) never reads this team's cache (keyed by ID alone) or API: its chip stays the plain link.
   const inTeam = inLinkTeam(ref, useActiveTeam()?.team.id ?? null);
+  const teams = useActiveTeam() !== null;
   const taskId = inTeam && ref.kind === "task" ? ref.id : 0;
   const treeId = inTeam && ref.kind === "tree" ? ref.id : 0;
   const scheduleId = inTeam && ref.kind === "schedule" ? ref.id : 0;
@@ -187,6 +188,8 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
       };
     case "session": {
       const t = session.data;
+      // Teams v1 (#908): a session the caller may not read opens its task, titled by the task, never the session.
+      const readable = t === undefined || t.taskId === null || canReadAttempt(t, teams);
       return {
         data:
           t === undefined
@@ -194,10 +197,10 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
             : {
                 name: "Session",
                 tag: t.taskId === null ? "session" : `#${t.taskId}`,
-                title: t.sessionTitle || ref.id,
+                title: readable ? t.sessionTitle || ref.id : `Task #${t.taskId}`,
                 state: t.state === undefined ? "session" : taskStateLabel(t.state),
                 tone: t.state === undefined ? "idle" : taskStateTone(t.state),
-                href: t.taskId === null ? destination(t) : taskSessionPath(t.taskId, t.attempt),
+                href: t.taskId === null ? destination(t) : sessionRefPath({ taskId: t.taskId, attempt: t.attempt, readable: t.readable }, teams),
               },
         failed: session.isError,
       };

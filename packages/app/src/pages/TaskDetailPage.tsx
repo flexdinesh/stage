@@ -43,6 +43,10 @@ import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 import { AutomationPauseAlert } from "../components/AutomationPause.tsx";
 import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
+import { useActiveTeam } from "../components/access/SessionContext.ts";
+import { canInteractLive, WAITING_ELSEWHERE } from "../lib/liveAccess.ts";
+import { resultPanel } from "../lib/result.ts";
+import { ResultPanel } from "../components/Result.tsx";
 
 export function TaskDetailPage() {
   const id = useIdParam();
@@ -91,6 +95,9 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const agentView = agentRunView(task);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
   const privateMark = privateWord(task);
+  // Teams v1: only the run's initiator answers its harness session; an agent run's questions follow the task (#900).
+  const teams = useActiveTeam() !== null;
+  const answerable = agentRun || canInteractLive(task, teams);
 
   return (
     <SessionDraftProvider taskId={task.id}>
@@ -129,8 +136,9 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       ) : null}
       <div className="flex flex-col gap-3.5">
         {waiting ? (
-          <Alert tone="need" actions={currentSession ? undefined : <AnswerLink taskId={task.id} />}>
+          <Alert tone="need" actions={currentSession || !answerable ? undefined : <AnswerLink taskId={task.id} />}>
             {agentRun ? "Agent needs input." : task.harness === null ? "Needs input." : `${harness} needs input.`}
+            {answerable ? null : <> {WAITING_ELSEWHERE}</>}
           </Alert>
         ) : null}
         <TabNav
@@ -285,6 +293,11 @@ export function TaskRoute() {
   const stopFirst = agentRun ? "Release or report the task first" : "Stop the task first";
   const actionError = start.error ?? release.error ?? remove.error ?? archive.error;
   const { barProps, spacer } = usePhoneActionBar();
+  const teams = useActiveTeam() !== null;
+  const answerable = agentRun || canInteractLive(task, teams);
+  const result = resultPanel(task, teams);
+  // Same cache as the layout's read: a failed refresh offers Retry rather than a stale empty result.
+  const read = useTask(task.id);
 
   return (
     <section aria-label="Task">
@@ -299,7 +312,7 @@ export function TaskRoute() {
               Release
             </Button>
           ) : null}
-          {startable || waiting ? (
+          {startable || (waiting && answerable) ? (
             <div {...barProps}>
               {startable ? (
                 <BlockedReason reason={lockedHint}>
@@ -313,7 +326,7 @@ export function TaskRoute() {
                   </Button>
                 </BlockedReason>
               ) : null}
-              {waiting ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
+              {waiting && answerable ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
             </div>
           ) : null}
           <Button onClick={() => setForm("duplicate")}>
@@ -371,6 +384,7 @@ export function TaskRoute() {
                 <HandoffRecord key={`${h.attempt}:${h.sourceTaskId ?? h.session?.externalSessionId}`} handoff={h} />
               ))}
             </PromptPanel>
+            {result === null ? null : <ResultPanel result={task.result} error={read.error} onRetry={() => void read.refetch()} />}
             {task.acceptances.map((acceptance) => <AcceptedResult key={acceptance.id} acceptance={acceptance} current={acceptance.id === task.acceptanceId} harness={task.harness} />)}
             <JournalPanel owner={{ taskId: task.id }} projectId={task.projectId} />
             <TimelinePanel events={task.events} />

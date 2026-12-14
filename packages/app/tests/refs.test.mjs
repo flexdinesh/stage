@@ -148,3 +148,13 @@ test("chips gate every lookup on the link's team", () => {
   }
   assert.ok(hook.indexOf("if (!inTeam) return { data: null, failed: false };") < hook.indexOf("switch (ref.kind)"), "no cached data for another team's link");
 });
+
+test("a session chip the caller may not read opens and names its task, never the session (Teams, #908)", () => {
+  const src = readFileSync(new URL("../src/components/StageLinks.tsx", import.meta.url), "utf8");
+  const hook = src.match(/function useResolved[\s\S]*?\n}\n/)?.[0] ?? "";
+  assert.match(hook, /const readable = t === undefined \|\| t\.taskId === null \|\| canReadAttempt\(t, teams\);/);
+  assert.match(hook, /title: readable \? t\.sessionTitle \|\| ref\.id : `Task #\$\{t\.taskId\}`/);
+  assert.match(hook, /sessionRefPath\(\{ taskId: t\.taskId, attempt: t\.attempt, readable: t\.readable \}, teams\)/);
+  const page = readFileSync(new URL("../src/pages/SessionRefPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /\.\.\.\(teams \? \{\} : \{ meta:/, "a Teams denial never echoes the session identifier");
+});
