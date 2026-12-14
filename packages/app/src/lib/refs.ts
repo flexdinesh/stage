@@ -3,15 +3,32 @@
  * historical session links. Agents resolve the same links with `read_ref` (server/internal/refs); the host is ignored
  * there and here, because one stage is reached at several addresses (loopback, tailnet, phone). The desktop's deep
  * links (`stage://tasks/12`, one scheme per installation identity) read the same.
+ *
+ * A link may name its team (Teams v1): `/t/<team id>/` directly before the kind (`/t/5/tasks/12`,
+ * `stage://t/5/tasks/12`). It parses as `team`; a malformed qualifier is not a stage link. A qualified link only
+ * resolves in that team (`inLinkTeam`); an unqualified one resolves in the current team.
  */
 
-export type StageRef =
-  | { kind: "task"; id: number }
-  | { kind: "tree"; id: number }
-  | { kind: "schedule"; id: number }
-  | { kind: "project"; id: number }
-  | { kind: "journal"; owner: "task" | "tree"; ownerId: number; entryId: number }
-  | { kind: "session"; id: string; connectionId?: number };
+type Qualified = { team?: number };
+
+export type StageRef = Qualified &
+  (
+    | { kind: "task"; id: number }
+    | { kind: "tree"; id: number }
+    | { kind: "schedule"; id: number }
+    | { kind: "project"; id: number }
+    | { kind: "journal"; owner: "task" | "tree"; ownerId: number; entryId: number }
+    | { kind: "session"; id: string; connectionId?: number }
+  );
+
+/**
+ * Whether ref may resolve against the current team's data (`null`: no team, as on personal and pre-Teams servers).
+ * A link qualified for another team, or any qualified link without a current team, must not read cached records
+ * keyed by ID alone.
+ */
+export function inLinkTeam(ref: StageRef, team: number | null): boolean {
+  return ref.team === undefined || ref.team === team;
+}
 
 /** Turns an app path into the copyable link (the platform's `links.stageLink`). */
 export type StageLink = (path: string) => string;
@@ -51,7 +68,8 @@ function numbered(seg: string): "task" | "tree" | "schedule" | "project" | null 
 /**
  * An http(s) URL whose path ends in tasks/<n>, trees/<n> or sessions/<id>, or is exactly schedules/<n> or
  * projects/<n>, on any host, or a desktop deep link (`stage://tasks/<n>`, where the host is the kind, or `stage://localhost/tasks/<n>`); else
- * null. A task or tree link with `?entry=<n>` names that journal entry.
+ * null. A task or tree link with `?entry=<n>` names that journal entry. `t/<team id>/` before the kind names the
+ * link's team (a malformed one: null).
  */
 export function parseStageRef(href: string): StageRef | null {
   let u: URL;
@@ -61,33 +79,47 @@ export function parseStageRef(href: string): StageRef | null {
     return null;
   }
   let segs = u.pathname.split("/").filter((s) => s !== "");
-  if (DEEP_LINK.test(u.protocol)) {
+  const deep = DEEP_LINK.test(u.protocol);
+  if (deep) {
     const host = u.hostname.toLowerCase();
     if (host !== "" && host !== "localhost") segs = [host, ...segs];
-    if (segs.length !== 2 && !(segs.length === 4 && segs[0] === "connections" && segs[2] === "sessions")) return null;
   } else if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   if (segs.length < 2) return null;
-  const seg = segs[segs.length - 2] ?? "";
-  const raw = segs[segs.length - 1] ?? "";
+  // k: the kind segment's index (sessions under connections/<id>/ start two earlier).
+  const last = segs.length - 2;
+  const seg = segs[last] ?? "";
+  const raw = segs[last + 1] ?? "";
+  const underConnection = seg === "sessions" && segs.at(-4) === "connections";
+  const k = underConnection ? last - 2 : last;
+  let team: number | undefined;
+  if (k >= 2 && segs[k - 2] === "t") {
+    const id = segs[k - 1] ?? "";
+    if (!ID.test(id)) return null;
+    team = Number(id);
+  }
+  // Deep links are the whole path (after a qualifier); web links may sit under a proxy sub-path.
+  const whole = k === (team === undefined ? 0 : 2);
+  if (deep && !whole) return null;
+  const q: Qualified = team === undefined ? {} : { team };
   const kind = numbered(seg);
   if (kind !== null) {
     // Schedule and project links are the whole path, so other sites' `/orgs/x/projects/3` stay plain.
-    if (!ID.test(raw) || ((kind === "schedule" || kind === "project") && segs.length !== 2)) return null;
+    if (!ID.test(raw) || ((kind === "schedule" || kind === "project") && !whole)) return null;
     const id = Number(raw);
     const entry = u.searchParams.get("entry");
     if ((kind === "task" || kind === "tree") && entry !== null && ID.test(entry))
-      return { kind: "journal", owner: kind, ownerId: id, entryId: Number(entry) };
-    return { kind, id };
+      return { kind: "journal", owner: kind, ownerId: id, entryId: Number(entry), ...q };
+    return { kind, id, ...q };
   }
   if (seg === "sessions") {
     try {
       const id = decodeURIComponent(raw);
       if (!id) return null;
-      if (segs.at(-4) === "connections") {
+      if (underConnection) {
         const connectionId = Number(segs.at(-3));
-        return Number.isSafeInteger(connectionId) && connectionId > 0 ? { kind: "session", id, connectionId } : null;
+        return Number.isSafeInteger(connectionId) && connectionId > 0 ? { kind: "session", id, connectionId, ...q } : null;
       }
-      return { kind: "session", id };
+      return { kind: "session", id, ...q };
     } catch {
       return null;
     }

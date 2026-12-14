@@ -35,6 +35,16 @@ func (s *Store) RecordHandoff(ctx context.Context, taskID int64, h Handoff) erro
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
+		if h.SourceTaskID != nil {
+			// The source is revalidated against the target in this write.
+			e, err := OpenEvidence(ctx, tx, WorkTask, taskID)
+			if err != nil {
+				return err
+			}
+			if err := e.CheckSource(ctx, *h.SourceTaskID); err != nil {
+				return err
+			}
+		}
 		if err := recordHandoff(ctx, tx, taskID, h); err != nil {
 			return err
 		}
@@ -49,10 +59,4 @@ func (s *Store) RecordHandoff(ctx context.Context, taskID int64, h Handoff) erro
 
 func sourceLabel(h Handoff) string {
 	return HandoffSource{TaskID: h.SourceTaskID, Title: h.SourceTitle}.Label()
-}
-
-// GetHandoffs are attempt's handoff records, by source task id ([] when
-// none).
-func (s *Store) GetHandoffs(ctx context.Context, taskID int64, attempt int) ([]Handoff, error) {
-	return read(ctx, s, func(tx store.Tx) ([]Handoff, error) { return tx.Attempts().Handoffs(ctx, taskID, attempt) })
 }

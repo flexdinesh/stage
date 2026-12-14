@@ -1364,6 +1364,50 @@ legacy creators keep writing the default scope.
   `ScopeNeed`; task, tree and schedule rows carry `WorkScopeFields`
   (`visibility`, `ownerId`; the team stays internal).
 
+### Scoped evidence
+
+Journals, images, accepted results and handoffs follow their parent's
+scope (#897, [api](api.md#evidence-and-references)). There is no schema
+change: `staged_attachment_scopes` and `handoff_scopes` come from #890.
+
+- **One reader.** `db.OpenEvidence(ctx, tx, kind, id)` resolves a task or
+  tree and authorizes it (`VisibleWork` under a viewer; without one, the
+  row must exist and its stored scope is read). `ScopedEvidence` then
+  reads `Acceptances`, `Current`, `NeedAcceptances`, `LaunchInputs(attempt)`
+  and `Handoffs(attempt)`. Each validates every source task with
+  `CheckSource`: same team, visibility and private owner as the parent.
+  A deleted source keeps the parent's captured history. An unscoped live
+  source is refused under a viewer and allowed without one (legacy rows
+  awaiting reconciliation). `Store.ScopedEvidence(ctx, kind, id, fn)` runs
+  it in one read transaction: the single path for result publication
+  (#901). `RecordHandoff` rechecks its source in its write.
+  `LaunchHandoffs` fails on a conflicting source, while `GetHandoffs`
+  (display) leaves the record out.
+- **Projection.** Loading is separate from output. `db.ProjectResult` is an
+  explicit allow list (`ResultEvidence`): task, tree, project, provenance,
+  times, journal-through ID, reported summary, branch, PR, commit, links,
+  reporter label and harness, note. It never includes the session, its
+  link or external ID, the worktree path, run IDs, an observed reply or
+  the reporter URL, so it is safe for a new audience even after the source
+  harness is gone. Stored snapshots are never rewritten.
+- **Journal.** `appendNote` authorizes the owner (`journalScope`) before the
+  request replay and before `ensureSession`. A new note's source task must
+  be visible and `withinAudience` of the journal. `GetJournalEntry` checks
+  the owner and an existing source. `JournalQuery.Viewer` (set from the
+  context, never by callers) adds two predicates per adapter: the entry's
+  task and its `source_task_id` are null, deleted or visible (`visibleSQL`
+  over `task_scopes`). They apply before search, paging and truncation.
+  The cursor's scope hash includes the viewer.
+- **Images.** `Attachments.Parent` returns the task (and state), schedule,
+  or staged team and uploader. `ScopeStaged` binds a Teams upload.
+  `authorizeAttachment` guards bytes, metadata and deletion.
+  `checkStaged` runs before any write in `setOwned`,
+  `attachDuplicateImages` (its in-transaction copies are exempt),
+  `StagedAttachments` and `DeleteStagedAttachments`, so a mixed batch
+  changes nothing. Unattributed staged rows are inaccessible to viewers
+  until `SweepStaged` removes them; `CopyToTask` runs only under an
+  already guarded parent.
+
 ## Data copy and cutover
 
 `stage db copy --from <sqlite path> --to <postgres url>` moves a SQLite

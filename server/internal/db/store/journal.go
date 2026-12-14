@@ -43,6 +43,10 @@ type JournalQuery struct {
 	Kind, Category, Q, Cursor string
 	TaskID                    *int64
 	Limit                     int
+	// Viewer filters entries to what one work viewer may see (nil:
+	// unrestricted): an entry of a task, or citing a source task, the
+	// viewer cannot see is left out (a deleted task's entries stay).
+	Viewer *WorkViewer `json:"-"`
 }
 type JournalPage struct {
 	Entries    []JournalEntry `json:"entries"`

@@ -71,3 +71,34 @@ func TestReplyCap(t *testing.T) {
 		}
 	}
 }
+
+// Teams v1 (#897): a dependent's handoff from a projected result carries
+// what the need produced, never its session, session link, worktree path,
+// an observed (unreported) reply or the reporter's URL.
+func TestComposeResultHandoff(t *testing.T) {
+	session := db.SessionRef{ConnectionID: 3, ExternalSessionID: "session-secret"}
+	link, path, observed, run := "http://127.0.0.1:3773/env/session-secret", "/home/alice/wt/secret", "observed secret reply", "r1"
+	branch, commit, pr := "feat/x", "abc1234", "https://github.com/o/r/pull/9"
+	at := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	a := db.Acceptance{ID: 7, TaskID: 12, AcceptedAt: at, CapturedAt: at, Provenance: "user", Note: "Reviewed", Evidence: db.AcceptedEvidence{
+		TaskID: 12, Title: "Build API", Session: &session, ExternalSessionID: &session.ExternalSessionID, SessionLink: &link, WorktreePath: &path,
+		RunID: &run, ReplyRunID: &run, Reply: &observed, Branch: &branch, Commit: &commit, PRURL: &pr, JournalThroughID: 99,
+		Links:    []db.ReportLink{{Label: "CI", URL: "https://ci.example/1"}},
+		Reporter: &db.Reporter{Label: "agent", Harness: "codex", URL: "https://harness.example/secret-run"}}}
+	got := coordinator.ComposeResultHandoff(db.ProjectResult(a), 4000)
+	for _, want := range []string{"task #12", "Accepted result #7", "entry #99", "Branch: feat/x\n", "Commit: abc1234\n", "Pull request: " + pr, "- CI: https://ci.example/1", "Reported by: agent (codex)\n", "Reported summary: none.", "User acceptance note:\nReviewed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q: %s", want, got)
+		}
+	}
+	for _, leak := range []string{"secret", "Harness session", "Worktree", "127.0.0.1"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("leaks %q: %s", leak, got)
+		}
+	}
+	summary, by := "Shipped it", "agent"
+	a.Evidence.Reply, a.Evidence.ReportedBy = &summary, &by
+	if got := coordinator.ComposeResultHandoff(db.ProjectResult(a), 4); !strings.Contains(got, "Reported summary (by agent):\nShip\n[Summary truncated") {
+		t.Fatal(got)
+	}
+}

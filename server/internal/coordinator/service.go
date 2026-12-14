@@ -4,6 +4,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"log/slog"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ type Service struct {
 	conns      *machine.Connections
 	workspaces Workspaces
 	log        *slog.Logger
+	teams      rollout.Teams
 	locks      sync.Map
 	renames    renamer
 
@@ -48,6 +50,9 @@ type Options struct {
 	Connections *machine.Connections
 	Workspaces  Workspaces
 	Log         *slog.Logger
+	// Teams is the server's Teams v1 selection (zero: legacy): dependents'
+	// handoffs carry a projected result, without session content.
+	Teams rollout.Teams
 }
 
 // New coordinates execution across hosted harness connections.
@@ -57,7 +62,7 @@ func New(o Options) *Service {
 	}
 	return &Service{
 		store: o.Store, conns: o.Connections, workspaces: o.Workspaces,
-		log: o.Log, LaunchAttemptTimeout: 40 * time.Second,
+		log: o.Log, teams: o.Teams, LaunchAttemptTimeout: 40 * time.Second,
 	}
 }
 

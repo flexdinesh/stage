@@ -132,10 +132,10 @@ var queryRoutes = map[string]bool{
 
 // convertedRoutes are the product routes whose data is team-scoped work
 // (ADR 0033, #896): tasks, trees and schedules, read and changed under the
-// request's work viewer. Starts, run control, live sessions, journals,
-// targets and session actions stay unconverted until their slices (#897,
-// #898, #900) and admit only the default team, still behind the visibility
-// guard (workGuard).
+// request's work viewer, and their evidence and references (#897). Starts,
+// run control, live sessions, targets and session actions stay unconverted
+// until their slices (#898, #900) and admit only the default team, still
+// behind the visibility guard (workGuard).
 var convertedRoutes = map[string]bool{
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -176,6 +176,17 @@ var convertedRoutes = map[string]bool{
 	"PATCH /api/schedules/{id}":              true,
 	"DELETE /api/schedules/{id}":             true,
 	"POST /api/schedules/{id}/run":           true,
+	// Evidence and references (#897): journals, images and refs follow the
+	// visibility of the work they belong to.
+	"GET /api/tasks/{id}/journal":  true,
+	"POST /api/tasks/{id}/journal": true,
+	"GET /api/trees/{id}/journal":  true,
+	"POST /api/trees/{id}/journal": true,
+	"GET /api/journal/{id}":        true,
+	"POST /api/uploads":            true,
+	"GET /api/attachments/{id}":    true,
+	"DELETE /api/attachments/{id}": true,
+	"GET /api/refs/resolve":        true,
 }
 
 // workRouteKind is the work a route's {id} names (tasks, trees, schedules),

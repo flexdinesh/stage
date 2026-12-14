@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { journalEntryUrl, parseStageRef, projectUrl, scheduleUrl, splitStageRefs, taskUrl, treeUrl } from "../src/lib/refs.ts";
+import { readFileSync } from "node:fs";
+import { inLinkTeam, journalEntryUrl, parseStageRef, projectUrl, scheduleUrl, splitStageRefs, taskUrl, treeUrl } from "../src/lib/refs.ts";
 
 const origin = "http://localhost:7380";
 const link = (path) => origin + path;
@@ -99,4 +100,51 @@ test("splitStageRefs pulls markdown and bare stage links out of text", () => {
   ]);
   assert.deepEqual(splitStageRefs("[docs](https://example.com/a)"), [{ kind: "text", text: "[docs](https://example.com/a)" }]);
   assert.deepEqual(splitStageRefs("board https://github.com/orgs/x/projects/3."), [{ kind: "text", text: "board https://github.com/orgs/x/projects/3." }]);
+});
+
+// Teams v1 (#897): a copied link keeps its team as /t/<id>/ before the kind, and a qualified link never resolves
+// against another team's (or no team's) data.
+const teamLink = (path) => `${origin}/t/5${path}`;
+const teamDeep = (path) => `stage://t/5${path}`;
+
+test("team-qualified links round-trip and keep their team", () => {
+  assert.deepEqual(parseStageRef(taskUrl(teamLink, 12)), { kind: "task", id: 12, team: 5 });
+  assert.deepEqual(parseStageRef(treeUrl(teamLink, 4)), { kind: "tree", id: 4, team: 5 });
+  assert.deepEqual(parseStageRef(scheduleUrl(teamLink, 7)), { kind: "schedule", id: 7, team: 5 });
+  assert.deepEqual(parseStageRef(projectUrl(teamLink, 3)), { kind: "project", id: 3, team: 5 });
+  assert.deepEqual(parseStageRef(journalEntryUrl(teamLink, "task", 12, 45)), { kind: "journal", owner: "task", ownerId: 12, entryId: 45, team: 5 });
+  assert.deepEqual(parseStageRef(taskUrl(teamDeep, 12)), { kind: "task", id: 12, team: 5 });
+  assert.deepEqual(parseStageRef("stage://localhost/t/5/projects/3"), { kind: "project", id: 3, team: 5 });
+  assert.deepEqual(parseStageRef("https://proxy.lan/stage/t/5/tasks/9"), { kind: "task", id: 9, team: 5 });
+  assert.deepEqual(parseStageRef("http://x/t/5/connections/2/sessions/t-1"), { kind: "session", id: "t-1", connectionId: 2, team: 5 });
+  const md = `[stage task #12: Ship](${taskUrl(teamLink, 12)})`;
+  assert.deepEqual(splitStageRefs(`see ${md}.`), [
+    { kind: "text", text: "see " },
+    { kind: "ref", ref: { kind: "task", id: 12, team: 5 }, text: md, href: taskUrl(teamLink, 12) },
+    { kind: "text", text: "." },
+  ]);
+  // Malformed qualifiers are not stage links: they stay plain text, never another team's record.
+  for (const bad of ["http://x/t/0/tasks/1", "http://x/t/abc/tasks/1", "http://x/t//tasks/1x", "stage://t/x/tasks/1", "stage://t/5", "stage://t/5/tasks/1/x", "http://x/a/t/5/projects/3"]) {
+    assert.equal(parseStageRef(bad), null, bad);
+  }
+});
+
+test("a qualified link resolves only in its own team", () => {
+  const ref = parseStageRef(`${origin}/t/5/tasks/12`);
+  assert.equal(inLinkTeam(ref, 5), true);
+  assert.equal(inLinkTeam(ref, 6), false);
+  assert.equal(inLinkTeam(ref, null), false);
+  // A bare link names the bound team.
+  assert.equal(inLinkTeam(parseStageRef(`${origin}/tasks/12`), 6), true);
+  assert.equal(inLinkTeam(parseStageRef(`${origin}/tasks/12`), null), true);
+});
+
+test("chips gate every lookup on the link's team", () => {
+  const src = readFileSync(new URL("../src/components/StageLinks.tsx", import.meta.url), "utf8");
+  const hook = src.match(/function useResolved[\s\S]*?\n}\n/)?.[0] ?? "";
+  assert.match(hook, /const inTeam = inLinkTeam\(ref, useActiveTeam\(\)\?\.team\.id \?\? null\);/);
+  for (const id of ["taskId", "treeId", "scheduleId", "projectId", "sessionConnection"]) {
+    assert.match(hook, new RegExp(`const ${id} = inTeam && `), id);
+  }
+  assert.ok(hook.indexOf("if (!inTeam) return { data: null, failed: false };") < hook.indexOf("switch (ref.kind)"), "no cached data for another team's link");
 });

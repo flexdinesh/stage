@@ -346,8 +346,13 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections/{id}/grants", "GET /api/connections/{id}/grants/recipients",
 			"GET /api/machines/{id}/grants", "GET /api/machines/{id}/grants/recipients",
 			"PUT /api/connections/{id}/grants", "PUT /api/machines/{id}/grants",
+			// Evidence and references (#897).
+			"GET /api/tasks/{id}/journal", "POST /api/tasks/{id}/journal", "GET /api/trees/{id}/journal",
+			"POST /api/trees/{id}/journal", "GET /api/journal/{id}", "POST /api/uploads", "DELETE /api/attachments/{id}",
+			"GET /api/refs/resolve",
 		},
-		"query": {"GET /api/attachments/{id}", "GET /api/notifications/stream", "GET /api/projects/{id}/events"},
+		"query+converted": {"GET /api/attachments/{id}"},
+		"query":           {"GET /api/notifications/stream", "GET /api/projects/{id}/events"},
 		"path": {
 			"DELETE /api/admin/teams/{teamId}/first-admin-invitations/{id}", "DELETE /api/teams/{teamId}/invitations/{id}",
 			"DELETE /api/teams/{teamId}/members/{userId}", "GET /api/admin/teams/{teamId}/first-admin-invitations",

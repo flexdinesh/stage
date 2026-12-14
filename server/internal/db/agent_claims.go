@@ -1120,30 +1120,3 @@ func (s *Store) TouchAgentClaim(ctx context.Context, id int64) error {
 	return s.e.Write(ctx, func(tx store.Tx) error { return tx.AgentClaims().Touch(ctx, id) })
 }
 
-// NeedAcceptances are the current accepted results of task id's needs, by
-// need id (a claim's handoff).
-func (s *Store) NeedAcceptances(ctx context.Context, id int64) ([]Acceptance, error) {
-	return read(ctx, s, func(tx store.Tx) ([]Acceptance, error) {
-		t, err := tx.Tasks().Get(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		out := []Acceptance{}
-		for _, need := range t.Needs {
-			list, err := tx.Acceptances().List(ctx, need)
-			if err != nil {
-				return nil, err
-			}
-			nt, err := tx.Tasks().Get(ctx, need)
-			if err != nil {
-				return nil, err
-			}
-			for _, a := range list {
-				if nt.AcceptanceID != nil && a.ID == *nt.AcceptanceID {
-					out = append(out, a)
-				}
-			}
-		}
-		return out, nil
-	})
-}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -36,6 +37,18 @@ type refJSON struct {
 func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
 	raw := strings.TrimSpace(r.URL.Query().Get("ref"))
 	ref, err := refs.Parse(raw)
+	if errors.Is(err, refs.ErrQualifier) {
+		// Final: never reread by a harness's native link resolver.
+		return db.Invalid("%s", err.Error())
+	}
+	_, scoped := db.WorkViewerFrom(r.Context())
+	if err == nil && scoped && ref.TeamID != 0 {
+		// A link qualified for another team (or a stale one) fails before
+		// any lookup, like an absent reference (docs/api.md "References").
+		if t, ok := teamFrom(r.Context()); !ok || t.ID != ref.TeamID {
+			return fmt.Errorf("reference not found: %w", db.ErrNotFound)
+		}
+	}
 	selection := r.URL.Query().Get("connectionId")
 	if selection != "" {
 		id, parseErr := strconv.ParseInt(selection, 10, 64)
@@ -135,6 +148,18 @@ func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
 		}
 		target := db.SessionRef{ConnectionID: id, ExternalSessionID: ref.SessionID}
 		out.Session = &target
+		if scoped {
+			// Teams v1: only a visible owning task resolves, with no
+			// session content; live session reads are #900's.
+			found, err := s.scopedSessionRef(ctx, target, &out)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return notFoundAs(db.ErrNotFound, fmt.Sprintf("session %s not found", ref.SessionID))
+			}
+			break
+		}
 		owner, err := s.Store.TaskBySession(ctx, target)
 		if err == nil {
 			out.TaskID = &owner.ID
@@ -181,6 +206,46 @@ func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// scopedSessionRef resolves session target to its owning task (current
+// session, then past attempts) under the request's work viewer: taskId,
+// attempt and the task's state. A hidden owner reads as absent and never
+// falls back to the session's observation; an unowned session is absent.
+func (s *server) scopedSessionRef(ctx context.Context, target db.SessionRef, out *refJSON) (bool, error) {
+	owner, err := s.Store.TaskBySession(ctx, target)
+	if err == nil {
+		t, err := s.Store.GetTask(ctx, owner.ID)
+		if err != nil {
+			return false, ignoreNotFound(err)
+		}
+		out.TaskID, out.State, out.Session = &t.ID, &t.State, &target
+		return true, nil
+	}
+	if !errors.Is(err, db.ErrNotFound) {
+		return false, err
+	}
+	history, err := s.Store.TaskSessionOwner(ctx, target)
+	if errors.Is(err, db.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	t, err := s.Store.GetTask(ctx, history.TaskID)
+	if err != nil {
+		return false, ignoreNotFound(err)
+	}
+	out.TaskID, out.Attempt = &t.ID, &history.Attempt
+	return true, nil
+}
+
+// ignoreNotFound is err unless it is db.ErrNotFound.
+func ignoreNotFound(err error) error {
+	if errors.Is(err, db.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // notFoundAs gives db.ErrNotFound a message naming the reference.

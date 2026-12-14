@@ -7,6 +7,11 @@
 // (execution.LinkResolver). Agents pass whatever the user pasted; the host of
 // a stage link is ignored because the same stage is reached at many addresses (loopback,
 // tailnet, phone).
+//
+// A link may carry its team (Teams v1, docs/api.md "References"): /t/<team
+// id>/ directly before the kind (web, Markdown and stage://t/<team id>/...
+// deep links). Parse reports it as TeamID; a malformed qualifier is
+// ErrQualifier, which no resolver may reinterpret.
 package refs
 
 import (
@@ -34,6 +39,8 @@ const (
 // TaskID or TreeID for a journal entry, SessionID (the external session id;
 // ConnectionID 0 when the reference names none) for a session.
 type Ref struct {
+	// TeamID is the link's team qualifier (0: none, the bound team).
+	TeamID       int64
 	ConnectionID int64
 	Kind         Kind
 	TaskID       int64
@@ -47,6 +54,10 @@ type Ref struct {
 // ErrInvalid: the input names no task, tree, schedule, project, journal entry
 // or session.
 var ErrInvalid = errors.New("not a stage task, tree, schedule, project, journal entry or session reference: want a stage link (/tasks/<id>, /trees/<id>, /schedules/<id>, /projects/<id>, /tasks/<id>?entry=<id>, /sessions/<id>, stage://tasks/<id>), a harness session link, #<task id> or a session id")
+
+// ErrQualifier: a stage link's team qualifier is malformed. It is final:
+// callers never fall back to another reading of the input.
+var ErrQualifier = errors.New("malformed team in a stage link: want /t/<team id>/ before the task, tree, schedule, project or session")
 
 // mdLink matches a whole markdown link, as "Copy link" produces.
 var mdLink = regexp.MustCompile(`^\[.*\]\((\S+)\)$`)
@@ -81,10 +92,7 @@ func Parse(s string) (Ref, error) {
 		if err != nil {
 			return Ref{}, ErrInvalid
 		}
-		if r, ok := stagePath(u); ok {
-			return r, nil
-		}
-		return Ref{}, ErrInvalid
+		return stagePath(u)
 	}
 	if strings.HasPrefix(s, "#") || strings.ContainsAny(s, " \t\r\n/") {
 		return Ref{}, ErrInvalid
@@ -168,38 +176,68 @@ func segments(u *url.URL) ([]string, bool) {
 	return out, true
 }
 
+// qualifier reads a team qualifier ("t", "<id>") ending at segs[k-1], the
+// segment before the kind at segs[k]. ok false: none there.
+func qualifier(segs []string, k int) (team int64, ok bool, err error) {
+	if k < 2 || segs[k-2] != "t" {
+		return 0, false, nil
+	}
+	id, err := positiveID(segs[k-1])
+	if err != nil {
+		return 0, true, ErrQualifier
+	}
+	return id, true, nil
+}
+
 // stagePath matches a stage page path ending in tasks/<id>, trees/<id>,
-// schedules/<id>, projects/<id> or sessions/<id>; any prefix (a proxy
-// sub-path), query (except a task or tree's entry) and fragment are ignored.
-// Schedule and project paths must be the whole path, so common foreign links
-// (github.com/orgs/x/projects/3) are not read as stage links.
-func stagePath(u *url.URL) (Ref, bool) {
+// schedules/<id>, projects/<id> or sessions/<id>, optionally qualified by
+// t/<team id>/ before the kind; any other prefix (a proxy sub-path), query
+// (except a task or tree's entry) and fragment are ignored. Schedule and
+// project paths must be the whole path (after a qualifier), so common
+// foreign links (github.com/orgs/x/projects/3) are not read as stage links.
+func stagePath(u *url.URL) (Ref, error) {
 	segs, ok := segments(u)
 	if !ok || len(segs) < 2 {
-		return Ref{}, false
+		return Ref{}, ErrInvalid
 	}
-	kind, id := segs[len(segs)-2], segs[len(segs)-1]
+	k := len(segs) - 2
+	kind, id := segs[k], segs[k+1]
+	var connection int64
+	if kind == "sessions" && len(segs) >= 4 && segs[k-2] == "connections" {
+		c, err := strconv.ParseInt(segs[k-1], 10, 64)
+		if err != nil || c <= 0 {
+			return Ref{}, ErrInvalid
+		}
+		connection, k = c, k-2
+	}
+	team, qualified, err := qualifier(segs, k)
+	if err != nil {
+		return Ref{}, err
+	}
+	whole := k == 0 || qualified && k == 2
+	var r Ref
 	switch kind {
 	case "tasks", "trees":
-		r, err := ownerRef(kind, id, u)
-		return r, err == nil
-	case "schedules":
-		r, err := scheduleRef(id)
-		return r, err == nil && len(segs) == 2
-	case "projects":
-		r, err := projectRef(id)
-		return r, err == nil && len(segs) == 2
-	case "sessions":
-		if len(segs) >= 4 && segs[len(segs)-4] == "connections" {
-			c, err := strconv.ParseInt(segs[len(segs)-3], 10, 64)
-			if err != nil || c <= 0 {
-				return Ref{}, false
-			}
-			return Ref{Kind: KindSession, ConnectionID: c, SessionID: id}, true
+		r, err = ownerRef(kind, id, u)
+	case "schedules", "projects":
+		if !whole {
+			return Ref{}, ErrInvalid
 		}
-		return Ref{Kind: KindSession, SessionID: id}, true
+		if kind == "schedules" {
+			r, err = scheduleRef(id)
+		} else {
+			r, err = projectRef(id)
+		}
+	case "sessions":
+		r = Ref{Kind: KindSession, ConnectionID: connection, SessionID: id}
+	default:
+		return Ref{}, ErrInvalid
 	}
-	return Ref{}, false
+	if err != nil {
+		return Ref{}, err
+	}
+	r.TeamID = team
+	return r, nil
 }
 
 // parseDeepLink reads stage://tasks/<id>, stage://trees/<id>,
@@ -217,6 +255,26 @@ func parseDeepLink(s string) (Ref, error) {
 	if host := strings.ToLower(u.Host); host != "" && host != "localhost" {
 		segs = append([]string{host}, segs...)
 	}
+	var team int64
+	if len(segs) > 0 && segs[0] == "t" {
+		if len(segs) < 2 {
+			return Ref{}, ErrQualifier
+		}
+		if team, err = positiveID(segs[1]); err != nil {
+			return Ref{}, ErrQualifier
+		}
+		segs = segs[2:]
+	}
+	r, err := deepRef(segs, u)
+	if err != nil {
+		return Ref{}, err
+	}
+	r.TeamID = team
+	return r, nil
+}
+
+// deepRef reads a deep link's unqualified segments.
+func deepRef(segs []string, u *url.URL) (Ref, error) {
 	if len(segs) == 4 && segs[0] == "connections" && segs[2] == "sessions" {
 		connection, err := strconv.ParseInt(segs[1], 10, 64)
 		if err != nil || connection <= 0 {
@@ -246,8 +304,5 @@ func parseWebLink(s string) (Ref, error) {
 	if err != nil {
 		return Ref{}, ErrInvalid
 	}
-	if r, ok := stagePath(u); ok {
-		return r, nil
-	}
-	return Ref{}, ErrInvalid
+	return stagePath(u)
 }

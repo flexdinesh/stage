@@ -325,10 +325,66 @@ exception). A machine agent sees Team work only.
 - **Converted routes.** Task, tree and schedule create, read, list, edit,
   delete, archive, close, complete, reopen, needs, tree membership,
   claims, reports, release, duplicate, `ready`, `claim-next` and schedule
-  runs serve the caller's team. Starts, run control (discard run, tree
-  targets), journals, sessions and actions keep the default-team
-  boundary of rule 6 above until their slices (#897, #898, #900) and
-  already answer hidden work with `404`.
+  runs serve the caller's team. Journals, images and references follow in
+  [Evidence and references](#evidence-and-references) (#897). Starts, run
+  control (discard run, tree targets), sessions and actions keep the
+  default-team boundary of rule 6 above until their slices (#898, #900)
+  and already answer hidden work with `404`.
+
+### Evidence and references
+
+Teams v1 only ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #897).
+Evidence follows the visibility of the task or tree it belongs to, with the
+same non-disclosing `404` as the work itself. Refusal bodies never name a
+hidden task, tree, entry, image or session. Legacy servers are unchanged.
+
+- **Journals.** `GET`/`POST /api/tasks/{id}/journal`,
+  `/api/trees/{id}/journal` and `GET /api/journal/{id}` serve the
+  caller's team. A write is authorized before its request ID is replayed
+  or a source session is recorded, so a hidden journal's `requestId` never
+  replays. A new note's `sourceTaskId` must be visible and no narrower in
+  audience than the journal (`409` otherwise, even when the writer sees
+  both). An exact retry still replays after its source moves. Reads leave
+  out entries of tasks the caller cannot see, and entries citing them,
+  before `q`, paging and truncation. Entries of a deleted task stay.
+  Cursors are bound to the caller and team (`400` for anyone else) and to
+  the tree's membership revision, as before. Entry text is never
+  rewritten.
+- **Images.** `POST /api/uploads` stages the image for the caller's team
+  and account. It needs a person's session or agent credential (`400` for
+  a machine agent). `GET` and `DELETE /api/attachments/{id}` (also
+  `?teamId=`) serve a task's or schedule's image to whoever sees that
+  work, and a staged upload only to its uploader and the uploader's agents
+  in its team. Uploads staged before Teams have no uploader and answer
+  `404` until the hourly sweep removes them. `attachmentIds` naming
+  another person's upload is `400`, and nothing in the batch is attached.
+  Downloads are authorized before any header is written, and shared
+  servers send `Cache-Control: no-store`.
+- **References.** A link may carry its team as `/t/<team id>/` directly
+  before the kind: `/t/5/tasks/12`, `https://host/t/5/trees/4?entry=31`,
+  `stage://t/5/projects/2` and their Markdown forms. `GET
+  /api/refs/resolve` (and `read_ref`) refuses a malformed qualifier
+  (`400`), and the harness's native link resolvers never retry it. A link
+  for a team other than the request's team (another or stale team) is
+  `404` before any lookup. Bare IDs (`#12`, `/tasks/12`) resolve only in
+  the request's team. A journal entry resolves only on the task or tree
+  that owns it, and only when the caller sees it. A session reference
+  resolves only to a visible owning task (current or past attempt):
+  `taskId`, `attempt` and the task's `state`, with no session title,
+  links or harness read. Hidden or unowned sessions are `404` (live
+  session reads are #900's). Legacy servers ignore a valid qualifier. In
+  the app, a chip resolves only a bare link or one qualified for the
+  active team; any other link stays a plain link and reads nothing.
+- **Handoffs and briefs.** Accepted results, handoffs and the needs a
+  claim, ready or pickup brief composes must share the dependent's team,
+  visibility and private owner. A conflicting fan-in fails the launch or
+  brief with `409` before anything is composed. On Teams servers a
+  dependent's handoff and tree brief carry the projected result: summary
+  as reported, branch, PR, commit, links, reporter label and harness. The
+  source session, its link and external ID, the worktree path, run IDs,
+  an observed (unreported) reply and the reporter's URL are left out
+  (`db.ProjectResult`). Captured handoff text and accepted snapshots stay
+  byte for byte.
 
 ### Teams
 

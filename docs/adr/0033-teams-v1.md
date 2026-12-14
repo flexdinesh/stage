@@ -80,6 +80,19 @@ and actions keep the default-team boundary until #897, #898 and #900, behind
 the same visibility guard. Legacy servers bind no viewer and reject
 `visibility` as an unknown field.
 
+**Landed in #897** (Teams v1 servers only, [api.md](../api.md#evidence-and-references),
+[storage](../storage.md#scoped-evidence)): journals, images, accepted
+results, handoffs and references follow their parent's visibility through
+one scoped reader (`db.OpenEvidence`, `Store.ScopedEvidence`, the path
+#901 publishes through) and one output projection (`db.ProjectResult`, no
+session content). Journal, upload, attachment and reference routes are
+converted. Staged uploads belong to their uploader in their team; legacy
+unattributed uploads are closed until swept. Links carry their team as
+`/t/<team id>/`; a mismatched or stale qualifier is `404`, a malformed one
+`400`. On Teams, session references resolve to a visible owning task only.
+A conflicting fan-in fails before a prompt is composed. Teams dependents
+receive projected handoffs. Legacy servers are unchanged.
+
 ### Authorization context
 
 Every scoped decision takes exactly three IDs: `installationId`, `teamId`,
