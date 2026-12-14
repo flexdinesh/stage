@@ -225,6 +225,9 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	var agentURL string
 	var setup auth.Link
 	var prepareWork func(time.Time)
+	// startAccess authorizes starts at their destination on a Teams v1
+	// shared server (#898); nil elsewhere.
+	var startAccess db.StartAccess
 	workReady := make(chan time.Time, 1)
 	origins := cfg.AllowedOrigins
 	if sharedRequested || state.Mode != store.AccessPersonal {
@@ -248,6 +251,9 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		defer localAgent.Close()
 		agentURL = agentAddr.URL()
 		svc := auth.New(database, origin, time.Now, teams)
+		if teams.Enabled() {
+			startAccess = svc.StartAccess
+		}
 		control, err = ownercontrol.Open(cfg.DataDir, svc)
 		if err != nil {
 			return config.Invalid(fmt.Errorf("open private owner socket: %w", err))
@@ -310,6 +316,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	eng.Coordinator.LocalAgentURL = agentURL
 	eng.Coordinator.CLI = cliName
 	eng.Coordinator.ClaimStaleAfter = cfg.ClaimStaleAfter
+	eng.Coordinator.StartAccess = startAccess
 	// Retires connections whose instance moved to another machine (moved.go).
 	moved := newMovedRetirer(store, eng.Discovery.FullSyncEvery, logger)
 	eng.Discovery.OnFullSync = moved.Kick

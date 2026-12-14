@@ -33,7 +33,11 @@ type Service struct {
 	LaunchAttemptTimeout time.Duration
 	// ClaimStaleAfter: an open agent claim with no note or report for this
 	// long reads stale (STAGE_CLAIM_STALE_AFTER; 0 = never, ADR 0025).
-	ClaimStaleAfter      time.Duration
+	ClaimStaleAfter time.Duration
+	// StartAccess evaluates an account's destination use for start
+	// authorization (auth.Service.StartAccess, Teams v1 only, #898). A
+	// Teams server without one refuses every start (fail closed).
+	StartAccess          db.StartAccess
 	OnTransition         func(context.Context, workevent.TaskChange)
 	OnObservedTransition func(context.Context, workevent.TaskChange) // observation inbox writes have already committed
 	OnAccepted           func()                                      // a completion was inferred (tree release may follow)
@@ -79,11 +83,26 @@ func (s *Service) RecoverLaunching(ctx context.Context) {
 }
 func (s *Service) transition(ctx context.Context, t db.Transition) (db.TransitionResult, error) {
 	r, e := s.store.TransitionTask(ctx, t)
+	s.transitioned(ctx, t, r, e)
+	return r, e
+}
+
+// claim is transition for a launch claim, authorizing the start (#898).
+func (s *Service) claim(ctx context.Context, t db.Transition) (db.TransitionResult, error) {
+	r, e := s.store.ClaimLaunch(ctx, t, s.StartAccess, s.authorizing())
+	s.transitioned(ctx, t, r, e)
+	return r, e
+}
+
+func (s *Service) transitioned(ctx context.Context, t db.Transition, r db.TransitionResult, e error) {
 	if e == nil && r.Changed && s.OnTransition != nil {
 		s.OnTransition(ctx, workevent.TaskChange{TaskID: t.TaskID, From: r.From, To: t.To, Detail: t.Detail, Attribution: r.Attribution})
 	}
-	return r, e
 }
+
+// authorizing: this server authorizes starts at their destination (Teams
+// v1, #898). Legacy servers check and record nothing.
+func (s *Service) authorizing() bool { return s.teams.Enabled() || s.StartAccess != nil }
 func harnessErr(err error) error {
 	if err == nil {
 		return nil

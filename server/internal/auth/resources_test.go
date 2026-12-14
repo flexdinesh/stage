@@ -415,3 +415,63 @@ func runningTask(t *testing.T, s *db.Store, conn int64) db.Task {
 	}
 	return task
 }
+
+// StartAccess (#898) is the request evaluation from stored IDs: it agrees
+// with ConnectionAccess for the owner, a whole-machine grantee, a
+// connection-only grantee and a member without a grant, as a person and as
+// their agent, and an account removed from the team has no use instead of
+// an error.
+func TestStartAccessMatchesConnectionAccess(t *testing.T) {
+	sh := newSharing(t)
+	ctx := t.Context()
+	sh.put(t, sh.alice, connectionRes(sh.c1), sh.bob)
+	sh.put(t, sh.alice, machineRes(sh.machine), sh.carl)
+	start := func(user int64, agent bool) []int64 {
+		t.Helper()
+		var out []int64
+		checkErr(t, sh.database.ReadResources(ctx, func(tx db.ResourceTx) error {
+			u, err := sh.StartAccess(sh.team, user, agent)(ctx, tx)
+			if err != nil {
+				return err
+			}
+			for _, c := range []int64{sh.c1, sh.c2} {
+				if u.Has(c) {
+					out = append(out, c)
+				}
+			}
+			return nil
+		}), nil)
+		return out
+	}
+	for _, tc := range []struct {
+		label string
+		user  int64
+		want  []int64
+	}{
+		{"owner", sh.alice, []int64{sh.c1, sh.c2}},
+		{"connection-only grantee", sh.bob, []int64{sh.c1}},
+		{"machine grantee", sh.carl, []int64{sh.c1, sh.c2}},
+		{"team admin without a grant", sh.owner, nil},
+	} {
+		if got := sh.uses(t, tc.user, sh.c1, sh.c2); !slices.Equal(got, tc.want) {
+			t.Fatalf("%s: ConnectionAccess uses %v, want %v", tc.label, got, tc.want)
+		}
+		for _, agent := range []bool{false, true} {
+			if got := start(tc.user, agent); !slices.Equal(got, tc.want) {
+				t.Fatalf("%s (agent %v): StartAccess uses %v, want %v", tc.label, agent, got, tc.want)
+			}
+		}
+	}
+	checkErr(t, sh.database.WriteAccess(ctx, func(r store.Access) error {
+		m, err := r.Membership(ctx, sh.team, sh.bob)
+		if err != nil {
+			return err
+		}
+		m.Status = store.MembershipRemoved
+		_, err = r.PutMembership(ctx, m, sh.nowAt)
+		return err
+	}), nil)
+	if got := start(sh.bob, false); len(got) != 0 {
+		t.Fatalf("removed member StartAccess uses %v", got)
+	}
+}

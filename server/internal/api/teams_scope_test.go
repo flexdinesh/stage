@@ -34,6 +34,10 @@ func newTeamsEnv(t *testing.T, teams rollout.Teams, opts ...func(*api.Deps)) *te
 		te.deps = d
 		d.Teams = teams
 		te.auth = auth.New(d.Store, notificationOrigin, nil, teams)
+		if teams.Enabled() {
+			// serve.run wires start authorization the same way (#898).
+			d.Engine.Coordinator.StartAccess = te.auth.StartAccess
+		}
 		on := true
 		_, link, err := te.auth.Start(ctx, &on)
 		if err != nil {
@@ -171,9 +175,9 @@ func TestTeamsRequestScope(t *testing.T) {
 		t.Fatalf("Ada /api/me = %v", got)
 	}
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: ada}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/workspaces/review", cookie: ada}, 403, "team_forbidden")
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(red.ID)}}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/workspaces/review", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(def)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: fmt.Sprintf("/api/teams/%d", def), cookie: ada}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/teams/9999", cookie: ada}, 403, "team_forbidden")
@@ -206,7 +210,7 @@ func TestTeamsRequestScope(t *testing.T) {
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: bob}, 400, "team_required")
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(def)}}, 200, nil)
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(red.ID)}}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/workspaces/review", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	for _, bad := range []string{"abc", "0", "-1", "+1", " 1", "1,2", "01x", "99999999999999999999"} {
 		te.code(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{{api.TeamHeader, bad}}}, 400, "invalid_team")
 	}
@@ -319,7 +323,8 @@ func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
 // class. Only the listed account routes ignore the team, only the ADR's
 // enumerated GETs take the query, only team administration takes the path,
 // and only the team-scoped work routes (#896), machine and connection
-// sharing (#893) and the team catalog (#895) are converted.
+// sharing (#893), the team catalog (#895) and direct starts (#898) are
+// converted.
 func TestRouteTeamClassification(t *testing.T) {
 	te := newTeamsEnv(t, rollout.EnableTeams())
 	routes := api.RouteTeams(*te.deps)
@@ -372,6 +377,9 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections", "PUT /api/connections/{connectionId}/auto-complete", "PUT /api/connections/{connectionId}/new-task-config",
 			"GET /api/connections/{connectionId}/facts", "DELETE /api/connections/{connectionId}",
 			"POST /api/connections/{connectionId}/observations", "GET /api/connections/{id}/actions", "POST /api/connections/{id}/actions/{action}",
+			// Direct starts (#898).
+			"POST /api/tasks/{id}/start", "POST /api/trees/{id}/start", "GET /api/connections/{connectionId}/capabilities",
+			"GET /api/connections/resolve",
 		},
 		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
 		"query":           {"GET /api/notifications/stream"},

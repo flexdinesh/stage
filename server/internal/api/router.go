@@ -133,9 +133,11 @@ var queryRoutes = map[string]bool{
 // convertedRoutes are the product routes whose data is team-scoped (ADR
 // 0033): tasks, trees and schedules, read and changed under the request's
 // work viewer (#896), their evidence and references (#897), and the team
-// catalog (#895). Starts, run control, live sessions, targets and session
-// actions stay unconverted until their slices (#898, #900) and admit only
-// the default team, still behind the visibility guard (workGuard).
+// catalog (#895), and direct starts with the capabilities and connection
+// resolution a start needs (#898), authorized at their destination. Run
+// control, live sessions, targets and session actions stay unconverted
+// until their slices (#899, #900) and admit only the default team, still
+// behind the visibility guard (workGuard).
 var convertedRoutes = map[string]bool{
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -176,6 +178,11 @@ var convertedRoutes = map[string]bool{
 	"PATCH /api/schedules/{id}":              true,
 	"DELETE /api/schedules/{id}":             true,
 	"POST /api/schedules/{id}/run":           true,
+	// Direct starts (#898): visible work and an accessible destination.
+	"POST /api/tasks/{id}/start":                       true,
+	"POST /api/trees/{id}/start":                       true,
+	"GET /api/connections/{connectionId}/capabilities": true,
+	"GET /api/connections/resolve":                     true,
 	// Evidence and references (#897): journals, images and refs follow the
 	// visibility of the work they belong to.
 	"GET /api/tasks/{id}/journal":  true,
@@ -210,8 +217,8 @@ var convertedRoutes = map[string]bool{
 	"PUT /api/preferences/default-connection":         true,
 	// Worker registrations and harness setup (#894): each team pairs,
 	// lists and sets up its own registrations under its #893 access.
-	// Launch, capabilities, workspaces and resolution stay unconverted
-	// (#895, #898).
+	// Launch, capabilities and resolution are converted with direct
+	// starts (#898).
 	"GET /api/machines":                                         true,
 	"GET /api/machines/removed":                                 true,
 	"POST /api/machines/pairings":                               true,

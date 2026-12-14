@@ -17,7 +17,13 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
 			return Task{}, err
 		}
-		return tx.Tasks().Get(ctx, id)
+		t, err := tx.Tasks().Get(ctx, id)
+		if err != nil {
+			return t, err
+		}
+		marked := []Task{t}
+		err = markStartEligibility(ctx, tx, marked)
+		return marked[0], err
 	})
 	task.WorkspaceID = selectorOf(connID(task.ConnectionID), task.WorkspacePin)
 	return task, err
@@ -28,7 +34,13 @@ type TaskFilter = store.TaskFilter
 // ReadyTasks is the work an agent may take, oldest ready first (ADR 0025).
 func (s *Store) ReadyTasks(ctx context.Context, f ReadyFilter) ([]Task, error) {
 	f.Viewer = viewerFilter(ctx)
-	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().Ready(ctx, f) })
+	return read(ctx, s, func(tx store.Tx) ([]Task, error) {
+		tasks, err := tx.Tasks().Ready(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		return tasks, markStartEligibility(ctx, tx, tasks)
+	})
 }
 
 // ReadyFilter scopes ReadyTasks.
@@ -36,7 +48,13 @@ type ReadyFilter = store.ReadyFilter
 
 func (s *Store) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 	f.Viewer = viewerFilter(ctx)
-	return read(ctx, s, func(tx store.Tx) ([]Task, error) { return tx.Tasks().List(ctx, f) })
+	return read(ctx, s, func(tx store.Tx) ([]Task, error) {
+		tasks, err := tx.Tasks().List(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		return tasks, markStartEligibility(ctx, tx, tasks)
+	})
 }
 
 // PollableTasks: tasks whose session may still change state. Active tasks
@@ -605,10 +623,49 @@ func (s *Store) TransitionTask(ctx context.Context, t Transition) (TransitionRes
 	return res, err
 }
 
+// ClaimLaunch is TransitionTask for a launch claim (t.BeginAttempt) on a
+// server that authorizes starts (Teams v1, #898): under the claim's locks
+// and a shared hold on the installation (serialized with grant and
+// membership changes) it rechecks the request's visibility and destination
+// access, then pins the verified initiator and team to the new attempt with
+// its destination and request ID. A personal installation is unrestricted
+// and pins nothing; a request without a verified account (unattended
+// release and schedule fires, machine agents) is refused (#899, #902).
+// teams false is TransitionTask.
+func (s *Store) ClaimLaunch(ctx context.Context, t Transition, access StartAccess, teams bool) (TransitionResult, error) {
+	if !teams || !t.BeginAttempt {
+		return s.TransitionTask(ctx, t)
+	}
+	var res TransitionResult
+	err := s.e.Write(ctx, func(tx store.Tx) error {
+		var err error
+		res, err = s.transitionWith(ctx, tx, t, &startClaim{access: access})
+		return err
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		var denied *ForbiddenError
+		if errors.As(err, &denied) {
+			return TransitionResult{}, err
+		}
+		return TransitionResult{}, fmt.Errorf("transition task %d: %w", t.TaskID, err)
+	}
+	return res, err
+}
+
+// startClaim is a launch claim's start authorization (ClaimLaunch).
+type startClaim struct {
+	access StartAccess
+}
+
 // transitionTx is TransitionTask within the caller's unit of work.
 func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (TransitionResult, error) {
+	return s.transitionWith(ctx, tx, t, nil)
+}
+
+func (s *Store) transitionWith(ctx context.Context, tx store.Tx, t Transition, start *startClaim) (TransitionResult, error) {
 	var res TransitionResult
 	err := func() error {
+		var identity *AttemptIdentity
 		eventCtx := ctx
 		if t.BeginAttempt {
 			if err := tx.Projects().LockIdentity(ctx); err != nil {
@@ -634,6 +691,11 @@ func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (Tr
 		if t.BeginAttempt {
 			if err := checkLaunchClaim(ctx, tx, t, res.Attempt); err != nil {
 				return err
+			}
+			if start != nil {
+				if identity, err = authorizeRequestStart(ctx, tx, start.access, t.TaskID, true); err != nil {
+					return err
+				}
 			}
 		} else if t.To.Active() {
 			// Completion is terminal (ADR 0030): an accepted task never
@@ -677,6 +739,13 @@ func (s *Store) transitionTx(ctx context.Context, tx store.Tx, t Transition) (Tr
 			}
 			if err := a.Begin(ctx, t.TaskID, res.Attempt, WorkAttribution(eventCtx)); err != nil {
 				return err
+			}
+			if identity != nil {
+				if err := a.SetIdentity(ctx, t.TaskID, res.Attempt, *identity); errors.Is(err, store.ErrNotFound) {
+					return Conflict("launch changed; reload the task")
+				} else if err != nil {
+					return err
+				}
 			}
 			if err := pinDestination(ctx, tx, t.TaskID, res.Attempt, t.LaunchCheck); err != nil {
 				return err

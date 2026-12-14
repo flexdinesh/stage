@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 85; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 85 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team` and 0084 `team_scopes`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 86; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 86 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes` and 0086 `attempt_team`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
@@ -999,6 +999,10 @@ and paging. (Thread search was removed with API v3.)
   machines, codes, catalog evidence and a staged file, rerun unchanged, at
   0085), the legacy project upgrade, the `TeamScopes*` contract cases and
   the data copy round trip.
+- **0086 `attempt_team`** (#898, [Start authorization](#start-authorization))
+  adds nullable `execution_attempts.team_id` (FK `teams`). Expand only;
+  existing attempts stay NULL. Tests: the step-wise scenario on both
+  engines (NULL at upgrade, set with an initiator, FK refusal).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1267,7 +1271,7 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
 | Grant | `machine_grants`, `connection_grants` | a NULL `grantee_user_id` is the whole team, otherwise a member; `origin` `legacy` (team-wide only) or `explicit`; one team-wide and one per member per resource |
 | Team settings | `team_snippets`, `team_default_connections`, `team_notification_preferences` | per team beside the installation's global `snippets.name`, `preferences` singleton and per-user filters; `origin` `legacy` rows mirror the legacy row, `team` rows belong to the team |
 | Results and runs | `task_publications`, `task_acceptances.publication_id` | versioned structured results (#901) apart from acceptance evidence; an acceptance pins the publication it saw |
-| Results and runs | `execution_attempts.initiator_user_id`, `initiator_kind`, `authorizer_user_id`, `stop_disposition`, `stop_requested_by_user_id`, `stop_requested_at` | run initiator and owner stop (#898, #900); NULL is a legacy unknown, never inferred |
+| Results and runs | `execution_attempts.team_id` (0086), `initiator_user_id`, `initiator_kind`, `authorizer_user_id`, `stop_disposition`, `stop_requested_by_user_id`, `stop_requested_at` | run initiator and owner stop (#898, #900); NULL is a legacy unknown, never inferred |
 | Results and runs | `agent_claims.account_user_id`, `team_id` | the verified account and team behind a claim (#902), set together |
 
 - **Constraints, not code.** Coupling keys tie a scope's link copy to the
@@ -1458,7 +1462,8 @@ differently from before. No schema change: the #890 side tables carry it.
   project)` resolves an exact selector the viewer may launch to: team,
   live registration, use, the row, then the project's group
   (`409 destination_outside_project`). `Store.TeamConnectionUse` lists the
-  team's usable connections (sync, #898, #906).
+  team's usable connections (sync, #906); starts use the
+  [start authorization](#start-authorization) rule (#898).
 - **Team settings.** With a viewer, snippets read and write
   `team_snippets` (name unique per team; a project of another team is
   `unknown projectId`); a `legacy` row writes through to its global
@@ -1470,6 +1475,33 @@ differently from before. No schema change: the #890 side tables carry it.
 - **Caches.** Discovery state stays per connection (`syncs`, `refreshes`)
   and harness settings per registration (`machine_id`, kind), so no cache
   crosses teams.
+
+### Start authorization
+
+Teams v1 servers authorize every launch at its destination (#898,
+[api](api.md#starts), [execution](execution.md#start-authorization)).
+
+- **Attempt identity.** Migration 0086 adds `execution_attempts.team_id`
+  (FK `teams`), beside #890's `initiator_user_id` and `initiator_kind`.
+  `Attempts.SetIdentity` writes all three once, on a `prepared` attempt
+  with no intent, in the claim transaction; `Attempts.Get` returns them
+  as `Attempt.Identity` (internal, never serialized) only when all three
+  are set. NULL is a legacy or personal attempt, never inferred.
+- **One rule.** `db/start.go` decides with one destination check:
+  connection pinned and active, connection and work in the identity's
+  team, live registration, and the connection in the `StartAccess`
+  evaluator's usable set. `authorizeRequestStart` (claim, after
+  `VisibleWork`) and `authorizeStoredStart` (checkpoints and resume, as
+  the stored initiator, also matching the pinned destination to the
+  intent) share it; any refusal is `ErrStartDenied` (`403
+  destination_unavailable`). A personal installation is unrestricted.
+- **Serialization.** `Access.InstallationForShare` (Postgres `FOR SHARE`;
+  SQLite's write transaction already serializes) is taken by start
+  checks and conflicts with `InstallationForUpdate` taken by revocations
+  and membership changes.
+- **Eligibility.** `markStartEligibility` fills `Task.StartEligibility`
+  on viewer reads (`GetTask`, `ListTasks`, `ReadyTasks`, tree members),
+  with per-transaction caches of connections, registrations and use.
 
 ## Data copy and cutover
 
