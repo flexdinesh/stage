@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,7 +18,10 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/guard"
+	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/updates"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -489,4 +493,212 @@ func TestPairingStatusAndRevoke(t *testing.T) {
 	if rec := raw(t, e.h, "POST", "/api/worker/join", workerHeaders(""), map[string]any{"code": q.Code}, &out); rec.Code != 401 || out.Code != "pairing_code_invalid" {
 		t.Fatalf("join revoked %d %+v", rec.Code, out)
 	}
+}
+
+// sharingEnv is a Teams v1 shared server where Alice owns a registration of
+// the default team with connections c1 and c2; Bob and Carol are members
+// and the instance owner is the default team admin.
+type sharingEnv struct {
+	*teamsEnv
+	owner, alice, bob, carol string
+	aliceID, bobID           int64
+	machine, c1, c2          int64
+}
+
+func newSharingEnv(t *testing.T) *sharingEnv {
+	t.Helper()
+	ctx := t.Context()
+	te := newTeamsEnv(t, rollout.EnableTeams())
+	if _, err := te.store.ReconcileTeams(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	se := &sharingEnv{teamsEnv: te, owner: te.owner.Token.Reveal()}
+	invite := fmt.Sprintf("/api/teams/%d/invitations", te.def)
+	alice := te.member(t, se.owner, invite, "alice@example.test", "member")
+	bob := te.member(t, se.owner, invite, "bob@example.test", "member")
+	se.alice, se.aliceID = alice.Token.Reveal(), alice.Account.ID
+	se.bob, se.bobID = bob.Token.Reveal(), bob.Account.ID
+	se.carol = te.member(t, se.owner, invite, "carol@example.test", "member").Token.Reveal()
+	p, err := te.store.CreatePairing(ctx, "")
+	p = mustValue(t, p, err)
+	g, err := te.store.RedeemJoin(ctx, db.JoinRequest{Code: p.Code, Label: "alice-laptop", Version: "9.9.9"})
+	se.machine = mustValue(t, g, err).MachineID
+	if err := te.store.WriteResources(ctx, func(tx db.ResourceTx) error {
+		return tx.Scopes().SetRegistration(ctx, se.machine, te.def, se.aliceID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	se.c1 = se.addConnection(t, "codex", "Codex")
+	se.c2 = se.addConnection(t, "opencode", "OpenCode")
+	return se
+}
+
+// addConnection connects a harness instance on Alice's machine.
+func (se *sharingEnv) addConnection(t *testing.T, kind, name string) int64 {
+	t.Helper()
+	sw, err := se.store.SwitchInstance(t.Context(), se.machine, harness.Descriptor{Kind: kind, Name: name}, kind+"-1", name, 0)
+	return mustValue(t, sw, err).New
+}
+
+// machines lists the machines cookie sees, by ID.
+func (se *sharingEnv) machines(t *testing.T, cookie string) map[int64]map[string]any {
+	t.Helper()
+	var list struct{ Machines []map[string]any }
+	se.do(t, call{method: "GET", path: "/api/machines", cookie: cookie}, 200, &list)
+	out := map[int64]map[string]any{}
+	for _, m := range list.Machines {
+		out[int64(m["id"].(float64))] = m
+	}
+	return out
+}
+
+func sortedKeys(m map[string]any) string {
+	keys := slices.Sorted(maps.Keys(m))
+	return strings.Join(keys, ",")
+}
+
+// Machines are private to their owner: a team admin sees nothing of
+// Alice's machine; a connection grant shows a minimal machine with that
+// connection only and no setup; a machine grant opens setup but never
+// owner operations; only Alice manages grants, and revocation reports who
+// lost use. Migrated machines keep their default team grant.
+func TestTeamsMachineSharing(t *testing.T) {
+	se := newSharingEnv(t)
+	m := fmt.Sprintf("/api/machines/%d", se.machine)
+
+	if got := se.machines(t, se.owner); got[se.machine] != nil || got[1] == nil {
+		t.Fatalf("team admin machines = %v", got)
+	}
+	aliceView := se.machines(t, se.alice)
+	if a, _ := aliceView[se.machine]["access"].(map[string]any); a["share"] != true || a["addConnections"] != true {
+		t.Fatalf("owner machine = %v", aliceView[se.machine])
+	}
+	if a, _ := aliceView[1]["access"].(map[string]any); a["use"] != true || a["share"] != false || fmt.Sprint(a["sources"]) != "[machine_team]" {
+		t.Fatalf("migrated machine for a member = %v", aliceView[1])
+	}
+	se.do(t, call{method: "GET", path: m, cookie: se.carol}, 404, nil)
+	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.owner}, 404, "resource_unavailable")
+
+	// Alice shares c1 with Bob: idempotent PUT.
+	grant := fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, se.bobID)
+	var g1 struct {
+		ID      int64
+		Subject map[string]any
+	}
+	se.do(t, call{method: "PUT", path: fmt.Sprintf("/api/connections/%d/grants", se.c1), body: grant, cookie: se.alice}, 201, &g1)
+	if g1.Subject["kind"] != "member" || g1.Subject["displayName"] != "Person" {
+		t.Fatalf("grant = %+v", g1)
+	}
+	se.do(t, call{method: "PUT", path: fmt.Sprintf("/api/connections/%d/grants", se.c1), body: grant, cookie: se.alice}, 200, nil)
+
+	bobView := se.machines(t, se.bob)[se.machine]
+	if sortedKeys(bobView) != "access,connections,id,kind,label,online,status" {
+		t.Fatalf("connection grantee machine = %v", bobView)
+	}
+	if cs, _ := bobView["connections"].([]any); len(cs) != 1 || cs[0].(map[string]any)["id"] != float64(se.c1) {
+		t.Fatalf("connection grantee sees %v", bobView["connections"])
+	}
+	if a := bobView["access"].(map[string]any); a["use"] != false || a["addConnections"] != false {
+		t.Fatalf("connection grantee machine access = %v", a)
+	}
+	got := se.do(t, call{method: "GET", path: m, cookie: se.bob}, 200, nil)
+	if sortedKeys(got) != "access,connections,id,kind,label,online,status" {
+		t.Fatalf("connection grantee GET machine = %v", got)
+	}
+	se.code(t, call{method: "GET", path: m + "/harnesses", cookie: se.bob}, 403, "resource_forbidden")
+	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.bob}, 403, "sharing_forbidden")
+	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, cookie: se.bob}, 403, "sharing_forbidden")
+	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.bob}, 403, "resource_forbidden")
+
+	// A whole-team machine grant: setup and adding connections, no owner
+	// operations and no resharing.
+	var teamGrant struct{ ID int64 }
+	se.do(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, cookie: se.alice}, 201, &teamGrant)
+	se.do(t, call{method: "GET", path: m + "/harnesses", cookie: se.carol}, 200, nil)
+	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.carol}, 403, "resource_forbidden")
+	se.code(t, call{method: "DELETE", path: m, cookie: se.carol}, 403, "resource_forbidden")
+	se.code(t, call{method: "PUT", path: m + "/grants", body: grant, cookie: se.carol}, 403, "sharing_forbidden")
+	if got := se.machines(t, se.carol)[se.machine]; got["version"] == nil || got["access"].(map[string]any)["use"] != true {
+		t.Fatalf("machine grantee machine = %v", got)
+	}
+
+	// The grant editor: a machine's grants exclude its connections' grants;
+	// recipients carry no email.
+	var list struct{ Grants []map[string]any }
+	se.do(t, call{method: "GET", path: m + "/grants", cookie: se.alice}, 200, &list)
+	if len(list.Grants) != 1 || list.Grants[0]["subject"].(map[string]any)["kind"] != "team" {
+		t.Fatalf("machine grants = %v", list.Grants)
+	}
+	se.do(t, call{method: "GET", path: fmt.Sprintf("/api/connections/%d/grants", se.c1), cookie: se.alice}, 200, &list)
+	if len(list.Grants) != 1 || list.Grants[0]["id"] != float64(g1.ID) {
+		t.Fatalf("connection grants = %v", list.Grants)
+	}
+	var recipients struct{ Recipients []map[string]any }
+	se.do(t, call{method: "GET", path: m + "/grants/recipients", cookie: se.alice}, 200, &recipients)
+	if len(recipients.Recipients) != 3 {
+		t.Fatalf("recipients = %v", recipients.Recipients)
+	}
+	for _, r := range recipients.Recipients {
+		if sortedKeys(r) != "displayName,userId" || r["userId"] == float64(se.aliceID) {
+			t.Fatalf("recipient = %v", r)
+		}
+	}
+
+	// Forged subjects and bodies change nothing.
+	se.code(t, call{method: "PUT", path: m + "/grants", body: fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, se.aliceID), cookie: se.alice}, 400, "invalid_subject")
+	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"member","userId":9999}}`, cookie: se.alice}, 400, "invalid_subject")
+	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team","userId":3}}`, cookie: se.alice}, 400, "invalid_subject")
+	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"},"teamId":9}`, cookie: se.alice}, 400, "invalid_subject")
+	se.code(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, teamGrant.ID), body: `{"disposition":"later"}`, cookie: se.alice}, 400, "invalid_disposition")
+	se.code(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, g1.ID), cookie: se.alice}, 404, "grant_unavailable")
+	se.do(t, call{method: "GET", path: m + "/grants", cookie: se.alice}, 200, &list)
+	if len(list.Grants) != 1 {
+		t.Fatalf("refused writes changed grants: %v", list.Grants)
+	}
+
+	// Revocation: Bob keeps c1; Carol loses everything.
+	var revoked struct{ AccessLoss map[string]any }
+	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, teamGrant.ID), cookie: se.alice}, 200, &revoked)
+	if l := revoked.AccessLoss; l["affectedRuns"] != float64(0) || l["disposition"] != nil || len(l["users"].([]any)) != 3 {
+		t.Fatalf("access loss = %v", l)
+	}
+	if got := se.machines(t, se.carol); got[se.machine] != nil {
+		t.Fatalf("carol still sees %v", got[se.machine])
+	}
+	if cs := se.machines(t, se.bob)[se.machine]["connections"].([]any); len(cs) != 1 {
+		t.Fatalf("bob after revocation sees %v", cs)
+	}
+
+	// Agents never share; other teams see nothing.
+	var cred struct{ Token string }
+	se.do(t, call{method: "POST", path: "/api/account/agent-credential", body: fmt.Sprintf(`{"teamId":%d}`, se.def), cookie: se.alice}, 200, &cred)
+	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, bearer: cred.Token}, 403, "principal_forbidden")
+	if got := se.do(t, call{method: "GET", path: m, bearer: cred.Token}, 200, nil); got["access"].(map[string]any)["share"] != false {
+		t.Fatalf("owner's agent machine = %v", got)
+	}
+	var red struct{ ID int64 }
+	se.do(t, call{method: "POST", path: "/api/admin/teams", body: `{"name":"Red"}`, cookie: se.owner}, 201, &red)
+	ada := se.member(t, se.owner, fmt.Sprintf("/api/admin/teams/%d/first-admin-invitations", red.ID), "ada@example.test", "").Token.Reveal()
+	se.code(t, call{method: "GET", path: m + "/grants", cookie: ada, headers: [][2]string{team(red.ID)}}, 404, "resource_unavailable")
+	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.alice, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+}
+
+// A legacy server and personal mode have no sharing routes and no access
+// fields: machines read as before.
+func TestSharingAbsentOnLegacyAndPersonal(t *testing.T) {
+	te := newTeamsEnv(t, rollout.Teams{})
+	owner := te.owner.Token.Reveal()
+	te.do(t, call{method: "GET", path: "/api/machines/1/grants", cookie: owner}, 404, nil)
+	var list struct{ Machines []map[string]any }
+	te.do(t, call{method: "GET", path: "/api/machines", cookie: owner}, 200, &list)
+	if len(list.Machines) != 1 || list.Machines[0]["access"] != nil {
+		t.Fatalf("legacy machines = %v", list.Machines)
+	}
+	e := newEnv(t, func(d *api.Deps) { d.Teams = rollout.EnableTeams() })
+	var personal struct{ Machines []map[string]any }
+	e.must("GET", "/api/machines", nil, 200, &personal)
+	if len(personal.Machines) != 1 || personal.Machines[0]["access"] != nil {
+		t.Fatalf("personal machines = %v", personal.Machines)
+	}
+	e.must("GET", "/api/machines/1/grants", nil, 404, nil)
 }

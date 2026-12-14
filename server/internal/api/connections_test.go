@@ -161,3 +161,100 @@ func TestForgettingADisconnectedConnectionRetiresIt(t *testing.T) {
 	}
 	e.must("DELETE", fmt.Sprintf("/api/connections/%d", first), nil, 404, nil)
 }
+
+// connectionsOf lists the connections cookie sees, by ID.
+func (se *sharingEnv) connectionsOf(t *testing.T, cookie string) map[int64]map[string]any {
+	t.Helper()
+	var list struct{ Connections []map[string]any }
+	se.do(t, call{method: "GET", path: "/api/connections", cookie: cookie}, 200, &list)
+	out := map[int64]map[string]any{}
+	for _, c := range list.Connections {
+		out[int64(c["id"].(float64))] = c
+	}
+	return out
+}
+
+// A connection grant reveals and runs that connection only: a minimal
+// record without settings or counts, no configuration, no siblings. A
+// machine grant covers connections added later. The last revocation ends
+// use even while the connection stays the cached default.
+func TestTeamsConnectionGrants(t *testing.T) {
+	se := newSharingEnv(t)
+	c1 := fmt.Sprintf("/api/connections/%d", se.c1)
+	c2 := fmt.Sprintf("/api/connections/%d", se.c2)
+
+	if got := se.connectionsOf(t, se.bob); got[se.c1] != nil || got[se.c2] != nil {
+		t.Fatalf("private connections listed: %v", got)
+	}
+	var g struct{ ID int64 }
+	se.do(t, call{method: "PUT", path: c1 + "/grants", body: fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, se.bobID), cookie: se.alice}, 201, &g)
+	se.do(t, call{method: "PUT", path: "/api/preferences/default-connection", body: fmt.Sprintf(`{"connectionId":%d}`, se.c1), cookie: se.alice}, 200, nil)
+	// /api/connections lists active connections only once they run; a
+	// replaced one is always listed, so retire c1 to read its record.
+	if err := se.store.WriteResources(t.Context(), func(tx db.ResourceTx) error { return tx.Connections().Retire(t.Context(), se.c1) }); err != nil {
+		t.Fatal(err)
+	}
+
+	bob := se.connectionsOf(t, se.bob)
+	if bob[se.c2] != nil || bob[se.c1] == nil {
+		t.Fatalf("connection grantee connections = %v", bob)
+	}
+	if keys := sortedKeys(bob[se.c1]); keys != "access,active,configured,harness,id,label,machineId,retiredAt" {
+		t.Fatalf("connection grantee record = %s", keys)
+	}
+	if a := bob[se.c1]["access"].(map[string]any); a["use"] != true || a["configure"] != false || fmt.Sprint(a["sources"]) != "[connection_member]" {
+		t.Fatalf("connection grantee access = %v", a)
+	}
+	for _, denied := range []call{
+		{method: "PUT", path: c1 + "/auto-complete", body: `{"autoComplete":true}`},
+		{method: "PUT", path: c1 + "/new-task-config", body: `{}`},
+		{method: "GET", path: c1 + "/facts"},
+		{method: "GET", path: c1 + "/directories"},
+		{method: "DELETE", path: c1},
+		{method: "GET", path: c1 + "/actions"},
+	} {
+		denied.cookie = se.bob
+		se.code(t, denied, 403, "resource_forbidden")
+	}
+	se.do(t, call{method: "GET", path: c2 + "/capabilities", cookie: se.bob}, 404, nil)
+	se.do(t, call{method: "GET", path: c2 + "/workspaces", cookie: se.bob}, 404, nil)
+	se.do(t, call{method: "PUT", path: c2 + "/auto-complete", body: `{"autoComplete":true}`, cookie: se.bob}, 404, nil)
+
+	// The owner configures; the full record carries access.
+	if a := se.connectionsOf(t, se.alice)[se.c1]; sortedKeys(a) != "access,active,autoComplete,bindings,configured,forgottenAt,harness,id,label,machineId,newTaskConfig,retiredAt,tasks" ||
+		a["access"].(map[string]any)["configure"] != true {
+		t.Fatalf("owner record = %v", a)
+	}
+
+	// A machine grant to Carol reaches a connection added afterwards.
+	var mg struct{ ID int64 }
+	se.do(t, call{method: "PUT", path: fmt.Sprintf("/api/machines/%d/grants", se.machine), body: `{"subject":{"kind":"team"}}`, cookie: se.alice}, 201, &mg)
+	c3 := se.addConnection(t, "claude", "Claude")
+	carol := se.connectionsOf(t, se.carol)
+	if carol[se.c1] == nil || carol[se.c1]["access"].(map[string]any)["configure"] != true {
+		t.Fatalf("machine grantee connections = %v", carol)
+	}
+	if cs := se.machines(t, se.carol)[se.machine]["connections"].([]any); len(cs) != 2 || cs[1].(map[string]any)["id"] != float64(c3) {
+		t.Fatalf("machine grantee machine connections = %v", cs)
+	}
+
+	// Revoke everything: Bob loses c1 though it is still the default.
+	se.do(t, call{method: "DELETE", path: fmt.Sprintf("/api/machines/%d/grants/%d", se.machine, mg.ID), cookie: se.alice}, 200, nil)
+	var revoked struct{ AccessLoss map[string]any }
+	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", c1, g.ID), cookie: se.alice}, 200, &revoked)
+	if users := revoked.AccessLoss["users"].([]any); len(users) != 1 || users[0] != float64(se.bobID) {
+		t.Fatalf("last revocation loss = %v", revoked.AccessLoss)
+	}
+	if got := se.connectionsOf(t, se.bob); got[se.c1] != nil {
+		t.Fatalf("bob after revocation = %v", got)
+	}
+	if got := se.machines(t, se.bob); got[se.machine] != nil {
+		t.Fatalf("bob still sees the machine: %v", got[se.machine])
+	}
+	se.do(t, call{method: "GET", path: c1 + "/capabilities", cookie: se.bob}, 404, nil)
+	var resolved map[string]any
+	se.do(t, call{method: "GET", path: "/api/connections/resolve?harness=t3", cookie: se.bob}, 200, &resolved)
+	if resolved["id"] != float64(1) {
+		t.Fatalf("resolve on the migrated machine = %v", resolved)
+	}
+}
