@@ -265,7 +265,7 @@ export function TaskRow({
             {task.title}
           </TextLink>
         </KindTitleLine>
-        {/* Phone line two, cut at the end: state and time (or what blocks it), project, a tree glyph for members. */}
+        {/* Phone line two, cut at the end: state and time (or what blocks it), private, project, a tree glyph for members. */}
         <p className="truncate font-mono text-meta text-muted tabular md:hidden">
           <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
             {outcome !== null && outcomeTime !== null ? (
@@ -286,9 +286,10 @@ export function TaskRow({
               <StatusTag tag={state.tag} />
             </>
           )}
+          {/* Private leads the project: the line is cut at its end, and the project name is what can give way. */}
+          {privateMark === null ? null : <>{sep}<span title={PRIVATE_TITLE}>{privateMark}</span></>}
           {sep}
           <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
-          {privateMark === null ? null : <>{sep}<span title={PRIVATE_TITLE}>{privateMark}</span></>}
           {treeLink === null ? null : (
             <>
               {sep}

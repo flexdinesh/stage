@@ -42,9 +42,16 @@ type teamsAgentFixture struct {
 
 func newTeamsAgentFixture(t *testing.T) *teamsAgentFixture {
 	t.Helper()
+	return newTeamsAgentFixtureWith(t, cfg)
+}
+
+// newTeamsAgentFixtureWith is newTeamsAgentFixture on the database build
+// configures (cfg for SQLite, pgConfig for Postgres).
+func newTeamsAgentFixtureWith(t *testing.T, build func(t *testing.T, dataDir string, listens ...string) config.Config) *teamsAgentFixture {
+	t.Helper()
 	short := isolate(t)
 	addr := freePort(t)
-	c := cfg(t, filepath.Join(short, "data"), addr)
+	c := build(t, filepath.Join(short, "data"), addr)
 	c.PublicURL = "http://" + addr
 	c.MultiUser = new(true)
 	output := &syncBuffer{}
@@ -101,6 +108,18 @@ func (f *teamsAgentFixture) task(h *http.Client, team, project int64, title, ext
 // cli runs the CLI as Bob's OS account with env overriding f.values.
 func (f *teamsAgentFixture) cli(want int, env map[string]string, stdin string, args ...string) string {
 	f.t.Helper()
+	code, text := f.runCLI(f.home, f.bobPassword, env, stdin, args...)
+	if code != want {
+		f.t.Fatalf("%v exited %d, want %d\n%s", args, code, want, text)
+	}
+	return text
+}
+
+// runCLI runs the CLI as the OS account whose home is home (password
+// answers its prompts) with env overriding f.values, and returns the exit
+// code and combined output.
+func (f *teamsAgentFixture) runCLI(home, password string, env map[string]string, stdin string, args ...string) (int, string) {
+	f.t.Helper()
 	values := map[string]string{}
 	for k, v := range f.values {
 		values[k] = v
@@ -110,15 +129,13 @@ func (f *teamsAgentFixture) cli(want int, env map[string]string, stdin string, a
 	}
 	var out, stderr bytes.Buffer
 	e := cli.Env{
-		Home: f.home, Getenv: func(k string) string { return values[k] }, Stdin: strings.NewReader(stdin),
+		Home: home, Getenv: func(k string) string { return values[k] }, Stdin: strings.NewReader(stdin),
 		Stdout: &out, Stderr: &stderr, Executable: "/example/bin/stage",
 		LookPath: func(string) error { return nil }, Exec: func(string, ...string) error { return nil },
-		ReadPassword: func() ([]byte, error) { return []byte(f.bobPassword), nil },
+		ReadPassword: func() ([]byte, error) { return []byte(password), nil },
 	}
-	if code := cli.Run(f.t.Context(), args, e); code != want {
-		f.t.Fatalf("%v exited %d, want %d\n%s%s", args, code, want, out.String(), stderr.String())
-	}
-	return out.String() + stderr.String()
+	code := cli.Run(f.t.Context(), args, e)
+	return code, out.String() + stderr.String()
 }
 
 func (f *teamsAgentFixture) url() []string { return []string{"--url", f.origin} }
@@ -126,12 +143,20 @@ func (f *teamsAgentFixture) url() []string { return []string{"--url", f.origin} 
 // rotate writes Bob's agent credential for team (at target) to a file.
 func (f *teamsAgentFixture) rotate(team int64, target, name string) string {
 	f.t.Helper()
-	path := filepath.Join(f.home, "agents", name)
+	return f.rotateAs(f.home, f.bobPassword, f.bobID, team, target, name)
+}
+
+// rotateAs writes the agent credential for team (at target) of the
+// account user, signed in to the CLI at home, to a file under home.
+func (f *teamsAgentFixture) rotateAs(home, password string, user, team int64, target, name string) string {
+	f.t.Helper()
+	path := filepath.Join(home, "agents", name)
 	args := append([]string{"auth", "agent", "rotate", "--out", path, "--team", strconv.FormatInt(team, 10), "--target", target}, f.url()...)
-	if text := f.cli(0, nil, "", args...); !strings.Contains(text, fmt.Sprintf("bound to team %d", team)) {
-		f.t.Fatalf("rotate output %q", text)
+	code, text := f.runCLI(home, password, nil, "", args...)
+	if code != 0 || !strings.Contains(text, fmt.Sprintf("bound to team %d", team)) {
+		f.t.Fatalf("rotate exited %d: %q", code, text)
 	}
-	if cred := loadCLICredential(f.t, path); cred.TeamID != team || cred.UserID != f.bobID {
+	if cred := loadCLICredential(f.t, path); cred.TeamID != team || cred.UserID != user {
 		f.t.Fatalf("credential binding user %d team %d", cred.UserID, cred.TeamID)
 	}
 	return path

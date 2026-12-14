@@ -5,6 +5,7 @@ import { grantKind, returnToWork } from "../src/lib/accessPaths.ts";
 import { observeAccess } from "../src/lib/accessState.ts";
 import { adminScope } from "../src/lib/adminAccess.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
+import { LAST_DESTINATION_KEY } from "../src/lib/taskForm.ts";
 
 const to = (pathname, search = "", hash = "") => returnToWork({ pathname, search, hash });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -367,6 +368,213 @@ test("a late stream event from a retired team never reaches the next one", async
   assert.equal(streams[0].closed, true);
   streams[0].handlers.events.notification("red event");
   assert.deepEqual(seen, []);
+});
+
+// ---- Delayed answers across a team switch (#910): each reply is held until the test releases it ----
+
+/** Holds every scoped reply until the test resolves it; `team` is the selector the request carried. */
+function holdReplies(world) {
+  const held = [];
+  world.respond = (path, init) => {
+    const reply = Promise.withResolvers();
+    held.push({ path, team: new Headers(init.headers).get("Stage-Team-Id"), reply });
+    return reply.promise;
+  };
+  return held;
+}
+
+/** Holds the next team checks (`GET /teams/{id}`) until the test allows them. */
+function holdTeamChecks(world) {
+  const checks = new Map();
+  world.teamReply = (teamId) => new Promise((resolve) => {
+    checks.set(teamId, { allow: () => resolve(world.memberships.find((x) => x.id === teamId)) });
+  });
+  return checks;
+}
+
+/**
+ * A query of a mounted view, read through that view's own client and transport (as its screens do). Settles to
+ * `{ value }` or `{ error }`, so a query cancelled by a retiring view is observed, never unhandled.
+ */
+const fetchIn = (view, queryKey, read) => view.session.client
+  .fetchQuery({ queryKey, queryFn: () => read(createApi(view.session.platform.transport)) })
+  .then((value) => ({ value }), (error) => ({ error }));
+const failed = async (outcome) => assert.ok("error" in await outcome, "the retired view's query never resolves with data");
+
+test("a draft typed in A and A's late answers never reach B when B mounts while A's requests are pending", async (t) => {
+  const { world } = teamsWorld();
+  const badge = [];
+  world.platform.attention = { setNeedsInput: (count) => badge.push(count) };
+  const { last, observer } = observe(t, world, "/t/2/tasks/7");
+  await tick();
+  const red = last();
+  assert.deepEqual(red.team, RED);
+  // The view's private store (task form destination, scope, folds): the only draft state a view keeps outside React.
+  const draft = JSON.stringify({ connectionId: 1, workspace: null });
+  red.session.platform.storage.set(LAST_DESTINATION_KEY, draft);
+  const held = holdReplies(world);
+  const redTask = fetchIn(red, ["task", 7], (api) => api.task(7));
+  const redTasks = fetchIn(red, ["tasks"], (api) => api.tasks({}));
+  // A direct read outside the cache (the badge count a screen turns into the host badge).
+  const redBadge = createApi(red.session.platform.transport).badge();
+  await tick();
+  assert.deepEqual(held.map((h) => h.team), ["2", "2", "2"]);
+
+  const checks = holdTeamChecks(world);
+  observer.switchTeam(5);
+  assert.equal(last().step.kind, "opening");
+  assert.deepEqual(red.session.client.getQueryCache().getAll(), [], "A's pending queries are dropped before B is checked");
+  assert.equal(red.session.platform.storage.get(LAST_DESTINATION_KEY), null, "and so is its draft");
+  // Red answers while Blue is still being checked.
+  held[0].reply.resolve(Response.json({ id: 7, title: "Red secret" }));
+  await failed(redTask);
+  checks.get(5).allow();
+  await tick();
+  const blue = last();
+  assert.deepEqual(blue.team, BLUE);
+  assert.equal(blue.session.platform.storage.get(LAST_DESTINATION_KEY), null, "A's draft is not B's");
+
+  // Red's other answer lands after Blue asked the same question, then Blue's own answer.
+  const blueTasks = fetchIn(blue, ["tasks"], (api) => api.tasks({}));
+  await tick();
+  assert.equal(held[3].team, "5");
+  held[1].reply.resolve(Response.json({ tasks: ["red work"] }));
+  await failed(redTasks);
+  held[2].reply.resolve(Response.json({ count: 4 }));
+  await assert.rejects(redBadge, { name: "AbortError" }, "the retired transport drops the answer that arrives");
+  assert.equal(blue.session.client.getQueryData(["tasks"]), undefined, "A's late answer does not fill B's pending query");
+  held[3].reply.resolve(Response.json({ tasks: ["blue work"] }));
+  assert.deepEqual(await blueTasks, { value: { tasks: ["blue work"] } });
+  assert.deepEqual(blue.session.client.getQueryData(["tasks"]), { tasks: ["blue work"] });
+  assert.equal(blue.session.client.getQueryData(["task", 7]), undefined);
+  assert.equal(red.session.client.getQueryData(["tasks"]), undefined);
+  assert.equal(red.session.client.getQueryData(["task", 7]), undefined);
+
+  // A retired view's late writes land nowhere: not in its draft store, not on the host badge.
+  red.session.platform.storage.set(LAST_DESTINATION_KEY, draft);
+  red.session.platform.attention.setNeedsInput(4);
+  assert.equal(red.session.platform.storage.get(LAST_DESTINATION_KEY), null);
+  assert.equal(blue.session.platform.storage.get(LAST_DESTINATION_KEY), null);
+  blue.session.platform.attention.setNeedsInput(1);
+  assert.ok(!badge.includes(4), "A's late count never reaches the badge");
+  assert.equal(badge.at(-1), 1);
+});
+
+test("attachment URLs carry their own view's team, and A's pending attachment list never gives B a URL of A", async (t) => {
+  const { world } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/tasks/7");
+  await tick();
+  const red = last();
+  assert.equal(createApi(red.session.platform.transport).attachmentUrl(9), "/api/attachments/9?teamId=2");
+  const held = holdReplies(world);
+  const redTask = fetchIn(red, ["task", 7], (api) => api.task(7));
+  await tick();
+  observer.switchTeam(5);
+  await tick();
+  const blue = last();
+  assert.deepEqual(blue.team, BLUE);
+  held[0].reply.resolve(Response.json({ id: 7, attachments: [{ id: 9, name: "red.png" }] }));
+  await failed(redTask);
+  assert.equal(blue.session.client.getQueryData(["task", 7]), undefined, "B has no A attachment list to render");
+  const blueApi = createApi(blue.session.platform.transport);
+  assert.equal(blueApi.attachmentUrl(9), "/api/attachments/9?teamId=5", "the same id in B names B's team, so the server checks it there");
+
+  const blueTask = fetchIn(blue, ["task", 7], (api) => api.task(7));
+  await tick();
+  assert.equal(held[1].team, "5");
+  held[1].reply.resolve(Response.json({ id: 7, attachments: [{ id: 11, name: "blue.png" }] }));
+  const { value: { attachments } } = await blueTask;
+  const urls = attachments.map((a) => blueApi.attachmentUrl(a.id));
+  assert.deepEqual(urls, ["/api/attachments/11?teamId=5"]);
+  assert.ok(urls.every((url) => !url.includes("teamId=2")));
+});
+
+test("a deep link to A opened in B asks first, reads nothing of A, and late answers never render in the other team", async (t) => {
+  const { world, calls } = teamsWorld();
+  const { last, observer } = observe(t, world, "/t/2/tasks/7");
+  await tick();
+  const red = last();
+  const held = holdReplies(world);
+  const redTask = fetchIn(red, ["task", 7], (api) => api.task(7));
+  await tick();
+  observer.switchTeam(5);
+  await tick();
+  const blue = last();
+  assert.deepEqual(blue.team, BLUE);
+  blue.session.platform.storage.set(LAST_DESTINATION_KEY, "blue draft");
+  const redChecks = () => calls.filter((c) => c === "team:2").length;
+  const checked = redChecks();
+
+  // The link (Back, a pasted URL, a host deep link) is held; nothing of A is checked or fetched meanwhile.
+  assert.equal(observer.locate("/t/2/tasks/7"), null);
+  assert.deepEqual(last().prompt, { kind: "confirm", team: RED, path: "/tasks/7" });
+  assert.equal(last().session, blue.session, "B's work stays mounted under the question");
+  assert.equal(redChecks(), checked);
+  assert.equal(held.length, 1);
+  held[0].reply.resolve(Response.json({ id: 7, title: "Red secret" }));
+  await failed(redTask);
+  assert.equal(blue.session.client.getQueryData(["task", 7]), undefined, "A's late task never renders in B");
+
+  // Staying keeps B as it was, its own draft included.
+  observer.dismiss();
+  assert.equal(last().session, blue.session);
+  assert.equal(last().generation, blue.generation);
+  assert.equal(blue.session.platform.storage.get(LAST_DESTINATION_KEY), "blue draft");
+
+  // Switching rechecks A before a fresh A view mounts at the link; B's pending answer and draft stay behind.
+  const blueTask = fetchIn(blue, ["task", 7], (api) => api.task(7));
+  await tick();
+  assert.equal(held[1].team, "5");
+  assert.equal(observer.locate("/t/2/tasks/7"), null);
+  const checks = holdTeamChecks(world);
+  observer.confirmSwitch();
+  assert.equal(last().step.kind, "opening");
+  assert.equal(redChecks(), checked + 1);
+  assert.equal(blue.session.platform.storage.get(LAST_DESTINATION_KEY), null, "B's draft goes with B's view");
+  checks.get(2).allow();
+  await tick();
+  const again = last();
+  assert.deepEqual(again.team, RED);
+  assert.deepEqual(again.entry, { path: "/tasks/7", switched: true });
+  assert.notEqual(again.session, red.session);
+  held[1].reply.resolve(Response.json({ id: 7, title: "Blue secret" }));
+  await failed(blueTask);
+  assert.equal(again.session.client.getQueryData(["task", 7]), undefined, "neither B's nor the retired A view's answer");
+  assert.equal(again.session.platform.storage.get(LAST_DESTINATION_KEY), null);
+});
+
+test("a retired team's push delivery is bound to its own view: its late viewed-check answer closes nothing", async (t) => {
+  const { world } = teamsWorld();
+  const closed = [];
+  // The host's per-team delivery (apps/web webPush forTeam) reads unread tags through the transport it is given.
+  world.platform.notifications = {
+    forTeam: (team, transport) => ({
+      team,
+      async syncShown() {
+        const { tags } = await createApi(transport).unreadNotificationTags();
+        closed.push([team, tags]);
+      },
+    }),
+  };
+  const { last, observer } = observe(t, world, "/t/2/");
+  await tick();
+  const red = last();
+  assert.equal(red.session.platform.notifications.team, 2);
+  const held = holdReplies(world);
+  const redSync = red.session.platform.notifications.syncShown();
+  await tick();
+  observer.switchTeam(5);
+  await tick();
+  const blue = last();
+  assert.equal(blue.session.platform.notifications.team, 5);
+  const blueSync = blue.session.platform.notifications.syncShown();
+  await tick();
+  assert.deepEqual(held.map((h) => [h.path, h.team]), [["/notifications/unread-tags", "2"], ["/notifications/unread-tags", "5"]]);
+  held[0].reply.resolve(Response.json({ tags: [] }));
+  await assert.rejects(redSync, { name: "AbortError" });
+  held[1].reply.resolve(Response.json({ tags: ["task-1"] }));
+  await blueSync;
+  assert.deepEqual(closed, [[5, ["task-1"]]], "only Blue's sync acts, on Blue's answer");
 });
 
 test("losing the active team closes its work at once, explains it and offers the rest", async (t) => {

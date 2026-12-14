@@ -561,6 +561,8 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 
+	checkRestoredTeams(t, rep, dst)
+
 	// A second copy into the now populated target is refused.
 	var refused *datacopy.RefusedError
 	if _, err := datacopy.Run(ctx, src, dst); !errors.As(err, &refused) || !strings.Contains(err.Error(), "holds data") {
@@ -758,3 +760,101 @@ func TestConversionErrorRollsBack(t *testing.T) {
 }
 
 var _ store.CopyTarget = (*postgres.DB)(nil)
+
+// teamsTables are the Teams tables a copy carries and a restore keeps.
+var teamsTables = []string{
+	"teams", "installation_teams", "team_memberships", "machine_registrations", "machine_grants",
+	"connection_scopes", "connection_grants", "pairing_code_scopes", "enrollment_key_scopes", "project_scopes",
+	"tree_scopes", "schedule_scopes", "task_scopes", "task_need_scopes", "notification_scopes",
+	"task_publications", "team_snippets", "team_default_connections", "team_notification_preferences",
+}
+
+// checkRestoredTeams: the copy verified every Teams table with rows and a
+// checksum; a restore on the target (InvalidateRestoredAccess, as stage db
+// invalidate-access runs it) then drops the browser session, team-bound
+// agent credential and team invitation issued after the copy and keeps
+// every Teams row.
+func checkRestoredTeams(t *testing.T, rep datacopy.Report, dst *postgres.DB) {
+	t.Helper()
+	ctx := context.Background()
+	verified := map[string]datacopy.TableReport{}
+	for _, tr := range rep.Tables {
+		verified[tr.Name] = tr
+	}
+	for _, name := range teamsTables {
+		if tr, ok := verified[name]; !ok || tr.Rows == 0 || len(tr.Checksum) != 64 {
+			t.Errorf("copied %s: %+v, want verified rows and a sha256 checksum", name, tr)
+		}
+	}
+	snapshot := func() map[string][]string {
+		out := map[string][]string{}
+		for _, name := range teamsTables {
+			rows, err := dst.Pool().Query(ctx, `SELECT row_to_json(t)::text FROM `+name+` t ORDER BY 1`)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			for rows.Next() {
+				var row string
+				if err := rows.Scan(&row); err != nil {
+					t.Fatalf("read %s: %v", name, err)
+				}
+				out[name] = append(out[name], row)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+		}
+		return out
+	}
+	s := db.NewStore(dst)
+	now := time.Now().UTC()
+	if err := s.WriteAccess(ctx, func(r store.Access) error {
+		m, err := r.Membership(ctx, 1, db.DefaultUser)
+		if err != nil {
+			return err
+		}
+		for d, session := range map[store.TokenDigest]store.AuthSession{
+			{0x41}: {UserID: db.DefaultUser, Audience: store.SessionBrowser, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+			{0x42}: {UserID: db.DefaultUser, Audience: store.SessionAgent, CreatedAt: now, ExpiresAt: now.Add(time.Hour), TeamID: &m.TeamID, MembershipGeneration: &m.Generation},
+		} {
+			if _, err := r.InsertSession(ctx, d, session); err != nil {
+				return err
+			}
+		}
+		_, err = r.InsertTeamInvite(ctx, store.TokenDigest{0x43}, store.TeamInvite{TeamID: 3, Role: store.TeamMember, IssuerUserID: db.DefaultUser,
+			Email: "restored@example.test", CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	transient := func() (sessions, grants int) {
+		if err := dst.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM auth_sessions), (SELECT count(*) FROM auth_grants)`).Scan(&sessions, &grants); err != nil {
+			t.Fatal(err)
+		}
+		return sessions, grants
+	}
+	if sessions, grants := transient(); sessions != 2 || grants != 1 {
+		t.Fatalf("issued after the copy: %d sessions, %d grants; want 2 and 1", sessions, grants)
+	}
+	before := snapshot()
+	if err := s.InvalidateRestoredAccess(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sessions, grants := transient(); sessions != 0 || grants != 0 {
+		t.Errorf("after the restore: %d sessions, %d grants; want none", sessions, grants)
+	}
+	if err := s.ReadAccess(ctx, func(r store.Access) error {
+		if _, err := r.ActiveTeamAgentSession(ctx, store.TokenDigest{0x42}, 1, now); !errors.Is(err, db.ErrNotFound) {
+			t.Errorf("team agent credential after the restore: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := snapshot()
+	for _, name := range teamsTables {
+		if !reflect.DeepEqual(before[name], after[name]) {
+			t.Errorf("restore changed %s: %d rows before, %d after", name, len(before[name]), len(after[name]))
+		}
+	}
+}

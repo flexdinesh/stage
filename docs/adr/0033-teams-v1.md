@@ -553,6 +553,19 @@ and in no team.
 | Create team, invite first admin | no | no | no | no | yes |
 | Remove Red's last admin | refused | refused | refused | refused | refused |
 
+**Landed in #910** ([teams-acceptance.md](../teams-acceptance.md)): the
+matrix above runs end to end with this cast. `TestTeamsIsolation` covers
+REST, SSE and push, with adapter call counts. `TestTeamsMatrixAcrossTransports`
+covers REST, CLI, both MCP transports and native SSE through the real
+process, on SQLite and Postgres. `TestTeamsUpgrade*` upgrades populated
+personal, setup-pending and shared databases from 0079 on both engines.
+Production controls pin `serve.Run` to legacy behavior. The only defect
+found were `ReconcileTeams` reporting success alongside a rolled-back
+error, and the phone task row cutting off its `private` mark; both are
+fixed. Nora and Ivan reach "no team" by removal, so they have
+a removal on record; their cells are unchanged. The listed platform gaps
+are #911's to close or accept.
+
 ### Preserved contracts
 
 Personal startup on the private socket, exact browser origin checks,

@@ -1281,6 +1281,16 @@ holds no policy: services (#889, #891) decide who may call what.
 - **Upgrade order.** 0080 then 0081 run in one startup. Rows written by
   legacy paths between 0081 and cutover keep working on the expanded schema
   and reach the default team at reconciliation.
+- **Upgrade proof (#910).** `TestTeamsUpgradeSQLite` and
+  `TestTeamsUpgradePostgres` (`checkTeamsUpgrade`) start populated
+  personal, setup-pending and claimed stores at 0079, migrate one version
+  at a time with legacy writes between steps, fail the reconciliation's
+  marker write (nothing is kept, and `ReconcileTeams` reports `false` with
+  the error), retry, then restart with nothing left to change. The
+  `TeamsRestoreKeepsDurable` contract case and `TestRoundTrip` show
+  `InvalidateRestoredAccess` dropping sessions, agent credentials and
+  invitations while teams, memberships, registrations, grants and scopes
+  stay. Map: [teams-acceptance.md](teams-acceptance.md).
 
 ## Team scopes
 
