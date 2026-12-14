@@ -44,6 +44,18 @@ test("product code uses the platform contract, not browser or host APIs", () => 
   assert.deepEqual(found, []);
 });
 
+test("a native host's team selection is reached only by the access observer", () => {
+  const found = [];
+  for (const file of files(src)) {
+    const rel = relative(src, file);
+    if (rel === join("platform", "index.ts") || rel === join("lib", "accessState.ts")) continue;
+    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      if (/\bhost\??\.teams\b|\bHostTeams\b|\bviewGeneration\b/.test(line)) found.push(`${rel}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
 test("every dropdown is the Combobox, never a native select", () => {
   const found = [];
   for (const file of files(src)) {

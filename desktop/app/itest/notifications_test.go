@@ -380,7 +380,7 @@ func noteID(tag string) string { return target.LocalID + "/" + tag }
 
 // clickPath is the path a click on a local notification opens.
 func (h *harness) clickPath(tag string) string {
-	server, path := h.svc.Target(noteID(tag))
+	server, _, path := h.svc.Target(noteID(tag))
 	if server != target.LocalID {
 		return "server " + server
 	}

@@ -203,7 +203,7 @@ func TestDesktopSharedServer(t *testing.T) {
 	var uploaded struct{ ID int64 }
 	decodeJSON(t, body, &uploaded)
 	asset := fmt.Sprintf("/api/attachments/%d", uploaded.ID)
-	scopedAsset := asset + "?" + url.Values{target.AttachmentTarget: {remote.AttachmentScope(l.State().AccountEpoch)}}.Encode()
+	scopedAsset := asset + "?" + url.Values{target.AttachmentTarget: {remote.AttachmentScope(l.State().AccountEpoch, 0)}}.Encode()
 	if code, h, image := a.do("GET", scopedAsset, nil, ""); code != 200 || image != string(pngBytes) || h.Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("authenticated attachment: %d", code)
 	}

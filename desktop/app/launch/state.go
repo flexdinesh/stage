@@ -113,6 +113,10 @@ type State struct {
 	ServerEpoch int `json:"serverEpoch"`
 	// AccountEpoch changes when the active server's session changes.
 	AccountEpoch int `json:"accountEpoch"`
+	// ViewGeneration is the active sign-in's team view (Teams v1), 0
+	// before the page selected through Teams; it changes on every
+	// selection and when the host ends a team (docs/desktop.md, Teams).
+	ViewGeneration uint64 `json:"viewGeneration"`
 	// Busy: a retry, start or restart is running.
 	Busy bool `json:"busy"`
 	// Dev: development run against a foreground dev server.

@@ -173,7 +173,7 @@ Go sets the verified canonical `Origin` on writes. The bridge and native HTTP
 clients reject upstream redirects. The same session authorizes webview API
 calls, attachments, event streams and that server's native notifications.
 
-Desktop attachment URLs include the active target and account generation.
+Desktop attachment URLs include the active target, account generation and team view generation ([Teams](#teams-v1)).
 The bridge serves them with `no-store`. Switching targets or accounts closes
 attachment windows and invalidates old attachment URLs on the shared scheme.
 
@@ -187,6 +187,51 @@ that server. On the active server the page drops its query, mutation and
 shared view state and remounts the account gate. Other saved servers retain their own sessions
 and alert state. Switching targets ends webview requests and resets the page,
 and each saved server can continue its own native notification stream.
+
+### Teams (v1)
+
+Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md),
+[team selection](api.md#team-selection)); until cutover (#911) that is
+test servers only. Personal desktop keeps its private socket, implicit
+login and team-free startup, and pre-Teams shared servers are unchanged:
+the page selects a team only when `/api/me` reports `instanceAdmin`, and
+nothing below happens before it does.
+
+Server selection and team selection are separate. `SwitchServer` picks a
+saved target; the team is chosen inside the page (#904's chooser and
+switcher) for that target's sign-in. Neither pairs this machine, stops the
+personal service or touches the worker.
+
+- **Selection.** The page passes the target and account generation it was
+  mounted for to `HostServices.teams` (`Desktop.TeamHint`,
+  `Desktop.SelectTeam`, `servers.go`). A call for another target, URL or
+  `accountEpoch` is refused as stale. `SelectTeam` checks, with the native
+  credential, the installation (`/api/auth/status`), the account
+  (`/api/me`) and the membership (`GET /api/teams/{id}`), then makes the
+  team (or none, the chooser) the sign-in's view and returns a fresh
+  `viewGeneration` (also in `HostState`). View generations increase across
+  every target and sign-in, so a stale one never matches.
+- **Saved team.** One team per sign-in, in its own owner-only file in
+  `sessions/` bound to the sign-in's opaque scope and the verified account,
+  never in MyGo or the page. A restart resumes it only after `TeamHint`
+  rechecks the account and membership; a refused one is forgotten. URL
+  edit, replaced installation, removal, sign-out, password change or 401
+  clear that sign-in's credential and team only.
+- **Requests.** The desktop transport adds `Stage-View: <generation>` to
+  requests, `stage-view=<generation>` to event streams and the generation
+  to the attachment scope. For a Teams sign-in the bridge forwards a scoped
+  route only with exactly one current view generation and exactly one
+  selector (`Stage-Team-Id` or `teamId`) naming the view's team, checked
+  after a stream's wait for the server too; otherwise `409 view_changed`,
+  `409 team_required` (no team selected) or `400 invalid_team`. Account,
+  bootstrap and team administration routes pass. The view tokens never
+  reach the server. A new view ends the old view's requests and streams and
+  closes attachment windows; its attachment URLs answer `410`.
+- **Team loss.** A `team-ended` stream event or a membership `403` purges
+  that team's native alerts, forgets the saved team and returns the view to
+  the chooser (`viewGeneration` increases); the page rechecks and shows
+  #904's lost screen, or selects the team again if it is still a member.
+  The sign-in stays (`AlertAccessEnded` is not called).
 
 ## Worker
 
@@ -268,14 +313,16 @@ active remote whose `publicUrl` it is); otherwise the URL's host.
 Native OS notifications come from the resident Go process (`alerts/`, shown through `notifications.go`), not the webview, so they keep working while the window is closed. The browser keeps Web Push; the desktop webview never uses the web Notification API or Web Push (its permission handler denies every permission request).
 
 - **Source.** `GET /api/notifications/stream` of **every saved server at once** (this machine's over its Unix socket, remotes over TCP, [api.md](api.md#get-apinotificationsstream)), each with `Last-Event-ID` set to its own stored cursor. Every launcher ready (first start, recovery, a new server: each `epoch`) reconnects that server's stream; with a remote active, this machine's socket comes from `stage service status --json` (read only, nothing started). A dropped stream retries with jittered backoff, 1 s to 30 s. A server without the stream (404, older than the app) is logged once and waited out until its next ready. Adding a server opens its stream; removing one closes its notifications and forgets its cursor.
+- **Teams.** A Teams sign-in's stream follows its saved team (`teamId`), the last one selected and verified on that server, rechecking the account and membership before each connection. Opaque `v1.` event ids are saved apart from the numeric cursor and sent back unchanged as `Last-Event-ID`; the numeric cursor still orders and dedupes rows. Another team never resumes this one's cursor, badge or shown notifications. `400 team_required` (several teams, none selected) waits for a selection. See [Teams](#teams-v1) for team loss.
 - **Shared access.** The notification stream requires a human session for the saved server. An `access-ended` event or HTTP 401/403 clears that server's cursor, badge, queued delivery and shown notifications. Its stream waits for sign-in. Replacing the session starts with a silent catch-up baseline. Network errors and server outages keep the existing cursor and use the usual reconnect backoff.
 - **What shows.** The event filter applies across devices, for the workspace in personal mode and for the signed-in account in shared mode. The desktop's own on/off is per installation (`notifications.json`), on by default. Only unread rows show.
 - **Foreground.** Window visible and focused on the row's server: no OS notification; the page's toasts show the row (same as the PWA). Otherwise (window hidden or unfocused, or another server's row) an OS notification. Each delivery of the active server (a live unread row, or a catch-up batch), shown or not, fires `notifications:delivered`, so the page refetches its inbox at once.
 - **Content.** Title, body, target and tier are the row's Web Push payload (`notify.PayloadFor`, one server function, [api.md](api.md#push-payload)): the title is the row's subject (task, tree, schedule or session title), the body the event label (Needs input, Failed, Ready to start, Task completed, Tree completed, Schedule started, Schedule skipped or Session finished), then the project and `on <machine>` for a machine other than the main one. With more than one server saved, the body starts with the server's name (`Studio: Needs input · stage`). The notification's group (macOS Notification Center thread) is the row's group tag, so each task, tree, schedule or session stacks on its own; the summary and test notifications use the app's own stack. The `quiet` tier (completions, ready, session finished, schedule started) shows without sound; `loud` and `normal` use the system sound. The notification ID is `<server id>/<group tag>` (`local/task-12`, `s-1a2b3c4d/session-<connectionId>:<externalSessionId>`; `<server id>/notification-<id>` for a row without one), so a newer event of a task, tree, schedule (`task-`, `tree-`, `schedule-` tags) or external session replaces its shown notification, and the same task number on two servers never collides. Server presence ([api.md](api.md#presence)) holds Web Push only; native notifications keep the foreground rule above. The page still reports the window's presence, so a focused desktop window holds pushes to the account's phones and browsers.
+- **Teams IDs and clicks.** A Teams stream's IDs add its team: `s-1a2b3c4d/t4/task-7`. A click on one switches to its saved server, rechecks that sign-in's installation, account and membership, then opens `/t/4/tasks/7`; a stale note (another sign-in or team than the stream's current one) or a failed recheck opens `/` (the chooser or saved team). The host never dials a host from a note or link.
 - **Clicks.** Switch to the notification's server, then show its task at `/tasks/<n>`, its tree at `/trees/<n>`, its schedule at `/schedules/<n>`, or the inbox at `/?inbox` for external sessions. Historical session/answer URLs are rejected and replaced from notification identity. The inbox opens the session in its harness. Settings/test notifications use `/settings`. macOS clicks after Quit relaunch the app; Linux clicks require a running app.
 - **Catch-up** (each connect of each server, after the replay). Rows up to the server's `latestId` at connect show only when unread, newer than the cursor and at most 15 min old: the newest per group (rows without one stay silent), at most 3, oldest first. The rest collapse into one "N more in Stage" ("Open notifications", led by the server's name with more than one server) that opens the inbox drawer (`/?inbox`). Older rows stay silent: inbox and badge only. First run (no cursor) and a reset or smaller database (`reset`, or `latestId` below the cursor) move the cursor to `latestId` silently. With the window in front or notifications off nothing shows; the cursor still advances.
 - **Cleanup.** Each server's `unread` snapshot closes that server's shown notifications whose group has no unread rows (read on any device) and its summary once none of its groups is unread; the first snapshot also closes earlier runs' notifications listed in its `shown` (macOS; a no-op on Linux). The page closes a task's or session's notification of the active server when its detail opens (`closeShown`), reconciles on focus and on each delivery (`syncShown`), and opening the drawer closes all of the active server's.
-- **Badge.** Go sums each server's snapshot `badge`, using the needs-input count for personal servers and the signed-in account's unread count (groups with unread events) for shared servers. It updates the Dock icon (macOS) or launcher entry (Linux docks that read the Unity launcher API) even while notifications are off. The server list shows needs-input counts for personal servers (`needsInput`, `servers:changed`).
+- **Badge.** Go sums each server's snapshot `badge` verified in that stream's current sign-in and team, using the needs-input count for personal servers and the signed-in account's unread count (groups with unread events) for shared servers. It updates the Dock icon (macOS) or launcher entry (Linux docks that read the Unity launcher API) even while notifications are off. The server list shows needs-input counts for personal servers (`needsInput`, `servers:changed`).
 - **Delivery.** One worker shows queued notifications in order, so a slow show never stalls the stream. A newer note for a queued ID replaces it. One show may wait up to 2 min (the first macOS prompt). A note whose group was read while it showed is closed at once. Losing or replacing access cancels delivery for that session and closes any notification that finishes showing afterward.
 
 The native sign-in owner supplies the notification stream's credentials through the Go-only `alerts.Service.SetSession(target, session)` hook. Supply an opaque ID unique to the sign-in and a request preparation function that verifies the installation and attaches its credential for that exact target. Restore the saved session before the stream starts to reuse its cursor. Pass an empty session on sign-out. `alerts.Config.AccessEnded` identifies the target and rejected session so the credential owner can forget a matching sign-in without affecting a newer one. [Shared access ADR](adr/0009-shared-access.md)
@@ -308,8 +355,9 @@ Settings, Notifications, `THIS DEVICE`: the platform's `notifications` with `cha
 | --- | --- |
 | `enabled` | the device toggle (default `true`) |
 | `denied` | the OS refused the last show (`blocked`) |
-| `servers.<id>.sessionScope` | fingerprint of the shared sign-in and target, used to resume only that sign-in's cursor |
+| `servers.<id>.sessionScope` | fingerprint of the shared sign-in, target and (Teams) team, used to resume only that sign-in's and team's cursor |
 | `servers.<id>.cursor` | that server's newest notification id handled; absent before its first connect |
+| `servers.<id>.replay` | Teams: the server's opaque event id of the last event handled, sent as `Last-Event-ID` instead of `cursor`; absent for numeric ids |
 | `servers.<id>.shown` | its IDs shown and not closed, oldest first, at most 50, so a later run can close stale ones |
 
 Missing: defaults (on, no cursors). Version 1 (`{"version":1,"enabled":true,"cursor":123,"denied":false,"shown":["task-7"]}`, one server) migrates to `servers.local` with its IDs unchanged (an earlier run's `task-7` still closes; a click on it opens this machine's server), and is written as version 2 at the next save. Corrupt or another version: logged, defaults, replaced on the next save.
@@ -344,7 +392,8 @@ The service's login startup is on by default: the `stage service start` that fir
 | `http(s)` | the default browser |
 | `t3code://threads/<env>/<thread>` | the OS (T3 app); if no handler opens it, the T3 web URL (`/api/harnesses/t3/status` `details.publicUrl` + `/<env>/<thread>`) in the browser |
 | `<identity>://tasks/<n>`, `trees/<n>`, `schedules/<n>`, `projects/<n>`, `connections/<c>/sessions/<id>` | shows the app at that page; a task or tree link keeps a valid `?entry=<n>` (that journal entry), other queries and fragments are dropped; a session page opens its owning task or says it is not tracked |
-| attachment images (`/api/attachments/<id>`, new tab) | a child window without bindings |
+| `<identity>://t/<team>/...` (Teams) | the same page inside that team on the active server; the page checks the membership first (another team asks to confirm, a team the account is not in is refused, [Teams](#teams-v1)) |
+| attachment images (`/api/attachments/<id>`, new tab, with its target scope and at most one `teamId`) | a child window without bindings |
 | anything else | refused and logged |
 
 - **Copied references** (Copy link, `Alt+C`): `STAGE_PUBLIC_URL` + path when the server has one (`/api/health` `publicUrl`), so the link opens anywhere; otherwise the installation's deep link, `stage://tasks/12`, `stage://trees/4`, `stage://schedules/7`, `stage://projects/3` or `stage://tasks/12?entry=45` for a journal note (`stage-dev://` for the developer identity). Never a `mygo://` origin. `stage show`, MCP `read_ref`, `GET /api/refs/resolve` and the app's ref chips parse all forms (`server/internal/refs`, `packages/app/src/lib/refs.ts`); task, tree, schedule, project, journal-note and scoped session links render as chips.
@@ -393,7 +442,7 @@ At runtime the shell follows the active server's app icon ([DESIGN.md](../DESIGN
 
 ## Verification
 
-See the PR and the plan's execution notes for the latest run. Covered without a webview: bridge policy and streaming (incl. a remote over TCP: Host, stripped `Cookie`/`Origin`/`Sec-Fetch-*`, the bridge's own page-origin check, switch cancels open streams, 503 mapping), the saved server list, launcher remote phases, switching and per-server epochs, launcher states against fake CLIs, URL policy (incl. notification click paths), the `alerts` unit tests against a scripted stream on a temp socket (preferences, first run, cursor and reset, reconnect and backoff, 404, catch-up, replace, foreground, off with badge, denial and recovery, cleanup, click targets, Linux settings command), a full local workflow through the bridge against a real `stage serve` with fake T3 and isolated data (create, start, read, stop, upload, attachment, notification stream, reconnect after a server restart, cancellation, deep link parsing by the CLI, zero TCP listeners), the notification stream integration test (`itest/notifications_test.go`: a real `stage serve`, the real `alerts` service and a recording sink; first run silent, live show and target, foreground, read elsewhere closes, global filter, reopen catch-up, 15 min window, server restart, database reset), multi-server notifications (two servers, badge sum, id collisions, version 1 migration), the app identity (`appidentity_test.go`: unchanged icon skipped, stale fetch after a switch dropped, failures only log, the icon fetch over a socket), and `itest/remote_test.go` (`TestDesktopRemote`: a real `stage serve --listen 127.0.0.1:<port>` on its own temp data dir next to a local one; switching both ways, unsafe methods over TCP through the bridge, a stream cut by a switch, notifications from both, Test connection incl. a refused hostname, remote down and back), the worker launcher against fake CLIs (`launch/worker_test.go`: the worker phase without any local socket or service call, no local probe with a remote active, public URL match, join and its undo paths, leave incl. `--local` and the local server starting again, login startup carried over by join and leave (`--no-login-startup`), restart, background at login, status mapping), and `itest/worker_test.go` (`TestDesktopWorker`: a real `stage serve --listen 127.0.0.1:<port>` with `STAGE_PUBLIC_URL` as the remote, a real pairing, `stage worker join`, a real foreground `stage worker run` standing in for the worker service (no systemd in the isolated environment), online, offline, restart, the main server's view of the machine, and `stage worker leave` removing it). Not verified here: the webview e2e, real systemd or launchd from the desktop, tray, Dock, Wayland vs X11, real OS notifications, and a real Mac.
+See the PR and the plan's execution notes for the latest run. Teams v1 (scripted upstreams, since the real server selects Teams only in its own tests until #911): `itest/teams_test.go` (`TestDesktopTeamSessions`: this machine personal, saved server X on teams 1 and 2, saved server Y with the same task id; view and team checks, stale views, a page stream, a slow request with a late 401 and an attachment cut by a team change, native streams per team, colliding note IDs, click rechecks, badge sum, revoked membership as team loss, restart resume and its recheck, sign-out and removal leaving the other server), `alerts/teams_test.go`, `bridge/teams_test.go`, the nav deep link and attachment cases, `ui/tests/adapters.test.mjs`, and in `@stage/app` `shared-access.test.mjs`, `host.test.mjs` and `boundaries.test.mjs`. Covered without a webview: bridge policy and streaming (incl. a remote over TCP: Host, stripped `Cookie`/`Origin`/`Sec-Fetch-*`, the bridge's own page-origin check, switch cancels open streams, 503 mapping), the saved server list, launcher remote phases, switching and per-server epochs, launcher states against fake CLIs, URL policy (incl. notification click paths), the `alerts` unit tests against a scripted stream on a temp socket (preferences, first run, cursor and reset, reconnect and backoff, 404, catch-up, replace, foreground, off with badge, denial and recovery, cleanup, click targets, Linux settings command), a full local workflow through the bridge against a real `stage serve` with fake T3 and isolated data (create, start, read, stop, upload, attachment, notification stream, reconnect after a server restart, cancellation, deep link parsing by the CLI, zero TCP listeners), the notification stream integration test (`itest/notifications_test.go`: a real `stage serve`, the real `alerts` service and a recording sink; first run silent, live show and target, foreground, read elsewhere closes, global filter, reopen catch-up, 15 min window, server restart, database reset), multi-server notifications (two servers, badge sum, id collisions, version 1 migration), the app identity (`appidentity_test.go`: unchanged icon skipped, stale fetch after a switch dropped, failures only log, the icon fetch over a socket), and `itest/remote_test.go` (`TestDesktopRemote`: a real `stage serve --listen 127.0.0.1:<port>` on its own temp data dir next to a local one; switching both ways, unsafe methods over TCP through the bridge, a stream cut by a switch, notifications from both, Test connection incl. a refused hostname, remote down and back), the worker launcher against fake CLIs (`launch/worker_test.go`: the worker phase without any local socket or service call, no local probe with a remote active, public URL match, join and its undo paths, leave incl. `--local` and the local server starting again, login startup carried over by join and leave (`--no-login-startup`), restart, background at login, status mapping), and `itest/worker_test.go` (`TestDesktopWorker`: a real `stage serve --listen 127.0.0.1:<port>` with `STAGE_PUBLIC_URL` as the remote, a real pairing, `stage worker join`, a real foreground `stage worker run` standing in for the worker service (no systemd in the isolated environment), online, offline, restart, the main server's view of the machine, and `stage worker leave` removing it). Not verified here: the webview e2e, real systemd or launchd from the desktop, tray, Dock, Wayland vs X11, real OS notifications, and a real Mac.
 
 ### Manual notification checks
 

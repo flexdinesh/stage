@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/flexdinesh/stage/desktop/app/target"
@@ -19,15 +20,25 @@ type Session struct {
 	// Prepare is called before each connection. The native credential owner
 	// verifies the installation ID for this target and attaches its Stage
 	// credential. Return ErrAccessEnded if the installation or session has
-	// changed. Other errors use the stream's usual retry policy.
+	// changed, and ErrTeamEnded if the account left Team. Other errors use
+	// the stream's usual retry policy.
 	Prepare func(*http.Request) error
+	// Team is the verified team (Teams v1) the stream follows, 0 for none
+	// (personal, pre-Teams or no team selected). The stream sends it as
+	// teamId; it is part of the scope, so another team never resumes this
+	// one's cursor, badge or shown notifications.
+	Team int64
 }
 
 func (a Session) scope(t target.Target) string {
 	if a.ID == "" {
 		return ""
 	}
-	digest := sha256.Sum256([]byte(t.BaseURL() + "\x00" + t.Socket + "\x00" + a.ID))
+	key := t.BaseURL() + "\x00" + t.Socket + "\x00" + a.ID
+	if a.Team != 0 {
+		key += "\x00team:" + strconv.FormatInt(a.Team, 10)
+	}
+	digest := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(digest[:])
 }
 
@@ -46,7 +57,7 @@ func (s *Service) SetSession(t target.Target, session Session) bool {
 	}
 	scope := session.scope(t)
 	sp := s.prefs.Servers[t.ID]
-	if st.session.ID == session.ID && (sp == nil || sp.SessionScope == scope) {
+	if st.session.ID == session.ID && st.session.Team == session.Team && (sp == nil || sp.SessionScope == scope) {
 		s.mu.Unlock()
 		return true
 	}
@@ -77,6 +88,26 @@ func (s *Service) endAccess(st *stream, gen uint64) {
 	s.accessChanged(countChanged, cleared, setBadge)
 	if s.cfg.AccessEnded != nil && sessionID != "" {
 		s.cfg.AccessEnded(t, sessionID)
+	}
+}
+
+// endTeam purges the scope of a team the account left (a team-ended event,
+// a membership 403) and waits for the credential owner to supply the
+// sign-in again, without that team. The sign-in itself stays.
+func (s *Service) endTeam(st *stream, gen uint64) {
+	s.mu.Lock()
+	if !st.current(gen) {
+		s.mu.Unlock()
+		return
+	}
+	t, sessionID, team := st.t, st.session.ID, st.session.Team
+	countChanged, cleared := s.clearAccessLocked(st)
+	st.awaitingAccess = true
+	setBadge := s.badgeLocked()
+	s.mu.Unlock()
+	s.accessChanged(countChanged, cleared, setBadge)
+	if s.cfg.TeamEnded != nil && sessionID != "" && team != 0 {
+		s.cfg.TeamEnded(t, sessionID, team)
 	}
 }
 
@@ -113,7 +144,7 @@ func (s *Service) clearAccessLocked(st *stream) (countChanged, cleared bool) {
 	st.summaryTags, st.unread, st.snapSeq = nil, nil, 0
 	st.session = Session{}
 	countChanged = st.hasBadge
-	st.badge, st.hasBadge = 0, false
+	st.badge, st.hasBadge, st.badgeScope = 0, false, ""
 	if len(s.pendingCloses) > 0 {
 		signal(s.queueWake)
 	}

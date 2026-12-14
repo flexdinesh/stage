@@ -1,5 +1,5 @@
-import type { HostServers, HostServices, HostState, HostWorkerControl } from "@stage/app/platform";
-import { INITIAL_STATE, type DesktopNative, type NativeServers, type NativeWorker } from "./native.ts";
+import type { HostServers, HostServices, HostState, HostTeamExpect, HostTeams, HostWorkerControl } from "@stage/app/platform";
+import { INITIAL_STATE, type DesktopNative, type NativeServers, type NativeTeams, type NativeWorker } from "./native.ts";
 
 /** Server switching over the shell's server calls and its servers:changed event. */
 export function desktopServers(native: NativeServers): HostServers {
@@ -23,6 +23,34 @@ export function desktopWorker(native: NativeWorker): HostWorkerControl {
   };
 }
 
+const viewKey = (e: HostTeamExpect) => JSON.stringify([e.targetId, e.targetUrl, e.accountEpoch]);
+const stateKey = (s: HostState) => viewKey({ targetId: s.target.id, targetUrl: s.target.url, accountEpoch: s.accountEpoch ?? 0 });
+
+/**
+ * Teams v1 selection over the shell's team calls. `view()` is the team view generation of the current target and
+ * account: the newest of the shell's state and this page's own selection, 0 before any (personal, pre-Teams).
+ */
+export function desktopTeams(native: NativeTeams, current: () => HostState): HostTeams & { view(): number } {
+  let selected = { key: "", generation: 0 };
+  return {
+    hint: async (expect) => {
+      const team = await native.teamHint(expect);
+      return team > 0 ? team : null;
+    },
+    async select(selection) {
+      const generation = await native.selectTeam({ ...selection, team: selection.team ?? 0 });
+      const key = viewKey(selection);
+      if (key !== selected.key || generation > selected.generation) selected = { key, generation };
+      return generation;
+    },
+    view() {
+      const state = current();
+      const shell = state.viewGeneration ?? 0;
+      return selected.key === stateKey(state) ? Math.max(shell, selected.generation) : shell;
+    },
+  };
+}
+
 /**
  * The connection state store over the shell's state events, plus the two login startup settings, navigation and (when the shell
  * has them) server switching and the worker.
@@ -31,7 +59,8 @@ export function desktopHost(
   native: DesktopNative,
   servers?: NativeServers,
   worker?: NativeWorker,
-): HostServices & { current(): HostState } {
+  teams?: NativeTeams,
+): HostServices & { current(): HostState; view(): number } {
   let state = INITIAL_STATE;
   const listeners = new Set<(s: HostState) => void>();
   const set = (next: HostState) => {
@@ -48,8 +77,10 @@ export function desktopHost(
     if (!seen) set(s);
   });
 
+  const selection = teams === undefined ? undefined : desktopTeams(teams, () => state);
   return {
     current: () => state,
+    view: () => selection?.view() ?? 0,
     connection: {
       current: () => state,
       subscribe(listener) {
@@ -71,6 +102,7 @@ export function desktopHost(
     },
     ...(servers === undefined ? {} : { servers: desktopServers(servers) }),
     ...(worker === undefined ? {} : { worker: desktopWorker(worker) }),
+    ...(selection === undefined ? {} : { teams: { hint: selection.hint, select: selection.select } }),
     onNavigate(listener) {
       const off = native.onNavigate(listener);
       void native.takeNavigation().then((path) => {

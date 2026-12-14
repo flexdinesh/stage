@@ -16,6 +16,7 @@ import type {
   NativeAppIdentity,
   NativeNotifications,
   NativeServers,
+  NativeTeams,
   NativeWorker,
 } from "./platform/native.ts";
 import { desktopNotifications } from "./platform/notifications.ts";
@@ -67,13 +68,18 @@ const nativeWorker: NativeWorker = {
   restartWorker: () => Desktop.restartWorker(),
 };
 
+const nativeTeams: NativeTeams = {
+  teamHint: (expect) => Desktop.teamHint(expect),
+  selectTeam: (selection) => Desktop.selectTeam(selection),
+};
+
 const nativeAppIdentity: NativeAppIdentity = {
   setAppIdentity: (iconVersion, name) => Desktop.setAppIdentity(iconVersion, name),
 };
 
-const host = desktopHost(native, nativeServers, nativeWorker);
+const host = desktopHost(native, nativeServers, nativeWorker, nativeTeams);
 const platform: Platform = {
-  transport: desktopTransport(undefined, host.current),
+  transport: desktopTransport(undefined, host.current, host.view),
   clipboard: desktopClipboard(native),
   links: desktopLinks(native, host.current),
   notifications: desktopNotifications(nativeNotifications),

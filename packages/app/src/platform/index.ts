@@ -257,6 +257,11 @@ export interface HostState {
   serverEpoch: number;
   /** Changes when the active server's native session changes. */
   accountEpoch?: number;
+  /**
+   * Teams v1: the active sign-in's team view generation (`HostTeams.select`), 0 or absent before the page selected.
+   * A higher value than the page's own selection means the host ended that view (the account left the team).
+   */
+  viewGeneration?: number;
   /** A retry, start or restart is running. */
   busy: boolean;
   /** Development run against a foreground dev server. */
@@ -359,6 +364,29 @@ export interface HostWorkerControl {
   restart(): Promise<void>;
 }
 
+/** The page view a team call belongs to: the target and account generation it was mounted for (`HostState`). */
+export interface HostTeamExpect {
+  targetId: string;
+  targetUrl: string;
+  accountEpoch: number;
+}
+
+/**
+ * Teams v1 selection held by a native host for the active server's sign-in. Server selection stays separate
+ * (`HostServers.switch`); neither pairs a machine or manages a service. Methods reject when `expect` no longer
+ * describes the active target and account (a stale view).
+ */
+export interface HostTeams {
+  /** The team this sign-in last selected, after the host rechecked the account and membership; null when none. */
+  hint(expect: HostTeamExpect): Promise<number | null>;
+  /**
+   * Makes a verified team (null: none, the chooser) this sign-in's view and returns the fresh view generation. The
+   * host ends the previous view's requests, streams and attachment windows, and refuses scoped requests of any other
+   * view. Its native notifications follow the selected team.
+   */
+  select(selection: HostTeamExpect & { team: number | null }): Promise<number>;
+}
+
 /** Host-owned services of a native shell. */
 export interface HostServices {
   connection: HostConnection;
@@ -374,6 +402,8 @@ export interface HostServices {
   servers?: HostServers;
   /** This machine as a worker of a remote server; absent when the host cannot run one. */
   worker?: HostWorkerControl;
+  /** Teams v1 selection the host enforces for a shared server's sign-in; absent where the page alone selects (browser). */
+  teams?: HostTeams;
   /** Paths the host asks the app to show (deep links, menu items). Returns an unsubscribe. */
   onNavigate(listener: (path: string) => void): () => void;
 }

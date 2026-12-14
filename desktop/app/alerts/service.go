@@ -99,6 +99,11 @@ type Config struct {
 	// The credential owner should clear its stored session only if the exact
 	// target and session ID still match. It must not block. Nil means no-op.
 	AccessEnded func(t target.Target, sessionID string)
+	// TeamEnded reports that the account of a native sign-in left the team
+	// its stream followed (Teams v1), after purging that team's alerts. The
+	// credential owner forgets that team only if the sign-in and team still
+	// match; the sign-in stays. It must not block. Nil means no-op.
+	TeamEnded func(t target.Target, sessionID string, team int64)
 	// RestoreSession supplies a saved sign-in before its target starts streaming.
 	RestoreSession func(target.Target) Session
 	// Now is the clock (default time.Now).
@@ -130,6 +135,9 @@ type queued struct {
 	// seq is the server's unread snapshot sequence when it was queued.
 	seq      uint64
 	delivery context.Context
+	// scope is the stream's session scope (sign-in and team) when queued;
+	// the note shows only while it is still the stream's scope.
+	scope string
 }
 
 // stream is one server's notification stream and its notifications.
@@ -155,7 +163,22 @@ type stream struct {
 	snapSeq        uint64
 	badge          int
 	hasBadge       bool
+	// badgeScope is the session scope the badge was verified in.
+	badgeScope string
 }
+
+// notePrefix is the OS notification ID prefix of st's rows: "<server>/",
+// with "t<team>/" after it while the stream follows a team (Teams v1), so
+// the same tag in two teams or on two servers never collides.
+func (st *stream) notePrefix() string {
+	if st.session.Team != 0 {
+		return st.id + "/t" + strconv.FormatInt(st.session.Team, 10) + "/"
+	}
+	return st.id + "/"
+}
+
+// noteKey is the OS notification ID of tag on st.
+func (st *stream) noteKey(tag string) string { return st.notePrefix() + tag }
 
 func (st *stream) current(gen uint64) bool { return st.gen == gen && st.ctx.Err() == nil }
 
@@ -493,7 +516,7 @@ func (s *Service) CloseShown(server, tag string) {
 		s.clearLocked(st)
 		s.prefs.server(server).Shown = []string{}
 	default:
-		id := noteKey(server, tag)
+		id := st.noteKey(tag)
 		closes = append(closes, id)
 		s.forgetLocked(st, id)
 		s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return q.note.ID == id })
@@ -526,34 +549,54 @@ func (s *Service) Sync(server string) {
 }
 
 // Target is where a click on notification id goes: the server it came
-// from ("" for the device's test note) and the app path there (see
-// Target). A version 1 ID without a server ("task-7") is this machine's.
-func (s *Service) Target(id string) (server, path string) {
+// from ("" for the device's test note), the team it was shown for (0 when
+// none; the caller rechecks membership before opening it) and the app
+// path there (see Target). A version 1 ID without a server ("task-7") is
+// this machine's. A note of another sign-in or team than the stream's
+// current one opens "/" on no server.
+func (s *Service) Target(id string) (server string, team int64, path string) {
 	if id == TestID {
-		return "", Target(id, nil)
+		return "", 0, Target(id, nil)
 	}
 	server, tag, ok := strings.Cut(id, "/")
 	if !ok {
 		server, tag = target.LocalID, id
 	}
+	if rest, ok := strings.CutPrefix(tag, "t"); ok {
+		if n, inner, ok := strings.Cut(rest, "/"); ok {
+			v, err := strconv.ParseInt(n, 10, 64)
+			if err != nil || v <= 0 {
+				return "", 0, "/"
+			}
+			team, tag = v, inner
+		}
+	}
 	known := map[string]string{}
 	s.mu.Lock()
-	if st := s.streams[server]; st != nil {
+	st := s.streams[server]
+	if st != nil && st.session.Team != team {
+		s.mu.Unlock()
+		return "", 0, "/"
+	}
+	if st != nil {
 		if n, ok := st.shown[id]; ok {
 			known[tag] = n.url
 		} else if st.awaitingAccess || st.session.ID != "" {
 			sp := s.prefs.Servers[server]
 			if sp == nil || sp.SessionScope != st.session.scope(st.t) || !slices.Contains(sp.Shown, id) {
 				s.mu.Unlock()
-				return "", "/"
+				return "", 0, "/"
 			}
 		} else if sp := s.prefs.Servers[server]; sp != nil && sp.SessionScope != "" {
 			s.mu.Unlock()
-			return "", "/"
+			return "", 0, "/"
 		}
+	} else if team != 0 {
+		s.mu.Unlock()
+		return "", 0, "/"
 	}
 	s.mu.Unlock()
-	return server, Target(tag, known)
+	return server, team, Target(tag, known)
 }
 
 // clearLocked forgets every shown notification of st.
@@ -581,7 +624,8 @@ func (s *Service) changed() {
 func (s *Service) badgeLocked() bool {
 	sum, known := 0, false
 	for _, st := range s.streams {
-		if st.hasBadge {
+		// Only a badge verified in the stream's current sign-in and team.
+		if st.hasBadge && st.badgeScope == st.session.scope(st.t) {
 			sum += st.badge
 			known = true
 		}
@@ -689,9 +733,6 @@ func (s *Service) delivered(server string, id int64) {
 	}
 }
 
-// noteKey is the OS notification ID of tag on server: "<server>/<tag>".
-func noteKey(server, tag string) string { return server + "/" + tag }
-
 // titleLocked prefixes a title with the server's name once more than one
 // server is followed.
 func (s *Service) bodyLocked(st *stream, body string) string {
@@ -705,7 +746,7 @@ func (s *Service) bodyLocked(st *stream, body string) string {
 // subject, body the event and where), the server's name leading the body
 // with more than one server, threaded by group, silent for the quiet tier.
 func (s *Service) noteLocked(st *stream, it Item) Note {
-	return Note{ID: noteKey(st.id, noteID(it)), Title: it.Title, Body: s.bodyLocked(st, it.Body), Group: it.Tag, Silent: it.Tier == TierQuiet}
+	return Note{ID: st.noteKey(noteID(it)), Title: it.Title, Body: s.bodyLocked(st, it.Body), Group: it.Tag, Silent: it.Tier == TierQuiet}
 }
 
 // enqueueLocked queues q for the worker; a queued note with the same ID is
@@ -714,6 +755,7 @@ func (s *Service) enqueueLocked(st *stream, q queued) {
 	q.server = st.id
 	q.seq = st.snapSeq
 	q.delivery = st.delivery
+	q.scope = st.session.scope(st.t)
 	for i := range s.queue {
 		if s.queue[i].note.ID == q.note.ID {
 			s.queue[i] = q
@@ -751,10 +793,11 @@ func (s *Service) worker() {
 		q := s.queue[0]
 		s.queue = s.queue[1:]
 		s.busy = true
+		current := s.scopeCurrentLocked(q)
 		s.mu.Unlock()
 
 		ctx, cancel := context.WithTimeout(q.delivery, showTimeout)
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && current {
 			s.record(q, s.cfg.Sink.Show(ctx, q.note))
 		}
 		cancel()
@@ -763,6 +806,16 @@ func (s *Service) worker() {
 		s.busy = false
 		s.mu.Unlock()
 	}
+}
+
+// scopeCurrentLocked reports whether a queued server note still belongs to
+// its stream's current sign-in and team.
+func (s *Service) scopeCurrentLocked(q queued) bool {
+	if q.server == "" {
+		return true
+	}
+	st := s.streams[q.server]
+	return st != nil && st.session.scope(st.t) == q.scope
 }
 
 // showNow shows n at a user gesture (Enable, Test).
@@ -783,7 +836,7 @@ func (s *Service) record(q queued, err error) {
 	saveNow, closeNow := false, false
 	s.mu.Lock()
 	switch {
-	case q.delivery != nil && q.delivery.Err() != nil:
+	case (q.delivery != nil && q.delivery.Err() != nil) || !s.scopeCurrentLocked(q):
 		closeNow = err == nil
 	case errors.Is(err, ErrDenied):
 		s.logf("show %s: %v", id, err)
@@ -802,7 +855,10 @@ func (s *Service) record(q queued, err error) {
 			break
 		}
 		st := s.streams[q.server]
-		tag := strings.TrimPrefix(id, q.server+"/")
+		tag := id
+		if st != nil {
+			tag = strings.TrimPrefix(id, st.notePrefix())
+		}
 		stale := st == nil || !s.prefs.Enabled ||
 			(isGroupTag(tag) && st.snapSeq > q.seq && !st.unread[tag])
 		if stale {
@@ -878,6 +934,17 @@ func (s *Service) loop(st *stream) {
 			s.endAccess(st, gen)
 			continue
 		}
+		if errors.Is(err, ErrTeamEnded) {
+			s.endTeam(st, gen)
+			continue
+		}
+		if errors.Is(err, errTeamRequired) {
+			s.logf("%s: %v; waiting for a team selection", st.id, err)
+			if !s.wait(st, gen, 0) {
+				return
+			}
+			continue
+		}
 		if errors.Is(err, errNoStream) {
 			s.mu.Lock()
 			first := !st.noStreamLogged
@@ -898,6 +965,15 @@ func (s *Service) loop(st *stream) {
 		}
 		backoff = min(backoff*2, s.cfg.MaxBackoff)
 	}
+}
+
+// opaqueID is an event id the server issued as an opaque cursor (Teams v1
+// `v1.` ids), "" for a numeric id, which Cursor already holds.
+func opaqueID(id string) string {
+	if _, err := strconv.ParseInt(id, 10, 64); err == nil || id == "" {
+		return ""
+	}
+	return id
 }
 
 // jitter is d plus up to half of d, at most max.
@@ -977,20 +1053,22 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 		return false, context.Canceled
 	}
 	session := st.session
-	var cursor *int64
+	var lastID string
 	var countChanged, cleared, setBadge bool
 	if sp := s.prefs.Servers[st.id]; sp != nil {
-		if sp.SessionScope != session.scope(t) {
+		switch {
+		case sp.SessionScope != session.scope(t):
 			countChanged, cleared = s.clearAccessLocked(st)
 			setBadge = s.badgeLocked()
-		} else if sp.Cursor != nil {
-			c := *sp.Cursor
-			cursor = &c
+		case sp.Replay != "":
+			lastID = sp.Replay
+		case sp.Cursor != nil:
+			lastID = strconv.FormatInt(*sp.Cursor, 10)
 		}
 	}
 	s.mu.Unlock()
 	s.accessChanged(countChanged, cleared, setBadge)
-	body, err := openStream(ctx, t, cursor, session)
+	body, err := openStream(ctx, t, lastID, session)
 	if err != nil {
 		return false, err
 	}
@@ -1005,12 +1083,17 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 		switch ev.Event {
 		case "access-ended":
 			return c.hello, ErrAccessEnded
+		case "team-ended":
+			if session.Team == 0 {
+				return c.hello, ErrAccessEnded
+			}
+			return c.hello, ErrTeamEnded
 		case "hello":
 			var h wireHello
 			if err := json.Unmarshal([]byte(ev.Data), &h); err != nil {
 				return c.hello, fmt.Errorf("hello: %w", err)
 			}
-			s.onHello(st, c, h)
+			s.onHello(st, c, h, ev.ID)
 		case "gap":
 			s.logf("%s stream skipped older rows (more than the replay limit)", st.id)
 		case "notification":
@@ -1022,7 +1105,7 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 			s.onNotification(st, c, Item{
 				ID: n.ID, Event: n.Event, CreatedAt: parseTime(n.CreatedAt), Read: n.Read,
 				Tag: n.Tag, Title: n.Title, Body: n.Body, URL: n.URL, Tier: n.Tier,
-			})
+			}, ev.ID)
 		case "unread":
 			var u wireUnread
 			if err := json.Unmarshal([]byte(ev.Data), &u); err != nil {
@@ -1039,7 +1122,7 @@ func (s *Service) run(ctx context.Context, st *stream, t target.Target, gen uint
 
 // onHello: without a cursor (first run), after a database reset or when
 // the server is behind the cursor, the cursor moves to latestId silently.
-func (s *Service) onHello(st *stream, c *conn, h wireHello) {
+func (s *Service) onHello(st *stream, c *conn, h wireHello, eventID string) {
 	s.mu.Lock()
 	if !st.current(c.gen) {
 		s.mu.Unlock()
@@ -1052,6 +1135,11 @@ func (s *Service) onHello(st *stream, c *conn, h wireHello) {
 		v := h.LatestID
 		sp.Cursor = &v
 	}
+	if replay := opaqueID(eventID); replay != sp.Replay {
+		// The server's position as its own opaque cursor; "" keeps Cursor.
+		sp.Replay = replay
+		moved = true
+	}
 	*c = conn{gen: c.gen, hello: true, liveFrom: h.LatestID, lastSeen: *sp.Cursor}
 	s.mu.Unlock()
 	if moved {
@@ -1059,9 +1147,17 @@ func (s *Service) onHello(st *stream, c *conn, h wireHello) {
 	}
 }
 
-func (s *Service) onNotification(st *stream, c *conn, it Item) {
+func (s *Service) onNotification(st *stream, c *conn, it Item, eventID string) {
 	if !c.hello || it.ID <= c.lastSeen {
 		return
+	}
+	if replay := opaqueID(eventID); replay != "" {
+		s.mu.Lock()
+		if st.current(c.gen) {
+			s.prefs.server(st.id).Replay = replay
+			s.markDirtyLocked()
+		}
+		s.mu.Unlock()
 	}
 	c.lastSeen = it.ID
 	if !c.caughtUp && it.ID <= c.liveFrom {
@@ -1121,7 +1217,7 @@ func (s *Service) finishCatchUp(st *stream, c *conn) {
 				st.summaryTags = append(st.summaryTags, it.Tag)
 			}
 			s.enqueueLocked(st, queued{
-				note: Note{ID: noteKey(st.id, SummaryID), Title: strconv.Itoa(len(summarized)) + " more in Stage", Body: s.bodyLocked(st, "Open notifications")},
+				note: Note{ID: st.noteKey(SummaryID), Title: strconv.Itoa(len(summarized)) + " more in Stage", Body: s.bodyLocked(st, "Open notifications")},
 				url:  "/?inbox",
 			})
 		}
@@ -1155,7 +1251,7 @@ func (s *Service) onUnread(st *stream, gen uint64, u wireUnread) {
 	countChanged := !st.hasBadge || st.badge != u.Badge
 	st.unread = set
 	st.snapSeq++
-	st.badge, st.hasBadge = u.Badge, true
+	st.badge, st.hasBadge, st.badgeScope = u.Badge, true, st.session.scope(st.t)
 	closes := s.reconcileLocked(st)
 	setBadge := s.badgeLocked()
 	s.mu.Unlock()
@@ -1176,7 +1272,7 @@ func (s *Service) onUnread(st *stream, gen uint64, u wireUnread) {
 // unread. It returns the IDs to close.
 func (s *Service) reconcileLocked(st *stream) []string {
 	set := st.unread
-	prefix := st.id + "/"
+	prefix := st.notePrefix()
 	stale := func(id string) bool {
 		tag := id
 		if strings.HasPrefix(id, prefix) {
@@ -1194,7 +1290,7 @@ func (s *Service) reconcileLocked(st *stream) []string {
 			s.forgetLocked(st, id)
 		}
 	}
-	summary := noteKey(st.id, SummaryID)
+	summary := st.noteKey(SummaryID)
 	if len(st.summaryTags) > 0 && !slices.ContainsFunc(st.summaryTags, func(t string) bool { return set[t] }) {
 		st.summaryTags = nil
 		s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return q.note.ID == summary })

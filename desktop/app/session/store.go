@@ -32,6 +32,9 @@ type slot struct {
 	credential
 	ctx    context.Context
 	cancel context.CancelFunc
+	// team and view are guarded by Store.mu (Teams v1).
+	team teamRecord
+	view *view
 }
 
 // Store keeps one credential per saved target. The slot pointer identifies
@@ -41,6 +44,11 @@ type Store struct {
 	dir     string
 	slots   map[string]*slot
 	changed func(target.Target)
+	// teamChanged runs after a team view or saved team changed.
+	teamChanged func(target.Target)
+	// views numbers team views across every target and sign-in, so a stale
+	// view generation never matches a later one.
+	views uint64
 }
 
 // Open uses an owner-only subdirectory. An empty dir is for in-memory and
@@ -105,7 +113,9 @@ func (s *Store) current(t target.Target) *slot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.slots[t.ID] == nil {
-		s.slots[t.ID] = newSlot(s.read(t.ID))
+		c := newSlot(s.read(t.ID))
+		c.team = s.readTeam(t.ID, c.Scope)
+		s.slots[t.ID] = c
 	}
 	return s.slots[t.ID]
 }
@@ -120,6 +130,8 @@ func (s *Store) replace(ctx context.Context, t target.Target, old *slot, c crede
 	}
 	err := s.persist(t.ID, c)
 	if err == nil || c.Value == "" {
+		// A new or ended sign-in never inherits the previous one's team.
+		err = errors.Join(err, s.persistTeam(t.ID, teamRecord{}))
 		old.cancel()
 		s.slots[t.ID] = newSlot(c)
 	}
@@ -150,7 +162,12 @@ func (s *Store) persist(id string, c credential) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.dir, ".session-*")
+	return writePrivate(s.dir, s.path(id), b)
+}
+
+// writePrivate replaces path atomically with an owner-only file.
+func writePrivate(dir, path string, b []byte) error {
+	f, err := os.CreateTemp(dir, ".session-*")
 	if err != nil {
 		return err
 	}
@@ -162,7 +179,7 @@ func (s *Store) persist(id string, c credential) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), s.path(id))
+	return os.Rename(f.Name(), path)
 }
 
 func removeFile(path string) error {

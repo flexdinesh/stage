@@ -139,6 +139,9 @@ func setup(h *host) bool {
 		log.Printf("stage desktop: session storage: %v", err)
 	}
 	h.api.Sessions = sessions
+	if sessions != nil {
+		sessions.OnTeamChanged(h.teamChanged)
+	}
 	h.alerts = alerts.New(alerts.Config{
 		PrefsPath: filepath.Join(h.userData, "notifications.json"),
 		Sink:      mygoSink{},
@@ -153,6 +156,15 @@ func setup(h *host) bool {
 				go func() {
 					if err := sessions.AlertAccessEnded(t, id); err != nil {
 						log.Printf("stage desktop: clear session: %v", err)
+					}
+				}()
+			}
+		},
+		TeamEnded: func(t target.Target, id string, team int64) {
+			if sessions != nil {
+				go func() {
+					if err := sessions.AlertTeamEnded(t, id, team); err != nil {
+						log.Printf("stage desktop: forget team: %v", err)
 					}
 				}()
 			}

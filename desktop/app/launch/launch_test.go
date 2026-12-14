@@ -291,7 +291,7 @@ func TestStateJSON(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"phase", "step", "title", "message", "fix", "command", "problems", "logTail", "app", "server", "foreground", "versionSkew", "target", "epoch", "serverEpoch", "accountEpoch", "busy", "dev", "worker"}
+	want := []string{"phase", "step", "title", "message", "fix", "command", "problems", "logTail", "app", "server", "foreground", "versionSkew", "target", "epoch", "serverEpoch", "accountEpoch", "viewGeneration", "busy", "dev", "worker"}
 	if len(m) != len(want) {
 		t.Fatalf("fields %v, want %v", m, want)
 	}

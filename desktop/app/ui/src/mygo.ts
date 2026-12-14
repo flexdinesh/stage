@@ -144,6 +144,12 @@ export interface State {
   serverEpoch: number;
   /** AccountEpoch changes when the active server's session changes. */
   accountEpoch: number;
+  /**
+   * ViewGeneration is the active sign-in's team view (Teams v1), 0
+   * before the page selected through Teams; it changes on every
+   * selection and when the host ends a team (docs/desktop.md, Teams).
+   */
+  viewGeneration: number;
   /** Busy: a retry, start or restart is running. */
   busy: boolean;
   /** Dev: development run against a foreground dev server. */
@@ -168,6 +174,24 @@ export interface Target {
    * the local one.
    */
   url: string;
+}
+
+/**
+ * TeamExpect names the page view a team call belongs to: the target and
+ * account generation the page was mounted for.
+ */
+export interface TeamExpect {
+  targetId: string;
+  targetUrl: string;
+  accountEpoch: number;
+}
+
+/** TeamSelection is a verified team (0: none, the chooser) for that view. */
+export interface TeamSelection {
+  targetId: string;
+  targetUrl: string;
+  accountEpoch: number;
+  team: number;
 }
 
 /**
@@ -324,6 +348,15 @@ export const Desktop = {
     return call("Desktop.Retry");
   },
   /**
+   * SelectTeam makes a verified team (0: none) the page's view of the active
+   * server's sign-in and returns the new view generation; requests of older
+   * views end. A selection for another target or account is refused. It
+   * never pairs this machine or manages a service.
+   */
+  selectTeam(s: TeamSelection): Promise<number> {
+    return call("Desktop.SelectTeam", s);
+  },
+  /**
    * Servers lists the Stage servers: this machine first, then the saved
    * remotes, with the active one and each one's needs-input count.
    */
@@ -388,6 +421,14 @@ export const Desktop = {
    */
   takeNavigation(): Promise<string> {
     return call("Desktop.TakeNavigation");
+  },
+  /**
+   * TeamHint is the team the active server's sign-in last selected (Teams
+   * v1), after checking that it is still that account's and a membership;
+   * 0 when none. Only a Teams v1 page asks.
+   */
+  teamHint(e: TeamExpect): Promise<number> {
+    return call("Desktop.TeamHint", e);
   },
   /** TestNotification shows a test notification on this device. */
   testNotification(): Promise<void> {

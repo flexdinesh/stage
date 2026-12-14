@@ -53,6 +53,18 @@ test("the access and cache scope changes with the desktop target or account befo
   assert.equal(hostAccessScope(second), hostAccessScope({ ...second, phase: "ready", serverEpoch: 1 }));
 });
 
+test("a team view change keeps the access gate mounted; a switch to another saved server or account remounts it", () => {
+  const x = state({ target: { id: "s-x", url: "https://x.test" }, accountEpoch: 1, viewGeneration: 4 });
+  // The page's own selections and a host-ended team change only the view generation: the access observer stays and
+  // retires that team's session itself (lib/accessState.ts), so its account, selection and chooser survive.
+  assert.equal(hostAccessScope(x), hostAccessScope({ ...x, viewGeneration: 9 }));
+  const y = state({ target: { id: "s-y", url: "https://y.test" }, accountEpoch: 1, viewGeneration: 0 });
+  assert.notEqual(hostAccessScope(x), hostAccessScope(y));
+  assert.notEqual(hostAccessScope(x), hostAccessScope({ ...x, accountEpoch: 2, viewGeneration: 0 }));
+  const local = state({ target: { id: "local", url: "" }, accountEpoch: 0 });
+  assert.notEqual(hostAccessScope(local), hostAccessScope(x));
+});
+
 test("starting steps progress in order", () => {
   assert.deepEqual(steps(state({ step: "service" })), ["active", "idle", "idle"]);
   assert.deepEqual(steps(state({ step: "server" })), ["ok", "active", "idle"]);

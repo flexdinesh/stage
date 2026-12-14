@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"log"
+	"strconv"
+	"time"
 
 	"github.com/flexdinesh/stage/desktop/app/launch"
+	"github.com/flexdinesh/stage/desktop/app/session"
 	"github.com/flexdinesh/stage/desktop/app/target"
 )
 
@@ -125,16 +128,102 @@ func (h *host) switchTo(id string) error {
 }
 
 // clickNotification shows a notification's target: its server first
-// (switching when another one is active), then its page.
+// (switching when another one is active), then its page. A note shown for
+// a team (Teams v1) opens inside that team only after its saved server's
+// sign-in still verifies the installation, account and membership; a
+// stale or unverifiable one opens "/" (the team chooser or the saved
+// team's Dashboard). No host from the note is ever dialed.
 func (h *host) clickNotification(id string) {
-	server, path := h.alerts.Target(id)
+	server, team, path := h.alerts.Target(id)
 	if server != "" && server != h.activeID() {
 		if err := h.switchTo(server); err != nil {
 			log.Printf("stage desktop: notification %s: switch to %s: %v", id, server, err)
-			path = "/"
+			h.navigate("/")
+			return
 		}
 	}
-	h.navigate(path)
+	if team == 0 {
+		h.navigate(path)
+		return
+	}
+	t, ok := h.servers.Get(server)
+	if ok && server == target.LocalID {
+		t = h.l.LocalTarget()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if !ok || h.api.Sessions == nil || h.api.Sessions.CheckTeam(ctx, t, team) != nil || h.activeID() != server {
+			log.Printf("stage desktop: notification %s: team %d is not available; opening the chooser", id, team)
+			h.navigate("/")
+			return
+		}
+		h.navigate("/t/" + strconv.FormatInt(team, 10) + path)
+	}()
+}
+
+// teamChanged follows a team view or saved team change of t's sign-in:
+// its notification stream follows the saved team, and the page showing t
+// learns the new view generation (old attachment windows close).
+func (h *host) teamChanged(t target.Target) {
+	if h.alerts != nil && h.api.Sessions != nil {
+		h.alerts.SetSession(t, h.api.Sessions.AlertSession(t))
+	}
+	if h.l != nil && h.api.Target().Same(t) {
+		h.closeAttachments()
+		h.l.ViewChanged(t, h.api.Sessions.View(t).Generation)
+	}
+}
+
+// TeamExpect names the page view a team call belongs to: the target and
+// account generation the page was mounted for.
+type TeamExpect struct {
+	TargetID     string `json:"targetId"`
+	TargetURL    string `json:"targetUrl"`
+	AccountEpoch int    `json:"accountEpoch"`
+}
+
+// TeamSelection is a verified team (0: none, the chooser) for that view.
+type TeamSelection struct {
+	TeamExpect
+	Team int64 `json:"team"`
+}
+
+// expected is the active shared target when e still describes it.
+func (h *host) expected(e TeamExpect) (target.Target, error) {
+	if h.l == nil || h.api.Sessions == nil {
+		return target.Target{}, errNotRunning
+	}
+	t := h.api.Target()
+	st := h.l.State()
+	if t.IsZero() || t.ID != e.TargetID || t.URL != e.TargetURL || st.Target.ID != t.ID ||
+		st.AccountEpoch != e.AccountEpoch || st.Server == nil || !st.Server.SharedAccess {
+		return target.Target{}, session.ErrStale
+	}
+	return t, nil
+}
+
+// TeamHint is the team the active server's sign-in last selected (Teams
+// v1), after checking that it is still that account's and a membership;
+// 0 when none. Only a Teams v1 page asks.
+func (d *Desktop) TeamHint(ctx context.Context, e TeamExpect) (int64, error) {
+	t, err := d.h.expected(e)
+	if err != nil {
+		return 0, err
+	}
+	return d.h.api.Sessions.Hint(ctx, t)
+}
+
+// SelectTeam makes a verified team (0: none) the page's view of the active
+// server's sign-in and returns the new view generation; requests of older
+// views end. A selection for another target or account is refused. It
+// never pairs this machine or manages a service.
+func (d *Desktop) SelectTeam(ctx context.Context, s TeamSelection) (uint64, error) {
+	t, err := d.h.expected(s.TeamExpect)
+	if err != nil {
+		return 0, err
+	}
+	return d.h.api.Sessions.Select(ctx, t, s.Team)
 }
 
 // Servers lists the Stage servers: this machine first, then the saved

@@ -561,3 +561,122 @@ test("demoting yourself updates this view's role at once without remounting; ano
   assert.deepEqual(a.last().step, { kind: "lost", team: { ...RED, role: "member" } });
   assert.deepEqual(a.last().teams.memberships, [BLUE]);
 });
+
+/** A native host (desktop) that holds the team selection of its sign-in: every hint and selection is logged. */
+function withHost(world, { hint = null, refuse = false } = {}) {
+  delete world.platform.sessionLifecycle;
+  const listeners = new Set();
+  const host = {
+    hints: [],
+    selects: [],
+    refuse,
+    generation: 0,
+    state: { target: { id: "s-x", name: "X", kind: "remote", url: "https://x.test" }, accountEpoch: 3, viewGeneration: 0 },
+    publish(next) {
+      host.state = next;
+      for (const listener of listeners) listener(next);
+    },
+    /** The host ends the view (a team-ended stream event): a newer generation the page did not ask for. */
+    end() {
+      host.generation++;
+      host.publish({ ...host.state, viewGeneration: host.generation });
+    },
+  };
+  world.platform.host = {
+    connection: { current: () => host.state, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } },
+    teams: {
+      async hint(expect) { host.hints.push(expect); return hint; },
+      async select(selection) {
+        host.selects.push(selection);
+        if (host.refuse) throw new Error("Stage changed the server or account. Try again.");
+        host.generation++;
+        host.state = { ...host.state, viewGeneration: host.generation };
+        return host.generation;
+      },
+    },
+    onNavigate: () => () => {},
+  };
+  return host;
+}
+
+const EXPECT = { targetId: "s-x", targetUrl: "https://x.test", accountEpoch: 3 };
+
+test("a desktop host resumes its saved team after a restart and holds each selection before work mounts", async (t) => {
+  const { world } = teamsWorld();
+  const host = withHost(world, { hint: 5 });
+  const mounted = [];
+  const observer = observeAccess(world.api, world.platform, (view) => {
+    if (view.kind === "signed_in") mounted.push(host.selects.length);
+  }, { location: () => "/" });
+  t.after(() => observer.close());
+  await tick();
+  await tick();
+  assert.deepEqual(host.hints, [EXPECT]);
+  assert.deepEqual(host.selects, [{ ...EXPECT, team: 5 }]);
+  assert.deepEqual(mounted, [1], "the host's view is the team's before its session mounts");
+
+  observer.switchTeam(2);
+  await tick();
+  await tick();
+  assert.deepEqual(host.selects.at(-1), { ...EXPECT, team: 2 });
+});
+
+test("choosing, losing or having no team tells the host there is none", async (t) => {
+  const { world } = teamsWorld();
+  const host = withHost(world);
+  const { last, observer } = observe(t, world, "/tasks/15");
+  await tick();
+  await tick();
+  assert.equal(last().step.kind, "choose");
+  assert.deepEqual(host.selects, [{ ...EXPECT, team: null }]);
+  observer.chooseTeam(2);
+  await tick();
+  await tick();
+  assert.deepEqual(last().team, RED);
+  assert.deepEqual(host.selects.map((s) => s.team), [null, 2]);
+});
+
+test("a host that refuses a stale selection mounts no work", async (t) => {
+  const { world } = teamsWorld({ memberships: [BLUE] });
+  withHost(world, { refuse: true });
+  const { views, last } = observe(t, world);
+  await tick();
+  await tick();
+  assert.equal(last().kind, "teams");
+  assert.equal(last().step.kind, "failed");
+  assert.ok(!views.some((v) => v.kind === "signed_in"));
+});
+
+test("when the host ends the team view, the page rechecks: a removed team is lost, a kept one is selected again", async (t) => {
+  const removed = teamsWorld();
+  const host = withHost(removed.world, { hint: 5 });
+  const first = observe(t, removed.world);
+  await tick();
+  await tick();
+  const blue = first.last();
+  assert.deepEqual(blue.team, BLUE);
+  removed.world.memberships = [RED];
+  host.end();
+  await tick();
+  await tick();
+  assert.deepEqual(first.last().step, { kind: "lost", team: BLUE });
+  assert.equal(host.selects.at(-1).team, null);
+
+  const kept = teamsWorld();
+  const again = withHost(kept.world, { hint: 5 });
+  const second = observe(t, kept.world);
+  await tick();
+  await tick();
+  const view = second.last();
+  again.end();
+  await tick();
+  await tick();
+  assert.equal(second.last().session, view.session, "still a member: the view stays");
+  assert.deepEqual(again.selects.map((s) => s.team), [5, 5]);
+
+  // Another target's or account's state belongs to the next mount, not this view.
+  const checks = kept.calls.length;
+  again.publish({ ...again.state, accountEpoch: 4, viewGeneration: 99 });
+  await tick();
+  assert.equal(kept.calls.length, checks);
+});

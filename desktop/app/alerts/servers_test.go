@@ -153,10 +153,10 @@ func TestTwoServers(t *testing.T) {
 	if !strings.HasPrefix(bodies["local/task-7"], "Needs input | This machine: ") || !strings.HasPrefix(bodies["s-box/task-7"], "Needs input | Box: ") {
 		t.Errorf("notes %v", bodies)
 	}
-	if server, path := m.svc.Target("s-box/task-7"); server != "s-box" || path != "/tasks/7" {
+	if server, _, path := m.svc.Target("s-box/task-7"); server != "s-box" || path != "/tasks/7" {
 		t.Errorf("Target = %q %q", server, path)
 	}
-	if server, path := m.svc.Target("task-3"); server != target.LocalID || path != "/tasks/3" {
+	if server, _, path := m.svc.Target("task-3"); server != target.LocalID || path != "/tasks/3" {
 		t.Errorf("v1 Target = %q %q", server, path)
 	}
 
@@ -260,7 +260,7 @@ func TestMigrationV1(t *testing.T) {
 		t.Fatalf("saved %s", b)
 	}
 	// A click on the earlier run's notification goes to this machine.
-	if server, p := svc.Target("task-5"); server != target.LocalID || p != "/tasks/5" {
+	if server, _, p := svc.Target("task-5"); server != target.LocalID || p != "/tasks/5" {
 		t.Errorf("Target %q %q", server, p)
 	}
 }

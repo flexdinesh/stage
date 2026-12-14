@@ -42,8 +42,12 @@ type ServerPrefs struct {
 	// SessionScope binds the persisted state to the target and sign-in.
 	SessionScope string `json:"sessionScope,omitempty"`
 	// Cursor is the last notification id handled; nil before the first
-	// hello.
+	// hello. It orders and dedupes rows.
 	Cursor *int64 `json:"cursor,omitempty"`
+	// Replay is the server's opaque event id (Teams v1 `v1.` cursors) of
+	// the last event handled in SessionScope, sent back unchanged as
+	// Last-Event-ID; "" sends Cursor instead.
+	Replay string `json:"replay,omitempty"`
 	// Shown are notification IDs shown and not yet closed, oldest first,
 	// at most 50, so a later run can close stale ones (version 1 IDs keep
 	// their bare form, "task-7").
@@ -64,7 +68,7 @@ func DefaultPrefs() Prefs {
 }
 
 func (sp *ServerPrefs) clone() *ServerPrefs {
-	out := &ServerPrefs{SessionScope: sp.SessionScope, Shown: slices.Clone(sp.Shown)}
+	out := &ServerPrefs{SessionScope: sp.SessionScope, Replay: sp.Replay, Shown: slices.Clone(sp.Shown)}
 	if sp.Cursor != nil {
 		c := *sp.Cursor
 		out.Cursor = &c

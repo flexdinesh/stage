@@ -11,13 +11,29 @@ import (
 )
 
 // AlertSession supplies the exact sign-in that owns a server's native
-// notification cursor, including after a desktop restart.
+// notification cursor, including after a desktop restart, and (Teams v1)
+// the team it last selected. Each connection rechecks the installation
+// and, for a team, the account and its membership first.
 func (s *Store) AlertSession(t target.Target) alerts.Session {
 	c := s.current(t)
+	s.mu.Lock()
+	team := c.team
+	s.mu.Unlock()
 	if c.Value == "" || c.Binding.Endpoint != endpoint(t) {
 		return alerts.Session{}
 	}
-	return alerts.Session{ID: c.Scope, Prepare: func(r *http.Request) error {
+	return alerts.Session{ID: c.Scope, Team: team.Team, Prepare: func(r *http.Request) error {
+		if team.Team != 0 {
+			account, err := s.verifyTeam(r.Context(), t, c, team.Team)
+			switch {
+			case errors.Is(err, errUnauthorized), errors.Is(err, errAccessChanged):
+				return alerts.ErrAccessEnded
+			case errors.Is(err, ErrTeamForbidden), err == nil && account != team.Account:
+				return alerts.ErrTeamEnded
+			case err != nil:
+				return err
+			}
+		}
 		if c.ctx.Err() != nil {
 			return alerts.ErrAccessEnded
 		}
@@ -43,6 +59,11 @@ func (s *Store) AlertSession(t target.Target) alerts.Session {
 		*r = *r.WithContext(ctx)
 		return nil
 	}}
+}
+
+// AlertTeamEnded forgets the team a stream of sign-in id lost.
+func (s *Store) AlertTeamEnded(t target.Target, id string, team int64) error {
+	return s.TeamEnded(t, id, team)
 }
 
 // AlertAccessEnded discards only the sign-in rejected by this stream.
