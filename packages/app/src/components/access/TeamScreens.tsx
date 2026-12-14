@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { TeamMembership } from "../../api/types.ts";
 import type { TeamStep, Teams } from "../../lib/accessState.ts";
+import { TEAM_ROLE_LABEL } from "../../lib/invitation.ts";
 import { useApi } from "../../platform/context.tsx";
 import { IconArrowRight } from "../icons.tsx";
 import { Alert, Button, Muted, RowButton, SkeletonRows } from "../ui.tsx";
@@ -30,7 +31,7 @@ export function TeamList({ teams, current, onPick, label = "Teams" }: {
             >
               <span className="min-w-0 flex-1 truncate text-body font-medium">{team.name}</span>
               {selected ? <span className="shrink-0 font-mono text-meta text-fg">current</span> : null}
-              <span className="w-14 shrink-0 text-right font-mono text-meta text-muted">{team.role}</span>
+              <span className="shrink-0 text-right font-mono text-meta text-muted">{TEAM_ROLE_LABEL[team.role]}</span>
             </RowButton>
           </li>
         );
@@ -44,8 +45,8 @@ function AccountActions({ instanceAdmin, onSignOut, signingOut }: { instanceAdmi
     <div className="mt-2 flex flex-col gap-3 border-t border-line pt-4">
       {instanceAdmin ? (
         <Muted>
-          <span className="font-mono text-meta text-fg">instance admin</span>{" "}
-          You can create teams and invite their first admins. It gives no access to a team's work.
+          <span className="font-mono text-meta text-fg">Instance Admin</span>{" "}
+          You can create teams and invite their first Team Admins. It gives no access to a team's work.
         </Muted>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
@@ -53,8 +54,8 @@ function AccountActions({ instanceAdmin, onSignOut, signingOut }: { instanceAdmi
           Account <IconArrowRight size={12} />
         </Link>
         {instanceAdmin ? (
-          <Link to="/admin/people" className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
-            Administration <IconArrowRight size={12} />
+          <Link to="/admin/teams" className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
+            Instance Admin <IconArrowRight size={12} />
           </Link>
         ) : null}
         <Button small variant="ghost" className="ml-auto" busy={signingOut} onClick={onSignOut}>Sign out</Button>

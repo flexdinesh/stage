@@ -1,5 +1,6 @@
 import type {
   AccessStatus, Account, AppIcon, AppIconSettings, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
+  IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
@@ -248,6 +249,36 @@ export function createApi(transport: Transport) {
     invite: (email: string) => apiFetch<IssuedLink>("/admin/invitations", post({ email })),
     replaceInvite: (id: number) => apiFetch<IssuedLink>(`/admin/invitations/${id}/replace`, post()),
     revokeInvite: (id: number) => apiSend(`/admin/invitations/${id}`, del),
+    /**
+     * Teams v1: accepts an invitation addressed to the signed-in account and returns the new membership (unchecked JSON;
+     * parse with lib/teamScope.ts). 403 grant_unavailable when it is unusable or addressed to another account.
+     */
+    acceptTeamInvite: (token: string) => apiFetch<unknown>("/auth/invite/accept", post({ token })),
+    /** Teams v1 team administration (team admins of `teamId` only; the team travels in the path, never a header). */
+    teamMembers: (teamId: number) => apiFetch<TeamMember[]>(`/teams/${teamId}/members`),
+    /** 409 last_team_admin when it would leave the team without an active Team Admin. */
+    setMemberRole: (teamId: number, userId: number, role: TeamRole) =>
+      apiFetch<TeamMembershipChange>(`/teams/${teamId}/members/${userId}`, patch({ role })),
+    /** Ends one membership; the account and its other memberships remain. 409 last_team_admin as above. */
+    removeMember: (teamId: number, userId: number) => apiSend(`/teams/${teamId}/members/${userId}`, del),
+    teamInvitations: (teamId: number, limit: number, beforeId?: number) =>
+      apiFetch<TeamInvitation[]>(`/teams/${teamId}/invitations${toQuery({ limit, beforeId })}`),
+    inviteTeamMember: (teamId: number, email: string, role: TeamRole) =>
+      apiFetch<IssuedTeamInvite>(`/teams/${teamId}/invitations`, post({ email, role })),
+    replaceTeamInvite: (teamId: number, id: number) => apiFetch<IssuedTeamInvite>(`/teams/${teamId}/invitations/${id}/replace`, post()),
+    revokeTeamInvite: (teamId: number, id: number) => apiSend(`/teams/${teamId}/invitations/${id}`, del),
+    /** Teams v1 instance administration (instance admins only; no team access). Newest first. */
+    adminTeams: (limit: number, beforeId?: number) => apiFetch<TeamSummary[]>(`/admin/teams${toQuery({ limit, beforeId })}`),
+    createTeam: (name: string) => apiFetch<TeamSummary>("/admin/teams", post({ name })),
+    /** A not-yet-activated team's invitation history (403 team_forbidden once it has had a membership). */
+    firstAdminInvitations: (teamId: number, limit: number, beforeId?: number) =>
+      apiFetch<TeamInvitation[]>(`/admin/teams/${teamId}/first-admin-invitations${toQuery({ limit, beforeId })}`),
+    /** Always a Team Admin invitation. 409 account_conflict when the team is activated or the address has an open invitation. */
+    inviteFirstAdmin: (teamId: number, email: string) =>
+      apiFetch<IssuedTeamInvite>(`/admin/teams/${teamId}/first-admin-invitations`, post({ email })),
+    replaceFirstAdminInvite: (teamId: number, id: number) =>
+      apiFetch<IssuedTeamInvite>(`/admin/teams/${teamId}/first-admin-invitations/${id}/replace`, post()),
+    revokeFirstAdminInvite: (teamId: number, id: number) => apiSend(`/admin/teams/${teamId}/first-admin-invitations/${id}`, del),
     ...harnessCalls(apiFetch, ""),
     /** A remote machine's harness setup, driven through its worker. */
     forMachine: (id: number): HarnessApi => harnessCalls(apiFetch, `/machines/${id}`),

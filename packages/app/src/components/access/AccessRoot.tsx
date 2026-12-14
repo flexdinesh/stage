@@ -5,7 +5,7 @@ import { CHECKING, observeAccess, type Access, type AccessObserver } from "../..
 import { splitTeamPath, teamBasename } from "../../lib/teamScope.ts";
 import { useApi, usePlatform } from "../../platform/context.tsx";
 import { createWorkRouter, requestHome, takeHomeRequest, type WorkRouter } from "../../router.tsx";
-import { AccessContext, type AccessControls } from "./SessionContext.ts";
+import { AccessContext, GrantHoldContext, type AccessControls, type GrantHold, type HeldGrant } from "./SessionContext.ts";
 import { TeamPromptScreen } from "./TeamScreens.tsx";
 
 /** The router a view needs: one per mounted team (by generation), else one bare router for every other state. */
@@ -76,7 +76,17 @@ export function AccessRoot() {
     confirmSwitch: () => observer.current?.confirmSwitch(),
     dismiss: () => observer.current?.dismiss(),
     retry: () => observer.current?.retry(),
+    join: (id) => void observer.current?.join(id),
   }), []);
+
+  const [held, setHeld] = useState<HeldGrant | null>(null);
+  const holdActions = useMemo<Omit<GrantHold, "held">>(() => ({
+    capture: (kind, token) => setHeld({ kind, token, joined: null, released: false }),
+    markJoined: (joined) => setHeld((current) => current === null ? null : { ...current, joined }),
+    release: () => setHeld((current) => current === null ? null : { ...current, token: "", released: true }),
+    forget: () => setHeld((current) => current !== null && (current.released || current.joined !== null) ? null : current),
+  }), []);
+  const hold = useMemo<GrantHold>(() => ({ held, ...holdActions }), [held, holdActions]);
 
   const scope = routerScope(view);
   const mounted = useSyncExternalStore(store.subscribe, store.get);
@@ -120,19 +130,21 @@ export function AccessRoot() {
   const prompt = view.kind === "signed_in" && view.team !== null && view.prompt !== null ? { held: view.prompt, active: view.team } : null;
   return (
     <AccessContext.Provider value={access}>
-      {mounted === null || mounted.key !== scope.key
-        ? <div aria-busy="true" className="min-h-dvh bg-bg" />
-        : <RouterProvider router={mounted.router} />}
-      {prompt === null ? null : (
-        // Over the mounted work (kept, in case the person stays): a router renders nothing outside its team anyway.
-        <div role="dialog" aria-modal="true" aria-label="Team" className="fixed inset-0 z-[60] overflow-y-auto bg-bg">
-          <TeamPromptScreen prompt={prompt.held} active={prompt.active} onConfirm={controls.confirmSwitch}
-            onStay={() => {
-              controls.dismiss();
-              void router.current?.navigate("/", { replace: true });
-            }} />
-        </div>
-      )}
+      <GrantHoldContext.Provider value={hold}>
+        {mounted === null || mounted.key !== scope.key
+          ? <div aria-busy="true" className="min-h-dvh bg-bg" />
+          : <RouterProvider router={mounted.router} />}
+        {prompt === null ? null : (
+          // Over the mounted work (kept, in case the person stays): a router renders nothing outside its team anyway.
+          <div role="dialog" aria-modal="true" aria-label="Team" className="fixed inset-0 z-[60] overflow-y-auto bg-bg">
+            <TeamPromptScreen prompt={prompt.held} active={prompt.active} onConfirm={controls.confirmSwitch}
+              onStay={() => {
+                controls.dismiss();
+                void router.current?.navigate("/", { replace: true });
+              }} />
+          </div>
+        )}
+      </GrantHoldContext.Provider>
     </AccessContext.Provider>
   );
 }

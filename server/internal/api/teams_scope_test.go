@@ -391,3 +391,42 @@ func TestRouteTeamClassification(t *testing.T) {
 		t.Errorf("only %d scoped product routes", len(byClass["scoped"]))
 	}
 }
+
+// A pending setup link names the default team its claimant will administer
+// on a Teams server, and stays the legacy shape otherwise.
+func TestSetupInspectNamesDefaultTeam(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		teams rollout.Teams
+		want  map[string]any
+	}{
+		{"teams", rollout.EnableTeams(), map[string]any{"teamName": "Default", "role": "admin"}},
+		{"legacy", rollout.Teams{}, map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var token string
+			e := newEnv(t, func(d *api.Deps) {
+				d.Teams = tc.teams
+				a := auth.New(d.Store, notificationOrigin, nil, tc.teams)
+				on := true
+				state, link, err := a.Start(t.Context(), &on)
+				if err != nil {
+					t.Fatal(err)
+				}
+				token = notificationToken(t, link.URL())
+				d.Access = api.NewAccess(a, notificationOrigin, state, nil)
+			})
+			var got map[string]any
+			notifyRequest(t, e, auth.SignInResult{}, http.MethodPost, "/api/auth/setup/inspect",
+				fmt.Sprintf(`{"token":%q}`, token), http.StatusOK, &got)
+			if got["expiresAt"] == nil {
+				t.Fatalf("inspect %v: missing expiry", got)
+			}
+			for _, key := range []string{"teamName", "role"} {
+				if got[key] != tc.want[key] {
+					t.Fatalf("inspect %s = %v, want %v", key, got[key], tc.want[key])
+				}
+			}
+		})
+	}
+}

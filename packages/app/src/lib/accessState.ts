@@ -356,6 +356,35 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
     retry() {
       if (view.kind === "teams" && view.step.kind === "failed") void select(view.account, view.teams, view.step.team, view.step.path, false);
     },
+    /**
+     * Enter a team this account just joined (an accepted invitation): refresh the memberships first, then verify and
+     * open its Dashboard. Null picks the only membership (a new account's first team). A later check or selection makes
+     * this one stale; a team that is not listed falls back to the usual entry.
+     */
+    async join(id: number | null) {
+      const account = accountOf(view);
+      const known = view.kind === "teams" || view.kind === "signed_in" ? view.teams : null;
+      if (account === null || known === null || stopped) return;
+      const ticket = ++revision;
+      const current = () => !stopped && ticket === revision;
+      pending = true;
+      try {
+        const memberships = parseMemberships(await api.teams());
+        if (!current()) return;
+        if (memberships === null) throw new Error("Stage returned an unknown team list.");
+        const teams: Teams = { ...known, memberships };
+        const [only] = memberships;
+        const team = id === null ? memberships.length === 1 ? only : undefined : memberships.find((t) => t.id === id);
+        pending = false;
+        if (team === undefined) enter(account, teams, "/");
+        else void select(account, teams, team, "/", true);
+      } catch (error) {
+        if (!current()) return;
+        pending = false;
+        if (error instanceof ApiError && error.code === "authentication_required") show({ kind: "signed_out" });
+        else void check(true);
+      }
+    },
     close() {
       stopped = true;
       unsubscribe?.();

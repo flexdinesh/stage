@@ -4,7 +4,7 @@ import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
 import { moreDestinations } from "./destinations.ts";
-import { useAccountOnly, useActiveTeam, useSharedAccount } from "./access/SessionContext.ts";
+import { useAccountOnly, useActiveTeam, useAdminScope } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
 import { IconBack, IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
@@ -107,7 +107,7 @@ function useAppIdentity() {
 }
 
 function Shell() {
-  const admin = useSharedAccount()?.account.role === "admin";
+  const admin = useAdminScope();
   const badge = useBadge().data;
   useAttention(badge?.unread ?? badge?.needsInput);
   useAppIdentity();

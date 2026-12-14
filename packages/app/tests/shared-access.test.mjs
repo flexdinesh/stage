@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { ApiError, createApi } from "../src/api/client.ts";
 import { grantKind, returnToWork } from "../src/lib/accessPaths.ts";
 import { observeAccess } from "../src/lib/accessState.ts";
+import { adminScope } from "../src/lib/adminAccess.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 
 const to = (pathname, search = "", hash = "") => returnToWork({ pathname, search, hash });
@@ -480,4 +481,83 @@ test("without Teams a team path is just its inner path", async (t) => {
   const { observer } = observe(t, world, "/");
   await tick();
   assert.equal(observer.locate("/t/5/tasks/1"), "/tasks/1");
+});
+
+// ---- Invitations and team administration (#905) ----
+
+test("an invitation link enters at its route; joining refreshes the memberships, then opens the new team's Dashboard", async (t) => {
+  const { world, calls } = teamsWorld({ memberships: [RED] });
+  const { last, observer } = observe(t, world, "/auth/invite");
+  await tick();
+  assert.deepEqual(last().team, RED);
+  assert.deepEqual(last().entry, { path: "/auth/invite", switched: false });
+  const red = last().session;
+  // Accepted elsewhere on the screen: Blue now lists.
+  world.memberships = [RED, BLUE];
+  calls.length = 0;
+  await observer.join(5);
+  await tick();
+  assert.deepEqual(calls, ["teams", "team:5"], "memberships first, then the joined team is verified");
+  assert.deepEqual(last().team, BLUE);
+  assert.deepEqual(last().entry, { path: "/", switched: true });
+  assert.deepEqual(last().teams.memberships, [RED, BLUE]);
+  await assert.rejects(red.platform.transport.request("/tasks", {}), { name: "AbortError" }, "Red's view is retired");
+});
+
+test("a new account joins its only team; an account with no team enters once it has one", async (t) => {
+  const { world } = teamsWorld({ memberships: [] });
+  const { last, observer } = observe(t, world, "/auth/invite");
+  await tick();
+  assert.deepEqual(last().step, { kind: "none" });
+  world.memberships = [BLUE];
+  await observer.join(null);
+  await tick();
+  assert.deepEqual(last().team, BLUE);
+  assert.deepEqual(last().entry, { path: "/", switched: true });
+});
+
+test("a join that is overtaken by a newer check never mounts", async (t) => {
+  const { world } = teamsWorld({ memberships: [RED], storage: new Map([["stage-team:inst:7", "2"]]) });
+  const { last, observer } = observe(t, world, "/");
+  await tick();
+  let release;
+  const teams = world.api.teams;
+  world.api.teams = () => new Promise((resolve) => { release = resolve; });
+  const joining = observer.join(5);
+  world.api.teams = teams;
+  world.memberships = [RED, BLUE];
+  await observer.check(true);
+  await tick();
+  assert.deepEqual(last().team, RED);
+  const generation = last().generation;
+  release([RED, BLUE]);
+  await joining;
+  await tick();
+  assert.deepEqual(last().team, RED, "the stale join is discarded");
+  assert.equal(last().generation, generation);
+});
+
+test("demoting yourself updates this view's role at once without remounting; another tab's team is unaffected", async (t) => {
+  const storage = new Map();
+  const tabA = teamsWorld({ storage });
+  const tabB = teamsWorld({ storage });
+  const a = observe(t, tabA.world, "/t/2/team/people");
+  const b = observe(t, tabB.world, "/t/5/");
+  await tick();
+  const red = a.last().session;
+  const blue = b.last().session;
+  assert.equal(adminScope({ role: "member", instanceAdmin: false, team: a.last().team }).teamAdmin, true);
+  tabA.world.memberships = [{ ...RED, role: "member" }, BLUE];
+  await a.observer.check();
+  assert.equal(a.last().session, red, "same team, same work");
+  assert.equal(a.last().team.role, "member");
+  assert.equal(adminScope({ role: "member", instanceAdmin: false, team: a.last().team }).teamAdmin, false, "Manage team closes");
+  assert.equal(b.last().session, blue);
+  assert.deepEqual(b.last().team, BLUE);
+  // Removing yourself ends the team's work and explains it; the other membership remains.
+  tabA.world.memberships = [BLUE];
+  await a.observer.check();
+  await tick();
+  assert.deepEqual(a.last().step, { kind: "lost", team: { ...RED, role: "member" } });
+  assert.deepEqual(a.last().teams.memberships, [BLUE]);
 });

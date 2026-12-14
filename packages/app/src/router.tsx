@@ -58,7 +58,12 @@ const workRoutes: RouteObject[] = [
           { path: "settings/connections", ...lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsConnectionsPage) },
           { path: "settings/notifications", ...lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsNotificationsPage) },
           { path: "settings/account", ...lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsAccountPage) },
-          { path: "admin", element: <Navigate to="/admin/people" replace /> },
+          { path: "team", element: <Navigate to="/team/people" replace /> },
+          { path: "team/people", ...lazyPage(async () => (await import("./pages/TeamAdminPage.tsx")).TeamPeoplePage) },
+          { path: "team/invitations", ...lazyPage(async () => (await import("./pages/TeamAdminPage.tsx")).TeamInvitationsPage) },
+          { path: "admin", ...lazyPage(async () => (await import("./pages/AdminPage.tsx")).AdminHomePage) },
+          { path: "admin/teams", ...lazyPage(async () => (await import("./pages/InstanceTeamsPage.tsx")).InstanceTeamsPage) },
+          { path: "admin/teams/:teamId", ...lazyPage(async () => (await import("./pages/InstanceTeamsPage.tsx")).InstanceTeamPage) },
           { path: "admin/people", ...lazyPage(async () => (await import("./pages/AdminPage.tsx")).AdminPeoplePage) },
           { path: "admin/invitations", ...lazyPage(async () => (await import("./pages/AdminPage.tsx")).AdminInvitationsPage) },
           // Machine pages became rows of Connections.

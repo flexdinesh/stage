@@ -219,10 +219,21 @@ func (s *server) inspectGrant(purpose store.GrantPurpose) func(http.ResponseWrit
 			return err
 		}
 		info, err := s.Access.service.InspectGrant(r.Context(), in.Token, purpose)
-		if err == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"email": info.Email, "expiresAt": info.ExpiresAt})
+		if err != nil {
+			return err
 		}
-		return err
+		out := map[string]any{"email": info.Email, "expiresAt": info.ExpiresAt}
+		if purpose == store.GrantSetup && s.Teams.Enabled() {
+			// The claimant becomes Instance Admin and the default team's
+			// Team Admin: name the team they will administer.
+			def, err := s.Access.service.DefaultTeam(r.Context())
+			if err != nil {
+				return err
+			}
+			out["teamName"], out["role"] = def.TeamName, store.TeamAdmin
+		}
+		writeJSON(w, http.StatusOK, out)
+		return nil
 	}
 }
 

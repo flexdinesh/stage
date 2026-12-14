@@ -151,6 +151,56 @@ export type GrantKind = "setup" | "invite" | "reset";
 export interface GrantInfo {
   email: string | null;
   expiresAt: string;
+  /** Teams v1 servers: the team an invitation joins, or the default team a setup claimant administers. */
+  teamName?: string;
+  /** Teams v1 servers: the team role the link grants. */
+  role?: TeamRole;
+}
+
+/** A team's active member (Teams v1, `GET /api/teams/{teamId}/members`, team admins only). */
+export interface TeamMember {
+  userId: number;
+  displayName: string;
+  email: string;
+  role: TeamRole;
+  accountStatus: "active" | "disabled";
+}
+
+/** A membership after a role change (`PATCH /api/teams/{teamId}/members/{userId}`). */
+export interface TeamMembershipChange {
+  teamId: number;
+  userId: number;
+  role: TeamRole;
+  status: string;
+}
+
+/** One installation team as instance administration sees it: names and activation only (`GET /api/admin/teams`). */
+export interface TeamSummary {
+  id: number;
+  name: string;
+  createdAt: string;
+  /** False until the team has had a membership; only then can its first Team Admin be invited. */
+  activated: boolean;
+}
+
+/** A team invitation's history row; a replaced invitation reads as revoked. */
+export interface TeamInvitation {
+  id: number;
+  email: string;
+  role: TeamRole;
+  status: "pending" | "used" | "revoked" | "expired";
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** A newly issued team invitation link; `url` appears only here. */
+export interface IssuedTeamInvite {
+  id: number;
+  teamId: number;
+  email: string;
+  role: TeamRole;
+  url: string;
+  expiresAt: string;
 }
 
 export interface IssuedLink {

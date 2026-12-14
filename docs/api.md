@@ -167,7 +167,7 @@ authenticate with pairing or machine credentials independently of human sessions
 | `GET /api/auth/status` | Public `{mode, installationId}`. Mode is `personal`, `setup_pending` or `claimed`. The ID identifies the installation across process restarts. Shared responses include `canonicalUrl`, the configured browser origin. Shared agent sockets also include `agentOnly: true`. |
 | `POST /api/auth/login` | Browser JSON `{email,password}`. Exact canonical origin. Returns the account and sets the browser session cookie. |
 | `POST /api/auth/cli/login` | Native JSON `{email,password}` without browser origin, cookie or fetch headers, at the canonical target or its product Unix socket. Returns `{token, expiresAt, installationId}` with CLI audience. |
-| `POST /api/auth/{setup\|invite\|reset}/inspect` | Exact browser origin and purpose-bound `{token}`. Returns `{email,expiresAt}` without consuming the grant. |
+| `POST /api/auth/{setup\|invite\|reset}/inspect` | Exact browser origin and purpose-bound `{token}`. Returns `{email,expiresAt}` without consuming the grant (Teams v1 setup and invitations add `teamName` and `role`, [Teams](#teams)). |
 | `POST /api/auth/setup` | Exact browser origin and `{token,email,name,password}`. Claims the first admin and sets a browser session. |
 | `POST /api/auth/invite` | Exact browser origin and `{token,name,password}`. Redeems the grant for its fixed email and sets a browser session. |
 | `POST /api/auth/reset` | Exact browser origin and `{token,password}`. Returns 204 and revokes that account's sessions. |
@@ -452,7 +452,9 @@ only (browser or CLI session). Errors use the account error shape:
 | `POST /api/auth/invite/accept` | Human session and `{token}`, for the signed-in account the invitation is addressed to; needs no membership. Returns `{id, name, role}`. |
 
 On a Teams v1 server, `POST /api/auth/invite/inspect` also returns
-`teamName` and `role`, and `POST /api/auth/invite` returns
+`teamName` and `role`, `POST /api/auth/setup/inspect` returns the default
+team's `teamName` with `role: "admin"` (the claimant becomes instance admin
+and that team's admin), and `POST /api/auth/invite` returns
 `409 invite_sign_in` (invitation kept) when the address already has an
 account: sign in and accept instead. `POST /api/account/agent-credential`
 takes an optional `{teamId}` (without it, the sole-team rule above) and
@@ -462,6 +464,25 @@ the token and revokes only the caller's previous credential for that team.
 The legacy `/api/admin/accounts` and `/api/admin/invitations` routes stay
 instance operations; a legacy invitation is the default team's Member
 invitation.
+
+**Shared app (#905).** Team Admins of the tab's team get Manage team
+(`/t/{teamId}/team/people` and `/team/invitations`): members with role
+change and removal, and invitations with a role (Member by default),
+history, replace and revoke. Instance Admins get Instance Admin (`/admin`:
+Teams, People, Invitations), reachable with no membership; a new team opens
+its page to invite the first Team Admin (always Team Admin), retried for
+the same team if issuing fails. Direct routes are checked against the
+active membership or instance role before any list loads and otherwise
+show Access unavailable; the server still decides each change, and a
+`409 last_team_admin` refreshes the rows. A change to your own membership
+rechecks the tab's team at once. An invitation link's fragment is moved
+out of history and held above the team routers before the account is
+read, so it survives inline sign-in: signed out, a new address creates its
+account and membership together (`409 invite_sign_in` switches to
+sign-in); signed in as the invited address, the person accepts explicitly
+with `POST /api/auth/invite/accept`; signed in as anyone else, they sign
+out first. After acceptance the memberships are refreshed before the
+joined team is opened.
 
 ### Machine and connection sharing
 

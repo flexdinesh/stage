@@ -32,6 +32,7 @@ import {
   RepeatIcon,
   SearchIcon,
   ScanIcon,
+  ServerCogIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
@@ -83,6 +84,8 @@ export const IconSettings = sharp(SlidersHorizontalIcon);
 /** Settings menu trigger (sidebar bottom row, phone More tab): a cog. */
 export const IconCog = sharp(SettingsIcon);
 export const IconAdmin = sharp(UsersIcon);
+/** Teams v1 instance administration (teams, accounts), distinct from a team's people. */
+export const IconInstance = sharp(ServerCogIcon);
 export const IconMore = sharp(EllipsisIcon);
 /** Rename: edit a title in place. */
 export const IconPencil = sharp(PencilIcon);

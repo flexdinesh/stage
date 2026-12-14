@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Navigate, Outlet, isRouteErrorResponse, useLocation, useNavigate, useRouteError } from "react-router";
 import { grantKind, LOGIN_PATH, returnToWork } from "../../lib/accessPaths.ts";
 import type { Access } from "../../lib/accessState.ts";
@@ -8,7 +8,7 @@ import { PlatformProvider, usePlatform } from "../../platform/context.tsx";
 import { RouteError } from "../ErrorBoundary.tsx";
 import { Button, SkeletonRows } from "../ui.tsx";
 import { AccessFrame, FormProblem, GrantScreen, LoginScreen } from "./AccessScreens.tsx";
-import { AccountOnlyContext, ActiveTeamContext, SharedAccountContext, useAccess, type AccessControls } from "./SessionContext.ts";
+import { AccountOnlyContext, ActiveTeamContext, SharedAccountContext, useAccess, useGrantHold, type AccessControls } from "./SessionContext.ts";
 import { TeamStepScreen } from "./TeamScreens.tsx";
 
 function CheckingAccess() {
@@ -45,6 +45,19 @@ export function AccessGate() {
   const grant = grantKind(location.pathname);
   const onLogin = location.pathname.toLowerCase().replace(/\/+$/, "") === LOGIN_PATH;
   const [passwordReset, setPasswordReset] = useState(false);
+  const { capture, forget } = useGrantHold();
+  const { pathname, search, hash } = location;
+  // A link's secret leaves the address bar and history before the account is read (so no team entry path carries it),
+  // and is held above the routers for inline sign-in.
+  useLayoutEffect(() => {
+    if (grant === null || hash === "") return;
+    capture(grant, new URLSearchParams(hash.slice(1)).get("token") ?? "");
+    void navigate(pathname + search, { replace: true });
+  }, [capture, grant, hash, navigate, pathname, search]);
+  const settled = view.kind !== "checking";
+  useEffect(() => {
+    if (grant === null && settled) forget();
+  }, [forget, grant, settled]);
   const complete = (destination: string, stillHere: boolean) => {
     if (stillHere) {
       setPasswordReset(destination === LOGIN_PATH);
@@ -69,7 +82,9 @@ export function AccessGate() {
     return bareTeamPath === null ? <Outlet /> : <Navigate to={bareTeamPath} replace />;
   }
   if (grant !== null) {
-    return <GrantScreen key={grant} kind={grant} onComplete={(stillHere) => complete(grant === "reset" ? LOGIN_PATH : "/", stillHere)} />;
+    const signedIn = view.kind === "signed_in" || view.kind === "teams" ? view.account.email : null;
+    return <GrantScreen key={grant} kind={grant} signedIn={signedIn} sessionChanged={sessionChanged}
+      onComplete={(stillHere) => complete(grant === "reset" ? LOGIN_PATH : "/", stillHere)} />;
   }
   if (view.kind === "setup_pending") {
     return (
