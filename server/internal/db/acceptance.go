@@ -22,15 +22,6 @@ type (
 	AcceptanceResult = store.AcceptanceResult
 )
 
-func (s *Store) Acceptances(ctx context.Context, id int64) ([]Acceptance, error) {
-	return read(ctx, s, func(tx store.Tx) ([]Acceptance, error) {
-		if err := guardWork(ctx, tx, WorkTask, id); err != nil {
-			return nil, err
-		}
-		return tx.Acceptances().List(ctx, id)
-	})
-}
-
 type CompletionPreview struct {
 	Revision        int64              `json:"revision"`
 	EvidenceVersion string             `json:"evidenceVersion"`
@@ -299,10 +290,6 @@ func (s *Store) InferCompletion(ctx context.Context, id int64, o execution.Obser
 		return nil
 	})
 	return inferred, err
-}
-
-func (s *Store) AcceptedLaunchInputs(ctx context.Context, id int64, attempt int) ([]Acceptance, error) {
-	return read(ctx, s, func(tx store.Tx) ([]Acceptance, error) { return tx.Acceptances().LaunchInputs(ctx, id, attempt) })
 }
 
 func checkLaunchClaim(ctx context.Context, tx store.Tx, t Transition, attempt int) error {

@@ -28,7 +28,10 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 	if err != nil {
 		return "", err
 	}
-	previous, err := s.store.GetHandoffs(ctx, task.ID, task.LaunchAttempt)
+	// Cached retries are revalidated too: a source outside the task's
+	// audience aborts the launch before anything is composed (captured
+	// text is reused unchanged otherwise).
+	previous, err := s.store.LaunchHandoffs(ctx, task.ID, task.LaunchAttempt)
 	if err != nil {
 		return "", err
 	}
@@ -44,7 +47,7 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 		if _, ok := sent[source.TaskID]; ok {
 			continue
 		}
-		block := ComposeAcceptedHandoff(source, replyCap(len(sources)))
+		block := s.composeHandoff(source, replyCap(len(sources)))
 		h := db.Handoff{Session: source.Evidence.Session, Attempt: task.LaunchAttempt, Status: db.HandoffSent, SourceTaskID: &source.TaskID, SourceTitle: source.Evidence.Title, Text: block}
 		if err := s.store.RecordHandoff(ctx, task.ID, h); err != nil {
 			return "", err
@@ -52,6 +55,64 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 		blocks = append(blocks, block)
 	}
 	return strings.Join(blocks, "\n\n"), nil
+}
+
+// composeHandoff is a need's handoff block: the full accepted snapshot on
+// legacy servers, the projected result (no session content) on Teams v1.
+func (s *Service) composeHandoff(a db.Acceptance, maxChars int) string {
+	if s.teams.Enabled() {
+		return ComposeResultHandoff(db.ProjectResult(a), maxChars)
+	}
+	return ComposeAcceptedHandoff(a, maxChars)
+}
+
+// ComposeResultHandoff is a handoff block from a projected result (ADR
+// 0033 "Results"): what the need produced, never its session, session
+// link, worktree path or an observed (unreported) reply, so it is safe for
+// any member of the task's audience and survives the source harness.
+func ComposeResultHandoff(r db.ResultEvidence, maxChars int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "<handoff from=\"stage\">\nThis task needs %q (task #%d), completed %s.\nAccepted result #%d (%s), captured %s.\n", r.Title, r.TaskID, r.AcceptedAt.UTC().Format(time.RFC3339), r.AcceptanceID, r.Provenance, r.CapturedAt.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "Task context: #%d; journal through entry #%d (read_journal / get_journal_entry).\n", r.TaskID, r.JournalThroughID)
+	if r.TreeID != nil {
+		fmt.Fprintf(&b, "Tree at acceptance: #%d.\n", *r.TreeID)
+	}
+	if r.Branch != nil {
+		fmt.Fprintf(&b, "Branch: %s\n", *r.Branch)
+	}
+	if r.PRURL != nil {
+		fmt.Fprintf(&b, "Pull request: %s\n", *r.PRURL)
+	}
+	if r.Commit != nil {
+		fmt.Fprintf(&b, "Commit: %s\n", *r.Commit)
+	}
+	for i, l := range r.Links {
+		if i == 0 {
+			b.WriteString("Links:\n")
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", l.Label, l.URL)
+	}
+	if r.Reporter != nil {
+		fmt.Fprintf(&b, "Reported by: %s\n", db.Reporter{Label: r.Reporter.Label, Harness: r.Reporter.Harness}.String())
+	}
+	if r.Summary == nil || strings.TrimSpace(*r.Summary) == "" {
+		b.WriteString("Reported summary: none. Read the task's journal for context.\n")
+	} else {
+		text := []rune(*r.Summary)
+		truncated := false
+		if len(text) > maxChars {
+			text, truncated = text[:maxChars], true
+		}
+		fmt.Fprintf(&b, "Reported summary (by %s):\n%s\n", deref(r.SummaryBy), string(text))
+		if truncated {
+			b.WriteString("[Summary truncated; accepted snapshot retained in Stage.]\n")
+		}
+	}
+	if r.Note != "" {
+		b.WriteString("User acceptance note:\n" + r.Note + "\n")
+	}
+	b.WriteString("</handoff>")
+	return b.String()
 }
 
 // ComposeAcceptedHandoff uses only the immutable Stage result, including when

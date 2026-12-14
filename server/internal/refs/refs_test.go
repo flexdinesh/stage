@@ -117,3 +117,43 @@ func TestParseInvalid(t *testing.T) {
 		}
 	}
 }
+
+// Teams v1 (#897): /t/<team id>/ before the kind names the link's team, in
+// web, Markdown and deep links; a malformed qualifier is ErrQualifier.
+func TestParseTeamQualifier(t *testing.T) {
+	for in, want := range map[string]Ref{
+		"http://localhost:7380/t/5/tasks/12":                        {TeamID: 5, Kind: KindTask, TaskID: 12},
+		"https://proxy.lan/stage/t/5/trees/4?entry=31":              {TeamID: 5, Kind: KindJournal, TreeID: 4, EntryID: 31},
+		"/t/5/schedules/7":                                          {TeamID: 5, Kind: KindSchedule, ScheduleID: 7},
+		"https://stage.tail.ts.net/t/5/projects/2":                  {TeamID: 5, Kind: KindProject, ProjectID: 2},
+		"[stage task #12: Fix](http://localhost:7380/t/5/tasks/12)": {TeamID: 5, Kind: KindTask, TaskID: 12},
+		"http://x/t/5/connections/2/sessions/ses_a":                 {TeamID: 5, Kind: KindSession, ConnectionID: 2, SessionID: "ses_a"},
+		"stage://t/5/tasks/12":                                      {TeamID: 5, Kind: KindTask, TaskID: 12},
+		"stage-dev://localhost/t/5/tasks/12?entry=30":               {TeamID: 5, Kind: KindJournal, TaskID: 12, EntryID: 30},
+		"stage://t/5/connections/2/sessions/ses_a":                  {TeamID: 5, Kind: KindSession, ConnectionID: 2, SessionID: "ses_a"},
+		// A "t" elsewhere in a proxy prefix is not a qualifier.
+		"https://proxy.lan/t/x/stage/tasks/9": {Kind: KindTask, TaskID: 9},
+	} {
+		got, err := Parse(in)
+		if err != nil || got != want {
+			t.Errorf("Parse(%q) = %+v %v, want %+v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{
+		"http://localhost:7380/t/0/tasks/12",
+		"http://localhost:7380/t/abc/tasks/12",
+		"http://localhost:7380/t/-5/trees/4",
+		"/t/5x/schedules/7",
+		"[stage task](http://localhost:7380/t/x/tasks/1)",
+		"stage://t/abc/tasks/12",
+		"stage://t",
+	} {
+		if _, err := Parse(in); !errors.Is(err, ErrQualifier) {
+			t.Errorf("Parse(%q) = %v, want ErrQualifier", in, err)
+		}
+	}
+	// A qualified schedule or project path is still the whole path.
+	if _, err := Parse("https://proxy.lan/a/t/5/projects/2"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("prefixed qualified project: %v", err)
+	}
+}

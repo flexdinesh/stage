@@ -40,12 +40,19 @@ func (r attachments) Get(ctx context.Context, id int64) (store.AttachmentData, e
 	return a, nil
 }
 
-func (r attachments) TaskState(ctx context.Context, id int64) (*store.TaskState, error) {
-	var state *store.TaskState
+func (r attachments) Parent(ctx context.Context, id int64) (store.AttachmentParent, error) {
+	var p store.AttachmentParent
 	err := r.QueryRow(ctx, `
-SELECT t.state FROM task_attachments a LEFT JOIN tasks t ON t.id = a.task_id
-WHERE a.id = $1`, id).Scan(&state)
-	return state, notFound(err)
+SELECT a.task_id, t.state, a.schedule_id, s.team_id, s.uploader_user_id
+FROM task_attachments a LEFT JOIN tasks t ON t.id = a.task_id
+LEFT JOIN staged_attachment_scopes s ON s.attachment_id = a.id
+WHERE a.id = $1`, id).Scan(&p.TaskID, &p.TaskState, &p.ScheduleID, &p.StagedTeamID, &p.StagedUploaderID)
+	return p, notFound(err)
+}
+
+func (r attachments) ScopeStaged(ctx context.Context, id, teamID, uploaderID int64) error {
+	_, err := r.Exec(ctx, `INSERT INTO staged_attachment_scopes(attachment_id, team_id, uploader_user_id) VALUES ($1, $2, $3)`, id, teamID, uploaderID)
+	return err
 }
 
 func (r attachments) Delete(ctx context.Context, id int64) error {

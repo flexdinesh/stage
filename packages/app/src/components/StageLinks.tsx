@@ -3,10 +3,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { createPortal } from "react-dom";
 import { useApi } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
 import { taskSessionPath } from "../lib/taskSession.ts";
 import { keys } from "../api/queries.ts";
 import type { TaskStatus, TreeStatus } from "../api/types.ts";
 import {
+  inLinkTeam,
   journalEntryUrl,
   parseStageRef,
   projectUrl,
@@ -109,10 +111,13 @@ function taskChip(status: TaskStatus): Pick<Resolved, "state" | "tone"> {
 function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } {
   const api = useApi();
   const destination = useSessionDestination();
-  const taskId = ref.kind === "task" ? ref.id : 0;
-  const treeId = ref.kind === "tree" ? ref.id : 0;
-  const scheduleId = ref.kind === "schedule" ? ref.id : 0;
-  const projectId = ref.kind === "project" ? ref.id : 0;
+  // Links resolve in the active team (null on personal and pre-Teams servers). A link qualified for another team
+  // (`/t/<id>/...`) never reads this team's cache (keyed by ID alone) or API: its chip stays the plain link.
+  const inTeam = inLinkTeam(ref, useActiveTeam()?.team.id ?? null);
+  const taskId = inTeam && ref.kind === "task" ? ref.id : 0;
+  const treeId = inTeam && ref.kind === "tree" ? ref.id : 0;
+  const scheduleId = inTeam && ref.kind === "schedule" ? ref.id : 0;
+  const projectId = inTeam && ref.kind === "project" ? ref.id : 0;
   // Same keys as the page hooks, so a chip and its page share one cache entry.
   const task = useQuery({
     queryKey: [...keys.task, taskId],
@@ -137,7 +142,7 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
     retry: false,
   });
   // A session ref without a connection names no session to resolve: it stays plain text.
-  const sessionConnection = ref.kind === "session" ? (ref.connectionId ?? null) : null;
+  const sessionConnection = inTeam && ref.kind === "session" ? (ref.connectionId ?? null) : null;
   const sessionPath = ref.kind === "session" && sessionConnection !== null ? `/connections/${sessionConnection}/sessions/${encodeURIComponent(ref.id)}` : "";
   const session = useQuery({
     queryKey: ["session-reference",sessionPath],
@@ -146,6 +151,7 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
     refetchInterval: 30_000,
     retry: false,
   });
+  if (!inTeam) return { data: null, failed: false };
   switch (ref.kind) {
     case "task": {
       const d = task.data;

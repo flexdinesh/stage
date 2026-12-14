@@ -73,6 +73,10 @@ func (r journal) Read(ctx context.Context, o store.JournalOwner, q store.Journal
 	if q.Q != "" {
 		w.add(searchJournal(&w, q.Q))
 	}
+	if q.Viewer != nil {
+		w.add(journalVisibleSQL(&w, q.Viewer, "journal_entries.task_id"))
+		w.add(journalVisibleSQL(&w, q.Viewer, "journal_entries.source_task_id"))
+	}
 	if q.TaskID != nil {
 		p := w.arg(*q.TaskID)
 		w.add("(task_id = " + p + " OR source_task_id = " + p + ")")
@@ -105,4 +109,11 @@ func (r journal) LaunchContext(ctx context.Context, taskID int64, attempt int) (
 func (r journal) SetLaunchContext(ctx context.Context, taskID int64, attempt int, instructions string) error {
 	_, err := r.Exec(ctx, `INSERT INTO journal_launch_context (task_id, attempt, instructions) VALUES ($1,$2,$3)`, taskID, attempt, instructions)
 	return err
+}
+
+// journalVisibleSQL: the task col names (if any) is visible to v, or no
+// longer exists (its history stays with the journal it was written to).
+func journalVisibleSQL(w *where, v *store.WorkViewer, col string) string {
+	return "(" + col + " IS NULL OR NOT EXISTS (SELECT 1 FROM tasks jt WHERE jt.id = " + col + ") OR " +
+		visibleSQL(w, v, "task_scopes", "task_id", col) + ")"
 }

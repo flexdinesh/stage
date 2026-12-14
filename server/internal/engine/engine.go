@@ -39,7 +39,7 @@ type Options struct {
 func New(o Options) *Engine {
 	conns := machine.NewConnections(o.Store, o.Machines, o.Harnesses)
 	reader := discovery.NewReader(o.Store, conns)
-	coord := coordinator.New(coordinator.Options{Store: o.Store, Connections: conns, Workspaces: reader, Log: o.Log})
+	coord := coordinator.New(coordinator.Options{Store: o.Store, Connections: conns, Workspaces: reader, Log: o.Log, Teams: o.Teams})
 	obs := observe.New(observe.Options{Store: o.Store, Adapters: conns, Coordinator: coord, Log: o.Log})
 	disc := discovery.New(discovery.Options{Store: o.Store, Connections: conns, Reader: reader, Poller: coord, Log: o.Log})
 	return &Engine{Connections: conns, Coordinator: coord, Observe: obs, Discovery: disc, Teams: o.Teams}

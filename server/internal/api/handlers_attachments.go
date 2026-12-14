@@ -64,6 +64,8 @@ func (s *server) getAttachment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Authorized (the image's task, schedule or staged uploader) before any
+	// header is written: a refusal carries no type, size or bytes.
 	a, err := s.Store.GetAttachment(r.Context(), id)
 	if err != nil {
 		return err
@@ -75,6 +77,10 @@ func (s *server) getAttachment(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if s.Access == nil {
 		h.Set("Cache-Control", "private, max-age=31536000, immutable") // rows are never modified
+	} else {
+		// Shared: access can end (membership, visibility), so no cache
+		// may keep the bytes past this response.
+		h.Set("Cache-Control", "no-store")
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(a.Data)

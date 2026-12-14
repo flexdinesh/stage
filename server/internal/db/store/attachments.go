@@ -20,6 +20,21 @@ type AttachmentData struct {
 	Data   []byte
 }
 
+// AttachmentParent is what owns an image: a task (with its state), a
+// schedule, or neither (a staged upload). A staged upload's team and
+// uploader are nil when unattributed (written before Teams v1 or by a
+// legacy path).
+type AttachmentParent struct {
+	TaskID           *int64
+	TaskState        *TaskState
+	ScheduleID       *int64
+	StagedTeamID     *int64
+	StagedUploaderID *int64
+}
+
+// Staged: no task or schedule owns the image.
+func (p AttachmentParent) Staged() bool { return p.TaskID == nil && p.ScheduleID == nil }
+
 // AttachmentOwner is what an attachment can belong to. Staged = no owner.
 type AttachmentOwner int
 
@@ -33,9 +48,11 @@ type Attachments interface {
 	// Create stores a staged (unowned) image.
 	Create(ctx context.Context, name, mimeType string, data []byte) (Attachment, error)
 	Get(ctx context.Context, id int64) (AttachmentData, error)
-	// TaskState is the state of the task owning image id (nil: staged or a
-	// schedule's); ErrNotFound for an unknown image.
-	TaskState(ctx context.Context, id int64) (*TaskState, error)
+	// Parent is what owns image id (ErrNotFound for an unknown image).
+	Parent(ctx context.Context, id int64) (AttachmentParent, error)
+	// ScopeStaged binds staged image id to its team and uploader (Teams v1,
+	// docs/storage.md "Scoped evidence").
+	ScopeStaged(ctx context.Context, id, teamID, uploaderID int64) error
 	Delete(ctx context.Context, id int64) error
 	// ForTask returns a task's images with bytes, in upload order.
 	ForTask(ctx context.Context, taskID int64) ([]AttachmentData, error)

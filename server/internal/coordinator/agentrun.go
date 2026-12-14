@@ -342,7 +342,7 @@ func (s *Service) taskBlock(ctx context.Context, b *strings.Builder, t db.Task) 
 		return err
 	}
 	for _, source := range sources {
-		b.WriteString("\n\n" + ComposeAcceptedHandoff(source, replyCap(len(sources))))
+		b.WriteString("\n\n" + s.composeHandoff(source, replyCap(len(sources))))
 	}
 	return nil
 }
@@ -466,8 +466,13 @@ func (s *Service) TreeBrief(ctx context.Context, d db.TreeDetail) (string, error
 				if e.Commit != nil {
 					fmt.Fprintf(&b, "  Commit: %s\n", *e.Commit)
 				}
-				if e.Reply != nil && strings.TrimSpace(*e.Reply) != "" {
-					text := []rune(strings.TrimSpace(*e.Reply))
+				reply := e.Reply
+				if s.teams.Enabled() {
+					// Teams v1: the reported summary only, no session content.
+					reply = db.ProjectResult(a).Summary
+				}
+				if reply != nil && strings.TrimSpace(*reply) != "" {
+					text := []rune(strings.TrimSpace(*reply))
 					suffix := ""
 					if len(text) > treeBriefReply {
 						text, suffix = text[:treeBriefReply], " [truncated; get_task for more]"

@@ -1097,6 +1097,16 @@ func TestReadRefTool(t *testing.T) {
 	if msg := call(t, cs, "read_ref", map[string]any{"ref": "#99999"}, nil); !strings.Contains(msg, "task 99999 not found") {
 		t.Fatalf("missing task error %q", msg)
 	}
+	// Team-qualified links (#897): a legacy server reads the task they
+	// name; a malformed qualifier is refused, never reread by a harness.
+	r = agenttools.RefOut{}
+	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("[stage task #%d](http://phone.lan/t/1/tasks/%d)", tk.ID, tk.ID)}, &r)
+	if r.Kind != "task" || r.Task == nil || r.Task.ID != tk.ID {
+		t.Fatalf("qualified ref %+v", r)
+	}
+	if msg := call(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("http://phone.lan/t/x/tasks/%d", tk.ID)}, nil); !strings.Contains(msg, "malformed team") {
+		t.Fatalf("malformed qualifier error %q", msg)
+	}
 
 	// Tree link: the tree, ready for the tree tools.
 	var tr client.TreeDetail
