@@ -105,6 +105,20 @@ func TestWorkerGatewayScope(t *testing.T) {
 	if rec := e.gw(j.Token, "GET", "/api/machines", nil, nil); rec.Code != 200 {
 		t.Fatalf("read machines: %d", rec.Code)
 	}
+	// A forwarded Teams selector changes nothing on a production (legacy)
+	// gateway: the same answers with or without it.
+	p := e.project("/w/gw-scope")
+	e.task(p.ID, "visible through the gateway", nil)
+	for _, path := range []string{"/api/machines", "/api/tasks", "/api/projects", fmt.Sprintf("/api/machines/%d", j.MachineID)} {
+		plain := e.gw(j.Token, "GET", path, nil, nil)
+		for _, sel := range []string{"9999", "abc"} {
+			h := workerHeaders(j.Token)
+			h[api.TeamHeader] = sel
+			if got := raw(t, e.h, "GET", api.GatewayPrefix+path, h, nil, nil); got.Code != plain.Code || got.Body.String() != plain.Body.String() {
+				t.Fatalf("GET %s with Stage-Team-Id %s: %d, want the unselected %d and body", path, sel, got.Code, plain.Code)
+			}
+		}
+	}
 	var actions []execution.Action
 	if rec := e.gw(j.Token, "GET", "/api/connections/1/actions", nil, &actions); rec.Code != 200 || len(actions) != 0 {
 		t.Fatalf("action discovery through gateway: %d %s", rec.Code, rec.Body)
@@ -128,6 +142,13 @@ func TestWorkerGatewayScope(t *testing.T) {
 		out = errOut{}
 		if rec := e.gw(j.Token, c.method, c.path, map[string]any{"label": "x"}, &out); rec.Code != 403 || out.Code != "gateway_forbidden" {
 			t.Errorf("%s %s: %d %+v", c.method, c.path, rec.Code, out)
+		}
+		// A forwarded selector never turns management on.
+		out = errOut{}
+		h := workerHeaders(j.Token)
+		h[api.TeamHeader] = "1"
+		if rec := raw(t, e.h, c.method, api.GatewayPrefix+c.path, h, map[string]any{"label": "x"}, &out); rec.Code != 403 || out.Code != "gateway_forbidden" {
+			t.Errorf("%s %s with Stage-Team-Id: %d %+v", c.method, c.path, rec.Code, out)
 		}
 	}
 	// Worker routes and anything but /api and /mcp are not forwarded.

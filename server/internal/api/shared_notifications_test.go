@@ -108,6 +108,23 @@ func notifyRequest(t *testing.T, e *env, session auth.SignInResult, method, path
 	}
 }
 
+// legacyRead is GET path's 200 body as session, with headers added.
+func legacyRead(t *testing.T, e *env, session auth.SignInResult, path string, headers ...[2]string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, notificationOrigin+path, nil)
+	req.RemoteAddr = "127.0.0.1:32101"
+	req.AddCookie(&http.Cookie{Name: "stage_session", Value: session.Token.Reveal()})
+	for _, h := range headers {
+		req.Header.Add(h[0], h[1])
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s %v: %d %s", path, headers, w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
 func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	e, hub, accounts, owner, historical := sharedNotificationEnv(t)
 	member := addNotificationMember(t, accounts)
@@ -144,10 +161,10 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	checkBadge(member, 1)
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
-	open := func(session auth.SignInResult, after int64) <-chan sseEvent {
+	open := func(session auth.SignInResult, after int64, query string) <-chan sseEvent {
 		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
-		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/api/notifications/stream?after=%d", srv.URL, after), nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/api/notifications/stream?after=%d%s", srv.URL, after, query), nil)
 		req = mustValue(t, req, err)
 		req.Host = "stage.test"
 		req.AddCookie(&http.Cookie{Name: "stage_session", Value: session.Token.Reveal()})
@@ -161,7 +178,7 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 		readHello(t, replay)
 		return replay
 	}
-	replay := open(member, 0)
+	replay := open(member, 0, "")
 	for _, id := range []int64{historical, done, waiting} {
 		row := decodeEvent[streamRow](t, nextSSE(t, replay, true), "notification")
 		if row.ID != id || row.Read != (id != waiting) {
@@ -171,12 +188,36 @@ func TestSharedInboxPreferencesAndReconnect(t *testing.T) {
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, replay, true), "unread"); u.Badge != 1 {
 		t.Fatalf("recipient snapshot: %+v", u)
 	}
+	// Production (legacy shared) servers ignore Teams selectors (ADR 0033
+	// "API compatibility"): a teamId query replays the same stream, and a
+	// Stage-Team-Id header or teamId query changes no inbox read.
+	selected := open(member, 0, "&teamId=9999")
+	for _, id := range []int64{historical, done, waiting} {
+		if row := decodeEvent[streamRow](t, nextSSE(t, selected, true), "notification"); row.ID != id || row.Read != (id != waiting) {
+			t.Fatalf("replay with a team query: %+v", row)
+		}
+	}
+	if u := decodeEvent[unreadEvent](t, nextSSE(t, selected, true), "unread"); u.Badge != 1 {
+		t.Fatalf("snapshot with a team query: %+v", u)
+	}
+	for _, path := range []string{"/api/notifications", "/api/notifications/groups", "/api/notifications/unread-tags", "/api/badge", "/api/preferences"} {
+		plain := legacyRead(t, e, member, path)
+		for _, got := range []string{
+			legacyRead(t, e, member, path, [2]string{api.TeamHeader, "9999"}),
+			legacyRead(t, e, member, path, [2]string{api.TeamHeader, "abc"}),
+			legacyRead(t, e, member, path+"?teamId=9999"),
+		} {
+			if got != plain {
+				t.Fatalf("GET %s with a team selector:\n%s\nwithout:\n%s", path, got, plain)
+			}
+		}
+	}
 	notifyRequest(t, e, memberDevice, "POST", "/api/notifications/read", `{"groups":["task:12"]}`, 204, nil)
 	if u := decodeEvent[unreadEvent](t, nextSSE(t, replay, true), "unread"); u.Badge != 0 || len(u.Tags) != 0 {
 		t.Fatalf("second device failed to clear the recipient snapshot: %+v", u)
 	}
 	checkBadge(owner, 1)
-	reconnect := open(memberDevice, done)
+	reconnect := open(memberDevice, done, "")
 	if row := decodeEvent[streamRow](t, nextSSE(t, reconnect, true), "notification"); row.ID != waiting || !row.Read {
 		t.Fatalf("reconnect after read: %+v", row)
 	}

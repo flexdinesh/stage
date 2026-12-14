@@ -16,12 +16,13 @@ import (
 // the completion marker in the same commit. Before the marker it runs the
 // team scope mapping (ReconcileTeamScopes). Once stamped it changes
 // nothing, so a membership removed later is never recreated. It reports
-// whether this call reconciled.
+// whether this call reconciled: never with an error, since a failed
+// reconciliation rolls back whole.
 //
 // Until cutover only the Teams v1 rollout selection runs it
 // (serve.RunTeams; boundary_test.go).
 func (s *Store) ReconcileTeams(ctx context.Context, now time.Time) (bool, error) {
-	return write(ctx, s, func(tx store.Tx) (bool, error) {
+	done, err := write(ctx, s, func(tx store.Tx) (bool, error) {
 		r := tx.Access()
 		if _, err := r.InstallationForUpdate(ctx); err != nil {
 			return false, err
@@ -38,6 +39,10 @@ func (s *Store) ReconcileTeams(ctx context.Context, now time.Time) (bool, error)
 		}
 		return true, r.MarkTeamsReconciled(ctx, now)
 	})
+	if err != nil {
+		return false, err
+	}
+	return done, nil
 }
 
 // ReconcileTeamScopes reruns the team scope mapping (docs/storage.md "Team
