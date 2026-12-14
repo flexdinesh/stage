@@ -67,7 +67,10 @@ func notificationStreamCursor(r *http.Request) (cursor int64, ok bool, err error
 
 // streamNotifications is GET /api/notifications/stream (docs/api.md): the
 // inbox rows after a cursor, then live rows and unread snapshots, re-read
-// from the database on every Inbox wake.
+// from the database on every Inbox wake. On a Teams v1 shared installation
+// rows, cursor and snapshots cover only the entries the viewer received
+// (the store's own inbox, #900): another member's session-private rows
+// never reach the stream.
 func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) error {
 	cursor, hasCursor, err := notificationStreamCursor(r)
 	if err != nil {

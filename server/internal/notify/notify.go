@@ -22,6 +22,7 @@ import (
 	"github.com/SherClockHolmes/webpush-go"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -88,6 +89,8 @@ type event struct {
 	schedule  *scheduleRun
 	saved     *db.NewNotification
 	savedID   int64
+	// live is saved's one recipient when it is session-private (#900).
+	live *db.LiveRecipient
 }
 
 // completion is a task accepted by inference or by an agent. AcceptanceID 0
@@ -139,6 +142,10 @@ type Notifier struct {
 	Inbox *Hub
 	// SharedAccess records workspace events even when every recipient mutes them.
 	SharedAccess bool
+	// Teams is the server's Teams v1 selection: on a shared installation a
+	// notification derived from a run's live session reaches only the
+	// run's verified initiator (#900).
+	Teams rollout.Teams
 	// Presence holds or skips pushes while a client of the account is in
 	// active use (nil = always push at once).
 	Presence *Presence
@@ -244,7 +251,7 @@ func (n *Notifier) Run(ctx context.Context) {
 func (n *Notifier) handle(ctx context.Context, e event) {
 	if e.saved != nil {
 		if n.SharedAccess {
-			n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), 0))
+			n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), 0), e.live)
 			return
 		}
 		badge, err := n.store.NeedsInputCount(ctx)
@@ -252,7 +259,7 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 			n.log.Warn("build notification", "err", err)
 			return
 		}
-		n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), badge))
+		n.sendAll(ctx, e.savedID, e.saved.Event, n.payloadOf(ctx, notificationFrom(*e.saved), badge), nil)
 		return
 	}
 	recs, err := notificationRecords(ctx, n.store, e)
@@ -261,13 +268,53 @@ func (n *Notifier) handle(ctx context.Context, e event) {
 		return
 	}
 	for _, rec := range recs {
-		n.deliver(ctx, rec)
+		live, ok, err := n.private(ctx, n.store, e, &rec)
+		if err != nil {
+			if ctx.Err() == nil {
+				n.log.Warn("build notification", "err", err)
+			}
+			continue
+		}
+		if ok {
+			n.deliver(ctx, rec, live)
+		}
 	}
 }
 
+// private decides rec's delivery on a Teams v1 shared installation
+// (#900): a notification derived from a run's live session (a task's
+// needs_input, failed or follow-up; an untracked session's change) gets
+// one recipient, the owning attempt's verified initiator while that
+// account may read the session live, and is dropped (ok false) without
+// one. Other events, legacy servers and personal mode: unchanged (nil,
+// true).
+func (n *Notifier) private(ctx context.Context, store *db.Store, e event, rec *db.NewNotification) (*db.LiveRecipient, bool, error) {
+	if !n.Teams.Enabled() || !n.SharedAccess || e.task == nil && e.session == nil {
+		return nil, true, nil
+	}
+	var id int64
+	var attempt int
+	if e.task != nil && rec.Session == nil {
+		t, err := store.GetTask(ctx, e.task.TaskID)
+		if err != nil {
+			return nil, false, fmt.Errorf("task %d: %w", e.task.TaskID, err)
+		}
+		id, attempt = t.ID, t.LaunchAttempt
+	}
+	live, restricted, err := store.LiveNotificationRecipient(ctx, id, attempt, rec.Session)
+	if err != nil || !restricted {
+		return nil, err == nil, err
+	}
+	if live == nil {
+		return nil, false, nil
+	}
+	rec.Recipient = &live.AccountID
+	return live, true, nil
+}
+
 // deliver records rec (personal mode: only when the owner's filter allows
-// it) and pushes it.
-func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification) {
+// it) and pushes it; live is its one recipient when session-private.
+func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification, live *db.LiveRecipient) {
 	if !n.SharedAccess && !n.enabled(ctx, rec.Event) {
 		return
 	}
@@ -293,7 +340,7 @@ func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification) {
 	} else {
 		n.Inbox.Signal()
 	}
-	n.sendAll(ctx, id, rec.Event, p)
+	n.sendAll(ctx, id, rec.Event, p, live)
 }
 
 // sendAll pushes event id to every eligible subscription, per account
@@ -301,7 +348,8 @@ func (n *Notifier) deliver(ctx context.Context, rec db.NewNotification) {
 // while one is, a quiet event is not pushed (its inbox, stream and badge
 // still update) and a loud or normal one is held for Hold, then pushed to
 // the account's subscriptions that are not active then, if still unread.
-func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEvent, p Payload) {
+// A session-private event (live set) goes only to its recipient (#900).
+func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEvent, p Payload, live *db.LiveRecipient) {
 	subs, err := n.store.ListPushSubscriptions(ctx)
 	if err != nil {
 		n.log.Warn("list push subscriptions", "err", err)
@@ -316,9 +364,12 @@ func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEven
 		byUser[sub.UserID] = append(byUser[sub.UserID], sub)
 	}
 	for _, user := range users {
+		if live != nil && user != live.AccountID {
+			continue
+		}
 		subs := byUser[user]
 		if active, _ := n.presence(user); !active {
-			n.sendSubs(ctx, id, ev, p, subs, nil)
+			n.sendSubs(ctx, id, ev, p, subs, nil, live)
 			continue
 		}
 		if TierFor(ev) == TierQuiet {
@@ -331,7 +382,7 @@ func (n *Notifier) sendAll(ctx context.Context, id int64, ev db.NotificationEven
 				}
 			}
 			_, here := n.presence(user)
-			n.sendSubs(ctx, id, ev, p, subs, here)
+			n.sendSubs(ctx, id, ev, p, subs, here, live)
 		})
 	}
 }
@@ -359,8 +410,19 @@ func (n *Notifier) hold(ctx context.Context, f func()) {
 	}()
 }
 
-// sendSubs pushes to subs, skipping those whose endpoint is in skip.
-func (n *Notifier) sendSubs(ctx context.Context, id int64, ev db.NotificationEvent, p Payload, subs []db.PushSubscription, skip map[string]bool) {
+// sendSubs pushes to subs (one account's), skipping those whose endpoint is
+// in skip. A session-private event (live set) is pushed only while its
+// recipient may still read the session live.
+func (n *Notifier) sendSubs(ctx context.Context, id int64, ev db.NotificationEvent, p Payload, subs []db.PushSubscription, skip map[string]bool, live *db.LiveRecipient) {
+	if live != nil {
+		ok, err := n.store.LiveRecipientReadable(ctx, *live)
+		if err != nil && ctx.Err() == nil {
+			n.log.Warn("check push recipient", "err", err)
+		}
+		if !ok {
+			return
+		}
+	}
 	for _, sub := range subs {
 		if skip[sub.Endpoint] {
 			continue
@@ -403,6 +465,10 @@ func (n *Notifier) RecordObservation(ctx context.Context, tx *db.Store, change w
 		return nil, err
 	}
 	rec := recs[0]
+	live, ok, err := n.private(ctx, tx, e, &rec)
+	if err != nil || !ok {
+		return nil, err
+	}
 	rec.ObservedAt = &change.At
 	id, err := tx.InsertNotification(ctx, rec)
 	if err != nil {
@@ -410,7 +476,7 @@ func (n *Notifier) RecordObservation(ctx context.Context, tx *db.Store, change w
 	}
 	return func() {
 		n.Inbox.Signal()
-		n.enqueue(event{saved: &rec, savedID: id})
+		n.enqueue(event{saved: &rec, savedID: id, live: live})
 	}, nil
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/auth"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
 // Machine and connection sharing (docs/api.md "Machine and connection
@@ -33,6 +35,7 @@ func (s *server) registerGrants(mux *http.ServeMux) {
 		route("GET "+prefix, s.listGrants(kind))
 		route("PUT "+prefix, s.putGrant(kind))
 		route("DELETE "+prefix+"/{grantId}", s.revokeGrant(kind))
+		route("GET "+prefix+"/{grantId}/impact", s.grantImpact(kind))
 		route("GET "+prefix+"/recipients", s.grantRecipients(kind))
 	}
 }
@@ -198,7 +201,8 @@ func (s *server) revokeGrant(kind auth.ResourceKind) func(http.ResponseWriter, *
 			return err
 		}
 		var in struct {
-			Disposition string `json:"disposition"`
+			Disposition    string `json:"disposition"`
+			ImpactRevision string `json:"impactRevision"`
 		}
 		if len(bytes.TrimSpace(body)) > 0 {
 			if err := db.DecodeStrict(body, &in); err != nil {
@@ -209,13 +213,73 @@ func (s *server) revokeGrant(kind auth.ResourceKind) func(http.ResponseWriter, *
 		if err != nil {
 			return err
 		}
-		loss, err := s.Access.service.RevokeGrant(r.Context(), accountActor(r.Context()), team, res, grant, d)
+		loss, err := s.Access.service.RevokeGrant(r.Context(), accountActor(r.Context()), team, res, grant, d, in.ImpactRevision)
 		if err != nil {
 			return err
+		}
+		if loss.Disposition == auth.DispositionStop {
+			s.dispatchRunStops(r.Context(), loss.ActiveRuns)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"accessLoss": viewLoss(loss)})
 		return nil
 	}
+}
+
+// dispatchRunStops sends the stops a revocation recorded, after its commit
+// and without holding the response: each stays pending (and is retried by
+// the observation loop) until its harness acknowledges it (#900).
+func (s *server) dispatchRunStops(ctx context.Context, runs []store.ActiveRun) {
+	if s.Engine == nil || s.Engine.Coordinator == nil || len(runs) == 0 {
+		return
+	}
+	bg := db.WithoutWorkViewer(context.WithoutCancel(ctx))
+	go func() {
+		for _, run := range runs {
+			call, cancel := context.WithTimeout(bg, 30*time.Second)
+			if _, err := s.Engine.Coordinator.DispatchStop(call, run.TaskID, run.Attempt); err != nil {
+				s.log.Warn("revocation stop", "task", run.TaskID, "attempt", run.Attempt, "err", err)
+			}
+			cancel()
+		}
+	}()
+}
+
+// impactRunJSON is one affected run as its machine's owner sees it before
+// revoking: an opaque handle and the connection, never the work.
+type impactRunJSON struct {
+	Handle       string `json:"handle"`
+	ConnectionID int64  `json:"connectionId"`
+}
+
+// grantImpact is GET .../grants/{grantId}/impact: what revoking would do
+// now, with the impactRevision a disposition must carry (#900, for #908).
+func (s *server) grantImpact(kind auth.ResourceKind) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		res, team, err := s.grantTarget(r, kind)
+		if err != nil {
+			return err
+		}
+		grant, err := strconv.ParseInt(r.PathValue("grantId"), 10, 64)
+		if err != nil || grant <= 0 {
+			return auth.ErrGrantUnavailable
+		}
+		impact, err := s.Access.service.GrantImpact(r.Context(), accountActor(r.Context()), team, res, grant)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, viewImpact(impact))
+		return nil
+	}
+}
+
+func viewImpact(impact auth.RevocationImpact) map[string]any {
+	runs := []impactRunJSON{}
+	for i, run := range impact.Loss.ActiveRuns {
+		if i < len(impact.Handles) && impact.Handles[i] != "" {
+			runs = append(runs, impactRunJSON{Handle: impact.Handles[i], ConnectionID: run.ConnectionID})
+		}
+	}
+	return map[string]any{"impactRevision": impact.Revision, "accessLoss": viewLoss(impact.Loss), "affectedRuns": len(impact.Loss.ActiveRuns), "runs": runs}
 }
 
 type recipientJSON struct {
@@ -246,8 +310,14 @@ func (s *server) grantRecipients(kind auth.ResourceKind) func(http.ResponseWrite
 
 func (s *server) writeGrantErr(w http.ResponseWriter, r *http.Request, err error) {
 	var required *auth.DispositionRequiredError
+	var stale *auth.ImpactStaleError
 	status, code := 0, ""
 	switch {
+	case errors.As(err, &stale):
+		body := viewImpact(stale.Impact)
+		body["error"], body["code"] = stale.Error(), "revocation_impact_stale"
+		writeJSON(w, http.StatusConflict, body)
+		return
 	case errors.As(err, &required):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": required.Error(), "code": "revocation_disposition_required",
 			"affectedRuns": required.ActiveRuns})

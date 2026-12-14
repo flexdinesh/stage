@@ -82,7 +82,7 @@ func (sh *sharing) put(t *testing.T, actor int64, res Resource, user int64) Gran
 
 func (sh *sharing) revoke(t *testing.T, res Resource, grant int64) AccessLoss {
 	t.Helper()
-	return require[AccessLoss](t)(sh.RevokeGrant(t.Context(), browser(sh.alice), sh.team, res, grant, DispositionNone))
+	return require[AccessLoss](t)(sh.RevokeGrant(t.Context(), browser(sh.alice), sh.team, res, grant, DispositionNone, ""))
 }
 
 // uses lists the connections of the machine user can use now.
@@ -285,12 +285,12 @@ func TestResourceSharingDenials(t *testing.T) {
 	_, _, err = sh.PutGrant(ctx, browser(redAdmin.Account.ID), red, machineRes(other), sh.alice)
 	checkErr(t, err, ErrGrantSubject)
 	// Unknown grants and retired connections.
-	_, err = sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), 9999, DispositionNone)
+	_, err = sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), 9999, DispositionNone, "")
 	checkErr(t, err, ErrGrantUnavailable)
 	checkErr(t, sh.database.WriteResources(ctx, func(tx db.ResourceTx) error { return tx.Connections().Retire(ctx, sh.c2) }), nil)
 	_, _, err = sh.PutGrant(ctx, browser(sh.alice), sh.team, connectionRes(sh.c2), sh.carl)
 	checkErr(t, err, ErrGrantRetired)
-	_, err = sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), 1, "later")
+	_, err = sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), 1, "later", "")
 	checkErr(t, err, ErrDisposition)
 
 	if m, c := sh.grantRows(t); m != machines || c != conns {
@@ -378,7 +378,7 @@ func TestResourceRevocationPreflight(t *testing.T) {
 	task := runningTask(t, sh.database, sh.c1)
 	before, _ := sh.grantRows(t)
 
-	_, err := sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID, DispositionNone)
+	_, err := sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID, DispositionNone, "")
 	var required *DispositionRequiredError
 	if !errors.As(err, &required) || required.ActiveRuns != 1 {
 		t.Fatalf("revocation without disposition = %v", err)
@@ -386,7 +386,14 @@ func TestResourceRevocationPreflight(t *testing.T) {
 	if m, _ := sh.grantRows(t); m != before {
 		t.Fatalf("refused revocation changed grants: %d", m)
 	}
-	loss := require[AccessLoss](t)(sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID, DispositionFinish))
+	if _, err := sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID, DispositionFinish, "stale"); !errors.As(err, new(*ImpactStaleError)) {
+		t.Fatalf("revocation with a stale impact = %v", err)
+	}
+	impact := require[RevocationImpact](t)(sh.GrantImpact(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID))
+	if len(impact.Handles) != 1 || impact.Revision == "" {
+		t.Fatalf("impact = %+v", impact)
+	}
+	loss := require[AccessLoss](t)(sh.RevokeGrant(ctx, browser(sh.alice), sh.team, machineRes(sh.machine), team.ID, DispositionFinish, impact.Revision))
 	if loss.Disposition != DispositionFinish || len(loss.ActiveRuns) != 1 || loss.ActiveRuns[0].TaskID != task.ID ||
 		loss.ActiveRuns[0].ConnectionID != sh.c1 {
 		t.Fatalf("loss = %+v", loss)

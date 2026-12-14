@@ -290,3 +290,30 @@ func checkV0086AttemptTeam(t *testing.T, pool *sqlite.DB) {
 	wantRows(t, pool, `SELECT team_id, initiator_user_id, initiator_kind FROM execution_attempts`, "2|8|user")
 	wantRefused(t, pool, "unknown attempt team", "FOREIGN KEY", `UPDATE execution_attempts SET team_id = 99 WHERE task_id = 6`)
 }
+
+// seedV0087Attempts: the v0086 scenario plus a run attempt of task 7 with
+// a recorded stop choice, and an unattended attempt of task 8 authorized by
+// user 7 (the automated-run row #899 writes).
+func seedV0087Attempts(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	seedV0086Attempt(t, pool)
+	mustExec(t, pool, `INSERT INTO execution_attempts(task_id, attempt, phase, team_id, initiator_user_id, initiator_kind, stop_disposition, stop_requested_by_user_id, stop_requested_at)
+		VALUES (7, 1, 'confirmed', 1, 7, 'user', 'stop', 1, '`+scopeAt+`')`)
+	mustExec(t, pool, `INSERT INTO execution_attempts(task_id, attempt, phase, team_id, initiator_kind, authorizer_user_id) VALUES (8, 1, 'prepared', 1, 'automation', 7)`)
+}
+
+// checkV0087RunStop: existing attempts keep no run handle and no stop
+// state (an earlier stop choice included) and keep their attribution; a
+// handle names one attempt; the stop state is a closed set.
+func checkV0087RunStop(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	wantRows(t, pool, `SELECT task_id, run_handle, stop_disposition, stop_state, stop_error_code, stop_updated_at FROM execution_attempts ORDER BY task_id`,
+		"6|NULL|NULL|NULL|NULL|NULL", "7|NULL|stop|NULL|NULL|NULL", "8|NULL|NULL|NULL|NULL|NULL")
+	wantRows(t, pool, `SELECT initiator_user_id, initiator_kind, authorizer_user_id FROM execution_attempts WHERE task_id = 8`, "NULL|automation|7")
+	mustExec(t, pool, `UPDATE execution_attempts SET run_handle = 'run_a' WHERE task_id = 6`)
+	wantRefused(t, pool, "shared run handle", "UNIQUE", `UPDATE execution_attempts SET run_handle = 'run_a' WHERE task_id = 7`)
+	mustExec(t, pool, `UPDATE execution_attempts SET run_handle = 'run_b', stop_state = 'failed', stop_error_code = 'harness_error', stop_updated_at = '`+scopeAt+`' WHERE task_id = 7`)
+	wantRows(t, pool, `SELECT task_id, run_handle, stop_state, stop_error_code, CASE WHEN stop_updated_at IS NULL THEN 'unset' ELSE 'set' END FROM execution_attempts WHERE run_handle IS NOT NULL ORDER BY task_id`,
+		"6|run_a|NULL|NULL|unset", "7|run_b|failed|harness_error|set")
+	wantRefused(t, pool, "unknown stop state", "CHECK", `UPDATE execution_attempts SET stop_state = 'lost' WHERE task_id = 7`)
+}

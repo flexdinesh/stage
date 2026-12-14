@@ -172,7 +172,7 @@ grants.
     use, per connection, and the affected active runs (initiator lost use or
     unknown).
   - Without a disposition while runs are affected, it refuses and changes
-    nothing. #900 carries out the stop or finish choice.
+    nothing. #900 carries out the stop or finish choice (landed below).
 - **Membership removal.** `RemoveMember` deletes the member's direct grants
   in its commit and returns their `AccessLoss`. It is never blocked by runs.
 - **Routes.** Grant routes are converted, like the work routes (#896).
@@ -270,6 +270,29 @@ loss (machine removal, connection retire, visibility) at the next fire or
 claim; journal notes are not launch inputs; a spawn whose unattended
 launch was refused after its claim returns to backlog and waits for a
 person.
+
+### Live sessions and run stop (#900)
+
+**Landed in #900** (Teams v1 shared servers only, [api.md](../api.md#live-sessions),
+[execution](../execution.md#live-session-access),
+[storage](../storage.md#live-session-access)): live session reads and
+writes (activity, requests, queue, messages, approvals, links, session
+context, session actions, link repair, rename) go through
+`principal.CanReadLive`, `CanInteractLive` and `CanStopRun` on the
+attempt's pinned initiator (or a verified unattended authorizer) before
+any adapter call; hidden and absent sessions are one `404
+session_unavailable`. Task, tree, ref, completion preview, CLI and MCP
+responses keep progress and omit live session content for everyone else;
+session-private notifications reach only the initiator. The machine owner
+lists runs (`GET /api/machines/{id}/runs`, opaque handles) and stops any
+(`POST .../runs/{handle}/stop`); stops are persisted (migration 0087) and
+report pending, acknowledged, unsupported, failed or stopped honestly. A
+revocation's `disposition` needs the current `impactRevision` (`GET
+.../grants/{grantId}/impact`, for #908) and is recorded on the affected
+attempts in its commit. Deviations: the disposition keeps #893's
+`disposition` field (no `activeRuns`); membership removal records no
+disposition (the owner can still stop); worker-gateway machine agents
+read no live session until #902; non-session inbox isolation stays #903's.
 
 ### Wire contract (#892)
 

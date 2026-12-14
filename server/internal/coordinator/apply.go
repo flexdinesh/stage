@@ -159,6 +159,9 @@ func (s *Service) PublishObservation(ctx context.Context, change *workevent.Task
 		}
 		change = nil
 	}
+	if change != nil && !change.Followup && change.To != db.StateLaunching && change.To != db.StateRunning && change.To != db.StateNeedsInput {
+		s.settleStop(ctx, change.TaskID)
+	}
 	if change != nil {
 		hook := s.OnTransition
 		if inboxRecorded && s.OnObservedTransition != nil {

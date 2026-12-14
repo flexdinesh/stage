@@ -103,6 +103,16 @@ func (s *Store) SaveCheckpoint(ctx context.Context, a *Attempt, c execution.Chec
 			if err := authorizeStoredStart(ctx, tx, access, *a, true); err != nil {
 				return false, err
 			}
+			// A stop requested before dispatch (an owner's stop or a
+			// revocation's stop choice, #900) fences the first effect and
+			// every later one, like lost authorization.
+			current, err := tx.Attempts().Get(ctx, a.TaskID, a.Number)
+			if err != nil {
+				return false, err
+			}
+			if current.Stop.Disposition == DispositionStop {
+				return false, ErrStartDenied
+			}
 		}
 		return tx.Attempts().SaveCheckpoint(ctx, *a, c)
 	})
@@ -226,6 +236,10 @@ func (s *Store) RejectAttempt(ctx context.Context, a Attempt, reason string) err
 			return Conflict("launch changed")
 		}
 		if err := tx.Tasks().Reject(ctx, a, reason); err != nil {
+			return err
+		}
+		// Nothing was dispatched: a requested stop is settled (#900).
+		if _, err := tx.Attempts().SetStopState(ctx, a.TaskID, a.Number, []string{StopPending, StopAcknowledged}, StopStopped, "", time.Now().UTC()); err != nil {
 			return err
 		}
 		from := StateLaunching

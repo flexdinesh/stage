@@ -13,7 +13,7 @@ import (
 
 type taskSessionStateJSON struct {
 	Attempt     int              `json:"attempt"`
-	Session     db.SessionRef    `json:"session"`
+	Session     db.SessionRef    `json:"session,omitzero"`
 	Current     bool             `json:"current"`
 	State       string           `json:"state"`
 	StateReason string           `json:"stateReason"`
@@ -66,6 +66,11 @@ func (s *server) getTaskSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A hidden attempt and an absent one are one 404 session_unavailable
+	// when live session access is restricted (#900).
+	if err := s.Store.AuthorizeLiveAttempt(r.Context(), id, attempt, 0, db.LiveRead); err != nil {
+		return err
+	}
 	session, err := s.Store.TaskSession(r.Context(), id, attempt)
 	if err != nil {
 		return notFoundAs(err, fmt.Sprintf("attempt %d has no recorded session on task %d", attempt, id))
@@ -74,7 +79,7 @@ func (s *server) getTaskSession(w http.ResponseWriter, r *http.Request) error {
 	d, _ := s.registry().Lookup(session.Harness)
 	out := taskSessionSnapshotJSON{
 		taskSessionStateJSON: taskSessionState(session),
-		Reply: boundedTaskReply(o.Reply), Usage: o.Usage, Facts: d.DisplayFacts(o.Facts),
+		Reply:                boundedTaskReply(o.Reply), Usage: o.Usage, Facts: d.DisplayFacts(o.Facts),
 	}
 	if out.Facts == nil {
 		out.Facts = []execution.Fact{}

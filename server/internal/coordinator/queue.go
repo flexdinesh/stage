@@ -10,8 +10,11 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-func (s *Service) queueManager(ctx context.Context, id int64) (db.Task, execution.QueueManager, error) {
-	t, a, err := s.sessionOperation(ctx, id, execution.OpQueueManage)
+// queueManager is the task's session and its adapter's QueueManager when
+// ctx holds right on the session (#900) and the harness offers queue
+// management.
+func (s *Service) queueManager(ctx context.Context, id int64, right db.LiveRight) (db.Task, execution.QueueManager, error) {
+	t, a, err := s.sessionOperation(ctx, id, execution.OpQueueManage, right)
 	if err != nil {
 		return t, nil, err
 	}
@@ -24,7 +27,7 @@ func (s *Service) queueManager(ctx context.Context, id int64) (db.Task, executio
 
 // Queued reads the current session's native queue.
 func (s *Service) Queued(ctx context.Context, id int64) ([]execution.QueuedMessage, error) {
-	t, manager, err := s.queueManager(ctx, id)
+	t, manager, err := s.queueManager(ctx, id, db.LiveRead)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +56,7 @@ func (s *Service) changeQueue(ctx context.Context, id int64, queueID string, ste
 		return db.Invalid("queued message id is required")
 	}
 	defer s.lock(id)()
-	t, manager, err := s.queueManager(ctx, id)
+	t, manager, err := s.queueManager(ctx, id, db.LiveInteract)
 	if err != nil {
 		return err
 	}
@@ -130,7 +133,7 @@ func (s *Service) reviseQueue(ctx context.Context, id int64, queueID string, op 
 		return db.Invalid("queued message id is required")
 	}
 	defer s.lock(id)()
-	t, a, err := s.sessionOperation(ctx, id, op)
+	t, a, err := s.sessionOperation(ctx, id, op, db.LiveInteract)
 	if err != nil {
 		return err
 	}

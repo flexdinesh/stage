@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -205,7 +206,9 @@ func (s *server) presence(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) badge(w http.ResponseWriter, r *http.Request) error {
-	n, err := s.Store.NeedsInputCount(r.Context())
+	// Teams v1: only visible tasks whose live session the caller may read
+	// (#900).
+	n, err := s.Store.LiveNeedsInputCount(r.Context())
 	if err != nil {
 		return err
 	}
@@ -261,12 +264,36 @@ func (s *server) listNotifications(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	var c liveRefs
+	for _, n := range rows {
+		c.ref(notificationSession(n))
+	}
+	view := s.liveView(r.Context(), c)
 	out := make([]notificationJSON, len(rows))
 	for i, n := range rows {
-		out[i] = notificationJSON{Notification: n, Links: s.sessionLinks(r.Context(), n.ConnectionID, n.ExternalSessionID)}
+		links := s.notificationLinks(r.Context(), &n, view)
+		out[i] = notificationJSON{Notification: n, Links: links}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": out, "unread": unread, "nextBefore": nextBefore})
 	return nil
+}
+
+// notificationSession is n's session (nil without one).
+func notificationSession(n db.Notification) *db.SessionRef {
+	if n.ConnectionID == 0 || n.ExternalSessionID == nil {
+		return nil
+	}
+	return &db.SessionRef{ConnectionID: n.ConnectionID, ExternalSessionID: *n.ExternalSessionID}
+}
+
+// notificationLinks are n's session links; when view may not read its
+// session they are empty and n names no session (#900).
+func (s *server) notificationLinks(ctx context.Context, n *db.Notification, view *db.LiveProjection) execution.Links {
+	if ref := notificationSession(*n); ref != nil && view.Restricted() && !view.Ref(ref) {
+		n.ConnectionID, n.ExternalSessionID = 0, nil
+		return execution.Links{}
+	}
+	return s.sessionLinks(ctx, n.ConnectionID, n.ExternalSessionID)
 }
 
 func notificationLimit(r *http.Request) (int, error) {
@@ -335,13 +362,23 @@ func (s *server) listNotificationGroups(w http.ResponseWriter, r *http.Request) 
 		value := notificationGroupCursor(rows[limit-1])
 		nextCursor = &value
 	}
+	var c liveRefs
+	for _, g := range rows {
+		c.ref(notificationSession(g.Notification))
+	}
+	view := s.liveView(r.Context(), c)
 	out := make([]notificationGroupJSON, len(rows))
 	for i, g := range rows {
-		out[i] = notificationGroupJSON{NotificationGroup: g, Links: s.sessionLinks(r.Context(), g.ConnectionID, g.ExternalSessionID)}
+		links := s.notificationLinks(r.Context(), &g.Notification, view)
+		out[i] = notificationGroupJSON{NotificationGroup: g, Links: links}
 	}
 	waiting, err := s.Store.WaitingWithoutNotifications(r.Context(), latestID)
 	if err != nil {
 		return err
+	}
+	if view.Restricted() {
+		// Sessions no attempt owns are closed on Teams v1 (#900).
+		waiting = nil
 	}
 	silent := make([]waitingSessionJSON, len(waiting))
 	for i, row := range waiting {

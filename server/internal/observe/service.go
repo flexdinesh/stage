@@ -20,6 +20,9 @@ type Coordinator interface {
 	CheckObservation(string, execution.Observation) error
 	ApplyObservation(context.Context, *db.Store, db.Task, execution.Observation, time.Time, time.Time) (*workevent.TaskChange, bool, error)
 	PublishObservation(context.Context, *workevent.TaskChange, int64, bool)
+	// RetryStop retries a pending run stop after its session was observed
+	// (#900).
+	RetryStop(context.Context, db.Task)
 }
 
 type Adapters interface {

@@ -286,6 +286,6 @@ func (s *server) attachLaunchLink(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, s.task(t))
+	writeJSON(w, 200, s.task(r.Context(), t))
 	return nil
 }

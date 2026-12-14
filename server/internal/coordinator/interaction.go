@@ -13,9 +13,10 @@ import (
 )
 
 // interactive is the task's session and its adapter's Interactive when the
-// harness offers op; otherwise an operation_unavailable conflict naming why.
-func (s *Service) interactive(ctx context.Context, id int64, op execution.Op) (db.Task, execution.Interactive, error) {
-	t, a, err := s.sessionOperation(ctx, id, op)
+// harness offers op and ctx holds right on the session; otherwise an
+// operation_unavailable conflict naming why.
+func (s *Service) interactive(ctx context.Context, id int64, op execution.Op, right db.LiveRight) (db.Task, execution.Interactive, error) {
+	t, a, err := s.sessionOperation(ctx, id, op, right)
 	if err != nil {
 		return t, nil, err
 	}
@@ -26,18 +27,63 @@ func (s *Service) interactive(ctx context.Context, id int64, op execution.Op) (d
 	return t, in, nil
 }
 
-// sessionOperation resolves the task's current session and checks its
-// connection's declaration. The caller checks the corresponding trait.
-func (s *Service) sessionOperation(ctx context.Context, id int64, op execution.Op) (db.Task, execution.Catalog, error) {
-	t, err := s.store.GetTask(ctx, id)
+// sessionOperation resolves the task's current session, authorizes ctx's
+// right on it (liveSession) and checks its connection's declaration. The
+// caller checks the corresponding trait.
+func (s *Service) sessionOperation(ctx context.Context, id int64, op execution.Op, right db.LiveRight) (db.Task, execution.Catalog, error) {
+	t, err := s.liveSession(ctx, id, right)
 	if err != nil {
 		return t, nil, err
 	}
-	if t.Session == nil {
-		return t, nil, db.Conflict("task has no execution session")
-	}
 	a, err := s.connectionOperation(ctx, t.Session.ConnectionID, op)
 	return t, a, err
+}
+
+// noSession is err, or db.ErrSessionUnavailable when ctx's live session
+// access is restricted.
+func (s *Service) noSession(ctx context.Context, err error) error {
+	restricted, rerr := s.store.LiveRestricted(ctx)
+	if rerr != nil {
+		return rerr
+	}
+	if restricted {
+		return db.ErrSessionUnavailable
+	}
+	return err
+}
+
+// liveSession is task id with its current session after authorizing ctx's
+// right on that session (#900), before any adapter is reached. A task
+// without a session is store.NoSession. A write (any right but LiveRead)
+// is refused unless the session's owning attempt is still the task's
+// current one, and is fenced once a stop of that attempt was requested
+// (db.ErrRunStopRequested).
+func (s *Service) liveSession(ctx context.Context, id int64, right db.LiveRight) (db.Task, error) {
+	t, err := s.store.GetTask(ctx, id)
+	if err != nil {
+		return t, err
+	}
+	if t.Session == nil {
+		return t, s.store.NoSession(ctx)
+	}
+	owner, found, err := s.store.AuthorizeLiveSession(ctx, *t.Session, right)
+	if err != nil || right == db.LiveRead || !found {
+		return t, err
+	}
+	if owner.TaskID != t.ID || owner.Attempt != t.LaunchAttempt {
+		return t, s.noSession(ctx, nil)
+	}
+	a, err := s.store.Attempt(ctx, owner.TaskID, owner.Attempt)
+	if errors.Is(err, db.ErrNotFound) {
+		return t, nil
+	}
+	if err != nil {
+		return t, err
+	}
+	if a.Stop.Disposition == db.DispositionStop {
+		return t, db.ErrRunStopRequested
+	}
+	return t, nil
 }
 
 func (s *Service) connectionOperation(ctx context.Context, connectionID int64, op execution.Op) (execution.Catalog, error) {
@@ -80,7 +126,7 @@ func (s *Service) Requests(ctx context.Context, id int64) ([]execution.Request, 
 		}
 		return s.agentRequests(ctx, id)
 	}
-	t, in, err := s.interactive(ctx, id, execution.OpRespond)
+	t, in, err := s.interactive(ctx, id, execution.OpRespond, db.LiveRead)
 	if err != nil {
 		return nil, err
 	}
@@ -95,21 +141,26 @@ func (s *Service) Requests(ctx context.Context, id int64) ([]execution.Request, 
 }
 
 // Activity reads an attempt's recent activity (OpActivity). A nil attempt
-// selects the task's current session.
+// selects the task's current session. ctx needs LiveRead on that attempt's
+// session (#900): a newer attempt grants nothing on an earlier one.
 func (s *Service) Activity(ctx context.Context, id int64, attempt *int, q execution.ActivityQuery) (execution.Activity, error) {
 	var ref execution.SessionRef
 	if attempt == nil {
-		t, err := s.store.GetTask(ctx, id)
+		t, err := s.liveSession(ctx, id, db.LiveRead)
 		if err != nil {
 			return execution.Activity{}, err
-		}
-		if t.Session == nil {
-			return execution.Activity{}, db.Conflict("task has no execution session")
 		}
 		ref = *t.Session
 	} else {
 		historical, err := s.store.TaskSession(ctx, id, *attempt)
+		if errors.Is(err, db.ErrNotFound) {
+			// A hidden attempt and an absent one answer alike.
+			err = s.noSession(ctx, err)
+		}
 		if err != nil {
+			return execution.Activity{}, err
+		}
+		if err := s.store.AuthorizeLiveAttempt(ctx, id, *attempt, historical.Session.ConnectionID, db.LiveRead); err != nil {
 			return execution.Activity{}, err
 		}
 		ref = historical.Session
@@ -239,7 +290,7 @@ func (s *Service) answer(ctx context.Context, id int64, op execution.Op, expecte
 	if expected != nil {
 		defer s.lock(id)()
 	}
-	t, in, err := s.interactive(ctx, id, op)
+	t, in, err := s.interactive(ctx, id, op, db.LiveInteract)
 	if err != nil {
 		return t, err
 	}

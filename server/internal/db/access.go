@@ -35,6 +35,8 @@ type ResourceTx interface {
 	Scopes() store.TeamScopes
 	Machines() store.Machines
 	Connections() store.Connections
+	// Attempts records a revocation's run disposition (#900).
+	Attempts() store.Attempts
 }
 
 // ReadResources runs a resource access read in one transaction.

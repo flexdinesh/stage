@@ -17,6 +17,17 @@ func (s *server) completionPreview(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	// The evidence of a run whose live session the viewer may not read is
+	// projected like a published result (#900).
+	if ref := p.Evidence.Session; ref != nil {
+		view, err := s.Store.LiveProjectionFor(r.Context(), []db.SessionRef{*ref}, nil)
+		if err != nil {
+			view = db.ClosedLiveProjection()
+		}
+		if view.HidesLaunched(ref) || err != nil {
+			p.Evidence = redactEvidence(db.Acceptance{Evidence: p.Evidence}).Evidence
+		}
+	}
 	writeJSON(w, http.StatusOK, p)
 	return nil
 }

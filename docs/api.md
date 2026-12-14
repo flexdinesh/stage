@@ -330,10 +330,9 @@ exception). A machine agent sees Team work only.
   claims, reports, release, duplicate, `ready`, `claim-next` and schedule
   runs serve the caller's team. Journals, images and references follow in
   [Evidence and references](#evidence-and-references) (#897). Task and
-  tree starts follow [Starts](#starts) (#898). Run control (discard run,
-  tree targets), sessions and actions keep the default-team boundary of
-  rule 6 above until their slice (#900) and already answer hidden work
-  with `404`.
+  tree starts follow [Starts](#starts) (#898). Run control (stop, discard
+  run, tree targets), sessions and session actions follow [Live
+  sessions](#live-sessions) (#900).
 
 ### Evidence and references
 
@@ -376,7 +375,7 @@ hidden task, tree, entry, image or session. Legacy servers are unchanged.
   resolves only to a visible owning task (current or past attempt):
   `taskId`, `attempt` and the task's `state`, with no session title,
   links or harness read. Hidden or unowned sessions are `404` (live
-  session reads are #900's). Legacy servers ignore a valid qualifier. In
+  session reads follow [Live sessions](#live-sessions)). Legacy servers ignore a valid qualifier. In
   the app, a chip resolves only a bare link or one qualified for the
   active team; any other link stays a plain link and reads nothing.
 - **Handoffs and briefs.** Accepted results, handoffs and the needs a
@@ -510,6 +509,103 @@ personal mode run schedules and releases as before and omit the field.
 - **Agent schedules** still spawn work without launching; a private one
   whose owner left the team pauses (`access_lost`).
 
+### Live sessions
+
+Teams v1 shared servers only ([ADR 0033](adr/0033-teams-v1.md) "Live
+session", #900, [execution](execution.md#live-session-access)). Legacy
+servers and personal mode are unchanged.
+
+- **Initiator only.** A run attempt's live session (activity, conversation,
+  requests, queue, links, messages and approvals) belongs to the verified
+  initiator the attempt pinned at its claim ([starts](#starts)), or the
+  verified authorizer of an unattended attempt, while that account stays
+  an active member who sees the work. The initiator reads and interacts in
+  person; the initiator's agents read only (`403 principal_forbidden` on
+  writes, as before). Nobody else gets implicit access: other members,
+  team and instance admins, other accounts' agents, worker-gateway
+  machine agents (no account) and the initiator of a newer attempt (each
+  attempt keeps its own initiator).
+- **No attribution, no access.** An attempt without a trustworthy
+  initiator (legacy rows) and a session no attempt owns (an unowned
+  observation) are closed to everyone. Caller-session hints never grant
+  access.
+- **One answer.** A hidden session, a task with no session and a hidden
+  attempt all answer `404 {"code": "session_unavailable"}` on every live
+  route, checked before any harness call. Hidden work stays `404` as
+  before.
+- **Routes.** `GET .../activity`, `GET .../requests`, `POST
+  .../requests/:rid`, `POST .../messages`, the queue routes, `GET
+  .../sessions/:attempt`, task session actions (`GET|POST
+  /api/tasks/:id/actions...`), launch-link preview and attach, and `GET
+  /api/connections/:connectionId/sessions/:id/context` serve the caller's
+  team under these rules. Session context also admits a worker-gateway
+  machine agent naming its own session on its own registration. Agent-run
+  tasks' Stage questions follow visible-work rules.
+- **Stop fence.** After a stop was requested for an attempt (`stop`, an
+  owner's stop or a revocation's stop choice), messages, answers and queue
+  writes are `409 run_stopping`; reads continue.
+- **Link repair.** Only the initiator previews or attaches a session, and
+  only one proven to belong to the attempt (the session the launch
+  reported, or the harness's correlation of the attempt's marker);
+  anything else is `404 session_unavailable` with nothing read.
+- **Rename.** A title edit renames the harness session only when the
+  editor may interact with it; otherwise the title change alone applies.
+- **Run control.** `POST /api/tasks/:id/stop` is the initiator's (or, for
+  work the owner sees, the machine owner's) [persisted stop](#machine-runs):
+  `200 {...Task, stop}` when acknowledged or stopped, `202` with the same
+  body while pending. `POST /api/tasks/:id/discard-run` on a `running` or
+  `needs_input` run needs the initiator; `stop: true` also needs stop
+  rights. `POST /api/trees/:id/target` skips (`harness`) a connection the
+  caller cannot use.
+- **Projections.** Task responses (`GET /api/tasks`, `GET
+  /api/tasks/:id`, trees, ready work, refs, completion preview, CLI and
+  MCP) keep progress for everyone who sees the work (`status`, `state`,
+  `sessionActivity`, run times, counts, `startEligibility`). For a viewer
+  who may not read the current attempt they omit `session`,
+  `externalSessionId`, `links`, `lastWordPreview`, `lastWordAt`,
+  `lastError`, `launch.reason`, `launch.session`, `finalReply`, `usage`,
+  `facts`, `sessionPush`, `sessionOperations` and `reported`. `sessions[]`
+  keeps each attempt's state without its `session` and `links`; accepted
+  evidence is projected like a published result; handoff and origin
+  session refs show only when readable. Each session ref is decided by
+  the attempt that owns it. Agent claim sessions stay visible, except a
+  takeover of a launched session.
+- **Notifications.** Session-derived notifications (needs input, failed,
+  follow-ups, sessions no task tracks) go only to the run's initiator, and
+  none at all without one. Lists, groups, the stream and its replay show a
+  member only the notifications they received; push rechecks the
+  recipient's live access before sending. `waitingSessions` is empty and
+  the needs-input badge counts only runs the caller may read.
+
+### Machine runs
+
+Teams v1 shared servers only (#900; `404` elsewhere). The registration's
+owner, in person or through their agent credential, controls runs on their
+machine without reading them. Others who see the machine get `403
+resource_forbidden`, others `404`.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/machines/{id}/runs` | `{runs: [{handle, connectionId, state, startedAt, stop, task?, initiator?}]}`: active runs (`launching`, `running`, `needs_input`). `task: {id, title}` and `initiator: {userId, displayName}` only when the owner sees the work; private work stays opaque. |
+| `POST /api/machines/{id}/runs/{handle}/stop` | Stops that run. `202 {handle, stop}` pending or acknowledged, `200` once stopped, `409 operation_unavailable` (unsupported), `502 stop_failed` (failed), `409 run_not_active`, each with `stop`; `404 run_unavailable` for a handle not on this machine. |
+
+- **Handles.** A run handle (`run_...`) is a random opaque name for one
+  attempt. It never reveals the task, and it never names a replacement
+  attempt.
+- **`stop`** is `{state, disposition, requestedAt, updatedAt, errorCode?}`
+  (null when no stop was requested). States:
+
+  | `state` | Meaning |
+  | --- | --- |
+  | `pending` | Persisted, not acknowledged: the worker is offline, the acknowledgement was lost, or the launch is not confirmed yet. Retried on the same session after Stage observes it again. |
+  | `acknowledged` | The harness accepted the stop. Not stopped until observed. |
+  | `unsupported` | The connection declares stop unavailable. |
+  | `failed` | The harness refused or failed it (`errorCode: "harness_error"`, no harness text). |
+  | `stopped` | A terminal observation of that attempt arrived, or the launch was rejected before dispatch. |
+
+- A repeated stop of a pending or acknowledged run changes nothing and is
+  not sent again; an unsupported or failed one is retried.
+
 ### Teams
 
 Teams v1 only (registered on Teams v1 servers; `404` elsewhere). People
@@ -595,7 +691,8 @@ people, the owner in person; an agent credential or a worker gateway gets
 | --- | --- |
 | `GET /api/machines/{id}/grants`, `GET /api/connections/{id}/grants` | `{resource: {kind, id}, grants: [Grant]}`, by ID. A machine's grants never include its connections' grants. |
 | `PUT /api/machines/{id}/grants`, `PUT /api/connections/{id}/grants` | `{subject: {"kind": "team"}}` or `{subject: {"kind": "member", "userId": N}}`. `201 Grant` when added, `200 Grant` when an identical grant exists. The member must be another active member of the registration's team; a connection must be active (`409 connection_retired`). |
-| `DELETE /api/machines/{id}/grants/{grantId}`, `DELETE /api/connections/{id}/grants/{grantId}` | Optional `{disposition: "stop" \| "finish"}`. `200 {accessLoss}`. When active runs would lose their destination access and no disposition was sent: `409 revocation_disposition_required` with `affectedRuns` (a count), and nothing changes. |
+| `GET /api/machines/{id}/grants/{grantId}/impact`, `GET /api/connections/{id}/grants/{grantId}/impact` | What revoking would do now (#900): `{impactRevision, affectedRuns, runs: [{handle, connectionId}], accessLoss}`. Runs are opaque [run handles](#machine-runs), never their work. Changes no grant. |
+| `DELETE /api/machines/{id}/grants/{grantId}`, `DELETE /api/connections/{id}/grants/{grantId}` | Optional `{disposition: "stop" \| "finish", impactRevision}`. `200 {accessLoss}`. When active runs would lose their destination access and no disposition was sent: `409 revocation_disposition_required` with `affectedRuns` (a count), and nothing changes. A disposition must carry the current `impactRevision` from the impact route; a missing or stale one is `409 revocation_impact_stale` with the current impact (same body as the impact route), and nothing changes. |
 | `GET /api/machines/{id}/grants/recipients`, `GET /api/connections/{id}/grants/recipients` | `{recipients: [{userId, displayName}]}`: the team's active members other than the owner. No email, other memberships or instance people. |
 
 ```jsonc
@@ -609,13 +706,26 @@ people, the owner in person; an agent credential or a worker gateway gets
 { "teamId": 1, "machineId": 2, "users": [4],
   "connections": [{ "connectionId": 7, "users": [4] }],
   "affectedRuns": 1,               // active runs whose initiator lost use or is unknown
-  "disposition": "finish" }        // null when none was needed; #900 carries it out
+  "disposition": "finish" }        // null when none was needed
 ```
 
 Errors: `404 resource_unavailable` (unknown, removed, another team's, or a
 resource the caller cannot use at all), `403 sharing_forbidden` (visible
 but not owned: grantees cannot reshare), `400 invalid_subject`, `404
 grant_unavailable`, `400 invalid_disposition`.
+
+**Carrying out the choice (#900).** In the revocation's commit, under the
+installation lock that start checkpoints share, the disposition is recorded
+on every affected run's attempt. `finish` leaves the run under its
+initiator's control while the initiator stays a member who sees the work
+(live session access never needs the destination). `stop` records a
+pending [run stop](#machine-runs), which fences new interaction (`409
+run_stopping`) and any further dispatch, and is sent after commit. Either
+way fresh starts on the lost destination are refused by the start checks.
+A launch still in flight inherits the choice: a stop recorded before its
+first dispatch rejects it back to Backlog; one recorded before its session
+is confirmed is sent once the session is recorded. Removing a member
+records no disposition: the owner can still stop the runs.
 
 **Effective access on existing routes.** These routes are filtered by the
 caller's access. Machine, pairing, enrollment key, harness setup and
@@ -668,7 +778,7 @@ shares and revokes through the grant routes above (subject only, never
 `/api/admin`). Minimal machine and connection views are filled with empty
 defaults and offer no setup or owner actions. A revoke `409
 revocation_disposition_required` leaves the grant in place; the in-flight
-run choice is #900/#908. Pairing names the active team, and a code from
+run choice (impact preview, `disposition` and `impactRevision`) is #908's. Pairing names the active team, and a code from
 another team reads as ended.
 
 ### Worker registrations
@@ -1730,6 +1840,9 @@ The session archive actions per harness are in
 [execution.md](execution.md#actions-and-facts).
 
 ### `POST /api/tasks/:id/stop`
+On Teams v1 shared servers this is a persisted stop under [live
+session](#live-sessions) rules ([machine runs](#machine-runs) describes
+`stop`). Elsewhere:
 Interrupt the task's scoped session through its adapter. State updates via the
 poller. A task without an execution session returns 409. A connection that
 declares Stop unavailable returns 409 `operation_unavailable` with its reason.

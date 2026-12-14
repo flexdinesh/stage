@@ -327,6 +327,50 @@ type Attempt struct {
 	// Teams v1 server (#898); nil for legacy and personal attempts. Never
 	// serialized: live session access is the initiator's (#900).
 	Identity *AttemptIdentity `json:"-"`
+	// Stop is the attempt's stop request and run handle (#900). Never
+	// serialized as is: the API projects it.
+	Stop AttemptStop `json:"-"`
+}
+
+// LiveIdentity is the verified account whose live session this attempt is
+// (#900): the pinned initiator, which for an unattended launch is its
+// stored authorizer (kind InitiatorAutomation, #899); nil when the attempt
+// carries no trustworthy attribution (legacy, personal or unverified rows).
+func (a Attempt) LiveIdentity() *AttemptIdentity {
+	return a.Identity
+}
+
+// Stop dispositions (execution_attempts.stop_disposition) and stop states
+// (execution_attempts.stop_state, #900).
+const (
+	DispositionStop   = "stop"
+	DispositionFinish = "finish"
+
+	// StopPending: requested and persisted; not yet acknowledged by the
+	// harness (offline worker, lost acknowledgement or not dispatched yet).
+	StopPending = "pending"
+	// StopAcknowledged: the adapter accepted the stop; the run is not
+	// reported stopped until a terminal observation arrives.
+	StopAcknowledged = "acknowledged"
+	// StopUnsupported: the connection declares stop unavailable.
+	StopUnsupported = "unsupported"
+	// StopFailed: the harness refused or failed the stop.
+	StopFailed = "failed"
+	// StopStopped: a terminal observation of the same attempt arrived after
+	// the request.
+	StopStopped = "stopped"
+)
+
+// AttemptStop is an attempt's stop request (#900). Disposition is "" when
+// none was recorded; State is set only for a stop disposition.
+type AttemptStop struct {
+	Handle      string
+	Disposition string
+	RequestedBy *int64
+	RequestedAt *time.Time
+	State       string
+	ErrorCode   string
+	UpdatedAt   *time.Time
 }
 
 // Initiator kinds of a run attempt (execution_attempts.initiator_kind).
@@ -730,6 +774,20 @@ type Attempts interface {
 	RecordHandoff(ctx context.Context, taskID int64, h Handoff, sourceSessionID *int64) error
 	// Handoffs are the attempt's handoffs by source task id.
 	Handoffs(ctx context.Context, taskID int64, n int) ([]Handoff, error)
+	// RecordDisposition records a stop or finish choice on the attempt
+	// (#900): a first choice, or stop replacing finish; a stop also enters
+	// StopPending. by is the requesting account (nil: none). false when
+	// nothing changed.
+	RecordDisposition(ctx context.Context, taskID int64, n int, disposition string, by *int64, at time.Time) (bool, error)
+	// SetStopState moves a stop request from one of from to to, with a
+	// closed error code ("" clears it). false when the state was not in
+	// from or no stop was requested.
+	SetStopState(ctx context.Context, taskID int64, n int, from []string, to, code string, at time.Time) (bool, error)
+	// EnsureHandle gives the attempt candidate as its run handle unless it
+	// has one, and returns the handle it has. ErrNotFound when absent.
+	EnsureHandle(ctx context.Context, taskID int64, n int, candidate string) (string, error)
+	// ByHandle is the attempt a run handle names; ErrNotFound when none.
+	ByHandle(ctx context.Context, handle string) (TaskSessionOwner, error)
 }
 
 // ObservationSnapshot stores Stage's capture time alongside the harness payload.

@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
@@ -18,12 +19,67 @@ func (t *tx) Attempts() store.Attempts { return attempts{t.r} }
 func (r attempts) Get(ctx context.Context, id int64, n int) (store.Attempt, error) {
 	a := store.Attempt{TaskID: id, Number: n}
 	var team, initiator *int64
-	var kind *string
-	err := r.QueryRow(ctx, `SELECT intent,checkpoint,phase,revision,error,retry_at,retry_count,observed_session,team_id,initiator_user_id,initiator_kind, `+attributionColumns("execution_attempts.attribution")+` FROM execution_attempts WHERE task_id=$1 AND attempt=$2`, id, n).Scan(&a.Intent, &a.Checkpoint, &a.Phase, &a.Revision, &a.Error, &a.RetryAt, &a.RetryCount, &a.Session, &team, &initiator, &kind, &a.Attribution, &a.Actor.DisplayName)
+	var kind, handle, disposition, stopState, stopCode *string
+	err := r.QueryRow(ctx, `SELECT intent,checkpoint,phase,revision,error,retry_at,retry_count,observed_session,team_id,initiator_user_id,initiator_kind,
+ run_handle,stop_disposition,stop_requested_by_user_id,stop_requested_at,stop_state,stop_error_code,stop_updated_at, `+attributionColumns("execution_attempts.attribution")+` FROM execution_attempts WHERE task_id=$1 AND attempt=$2`, id, n).Scan(&a.Intent, &a.Checkpoint, &a.Phase, &a.Revision, &a.Error, &a.RetryAt, &a.RetryCount, &a.Session, &team, &initiator, &kind,
+		&handle, &disposition, &a.Stop.RequestedBy, &a.Stop.RequestedAt, &stopState, &stopCode, &a.Stop.UpdatedAt, &a.Attribution, &a.Actor.DisplayName)
 	if team != nil && initiator != nil && kind != nil {
 		a.Identity = &store.AttemptIdentity{TeamID: *team, InitiatorUserID: *initiator, Kind: *kind}
 	}
+	a.Stop.Handle, a.Stop.Disposition, a.Stop.State, a.Stop.ErrorCode = deref(handle), deref(disposition), deref(stopState), deref(stopCode)
 	return a, notFound(err)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func (r attempts) RecordDisposition(ctx context.Context, taskID int64, n int, disposition string, by *int64, at time.Time) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE execution_attempts SET stop_disposition=$3,stop_requested_by_user_id=$4,stop_requested_at=$5,
+ stop_state=CASE WHEN $3='stop' THEN 'pending' ELSE stop_state END,
+ stop_error_code=CASE WHEN $3='stop' THEN NULL ELSE stop_error_code END,
+ stop_updated_at=CASE WHEN $3='stop' THEN $5 ELSE stop_updated_at END
+ WHERE task_id=$1 AND attempt=$2 AND (stop_disposition IS NULL OR ($3='stop' AND stop_disposition='finish'))`, taskID, n, disposition, by, at)
+	return err == nil && res.RowsAffected() == 1, err
+}
+
+func (r attempts) SetStopState(ctx context.Context, taskID int64, n int, from []string, to, code string, at time.Time) (bool, error) {
+	if len(from) == 0 {
+		return false, nil
+	}
+	args := []any{taskID, n, to, code, at}
+	in := ""
+	for i, f := range from {
+		if i > 0 {
+			in += ","
+		}
+		args = append(args, f)
+		in += fmt.Sprintf("$%d", len(args))
+	}
+	res, err := r.Exec(ctx, `UPDATE execution_attempts SET stop_state=$3,stop_error_code=NULLIF($4,''),stop_updated_at=$5
+ WHERE task_id=$1 AND attempt=$2 AND stop_disposition='stop' AND stop_state IN (`+in+`)`, args...)
+	return err == nil && res.RowsAffected() == 1, err
+}
+
+func (r attempts) EnsureHandle(ctx context.Context, taskID int64, n int, candidate string) (string, error) {
+	if _, err := r.Exec(ctx, `UPDATE execution_attempts SET run_handle=$3 WHERE task_id=$1 AND attempt=$2 AND run_handle IS NULL`, taskID, n, candidate); err != nil {
+		return "", err
+	}
+	var handle *string
+	err := r.QueryRow(ctx, `SELECT run_handle FROM execution_attempts WHERE task_id=$1 AND attempt=$2`, taskID, n).Scan(&handle)
+	if err == nil && handle == nil {
+		return "", store.ErrNotFound
+	}
+	return deref(handle), notFound(err)
+}
+
+func (r attempts) ByHandle(ctx context.Context, handle string) (store.TaskSessionOwner, error) {
+	var o store.TaskSessionOwner
+	err := r.QueryRow(ctx, `SELECT task_id,attempt FROM execution_attempts WHERE run_handle=$1`, handle).Scan(&o.TaskID, &o.Attempt)
+	return o, notFound(err)
 }
 
 func (r attempts) SetIdentity(ctx context.Context, taskID int64, n int, id store.AttemptIdentity) error {

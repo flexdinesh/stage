@@ -40,6 +40,10 @@ func (s *Service) pollConnection(ctx context.Context, id int64) error {
 		} else if t.Session != nil {
 			if e = s.coord.PollTask(ctx, t); e != nil {
 				s.log.Warn("observe task", "task", t.ID, "err", e)
+			} else {
+				// Reconciled first: retry a pending stop on this same
+				// session only (#900).
+				s.coord.RetryStop(ctx, t)
 			}
 		}
 	}

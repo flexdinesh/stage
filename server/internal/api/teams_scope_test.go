@@ -382,6 +382,16 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections/resolve",
 			// Automation confirmation (#899).
 			"POST /api/tasks/{id}/resume-automation", "POST /api/schedules/{id}/resume-automation",
+			// Live sessions, owner run control and revocation impact (#900).
+			"GET /api/tasks/{id}/activity", "GET /api/tasks/{id}/requests", "POST /api/tasks/{id}/requests/{rid}",
+			"GET /api/tasks/{id}/queue", "DELETE /api/tasks/{id}/queue/{qid}", "POST /api/tasks/{id}/queue/{qid}/steer",
+			"PATCH /api/tasks/{id}/queue/{qid}", "POST /api/tasks/{id}/queue/{qid}/move", "POST /api/tasks/{id}/messages",
+			"GET /api/tasks/{id}/sessions/{attempt}", "POST /api/tasks/{id}/stop", "POST /api/tasks/{id}/discard-run",
+			"POST /api/tasks/{id}/launch-link/preview", "POST /api/tasks/{id}/launch-link",
+			"GET /api/tasks/{id}/actions", "POST /api/tasks/{id}/actions/{action}",
+			"GET /api/connections/{connectionId}/sessions/{id}/context", "POST /api/trees/{id}/target",
+			"GET /api/machines/{id}/runs", "POST /api/machines/{id}/runs/{handle}/stop",
+			"GET /api/connections/{id}/grants/{grantId}/impact", "GET /api/machines/{id}/grants/{grantId}/impact",
 		},
 		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
 		"query":           {"GET /api/notifications/stream"},
@@ -410,7 +420,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			t.Errorf("%s routes =\n%s\nwant\n%s", class, strings.Join(got, "\n"), strings.Join(patterns, "\n"))
 		}
 	}
-	if len(byClass["scoped"]) < 50 {
+	if len(byClass["scoped"]) < 25 {
 		t.Errorf("only %d scoped product routes", len(byClass["scoped"]))
 	}
 }

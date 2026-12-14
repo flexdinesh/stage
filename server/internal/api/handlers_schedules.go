@@ -141,7 +141,7 @@ func (s *server) getSchedule(w http.ResponseWriter, r *http.Request) error {
 	for i, run := range runs {
 		out.Runs[i] = scheduleRunJSON{ScheduleRun: run}
 		if run.Task != nil {
-			tj := s.task(*run.Task)
+			tj := s.task(r.Context(), *run.Task)
 			out.Runs[i].Task = &tj
 		}
 	}
@@ -226,7 +226,7 @@ func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) error {
 		if s.Push != nil {
 			s.Push.OnReady(ctx, task.ID)
 		}
-		writeJSON(w, http.StatusCreated, s.task(task))
+		writeJSON(w, http.StatusCreated, s.task(r.Context(), task))
 		return nil
 	}
 	if _, err := s.Engine.Coordinator.StartTask(db.WithWorkCause(ctx, db.Cause{Kind: "schedule", ScheduleID: id}), task.ID); err != nil {
@@ -235,7 +235,7 @@ func (s *server) runSchedule(w http.ResponseWriter, r *http.Request) error {
 	if task, err = s.Store.GetTask(ctx, task.ID); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, s.task(task))
+	writeJSON(w, http.StatusCreated, s.task(r.Context(), task))
 	return nil
 }
 

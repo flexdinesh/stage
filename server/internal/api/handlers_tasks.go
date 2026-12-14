@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/coordinator"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -95,14 +96,14 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(ts)})
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(r.Context(), ts)})
 		return nil
 	}
 	page, err := s.Store.ListTaskPage(r.Context(), f, cursor, limit)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(page.Tasks), "nextCursor": page.NextCursor, "total": page.Total})
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": s.tasks(r.Context(), page.Tasks), "nextCursor": page.NextCursor, "total": page.Total})
 	return nil
 }
 
@@ -282,7 +283,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		s.treeChanged()
-		writeJSON(w, http.StatusCreated, claimJSON{Task: s.task(task), Brief: brief, Created: true})
+		writeJSON(w, http.StatusCreated, claimJSON{Task: s.task(r.Context(), task), Brief: brief, Created: true})
 		return nil
 	}
 	task, err := s.Store.CreateTask(r.Context(), in)
@@ -302,7 +303,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	writeJSON(w, http.StatusCreated, s.task(task))
+	writeJSON(w, http.StatusCreated, s.task(r.Context(), task))
 	return nil
 }
 
@@ -324,22 +325,77 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	s.loadTaskAttempt(ctx, &task)
-	task.ExecutionConfig = configForClient(task.ExecutionConfig)
-	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
-	s.workScope(&task.WorkScopeFields)
-	out := taskDetailJSON{taskJSON: taskJSON{Task: task}, Events: events, CurrentHandoffs: []db.Handoff{}}
 	sessions, err := s.Store.TaskSessions(ctx, id)
 	if err != nil {
 		return err
 	}
+	acceptances, err := s.Store.Acceptances(ctx, id)
+	if err != nil {
+		return err
+	}
+	var tree *db.TreeDetail
+	if task.TreeID != nil {
+		t, err := s.Store.GetTree(ctx, *task.TreeID)
+		if err != nil {
+			return err
+		}
+		tree = &t
+	}
+	handoffs := []db.Handoff{}
+	if task.LaunchAttempt > 0 {
+		if handoffs, err = s.Store.GetHandoffs(ctx, id, task.LaunchAttempt); err != nil {
+			return err
+		}
+	}
+	// One live session decision covers the whole detail (#900).
+	var c liveRefs
+	c.task(task)
+	c.events(events)
+	for _, session := range sessions {
+		c.ref(&session.Session)
+		c.attempt(id, session.Attempt)
+	}
+	for _, a := range acceptances {
+		c.ref(a.Evidence.Session)
+	}
+	for _, h := range handoffs {
+		c.ref(h.Session)
+	}
+	if tree != nil {
+		c.tree(*tree)
+	}
+	view := s.liveView(ctx, c)
+	current := task.Session
+	s.loadTaskAttempt(ctx, &task)
+	hidden := redactLive(&task, view)
+	task.ExecutionConfig = configForClient(task.ExecutionConfig)
+	task.MarkClaimStale(s.claimStaleAfter(), time.Now())
+	s.workScope(&task.WorkScopeFields)
+	out := taskDetailJSON{taskJSON: taskJSON{Task: task}, Events: redactEvents(events, view, map[int64]int{id: task.LaunchAttempt}), CurrentHandoffs: handoffs}
 	out.Sessions = make([]taskSessionJSON, 0, len(sessions))
 	for _, session := range sessions {
 		state := taskSessionState(session)
-		state.Current = task.Session != nil && *task.Session == state.Session
+		state.Current = current != nil && *current == state.Session
+		if !view.Attempt(id, session.Attempt) || !view.Ref(&session.Session) {
+			// Attempt history is progress; its session is the initiator's.
+			state.Session, state.Links = db.SessionRef{}, nil
+		}
 		out.Sessions = append(out.Sessions, taskSessionJSON{taskSessionStateJSON: state, RecordedAt: session.RecordedAt})
 	}
-	if task.Session != nil {
+	if view.Restricted() {
+		for i, a := range acceptances {
+			if view.HidesLaunched(a.Evidence.Session) {
+				acceptances[i] = redactEvidence(a)
+			}
+		}
+		for i := range handoffs {
+			if handoffs[i].Session != nil && !view.Ref(handoffs[i].Session) {
+				handoffs[i].Session = nil
+			}
+		}
+	}
+	out.Acceptances = acceptances
+	if task.Session != nil && !hidden {
 		obs, e := s.Store.Observation(ctx, *task.Session)
 		if e == nil {
 			out.Links, out.FinalReply, out.Usage = obs.Links, boundedTaskReply(obs.Reply), obs.Usage
@@ -356,21 +412,9 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 	}
-	if out.Acceptances, err = s.Store.Acceptances(ctx, id); err != nil {
-		return err
-	}
-	if task.TreeID != nil {
-		tree, err := s.Store.GetTree(ctx, *task.TreeID)
-		if err != nil {
-			return err
-		}
-		shaped := s.treeDetail(tree)
+	if tree != nil {
+		shaped := s.treeDetailIn(ctx, *tree, view)
 		out.Tree = &shaped
-	}
-	if task.LaunchAttempt > 0 {
-		if out.CurrentHandoffs, err = s.Store.GetHandoffs(ctx, id, task.LaunchAttempt); err != nil {
-			return err
-		}
 	}
 	if out.AgentInbox, err = s.Store.AgentInbox(ctx, task); err != nil {
 		return err
@@ -403,7 +447,7 @@ func (s *server) updateTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -506,7 +550,7 @@ func (s *server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -527,7 +571,7 @@ func (s *server) closeTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, map[string]any{"task": s.task(res.Task), "held": res.Held})
+	writeJSON(w, http.StatusOK, map[string]any{"task": s.task(r.Context(), res.Task), "held": res.Held})
 	return nil
 }
 
@@ -540,7 +584,7 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -561,6 +605,13 @@ func (s *server) sessionTask(r *http.Request) (db.Task, error) {
 }
 
 func (s *server) stopTask(w http.ResponseWriter, r *http.Request) error {
+	restricted, err := s.Store.LiveRestricted(r.Context())
+	if err != nil {
+		return err
+	}
+	if restricted {
+		return s.requestTaskStop(w, r)
+	}
 	task, err := s.sessionTask(r)
 	if err != nil {
 		return err
@@ -569,6 +620,59 @@ func (s *server) stopTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.pollAndWrite(w, r, task.ID)
+}
+
+// taskStopJSON is a Teams v1 task stop's answer: the task and its current
+// attempt's stop.
+type taskStopJSON struct {
+	taskJSON
+	Stop stopJSON `json:"stop"`
+}
+
+// requestTaskStop is POST /api/tasks/{id}/stop on a Teams v1 server
+// (#900): a persisted stop of the task's current attempt, authorized as
+// LiveStop (its initiator, or the registration's owner who sees the work).
+// 200 once acknowledged or stopped, 202 while pending. A declared stop
+// unavailable is 409 operation_unavailable, a harness refusal 502
+// stop_failed, a run no longer active 409 run_not_active; anything else
+// the caller may not do or see is 404 session_unavailable.
+func (s *server) requestTaskStop(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	task, err := s.Store.GetTask(ctx, id)
+	if err != nil {
+		return err
+	}
+	var by *int64
+	if v, ok := db.WorkViewerFrom(ctx); ok && v.AccountID != 0 {
+		by = &v.AccountID
+	}
+	run, err := s.Engine.Coordinator.RequestStop(ctx, task.ID, task.LaunchAttempt, by)
+	var conflict *db.ConflictError
+	switch {
+	case err == nil:
+	case errors.As(err, &conflict) && (conflict.Code == "operation_unavailable" || conflict.Code == db.ErrRunNotActive.Code),
+		errors.Is(err, coordinator.ErrStopFailed):
+		return err
+	default:
+		var hidden *db.UnavailableError
+		if errors.Is(err, db.ErrNotFound) || errors.As(err, &hidden) {
+			return db.ErrSessionUnavailable
+		}
+		return err
+	}
+	if task, err = s.Store.GetTask(ctx, id); err != nil {
+		return err
+	}
+	status := http.StatusOK
+	if run.Stop.State == db.StopPending {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, taskStopJSON{taskJSON: s.task(ctx, task), Stop: stopView(run.Stop)})
+	return nil
 }
 
 // touchAndWrite bumps updated_at (re-arms polling), polls the session once so
@@ -592,7 +696,7 @@ func (s *server) pollAndWrite(w http.ResponseWriter, r *http.Request, id int64) 
 	} else if task, err = s.Store.GetTask(ctx, id); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }
 
@@ -644,7 +748,7 @@ func (s *server) duplicateTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, s.task(task))
+	writeJSON(w, http.StatusCreated, s.task(r.Context(), task))
 	return nil
 }
 
@@ -673,6 +777,6 @@ func (s *server) setNeeds(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.treeChanged()
-	writeJSON(w, http.StatusOK, s.task(task))
+	writeJSON(w, http.StatusOK, s.task(r.Context(), task))
 	return nil
 }

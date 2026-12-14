@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 86; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 86 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes` and 0086 `attempt_team`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 87; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 87 (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team` and 0087 `run_stop`); Go backfills 0081 `default_team` ([Teams](#teams)) and 0085 `team_scopes` ([Team scopes](#team-scopes)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895); legacy reads and writes stay authoritative until cutover | resources: #890; cutover: #911 |
@@ -1003,6 +1003,13 @@ and paging. (Thread search was removed with API v3.)
   adds nullable `execution_attempts.team_id` (FK `teams`). Expand only;
   existing attempts stay NULL. Tests: the step-wise scenario on both
   engines (NULL at upgrade, set with an initiator, FK refusal).
+- **0087 `run_stop`** (#900, [Run stop](#run-stop)) adds nullable
+  `execution_attempts.run_handle` (unique where set), `stop_state`
+  (`pending`, `acknowledged`, `unsupported`, `failed`, `stopped`),
+  `stop_error_code` and `stop_updated_at`. Expand only; existing attempts
+  stay NULL. Tests: the step-wise scenario on both engines (NULL at
+  upgrade, unique handles, closed `stop_state`, an automation authorizer
+  row kept).
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1271,7 +1278,7 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
 | Grant | `machine_grants`, `connection_grants` | a NULL `grantee_user_id` is the whole team, otherwise a member; `origin` `legacy` (team-wide only) or `explicit`; one team-wide and one per member per resource |
 | Team settings | `team_snippets`, `team_default_connections`, `team_notification_preferences` | per team beside the installation's global `snippets.name`, `preferences` singleton and per-user filters; `origin` `legacy` rows mirror the legacy row, `team` rows belong to the team |
 | Results and runs | `task_publications`, `task_acceptances.publication_id` | versioned structured results (#901) apart from acceptance evidence; an acceptance pins the publication it saw |
-| Results and runs | `execution_attempts.team_id` (0086), `initiator_user_id`, `initiator_kind`, `authorizer_user_id`, `stop_disposition`, `stop_requested_by_user_id`, `stop_requested_at` | run initiator and owner stop (#898, #900); NULL is a legacy unknown, never inferred |
+| Results and runs | `execution_attempts.team_id` (0086), `initiator_user_id`, `initiator_kind`, `authorizer_user_id`, `stop_disposition`, `stop_requested_by_user_id`, `stop_requested_at` | run initiator and owner stop (#898, #900); NULL is a legacy unknown, never inferred; `run_handle`, `stop_state`, `stop_error_code`, `stop_updated_at` (0087, [Run stop](#run-stop)) |
 | Results and runs | `agent_claims.account_user_id`, `team_id` | the verified account and team behind a claim (#902), set together |
 
 - **Constraints, not code.** Coupling keys tie a scope's link copy to the
@@ -1526,6 +1533,51 @@ No migration: #890's `task_scopes` and `schedule_scopes` columns hold it.
 - **Resume.** `Store.ResumeAutomation` locks the row, compares the
   expected revision (`automation_revision_changed`) and checks the
   caller's Start before writing `authorized`.
+
+### Live session access
+
+Teams v1 shared servers decide live session access in `db/live.go` (#900,
+[api](api.md#live-sessions), [execution](execution.md#live-session-access)).
+
+- **Facts.** One transaction reads the session's owning attempt
+  (`Tasks.SessionOwner`, past attempts included), its
+  `Attempt.LiveIdentity()` (the pinned `Identity`; an unattended launch
+  is pinned by #899 as kind `automation` with `initiator_user_id` set to
+  its authorizer), the work scope, the viewer's
+  current membership (`currentScope`) and the registration owner of the
+  session's connection, and asks `principal.CanReadLive`,
+  `CanInteractLive` or `CanStopRun`. Every refusal is
+  `ErrSessionUnavailable` (`404 session_unavailable`).
+- **Closed by default.** NULL attribution, an unowned session, a machine
+  agent and another team's facts deny. No viewer (legacy servers,
+  background work, observation ingestion) and personal mode are
+  unrestricted.
+- **Projections.** `LiveViewFor` and `LiveProjectionFor` decide every ref
+  and attempt of one response in one read; `LiveNotificationRecipient`
+  picks a session-private notification's single recipient, and
+  `notification_recipients` filtered to the viewer (`own`) serve Teams
+  inbox reads, the stream and its replay.
+
+### Run stop
+
+A stop is persisted before anything is sent (#900, [api](api.md#machine-runs)).
+
+- **Request.** `Store.RequestStop` authorizes `LiveStop` and records
+  `stop_disposition` `stop` with `stop_requested_by_user_id`,
+  `stop_requested_at` and `stop_state` `pending` in one write under
+  `InstallationForShare`. A revocation's choice is recorded with
+  `RecordRunDispositions` in the revocation's own commit (`finish` or
+  `stop`; stop replaces finish, never the reverse).
+- **States.** `Attempts.SetStopState` moves `stop_state` by compare and
+  set: `acknowledged`, `unsupported` or `failed` (`stop_error_code`
+  `harness_error`, never harness text) after dispatch; `SettleStop` marks
+  `stopped` only after a non-active observation of that attempt's session
+  is stored or the attempt was rejected before dispatch.
+- **Fence.** `SaveCheckpoint` refuses (`ErrStartDenied`) when a stop is
+  recorded, so a stopped launch never dispatches; `RejectAttempt` settles
+  it.
+- **Handles.** `run_handle` is a random `run_` value given lazily
+  (`EnsureHandle`) and looked up with `ByHandle`.
 
 ## Data copy and cutover
 

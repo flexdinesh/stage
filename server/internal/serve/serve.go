@@ -322,6 +322,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	eng.Discovery.OnFullSync = moved.Kick
 	notifier := notify.New(store, cfg.PublicURL, logger)
 	notifier.SharedAccess = access != nil
+	notifier.Teams = teams
 	// One release and one Stage schedule runner per active connection, on
 	// every machine; the sets follow instance switches. Ready marking runs once,
 	// with or without connections (a member with no harness reads ready).
