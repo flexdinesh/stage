@@ -114,8 +114,9 @@ func TestRolloutTeamsKeepsSharedBoot(t *testing.T) {
 }
 
 // The internal Teams v1 selection keeps one claim and resumes paused work
-// once, but never dispatches an unattended schedule fire, which has no
-// verified initiator until #899 (ADR 0033 "Direct start", #898).
+// once, but never dispatches an unattended schedule fire written by a
+// legacy path: it has no recorded authorizer, so it waits for a member
+// who can start it to confirm it (ADR 0033 "Automation", #899).
 func TestRolloutTeamsClaimResumesWorkOnce(t *testing.T) {
 	sharedClaimResumesWorkOnce(t, serve.RunTeams, false)
 }

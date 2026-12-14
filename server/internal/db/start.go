@@ -30,6 +30,7 @@ type (
 const (
 	InitiatorUser               = store.InitiatorUser
 	InitiatorAgent              = store.InitiatorAgent
+	InitiatorAutomation         = store.InitiatorAutomation
 	StartDestinationRequired    = store.StartDestinationRequired
 	StartDestinationUnavailable = store.StartDestinationUnavailable
 )
@@ -82,7 +83,8 @@ func requestIdentity(ctx context.Context) (*AttemptIdentity, WorkViewer, bool) {
 	return &AttemptIdentity{TeamID: v.TeamID, InitiatorUserID: v.AccountID, Kind: kind}, v, true
 }
 
-// viewerOf is the work viewer a stored identity acts as.
+// viewerOf is the work viewer a stored identity acts as (an automation
+// identity acts as its authorizer, a person).
 func viewerOf(id AttemptIdentity) WorkViewer {
 	return WorkViewer{TeamID: id.TeamID, AccountID: id.InitiatorUserID, Agent: id.Kind == InitiatorAgent}
 }
@@ -97,56 +99,109 @@ type destinations struct {
 	usable   *Usable
 	teams    map[int64]int64
 	live     map[int64]bool
-	workTeam map[int64]int64
+	workTeam map[workKey]int64
+}
+
+// workKey names one work row.
+type workKey struct {
+	kind WorkKind
+	id   int64
 }
 
 func newDestinations(tx store.Tx, access StartAccess, id AttemptIdentity) *destinations {
-	return &destinations{tx: tx, access: access, id: id, teams: map[int64]int64{}, live: map[int64]bool{}, workTeam: map[int64]int64{}}
+	return &destinations{tx: tx, access: access, id: id, teams: map[int64]int64{}, live: map[int64]bool{}, workTeam: map[workKey]int64{}}
 }
+
+// destination is one start's pinned destination: a task's, or the
+// schedule's a fire would spawn from (#899).
+type destination struct {
+	kind       WorkKind
+	id         int64
+	connection int64
+	pin        *WorkspacePin
+	active     bool
+}
+
+func taskDestination(t Task) destination {
+	return destination{kind: WorkTask, id: t.ID, connection: connID(t.ConnectionID), pin: t.WorkspacePin, active: t.ConnectionActive}
+}
+
+// Destination verdicts (check). verdictInactive and verdictDenied both read
+// as StartDestinationUnavailable to callers; automation tells them apart
+// (#899): an inactive destination holds the work for repair, a denied one
+// means its authorizer lost access.
+type verdict int
+
+const (
+	verdictAllowed verdict = iota
+	verdictRequired
+	verdictInactive
+	verdictDenied
+)
 
 // reason decides whether the identity may use task's destination now: ""
 // when it may, else a StartDestination* reason. The work's visibility is
 // the caller's check.
 func (d *destinations) reason(ctx context.Context, task Task) (string, error) {
-	connection := connID(task.ConnectionID)
-	if connection == 0 || task.WorkspacePin == nil {
-		return StartDestinationRequired, nil
+	v, err := d.check(ctx, taskDestination(task))
+	return verdictReason(v), err
+}
+
+func verdictReason(v verdict) string {
+	switch v {
+	case verdictAllowed:
+		return ""
+	case verdictRequired:
+		return StartDestinationRequired
 	}
-	if !task.ConnectionActive || d.access == nil {
-		return StartDestinationUnavailable, nil
+	return StartDestinationUnavailable
+}
+
+// check decides the identity's use of dst now.
+func (d *destinations) check(ctx context.Context, dst destination) (verdict, error) {
+	connection := dst.connection
+	if connection == 0 || dst.pin == nil {
+		return verdictRequired, nil
+	}
+	if !dst.active {
+		return verdictInactive, nil
+	}
+	if d.access == nil {
+		return verdictDenied, nil
 	}
 	team, ok := d.teams[connection]
 	if !ok {
 		t, err := d.tx.Scopes().ConnectionTeam(ctx, connection)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return "", err
+			return 0, err
 		}
 		team, d.teams[connection] = t, t
 	}
 	if team != d.id.TeamID {
-		return StartDestinationUnavailable, nil
+		return verdictDenied, nil
 	}
-	work, ok := d.workTeam[task.ID]
+	key := workKey{dst.kind, dst.id}
+	work, ok := d.workTeam[key]
 	if !ok {
-		w, err := d.tx.Scopes().WorkScope(ctx, WorkTask, task.ID)
+		w, err := d.tx.Scopes().WorkScope(ctx, dst.kind, dst.id)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return "", err
+			return 0, err
 		}
-		work, d.workTeam[task.ID] = w.TeamID, w.TeamID
+		work, d.workTeam[key] = w.TeamID, w.TeamID
 	}
 	if work != d.id.TeamID {
-		return StartDestinationUnavailable, nil
+		return verdictDenied, nil
 	}
 	live, ok := d.live[connection]
 	if !ok {
 		var err error
 		if live, err = liveRegistration(ctx, d.tx, team, connection); err != nil {
-			return "", err
+			return 0, err
 		}
 		d.live[connection] = live
 	}
 	if !live {
-		return StartDestinationUnavailable, nil
+		return verdictInactive, nil
 	}
 	if d.usable == nil {
 		u := UsableConnections()
@@ -158,7 +213,7 @@ func (d *destinations) reason(ctx context.Context, task Task) (string, error) {
 				// An account that lost its membership or was disabled
 				// has no use.
 			case err != nil:
-				return "", err
+				return 0, err
 			default:
 				u = got
 			}
@@ -166,9 +221,9 @@ func (d *destinations) reason(ctx context.Context, task Task) (string, error) {
 		d.usable = &u
 	}
 	if !d.usable.Has(connection) {
-		return StartDestinationUnavailable, nil
+		return verdictDenied, nil
 	}
-	return "", nil
+	return verdictAllowed, nil
 }
 
 func destinationReason(ctx context.Context, tx store.Tx, access StartAccess, id AttemptIdentity, task Task) (string, error) {

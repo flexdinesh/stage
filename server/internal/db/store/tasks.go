@@ -183,15 +183,20 @@ type Task struct {
 	// StartEligibility: whether the request's caller may start the task at
 	// its destination, from current grants (Teams v1 requests only, #898;
 	// nil on legacy servers). Readiness (state, needs, health) is separate.
-	StartEligibility        *StartEligibility `json:"startEligibility,omitempty"`
-	SessionIdentityID       *int64            `json:"-"`
-	OriginSessionIdentityID *int64            `json:"-"`
-	Session                 *SessionRef       `json:"session"`
-	OriginSession           *SessionRef       `json:"originSession"`
-	AcceptanceID            *int64            `json:"acceptanceId"`
-	AcceptanceRevision      int64             `json:"acceptanceRevision"`
-	CompletedAt             *time.Time        `json:"completedAt"`
-	CompletionProvenance    *string           `json:"completionProvenance"`
+	StartEligibility *StartEligibility `json:"startEligibility,omitempty"`
+	// Automation: the task's automatic start under its stored authorizer
+	// (Teams v1 requests only, #899), for a backlog task Stage would launch
+	// on its own (a dependent in a tree run by Stage, or a cron spawn not
+	// launched yet); nil otherwise.
+	Automation              *AutomationView `json:"automation,omitempty"`
+	SessionIdentityID       *int64          `json:"-"`
+	OriginSessionIdentityID *int64          `json:"-"`
+	Session                 *SessionRef     `json:"session"`
+	OriginSession           *SessionRef     `json:"originSession"`
+	AcceptanceID            *int64          `json:"acceptanceId"`
+	AcceptanceRevision      int64           `json:"acceptanceRevision"`
+	CompletedAt             *time.Time      `json:"completedAt"`
+	CompletionProvenance    *string         `json:"completionProvenance"`
 	// CompletedBy: who completed it, while completed (ADR 0031).
 	CompletedBy *By `json:"completedBy"`
 	// ClosedAt: when the task was closed (nil: not closed; ADR 0031). Closed
@@ -348,13 +353,37 @@ type StartEligibility struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+// AutomationView is a task's or schedule's automatic start as a client sees
+// it (#899). State is AutomationActive or AutomationPaused; Reason (paused
+// only) is AutomationConfirmationRequired, AutomationAccessLost or
+// AutomationAuthorizationRequired. Revision is the current instruction
+// revision, the expectedRevision a resume confirms. CanResume: the caller
+// may confirm it now (it is paused and the caller can start it).
+type AutomationView struct {
+	State            string `json:"state"`
+	Reason           string `json:"reason,omitempty"`
+	Revision         int64  `json:"revision"`
+	ApprovedRevision *int64 `json:"approvedRevision,omitempty"`
+	AuthorizerID     *int64 `json:"authorizerId,omitempty"`
+	CanResume        bool   `json:"canResume"`
+}
+
+// Automation view states and the pause reason of a never authorized row.
+const (
+	AutomationActive                = "active"
+	AutomationPaused                = "paused"
+	AutomationAuthorizationRequired = "authorization_required"
+)
+
 // AttemptIdentity is who authorized a run attempt and in which team: the
 // verified account (a person, or the account an agent credential is bound
 // to) and the team whose work and destination it was admitted to.
 type AttemptIdentity struct {
 	TeamID          int64
 	InitiatorUserID int64
-	// Kind is InitiatorUser or InitiatorAgent.
+	// Kind is InitiatorUser, InitiatorAgent or InitiatorAutomation (an
+	// unattended launch run as its stored authorizer, #899; the account is
+	// then also the attempt's authorizer).
 	Kind string
 }
 
@@ -483,10 +512,14 @@ type ReadyFilter struct {
 // Transition is a guarded task state change.
 type Transition struct {
 	RequireAuto bool // release runner: recheck policy while claiming the launch
-	TaskID      int64
-	From        []TaskState // allowed current states; empty = any
-	To          TaskState
-	Detail      string
+	// Automation: an unattended start (tree release or scheduled start) on
+	// a server that authorizes starts runs as the work's stored authorizer
+	// (#899, Store.ClaimLaunch).
+	Automation bool
+	TaskID     int64
+	From       []TaskState // allowed current states; empty = any
+	To         TaskState
+	Detail     string
 
 	BeginAttempt bool // launch start: attempt+1 and a new launch_request_id, clear session/error/finished/start/ready_at
 	LaunchCheck  *LaunchCheck

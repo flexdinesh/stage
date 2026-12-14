@@ -249,11 +249,27 @@ initiator and kind to the attempt (migration 0086 adds `team_id`); each
 adapter checkpoint rechecks that identity, serialized with revocations, so
 access lost before dispatch returns the task to backlog and after dispatch
 leaves recovery observe-only. Task responses carry `startEligibility`.
-Capabilities and resolve are converted. Deviation: launches with no
-person (schedule fires) stay unlaunched on Teams
-servers until #899 adds authorizers. Tree target and discard run stay
+Capabilities and resolve are converted. Tree target and discard run stay
 unconverted for #900. #899 and #900 read `Attempt.Identity` and reuse
 `Store.AuthorizeAttempt` with `auth.Service.StartAccess`.
+
+**Landed in #899** ([api.md](../api.md#automation),
+[execution](../execution.md#automation-authorization),
+[storage](../storage.md#automation-authorization)): schedules run by
+Stage, unlaunched spawns and tree members with needs store an authorizer,
+the last editor with Start to change their launch inputs. Fires, claims,
+dispatch and recovery check the authorizer (attempt kind `automation`).
+An execution edit without Start keeps the edit and pauses
+(`confirmation_required`); the authorizer losing access pauses
+(`access_lost`). `POST .../resume-automation` with `expectedRevision`
+resumes. Run now needs the requester's Start. Deviations: rows from
+before Teams have no authorizer and wait for resume
+(`authorization_required`), never inferred from the creator; member
+removal, grant revocation and account disable pause at once, other access
+loss (machine removal, connection retire, visibility) at the next fire or
+claim; journal notes are not launch inputs; a spawn whose unattended
+launch was refused after its claim returns to backlog and waits for a
+person.
 
 ### Wire contract (#892)
 

@@ -179,8 +179,12 @@ var convertedRoutes = map[string]bool{
 	"DELETE /api/schedules/{id}":             true,
 	"POST /api/schedules/{id}/run":           true,
 	// Direct starts (#898): visible work and an accessible destination.
-	"POST /api/tasks/{id}/start":                       true,
-	"POST /api/trees/{id}/start":                       true,
+	"POST /api/tasks/{id}/start": true,
+	"POST /api/trees/{id}/start": true,
+	// Automation confirmation (#899): visible work and the confirming
+	// member's start at its destination.
+	"POST /api/tasks/{id}/resume-automation":           true,
+	"POST /api/schedules/{id}/resume-automation":       true,
 	"GET /api/connections/{connectionId}/capabilities": true,
 	"GET /api/connections/resolve":                     true,
 	// Evidence and references (#897): journals, images and refs follow the
@@ -475,6 +479,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("PATCH /api/tasks/{id}", s.updateTask)
 	agent("DELETE /api/tasks/{id}", s.deleteTask)
 	agent("POST /api/tasks/{id}/start", s.startTask)
+	agent("POST /api/tasks/{id}/resume-automation", s.resumeAutomation(db.WorkTask))
 	agent("POST /api/tasks/{id}/stop", s.stopTask)
 	agent("POST /api/tasks/{id}/claim", s.claimTask)
 	agent("POST /api/tasks/{id}/claim/sessions", s.attachSession)
@@ -524,6 +529,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("PATCH /api/schedules/{id}", s.updateSchedule)
 	agent("DELETE /api/schedules/{id}", s.deleteSchedule)
 	agent("POST /api/schedules/{id}/run", s.runSchedule)
+	agent("POST /api/schedules/{id}/resume-automation", s.resumeAutomation(db.WorkSchedule))
 
 	agent("POST /api/uploads", s.uploadImage)
 	agent("GET /api/attachments/{id}", s.getAttachment)

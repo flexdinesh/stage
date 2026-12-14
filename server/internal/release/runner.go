@@ -43,6 +43,10 @@ type Runner struct {
 	// OnReady is called for each agent-run tree member that became ready (set
 	// before Run). Must not block for long.
 	OnReady func(ctx context.Context, taskID int64)
+	// Teams: this server authorizes starts (Teams v1, #899): only members
+	// whose automation is authorized for their current instructions
+	// launch, as their stored authorizer; the rest wait for confirmation.
+	Teams bool
 
 	mu   sync.Mutex
 	kick chan struct{}
@@ -108,6 +112,9 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 	if r.launcher != nil {
 		var err error
 		if ids, err = r.store.LaunchableForConnection(ctx, r.ConnectionID); err != nil {
+			return err
+		}
+		if ids, err = r.store.RunnableAutomation(ctx, ids, r.Teams); err != nil {
 			return err
 		}
 	}

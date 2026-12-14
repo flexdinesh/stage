@@ -380,6 +380,8 @@ func TestRouteTeamClassification(t *testing.T) {
 			// Direct starts (#898).
 			"POST /api/tasks/{id}/start", "POST /api/trees/{id}/start", "GET /api/connections/{connectionId}/capabilities",
 			"GET /api/connections/resolve",
+			// Automation confirmation (#899).
+			"POST /api/tasks/{id}/resume-automation", "POST /api/schedules/{id}/resume-automation",
 		},
 		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
 		"query":           {"GET /api/notifications/stream"},

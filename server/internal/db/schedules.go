@@ -40,7 +40,13 @@ func (s *Store) GetSchedule(ctx context.Context, id int64) (Schedule, error) {
 		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
 			return Schedule{}, err
 		}
-		return tx.Schedules().Get(ctx, id)
+		sc, err := tx.Schedules().Get(ctx, id)
+		if err != nil {
+			return sc, err
+		}
+		marked := []Schedule{sc}
+		err = markScheduleAutomation(ctx, tx, marked)
+		return marked[0], err
 	})
 	schedule.WorkspaceID = selectorOf(connID(schedule.ConnectionID), schedule.WorkspacePin)
 	return schedule, err
@@ -49,7 +55,13 @@ func (s *Store) GetSchedule(ctx context.Context, id int64) (Schedule, error) {
 // ListSchedules orders by next fire (paused last), then id.
 func (s *Store) ListSchedules(ctx context.Context, f ScheduleFilter) ([]Schedule, error) {
 	f.Viewer = viewerFilter(ctx)
-	return read(ctx, s, func(tx store.Tx) ([]Schedule, error) { return tx.Schedules().List(ctx, f) })
+	return read(ctx, s, func(tx store.Tx) ([]Schedule, error) {
+		schedules, err := tx.Schedules().List(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		return schedules, markScheduleAutomation(ctx, tx, schedules)
+	})
 }
 
 // NewSchedule is a validated create input (cron and tz already parse).
@@ -165,9 +177,11 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 			return 0, err
 		}
 		if len(in.AttachmentIDs) > 0 {
-			return id, setOwned(ctx, tx, store.OwnerSchedule, id, in.AttachmentIDs)
+			if err := setOwned(ctx, tx, store.OwnerSchedule, id, in.AttachmentIDs); err != nil {
+				return 0, err
+			}
 		}
-		return id, nil
+		return id, authorizeCreated(ctx, tx, WorkSchedule, id)
 	})
 	if err != nil {
 		return Schedule{}, err
@@ -218,6 +232,10 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 			return err
 		}
 		if err := tx.Schedules().Lock(ctx, id); err != nil {
+			return err
+		}
+		guard, err := guardInputs(ctx, tx, nil, []int64{id})
+		if err != nil {
 			return err
 		}
 		e, err := tx.Schedules().EditState(ctx, id)
@@ -307,9 +325,12 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
 			!p.Notes.Set && !u.NextRunAt.Set && !p.AttachmentIDs.Set && !u.RunBy.Set {
-			return nil
+			return guard.settle(ctx, tx)
 		}
-		return tx.Schedules().Update(ctx, id, u)
+		if err := tx.Schedules().Update(ctx, id, u); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return Schedule{}, err
@@ -507,6 +528,26 @@ func (s *Store) FireSchedule(ctx context.Context, id int64, now time.Time, grace
 // FireScheduleSince records a due fire before the installation claim as
 // missed even when the normal scheduler grace period has not elapsed.
 func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, grace time.Duration, since time.Time) (FireResult, error) {
+	return s.fire(ctx, id, now, grace, since, nil)
+}
+
+// FireScheduleAuthorized is FireScheduleSince on a server that authorizes
+// starts (Teams v1, #899): a schedule run by Stage fires only while its
+// stored authorizer is authorized for its current instructions and can
+// still start it (fireGate); each task it spawns records that authorizer.
+// A paused fire records a skipped run and stops the schedule's next fire
+// until a member who can start it confirms it. Personal mode fires as
+// FireScheduleSince.
+func (s *Store) FireScheduleAuthorized(ctx context.Context, id int64, now time.Time, grace time.Duration, since time.Time, access StartAccess) (FireResult, error) {
+	return s.fire(ctx, id, now, grace, since, &fireAuthorization{access: access})
+}
+
+// fireAuthorization is a fire's start authorization (#899).
+type fireAuthorization struct {
+	access StartAccess
+}
+
+func (s *Store) fire(ctx context.Context, id int64, now time.Time, grace time.Duration, since time.Time, auth *fireAuthorization) (FireResult, error) {
 	ctx = AutomatedWork(ctx, "cron", Cause{Kind: "schedule", ScheduleID: id}, Attribution{})
 	var res FireResult
 	err := s.e.Write(ctx, func(tx store.Tx) error {
@@ -514,6 +555,13 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 		res = FireResult{}
 		if err := tx.Projects().LockIdentity(ctx); err != nil {
 			return err
+		}
+		if auth != nil {
+			// Hold the installation against revocations until commit,
+			// before the schedule row (the order revocations take).
+			if _, err := loadStartFacts(ctx, tx, true); err != nil {
+				return err
+			}
 		}
 		sc := tx.Schedules()
 		// One spawn per fire time: the next fire advances under the lock.
@@ -534,6 +582,7 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 		}
 		fireAt := *next
 		advance := spec.Next(now)
+		var authorizer *AttemptIdentity
 		switch {
 		case fireAt.Before(since) || now.Sub(fireAt) > grace:
 			n := 0
@@ -554,6 +603,21 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 				res.Outcome = RunSkipped
 				err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, fmt.Sprintf("#%d still %s", prev.ID, pendingWords(prev)), WorkAttribution(ctx))
 			case errors.Is(err, ErrNotFound):
+				if auth != nil {
+					// A fire that would spawn needs its authorization
+					// (#899); a paused one stops the schedule.
+					var stop string
+					if authorizer, stop, err = fireGate(ctx, tx, id, runBy, auth.access); err != nil {
+						return err
+					}
+					if stop != "" {
+						res.Outcome = RunSkipped
+						if err := sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, stop, WorkAttribution(ctx)); err != nil {
+							return err
+						}
+						return sc.SetNextRun(ctx, id, nil)
+					}
+				}
 				var task int64
 				task, err = s.spawnTask(ctx, tx, id)
 				if err != nil {
@@ -564,6 +628,12 @@ func (s *Store) FireScheduleSince(ctx context.Context, id int64, now time.Time, 
 					res.Outcome = RunSkipped
 					err = sc.InsertRun(ctx, id, fireAt, RunSkipped, nil, conflict.Msg, WorkAttribution(ctx))
 					break
+				}
+				if authorizer != nil {
+					// The spawn starts as the schedule's authorizer (#899).
+					if err = tx.Scopes().SetAutomation(ctx, WorkTask, task, authorizedBy(authorizer.InitiatorUserID, 0)); err != nil {
+						return err
+					}
 				}
 				outcome := RunStarted
 				if runBy == RunByAgent {
@@ -623,6 +693,9 @@ func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 		if err := guardWork(ctx, tx, WorkSchedule, id); err != nil {
 			return err
 		}
+		if err := runNowAllowed(ctx, tx, id); err != nil {
+			return err
+		}
 		if task, err = s.spawnTask(ctx, tx, id); err != nil {
 			return err
 		}
@@ -632,4 +705,118 @@ func (s *Store) RunScheduleNow(ctx context.Context, id int64) (Task, error) {
 		return Task{}, err
 	}
 	return s.GetTask(ctx, task)
+}
+
+// runNowAllowed: on a Teams request, Run now of a schedule run by Stage
+// needs the requester's own start at its destination, decided before
+// anything is spawned (#899). Recurring authorization is untouched.
+func runNowAllowed(ctx context.Context, tx store.Tx, id int64) error {
+	on, err := teamsRequest(ctx, tx)
+	if err != nil || !on {
+		return err
+	}
+	sc, err := tx.Schedules().Get(ctx, id)
+	if err != nil || sc.RunBy != RunByStage {
+		return err
+	}
+	identity, _, _ := requestIdentity(ctx)
+	if identity == nil {
+		return ErrStartDenied
+	}
+	dst, err := scheduleDestination(ctx, tx, sc)
+	if err != nil {
+		return err
+	}
+	v, err := newDestinations(tx, requestAccess(ctx), *identity).check(ctx, dst)
+	if err != nil {
+		return err
+	}
+	switch v {
+	case verdictAllowed:
+		return nil
+	case verdictRequired:
+		return DestinationRequired()
+	}
+	return ErrStartDenied
+}
+
+// fireGate decides a due fire of schedule id (run by runBy) under its
+// stored authorization, inside the fire's transaction (#899). It returns
+// the authorizer a Stage spawn starts as, or a stop detail: the fire is
+// skipped and the schedule stops until confirmed. Run by Stage it needs
+// automation authorized for the current revision whose authorizer still
+// sees the schedule and may use its destination (a denial pauses it,
+// access_lost); an inactive or missing destination is left to the spawn's
+// own checks. Run by agent it dispatches nothing: it needs only its team
+// scope and, for private work, its owner's membership. Personal mode
+// fires unchecked.
+func fireGate(ctx context.Context, tx store.Tx, id int64, runBy RunBy, access StartAccess) (*AttemptIdentity, string, error) {
+	f, err := loadStartFacts(ctx, tx, false)
+	if err != nil || f.personal {
+		return nil, "", err
+	}
+	w, err := tx.Scopes().WorkScope(ctx, WorkSchedule, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, "Paused: the schedule has no team.", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if runBy == RunByAgent {
+		if w.Automation != nil && w.Automation.State == AutomationAccessLost {
+			return nil, pausedDetail(AutomationAccessLost), nil
+		}
+		if w.Visibility != VisibilityPrivate || w.OwnerUserID == nil {
+			return nil, "", nil
+		}
+		_, err := tx.Access().ActiveMembership(ctx, w.TeamID, *w.OwnerUserID)
+		if err == nil {
+			return nil, "", nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return nil, "", err
+		}
+		if w.Automation != nil {
+			a := *w.Automation
+			a.State = AutomationAccessLost
+			if err := tx.Scopes().SetAutomation(ctx, WorkSchedule, id, a); err != nil {
+				return nil, "", err
+			}
+		}
+		return nil, "Paused: the private schedule's owner is no longer in the team.", nil
+	}
+	if reason := pauseReason(w.Automation); reason != "" {
+		return nil, pausedDetail(reason), nil
+	}
+	identity := AttemptIdentity{TeamID: w.TeamID, InitiatorUserID: *w.Automation.AuthorizerUserID, Kind: InitiatorAutomation}
+	sc, err := tx.Schedules().Get(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	dst, err := scheduleDestination(ctx, tx, sc)
+	if err != nil {
+		return nil, "", err
+	}
+	v, err := authorizerVerdict(ctx, tx, newDestinations(tx, access, identity), identity, WorkSchedule, id, dst)
+	if err != nil {
+		return nil, "", err
+	}
+	if v == verdictDenied {
+		if err := pauseLost(ctx, tx, WorkSchedule, id); err != nil {
+			return nil, "", err
+		}
+		return nil, pausedDetail(AutomationAccessLost), nil
+	}
+	return &identity, "", nil
+}
+
+// pausedDetail is a skipped run's detail for an automation pause reason.
+func pausedDetail(reason string) string {
+	switch reason {
+	case AutomationAccessLost:
+		return "Paused: its authorizer can no longer start it. A member who can start it must confirm."
+	case AutomationConfirmationRequired:
+		return "Paused: its instructions changed. A member who can start it must confirm."
+	}
+	return "Paused: a member who can start it must confirm it."
 }

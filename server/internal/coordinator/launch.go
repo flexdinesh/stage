@@ -13,15 +13,26 @@ import (
 )
 
 func (s *Service) StartTask(ctx context.Context, id int64) (db.Task, error) {
-	return s.launch(ctx, id, "launch requested", false)
+	return s.launch(ctx, id, "launch requested", false, false)
 }
+
+// LaunchTask is the release runner's unattended start of a released tree
+// member: on a server that authorizes starts it runs as the member's
+// stored authorizer (#899).
 func (s *Service) LaunchTask(ctx context.Context, id int64) (db.Task, error) {
-	return s.launch(ctx, id, "launch requested", true)
+	return s.launch(ctx, id, "launch requested", true, true)
 }
+
+// LaunchScheduled is the scheduler's unattended start of a cron spawn, as
+// its stored authorizer on a server that authorizes starts (#899).
 func (s *Service) LaunchScheduled(ctx context.Context, id int64, detail string) (db.Task, error) {
-	return s.launch(db.WithWorkCause(ctx, db.Cause{Kind: "scheduled_start"}), id, detail, false)
+	return s.launch(db.WithWorkCause(ctx, db.Cause{Kind: "scheduled_start"}), id, detail, false, true)
 }
-func (s *Service) launch(ctx context.Context, id int64, detail string, automatic bool) (db.Task, error) {
+
+// launch starts task id. automatic: the release runner's policy recheck
+// (RequireAuto). unattended: no person asked, so the work's stored
+// authorizer is checked and pinned (#899); a denial pauses its automation.
+func (s *Service) launch(ctx context.Context, id int64, detail string, automatic, unattended bool) (db.Task, error) {
 	unlock := s.lock(id)
 	defer unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
@@ -46,8 +57,13 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		}
 		return s.resume(ctx, t, a)
 	}
-	// Start authorization before any inventory or adapter call (#898).
-	if e := s.store.StartDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
+	// Start authorization before any inventory or adapter call (#898,
+	// #899 for unattended starts).
+	if unattended {
+		if e := s.store.AutomationDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
+			return t, s.automationDenied(ctx, id, e)
+		}
+	} else if e := s.store.StartDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
 		return t, e
 	}
 	if t.WorkspacePin == nil {
@@ -102,8 +118,11 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		return t, &db.ConflictError{Code: "operation_unavailable", Msg: "Launch unavailable: " + op.Reason}
 	}
 	claim, e := s.claim(ctx, db.Transition{TaskID: id, From: []db.TaskState{db.StateBacklog, db.StateFailed, db.StateInterrupted, db.StateCancelled}, To: db.StateLaunching, Detail: detail, BeginAttempt: true, RequireAuto: automatic,
-		LaunchCheck: &db.LaunchCheck{ConnectionID: t.Connection(), WorkspacePin: pin, Config: config}})
+		Automation: unattended, LaunchCheck: &db.LaunchCheck{ConnectionID: t.Connection(), WorkspacePin: pin, Config: config}})
 	if e != nil {
+		if unattended {
+			e = s.automationDenied(ctx, id, e)
+		}
 		return t, e
 	}
 	if !claim.Changed {
@@ -159,7 +178,12 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if e != nil {
 		return t, e
 	}
-	return s.resume(ctx, t, attempt)
+	t, e = s.resume(ctx, t, attempt)
+	if unattended {
+		// Access lost before dispatch returned it to backlog: pause it.
+		e = s.automationDenied(ctx, id, e)
+	}
+	return t, e
 }
 
 // ReconcileLaunch resumes a launching task when its retry is due.
@@ -303,6 +327,23 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 			Detail: "execution confirmed", Attribution: db.WorkAttribution(db.AttemptOutcome(record, attempt, &o.Session))})
 	}
 	return s.store.GetTask(record, t.ID)
+}
+
+// automationDenied pauses task id's automation when an unattended start
+// was refused because its stored authorizer lost access (#899), so the
+// runners stop selecting it; it returns err.
+func (s *Service) automationDenied(ctx context.Context, id int64, err error) error {
+	if !s.authorizing() || !errors.Is(err, db.ErrStartDenied) {
+		return err
+	}
+	record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	if paused, e := s.store.RecheckAutomation(record, id, s.StartAccess); e != nil {
+		s.log.Warn("pause automation", "task", id, "err", e)
+	} else if paused {
+		s.log.Info("automatic start paused: authorizer lost access", "task", id)
+	}
+	return err
 }
 
 // rejectDenied returns a proven unsent attempt to backlog after its start

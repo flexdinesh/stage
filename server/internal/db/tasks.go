@@ -22,7 +22,10 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 			return t, err
 		}
 		marked := []Task{t}
-		err = markStartEligibility(ctx, tx, marked)
+		if err = markStartEligibility(ctx, tx, marked); err != nil {
+			return marked[0], err
+		}
+		err = markAutomation(ctx, tx, marked)
 		return marked[0], err
 	})
 	task.WorkspaceID = selectorOf(connID(task.ConnectionID), task.WorkspacePin)
@@ -39,7 +42,7 @@ func (s *Store) ReadyTasks(ctx context.Context, f ReadyFilter) ([]Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		return tasks, markStartEligibility(ctx, tx, tasks)
+		return tasks, markTasks(ctx, tx, tasks)
 	})
 }
 
@@ -53,7 +56,7 @@ func (s *Store) ListTasks(ctx context.Context, f TaskFilter) ([]Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		return tasks, markStartEligibility(ctx, tx, tasks)
+		return tasks, markTasks(ctx, tx, tasks)
 	})
 }
 
@@ -277,7 +280,12 @@ func (s *Store) insertTask(ctx context.Context, tx store.Tx, in NewTask, extra f
 			return 0, err
 		}
 	}
-	return id, nil
+	if in.ScheduleID != nil {
+		// A schedule's spawn takes the fire's authorizer (FireSchedule),
+		// or none for Run now, which its requester starts.
+		return id, nil
+	}
+	return id, authorizeCreated(ctx, tx, WorkTask, id)
 }
 
 // newTaskScope is a new task's visibility and private owner, decided before
@@ -376,6 +384,10 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if err := taskClosed(ctx, tx, id); err != nil {
 			return err
 		}
+		guard, err := guardInputs(ctx, tx, []int64{id}, nil)
+		if err != nil {
+			return err
+		}
 		e, err := tx.Tasks().EditState(ctx, id)
 		if err != nil {
 			return err
@@ -439,7 +451,10 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 		if err := tx.Tasks().Update(ctx, id, u); err != nil {
 			return err
 		}
-		return addTaskEventType(ctx, tx, id, &e.State, e.State, "Task edited", nil, "task_edited")
+		if err := addTaskEventType(ctx, tx, id, &e.State, e.State, "Task edited", nil, "task_edited"); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return Task{}, err
@@ -465,10 +480,17 @@ func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 		if !unstarted {
 			return Conflict("task %d has recorded work: archive it instead", id)
 		}
+		guard, err := guardTaskTree(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		if err := spliceOut(ctx, tx, id); err != nil {
 			return err
 		}
-		return tx.Tasks().Delete(ctx, id)
+		if err := tx.Tasks().Delete(ctx, id); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 }
 
@@ -631,7 +653,9 @@ func (s *Store) TransitionTask(ctx context.Context, t Transition) (TransitionRes
 // its destination and request ID. A personal installation is unrestricted
 // and pins nothing; a request without a verified account (unattended
 // release and schedule fires, machine agents) is refused (#899, #902).
-// teams false is TransitionTask.
+// teams false is TransitionTask. t.Automation (an unattended release or
+// scheduled start, #899) authorizes and pins the stored authorizer instead
+// of the request.
 func (s *Store) ClaimLaunch(ctx context.Context, t Transition, access StartAccess, teams bool) (TransitionResult, error) {
 	if !teams || !t.BeginAttempt {
 		return s.TransitionTask(ctx, t)
@@ -693,7 +717,12 @@ func (s *Store) transitionWith(ctx context.Context, tx store.Tx, t Transition, s
 				return err
 			}
 			if start != nil {
-				if identity, err = authorizeRequestStart(ctx, tx, start.access, t.TaskID, true); err != nil {
+				authorize := authorizeRequestStart
+				if t.Automation {
+					// An unattended start runs as its stored authorizer (#899).
+					authorize = authorizeAutomationStart
+				}
+				if identity, err = authorize(ctx, tx, start.access, t.TaskID, true); err != nil {
 					return err
 				}
 			}
@@ -799,4 +828,30 @@ func nonNilIDs(ids []int64) []int64 {
 		return []int64{}
 	}
 	return ids
+}
+
+// markTasks fills the request caller's start eligibility and automation on
+// tasks (Teams v1 requests only).
+func markTasks(ctx context.Context, tx store.Tx, tasks []Task) error {
+	if err := markStartEligibility(ctx, tx, tasks); err != nil {
+		return err
+	}
+	return markAutomation(ctx, tx, tasks)
+}
+
+// guardTaskTree guards task id's inputs and, for a tree member, every
+// member of its tree (a splice moves needs to dependents).
+func guardTaskTree(ctx context.Context, tx store.Tx, id int64) (*inputGuard, error) {
+	guard, err := guardInputs(ctx, tx, []int64{id}, nil)
+	if err != nil || guard == nil {
+		return guard, err
+	}
+	tree, err := tx.Tasks().TreeID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if tree != nil {
+		err = guard.addTrees(ctx, tx, *tree)
+	}
+	return guard, err
 }

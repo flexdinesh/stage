@@ -329,6 +329,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		r := release.NewRunner(store, eng.Coordinator, logger)
 		r.ConnectionID = id
 		r.Ready = false
+		r.Teams = teams.Enabled()
 		return r
 	})
 	ready := release.NewReadyRunner(store, logger)
@@ -339,6 +340,8 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		sc.ConnectionID = id
 		sc.Since = scheduleSince
 		sc.OnRun = notifier.OnScheduleRun
+		// Unattended Teams fires run under their authorizer (#899).
+		sc.Teams, sc.StartAccess = teams.Enabled(), startAccess
 		return sc
 	})
 	kickTrees := func() {
@@ -500,6 +503,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 		agentSchedules.RunBy = db.RunByAgent
 		agentSchedules.Since = scheduleSince
 		agentSchedules.OnRun = notifier.OnScheduleRun
+		agentSchedules.Teams, agentSchedules.StartAccess = teams.Enabled(), startAccess
 		wg.Go(func() { agentSchedules.Run(systemCtx) })
 		wg.Go(func() { moved.Run(systemCtx) })
 		wg.Go(func() { sweepStagedAttachments(systemCtx, store, logger) })

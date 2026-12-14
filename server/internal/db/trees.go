@@ -288,7 +288,10 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 		if err := requireTreeScope(ctx, tx, place, tasks); err != nil {
 			return err
 		}
-		var err error
+		guard, err := guardTreeWork(ctx, tx, nil, tasks)
+		if err != nil {
+			return err
+		}
 		if id, err = insertTree(ctx, tx, in.Title, runBy, review, place); err != nil {
 			return err
 		}
@@ -305,7 +308,7 @@ func (s *Store) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) 
 				return err
 			}
 		}
-		return nil
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return TreeDetail{}, err
@@ -328,7 +331,7 @@ func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 		if err != nil {
 			return TreeDetail{}, err
 		}
-		if err := markStartEligibility(ctx, tx, tasks); err != nil {
+		if err := markTasks(ctx, tx, tasks); err != nil {
 			return TreeDetail{}, err
 		}
 		edges, err := treeEdges(ctx, tx, []int64{id})
@@ -465,12 +468,21 @@ func (s *Store) UpdateTree(ctx context.Context, id int64, p TreePatch) (Tree, er
 		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
 			return err
 		}
+		var guard *inputGuard
 		if p.RunBy.Set {
 			if err := treeFinished(ctx, tx, id); err != nil {
 				return err
 			}
+			// Run by changes every open member's execution mode.
+			var err error
+			if guard, err = guardTreeWork(ctx, tx, []int64{id}, nil); err != nil {
+				return err
+			}
 		}
-		return updateTree(ctx, tx, id, p.Title, p.RunBy, p.Review)
+		if err := updateTree(ctx, tx, id, p.Title, p.RunBy, p.Review); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return Tree{}, err
@@ -541,10 +553,17 @@ func (s *Store) DissolveTree(ctx context.Context, id int64) error {
 		if err := guardWork(ctx, tx, WorkTree, id); err != nil {
 			return err
 		}
+		guard, err := guardTreeWork(ctx, tx, []int64{id}, nil)
+		if err != nil {
+			return err
+		}
 		if err := detachMembers(ctx, tx, id); err != nil {
 			return err
 		}
-		return archiveDissolved(ctx, tx, id)
+		if err := archiveDissolved(ctx, tx, id); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 }
 
@@ -564,13 +583,19 @@ func (s *Store) AddToTree(ctx context.Context, treeID, taskID int64, needs []int
 		if err := guardTasks(ctx, tx, append([]int64{taskID}, needs...)...); err != nil {
 			return err
 		}
+		guard, err := guardTreeWork(ctx, tx, []int64{treeID}, []int64{taskID})
+		if err != nil {
+			return err
+		}
 		if err := joinTree(ctx, tx, taskID, treeID); err != nil {
 			return err
 		}
 		if needs != nil {
-			return placeNeeds(ctx, tx, taskID, &treeID, needs)
+			if err := placeNeeds(ctx, tx, taskID, &treeID, needs); err != nil {
+				return err
+			}
 		}
-		return nil
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return TreeDetail{}, err
@@ -595,7 +620,14 @@ func (s *Store) RemoveFromTree(ctx context.Context, treeID, taskID int64) error 
 		if tree == nil || *tree != treeID {
 			return fmt.Errorf("task %d in tree %d: %w", taskID, treeID, ErrNotFound)
 		}
-		return spliceOut(ctx, tx, taskID)
+		guard, err := guardTreeWork(ctx, tx, []int64{treeID}, []int64{taskID})
+		if err != nil {
+			return err
+		}
+		if err := spliceOut(ctx, tx, taskID); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 }
 
@@ -613,7 +645,14 @@ func (s *Store) SetNeeds(ctx context.Context, id int64, needs []int64) (Task, er
 		if err != nil {
 			return err
 		}
-		return placeNeeds(ctx, tx, id, tree, needs)
+		guard, err := guardInputs(ctx, tx, []int64{id}, nil)
+		if err != nil {
+			return err
+		}
+		if err := placeNeeds(ctx, tx, id, tree, needs); err != nil {
+			return err
+		}
+		return guard.settle(ctx, tx)
 	})
 	if err != nil {
 		return Task{}, err
@@ -1056,4 +1095,29 @@ func lockTreeWork(ctx context.Context, tx store.Tx, trees, tasks []int64) error 
 		}
 	}
 	return tx.Trees().Lock(ctx, moved...)
+}
+
+// guardTreeWork guards the inputs of tasks and of every member of trees
+// and of the trees tasks are in now (#899): a move or splice changes
+// dependents' needs, and a tree's run by every member's execution mode.
+func guardTreeWork(ctx context.Context, tx store.Tx, trees, tasks []int64) (*inputGuard, error) {
+	guard, err := guardInputs(ctx, tx, tasks, nil)
+	if err != nil || guard == nil {
+		return guard, err
+	}
+	all := slices.Clone(trees)
+	for _, id := range tasks {
+		tree, err := tx.Tasks().TreeID(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if tree != nil {
+			all = append(all, *tree)
+		}
+	}
+	slices.Sort(all)
+	return guard, guard.addTrees(ctx, tx, slices.Compact(all)...)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,10 +36,10 @@ type Runner struct {
 	// RunBy is the schedules this runner fires (default stage). The server
 	// runs one agent runner for every connection or none: it spawns tasks
 	// for agents and launches nothing (ADR 0024).
-	RunBy db.RunBy
-	store        *db.Store
-	launcher     Launcher
-	log          *slog.Logger
+	RunBy    db.RunBy
+	store    *db.Store
+	launcher Launcher
+	log      *slog.Logger
 
 	// Every is the tick interval.
 	Every time.Duration
@@ -51,6 +52,12 @@ type Runner struct {
 	// RunReady, RunSkipped or RunMissed) and the task it spawned (started and
 	// ready); nil = none.
 	OnRun func(ctx context.Context, scheduleID int64, outcome string, taskID *int64)
+	// Teams: this server authorizes starts (Teams v1, #899). Schedules run
+	// by Stage fire and their spawns launch only under their stored
+	// authorizer's current access, evaluated by StartAccess; legacy
+	// servers leave both zero.
+	Teams       bool
+	StartAccess db.StartAccess
 
 	mu sync.Mutex
 }
@@ -95,7 +102,12 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, id := range due {
-		res, err := r.store.FireScheduleSince(ctx, id, now, Grace, r.Since)
+		var res db.FireResult
+		if r.Teams {
+			res, err = r.store.FireScheduleAuthorized(ctx, id, now, Grace, r.Since, r.StartAccess)
+		} else {
+			res, err = r.store.FireScheduleSince(ctx, id, now, Grace, r.Since)
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -110,7 +122,7 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 	if r.RunBy == db.RunByAgent {
 		return errors.Join(errs...) // an agent picks the spawned tasks up
 	}
-	tasks, err := r.store.PendingLaunches(ctx, r.ConnectionID)
+	tasks, err := r.pending(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -139,6 +151,31 @@ func (r *Runner) Reconcile(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// pending is the spawns to launch: on a Teams server only those whose
+// automation is authorized for their current instructions (#899); a paused
+// spawn waits for confirmation, still suppressing its schedule's fires.
+func (r *Runner) pending(ctx context.Context) ([]db.DueTask, error) {
+	tasks, err := r.store.PendingLaunches(ctx, r.ConnectionID)
+	if err != nil || !r.Teams {
+		return tasks, err
+	}
+	ids := make([]int64, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	keep, err := r.store.RunnableAutomation(ctx, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	out := tasks[:0]
+	for _, t := range tasks {
+		if slices.Contains(keep, t.ID) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // compact formats a duration as 12m, 3h, 3h5m or 2d4h.

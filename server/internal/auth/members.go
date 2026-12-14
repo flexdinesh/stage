@@ -108,7 +108,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, teamID, target 
 		return MembershipChange{}, err
 	}
 	var change MembershipChange
-	err := s.db.WriteResources(ctx, func(tx db.ResourceTx) error {
+	err := s.writeResources(ctx, true, []int64{teamID}, func(tx db.ResourceTx) error {
 		r := tx.Access()
 		current, err := s.changeMembership(ctx, r, actor, teamID, target, principal.ChangeRemove)
 		if err != nil {

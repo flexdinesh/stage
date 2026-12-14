@@ -274,7 +274,8 @@ Resolution, after the [credential and audience checks](#shared-access-transport)
 
 A stream or MCP session keeps the team it was admitted with and ends when
 that membership ends. MCP tool calls run in the session's team. Background
-work runs in its own stored team (#899), never a client's selection.
+work runs in its own stored team and as its stored authorizer
+([Automation](#automation)), never a client's selection.
 
 **Client compatibility.** Before cutover nothing changes on the wire. At
 cutover, clients that send no selector keep working for personal servers
@@ -456,8 +457,10 @@ start as before.
   attempt stays Launch unconfirmed and recovery only observes, never sends
   again. Another caller repeating Start on a launching task gets `409
   launch_in_progress`.
-- **Unattended starts.** Schedule fires have no person to check, so on
-  Teams servers they stay unlaunched backlog until #899 adds authorizers.
+- **Unattended starts.** Schedule fires, their spawned launches and
+  released dependents run as their stored authorizer (attempt kind
+  `automation`), checked like a person's start at fire, claim and
+  dispatch ([Automation](#automation)).
 - **`startEligibility`.** Task responses (`GET /api/tasks/:id`, lists,
   `ready`, tree members) carry `startEligibility: {allowed, reason?}` for
   the caller, with `reason` `destination_required` (no connection or
@@ -468,6 +471,44 @@ start as before.
   /api/connections/{connectionId}/capabilities` and `GET
   /api/connections/resolve` serve the caller's team and usable
   connections.
+
+### Automation
+
+Teams v1 servers only (#899, [ADR 0033](adr/0033-teams-v1.md)
+"Automation", [execution](execution.md#automation-authorization),
+[storage](storage.md#automation-authorization)). Legacy servers and
+personal mode run schedules and releases as before and omit the field.
+
+- **Authorizer.** A schedule run by Stage, and a tree member with needs or
+  an unlaunched spawn, has an authorizer: the account whose Start
+  admitted it. Creating it with Start, or an execution change by an
+  editor with Start (prompt, the title while the prompt is empty,
+  connection, workspace, binding, project, config, run by, attachments,
+  tree, needs, and a schedule's notes, cron, timezone or unpause), makes
+  the editor the authorizer at the new revision.
+- **Pauses.** An execution change by an editor without Start keeps the
+  edit and pauses: `confirmation_required`. The authorizer losing the
+  destination pauses: `access_lost` (member removal, grant revocation and
+  account disable at once; machine removal, connection retire and
+  visibility changes at the next fire or claim). A row from before Teams
+  (no authorizer) never launches on its own: `authorization_required`.
+  Paused schedules record skipped runs and have no next run. The manual
+  pause (`paused`) is separate: unpause keeps the automation pause.
+- **`automation`.** Schedule responses (run by Stage) and candidate task
+  responses carry `automation: {state: "active"|"paused", reason?,
+  revision, approvedRevision?, authorizerId?, canResume}`. `canResume` is
+  the caller's Start on the destination.
+- **Resume.** `POST /api/tasks/:id/resume-automation` and `POST
+  /api/schedules/:id/resume-automation`, body (strict) `{expectedRevision:
+  number}` (missing: `400`), make the caller the authorizer at that
+  revision and return the task or schedule. A changed revision is `409
+  automation_revision_changed`; a caller without Start `403
+  destination_unavailable`; a task out of Backlog `409`; legacy servers
+  `404`.
+- **Run now** (`POST /api/schedules/:id/run`) needs the caller's Start
+  before anything is spawned (`403 destination_unavailable`).
+- **Agent schedules** still spawn work without launching; a private one
+  whose owner left the team pauses (`access_lost`).
 
 ### Teams
 
@@ -2036,12 +2077,13 @@ A schedule is a recurring task template: on each cron fire it spawns a new task 
 - `nextRunAt`: next fire (UTC); null while `paused`. `lastRunAt`: fire time of the newest run row (any outcome); null before the first.
 - `lastTaskId` / `lastTaskState`: newest task this schedule spawned (null before the first).
 - `originSession`: the session that created the schedule (agent provenance; set on create only). Spawned tasks inherit it as their `originSession`.
+- `automation` (Teams v1, run by Stage): who authorizes its runs and whether they are paused ([Automation](#automation)). Omitted elsewhere.
 
 `ScheduleRun`:
 ```json
 { "id": 9, "scheduleId": 3, "fireAt": "2026-11-10T20:30:00Z", "outcome": "started", "taskId": 41, "detail": "", "at": "2026-11-10T20:30:04Z", "task": null }
 ```
-- `outcome`: `started` (task spawned and launched by the scheduler; launch result lives on the task), `ready` (run by agent: task spawned for an agent to pick up, nothing launches it), `skipped` (previous run still active), `missed` (server was down across the fire time; one row per outage), `manual` (Run now).
+- `outcome`: `started` (task spawned and launched by the scheduler; launch result lives on the task), `ready` (run by agent: task spawned for an agent to pick up, nothing launches it), `skipped` (previous run still active, or, on Teams v1, automation paused; `detail` says which), `missed` (server was down across the fire time; one row per outage), `manual` (Run now).
 - `task`: the spawned `Task` on detail reads, else null.
 
 `ScheduleDetail` = `Schedule` + `{ "runs": ScheduleRun[] }` (newest first, at most 50, each with `task`).
@@ -2058,14 +2100,14 @@ Body `CreateScheduleRequest`: shared task config (`projectId connectionId worksp
 200 `ScheduleDetail`. 404.
 
 ### `PATCH /api/schedules/:id`
-Body: any of the create fields (`attachmentIds` is the exact image set, as for tasks). `bindingId` is rejected with 400. A null `workspaceId` returns 409 `destination_required`, except with `connectionId: null`, which removes the harness, its workspace and `executionConfig`. A schedule run by Stage with no connection stays paused: `paused: false`, removing the connection without `paused: true`, or switching `runBy` to `stage` without a connection or `paused: true` is 409 `destination_required`. `runBy` changes at any time (invalid: 400). Changing `cron`, `tz` or `paused` recomputes `nextRunAt` from now (resuming never fires a missed time). Spawned tasks are not changed.
+Body: any of the create fields (`attachmentIds` is the exact image set, as for tasks). `bindingId` is rejected with 400. A null `workspaceId` returns 409 `destination_required`, except with `connectionId: null`, which removes the harness, its workspace and `executionConfig`. A schedule run by Stage with no connection stays paused: `paused: false`, removing the connection without `paused: true`, or switching `runBy` to `stage` without a connection or `paused: true` is 409 `destination_required`. `runBy` changes at any time (invalid: 400). Changing `cron`, `tz` or `paused` recomputes `nextRunAt` from now (resuming never fires a missed time). Spawned tasks are not changed. On Teams v1 an execution change re-authorizes or pauses automation ([Automation](#automation)); `nextRunAt` stays null while it is paused.
 200 `Schedule`. 400. 404.
 
 ### `DELETE /api/schedules/:id`
 204. Spawned tasks are kept (their `scheduleId` becomes null). 404.
 
 ### `POST /api/schedules/:id/run`
-Run now: spawn a task, ignoring `paused` and the overlap rule; records a `manual` run; `nextRunAt` unchanged. Run by Stage it starts the task immediately; launch errors land on the task (`failed` + `lastError`). Run by agent it starts nothing: the task stays `backlog`, run by agent, and notifies `ready`.
+Run now: spawn a task, ignoring `paused` and the overlap rule (on Teams v1 the caller needs Start, else `403 destination_unavailable` with nothing spawned); records a `manual` run; `nextRunAt` unchanged. Run by Stage it starts the task immediately; launch errors land on the task (`failed` + `lastError`). Run by agent it starts nothing: the task stays `backlog`, run by agent, and notifies `ready`.
 201 `Task`. 404. A missing or unavailable destination (run by Stage, or a connection run by agent whose workspace no longer resolves) returns 409 with repair guidance.
 
 ### `POST /api/schedules/preview`

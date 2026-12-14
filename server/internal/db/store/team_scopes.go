@@ -301,4 +301,23 @@ type TeamScopes interface {
 	// this transaction: it scopes rows legacy paths wrote, fills matching
 	// link copies, rebuilds legacy mirrors and counts unresolved rows.
 	ReconcileScopes(ctx context.Context, at time.Time) (backfill.ScopeReport, error)
+	// Automations reads the stored automation of each scoped task or
+	// schedule in ids (kind WorkTask or WorkSchedule); unscoped IDs are
+	// absent.
+	Automations(ctx context.Context, kind WorkKind, ids []int64) (map[int64]Automation, error)
+	// SetAutomation replaces a task's or schedule's stored automation.
+	// ErrNotFound when unscoped.
+	SetAutomation(ctx context.Context, kind WorkKind, id int64, a Automation) error
+	// AuthorizedAutomation lists teamID's automation that may still launch
+	// on its own under a stored authorizer (#899): schedules and open,
+	// unarchived backlog tasks never launched or returned to backlog, in
+	// state authorized, by kind then ID.
+	AuthorizedAutomation(ctx context.Context, teamID int64) ([]AutomationRef, error)
+}
+
+// AutomationRef names one task or schedule with its stored automation.
+type AutomationRef struct {
+	Kind WorkKind
+	ID   int64
+	Automation
 }
