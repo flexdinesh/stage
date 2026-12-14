@@ -1,8 +1,44 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { Platform, Subscription, Transport } from "../platform/index.ts";
+import { teamLink } from "./teamScope.ts";
 
-/** One authenticated view owns all of its requests, streams, query data and private view preferences. */
-export function createSharedSession(platform: Platform, onUnauthorized: () => void, recheck: () => void) {
+/** The verified team a session is bound to for its whole life (Teams v1). */
+export interface SessionTeam {
+  id: number;
+  /** A scoped request was refused with 403 team_forbidden: recheck the membership. */
+  onDenied: () => void;
+}
+
+/** Routes whose path names the team (team administration): the header must be absent or equal, so it is left off. */
+const PATH_TEAM = /^\/(?:admin\/)?teams(?:\/|$|\?)/;
+/** The scoped GETs a browser issues without custom headers (native event streams, images, downloads). */
+const QUERY_TEAM = /^\/(?:projects\/[^/?#]+\/events|notifications\/stream|attachments\/[^/?#]+)(?:$|\?)/;
+
+/** Appends `key=value` to a URL that may already carry a query or fragment. */
+export function withQuery(url: string, key: string, value: string): string {
+  const hash = url.indexOf("#");
+  const base = hash < 0 ? url : url.slice(0, hash);
+  const fragment = hash < 0 ? "" : url.slice(hash);
+  const pair = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  return `${base}${base.includes("?") ? "&" : "?"}${pair}${fragment}`;
+}
+
+async function errorCodeOf(response: Response): Promise<string | null> {
+  const error: unknown = await response.clone().json().catch(() => null);
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : null;
+}
+
+/** Account and instance routes an account-only view may reach: none of them reads or honors a team. */
+const ACCOUNT_ONLY = /^\/(?:auth\/|me(?:$|\?)|account(?:\/|$|\?)|admin\/(?:accounts|invitations)(?:\/|$|\?)|teams(?:$|\?))/;
+
+/**
+ * One authenticated view owns all of its requests, streams, query data and private view preferences. `scope` binds
+ * it to one verified team (Teams v1), or to account routes only while no team is selected; without it the view is
+ * the pre-Teams one.
+ */
+export function createSharedSession(platform: Platform, onUnauthorized: () => void, recheck: () => void, scope?: SessionTeam | "account") {
+  const team = typeof scope === "object" ? scope : undefined;
+  const accountOnly = scope === "account";
   const abort = new AbortController();
   const streams = new Set<Subscription>();
   const preferences = new Map<string, string>();
@@ -16,27 +52,50 @@ export function createSharedSession(platform: Platform, onUnauthorized: () => vo
     },
   });
   const upstream = platform.transport;
+  const teamId = team === undefined ? null : String(team.id);
   const transport: Transport = {
     async request(path, init) {
       abort.signal.throwIfAborted();
+      if (accountOnly && !ACCOUNT_ONLY.test(path)) {
+        return Response.json({ error: "Choose a team first.", code: "team_required" }, { status: 400 });
+      }
       const signal = init.signal == null ? abort.signal : AbortSignal.any([abort.signal, init.signal]);
-      const response = await upstream.request(path, { ...init, signal, cache: "no-store" });
+      const sent: RequestInit = { ...init, signal, cache: "no-store" };
+      if (teamId !== null && !PATH_TEAM.test(path)) {
+        const headers = new Headers(init.headers);
+        headers.set("Stage-Team-Id", teamId);
+        sent.headers = headers;
+      }
+      const response = await upstream.request(path, sent);
       abort.signal.throwIfAborted();
       if (response.status === 401 || response.status === 403 && path.startsWith("/admin/")) {
-        const error: unknown = await response.clone().json().catch(() => null);
+        const code = await errorCodeOf(response);
         abort.signal.throwIfAborted();
-        if (typeof error === "object" && error !== null && "code" in error) {
-          if (error.code === "authentication_required" || error.code === "principal_forbidden") onUnauthorized();
-        }
+        if (code === "authentication_required" || code === "principal_forbidden") onUnauthorized();
+      } else if (response.status === 403 && team !== undefined && !PATH_TEAM.test(path)) {
+        const code = await errorCodeOf(response);
+        abort.signal.throwIfAborted();
+        if (code === "team_forbidden") team.onDenied();
       }
       return response;
     },
-    assetUrl: (path) => upstream.assetUrl(path),
+    assetUrl: (path) => {
+      if (accountOnly) return "about:blank";
+      const url = upstream.assetUrl(path);
+      return teamId !== null && QUERY_TEAM.test(path) ? withQuery(url, "teamId", teamId) : url;
+    },
     subscribe(path, handlers) {
-      if (abort.signal.aborted) return { close() {} };
-      const stream = upstream.subscribe(path, {
-        ...handlers,
+      if (abort.signal.aborted || accountOnly) return { close() {} };
+      const stream = upstream.subscribe(teamId !== null && QUERY_TEAM.test(path) ? withQuery(path, "teamId", teamId) : path, {
+        open: () => {
+          if (!abort.signal.aborted) handlers.open?.();
+        },
+        // A late event from a retired view never reaches the next one.
+        events: Object.fromEntries(Object.entries(handlers.events).map(([name, handle]) => [name, (data: string) => {
+          if (!abort.signal.aborted) handle(data);
+        }])),
         error(closed) {
+          if (abort.signal.aborted) return;
           if (closed) recheck();
           handlers.error?.(closed);
         },
@@ -53,6 +112,7 @@ export function createSharedSession(platform: Platform, onUnauthorized: () => vo
   const scoped: Platform = {
     ...platform,
     transport,
+    links: team === undefined ? platform.links : { ...platform.links, stageLink: (path) => platform.links.stageLink(teamLink(team.id, path)) },
     storage: {
       get: (key) => key === "stage-theme" ? platform.storage.get(key) : preferences.get(key) ?? null,
       set(key, value) {
@@ -62,15 +122,22 @@ export function createSharedSession(platform: Platform, onUnauthorized: () => vo
       },
     },
   };
+  /** Local teardown: this view's requests, streams, cache, preferences and badge. Other tabs and the host keep theirs. */
+  function retire() {
+    abort.abort();
+    for (const stream of streams) stream.close();
+    preferences.clear();
+    client.clear();
+    platform.attention.setNeedsInput(0);
+  }
   return {
     platform: scoped,
     client,
+    team: team?.id ?? null,
+    retire,
+    /** The identity changed: also clear host-wide private state (shown notifications, push session). */
     close() {
-      abort.abort();
-      for (const stream of streams) stream.close();
-      preferences.clear();
-      client.clear();
-      platform.attention.setNeedsInput(0);
+      retire();
       if (platform.sessionLifecycle !== undefined) platform.sessionLifecycle.clearPrivateState();
       else void platform.notifications?.closeShown();
     },

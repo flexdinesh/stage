@@ -194,6 +194,18 @@ routes: `/api/teams`, `/api/teams/{teamId}` (members, invitations),
 `/api/admin/teams` (first-admin invitations) and
 `POST /api/auth/invite/accept`. CLI selection is #902's.
 
+**Landed in #904** (shared app, [api.md](../api.md#team-selection)): the
+app enables Teams only when `/api/me` reports `instanceAdmin`, so production
+clients are unchanged until cutover. Selection is per tab, in the URL
+(`/t/{teamId}/...`, one router per team) with a per-device startup hint
+verified before use and cleared on sign-out. Each entered team gets its own
+session (query client, transport bound to the verified team, streams,
+private preferences); switching retires it locally, never another tab, a
+stream elsewhere or host push state. Links to a team the account is not in
+are refused without reading it; another member team reached inside a tab
+asks first. `useActiveTeam()` is the boundary later screens (#905-#908)
+scope by.
+
 ### First boot and state transitions
 
 These extend the `access_mode` transitions in ADR 0009 around

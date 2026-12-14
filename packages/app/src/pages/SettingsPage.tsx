@@ -49,7 +49,7 @@ import { settingsTabs, settingsTabLabel, type SettingsTab } from "../lib/setting
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { dateTime, shortDate } from "../lib/format.ts";
 import { AccountSettings } from "../components/access/AccountSettings.tsx";
-import { useSharedAccount } from "../components/access/SessionContext.ts";
+import { useAccountOnly, useSharedAccount } from "../components/access/SessionContext.ts";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 /** The acting user for a personal server. */
@@ -344,7 +344,18 @@ export function SettingsGeneralPage() {
 }
 
 export function SettingsAccountPage() {
-  if (useSharedAccount() === null) return <NotFoundPage />;
+  const shared = useSharedAccount();
+  const accountOnly = useAccountOnly();
+  if (shared === null) return <NotFoundPage />;
+  // Without a team the settings tabs (team work) stay closed: only the account.
+  if (accountOnly) {
+    return (
+      <>
+        <PageHeader title="Account" />
+        <AccountSettings />
+      </>
+    );
+  }
   return (
     <>
       <SettingsHeader tab="account" meta={settingsTabLabel("account")} />

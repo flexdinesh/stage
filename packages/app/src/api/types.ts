@@ -135,6 +135,16 @@ export interface Account extends User {
   email: string | null;
   role: AccountRole;
   status: "active" | "disabled";
+  /** Teams v1 servers only (internal until cutover): instance authority, which grants no team access. */
+  instanceAdmin?: boolean;
+}
+
+export type TeamRole = "admin" | "member";
+/** One of the signed-in account's active team memberships (Teams v1, `GET /api/teams`). */
+export interface TeamMembership {
+  id: number;
+  name: string;
+  role: TeamRole;
 }
 
 export type GrantKind = "setup" | "invite" | "reset";

@@ -3,7 +3,7 @@ import { Navigate, createBrowserRouter, type RouteObject } from "react-router";
 import { SETTINGS_PATH } from "./lib/settings.ts";
 import { SkeletonRows } from "./components/ui.tsx";
 import { Layout } from "./components/Layout.tsx";
-import { AccessGate } from "./components/access/AccessGate.tsx";
+import { AccessGate, GateError } from "./components/access/AccessGate.tsx";
 import { RouteError } from "./components/ErrorBoundary.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { MorePage } from "./pages/MorePage.tsx";
@@ -72,4 +72,24 @@ const workRoutes: RouteObject[] = [
   },
 ];
 
-export const router = createBrowserRouter([{ element: <AccessGate />, children: workRoutes }]);
+/**
+ * One router per access scope: bare paths for personal and pre-Teams servers, `/t/{teamId}` for a Teams v1 team, so
+ * every absolute link and navigation stays inside the tab's team. A location outside the basename matches nothing;
+ * the gate's error element covers it while the access root decides (components/access/AccessRoot.tsx).
+ */
+export function createWorkRouter(basename: string) {
+  return createBrowserRouter([{ element: <AccessGate />, errorElement: <GateError />, children: workRoutes }], { basename });
+}
+
+export type WorkRouter = ReturnType<typeof createWorkRouter>;
+
+let homeRequested = false;
+/** A server switch opens the next router at the Dashboard, unless a later host navigation names a page. */
+export function requestHome(home = true) {
+  homeRequested = home;
+}
+export function takeHomeRequest(): boolean {
+  const requested = homeRequested;
+  homeRequested = false;
+  return requested;
+}

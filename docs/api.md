@@ -283,6 +283,18 @@ selection per tab or target, check it with `GET /api/teams/{teamId}`, and
 treat `403 team_forbidden` on a saved selection as stale (ask, never fall
 back to another team). CLI selection lands with #902.
 
+**Shared app (#904).** The app turns Teams on only when `GET /api/me`
+returns a boolean `instanceAdmin` (a Teams v1 server); personal startup and
+older shared servers read no team. Each tab keeps its own selection: work
+routes live under `/t/{teamId}/...` (copied links carry it), every product
+request sends `Stage-Team-Id`, the three GETs above take `teamId`, and
+`/api/teams/{teamId}...` paths are left to name their own team. The team is
+checked with `GET /api/teams/{teamId}` before any work loads; one membership
+opens directly, several ask (or reuse a saved per-device team, verified
+first), none shows account and instance administration only. A switch, or
+a `403 team_forbidden` whose recheck fails, discards that tab's cache,
+streams, drafts and badges without touching other tabs or push state.
+
 ### Visibility
 
 Teams v1 only ([ADR 0033](adr/0033-teams-v1.md#data-rules-invariants-for-later-slices), #896).

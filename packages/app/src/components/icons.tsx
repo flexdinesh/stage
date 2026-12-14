@@ -5,6 +5,7 @@ import {
   CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronsUpDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ChevronUpIcon,
@@ -97,6 +98,8 @@ export const IconStep = sharp(ChevronRightIcon, 12);
 export const IconArrowRight = sharp(ArrowRightIcon);
 export const IconChevronDown = sharp(ChevronDownIcon);
 export const IconChevronUp = sharp(ChevronUpIcon);
+/** Opens a switcher between peers (the team switcher). */
+export const IconSwitch = sharp(ChevronsUpDownIcon, 14);
 /**
  * A machine (where a project's workspaces or a task run): a square-cornered screen on a stand, drawn here because
  * Lucide's monitor rounds its corners. 1.33px stroke like the sharpened set.
