@@ -134,6 +134,8 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 				warn(w, "Already joined %s as machine %d (%s); the server did not answer, so the token is unchecked", c.URL, c.MachineID, c.Label)
 			case c.AlreadyJoined:
 				success(w, "Already joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+				// The code was not used: one worker is one team registration.
+				kv(w, "another team", "run a separate worker under another OS account (docs/runtime.md \"One device, several teams\")")
 			case c.Rotated:
 				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(new token; its connections stay)"))
 			case c.Restored:

@@ -533,8 +533,13 @@ resource the caller cannot use at all), `403 sharing_forbidden` (visible
 but not owned: grantees cannot reshare), `400 invalid_subject`, `404
 grant_unavailable`, `400 invalid_disposition`.
 
-**Effective access on existing routes.** These routes stay unconverted
-(default team only) and are filtered by the caller's access:
+**Effective access on existing routes.** These routes are filtered by the
+caller's access. Machine, pairing, enrollment key, harness setup and
+connection setup routes are converted ([worker
+registrations](#worker-registrations), #894) and serve the request's team,
+as do `workspaces` and `directories` ([team catalog](#team-catalog), #895);
+`capabilities` and `resolve` stay unconverted (default team only) until
+#898:
 
 - `GET /api/machines` and `GET /api/machines/{id}` list only machines the
   caller owns or holds a grant on, each with
@@ -551,16 +556,79 @@ grant_unavailable`, `400 invalid_disposition`.
 - `GET /api/machines/removed` lists only the caller's own machines.
 - Requirements:
   - Owner: `PATCH` and `DELETE /api/machines/{id}`, `POST
-    /api/machines/{id}/update`.
+    /api/machines/{id}/update`, `DELETE /api/connections/{id}` (forget or
+    retire), and, under the setup lock, disconnect, destructive setup
+    actions and any settings change or setup action while the machine has a
+    configured active connection of that kind (`403 owner_required` for a
+    grantee).
   - Owner or machine grant: harness routes (`/api/harnesses...`,
-    `/api/machines/{id}/harnesses...`), `POST /api/machines/{id}/ping`,
-    connection `auto-complete`, `new-task-config`, `facts`, `directories`,
-    `actions`, `POST .../workspaces`, `DELETE /api/connections/{id}`.
+    `/api/machines/{id}/harnesses...`) that add a connection of a kind the
+    machine has none of, `POST /api/machines/{id}/ping`, connection
+    `auto-complete`, `new-task-config`, `facts`, `directories`, `actions`,
+    `POST .../workspaces`. Access is read again under the setup lock, so a
+    grant revoked while the request waited refuses it.
   - Use: `capabilities`, `GET .../workspaces`, `observations`.
 - Answers: `404` when the machine or connection is not visible, `403
   resource_forbidden` when it is visible but the caller lacks the right.
 - A worker-gateway machine agent sees and reads only its own registration
   (`403` otherwise) and never mutates.
+
+### Worker registrations
+
+Teams v1 shared servers only (#894, [ADR 0033](adr/0033-teams-v1.md) "One
+device, many teams"). Legacy servers and personal mode pair and join as in
+[Machines](#machines). Keep four things distinct: the physical **device**
+(identified, never authorized, by its host fingerprint), the team
+**registration** (one `machines.id`, owned by one member, in one team), the
+harness **identity** a connection reports, and the **active connection**
+(at most one per registration and kind).
+
+- **Codes and keys are team-bound.** `POST /api/machines/pairings` and `POST
+  /api/machines/enrollment-keys` bind the code or key to the request's team
+  and the person who issued it. `GET`/`DELETE /api/machines/pairings/{id}`
+  and the enrollment key routes see only the caller's own codes and keys in
+  that team (`404` otherwise). A re-pairing `machineId` must be a removed
+  registration of that team owned by the caller (`404` otherwise; `409
+  machine_active` while joined).
+- **Join rechecks the issuer.** `POST /api/worker/join` redeems in one
+  transaction: the code is unexpired and unused, its issuer is still an
+  active member with an active account, and a re-pairing target is still
+  theirs. Any failure is `401 pairing_code_invalid` (or
+  `enrollment_key_invalid`) and changes nothing. A new registration belongs
+  to the code's team and is owned by its issuer (private until shared). The
+  token is fresh and stored only as a hash.
+- **Host fingerprints are scoped to the team.** A fingerprint matching a
+  joined registration of the same team is `409 machine_active` and leaves
+  the code unused (its label is named only to its owner). A matching removed
+  registration is restored only when the issuer owns it (a migrated machine:
+  when the issuer created it). A match in another team, or owned by another
+  member, is never revealed, transferred or revived: the join adds a new
+  registration. One host therefore joins several teams as separate
+  registrations; see [runtime](runtime.md#one-device-several-teams) for the
+  supported deployment.
+- **Enrollment keys** follow the same rules. Rotating a joined
+  registration's token (its worker is gone, ADR 0034) applies only to a
+  registration of the key's team owned by its issuer.
+- **Nothing moves between teams.** A rejoin never reassigns a registration,
+  its connections, external sessions or workspace evidence to another team
+  or owner. A harness identity seen on two registrations is treated as moved
+  only when both have the same team and owner.
+- **Machine agents act for their registration.** A worker gateway or the
+  local agent socket resolves its registration's team (not the default
+  team); a `Stage-Team-Id` naming another team is `403 team_forbidden`. A
+  session it names as caller (`Stage-Caller-Session`) or as a journal,
+  origin or claim session must be on one of its own connections: `403
+  session_forbidden`. Worker channel ready snapshots keep only the
+  registration's own connections, and setup writes from a replaced worker
+  attachment are refused.
+- **Removal** revokes that registration's tokens and closes only its
+  channel; another registration on the same host keeps working.
+- **Compatibility.** Pairing codes and keys created before the upgrade were
+  scoped to the default team and their creator, and still redeem. Older
+  workers keep working: their token names one registration, so scope is
+  unambiguous. A host that should join another team needs a separate worker
+  (see runtime); `stage worker join` on an already joined worker directory
+  uses no code.
 
 ## Machines
 

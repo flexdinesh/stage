@@ -259,10 +259,16 @@ func (r connections) Forget(ctx context.Context, id int64) error {
 		`DELETE FROM workspace_declines WHERE connection_id=$1`)
 }
 
+// sameRegistrationTeamOwnerSQL: the registrations ro and rn (LEFT JOINed;
+// an unmapped machine counts as a legacy one: the default team, user 1) have
+// the same team and owner, so a move never crosses teams or owners (#894).
+const sameRegistrationTeamOwnerSQL = `COALESCE(rn.team_id,` + defaultTeamSQL + `)=COALESCE(ro.team_id,` + defaultTeamSQL + `) AND COALESCE(rn.owner_user_id,1)=COALESCE(ro.owner_user_id,1)`
+
 func (r connections) Moved(ctx context.Context) ([]store.Move, error) {
 	rows, err := r.Query(ctx, `SELECT o.id,n.id FROM harness_connections o JOIN harness_connections n
  ON n.harness=o.harness AND n.identity=o.identity AND n.machine_id<>o.machine_id AND n.active AND n.stable_identity
- WHERE o.active AND o.identity<>'' AND o.stable_identity ORDER BY o.id,n.id`)
+ LEFT JOIN machine_registrations ro ON ro.machine_id=o.machine_id LEFT JOIN machine_registrations rn ON rn.machine_id=n.machine_id
+ WHERE `+sameRegistrationTeamOwnerSQL+` AND o.active AND o.identity<>'' AND o.stable_identity ORDER BY o.id,n.id`)
 	if err != nil {
 		return nil, err
 	}

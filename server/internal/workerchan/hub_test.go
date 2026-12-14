@@ -483,3 +483,30 @@ func TestReadySnapshotGatesCallsAndReplacesTraits(t *testing.T) {
 		t.Fatalf("replaced session published %+v (ready hooks %d)", got, updates)
 	}
 }
+
+// A ready snapshot keeps only the machine's own connections (#894): another
+// registration's or an unknown connection ID is dropped, never routed, and
+// Attached names only the live attachment.
+func TestReadyKeepsOwnConnectionsAndAttachedFencesWrites(t *testing.T) {
+	h, _ := newTestHub(t, Options{})
+	owners := map[int64]int64{3: 7, 4: 8}
+	h.SetConnectionOwner(func(id int64) int64 { return owners[id] })
+	s := h.attach(7, "test", nil)
+	body := json.RawMessage(`{"kinds":["svc"],"channelKinds":["ping"],"connections":[{"connectionId":3,"traits":[]},{"connectionId":4,"traits":[]},{"connectionId":9,"traits":[]}]}`)
+	if _, err := h.Deliver(t.Context(), 7, s.ID, Envelope{Kind: KindReady, Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.Advertisement(7); got == nil || !reflect.DeepEqual(got.Connections, []Connection{{ConnectionID: 3, Traits: []string{}}}) {
+		t.Fatalf("snapshot connections = %+v", got)
+	}
+	if _, err := h.Call(t.Context(), 7, KindPing, 4, nil, time.Second); err == nil {
+		t.Fatal("a call reached another registration's connection")
+	}
+	if !h.Attached(7, s.ID) || h.Attached(8, s.ID) || h.Attached(7, "") {
+		t.Fatal("Attached does not name the live attachment only")
+	}
+	h.attach(7, "next", nil)
+	if h.Attached(7, s.ID) {
+		t.Fatal("a replaced attachment still counts as attached")
+	}
+}

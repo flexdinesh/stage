@@ -208,6 +208,41 @@ var convertedRoutes = map[string]bool{
 	"DELETE /api/snippets/{id}":                       true,
 	"GET /api/preferences":                            true,
 	"PUT /api/preferences/default-connection":         true,
+	// Worker registrations and harness setup (#894): each team pairs,
+	// lists and sets up its own registrations under its #893 access.
+	// Launch, capabilities, workspaces and resolution stay unconverted
+	// (#895, #898).
+	"GET /api/machines":                                         true,
+	"GET /api/machines/removed":                                 true,
+	"POST /api/machines/pairings":                               true,
+	"GET /api/machines/{scope}/{id}":                            true,
+	"DELETE /api/machines/pairings/{id}":                        true,
+	"GET /api/machines/enrollment-keys":                         true,
+	"POST /api/machines/enrollment-keys":                        true,
+	"DELETE /api/machines/enrollment-keys/{id}":                 true,
+	"GET /api/machines/{id}":                                    true,
+	"PATCH /api/machines/{id}":                                  true,
+	"DELETE /api/machines/{id}":                                 true,
+	"POST /api/machines/{id}/ping":                              true,
+	"POST /api/machines/{id}/update":                            true,
+	"GET /api/harnesses":                                        true,
+	"GET /api/harnesses/{kind}/status":                          true,
+	"PUT /api/harnesses/{kind}/settings":                        true,
+	"POST /api/harnesses/{kind}/actions/{action}":               true,
+	"DELETE /api/harnesses/{kind}/connection":                   true,
+	"GET /api/machines/{id}/harnesses":                          true,
+	"GET /api/machines/{id}/harnesses/{kind}/status":            true,
+	"PUT /api/machines/{id}/harnesses/{kind}/settings":          true,
+	"POST /api/machines/{id}/harnesses/{kind}/actions/{action}": true,
+	"DELETE /api/machines/{id}/harnesses/{kind}/connection":     true,
+	"GET /api/connections":                                      true,
+	"PUT /api/connections/{connectionId}/auto-complete":         true,
+	"PUT /api/connections/{connectionId}/new-task-config":       true,
+	"GET /api/connections/{connectionId}/facts":                 true,
+	"DELETE /api/connections/{connectionId}":                    true,
+	"POST /api/connections/{connectionId}/observations":         true,
+	"GET /api/connections/{id}/actions":                         true,
+	"POST /api/connections/{id}/actions/{action}":               true,
 }
 
 // workRouteKind is the work a route's {id} names (tasks, trees, schedules),
@@ -298,7 +333,11 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	}
 	agent := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
 		handle(agentRoute, pattern, func(w http.ResponseWriter, r *http.Request) error {
-			return fn(w, s.withCaller(r))
+			r = s.withCaller(r)
+			if err := callerRefused(r); err != nil {
+				return err
+			}
+			return fn(w, r)
 		})
 	}
 	passive := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
@@ -390,7 +429,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("PUT /api/connections/{connectionId}/auto-complete", s.guardConnection(needManage, "connectionId", s.setAutoComplete))
 	h("PUT /api/connections/{connectionId}/new-task-config", s.guardConnection(needManage, "connectionId", s.setNewTaskConfig))
 	h("GET /api/connections/{connectionId}/facts", s.guardConnection(needManage, "connectionId", s.connectionFacts))
-	h("DELETE /api/connections/{connectionId}", s.guardConnection(needManage, "connectionId", s.forgetConnection))
+	h("DELETE /api/connections/{connectionId}", s.guardConnection(needOwner, "connectionId", s.forgetConnection))
 	agent("POST /api/connections/{connectionId}/observations", s.guardConnection(needUse, "connectionId", s.pushObservations))
 	h("POST /api/tasks/{id}/launch-link/preview", s.previewLaunchLink)
 	h("POST /api/tasks/{id}/launch-link", s.attachLaunchLink)

@@ -102,3 +102,84 @@ func (r teamScopes) ActiveRuns(ctx context.Context, machineID int64) ([]store.Ac
 		return a, row.Scan(&a.TaskID, &a.Attempt, &a.ConnectionID, &a.InitiatorUserID)
 	})
 }
+
+// ownedRegistrationSQL: registration r of machine m is owned by $2 (a
+// legacy registration: m was created by $2).
+const ownedRegistrationSQL = `((r.origin = 'registered' AND r.owner_user_id = $2) OR (r.origin = 'legacy' AND m.created_by_user_id = $2))`
+
+func (r teamScopes) RegistrationByIdentity(ctx context.Context, teamID int64, key string) (store.IdentityHolder, error) {
+	var h store.IdentityHolder
+	err := r.QueryRow(ctx, `SELECT r.machine_id, r.owner_user_id, r.origin, m.removed_at IS NOT NULL, m.label, m.created_by_user_id
+		FROM machine_registrations r JOIN machines m ON m.id = r.machine_id
+		WHERE r.team_id = $1 AND r.identity_key = $2 AND r.identity_key <> ''`, teamID, key).
+		Scan(&h.MachineID, &h.OwnerUserID, &h.Origin, &h.Removed, &h.Label, &h.CreatedBy)
+	return h, notFound(err)
+}
+
+func (r teamScopes) SetIdentityKey(ctx context.Context, machineID int64, key string) error {
+	res, err := r.Exec(ctx, `UPDATE machine_registrations SET identity_key = $2 WHERE machine_id = $1`, machineID, key)
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() != 1 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (r teamScopes) joinScope(ctx context.Context, table, col string, id int64) (store.JoinScope, error) {
+	var s store.JoinScope
+	err := r.QueryRow(ctx, `SELECT team_id, issuer_user_id FROM `+table+` WHERE `+col+` = $1`, id).Scan(&s.TeamID, &s.IssuerUserID)
+	return s, notFound(err)
+}
+
+func (r teamScopes) setJoinScope(ctx context.Context, table, col string, id int64, s store.JoinScope) error {
+	_, err := r.Exec(ctx, `INSERT INTO `+table+`(`+col+`, team_id, issuer_user_id) VALUES ($1, $2, $3)
+		ON CONFLICT(`+col+`) DO UPDATE SET team_id = excluded.team_id, issuer_user_id = excluded.issuer_user_id`, id, s.TeamID, s.IssuerUserID)
+	return err
+}
+
+func (r teamScopes) PairingScope(ctx context.Context, codeID int64) (store.JoinScope, error) {
+	return r.joinScope(ctx, "pairing_code_scopes", "code_id", codeID)
+}
+
+func (r teamScopes) SetPairingScope(ctx context.Context, codeID int64, s store.JoinScope) error {
+	return r.setJoinScope(ctx, "pairing_code_scopes", "code_id", codeID, s)
+}
+
+func (r teamScopes) EnrollmentKeyScope(ctx context.Context, keyID int64) (store.JoinScope, error) {
+	return r.joinScope(ctx, "enrollment_key_scopes", "key_id", keyID)
+}
+
+func (r teamScopes) SetEnrollmentKeyScope(ctx context.Context, keyID int64, s store.JoinScope) error {
+	return r.setJoinScope(ctx, "enrollment_key_scopes", "key_id", keyID, s)
+}
+
+func (r teamScopes) TeamEnrollmentKeys(ctx context.Context, s store.JoinScope, id int64) ([]store.EnrollmentKeyRow, error) {
+	rows, err := r.Query(ctx, `SELECT k.id,k.label,k.created_by_user_id,k.created_at,k.expires_at,k.max_uses,k.uses,k.update_policy,k.last_used_at
+		FROM enrollment_keys k JOIN enrollment_key_scopes s ON s.key_id = k.id
+		WHERE s.team_id = $1 AND s.issuer_user_id = $2 AND ($3 = 0 OR k.id = $3) ORDER BY k.id DESC`, s.TeamID, s.IssuerUserID, id)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, func(r rowScanner) (store.EnrollmentKeyRow, error) {
+		var k store.EnrollmentKeyRow
+		err := r.Scan(&k.ID, &k.Label, &k.CreatedBy, &k.CreatedAt, &k.ExpiresAt, &k.MaxUses, &k.Uses, &k.UpdatePolicy, &k.LastUsedAt)
+		return k, err
+	})
+}
+
+func (r teamScopes) TeamRemovedMachines(ctx context.Context, teamID, owner, id int64) ([]store.RemovedMachine, error) {
+	rows, err := r.Query(ctx, `SELECT m.id,m.label,m.os,m.last_seen_at,m.removed_at
+		FROM machines m JOIN machine_registrations r ON r.machine_id = m.id
+		WHERE m.removed_at IS NOT NULL AND m.id <> 1 AND r.team_id = $1 AND `+ownedRegistrationSQL+` AND ($3 = 0 OR m.id = $3)
+		ORDER BY m.removed_at DESC, m.id DESC`, teamID, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, func(r rowScanner) (store.RemovedMachine, error) {
+		var m store.RemovedMachine
+		err := r.Scan(&m.ID, &m.Label, &m.OS, &m.LastSeenAt, &m.RemovedAt)
+		return m, err
+	})
+}

@@ -69,7 +69,7 @@ type AlreadyJoinedError struct {
 }
 
 func (e *AlreadyJoinedError) Error() string {
-	return fmt.Sprintf("this machine already joined %s as machine %d (%s): run `stage worker leave` first", e.Config.URL, e.Config.MachineID, e.Path)
+	return fmt.Sprintf("this machine already joined %s as machine %d (%s): run `stage worker leave` first, or join the other server or team from a separate worker under another OS account", e.Config.URL, e.Config.MachineID, e.Path)
 }
 
 // Join redeems the link's pairing code (or the enrollment key) for a machine

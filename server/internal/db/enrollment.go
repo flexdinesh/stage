@@ -54,6 +54,12 @@ func IsEnrollmentKey(v string) bool { return strings.HasPrefix(v, enrollmentKeyP
 
 // CreateEnrollmentKey creates a key, created by the acting user.
 func (s *Store) CreateEnrollmentKey(ctx context.Context, in EnrollmentKeyInput) (NewEnrollmentKey, error) {
+	return s.createEnrollmentKey(ctx, in, nil)
+}
+
+// createEnrollmentKey creates a key; scope (nil: a legacy key of the acting
+// user) is a Teams key's team and issuer (CreateTeamEnrollmentKey).
+func (s *Store) createEnrollmentKey(ctx context.Context, in EnrollmentKeyInput, scope *JoinScope) (NewEnrollmentKey, error) {
 	label := strings.TrimSpace(in.Label)
 	if utf8.RuneCountInString(label) > MaxEnrollmentKeyLabel {
 		return NewEnrollmentKey{}, Invalid("An enrollment key name can be at most %d characters.", MaxEnrollmentKeyLabel)
@@ -81,9 +87,21 @@ func (s *Store) CreateEnrollmentKey(ctx context.Context, in EnrollmentKeyInput) 
 	var k EnrollmentKey
 	err = s.e.Write(ctx, func(tx store.Tx) error {
 		m := tx.Machines()
-		id, err := m.InsertEnrollmentKey(ctx, hash, label, ActingUser(ctx), expires, in.MaxUses, in.UpdatePolicy)
+		createdBy := ActingUser(ctx)
+		if scope != nil {
+			createdBy = scope.IssuerUserID
+			if err := issuerMayCreate(ctx, tx, *scope); err != nil {
+				return err
+			}
+		}
+		id, err := m.InsertEnrollmentKey(ctx, hash, label, createdBy, expires, in.MaxUses, in.UpdatePolicy)
 		if err != nil {
 			return err
+		}
+		if scope != nil {
+			if err := tx.Scopes().SetEnrollmentKeyScope(ctx, id, *scope); err != nil {
+				return err
+			}
 		}
 		ks, err := m.EnrollmentKeys(ctx, id)
 		if err != nil {
@@ -134,6 +152,9 @@ func (s *Store) redeemKey(ctx context.Context, key string, j JoinRequest) (Machi
 	id, secret, ok := parseSecret(enrollmentKeyPrefix, key)
 	if !ok {
 		return MachineGrant{}, ErrInvalidEnrollmentKey
+	}
+	if j.Teams {
+		return s.redeemTeamKey(ctx, id, secret, j)
 	}
 	label, fingerprint, version, tokenSecret, tokenHash, err := joinInputs(j)
 	if err != nil {

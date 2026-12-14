@@ -114,7 +114,7 @@ type Pairing struct {
 // acting user. label (optional) names the machine it adds. Codes used or
 // expired over a day ago are pruned.
 func (s *Store) CreatePairing(ctx context.Context, label string) (Pairing, error) {
-	return s.createPairing(ctx, label, nil)
+	return s.createPairing(ctx, label, nil, nil)
 }
 
 // CreateRepairing creates a pairing code that brings removed machine back
@@ -122,10 +122,12 @@ func (s *Store) CreatePairing(ctx context.Context, label string) (Pairing, error
 // (optional) renames it. A machine not removed is 409 machine_active: remove
 // it first.
 func (s *Store) CreateRepairing(ctx context.Context, machine int64, label string) (Pairing, error) {
-	return s.createPairing(ctx, label, &machine)
+	return s.createPairing(ctx, label, &machine, nil)
 }
 
-func (s *Store) createPairing(ctx context.Context, label string, target *int64) (Pairing, error) {
+// createPairing creates a code; scope (nil: a legacy code of the acting
+// user) is a Teams code's team and issuer (CreateTeamPairing).
+func (s *Store) createPairing(ctx context.Context, label string, target *int64, scope *JoinScope) (Pairing, error) {
 	label, err := machineLabel(label, true)
 	if err != nil {
 		return Pairing{}, err
@@ -137,7 +139,19 @@ func (s *Store) createPairing(ctx context.Context, label string, target *int64) 
 	now := time.Now()
 	p := Pairing{Label: label, ExpiresAt: now.Add(PairingTTL).UTC().Truncate(time.Microsecond)}
 	err = s.e.Write(ctx, func(tx store.Tx) error {
-		if target != nil {
+		createdBy := ActingUser(ctx)
+		if scope != nil {
+			createdBy = scope.IssuerUserID
+			if err := issuerMayCreate(ctx, tx, *scope); err != nil {
+				return err
+			}
+		}
+		switch {
+		case target != nil && scope != nil:
+			if err := teamTarget(ctx, tx, *scope, *target); err != nil {
+				return err
+			}
+		case target != nil:
 			if err := removedTarget(ctx, tx, *target); err != nil {
 				return err
 			}
@@ -145,8 +159,11 @@ func (s *Store) createPairing(ctx context.Context, label string, target *int64) 
 		if err := tx.Machines().PrunePairings(ctx, now.Add(-pairingKeep)); err != nil {
 			return err
 		}
-		p.ID, err = tx.Machines().InsertPairing(ctx, hash, label, ActingUser(ctx), p.ExpiresAt, target)
-		return err
+		p.ID, err = tx.Machines().InsertPairing(ctx, hash, label, createdBy, p.ExpiresAt, target)
+		if err != nil || scope == nil {
+			return err
+		}
+		return tx.Scopes().SetPairingScope(ctx, p.ID, *scope)
 	})
 	if err != nil {
 		return Pairing{}, err
@@ -167,7 +184,18 @@ type PairingState struct {
 // PairingStatus reads a pairing code's state by its id (ErrNotFound when
 // unknown, revoked or pruned). It never reveals the code.
 func (s *Store) PairingStatus(ctx context.Context, id int64) (PairingState, error) {
-	row, err := read(ctx, s, func(tx store.Tx) (store.PairingRow, error) { return tx.Machines().Pairing(ctx, id) })
+	return s.pairingStatus(ctx, id, nil)
+}
+
+// pairingStatus is PairingStatus; scope (nil: any code) limits it to codes
+// of that team and issuer (TeamPairingStatus).
+func (s *Store) pairingStatus(ctx context.Context, id int64, scope *JoinScope) (PairingState, error) {
+	row, err := read(ctx, s, func(tx store.Tx) (store.PairingRow, error) {
+		if err := pairingInScope(ctx, tx, id, scope); err != nil {
+			return store.PairingRow{}, err
+		}
+		return tx.Machines().Pairing(ctx, id)
+	})
 	if err != nil {
 		return PairingState{}, err
 	}
@@ -187,7 +215,16 @@ func (s *Store) PairingStatus(ctx context.Context, id int64) (PairingState, erro
 // longer add a machine (ErrNotFound when unknown; a redeemed code is a
 // conflict: remove its machine instead).
 func (s *Store) RevokePairing(ctx context.Context, id int64) error {
+	return s.revokePairing(ctx, id, nil)
+}
+
+// revokePairing is RevokePairing; scope (nil: any code) limits it to codes
+// of that team and issuer (RevokeTeamPairing).
+func (s *Store) revokePairing(ctx context.Context, id int64, scope *JoinScope) error {
 	return s.e.Write(ctx, func(tx store.Tx) error {
+		if err := pairingInScope(ctx, tx, id, scope); err != nil {
+			return err
+		}
 		row, err := tx.Machines().Pairing(ctx, id)
 		if err != nil {
 			return err
@@ -217,10 +254,13 @@ type MachineGrant struct {
 // of them), its suggested label, build version and host fingerprint (""
 // when the host has none). Live reports whether a machine's worker channel
 // is still live; a key join rotates the token of a joined machine only when
-// it is not (nil: never live).
+// it is not (nil: never live). Teams joins into the code's or key's team
+// and issuer (redeemTeamPairing, redeemTeamKey); false keeps the legacy
+// join.
 type JoinRequest struct {
 	Code, Key, Label, Version, Fingerprint string
 	Live                                   func(machine int64) bool
+	Teams                                  bool
 }
 
 // RedeemPairing exchanges a pairing code for a new remote machine and its
@@ -291,6 +331,9 @@ func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, er
 	id, secret, ok := parseSecret(pairingCodePrefix, code)
 	if !ok {
 		return MachineGrant{}, ErrInvalidPairing
+	}
+	if j.Teams {
+		return s.redeemTeamPairing(ctx, id, secret, j)
 	}
 	label, fingerprint, version, tokenSecret, tokenHash, err := joinInputs(j)
 	if err != nil {

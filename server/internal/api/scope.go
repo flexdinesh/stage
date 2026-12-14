@@ -225,7 +225,8 @@ func (a *Access) verifyTeam(ctx context.Context, selected int64) (requestTeam, e
 		if actor.Kind != principal.Agent || actor.MachineID == 0 || actor.AccountID != 0 {
 			return requestTeam{}, auth.ErrTeamForbidden
 		}
-		t, err := a.service.DefaultTeam(ctx)
+		// A machine agent acts in its own registration's team (#894).
+		t, err := a.service.MachineTeam(ctx, actor.MachineID)
 		if err == nil && selected != 0 && selected != t.TeamID {
 			err = auth.ErrTeamForbidden
 		}

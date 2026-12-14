@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
 	"github.com/flexdinesh/stage/server/internal/rollout"
@@ -152,11 +153,47 @@ func describeTeam(ctx context.Context, r store.Access, team int64, role store.Te
 	return RequestTeam{TeamID: t.ID, TeamName: t.Name, Role: role, Default: t.ID == def.ID}, nil
 }
 
-// DefaultTeam is the installation's default team. It is also the team of a
-// request from a machine agent (the worker gateway or the owner-private
-// agent socket), derived from its authenticated registration: every
-// registration belongs to the default team until registrations are
-// separated by team (#893, #894).
+// MachineTeam is the team of a request from a machine agent (the worker
+// gateway or the owner-private agent socket): its authenticated
+// registration's team (#894), never the default team by assumption. A
+// machine without a registration, or whose owner no longer has an active
+// account and membership there, is ErrTeamForbidden.
+func (s *Service) MachineTeam(ctx context.Context, machine int64) (RequestTeam, error) {
+	if err := s.teamsOnly(); err != nil {
+		return RequestTeam{}, err
+	}
+	var out RequestTeam
+	err := s.db.ReadResources(ctx, func(tx db.ResourceTx) error {
+		g, err := tx.Scopes().Registration(ctx, machine)
+		if errors.Is(err, store.ErrNotFound) {
+			return ErrTeamForbidden
+		}
+		if err != nil {
+			return err
+		}
+		r := tx.Access()
+		owner, err := r.Account(ctx, g.OwnerUserID)
+		if errors.Is(err, store.ErrNotFound) {
+			return ErrTeamForbidden
+		}
+		if err != nil {
+			return err
+		}
+		if owner.Status != store.AccountActive {
+			return ErrTeamForbidden
+		}
+		if _, err := r.ActiveMembership(ctx, g.TeamID, g.OwnerUserID); errors.Is(err, store.ErrNotFound) {
+			return ErrTeamForbidden
+		} else if err != nil {
+			return err
+		}
+		out, err = describeTeam(ctx, r, g.TeamID, "")
+		return err
+	})
+	return out, err
+}
+
+// DefaultTeam is the installation's default team.
 func (s *Service) DefaultTeam(ctx context.Context) (RequestTeam, error) {
 	if err := s.teamsOnly(); err != nil {
 		return RequestTeam{}, err

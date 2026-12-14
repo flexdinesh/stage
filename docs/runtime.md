@@ -435,17 +435,21 @@ servers select legacy and skip all of it until cutover (#911); only
   unconverted until their slice scopes their data: they admit
   only the default team, whose data every pre-Teams route serves. The
   work routes (#896), machine and connection sharing routes (#893) and
-  the team catalog routes (#895, [api.md](api.md#team-catalog)) are
-  converted; the
-  existing machine, harness and connection routes stay unconverted and
-  filter by the caller's access ([api.md](api.md#machine-and-connection-sharing)).
+  the team catalog routes (#895, [api.md](api.md#team-catalog)), worker
+  registration, pairing, enrollment key and harness setup routes (#894)
+  are converted; connection capabilities and resolution stay unconverted.
+  All of them filter by the caller's access
+  ([api.md](api.md#machine-and-connection-sharing),
+  [worker registrations](api.md#worker-registrations)).
 - **Who decides the team.** A person's credential (browser, CLI, or MCP
   from a browser): the selector, else the sole active membership of an
   account never removed from a team. A team-bound agent credential: its
   binding at the current membership generation; a selector cannot change
   it, and an unbound (legacy) agent credential has no team. A machine agent
-  (worker gateway, owner-private agent socket): its registration's team,
-  the default team until #894. Personal mode: the implicit default
+  (worker gateway, owner-private agent socket): its registration's team
+  (#894), refused when the registration's owner no longer has an active
+  account and membership there; it names only its own connections' sessions
+  as caller or source (`403 session_forbidden`). Personal mode: the implicit default
   team. Background work (schedules, follow-ups, releases) carries its
   stored team and authorizer, never a launcher's selection (#899); until
   then it runs in the default team.
@@ -638,6 +642,53 @@ All take `--config PATH` and `--json`. Worker commands never use
   does not wait for the channel.
 - One identity runs the main server or a worker service, not both (the
   desktop switches roles on join and leave, [desktop.md](desktop.md#worker)).
+
+### One device, several teams
+
+On a Teams v1 server (#894, [api.md](api.md#worker-registrations)) one
+worker is one team registration: its token, credentials, channel, agent
+gateway and connections belong to one team. A host that serves two teams
+runs two independent workers, each joined with its own team's code.
+
+**Supported: one OS account per team.** Run each team's worker under its
+own OS user (for example `stage-red` and `stage-blue`), installed and
+joined as that user, managed or foreground. Each account then has its own:
+
+- data dir, worker dir and `worker.lock`, so `worker.json`, `credentials.json`,
+  `worker.state.json`, `settings-cache.json`, `watch.json`, the observation
+  `outbox/` and the Claude hook state (`<worker dir>/claude/`) never mix;
+- private agent gateway socket (`$XDG_RUNTIME_DIR/<identity>/stage.sock`),
+  so a session reaches only its own team's gateway;
+- harness homes and logins (`~/.claude`, `CODEX_HOME`, OpenCode state, T3
+  pairing), so each team's connections, sessions and workspaces are its own
+  even with identical kinds and native IDs;
+- per-user service unit and `worker.env`.
+
+The OS user boundary is what isolates the two: Stage rows alone never
+separate processes that share an OS user's privileges, files and harness
+logins.
+
+**Not isolated.** Two workers under one OS user (two `--config` paths or
+`STAGE_WORKER_CONFIG` values, two data dirs, or the stable and dev
+identities) share that user's harness homes and logins, can read each
+other's files, and agents may reach either gateway. Changing
+`STAGE_WORKER_CONFIG` alone also leaves the gateway socket shared (the
+second worker exits 75). Use them for development, never to separate
+teams.
+
+**Joining.** `stage worker join` in a worker directory that already joined
+the server uses no code ("Already joined") and points to a separate OS
+account. The host fingerprint covers the identity and the worker directory,
+and the server matches it only within the code's team, so the second
+account's join adds a new registration instead of reviving or refusing the
+first. Leave and rejoin in the same account and team restores the same
+registration (owner only). Removing one team's registration revokes only
+its token and closes only its channel.
+
+**Offline restore and queued events** are keyed to the current join (server
+URL, machine, token, join time): a cache, watch or outbox from another join
+is never reused, so one team's secrets or queued observations cannot reach
+the other.
 
 ### Worker updates
 

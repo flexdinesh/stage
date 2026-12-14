@@ -158,6 +158,16 @@ func (s *server) callerOwns(r *http.Request, id int64) (*db.SessionRef, bool, er
 
 type callerErrKey struct{}
 
+// callerRefusedKey holds a refusal that ends the whole agent request: a
+// Teams machine agent named another registration's session (#894).
+type callerRefusedKey struct{}
+
+// callerRefused is the refusal withCaller recorded, nil when none.
+func callerRefused(r *http.Request) error {
+	err, _ := r.Context().Value(callerRefusedKey{}).(error)
+	return err
+}
+
 // withCaller resolves the request's caller session (agentctx.CallerHeader)
 // once, into db.WithCallerSession. Agent routes run it; a request naming
 // none is unchanged. A malformed header or failed lookup is kept for
@@ -172,6 +182,10 @@ func (s *server) withCaller(r *http.Request) *http.Request {
 	ref, err := agentctx.ParseSession(v)
 	if err != nil {
 		return r.WithContext(context.WithValue(ctx, callerErrKey{}, db.Invalid("%s: %v", agentctx.CallerHeader, err)))
+	}
+	if err := s.Store.CheckSessionMachine(ctx, ref.ConnectionID); err != nil {
+		// A Teams machine agent naming another registration's session.
+		return r.WithContext(context.WithValue(ctx, callerRefusedKey{}, err))
 	}
 	c := db.CallerSession{Ref: ref}
 	owner, err := s.Store.TaskBySession(ctx, ref)

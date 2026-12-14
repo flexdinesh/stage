@@ -58,6 +58,7 @@ type Hub struct {
 	kinds         []string
 	callbackKinds []string
 	onReady       []func(machineID int64)
+	owner         func(connectionID int64) int64
 }
 
 // Callback answers one worker-initiated call that names a pending request
@@ -409,6 +410,22 @@ func (h *Hub) seen(machineID int64, at time.Time, version, cli string) {
 }
 
 // current is machineID's session when its id is sessionID.
+// Attached reports whether sessionID is machineID's live attachment. A
+// handler checks it right before a durable write, so a replaced
+// attachment's in-flight call changes nothing (#894).
+func (h *Hub) Attached(machineID int64, sessionID string) bool {
+	return sessionID != "" && h.current(machineID, sessionID) != nil
+}
+
+// SetConnectionOwner sets how ready snapshots learn which machine a
+// connection belongs to (0: unknown). A snapshot keeps only its own
+// machine's connections (#894); nil keeps every advertised connection.
+func (h *Hub) SetConnectionOwner(owner func(connectionID int64) int64) {
+	h.mu.Lock()
+	h.owner = owner
+	h.mu.Unlock()
+}
+
 func (h *Hub) current(machineID int64, sessionID string) *Session {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -524,6 +541,16 @@ func (h *Hub) publish(s *Session, body json.RawMessage) error {
 			return &RemoteError{Code: "invalid_ready", Message: "ready requires unique positive connection IDs"}
 		}
 		ids[c.ConnectionID] = true
+	}
+	h.mu.Lock()
+	owner := h.owner
+	h.mu.Unlock()
+	if owner != nil {
+		// A worker advertises only its own registration's connections;
+		// another machine's (or an unknown) ID is dropped, never routed.
+		next.Connections = slices.DeleteFunc(next.Connections, func(c Connection) bool {
+			return owner(c.ConnectionID) != s.MachineID
+		})
 	}
 	h.mu.Lock()
 	if h.sessions[s.MachineID] != s || !s.alive() {

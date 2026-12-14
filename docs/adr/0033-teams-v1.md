@@ -186,6 +186,38 @@ grants.
 - **Registrations.** `SetRegistration` gives a registration a verified owner
   and drops its legacy grant. #894 calls it at join.
 
+### Worker registrations (#894)
+
+**Landed in #894** (Teams v1 shared servers only,
+[api.md](../api.md#worker-registrations),
+[runtime](../runtime.md#one-device-several-teams)):
+
+- **Device, registration, identity, connection stay distinct.** A pairing
+  code or enrollment key is bound to its team and issuer. Join rechecks the
+  issuer's membership and a re-pairing target's ownership in the redeeming
+  transaction, then registers the machine in that team owned by the issuer.
+  Host fingerprints match only within the team
+  (`machine_registrations.identity_key`); `machines.fingerprint` stays the
+  legacy global index and is not written by Teams joins. A removed
+  registration is restored only for its owner; a match elsewhere is never
+  revealed, transferred or revived.
+- **One device, many teams** is supported as one OS account per team; two
+  Stage rows never isolate processes sharing an OS user.
+- **Machine agents** resolve their registration's team (#892's default-team
+  interim is gone) and name only their own connections' sessions. Ready
+  snapshots drop other machines' connections; setup writes from a replaced
+  attachment are refused. Moved-instance detection pairs only registrations
+  with the same team and owner. #898 dispatches by connection ID, whose
+  registration and team never change on re-pairing; #902 gets the verified
+  registration context.
+- **Setup authority.** Machine grantees add a declared connection only
+  while none of that kind is configured; replacing, disconnecting,
+  destructive actions, forgetting and removal need the owner, rechecked
+  under the setup lock.
+- **Routes.** Machine, pairing, enrollment key, harness setup and
+  connection setup routes are converted (workspaces by #895); capabilities
+  and resolution stay unconverted for #898.
+
 ### Team catalog (#895)
 
 **Landed in #895** (Teams v1 servers only,

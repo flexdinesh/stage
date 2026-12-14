@@ -173,6 +173,24 @@ type ActiveRun struct {
 	InitiatorUserID *int64
 }
 
+// JoinScope is the team a pairing code or enrollment key joins machines
+// into and the account that issued it (#894).
+type JoinScope struct {
+	TeamID       int64
+	IssuerUserID int64
+}
+
+// IdentityHolder is the registration holding an identity key in a team,
+// with its machine's facts.
+type IdentityHolder struct {
+	MachineID   int64
+	OwnerUserID int64
+	Origin      string
+	Removed     bool
+	Label       string
+	CreatedBy   int64
+}
+
 // ErrRegistrationInUse refuses moving a registration to another team once
 // connections are scoped to it.
 var ErrRegistrationInUse = errors.New("registration has connections in its team")
@@ -221,6 +239,33 @@ type TeamScopes interface {
 	// Moving to another team while connections are scoped to the
 	// registration is ErrRegistrationInUse; ErrNotFound when unmapped.
 	SetRegistration(ctx context.Context, machineID, teamID, owner int64) error
+	// RegistrationByIdentity is the registration of teamID holding a
+	// non-empty identity key; ErrNotFound when none. It never reads another
+	// team or machines.fingerprint.
+	RegistrationByIdentity(ctx context.Context, teamID int64, key string) (IdentityHolder, error)
+	// SetIdentityKey sets the machine's registration identity key ("" clears
+	// it). A key another registration of the team holds fails as a unique
+	// violation.
+	SetIdentityKey(ctx context.Context, machineID int64, key string) error
+	// PairingScope is the pairing code's team and issuer; ErrNotFound when
+	// unscoped or unknown.
+	PairingScope(ctx context.Context, codeID int64) (JoinScope, error)
+	// SetPairingScope records (or overwrites) the pairing code's team and
+	// issuer.
+	SetPairingScope(ctx context.Context, codeID int64, s JoinScope) error
+	// EnrollmentKeyScope is the enrollment key's team and issuer; ErrNotFound
+	// when unscoped or unknown.
+	EnrollmentKeyScope(ctx context.Context, keyID int64) (JoinScope, error)
+	// SetEnrollmentKeyScope records (or overwrites) the enrollment key's team
+	// and issuer.
+	SetEnrollmentKeyScope(ctx context.Context, keyID int64, s JoinScope) error
+	// TeamEnrollmentKeys lists the enrollment keys of s.TeamID issued by
+	// s.IssuerUserID, newest first (only id when nonzero).
+	TeamEnrollmentKeys(ctx context.Context, s JoinScope, id int64) ([]EnrollmentKeyRow, error)
+	// TeamRemovedMachines lists removed remote machines registered in teamID
+	// and owned by owner (a legacy registration: created by owner), most
+	// recently removed first (only id when nonzero).
+	TeamRemovedMachines(ctx context.Context, teamID, owner, id int64) ([]RemovedMachine, error)
 	// ActiveRuns lists tasks launching, running or needing input on the
 	// machine's connections, by task ID.
 	ActiveRuns(ctx context.Context, machineID int64) ([]ActiveRun, error)
