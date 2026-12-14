@@ -29,6 +29,38 @@ export type RunBy = (typeof RUN_BY)[number];
 export const REVIEWS = ["optional", "required"] as const;
 export type Review = (typeof REVIEWS)[number];
 
+/**
+ * Teams v1 work visibility (docs/api.md#visibility, #896): team (every member reads and edits it) or private (its owner
+ * and the owner's agents only). Set at creation only; a tree and its members share one.
+ */
+export const VISIBILITIES = ["team", "private"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+/**
+ * Whether the caller may start a task at its destination (docs/api.md#starts, #898). A hint: the start rechecks.
+ * Legacy servers omit it.
+ */
+export interface StartEligibility {
+  allowed: boolean;
+  reason?: "destination_required" | "destination_unavailable" | (string & {});
+}
+
+/** Why Stage stopped starting work on its own (docs/api.md#automation, #899). */
+export type AutomationPauseReason = "confirmation_required" | "access_lost" | "authorization_required";
+
+/**
+ * A schedule's or candidate task's automatic starts under its stored authorizer (Teams v1, run by Stage). `revision` is
+ * the current instructions' revision, the `expectedRevision` a resume confirms; `canResume` is the caller's Start.
+ */
+export interface AutomationView {
+  state: "active" | "paused";
+  reason?: AutomationPauseReason | (string & {});
+  revision: number;
+  approvedRevision?: number;
+  authorizerId?: number;
+  canResume: boolean;
+}
+
 /** A backlog tree member: blocked (a need is incomplete) or ready (every need completed in a tree run by agent, or no needs). */
 export type Readiness = "blocked" | "ready";
 
@@ -910,6 +942,12 @@ export interface Task {
   connectionActive: boolean;
   /** The connection's T3 environment label or OpenCode address. */
   connectionLabel: string;
+  /** Teams v1: whether the caller may start it at its destination (omitted elsewhere). */
+  startEligibility?: StartEligibility;
+  /** Teams v1: a backlog task Stage would launch on its own, under its authorizer (omitted otherwise). */
+  automation?: AutomationView;
+  visibility?: Visibility;
+  ownerId?: number;
   acceptanceId: number | null;
   acceptanceRevision: number;
   /** The task's one status (see `TaskStatus`). */
@@ -1380,6 +1418,8 @@ export interface Tree {
   updatedAt: string;
   /** Server eligibility: deletion must not discard recorded work, including departed members. */
   deletable: boolean;
+  visibility?: Visibility;
+  ownerId?: number;
 }
 
 /** taskId needs needId. */
@@ -1455,6 +1495,8 @@ export interface CreateTreeRequest {
   runBy?: RunBy;
   review?: Review;
   tasks: TreeMemberRequest[];
+  /** Teams v1 only (legacy servers reject it): every member must already have it. Omitted: team. */
+  visibility?: Visibility;
 }
 
 export interface UpdateTreeRequest {
@@ -1649,8 +1691,11 @@ export interface CreateTaskRequest {
   /** Staged uploads to attach (max 8). */
   attachmentIds?: number[];
   start?: boolean;
+  /** Teams v1 only (legacy servers reject it). Omitted: the tree's or needs' scope, else team. */
+  visibility?: Visibility;
 }
 
+/** A duplicate copies its source's visibility: none is sent. */
 export type DuplicateTaskRequest = Pick<CreateTaskRequest, "projectId" | "title" | "prompt" | "executionConfig" | "attachmentIds"> & {
   connectionId: number | null;
   workspaceId: string | null;
@@ -1760,6 +1805,10 @@ export interface Schedule {
   /** Machine whose agent gateway forwarded the create; null when not through a gateway. Spawned tasks do not inherit it. */
   sourceMachineId: number | null;
   updatedAt: string;
+  /** Teams v1, run by Stage: who authorizes its runs and whether they are paused (omitted elsewhere). */
+  automation?: AutomationView;
+  visibility?: Visibility;
+  ownerId?: number;
 }
 
 export interface ScheduleRun extends WorkAttribution {
@@ -1804,9 +1853,12 @@ export interface CreateScheduleRequest {
   paused?: boolean;
   /** Default stage. */
   runBy?: RunBy;
+  /** Teams v1 only (legacy servers reject it); set at creation only. Omitted: team. */
+  visibility?: Visibility;
 }
 
-export type UpdateScheduleRequest = Partial<Omit<CreateScheduleRequest, "workspaceId">> & { workspaceId?: string | null };
+/** Visibility is set at creation only. */
+export type UpdateScheduleRequest = Partial<Omit<CreateScheduleRequest, "workspaceId" | "visibility">> & { workspaceId?: string | null };
 
 export interface SchedulePreviewRequest {
   cron: string;

@@ -381,8 +381,9 @@ export function treeMetaParts(tree: TreeSummary | TreeDetail): [tasks: string, .
   const tasks = "tasks" in tree ? tree.tasks.length : tree.counts.total;
   const projects = "tasks" in tree ? memberProjectCount(tree.tasks) : tree.projects.length;
   const parts: [string, ...string[]] = [plural(tasks, "task"), plural(projects, "project"), `run by ${runByLabel(tree.runBy)}`];
-  // Agent may complete is the default, so only the exception is said.
-  return tree.review === "required" ? [...parts, "review required"] : parts;
+  // Agent may complete is the default, so only the exception is said; so is private (Teams v1), Team the default.
+  const reviewed: [string, ...string[]] = tree.review === "required" ? [...parts, "review required"] : parts;
+  return tree.visibility === "private" ? [...reviewed, "private"] : reviewed;
 }
 
 /** A tree list row's meta parts: `treeMetaParts` less the project count, since the row names its projects. */

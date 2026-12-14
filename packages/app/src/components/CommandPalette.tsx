@@ -9,7 +9,7 @@ import type { TreeSummary } from "../api/types.ts";
 import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { THEMES, useTheme } from "../lib/theme.ts";
-import { paletteHits } from "../lib/palette.ts";
+import { paletteHint, paletteHits } from "../lib/palette.ts";
 import { taskClosedLabel, treeMeta, treeOutcomeChip } from "../lib/trees.ts";
 import { IconSearch } from "./icons.tsx";
 import { KindMark } from "./KindMark.tsx";
@@ -119,7 +119,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           kind: "task",
           label: t.title,
           idTag: { id: t.id, matched: byId },
-          hint: t.projectTitle,
+          hint: paletteHint(t.projectTitle, t),
           badge: <ClosedBadge label={taskClosedLabel(t)}><NodeChip task={t} /></ClosedBadge>,
           marks: <HarnessMark kind={t.harness} />,
           run: go(`/tasks/${t.id}`),
@@ -144,8 +144,8 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           group: "Schedules",
           label: sc.title,
           idTag: { id: sc.id, matched: byId },
-          hint: sc.projectTitle,
-          badge: <ClosedBadge label={sc.paused ? "paused" : null} />,
+          hint: paletteHint(sc.projectTitle, sc),
+          badge: <ClosedBadge label={sc.paused || sc.automation?.state === "paused" ? "paused" : null} />,
           run: go(`/schedules/${sc.id}`),
           link: { kind: "schedule", id: sc.id },
         });

@@ -44,6 +44,7 @@ import {
   whoRunsDiffer,
   wouldCycle,
 } from "../src/lib/trees.ts";
+import { memberJoinReason, newTreeReason, treeJoinReason } from "../src/lib/visibility.ts";
 
 const node = (id, needs = [], extra = {}) => ({ id, needs, acceptanceId: null, ...extra });
 
@@ -541,4 +542,30 @@ test("a narrow member row leads with its time in state, or the status where that
   assert.equal(memberLeadText("to_review", null, "done 2h ago"), "to review");
   assert.equal(memberLeadText("completed", null, "done 1d ago"), "completed");
   assert.equal(memberLeadText("closed", null, "closed 1d ago"), "closed");
+});
+
+test("tree meta ends with private for a private tree (Teams v1), never for Team or legacy trees", () => {
+  const small = { runBy: "stage", counts: { total: 2 }, levels: 1, projects: ["api"] };
+  assert.equal(treeMeta({ ...small, visibility: "private", ownerId: 3 }), "2 tasks · 1 project · run by Stage · private");
+  assert.equal(treeMeta({ ...small, visibility: "team" }), "2 tasks · 1 project · run by Stage");
+  assert.equal(treeMeta(small), "2 tasks · 1 project · run by Stage");
+});
+
+test("a tree and its members share one visibility: moves that would change it are refused with why", () => {
+  const teamTask = { id: 12, visibility: "team" };
+  const privateTask = { id: 14, visibility: "private" };
+  assert.equal(treeJoinReason(teamTask, { visibility: "private" }), "Private tree: #12 is Team work and stays Team.");
+  assert.equal(treeJoinReason(privateTask, { visibility: "team" }), "Team tree: #14 is private and stays private.");
+  assert.equal(treeJoinReason(privateTask, { visibility: "private" }), null, "private work joins a private tree");
+  assert.equal(treeJoinReason({ id: 1 }, { visibility: "private" }), null, "legacy rows carry no scope: nothing to refuse");
+  assert.equal(memberJoinReason(privateTask, { visibility: "team" }), "Private: can't join a Team tree");
+  assert.equal(memberJoinReason(teamTask, { visibility: "private" }), "Team work: can't join a private tree");
+  assert.equal(memberJoinReason(teamTask, { visibility: "team" }), null);
+});
+
+test("a new tree takes its root's visibility: the other choice is disabled with why", () => {
+  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "private"), null);
+  assert.equal(newTreeReason({ id: 14, visibility: "private" }, "team"), "A new tree takes its root's visibility: #14 is private.");
+  assert.equal(newTreeReason({ id: 12, visibility: "team" }, "private"), "A new tree takes its root's visibility: #12 is Team work.");
+  assert.equal(newTreeReason({ id: 1 }, "private"), null);
 });

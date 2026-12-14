@@ -41,7 +41,7 @@ function retryMeta(failed: number, retryAt: string | null, since: string | null,
 }
 
 /** Why a task's connection cannot launch it right now. */
-export type LaunchBlockKind = "disconnected" | "offline" | "negotiating" | "needs_update" | "unreachable" | "unbound" | "operation";
+export type LaunchBlockKind = "disconnected" | "offline" | "negotiating" | "needs_update" | "unreachable" | "unbound" | "operation" | "access";
 
 export type SessionOperation = "launch" | "stop" | "send";
 
@@ -120,8 +120,54 @@ export function connectionBlock(c: ConnectionContext, op: SessionOperation): Lau
   return null;
 }
 
-/** `id` lets the gate block a task whose run target is an unsaved draft (components/RunTarget.tsx). */
-export type LaunchTarget = Pick<Task, "connectionId" | "workspaceId"> & { id?: number };
+/**
+ * `id` lets the gate block a task whose run target is an unsaved draft (components/RunTarget.tsx). `startEligibility`
+ * is the server's hint for the caller (Teams v1; absent elsewhere).
+ */
+export type LaunchTarget = Pick<Task, "connectionId" | "workspaceId"> & Partial<Pick<Task, "startEligibility">> & { id?: number };
+
+/**
+ * Teams v1: the caller cannot use the task's destination (no grant, another team's, a removed machine or a replaced
+ * connection). The server never names it, so neither does the reason. Agents can still claim the work.
+ */
+export const ACCESS_BLOCK: LaunchBlock = {
+  kind: "access",
+  reason: "You don't have access to this destination. Ask its owner to share it, or choose another in Edit.",
+  fix: null,
+};
+
+/**
+ * A refused start, in words. The server is authoritative over a Start that looked enabled: `destination_unavailable`
+ * means access changed since the hint, so the caller refreshes eligibility and never retries on its own. Other errors
+ * pass through unchanged.
+ */
+export function startError(err: unknown): unknown {
+  if (typeof err === "object" && err !== null && "code" in err && err.code === "destination_unavailable") {
+    return new Error("Start was refused: you no longer have access to this destination. Nothing started.");
+  }
+  return err;
+}
+
+/** Whether a refused start changed what the caller may use: refresh connections and eligibility. */
+export const accessChanged = (err: unknown): boolean =>
+  typeof err === "object" && err !== null && "code" in err && err.code === "destination_unavailable";
+
+/** Teams v1, before the caller's access to a destination is known: an uncertain launch stays disabled. */
+export const CHECKING_ACCESS_BLOCK: LaunchBlock = { kind: "access", reason: "Checking access to this destination…", fix: null };
+
+/**
+ * The block on starting a task from destination access alone (Teams v1, `teams`), checked before connection health.
+ * The server's `startEligibility` decides when present. Without it (a read that carries none), a connection missing
+ * from the caller's usable connections is unavailable for a direct launch, and unknown while those load. A missing
+ * destination says nothing else about the work. Legacy and personal servers: null (their connection checks decide).
+ */
+export function accessBlock(t: LaunchTarget, s: { teams: boolean; usable: ((connectionId: number) => boolean) | undefined }): LaunchBlock | null {
+  if (!s.teams || t.connectionId === null) return null;
+  const eligibility = t.startEligibility;
+  if (eligibility !== undefined) return eligibility.reason === "destination_unavailable" ? ACCESS_BLOCK : null;
+  if (s.usable === undefined) return CHECKING_ACCESS_BLOCK;
+  return s.usable(t.connectionId) ? null : ACCESS_BLOCK;
+}
 
 /** Start on a task with no harness yet: Stage cannot launch it until Edit picks a harness and workspace. */
 export const NO_HARNESS_BLOCK: LaunchBlock = { kind: "unbound", reason: "Choose a harness and workspace in Edit before starting.", fix: null };
@@ -130,7 +176,9 @@ export const NO_HARNESS_BLOCK: LaunchBlock = { kind: "unbound", reason: "Choose 
  * Whether a ready task reads backlog because Start is blocked. A task with no harness yet stays ready: Stage won't
  * launch it, but a person or agent can claim it.
  */
-export const readyBlocked = (t: Pick<Task, "connectionId">, block: LaunchBlock | null): boolean => t.connectionId !== null && block !== null;
+export const readyBlocked = (t: Pick<Task, "connectionId">, block: LaunchBlock | null): boolean =>
+  t.connectionId !== null && block !== null && block.kind !== "access";
+// Access is the viewer's, not the task's: work another member (or an agent) can take still reads ready.
 
 export function launchBlock(t: LaunchTarget, c: LaunchContext): LaunchBlock | null {
   if (t.connectionId === null) return NO_HARNESS_BLOCK;

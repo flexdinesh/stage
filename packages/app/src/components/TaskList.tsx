@@ -28,6 +28,7 @@ import { KindTitleLine } from "./KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "./rowGrid.ts";
 import { AgentRunLine, useReleaseTask } from "./AgentRun.tsx";
 import { agentNotePreview, isAgentRun, releaseTitle, sessionUnfollowed } from "../lib/agentRun.ts";
+import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 
 /** Standalone bordered task list. Inside a `Panel flush`, use `TaskRows` instead. */
 export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; emptyText?: string }) {
@@ -242,6 +243,7 @@ export function TaskRow({
   const [firstNeed] = task.needs;
   const blockedOn = outcome === null && isWaiting(task) && firstNeed !== undefined ? `blocked on #${firstNeed}${task.needs.length > 1 ? ` +${task.needs.length - 1}` : ""}` : null;
   const treeTitle = treeLink === null ? "" : `In tree: ${task.treeTitle ?? treeLink}. Open it with this task selected`;
+  const privateMark = privateWord(task);
 
   return (
     <div
@@ -281,6 +283,7 @@ export function TaskRow({
           )}
           {sep}
           <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
+          {privateMark === null ? null : <>{sep}<span title={PRIVATE_TITLE}>{privateMark}</span></>}
           {treeLink === null ? null : (
             <>
               {sep}
@@ -323,6 +326,7 @@ export function TaskRow({
           {task.runBy === "agent" && outcome === null ? (
             <span className={rowTipClass} title={task.treeId === null ? "Run by agent: Stage never starts it on its own" : "Its tree is run by agent: Stage never starts it on its own"}>run by agent</span>
           ) : null}
+          {privateMark === null ? null : <span className={rowTipClass} title={PRIVATE_TITLE}>{privateMark}</span>}
           {treeLink === null ? null : (
             <TextLink to={treeTaskPath(treeLink, task.id)} variant="rest" title={treeTitle} className={cx(rowLiftClass, "inline-flex min-w-0 items-center gap-1 text-fg")}>
               <IconTree />

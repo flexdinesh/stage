@@ -4,12 +4,39 @@ import { useApi } from "../platform/context.tsx";
 import { useInvalidateWork } from "../api/queries.ts";
 import type { Schedule } from "../api/types.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
-import { cronSummary, lastRun, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
+import { cronSummary, lastRun, scheduleDestinationBlock, scheduleRunAccess, wallTime } from "../lib/schedules.ts";
+import { automationPause } from "../lib/automation.ts";
+import { startError } from "../lib/launch.ts";
+import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 import { IconRepeat } from "./icons.tsx";
 import { ProjectLabel } from "./ProjectLabel.tsx";
-import { BlockedReason } from "./LaunchGate.tsx";
+import { BlockedReason, useAccessRefresh, useDestinationAccess } from "./LaunchGate.tsx";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
 import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
+
+/**
+ * Run now: why it is disabled (no harness yet, or on Teams v1 no access to a Stage schedule's destination), and the
+ * mutation. A refusal is authoritative over a stale enabled button: it says so, refreshes access and never retries.
+ */
+export function useRunNow(s: Schedule) {
+  const api = useApi();
+  const invalidate = useInvalidateWork();
+  const refreshAccess = useAccessRefresh();
+  const access = useDestinationAccess();
+  const block = scheduleDestinationBlock(s, "run") ?? scheduleRunAccess(s, access) ?? undefined;
+  const run = useMutation({
+    mutationFn: async () => {
+      try {
+        return await api.runSchedule(s.id);
+      } catch (error) {
+        throw startError(error);
+      }
+    },
+    onError: refreshAccess,
+    onSettled: invalidate,
+  });
+  return { run, block };
+}
 
 /** "paused" (idle) or a plain "repeat" chip: a schedule has no state of its own, its runs do. */
 export function ScheduleChip({ paused }: { paused: boolean }) {
@@ -114,11 +141,13 @@ export function ScheduleRow({
 }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
-  const run = useMutation({ mutationFn: () => api.runSchedule(s.id), onSettled: invalidate });
+  const { run, block: runBlock } = useRunNow(s);
   const pause = useMutation({ mutationFn: () => api.updateSchedule(s.id, { paused: !s.paused }), onSettled: invalidate });
   const underTitle = showProject ? "md:col-span-3 md:col-start-3" : "md:col-span-3 md:col-start-2";
   const error = run.error ?? pause.error;
-  const runBlock = scheduleDestinationBlock(s, "run") ?? undefined;
+  // Teams v1: fires paused for authorization, apart from the manual pause (the detail page explains and resumes).
+  const held = automationPause(s.automation, "schedule");
+  const privateMark = privateWord(s);
   const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
   // Healthy last runs read as plain meta; failed or fire-blocking ones get the chip (lastRun).
   const view = s.lastTaskId === null || s.lastTaskState === null ? null : lastRun(s.lastTaskId, s.lastTaskState, s.runBy);
@@ -129,7 +158,7 @@ export function ScheduleRow({
   return (
     <div className={cx("relative", scheduleRowGrid(showProject), rowHoverClass)}>
       <div className="order-2 justify-self-end md:order-1 md:justify-self-start">
-        <ScheduleChip paused={s.paused} />
+        <ScheduleChip paused={s.paused || held !== null} />
       </div>
 
       {showProject ? (
@@ -152,7 +181,9 @@ export function ScheduleRow({
           <span>{cronSummary(s.cron)}</span>
           <span>{s.tz}</span>
           {s.runBy === "agent" ? <span className={rowTipClass} title="Each run spawns a task for an agent to claim; Stage launches nothing">run by agent</span> : null}
-          <NextRun schedule={s} className={rowTipClass} />
+          {privateMark === null ? null : <span className={rowTipClass} title={PRIVATE_TITLE}>{privateMark}</span>}
+          {held === null ? null : <span className={rowTipClass} title={held.reason}>runs paused: {held.short}</span>}
+          {held === null ? <NextRun schedule={s} className={rowTipClass} /> : null}
           {flag !== null && flag.skip !== null && !s.paused ? (
             <span className={cx(toneClass(taskStateTone(flag.state)), "text-[var(--cf)]")}>{flag.skip}</span>
           ) : null}
@@ -184,7 +215,7 @@ export function ScheduleRow({
       </div>
 
       <div className={cx(rowLiftClass, "order-4 col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end")}>
-        <BlockedReason reason={runBlock}>
+        <BlockedReason reason={runBlock} showOnPhone>
           <Button
             small
             busy={run.isPending}

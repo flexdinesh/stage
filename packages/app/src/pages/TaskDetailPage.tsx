@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
+import { isNotFound, useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLink } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
@@ -40,7 +40,9 @@ import { ReplacedChip } from "../components/HarnessName.tsx";
 import { ConnectionLabel, HarnessMark } from "../components/HarnessMark.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
-import { NotFoundPage } from "./NotFoundPage.tsx";
+import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
+import { AutomationPauseAlert } from "../components/AutomationPause.tsx";
+import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 
 export function TaskDetailPage() {
   const id = useIdParam();
@@ -59,6 +61,10 @@ function TaskDetailView({ id }: { id: number }) {
     markViewed([`task:${id}`]);
   }, [notifications, id, markViewed, sessionTab]);
 
+  // Deleted, or no longer visible (Teams v1 answers hidden work like absent work): never keep its cached content.
+  if (isNotFound(task.error)) {
+    return <RecordNotFound title="Task not found" meta={`task ${id}`} text="This task was deleted, or you can't see it." back={{ to: "/tasks", label: "Back to tasks" }} />;
+  }
   return (
     <QueryState isPending={task.isPending} error={task.error} hasData={task.data !== undefined} skeleton={<TaskDetailSkeleton session={sessionTab} />}>
       {task.data === undefined ? null : <TaskDetailLayout task={task.data} sessionTab={sessionTab} attempt={attempt} />}
@@ -84,6 +90,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const agentRun = isAgentRun(task);
   const agentView = agentRunView(task);
   const currentSession = sessionTab && (attempt === undefined || task.sessions.some((session) => session.current && session.attempt === attempt));
+  const privateMark = privateWord(task);
 
   return (
     <SessionDraftProvider taskId={task.id}>
@@ -95,15 +102,21 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
           ...(task.tree === null ? [] : [{ label: task.tree.title, to: treeTaskPath(task.tree.id, task.id), icon: <IconTree size={12} /> }]),
           { label: `task ${task.id}`, icon: <IconTaskKind size={12} /> },
         ]}
-        {...(task.scheduleId === null
+        {...(task.scheduleId === null && privateMark === null
           ? {}
           : {
               meta: (
                 <>
-                  {"from "}
-                  <TextLink to={`/schedules/${task.scheduleId}`} className="text-fg">
-                    {task.scheduleTitle ?? `schedule #${task.scheduleId}`}
-                  </TextLink>
+                  {privateMark === null ? null : <span title={PRIVATE_TITLE}>{privateMark}</span>}
+                  {privateMark === null || task.scheduleId === null ? null : " · "}
+                  {task.scheduleId === null ? null : (
+                    <>
+                      {"from "}
+                      <TextLink to={`/schedules/${task.scheduleId}`} className="text-fg">
+                        {task.scheduleTitle ?? `schedule #${task.scheduleId}`}
+                      </TextLink>
+                    </>
+                  )}
                 </>
               ),
             })}
@@ -278,6 +291,7 @@ export function TaskRoute() {
       <div className="flex flex-col gap-3.5">
         {task.tree === null ? null : <TreeBar task={task} tree={task.tree} />}
         {block === null ? null : <LaunchBlockAlert block={block} tone="plain" />}
+        <AutomationPauseAlert subject="task" automation={task.automation} resume={(revision) => api.resumeTaskAutomation(task.id, revision)} />
 
         <div className="flex flex-wrap items-center gap-2">
           {agentRun ? (

@@ -227,3 +227,14 @@ export function scheduleDestinationBlock(s: { connectionId: number | null; runBy
   if (s.connectionId !== null || s.runBy === "agent") return null;
   return `Choose a harness and workspace in Edit before ${action === "resume" ? "resuming" : "running"}.`;
 }
+
+/**
+ * Teams v1: why Run now of a schedule run by Stage is disabled for this caller, who needs Start at its destination
+ * (docs/api.md#automation). Schedules carry no eligibility hint, so a destination missing from the caller's usable
+ * connections is unavailable, and unknown while they load. Run by agent spawns without launching: never blocked here.
+ */
+export function scheduleRunAccess(s: { connectionId: number | null; runBy: RunBy }, access: { teams: boolean; usable: ((connectionId: number) => boolean) | undefined }): string | null {
+  if (!access.teams || s.runBy !== "stage" || s.connectionId === null) return null;
+  if (access.usable === undefined) return "Checking access to this destination…";
+  return access.usable(s.connectionId) ? null : "You don't have access to this schedule's destination. Ask its owner to share it, or choose another in Edit.";
+}

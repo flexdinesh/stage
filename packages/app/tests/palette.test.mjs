@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idQuery, paletteHits } from "../src/lib/palette.ts";
+import { idQuery, paletteHint, paletteHits } from "../src/lib/palette.ts";
+import { privateWord } from "../src/lib/visibility.ts";
 
 test("idQuery reads a bare or #-prefixed positive ID", () => {
   assert.equal(idQuery("409"), 409);
@@ -47,4 +48,19 @@ test("title search is case-insensitive and the limit holds with the ID hit first
     [40, false],
   ]);
   assert.deepEqual(hits(""), []);
+});
+
+test("a private hit's hint ends with the neutral private word; Team and legacy hits don't", () => {
+  assert.equal(paletteHint("stage", { visibility: "private" }), "stage · private");
+  assert.equal(paletteHint("stage", { visibility: "team" }), "stage");
+  assert.equal(paletteHint("stage", {}), "stage");
+  assert.equal(privateWord({ visibility: "private" }), "private");
+  assert.equal(privateWord({ visibility: "team" }), null);
+});
+
+test("palette hits come only from the list it is given: a list emptied by a team switch or a hidden task offers no stale title", () => {
+  const cached = [{ id: 7, title: "Private plan", visibility: "private" }];
+  assert.deepEqual(paletteHits(cached, "plan", 6).map((h) => h.item.id), [7]);
+  assert.deepEqual(paletteHits([], "plan", 6), [], "a discarded cache leaves nothing to match");
+  assert.deepEqual(paletteHits([], "#7", 6), []);
 });

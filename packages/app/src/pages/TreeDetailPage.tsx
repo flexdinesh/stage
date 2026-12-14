@@ -25,6 +25,7 @@ import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
 import { closeBlocker, countMembers, pickedTask, runByLabel, treeClosed, treeCompleted, treeOutcomeChip, treeProjectRefs, treeProjects, treeRollup, treeShortProject } from "../lib/trees.ts";
 import { ProjectLabel } from "../components/ProjectLabel.tsx";
+import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 import type { TrailSegment } from "../components/navContext.ts";
 
 /** A tree trail's project step: the project glyph and its one project (linked), else `2 projects`. */
@@ -271,6 +272,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       needs: selected === null ? [] : [selected.id],
       runBy: tree.runBy,
       review: tree.review,
+      ...(tree.visibility === undefined ? {} : { visibility: tree.visibility }),
     });
   };
 
@@ -321,6 +323,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
         trail={[projectStep(tree), { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
+        {...(privateWord(tree) === null ? {} : { meta: <span title={PRIVATE_TITLE}>private</span> })}
         titleAction={
           <>
             {renaming ? null : <CopyLink subject={linkSubject} />}
