@@ -253,6 +253,13 @@ func retireTx(ctx context.Context, tx store.Tx, id, replacement int64) error {
 		if !ok {
 			return Conflict("The replacement must be another active %s connection.", harness)
 		}
+		same, err := sameRegistrationOwner(ctx, tx, id, replacement)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return Conflict("The replacement must be a connection of the same team and owner.")
+		}
 	}
 	related, err := connectionReferenced(ctx, tx, id)
 	if err != nil {
@@ -379,6 +386,32 @@ func connectionUsable(ctx context.Context, tx store.Tx, id int64) error {
 // lockMachineOf locks the machine of connection id (a connection switch,
 // retire or forget changes which connection is active on it). An unknown
 // connection locks nothing; the caller reports it.
+// sameRegistrationOwner: connections a and b are on registrations of the
+// same team and owner, so a replacement never crosses them (#894). An
+// unmapped machine counts as a legacy one (the default team, user 1), as in
+// Connections.Moved.
+func sameRegistrationOwner(ctx context.Context, tx store.Tx, a, b int64) (bool, error) {
+	type key struct{ team, owner int64 }
+	of := func(conn int64) (key, error) {
+		machine, err := tx.Connections().MachineOf(ctx, conn)
+		if err != nil {
+			return key{}, err
+		}
+		reg, err := tx.Scopes().Registration(ctx, machine)
+		if errors.Is(err, ErrNotFound) {
+			team, err := tx.Access().DefaultTeam(ctx)
+			return key{team.ID, 1}, err
+		}
+		return key{reg.TeamID, reg.OwnerUserID}, err
+	}
+	ka, err := of(a)
+	if err != nil {
+		return false, err
+	}
+	kb, err := of(b)
+	return ka == kb, err
+}
+
 func lockMachineOf(ctx context.Context, tx store.Tx, id int64) error {
 	machine, err := tx.Connections().MachineOf(ctx, id)
 	if errors.Is(err, ErrNotFound) {

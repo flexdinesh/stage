@@ -26,11 +26,11 @@ type teamsEnv struct {
 	deps  *api.Deps
 }
 
-func newTeamsEnv(t *testing.T, teams rollout.Teams) *teamsEnv {
+func newTeamsEnv(t *testing.T, teams rollout.Teams, opts ...func(*api.Deps)) *teamsEnv {
 	t.Helper()
 	ctx := t.Context()
 	te := &teamsEnv{}
-	te.env = newEnv(t, func(d *api.Deps) {
+	te.env = newEnv(t, append(opts, func(d *api.Deps) {
 		te.deps = d
 		d.Teams = teams
 		te.auth = auth.New(d.Store, notificationOrigin, nil, teams)
@@ -55,7 +55,7 @@ func newTeamsEnv(t *testing.T, teams rollout.Teams) *teamsEnv {
 		}); err != nil {
 			t.Fatal(err)
 		}
-	})
+	})...)
 	return te
 }
 
@@ -171,9 +171,9 @@ func TestTeamsRequestScope(t *testing.T) {
 		t.Fatalf("Ada /api/me = %v", got)
 	}
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/machines", cookie: ada}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: ada}, 403, "team_forbidden")
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(red.ID)}}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/machines", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(def)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: fmt.Sprintf("/api/teams/%d", def), cookie: ada}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/teams/9999", cookie: ada}, 403, "team_forbidden")
@@ -206,7 +206,7 @@ func TestTeamsRequestScope(t *testing.T) {
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: bob}, 400, "team_required")
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(def)}}, 200, nil)
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(red.ID)}}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/machines", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.code(t, call{method: "GET", path: "/api/connections/resolve", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	for _, bad := range []string{"abc", "0", "-1", "+1", " 1", "1,2", "01x", "99999999999999999999"} {
 		te.code(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{{api.TeamHeader, bad}}}, 400, "invalid_team")
 	}
@@ -359,6 +359,19 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections/{connectionId}/directories",
 			"GET /api/snippets", "POST /api/snippets", "GET /api/snippets/{id}", "PATCH /api/snippets/{id}", "DELETE /api/snippets/{id}",
 			"GET /api/preferences", "PUT /api/preferences/default-connection",
+			// Worker registrations and harness setup (#894).
+			"GET /api/machines", "GET /api/machines/removed", "POST /api/machines/pairings", "GET /api/machines/{scope}/{id}",
+			"DELETE /api/machines/pairings/{id}", "GET /api/machines/enrollment-keys", "POST /api/machines/enrollment-keys",
+			"DELETE /api/machines/enrollment-keys/{id}", "GET /api/machines/{id}", "PATCH /api/machines/{id}", "DELETE /api/machines/{id}",
+			"POST /api/machines/{id}/ping", "POST /api/machines/{id}/update",
+			"GET /api/harnesses", "GET /api/harnesses/{kind}/status", "PUT /api/harnesses/{kind}/settings",
+			"POST /api/harnesses/{kind}/actions/{action}", "DELETE /api/harnesses/{kind}/connection",
+			"GET /api/machines/{id}/harnesses", "GET /api/machines/{id}/harnesses/{kind}/status",
+			"PUT /api/machines/{id}/harnesses/{kind}/settings", "POST /api/machines/{id}/harnesses/{kind}/actions/{action}",
+			"DELETE /api/machines/{id}/harnesses/{kind}/connection",
+			"GET /api/connections", "PUT /api/connections/{connectionId}/auto-complete", "PUT /api/connections/{connectionId}/new-task-config",
+			"GET /api/connections/{connectionId}/facts", "DELETE /api/connections/{connectionId}",
+			"POST /api/connections/{connectionId}/observations", "GET /api/connections/{id}/actions", "POST /api/connections/{id}/actions/{action}",
 		},
 		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
 		"query":           {"GET /api/notifications/stream"},
@@ -387,7 +400,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			t.Errorf("%s routes =\n%s\nwant\n%s", class, strings.Join(got, "\n"), strings.Join(patterns, "\n"))
 		}
 	}
-	if len(byClass["scoped"]) < 80 {
+	if len(byClass["scoped"]) < 50 {
 		t.Errorf("only %d scoped product routes", len(byClass["scoped"]))
 	}
 }

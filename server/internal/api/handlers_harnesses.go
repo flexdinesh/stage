@@ -251,6 +251,9 @@ func (s *server) harnessSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	unlock := s.lockSetupMutation(machine, d.Kind)
 	defer unlock()
+	if err := s.recheckSetup(r.Context(), machine, d.Kind, false); err != nil {
+		return err
+	}
 	res, err := c.Configure(r.Context(), body)
 	if err != nil {
 		return err
@@ -290,6 +293,9 @@ func (s *server) harnessDisconnect(w http.ResponseWriter, r *http.Request) error
 	}
 	unlock := s.lockSetupMutation(machine, d.Kind)
 	defer unlock()
+	if err := s.recheckSetup(r.Context(), machine, d.Kind, true); err != nil {
+		return err
+	}
 	if err := c.Disconnect(r.Context()); err != nil {
 		return err
 	}

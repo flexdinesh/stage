@@ -398,6 +398,7 @@ func run(ctx context.Context, o Options, teams rollout.Teams) error {
 	api.RecordMachineOS(channels, store, func(err error) {
 		logger.Warn("machine os", "err", err)
 	})
+	channels.SetConnectionOwner(store.ConnectionMachine)
 	eng.ServeWorkers(channels)
 	// Remote machines: each joined machine's connections are proxied over
 	// its worker channel (ADR 0002, docs/execution.md "Remote machines").

@@ -99,6 +99,33 @@ func TestRedeemPairingExpires(t *testing.T) {
 	}
 }
 
+// TestTeamRedeemPairingExpires: an expired code is ErrInvalidPairing on a
+// Teams join too, and adds nothing (#894).
+func TestTeamRedeemPairingExpires(t *testing.T) {
+	s, ctx := setup(t)
+	p, err := s.CreatePairing(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.Pool.ExecContext(ctx, `UPDATE pairing_codes SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-1 second') WHERE id=?`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedeemJoin(ctx, db.JoinRequest{Code: p.Code, Fingerprint: strings.Repeat("a", 64), Teams: true}); !errors.Is(err, db.ErrInvalidPairing) {
+		t.Fatalf("expired: %v", err)
+	}
+	if ms, _ := s.ListMachines(ctx); len(ms) != 1 {
+		t.Fatalf("machine created from an expired code: %+v", ms)
+	}
+	// Unexpired, the same legacy code joins as a Teams join.
+	q, err := s.CreatePairing(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedeemJoin(ctx, db.JoinRequest{Code: q.Code, Teams: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCreatePairingPrunesOldCodes(t *testing.T) {
 	s, ctx := setup(t)
 	old, err := s.CreatePairing(ctx, "")

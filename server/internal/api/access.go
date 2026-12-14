@@ -157,6 +157,9 @@ func (a *Access) LocalAgent(next http.Handler) http.Handler {
 			return
 		}
 		ctx := db.WithMachine(r.Context(), db.LocalMachine)
+		if a.service.Teams().Enabled() {
+			ctx = db.WithScopedMachine(r.Context(), db.LocalMachine)
+		}
 		ctx = principal.With(ctx, principal.Actor{Kind: principal.Agent, MachineID: db.LocalMachine})
 		ctx = context.WithValue(ctx, localAgentKey{}, struct{}{})
 		next.ServeHTTP(w, r.WithContext(ctx))

@@ -21,6 +21,7 @@ import (
 func newChannelHub(ctx context.Context, store *db.Store) *workerchan.Hub {
 	h := workerchan.NewHub(ctx, workerchan.Options{Version: buildinfo.Version, Seen: TouchMachineFunc(store, nil)})
 	RecordMachineOS(h, store, nil)
+	h.SetConnectionOwner(store.ConnectionMachine)
 	return h
 }
 

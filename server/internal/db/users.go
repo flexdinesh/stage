@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
@@ -44,6 +45,51 @@ func WithMachine(ctx context.Context, id int64) context.Context {
 func ActingMachine(ctx context.Context) *int64 {
 	if id, ok := ctx.Value(actingMachineKey{}).(int64); ok {
 		return &id
+	}
+	return nil
+}
+
+type scopedMachineKey struct{}
+
+// WithScopedMachine is WithMachine on a Teams v1 server (#894): the
+// forwarding machine also bounds session provenance, so a session named
+// as caller, source or origin must be on one of its own connections.
+func WithScopedMachine(ctx context.Context, id int64) context.Context {
+	return context.WithValue(WithMachine(ctx, id), scopedMachineKey{}, id)
+}
+
+// ScopedMachine is the machine WithScopedMachine set (false: none).
+func ScopedMachine(ctx context.Context) (int64, bool) {
+	id, ok := ctx.Value(scopedMachineKey{}).(int64)
+	return id, ok && id > 0
+}
+
+// ForeignSession refuses a session of another registration's connection
+// named by a machine agent on a Teams v1 server.
+func ForeignSession() error {
+	return &ForbiddenError{Code: "session_forbidden", Msg: "This machine can name only sessions of its own harness connections."}
+}
+
+// CheckSessionMachine is ForeignSession when ctx is bound to a scoped
+// machine and the connection belongs to another machine (nil otherwise).
+func (s *Store) CheckSessionMachine(ctx context.Context, connection int64) error {
+	return s.e.Read(ctx, func(tx store.Tx) error { return sessionMachine(ctx, tx, connection) })
+}
+
+func sessionMachine(ctx context.Context, tx store.Tx, connection int64) error {
+	machine, ok := ScopedMachine(ctx)
+	if !ok {
+		return nil
+	}
+	owner, err := tx.Connections().MachineOf(ctx, connection)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if owner != machine {
+		return ForeignSession()
 	}
 	return nil
 }

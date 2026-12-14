@@ -161,6 +161,67 @@ func (v resourceView) allowsConnection(n need, id, machine int64) error {
 	return nil
 }
 
+// joinScope is the team and issuer a pairing code or enrollment key is
+// bound to on a Teams v1 shared server (#894): the request's verified team
+// and the person's account. false on legacy servers and personal mode,
+// which keep pre-Teams pairing.
+func (s *server) joinScope(ctx context.Context) (db.JoinScope, bool) {
+	if !s.Teams.Enabled() || s.Access == nil {
+		return db.JoinScope{}, false
+	}
+	c, ok := credentialFrom(ctx)
+	if !ok {
+		return db.JoinScope{}, false
+	}
+	team, ok := teamFrom(ctx)
+	if !ok {
+		return db.JoinScope{}, false
+	}
+	return db.JoinScope{TeamID: team.ID, IssuerUserID: c.identity.Account.ID}, true
+}
+
+// ownerRequired refuses a machine grantee a change only the owner makes.
+func ownerRequired() error {
+	return &db.ForbiddenError{Code: "owner_required", Msg: "Only this machine's owner can replace, disconnect or remove its harness connections."}
+}
+
+// recheckSetup rechecks, under the (machine, kind) setup lock, that the
+// caller may change kind's setup on machine (#894): the owner always; a
+// machine grantee only while the machine has no configured active
+// connection of kind, and never for a destructive change. Access is read
+// again here, so a grant revoked while the request waited for the lock
+// refuses it. Legacy servers, personal mode and a worker's own operator
+// routes are unchanged.
+func (s *server) recheckSetup(ctx context.Context, machine int64, kind string, destructive bool) error {
+	if machineOperator(ctx) {
+		return nil
+	}
+	v, err := s.resourceView(ctx)
+	if err != nil || !v.enforced {
+		return err
+	}
+	if v.machineAgent() {
+		return resourceForbidden()
+	}
+	if err := v.allowsMachine(needManage, machine); err != nil {
+		return err
+	}
+	if v.inv.Machines[machine].Share {
+		return nil
+	}
+	if destructive {
+		return ownerRequired()
+	}
+	id, identity, err := s.Store.ActiveConnectionIdentity(ctx, machine, kind)
+	if err != nil {
+		return err
+	}
+	if id != 0 && identity != "" {
+		return ownerRequired()
+	}
+	return nil
+}
+
 func resourceForbidden() error {
 	return &db.ForbiddenError{Code: "resource_forbidden", Msg: "You do not have access to do this on this machine or connection."}
 }

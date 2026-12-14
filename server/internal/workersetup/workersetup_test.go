@@ -503,3 +503,27 @@ func isUnavailable(err error, code string) bool {
 	var u *remote.UnavailableError
 	return errors.As(err, &u) && u.Code == code
 }
+
+// A setup write from an attachment replaced while its call is in flight
+// changes nothing (#894): the handler rechecks the live attachment before
+// writing.
+func TestReplacedAttachmentSetupWritesNothing(t *testing.T) {
+	r := newRig(t, map[string]string{})
+	ctx := t.Context()
+	session := sessionOf(t, r)
+	reg := harness.MustRegistry(t3.Descriptor, opencode.Descriptor, claudecode.Descriptor, codex.Descriptor)
+	remote.ServeSetup(r.hub, func(id int64) machine.StorePorts {
+		// The worker reattaches while this call is being handled.
+		r.hub.Close(id)
+		return machine.NewStorePorts(r.store.OnMachine(id), reg)
+	}, nil, harnesses.Modules())
+	env, err := r.hub.Deliver(ctx, r.id, session, workerchan.Envelope{ID: "w1", Kind: remote.KindSettingsSave,
+		Body: json.RawMessage(`{"kind":"t3","patch":{"url":"http://replaced:3773"}}`)})
+	// Refused by the attachment check itself, before any write is tried.
+	if err != nil || env == nil || env.Error == nil || env.Error.Message != workerchan.ErrReplaced.Error() {
+		t.Fatalf("replaced attachment's write = %+v, %v", env, err)
+	}
+	if settings := savedSettings[t3setup.Settings](r, r.id, t3.Kind); settings.URL != nil && *settings.URL == "http://replaced:3773" {
+		t.Fatal("a replaced attachment's write was stored")
+	}
+}

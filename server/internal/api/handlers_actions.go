@@ -300,6 +300,9 @@ func (s *server) runAction(r *http.Request, site actionSite, setupRoute bool) (e
 	if site.request.Target == execution.TargetConnection {
 		unlock := s.lockSetupMutation(site.machineID, site.descriptor.Kind)
 		defer unlock()
+		if err := s.recheckSetup(ctx, site.machineID, site.descriptor.Kind, action.Destructive); err != nil {
+			return result, err
+		}
 		live, codes, err := site.liveSetupActions(ctx, []execution.Action{action})
 		if err != nil {
 			return result, err

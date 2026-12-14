@@ -120,7 +120,7 @@ func TestTeamsRequestScopeThroughHTTPSProxy(t *testing.T) {
 			send(bob, "GET", fmt.Sprintf("/api/teams/%d", red.ID), nil, "", 200, nil)
 			// Red reads its own catalog (#895); unconverted routes refuse it.
 			send(bob, "GET", "/api/projects", teamHeader(red.ID), "", 200, nil)
-			send(bob, "GET", "/api/machines", teamHeader(red.ID), "", 403, nil)
+			send(bob, "GET", "/api/connections/resolve", teamHeader(red.ID), "", 403, nil)
 		}
 	}()
 	for range 5 {

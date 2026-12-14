@@ -1279,6 +1279,18 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
   a mismatch fails at commit. A NULL link copy is unchecked: a legacy write
   that links an existing row (a task joining a tree) leaves it NULL until
   reconciliation.
+- **Teams joins (#894, [api.md](api.md#worker-registrations)).** On a
+  Teams v1 shared server, creating a pairing code or enrollment key
+  overwrites its scope row with the request's team and issuer. Redemption
+  runs in one write transaction: it rechecks the issuer's active account and
+  membership and a re-pairing target's team, owner and removed state, looks
+  up the host fingerprint only as `(team_id, identity_key)`, never writes
+  `machines.fingerprint`, and after inserting or restoring the machine calls
+  `SetRegistration` (origin `registered`, legacy grant dropped) and sets
+  `identity_key`. A removed registration of another owner in the team loses
+  its `identity_key` instead of being revived; another team's rows are
+  never read. `Moved` pairs connections only across registrations with the
+  same team and owner. No migration: the 0084 columns carry it.
 - **Legacy creators.** Until cutover the legacy insert paths write the
   default scope in the same transaction: projects (the imported
   connection's team, else the default team), machines (a legacy

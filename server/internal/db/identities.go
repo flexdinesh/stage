@@ -267,6 +267,9 @@ func ensureSession(ctx context.Context, tx store.Tx, ref SessionRef) (int64, err
 	if err := requireConnection(ctx, tx, ref.ConnectionID); err != nil {
 		return 0, err
 	}
+	if err := sessionMachine(ctx, tx, ref.ConnectionID); err != nil {
+		return 0, err
+	}
 	return tx.Sessions().Ensure(ctx, ref.ConnectionID, ref.ExternalSessionID)
 }
 

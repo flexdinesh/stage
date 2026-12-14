@@ -305,3 +305,46 @@ func TestCompletedTaskFollowupNotifiesOnly(t *testing.T) {
 		t.Fatalf("needs-input count %d, %v", n, err)
 	}
 }
+
+// Two registrations on one device (#894): a worker batch from one naming the
+// other's connection, with the same kind and native identity, is refused
+// whole before any record is applied; the other's evidence and the
+// sender's cursor stay as they were, and the sender's own batch then commits.
+func TestObservationBatchStaysInItsRegistration(t *testing.T) {
+	ctx := t.Context()
+	store, _, ref := observationTask(t, remotePlacement)
+	svc := engine.NewWithAdapters(store, documentHarnesses, nil, nil)
+	p, err := store.CreatePairing(ctx, "other team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.RedeemPairing(ctx, p.Code, "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := documentHarnesses.Lookup("document")
+	sw, err := store.SwitchInstance(ctx, other.MachineID, d, "document-native", "Document", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := execution.SessionRef{ConnectionID: sw.New, ExternalSessionID: ref.ExternalSessionID}
+	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, observe.WatchAck{Producer: "producer"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+	theirs := sample(foreign, db.StateRunning, at)
+	batch := observe.Batch{Producer: "producer", Cursor: 1, Records: []observe.Record{
+		{Cursor: 1, ConnectionID: foreign.ConnectionID, ExternalSessionID: foreign.ExternalSessionID, ObservedAt: at, Observation: &theirs},
+	}}
+	if ack, err := svc.Observe.CommitBatch(ctx, remoteMachine, batch); !errors.Is(err, observe.ErrWrongMachine) || ack.Cursor != 0 {
+		t.Fatalf("foreign registration batch ack = %+v, %v", ack, err)
+	}
+	if _, err := store.Observation(ctx, foreign); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("foreign evidence changed: %v", err)
+	}
+	mine := sample(ref, db.StateRunning, at)
+	batch.Records = []observe.Record{{Cursor: 1, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: at, Observation: &mine}}
+	if ack, err := svc.Observe.CommitBatch(ctx, remoteMachine, batch); err != nil || ack.Cursor != 1 {
+		t.Fatalf("own batch after refusal = %+v, %v", ack, err)
+	}
+}

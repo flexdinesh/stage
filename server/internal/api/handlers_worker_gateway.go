@@ -63,6 +63,10 @@ func (s *server) workerGateway(w http.ResponseWriter, r *http.Request) error {
 		return db.ErrInvalidMachineToken
 	}
 	ctx := db.WithMachine(r.Context(), id)
+	if s.Teams.Enabled() {
+		// Provenance stays within the token's own registration (#894).
+		ctx = db.WithScopedMachine(r.Context(), id)
+	}
 	ctx = principal.With(ctx, principal.Actor{Kind: principal.Agent, MachineID: id})
 	if s.Access != nil {
 		token := bearer(r)

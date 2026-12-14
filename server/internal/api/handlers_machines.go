@@ -269,33 +269,23 @@ func (s *server) removeMachine(w http.ResponseWriter, r *http.Request) error {
 // removedMachines is GET /api/machines/removed: removed remote machines a
 // pairing code can re-pair (ADR 0032), most recently removed first.
 func (s *server) removedMachines(w http.ResponseWriter, r *http.Request) error {
-	ms, err := s.Store.ListRemovedMachines(r.Context())
-	if err != nil {
-		return err
-	}
 	v, err := s.resourceView(r.Context())
 	if err != nil {
 		return err
 	}
 	out := []db.RemovedMachine{}
-	for _, m := range ms {
+	var ms []db.RemovedMachine
+	if scope, ok := s.joinScope(r.Context()); ok {
 		// On Teams v1 shared servers only the owner re-pairs a removed
-		// machine; machine agents see none.
-		if v.enforced {
-			if v.machineAgent() {
-				continue
-			}
-			team, _ := teamFrom(r.Context())
-			owns, err := s.Access.service.OwnsMachine(r.Context(), accountActor(r.Context()), team.ID, m.ID)
-			if err != nil {
-				return err
-			}
-			if !owns {
-				continue
-			}
-		}
-		out = append(out, m)
+		// registration of the request's team (#894).
+		ms, err = s.Store.ListTeamRemovedMachines(r.Context(), scope)
+	} else if !v.machineAgent() {
+		ms, err = s.Store.ListRemovedMachines(r.Context())
 	}
+	if err != nil {
+		return err
+	}
+	out = append(out, ms...)
 	writeJSON(w, http.StatusOK, map[string]any{"machines": out})
 	return nil
 }
@@ -340,7 +330,10 @@ func (s *server) createPairing(w http.ResponseWriter, r *http.Request) error {
 	}
 	var p db.Pairing
 	var err error
-	if body.MachineID != nil {
+	if scope, ok := s.joinScope(r.Context()); ok {
+		// Bound to the request's team and the issuer (#894).
+		p, err = s.Store.CreateTeamPairing(r.Context(), scope, body.Label, body.MachineID)
+	} else if body.MachineID != nil {
 		p, err = s.Store.CreateRepairing(r.Context(), *body.MachineID, body.Label)
 	} else {
 		p, err = s.Store.CreatePairing(r.Context(), body.Label)
@@ -370,7 +363,12 @@ func (s *server) pairingStatus(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p, err := s.Store.PairingStatus(r.Context(), id)
+	var p db.PairingState
+	if scope, ok := s.joinScope(r.Context()); ok {
+		p, err = s.Store.TeamPairingStatus(r.Context(), scope, id)
+	} else {
+		p, err = s.Store.PairingStatus(r.Context(), id)
+	}
 	if err != nil {
 		return err
 	}
@@ -383,7 +381,12 @@ func (s *server) revokePairing(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Store.RevokePairing(r.Context(), id); err != nil {
+	if scope, ok := s.joinScope(r.Context()); ok {
+		err = s.Store.RevokeTeamPairing(r.Context(), scope, id)
+	} else {
+		err = s.Store.RevokePairing(r.Context(), id)
+	}
+	if err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -418,6 +421,9 @@ func (s *server) joinWorker(w http.ResponseWriter, r *http.Request) error {
 	g, err := s.Store.RedeemJoin(r.Context(), db.JoinRequest{
 		Code: body.Code, Key: body.Key, Label: body.Label, Version: body.Version,
 		Fingerprint: r.Header.Get(workerchan.FingerprintHeader),
+		// Teams v1 shared servers register the machine in the code's team,
+		// owned by its issuer (#894).
+		Teams: s.Teams.Enabled() && s.Access != nil,
 		Live: func(machine int64) bool {
 			p := s.Channels.Presence(machine)
 			return p.Online || p.Negotiating
@@ -495,7 +501,14 @@ func (s *server) createEnrollmentKey(w http.ResponseWriter, r *http.Request) err
 	if err := decodeStrict(r, &body); err != nil {
 		return err
 	}
-	k, err := s.Store.CreateEnrollmentKey(r.Context(), db.EnrollmentKeyInput{Label: body.Label, ExpiresAt: body.ExpiresAt, MaxUses: body.MaxUses, UpdatePolicy: body.UpdatePolicy})
+	in := db.EnrollmentKeyInput{Label: body.Label, ExpiresAt: body.ExpiresAt, MaxUses: body.MaxUses, UpdatePolicy: body.UpdatePolicy}
+	var k db.NewEnrollmentKey
+	var err error
+	if scope, ok := s.joinScope(r.Context()); ok {
+		k, err = s.Store.CreateTeamEnrollmentKey(r.Context(), scope, in)
+	} else {
+		k, err = s.Store.CreateEnrollmentKey(r.Context(), in)
+	}
 	if err != nil {
 		return err
 	}
@@ -506,7 +519,13 @@ func (s *server) createEnrollmentKey(w http.ResponseWriter, r *http.Request) err
 }
 
 func (s *server) listEnrollmentKeys(w http.ResponseWriter, r *http.Request) error {
-	ks, err := s.Store.ListEnrollmentKeys(r.Context())
+	var ks []db.EnrollmentKey
+	var err error
+	if scope, ok := s.joinScope(r.Context()); ok {
+		ks, err = s.Store.ListTeamEnrollmentKeys(r.Context(), scope)
+	} else {
+		ks, err = s.Store.ListEnrollmentKeys(r.Context())
+	}
 	if err != nil {
 		return err
 	}
@@ -524,7 +543,12 @@ func (s *server) revokeEnrollmentKey(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	if err := s.Store.RevokeEnrollmentKey(r.Context(), id); err != nil {
+	if scope, ok := s.joinScope(r.Context()); ok {
+		err = s.Store.RevokeTeamEnrollmentKey(r.Context(), scope, id)
+	} else {
+		err = s.Store.RevokeEnrollmentKey(r.Context(), id)
+	}
+	if err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

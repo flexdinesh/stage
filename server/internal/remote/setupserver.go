@@ -24,13 +24,20 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		KindSetupSnapshot, KindSettingsGet, KindStatusError, KindIdentityActive, KindIdentityActiveIdentity,
 		KindIdentitySet, KindIdentitySwitch,
 	}
+	writes := []string{KindSettingsSave, KindStatusError, KindIdentitySet, KindIdentitySwitch}
 	handle := func(kind string, fn func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error)) {
 		register := hub.Handle
 		if slices.Contains(initializing, kind) {
 			register = hub.HandleInitialization
 		}
+		write := slices.Contains(writes, kind)
 		register(kind, func(ctx context.Context, machineID int64, env workerchan.Envelope) (any, error) {
-			out, err := fn(ctx, ports(machineID), env.Body)
+			p := ports(machineID)
+			if write && !hub.Attached(machineID, workerchan.CallingSession(ctx)) {
+				// A replaced attachment's in-flight call never writes (#894).
+				return nil, workerchan.ErrReplaced
+			}
+			out, err := fn(ctx, p, env.Body)
 			if err != nil {
 				return nil, EncodeSetupError(err)
 			}
