@@ -319,3 +319,21 @@ func total[K comparable](m map[K]int64) int64 {
 	}
 	return n
 }
+
+// seedV0086Attempt mirrors the SQLite scenario: the v0084 scenario plus a
+// legacy prepared attempt of task 6.
+func seedV0086Attempt(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	seedV0084Work(t, pool)
+	seedV0032(`INSERT INTO execution_attempts(task_id, attempt, phase) VALUES (6, 1, 'prepared')`)(t, pool)
+}
+
+// checkV0086AttemptTeam: an existing attempt keeps no team (legacy
+// unknown); a claim records an existing team with its initiator.
+func checkV0086AttemptTeam(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	wantTeamRows(t, pool, `SELECT task_id, attempt, phase, team_id, initiator_user_id FROM execution_attempts`, "6|1|prepared|NULL|NULL")
+	seedV0032(`UPDATE execution_attempts SET team_id = 2, initiator_user_id = 8, initiator_kind = 'user' WHERE task_id = 6`)(t, pool)
+	wantTeamRows(t, pool, `SELECT team_id, initiator_user_id, initiator_kind FROM execution_attempts`, "2|8|user")
+	wantRefused(t, pool, "unknown attempt team", "foreign key", `UPDATE execution_attempts SET team_id = 99 WHERE task_id = 6`)
+}

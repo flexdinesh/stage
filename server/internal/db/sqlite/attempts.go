@@ -15,8 +15,21 @@ func (t *tx) Attempts() store.Attempts { return attempts{t.r} }
 
 func (r attempts) Get(ctx context.Context, id int64, n int) (store.Attempt, error) {
 	a := store.Attempt{TaskID: id, Number: n}
-	err := r.QueryRow(ctx, `SELECT intent,checkpoint,phase,revision,error,retry_at,retry_count,observed_session, `+attributionColumns("execution_attempts.attribution")+` FROM execution_attempts WHERE task_id=$1 AND attempt=$2`, id, n).Scan(&a.Intent, &a.Checkpoint, &a.Phase, &a.Revision, &a.Error, &a.RetryAt, &a.RetryCount, &a.Session, &a.Attribution, &a.Actor.DisplayName)
+	var team, initiator *int64
+	var kind *string
+	err := r.QueryRow(ctx, `SELECT intent,checkpoint,phase,revision,error,retry_at,retry_count,observed_session,team_id,initiator_user_id,initiator_kind, `+attributionColumns("execution_attempts.attribution")+` FROM execution_attempts WHERE task_id=$1 AND attempt=$2`, id, n).Scan(&a.Intent, &a.Checkpoint, &a.Phase, &a.Revision, &a.Error, &a.RetryAt, &a.RetryCount, &a.Session, &team, &initiator, &kind, &a.Attribution, &a.Actor.DisplayName)
+	if team != nil && initiator != nil && kind != nil {
+		a.Identity = &store.AttemptIdentity{TeamID: *team, InitiatorUserID: *initiator, Kind: *kind}
+	}
 	return a, notFound(err)
+}
+
+func (r attempts) SetIdentity(ctx context.Context, taskID int64, n int, id store.AttemptIdentity) error {
+	res, err := r.Exec(ctx, `UPDATE execution_attempts SET team_id=$3,initiator_user_id=$4,initiator_kind=$5 WHERE task_id=$1 AND attempt=$2 AND phase='prepared' AND intent IS NULL`, taskID, n, id.TeamID, id.InitiatorUserID, id.Kind)
+	if err == nil && res.RowsAffected() != 1 {
+		return store.ErrNotFound
+	}
+	return err
 }
 
 func (r attempts) Prepare(ctx context.Context, id int64, n int, in execution.Intent) error {

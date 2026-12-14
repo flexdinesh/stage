@@ -328,6 +328,9 @@ func (s *Store) GetTree(ctx context.Context, id int64) (TreeDetail, error) {
 		if err != nil {
 			return TreeDetail{}, err
 		}
+		if err := markStartEligibility(ctx, tx, tasks); err != nil {
+			return TreeDetail{}, err
+		}
 		edges, err := treeEdges(ctx, tx, []int64{id})
 		if err != nil {
 			return TreeDetail{}, err

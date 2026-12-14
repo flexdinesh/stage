@@ -215,8 +215,8 @@ grants.
   destructive actions, forgetting and removal need the owner, rechecked
   under the setup lock.
 - **Routes.** Machine, pairing, enrollment key, harness setup and
-  connection setup routes are converted (workspaces by #895); capabilities
-  and resolution stay unconverted for #898.
+  connection setup routes are converted (workspaces by #895; capabilities
+  and resolution by #898).
 
 ### Team catalog (#895)
 
@@ -235,6 +235,25 @@ default connection live in the team settings tables (legacy rows write
 through); notification filters stay global until #911. #898 and #906
 resolve launch destinations with `Store.ResolveTeamDestination` and list
 usable connections with `Store.TeamConnectionUse`.
+
+### Direct start (#898)
+
+**Landed in #898** (Teams v1 servers only, [api.md](../api.md#starts),
+[execution](../execution.md#start-authorization),
+[storage](../storage.md#start-authorization)): every launch path (task and
+tree start, create and start, restart, retries, CLI, HTTP, MCP) needs
+visible work and the caller's use of the pinned connection (owner, machine
+grant or connection grant), checked in the claim transaction; refusal is
+`403 destination_unavailable` with nothing written. The claim pins team,
+initiator and kind to the attempt (migration 0086 adds `team_id`); each
+adapter checkpoint rechecks that identity, serialized with revocations, so
+access lost before dispatch returns the task to backlog and after dispatch
+leaves recovery observe-only. Task responses carry `startEligibility`.
+Capabilities and resolve are converted. Deviation: launches with no
+person (schedule fires) stay unlaunched on Teams
+servers until #899 adds authorizers. Tree target and discard run stay
+unconverted for #900. #899 and #900 read `Attempt.Identity` and reuse
+`Store.AuthorizeAttempt` with `auth.Service.StartAccess`.
 
 ### Wire contract (#892)
 

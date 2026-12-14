@@ -114,9 +114,10 @@ func TestRolloutTeamsKeepsSharedBoot(t *testing.T) {
 }
 
 // The internal Teams v1 selection keeps one claim and resumes paused work
-// once.
+// once, but never dispatches an unattended schedule fire, which has no
+// verified initiator until #899 (ADR 0033 "Direct start", #898).
 func TestRolloutTeamsClaimResumesWorkOnce(t *testing.T) {
-	sharedClaimResumesWorkOnce(t, serve.RunTeams)
+	sharedClaimResumesWorkOnce(t, serve.RunTeams, false)
 }
 
 // Only a Teams v1 server runs the one-time Teams reconciliation: a legacy

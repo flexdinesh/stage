@@ -89,8 +89,23 @@ func (s *Store) Attempt(ctx context.Context, id int64, n int) (Attempt, error) {
 func (s *Store) PrepareAttempt(ctx context.Context, id int64, n int, in execution.Intent) error {
 	return s.e.Write(ctx, func(tx store.Tx) error { return tx.Attempts().Prepare(ctx, id, n, in) })
 }
-func (s *Store) SaveCheckpoint(ctx context.Context, a *Attempt, c execution.Checkpoint) error {
-	saved, err := write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Attempts().SaveCheckpoint(ctx, *a, c) })
+
+// SaveCheckpoint records c before the adapter's next external effect. On a
+// server that authorizes starts (teams, #898) it first rechecks a's pinned
+// start authorization in the same transaction, holding the installation
+// against grant and membership changes until commit: the first save
+// (prepared to unconfirmed) is the dispatch approval, after which execution
+// might have begun. A refusal (ErrStartDenied) saves nothing, so the
+// adapter stops before the effect.
+func (s *Store) SaveCheckpoint(ctx context.Context, a *Attempt, c execution.Checkpoint, access StartAccess, teams bool) error {
+	saved, err := write(ctx, s, func(tx store.Tx) (bool, error) {
+		if teams {
+			if err := authorizeStoredStart(ctx, tx, access, *a, true); err != nil {
+				return false, err
+			}
+		}
+		return tx.Attempts().SaveCheckpoint(ctx, *a, c)
+	})
 	if err != nil {
 		return err
 	}

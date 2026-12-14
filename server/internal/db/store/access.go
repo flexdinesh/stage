@@ -187,6 +187,11 @@ type AccessAudit struct {
 type Access interface {
 	Installation(context.Context) (InstallationAccess, error)
 	InstallationForUpdate(context.Context) (InstallationAccess, error)
+	// InstallationForShare reads the installation and holds it against
+	// InstallationForUpdate until commit: a write that authorizes from current
+	// access (a launch approval, #898) is serialized with access changes
+	// (grant revocation, membership changes), which take it for update.
+	InstallationForShare(context.Context) (InstallationAccess, error)
 	InitializeInstallation(context.Context, string, AccessMode) error
 	MarkClaimed(context.Context, time.Time) error
 

@@ -32,6 +32,10 @@ func (r access) InstallationForUpdate(ctx context.Context) (store.InstallationAc
 	return r.installation(ctx, " FOR NO KEY UPDATE")
 }
 
+func (r access) InstallationForShare(ctx context.Context) (store.InstallationAccess, error) {
+	return r.installation(ctx, " FOR SHARE")
+}
+
 func (r access) InitializeInstallation(ctx context.Context, id string, mode store.AccessMode) error {
 	res, err := r.Exec(ctx, `UPDATE installation_access SET installation_id = COALESCE(installation_id, $1), mode = $2
 		WHERE id = 1 AND mode = 'personal' AND $2 IN ('personal', 'setup_pending')`, id, mode)

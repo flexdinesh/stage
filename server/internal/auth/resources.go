@@ -375,6 +375,28 @@ func (s *Service) ConnectionUse(actor Actor, team int64) db.ConnectionUse {
 	}
 }
 
+// StartAccess is an account's use of team's connections for start
+// authorization (#898): the same evaluation as a request's ConnectionUse,
+// from stored IDs, so a launch claim and every later checkpoint recheck
+// the initiator's current membership and grants. agent: the account acts
+// through its agent credential. An account that can no longer act in team
+// (removed, disabled) has no use; other errors are returned.
+func (s *Service) StartAccess(team, account int64, agent bool) db.ConnectionUse {
+	actor := Actor{UserID: account, Audience: store.SessionBrowser}
+	if agent {
+		actor.Audience = store.SessionAgent
+	}
+	use := s.ConnectionUse(actor, team)
+	return func(ctx context.Context, tx db.ResourceTx) (db.Usable, error) {
+		u, err := use(ctx, tx)
+		var denied userError
+		if errors.As(err, &denied) {
+			return db.UsableConnections(), nil
+		}
+		return u, err
+	}
+}
+
 // MachineConnectionUse is a worker-gateway machine agent's use: the team's
 // connections of its own live registration.
 func MachineConnectionUse(team, machine int64) db.ConnectionUse {

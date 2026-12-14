@@ -177,17 +177,21 @@ type Task struct {
 	// Harness of the connection (nil without one); ConnectionActive is
 	// false once its instance was replaced or without a connection
 	// (ConnectionLabel names that instance).
-	Harness                 *string     `json:"harness"`
-	ConnectionActive        bool        `json:"connectionActive"`
-	ConnectionLabel         string      `json:"connectionLabel"`
-	SessionIdentityID       *int64      `json:"-"`
-	OriginSessionIdentityID *int64      `json:"-"`
-	Session                 *SessionRef `json:"session"`
-	OriginSession           *SessionRef `json:"originSession"`
-	AcceptanceID            *int64      `json:"acceptanceId"`
-	AcceptanceRevision      int64       `json:"acceptanceRevision"`
-	CompletedAt             *time.Time  `json:"completedAt"`
-	CompletionProvenance    *string     `json:"completionProvenance"`
+	Harness          *string `json:"harness"`
+	ConnectionActive bool    `json:"connectionActive"`
+	ConnectionLabel  string  `json:"connectionLabel"`
+	// StartEligibility: whether the request's caller may start the task at
+	// its destination, from current grants (Teams v1 requests only, #898;
+	// nil on legacy servers). Readiness (state, needs, health) is separate.
+	StartEligibility        *StartEligibility `json:"startEligibility,omitempty"`
+	SessionIdentityID       *int64            `json:"-"`
+	OriginSessionIdentityID *int64            `json:"-"`
+	Session                 *SessionRef       `json:"session"`
+	OriginSession           *SessionRef       `json:"originSession"`
+	AcceptanceID            *int64            `json:"acceptanceId"`
+	AcceptanceRevision      int64             `json:"acceptanceRevision"`
+	CompletedAt             *time.Time        `json:"completedAt"`
+	CompletionProvenance    *string           `json:"completionProvenance"`
 	// CompletedBy: who completed it, while completed (ADR 0031).
 	CompletedBy *By `json:"completedBy"`
 	// ClosedAt: when the task was closed (nil: not closed; ADR 0031). Closed
@@ -314,6 +318,44 @@ type Attempt struct {
 	// Session is what the harness returned for this unconfirmed attempt when
 	// Stage could not record it yet; nil when none was seen.
 	Session *ObservedSession `json:"session"`
+	// Identity is the verified start authorization pinned at claim on a
+	// Teams v1 server (#898); nil for legacy and personal attempts. Never
+	// serialized: live session access is the initiator's (#900).
+	Identity *AttemptIdentity `json:"-"`
+}
+
+// Initiator kinds of a run attempt (execution_attempts.initiator_kind).
+const (
+	InitiatorUser       = "user"
+	InitiatorAgent      = "agent"
+	InitiatorAutomation = "automation"
+)
+
+// Start eligibility reasons: stable, and safe to show to any caller who
+// sees the work.
+const (
+	// StartDestinationRequired: no connection and workspace are chosen yet.
+	StartDestinationRequired = "destination_required"
+	// StartDestinationUnavailable: the caller cannot use the destination
+	// (no grant, another team's, a removed machine or a replaced
+	// connection), or the caller has no account to start as.
+	StartDestinationUnavailable = "destination_unavailable"
+)
+
+// StartEligibility is a caller's start authorization for one task.
+type StartEligibility struct {
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// AttemptIdentity is who authorized a run attempt and in which team: the
+// verified account (a person, or the account an agent credential is bound
+// to) and the team whose work and destination it was admitted to.
+type AttemptIdentity struct {
+	TeamID          int64
+	InitiatorUserID int64
+	// Kind is InitiatorUser or InitiatorAgent.
+	Kind string
 }
 
 // ObservedSession is a session a harness reported for a launch attempt before
@@ -642,6 +684,8 @@ type Attempts interface {
 	Reject(ctx context.Context, a Attempt, reason string) (bool, error)
 	// Begin records a prepared attempt (kept when present).
 	Begin(ctx context.Context, taskID int64, n int, attribution Attribution) error
+	// SetIdentity pins the attempt's verified start authorization.
+	SetIdentity(ctx context.Context, taskID int64, n int, id AttemptIdentity) error
 	// Claim claims the attempt's launch (false: already claimed).
 	Claim(ctx context.Context, taskID int64, n int) (bool, error)
 	// PinInputs records the accepted needs the attempt reads.

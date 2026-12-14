@@ -35,7 +35,20 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 		if e != nil {
 			return t, e
 		}
+		// Only the initiator's own request (or background
+		// reconciliation) resumes a launch; another caller never forces it.
+		if s.authorizing() {
+			if ok, e := s.store.ResumeAllowed(ctx, a); e != nil {
+				return t, e
+			} else if !ok {
+				return t, &db.ConflictError{Code: "launch_in_progress", Msg: "This task is already launching. Wait for the launch to finish."}
+			}
+		}
 		return s.resume(ctx, t, a)
+	}
+	// Start authorization before any inventory or adapter call (#898).
+	if e := s.store.StartDecision(ctx, id, s.StartAccess, s.authorizing()); e != nil {
+		return t, e
 	}
 	if t.WorkspacePin == nil {
 		return t, db.DestinationRequired()
@@ -88,7 +101,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if op := features.Operations[execution.OpLaunch]; !op.Available {
 		return t, &db.ConflictError{Code: "operation_unavailable", Msg: "Launch unavailable: " + op.Reason}
 	}
-	claim, e := s.transition(ctx, db.Transition{TaskID: id, From: []db.TaskState{db.StateBacklog, db.StateFailed, db.StateInterrupted, db.StateCancelled}, To: db.StateLaunching, Detail: detail, BeginAttempt: true, RequireAuto: automatic,
+	claim, e := s.claim(ctx, db.Transition{TaskID: id, From: []db.TaskState{db.StateBacklog, db.StateFailed, db.StateInterrupted, db.StateCancelled}, To: db.StateLaunching, Detail: detail, BeginAttempt: true, RequireAuto: automatic,
 		LaunchCheck: &db.LaunchCheck{ConnectionID: t.Connection(), WorkspacePin: pin, Config: config}})
 	if e != nil {
 		return t, e
@@ -173,6 +186,30 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 	if attempt.Intent == nil {
 		return t, db.Conflict("Launch identity is incomplete. Link the existing session.")
 	}
+	// Recheck the pinned start authorization before any effect (#898).
+	// Proven unsent work returns to backlog; once dispatch may have
+	// happened, recovery only observes or correlates.
+	observeOnly := false
+	if s.authorizing() {
+		if e := s.store.AuthorizeAttempt(ctx, attempt, s.StartAccess, true); e != nil {
+			if !errors.Is(e, db.ErrStartDenied) {
+				return t, e
+			}
+			if attempt.Phase == "prepared" {
+				return s.rejectDenied(ctx, t, attempt)
+			}
+			observeOnly = true
+		}
+	}
+	if observeOnly && attempt.Intent.Marker == "" {
+		record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer done()
+		if err := s.store.Unconfirmed(record, attempt, db.ErrStartDenied, nil); err != nil {
+			return t, err
+		}
+		t, _ = s.store.GetTask(record, t.ID)
+		return t, db.ErrStartDenied
+	}
 	if !s.store.ConnectionActive(attempt.Intent.ConnectionID) {
 		return t, db.ConnectionRetired()
 	}
@@ -195,8 +232,16 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 	if !verified {
 		return t, db.Conflict("The original launch workspace changed. Restore it before reconciling this attempt.")
 	}
+	// denied: a checkpoint save was refused for lost start authorization;
+	// unsent: no save had succeeded yet, so nothing was dispatched.
+	var denied, unsent bool
 	save := func(ctx context.Context, cp execution.Checkpoint) error {
-		return s.store.SaveCheckpoint(ctx, &attempt, cp)
+		phase := attempt.Phase
+		err := s.store.SaveCheckpoint(ctx, &attempt, cp, s.StartAccess, s.authorizing())
+		if errors.Is(err, db.ErrStartDenied) {
+			denied, unsent = true, phase == "prepared"
+		}
+		return err
 	}
 	var o execution.Observation
 	if attempt.Intent.Marker != "" {
@@ -205,10 +250,16 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 		for retry := 0; retry < 2; retry++ {
 			o, e = a.Launch(call, *attempt.Intent, attempt.Checkpoint, save)
 			var rejected *execution.Rejected
-			if e == nil || errors.As(e, &rejected) || call.Err() != nil {
+			if e == nil || denied || errors.As(e, &rejected) || call.Err() != nil {
 				break
 			}
 		}
+	}
+	if denied && unsent && e != nil {
+		return s.rejectDenied(ctx, t, attempt)
+	}
+	if denied && e != nil {
+		e = db.ErrStartDenied
 	}
 	// Record the outcome even after the external timeout.
 	record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -231,6 +282,9 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 			}
 		}
 		t, _ = s.store.GetTask(record, t.ID)
+		if errors.Is(e, db.ErrStartDenied) {
+			return t, e
+		}
 		return t, harnessErr(e)
 	}
 	// The harness returned a session; a failure to record it keeps the
@@ -249,6 +303,18 @@ func (s *Service) resume(ctx context.Context, t db.Task, attempt db.Attempt) (db
 			Detail: "execution confirmed", Attribution: db.WorkAttribution(db.AttemptOutcome(record, attempt, &o.Session))})
 	}
 	return s.store.GetTask(record, t.ID)
+}
+
+// rejectDenied returns a proven unsent attempt to backlog after its start
+// authorization was lost (#898).
+func (s *Service) rejectDenied(ctx context.Context, t db.Task, attempt db.Attempt) (db.Task, error) {
+	record, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	if err := s.store.RejectAttempt(record, attempt, db.ErrStartDenied.Msg); err != nil {
+		return t, err
+	}
+	t, _ = s.store.GetTask(record, t.ID)
+	return t, db.ErrStartDenied
 }
 
 // correlated dispatches a correlated launch once: the dispatch is recorded

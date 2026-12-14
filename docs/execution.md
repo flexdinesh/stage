@@ -302,6 +302,32 @@ A per-task lock serializes reconciliation and manual attachment. Database
 revision checks reject stale checkpoints and attachments. The server
 data-dir lock prevents concurrent owners of the same database.
 
+### Start authorization
+
+Teams v1 servers only (#898, [api](api.md#starts),
+[storage](storage.md#start-authorization)). Legacy servers and personal
+mode skip it.
+
+- **Claim.** `Store.ClaimLaunch` authorizes inside the claim transaction:
+  the request's work viewer must see the task and may use its pinned
+  connection (`db.StartAccess`, bound from `auth.Service.StartAccess`).
+  It then stores the attempt identity (team, initiator, `user` or
+  `agent`). A launch with no person (a schedule fire) is refused until
+  #899.
+- **Approval point.** `Store.SaveCheckpoint` rechecks the stored identity
+  in the same write before every adapter checkpoint, under
+  `InstallationForShare`, so a concurrent revocation or membership change
+  (`InstallationForUpdate`) either lands first and denies the save or
+  waits for it. The first save (`prepared` to `unconfirmed`) is the
+  dispatch approval; correlated harnesses save before `Launch`.
+- **Recovery after access loss.** `resume` runs `Store.AuthorizeAttempt`
+  before any adapter call. Denied while `prepared` (nothing sent): the
+  attempt is rejected and the task returns to Backlog. Denied after
+  dispatch: recovery only observes (reconcile or correlate) and never
+  sends; with no reported session the attempt stays Launch unconfirmed
+  with `destination_unavailable`. A repeated Start by anyone other than
+  the stored initiator is `409 launch_in_progress` (`Store.ResumeAllowed`).
+
 ### Link repair
 
 An optional `LinkResolver` translates a pasted ID, URL or command.

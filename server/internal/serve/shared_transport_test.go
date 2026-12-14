@@ -584,10 +584,13 @@ func sharedWorkerReadinessAndPrivateGateway(t *testing.T, run runFunc) *client.C
 }
 
 func TestSharedClaimResumesWorkOnce(t *testing.T) {
-	sharedClaimResumesWorkOnce(t, serve.Run)
+	sharedClaimResumesWorkOnce(t, serve.Run, true)
 }
 
-func sharedClaimResumesWorkOnce(t *testing.T, run runFunc) {
+// unattended: the server launches unattended work (schedule fires). A
+// Teams v1 server refuses it until the authorizer slice (#899): it has no
+// verified initiator, so the spawned task is never dispatched.
+func sharedClaimResumesWorkOnce(t *testing.T, run runFunc, unattended bool) {
 	t.Helper()
 	short := isolate(t)
 	upstream := freePort(t)
@@ -648,10 +651,26 @@ func sharedClaimResumesWorkOnce(t *testing.T, run runFunc) {
 		t.Fatalf("background work started during setup: runs %+v launch count %d err %v", runs, fake.launches.Load(), err)
 	}
 	claimBrowser(t, browserClient(t, proxy), proxy.URL, output.String())
+	launches := int32(2)
+	if !unattended {
+		launches = 1
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if runs, err := database.ScheduleRuns(ctx, cron.ID, 10); err == nil && len(runs) == 1 {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("cron fire during setup was not recorded after claim")
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+		if got, err := database.GetTask(ctx, one.ID); err != nil || got.ExternalSessionID != nil || got.State != db.StateBacklog {
+			t.Fatalf("unattended spawn without an authorizer = %+v, %v; want unlaunched backlog", got, err)
+		}
+	}
 	deadline := time.After(5 * time.Second)
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
-	for {
+	for unattended {
 		got, err := database.GetTask(ctx, one.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -674,7 +693,7 @@ func sharedClaimResumesWorkOnce(t *testing.T, run runFunc) {
 	opts.Config.MultiUser = nil
 	startSharedOwnerWith(t, run, opts)
 	time.Sleep(150 * time.Millisecond)
-	if n := fake.launches.Load(); n != 2 {
-		t.Fatalf("launch count across claim and restart %d, want 2", n)
+	if n := fake.launches.Load(); n != launches {
+		t.Fatalf("launch count across claim and restart %d, want %d", n, launches)
 	}
 }

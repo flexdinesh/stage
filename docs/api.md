@@ -328,10 +328,11 @@ exception). A machine agent sees Team work only.
   delete, archive, close, complete, reopen, needs, tree membership,
   claims, reports, release, duplicate, `ready`, `claim-next` and schedule
   runs serve the caller's team. Journals, images and references follow in
-  [Evidence and references](#evidence-and-references) (#897). Starts, run
-  control (discard run, tree targets), sessions and actions keep the
-  default-team boundary of rule 6 above until their slices (#898, #900)
-  and already answer hidden work with `404`.
+  [Evidence and references](#evidence-and-references) (#897). Task and
+  tree starts follow [Starts](#starts) (#898). Run control (discard run,
+  tree targets), sessions and actions keep the default-team boundary of
+  rule 6 above until their slice (#900) and already answer hidden work
+  with `404`.
 
 ### Evidence and references
 
@@ -425,6 +426,48 @@ the shared catalog unchanged.
 - **Sync** probes and refreshes only the caller's usable connections.
 - **History.** Workspace-add events in a team name no workspace or
   connection (`Added a workspace (Folder).`).
+
+### Starts
+
+Teams v1 servers only ([ADR 0033](adr/0033-teams-v1.md) "Direct start",
+#898, [execution](execution.md#start-authorization),
+[storage](storage.md#start-authorization)). Legacy servers and personal mode
+start as before.
+
+- **Two checks.** A start needs work the caller sees (else `404`) and its
+  pinned destination usable by the caller: the connection is active, in
+  the work's team, on a live registration, and the caller owns the
+  machine or holds a machine grant or a grant on that connection. An
+  accessible project grants no machine rights. Anything else is `403
+  {error, code: "destination_unavailable"}` with nothing written; the
+  message never names the machine or connection.
+- **Every path.** `POST /api/tasks/:id/start`, `POST /api/trees/:id/start`
+  (a refused member is listed in `errors`), create and start, restart,
+  retries and recovery, the CLI and MCP all go through the coordinator's
+  claim, which authorizes in the claim transaction.
+- **Pinned to the attempt.** The claim stores the team, the initiator and
+  its kind (`user` or `agent`) on the attempt. Agent pickups (claims) stay
+  independent of destination access.
+- **Rechecked at dispatch.** Before each external effect (the adapter's
+  first checkpoint, and each later one) the stored initiator's access is
+  checked again in the same transaction, serialized with revocations and
+  membership changes. A start that lost access before anything was sent
+  returns to backlog (`403 destination_unavailable`); after dispatch the
+  attempt stays Launch unconfirmed and recovery only observes, never sends
+  again. Another caller repeating Start on a launching task gets `409
+  launch_in_progress`.
+- **Unattended starts.** Schedule fires have no person to check, so on
+  Teams servers they stay unlaunched backlog until #899 adds authorizers.
+- **`startEligibility`.** Task responses (`GET /api/tasks/:id`, lists,
+  `ready`, tree members) carry `startEligibility: {allowed, reason?}` for
+  the caller, with `reason` `destination_required` (no connection or
+  workspace) or `destination_unavailable`. Personal mode reports only a
+  missing or inactive destination; legacy servers omit it. It is a hint:
+  the start rechecks.
+- **Converted routes.** Both start routes, `GET
+  /api/connections/{connectionId}/capabilities` and `GET
+  /api/connections/resolve` serve the caller's team and usable
+  connections.
 
 ### Teams
 
@@ -537,9 +580,8 @@ grant_unavailable`, `400 invalid_disposition`.
 caller's access. Machine, pairing, enrollment key, harness setup and
 connection setup routes are converted ([worker
 registrations](#worker-registrations), #894) and serve the request's team,
-as do `workspaces` and `directories` ([team catalog](#team-catalog), #895);
-`capabilities` and `resolve` stay unconverted (default team only) until
-#898:
+as do `workspaces` and `directories` ([team catalog](#team-catalog), #895)
+and `capabilities` and `resolve` ([starts](#starts), #898):
 
 - `GET /api/machines` and `GET /api/machines/{id}` list only machines the
   caller owns or holds a grant on, each with
@@ -1512,8 +1554,9 @@ use the same attempt, including after restart. Legacy attempts without safe
 identity require explicit linking. A certified rejection before execution
 returns to backlog for repair. See [execution.md](execution.md).
 
-200 Task on confirmation; 409 preflight/repair required; 502/503 unconfirmed
-adapter error. Additive `launch` metadata: attempt, revision, phase, reason,
+200 Task on confirmation; 403 `destination_unavailable` on a Teams server
+when the caller may not use the destination ([starts](#starts)); 409
+preflight/repair required; 502/503 unconfirmed adapter error. Additive `launch` metadata: attempt, revision, phase, reason,
 retryAt, retryCount (failed checks) and session: the session the harness returned
 for an attempt Stage could not record yet (`{connectionId, externalSessionId,
 title, state, links}`, links as on task detail; with no destination and no
