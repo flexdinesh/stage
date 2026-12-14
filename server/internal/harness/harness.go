@@ -78,6 +78,11 @@ type Descriptor struct {
 	Sessions       Sessions `json:"sessions"`
 	// StateReasons lists the nonempty observation reasons this harness may report.
 	StateReasons []string `json:"stateReasons"`
+	// Results: the harness may report an execution's structured result
+	// (execution.Observation.Result, #901). Stage refuses a result from a
+	// harness that does not declare it; every harness's agents can still
+	// report results through report_task.
+	Results bool `json:"results,omitempty"`
 	// StableIdentity means an instance identity always names the same instance.
 	// A retired connection with that identity is revived. Otherwise the
 	// harness proves continuity itself.

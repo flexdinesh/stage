@@ -93,6 +93,20 @@ unattributed uploads are closed until swept. Links carry their team as
 A conflicting fan-in fails before a prompt is composed. Teams dependents
 receive projected handoffs. Legacy servers are unchanged.
 
+**Landed in #901** (Teams v1 servers only, [api.md](../api.md#published-results),
+[execution](../execution.md#published-results),
+[storage](../storage.md#published-results)): a done report, or a
+declared harness's observation result, publishes the work's shareable
+result (summary, links, PR, commit) through one sanitizing publisher into
+`task_publications`, apart from acceptance. Task responses carry it as
+`result` for the whole audience; each acceptance pins the publication it
+saw, and `db.SharedResult` is the one projection for histories, previews,
+handoffs, briefs and downstream prompts (#902, #903, #908 consume it).
+Pending review results are visible without releasing dependents.
+Projected handoffs and briefs no longer carry the branch or the reporter
+(a change from #897). Teams handoffs are rebuilt from frozen inputs;
+stored text and snapshots stay. Legacy servers write and show nothing new.
+
 ### Authorization context
 
 Every scoped decision takes exactly three IDs: `installationId`, `teamId`,

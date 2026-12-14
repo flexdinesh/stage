@@ -90,6 +90,10 @@ type Acceptance struct {
 	Provenance string           `json:"provenance"`
 	Evidence   AcceptedEvidence `json:"evidence"`
 	Note       string           `json:"note"`
+	// Published is the publication this acceptance pinned (#901; nil: none,
+	// including every acceptance before Teams). Never serialized raw: the
+	// API projects it (db.SharedResult).
+	Published *Publication `json:"-"`
 }
 
 type AcceptanceImpact struct {

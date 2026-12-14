@@ -35,12 +35,26 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 	if err != nil {
 		return "", err
 	}
+	// Teams v1 composes every block from the frozen accepted inputs (#901),
+	// including on a retry: text cached before publications may carry
+	// session content, and the stored record stays unchanged.
+	shared := map[int64]string{}
+	if s.teams.Enabled() {
+		shared = ResultHandoffs(sources)
+	}
 	sent := map[int64]string{}
 	var blocks []string
 	for _, h := range previous {
 		if h.Status == db.HandoffSent && h.SourceTaskID != nil {
-			sent[*h.SourceTaskID] = h.Text
-			blocks = append(blocks, h.Text)
+			text := h.Text
+			if block, ok := shared[*h.SourceTaskID]; ok {
+				text = block
+			} else if s.teams.Enabled() {
+				// No frozen input to rebuild it from: omit it.
+				continue
+			}
+			sent[*h.SourceTaskID] = text
+			blocks = append(blocks, text)
 		}
 	}
 	for _, source := range sources {
@@ -57,6 +71,17 @@ func (s *Service) prepareHandoff(ctx context.Context, task db.Task) (string, err
 	return strings.Join(blocks, "\n\n"), nil
 }
 
+// ResultHandoffs are the Teams v1 handoff blocks of an attempt's accepted
+// inputs, by source task: each projected from its frozen acceptance and the
+// publication it pinned (#901), at the attempt's per-need cap.
+func ResultHandoffs(sources []db.Acceptance) map[int64]string {
+	out := make(map[int64]string, len(sources))
+	for _, a := range sources {
+		out[a.TaskID] = ComposeResultHandoff(db.ProjectResult(a), replyCap(len(sources)))
+	}
+	return out
+}
+
 // composeHandoff is a need's handoff block: the full accepted snapshot on
 // legacy servers, the projected result (no session content) on Teams v1.
 func (s *Service) composeHandoff(a db.Acceptance, maxChars int) string {
@@ -67,9 +92,10 @@ func (s *Service) composeHandoff(a db.Acceptance, maxChars int) string {
 }
 
 // ComposeResultHandoff is a handoff block from a projected result (ADR
-// 0033 "Results"): what the need produced, never its session, session
-// link, worktree path or an observed (unreported) reply, so it is safe for
-// any member of the task's audience and survives the source harness.
+// 0033 "Results", #901): what the need produced (its shared result), never
+// its session, session link, worktree path, branch, reporter or an observed
+// (unreported) reply, so it is safe for any member of the task's audience
+// and survives the source harness.
 func ComposeResultHandoff(r db.ResultEvidence, maxChars int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "<handoff from=\"stage\">\nThis task needs %q (task #%d), completed %s.\nAccepted result #%d (%s), captured %s.\n", r.Title, r.TaskID, r.AcceptedAt.UTC().Format(time.RFC3339), r.AcceptanceID, r.Provenance, r.CapturedAt.UTC().Format(time.RFC3339))
@@ -77,33 +103,31 @@ func ComposeResultHandoff(r db.ResultEvidence, maxChars int) string {
 	if r.TreeID != nil {
 		fmt.Fprintf(&b, "Tree at acceptance: #%d.\n", *r.TreeID)
 	}
-	if r.Branch != nil {
-		fmt.Fprintf(&b, "Branch: %s\n", *r.Branch)
+	res := r.Result
+	if res == nil {
+		res = &db.PublishedResult{}
 	}
-	if r.PRURL != nil {
-		fmt.Fprintf(&b, "Pull request: %s\n", *r.PRURL)
+	if res.PRURL != nil {
+		fmt.Fprintf(&b, "Pull request: %s\n", *res.PRURL)
 	}
-	if r.Commit != nil {
-		fmt.Fprintf(&b, "Commit: %s\n", *r.Commit)
+	if res.Commit != nil {
+		fmt.Fprintf(&b, "Commit: %s\n", *res.Commit)
 	}
-	for i, l := range r.Links {
+	for i, l := range res.Links {
 		if i == 0 {
 			b.WriteString("Links:\n")
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", l.Label, l.URL)
 	}
-	if r.Reporter != nil {
-		fmt.Fprintf(&b, "Reported by: %s\n", db.Reporter{Label: r.Reporter.Label, Harness: r.Reporter.Harness}.String())
-	}
-	if r.Summary == nil || strings.TrimSpace(*r.Summary) == "" {
-		b.WriteString("Reported summary: none. Read the task's journal for context.\n")
+	if res.Summary == nil || strings.TrimSpace(*res.Summary) == "" {
+		b.WriteString("Shared summary: none. Read the task's journal for context.\n")
 	} else {
-		text := []rune(*r.Summary)
+		text := []rune(*res.Summary)
 		truncated := false
 		if len(text) > maxChars {
 			text, truncated = text[:maxChars], true
 		}
-		fmt.Fprintf(&b, "Reported summary (by %s):\n%s\n", deref(r.SummaryBy), string(text))
+		fmt.Fprintf(&b, "Shared summary:\n%s\n", string(text))
 		if truncated {
 			b.WriteString("[Summary truncated; accepted snapshot retained in Stage.]\n")
 		}

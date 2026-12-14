@@ -34,6 +34,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/release"
+	"github.com/flexdinesh/stage/server/internal/rollout"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
 )
@@ -197,6 +198,12 @@ func newEnv(t *testing.T, opts ...func(*api.Deps)) *env {
 
 // newEnvWrapped is newEnv with the T3 adapter wrapped (nil: as is).
 func newEnvWrapped(t *testing.T, wrap func(*t3.Adapter) execution.Adapter, opts ...func(*api.Deps)) *env {
+	return newEnvRollout(t, rollout.Teams{}, wrap, opts...)
+}
+
+// newEnvRollout is newEnvWrapped whose engine runs under teams, as
+// serve composes it (engine.Options.Teams).
+func newEnvRollout(t *testing.T, teams rollout.Teams, wrap func(*t3.Adapter) execution.Adapter, opts ...func(*api.Deps)) *env {
 	pool := testDB.Reset(t)
 	store := db.NewStore(pool)
 	// Tests complete tasks explicitly; inference tests turn auto-complete on.
@@ -211,6 +218,12 @@ func newEnvWrapped(t *testing.T, wrap func(*t3.Adapter) execution.Adapter, opts 
 		adapter = wrap(t3.NewAdapter(client))
 	}
 	svc := engine.NewWithAdapters(store, testHarnesses, map[int64]execution.Adapter{dbtest.T3Connection: adapter}, log)
+	if teams.Enabled() {
+		local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileServer, LocalProcesses: true}, nil)
+		local.Install(dbtest.T3Connection, dbtest.T3Connection, adapter)
+		svc = engine.New(engine.Options{Store: store, Machines: machine.MustSet(local), Harnesses: testHarnesses, Log: log, Teams: teams})
+		local.OnChange(svc.ConnectionsChanged)
+	}
 	runner := release.NewRunner(store, svc.Coordinator, log)
 	svc.Coordinator.OnTransition = runner.OnTransition
 	push := notify.New(store, "https://stage.test", log)

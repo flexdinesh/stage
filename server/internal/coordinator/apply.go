@@ -123,6 +123,14 @@ func (s *Service) ApplyObservation(ctx context.Context, tx *db.Store, task db.Ta
 	if held, err := tx.SelfReportHolds(ctx, task.ID, task.LaunchAttempt, o.ExecutionID); err != nil || held {
 		return nil, false, err
 	}
+	// Teams v1 publishes a declared harness's structured result (#901)
+	// before the state moves or completion is inferred, so an inferred
+	// acceptance pins it. No result publishes nothing; text is never read.
+	if s.teams.Enabled() && o.Result != nil {
+		if err := tx.PublishObservedResult(ctx, task.ID, *o.Result); err != nil {
+			return nil, false, err
+		}
+	}
 	// Idle never overwrites a known state, but it may carry a closure (a
 	// Claude session removed with its state): inference reads the stored
 	// task state, so only a task Stage recorded done can complete.
@@ -204,6 +212,9 @@ func (s *Service) CheckObservation(kind string, o execution.Observation) error {
 	d, _ := s.conns.Descriptor(kind)
 	if o.StateReason != "" && !slices.Contains(d.StateReasons, o.StateReason) {
 		return fmt.Errorf("malformed observation: harness %q did not declare state reason %q", kind, o.StateReason)
+	}
+	if o.Result != nil && !d.Results {
+		return fmt.Errorf("malformed observation: harness %q did not declare results", kind)
 	}
 	return s.refusal(kind, o)
 }

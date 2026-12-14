@@ -234,55 +234,33 @@ func (e ScopedEvidence) Handoffs(ctx context.Context, attempt int) ([]Handoff, e
 }
 
 // ResultEvidence is an accepted result projected for a new audience (a
-// dependent's handoff on a Teams server, #901's structured result): what the
-// work produced, never live session content. It omits the session, its link
-// and external ID, the worktree path, run IDs, an observed (unreported)
-// final reply and the reporter's URL.
+// dependent's handoff or brief on a Teams server): Stage's own record of
+// the acceptance plus its shared result (SharedResult, #901), never live
+// session content. It omits the session, its link and external ID, the
+// worktree path, branch, run IDs, an observed (unreported) final reply and
+// the reporter.
 type ResultEvidence struct {
-	AcceptanceID     int64         `json:"acceptanceId"`
-	TaskID           int64         `json:"taskId"`
-	Title            string        `json:"title"`
-	TreeID           *int64        `json:"treeId"`
-	ProjectID        int64         `json:"projectId"`
-	Provenance       string        `json:"provenance"`
-	AcceptedAt       time.Time     `json:"acceptedAt"`
-	CapturedAt       time.Time     `json:"capturedAt"`
-	JournalThroughID int64         `json:"journalThroughId"`
-	Summary          *string       `json:"summary"`
-	SummaryBy        *string       `json:"summaryBy,omitempty"`
-	Branch           *string       `json:"branch,omitempty"`
-	PRURL            *string       `json:"prUrl,omitempty"`
-	Commit           *string       `json:"commit,omitempty"`
-	Links            []ReportLink  `json:"links,omitempty"`
-	Reporter         *ResultAuthor `json:"reporter,omitempty"`
-	Note             string        `json:"note,omitempty"`
-}
-
-// ResultAuthor is a reporter's label and harness (no session URL).
-type ResultAuthor struct {
-	Label   string `json:"label,omitempty"`
-	Harness string `json:"harness,omitempty"`
+	AcceptanceID     int64            `json:"acceptanceId"`
+	TaskID           int64            `json:"taskId"`
+	Title            string           `json:"title"`
+	TreeID           *int64           `json:"treeId"`
+	ProjectID        int64            `json:"projectId"`
+	Provenance       string           `json:"provenance"`
+	AcceptedAt       time.Time        `json:"acceptedAt"`
+	CapturedAt       time.Time        `json:"capturedAt"`
+	JournalThroughID int64            `json:"journalThroughId"`
+	Result           *PublishedResult `json:"result,omitempty"`
+	Note             string           `json:"note,omitempty"`
 }
 
 // ProjectResult projects accepted result a (an explicit allow list).
 func ProjectResult(a Acceptance) ResultEvidence {
 	e := a.Evidence
-	r := ResultEvidence{
+	return ResultEvidence{
 		AcceptanceID: a.ID, TaskID: e.TaskID, Title: e.Title, TreeID: e.TreeID, ProjectID: e.ProjectID,
 		Provenance: a.Provenance, AcceptedAt: a.AcceptedAt, CapturedAt: a.CapturedAt, JournalThroughID: e.JournalThroughID,
-		Branch: e.Branch, PRURL: e.PRURL, Commit: e.Commit, Note: a.Note,
+		Result: SharedResult(a), Note: a.Note,
 	}
-	if e.ReportedBy != nil && e.Reply != nil {
-		summary, by := *e.Reply, *e.ReportedBy
-		r.Summary, r.SummaryBy = &summary, &by
-	}
-	if len(e.Links) > 0 {
-		r.Links = append([]ReportLink(nil), e.Links...)
-	}
-	if e.Reporter != nil && (e.Reporter.Label != "" || e.Reporter.Harness != "") {
-		r.Reporter = &ResultAuthor{Label: e.Reporter.Label, Harness: e.Reporter.Harness}
-	}
-	return r
 }
 
 func (s *Store) Acceptances(ctx context.Context, id int64) ([]Acceptance, error) {

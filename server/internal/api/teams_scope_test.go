@@ -30,7 +30,7 @@ func newTeamsEnv(t *testing.T, teams rollout.Teams, opts ...func(*api.Deps)) *te
 	t.Helper()
 	ctx := t.Context()
 	te := &teamsEnv{}
-	te.env = newEnv(t, append(opts, func(d *api.Deps) {
+	te.env = newEnvRollout(t, teams, nil, append(opts, func(d *api.Deps) {
 		te.deps = d
 		d.Teams = teams
 		te.auth = auth.New(d.Store, notificationOrigin, nil, teams)

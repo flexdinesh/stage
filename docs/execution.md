@@ -69,7 +69,8 @@ the same modules in registry order, subject to the machine's hosting policy.
 
 The descriptor declares process requirements, session locality, launch
 identity, caller attribution, wrapper origins, state reasons, closure
-signals and attention policy. It also supplies connection fields and actions,
+signals, structured results (`results`, [Published
+results](#published-results)) and attention policy. It also supplies connection fields and actions,
 disconnect availability, session and discovery hints, and link policy.
 
 `localProcesses` requires a profile that permits those processes (Claude
@@ -533,6 +534,36 @@ acknowledgement leaves task transitions, journals and durable notifications
 recorded once. Replay keeps the sample times, and transient notifications
 follow commit. A reported gap asks for a fresh sample of the watch set.
 [Worker channel](runtime.md#worker-channel) · [Worker observation files](runtime.md#worker-observation-files)
+
+### Published results
+
+On a Teams v1 server Stage publishes a finished execution's shareable
+result to the task's audience (#901, [api](api.md#published-results),
+[storage](storage.md#published-results)). It is separate from acceptance:
+publishing never completes a task, and only an accepted result releases
+dependents.
+
+- **Reports.** A done report publishes its summary, links, PR and commit
+  after the replay, superseded-attempt and closed checks and before review
+  or `complete: false` holds it, in the report's write. Failed, closed and
+  needs-input reports publish nothing.
+- **Observations.** An observation may carry `result`
+  (`execution.Result`: summary, links, PR, commit), only from a harness
+  whose descriptor declares `results`; `CheckObservation` refuses it from
+  any other. Apply publishes it after the stale, closed, completed,
+  agent-claim and self-report guards and before the transition and
+  inference, so an inferred acceptance pins it. No result publishes
+  nothing: Stage never reads the reply or the conversation for one, and
+  needs no harness connection to report one (agents use `report_task`).
+- **One publisher.** Both go through `db.publishTx`, which sanitizes and
+  writes in the caller's transaction under the task lock: an identical
+  retry adds nothing, an observation never follows a report of the same
+  attempt, and effects publish after commit as before.
+- **Pinning.** Each acceptance (a person's, a report's or an inferred one)
+  pins the task's newest publication of its current attempt. Handoffs,
+  briefs and tree briefs project accepted results through
+  `db.SharedResult`, so a dependent launched after the source harness went
+  offline gets the same safe block.
 
 ### Closures and inferred completion
 
