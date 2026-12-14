@@ -176,15 +176,15 @@ Closed or accepted at #911:
 
 ## #911 verification
 
-TODO(coordinator): fill in with the commands run for #911 and their
-results.
+Run on the integrated branch, production defaults (`serve.Run`).
 
 | Command | Result |
 | --- | --- |
-| `mise run check` | TODO |
-| `mise run check:postgres` | TODO |
-| `mise run build` | TODO |
-| `TARGETS=all mise run dist` | TODO (name targets cross-built, not run) |
-| `mise run desktop:e2e` | TODO (ran, or not run: no display) |
-| `docker build -t stage-verify .` | TODO |
-| Browser check (shared, two teams; personal) | TODO |
+| `mise run check` | Pass, including `check:storage`, `check:desktop`, `check:fixture`, `check:release` and `website:check`. |
+| `mise run check:postgres` | Pass (run by `check` because db code changed; throwaway `stage-pgtest-*` container). |
+| `mise run build` | Pass. |
+| `TARGETS=all mise run dist` | Pass: 16 artifacts verified; linux-amd64 server and desktop smoke-run. linux-arm64 and darwin (arm64, amd64, universal) cross-built, not run; deb, rpm and PKGBUILD packages not installed. |
+| `mise run desktop:e2e` | Not run: no display or WebKitGTK 4.1 on the build machine. |
+| `docker build -t stage-verify .` | Not required: no `Dockerfile` or workspace manifest change. |
+| Upgrade rehearsal | A shared server on the 50457ed1 binary (schema 87) with legacy writes (project, tasks with a need, a tree, an accepted and an open invitation, a promote then demote), then this build with the setting omitted: SQLite backup taken, 0088 applied, memberships, demotion, invitations and tree and need scopes mapped, existing browser sessions kept, a foreign selector `403 team_forbidden`, restart unchanged. The v9 CLI refuses the v10 server; the 50457ed1 server refuses schema 88 (exit 78); an explicit `STAGE_MULTI_USER=0` refuses (exit 78). |
+| Browser check (shared, two teams; personal) | 1280 and 375, light and dark: personal shows no team UI, no visibility and the Result panel; Teams tree rows show `private` (before the project on phones) with its tooltip; keyboard team switching (Enter, Tab, Enter) lands on the other team with focus on its heading. |
