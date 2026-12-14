@@ -11,32 +11,43 @@ import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
-import { UPDATE_POLICIES, countdown, machinePresence, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
+import { UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
-import { ConnectionRowList, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
+import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from "../lib/sharing.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
+import { ConnectionRowList, GrantedConnectionRows, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
+import { ShareDrawer, type ShareTarget } from "./Sharing.tsx";
 import { IconMachine } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, EmptyState, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
 
 /** Every machine as its own panel, the main machine first; place inside a 14px-gap column. */
 export function MachinePanels() {
   const machines = useMachines();
-  const cli = machines.machines.find((m) => m.kind === "local")?.cli ?? "stage";
+  const team = useActiveTeam()?.team.name ?? null;
+  const cli = machines.machines.find((m) => m.kind === "local")?.cli || "stage";
   return (
     <>
       <QueryState isPending={machines.isPending} error={machines.error} hasData={machines.data !== undefined}>
-        <ul aria-label="Machines" className="flex flex-col gap-3.5">
-          {machines.machines.map((m) => (
-            <li key={m.id} className="min-w-0">
-              <MachineScope machine={m}>
-                <MachinePanel machine={m} machines={machines.machines} />
-              </MachineScope>
-            </li>
-          ))}
-        </ul>
+        {machines.machines.length === 0 ? (
+          // Teams v1 only: a personal or pre-Teams server always lists its own machine.
+          <EmptyState className="border border-line bg-surface px-3 py-3">
+            No machines you can use{team === null ? "" : ` in ${team}`}. Add one, or ask a teammate to share theirs.
+          </EmptyState>
+        ) : (
+          <ul aria-label="Machines" className="flex flex-col gap-3.5">
+            {machines.machines.map((m) => (
+              <li key={m.id} className="min-w-0">
+                <MachineScope machine={m}>
+                  {connectionOnly(m) ? <GrantedMachinePanel machine={m} /> : <MachinePanel machine={m} machines={machines.machines} />}
+                </MachineScope>
+              </li>
+            ))}
+          </ul>
+        )}
       </QueryState>
       <Hint>
         Workers run <code className="font-mono text-fg">{cli} worker</code> and connect out to the main machine. Harness credentials stay on each machine.
@@ -47,12 +58,42 @@ export function MachinePanels() {
 
 const connectionCount = (n: number) => `${n} connection${n === 1 ? "" : "s"}`;
 
+/** The owner and how the viewer has access (Teams v1): neutral mono metadata under the machine's name. */
+function MachineAccessLine({ machine }: { machine: Machine }) {
+  const line = machineAccessLine(machine);
+  return line === null ? null : <p className="min-w-0 font-mono text-meta wrap-anywhere text-muted">{line}</p>;
+}
+
+/**
+ * A machine reached only through connection grants (Teams v1): its name, reachability and the permitted connections.
+ * No inventory, version, setup, Add connection, owner actions or sharing, and no harness setup reads.
+ */
+function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
+  return (
+    <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
+      <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
+          <Chip tone={m.online ? "ok" : "idle"} dot className="shrink-0">{m.online ? "online" : machineStatusLabel(m.status)}</Chip>
+          <Meta>{machineRole(m)}</Meta>
+        </div>
+        <MachineAccessLine machine={m} />
+      </div>
+      <GrantedConnectionRows machine={m} />
+    </section>
+  );
+}
+
 function MachinePanel({ machine: m, machines }: { machine: Machine; machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
   const connections = useMachineConnections(m, machines);
   const [mode, setMode] = useState<"view" | "rename" | "remove">("view");
   const [manage, setManage] = useState<ManageTarget | null>(null);
+  const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const remove = useRemoveMachine();
+  // Teams v1: owner actions are the owner's; a machine grantee sets up and adds connections only.
+  const owner = ownsMachine(m);
+  const share = sharesMachine(m);
   const remote = m.kind === "remote";
   const role = machineRole(m);
   // Usage counts come from GET /connections (which lists only connections this server can reach); unknown ones show none.
@@ -61,7 +102,8 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
   // A minute is the finest step the time offline shows; only an offline worker needs the clock.
   const now = useNow(60_000, m.status === "offline");
   const presence = machinePresence(m, now);
-  const offline = offlineGuide(m, now);
+  // Bringing the worker back happens on its owner's computer.
+  const offline = owner ? offlineGuide(m, now) : null;
   const askRemove = () => {
     remove.reset();
     setMode("remove");
@@ -88,10 +130,17 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
             </div>
             <div className="flex flex-wrap items-center gap-1.5 max-md:w-full">
               <Meta small className="tabular max-md:order-last max-md:ml-auto md:mr-1.5">{connectionCount(connectedRows(connections.rows).length)}</Meta>
-              <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
-                Rename
-              </Button>
-              {remote ? (
+              {share ? (
+                <Button small variant="ghost" className="max-md:h-11" data-focus-return={`share:${m.id}`} onClick={() => setSharing({ kind: "machine" })} aria-label={`Share ${m.label}`}>
+                  Share
+                </Button>
+              ) : null}
+              {owner ? (
+                <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
+                  Rename
+                </Button>
+              ) : null}
+              {remote && owner ? (
                 <Button
                   small
                   variant="danger"
@@ -121,12 +170,15 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
             ))}
           </ConfirmInline>
         ) : null}
+        <MachineAccessLine machine={m} />
         {alert === null ? null : <Hint className="wrap-anywhere"><MachineText text={alert} machine={m.label} /></Hint>}
         {offline === null ? null : <OfflineGuideView key={`${m.id}:${offline.kind}`} guide={offline} machine={m.label} onRemove={mode === "remove" ? null : askRemove} />}
       </div>
-      <ConnectionRowList machine={m} connections={connections} onManage={setManage} />
-      {remote && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
+      <ConnectionRowList machine={m} connections={connections} onManage={setManage}
+        onShare={share ? (c) => setSharing({ kind: "connection", id: c.id, name: c.name }) : undefined} />
+      {remote && owner && m.update !== null ? <MachineUpdateRow machine={m} /> : null}
       {manage === null ? null : <ManageDrawer machine={m} target={manage} onClose={() => setManage(null)} />}
+      {sharing === null ? null : <ShareDrawer machine={m} target={sharing} onClose={() => setSharing(null)} onOpenMachine={() => setSharing({ kind: "machine" })} />}
     </section>
   );
 }
@@ -370,7 +422,7 @@ export function AddMachineDrawer({ onClose }: { onClose: () => void }) {
           }}
         />
       ) : (
-        <PairingView pairing={pairing} repair={repairing} status={status.data} phase={phase} now={now} />
+        <PairingView pairing={pairing} repair={repairing} status={status.data} phase={phase} now={now} gone={gone} />
       )}
     </Drawer>
   );
@@ -406,6 +458,7 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
       .then((p) => onCreated(p, repaired === undefined ? null : label.trim() || repaired.label), (err: unknown) => setError(err))
       .finally(() => setBusy(false));
   };
+  const team = useActiveTeam()?.team.name ?? null;
   const needsPublicURL = error instanceof ApiError && error.code === "public_url_required";
   const stillJoined = error instanceof ApiError && error.code === "machine_active";
   return (
@@ -449,6 +502,9 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
           <code className="font-mono text-detail">stage worker join</code> on the machine to add. A machine that left and joins again from the
           same host gets its id and tasks back.
         </p>
+      )}
+      {team === null ? null : (
+        <Hint>{pairingTeamHint(team)}</Hint>
       )}
       <Field label="Name" hint={repair ? "Optional. Empty = keeps its name." : "Optional. Empty = the name its worker suggests."}>
         {(fieldId) => (
@@ -530,6 +586,7 @@ function PairingView({
   status,
   phase,
   now,
+  gone,
 }: {
   pairing: MachinePairing;
   /** The name of the removed machine the code re-pairs (null: it adds a new machine). */
@@ -537,8 +594,11 @@ function PairingView({
   status: PairingStatus | undefined;
   phase: PairingStatus["state"];
   now: number;
+  /** The server no longer knows the code here: revoked, pruned, or issued in another team. */
+  gone: boolean;
 }) {
   const qc = useQueryClient();
+  const team = useActiveTeam()?.team.name ?? null;
   const { machines } = useMachines();
   const joinedId = status?.machineId ?? null;
   useEffect(() => {
@@ -561,6 +621,7 @@ function PairingView({
             note={repair !== null ? `re-pairs ${repair} · one use` : pairing.label === "" ? "created · one use" : `created for ${pairing.label} · one use`}
             machine={named ?? undefined}
           />
+          {team === null ? null : <Step label="team" status="idle" note={`joins ${team}`} />}
           <Step
             label="worker"
             status={phase === "waiting" ? "active" : phase === "joined" ? "ok" : "bad"}
@@ -606,7 +667,9 @@ function PairingView({
           <StartStep steps={steps} />
         </>
       ) : null}
-      {phase === "expired" ? <Muted>The link was not used in time. Create a new link to try again.</Muted> : null}
+      {phase === "expired" ? (
+        <Muted>{pairingEndedText(gone, team)}</Muted>
+      ) : null}
     </div>
   );
 }

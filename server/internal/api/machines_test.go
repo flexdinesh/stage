@@ -683,6 +683,93 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.alice, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 }
 
+// Access names the owner to everyone who sees a machine or connection and
+// summarizes direct grants for the owner only (#906). Losing the last grant
+// removes the connection from every list, and a default set while it was
+// usable is no longer served or accepted.
+func TestTeamsAccessOwnerAndSharing(t *testing.T) {
+	se := newSharingEnv(t)
+	m := fmt.Sprintf("/api/machines/%d", se.machine)
+	c1 := fmt.Sprintf("/api/connections/%d", se.c1)
+	connections := func(cookie string) map[int64]map[string]any {
+		var list struct{ Connections []map[string]any }
+		se.do(t, call{method: "GET", path: "/api/connections", cookie: cookie}, 200, &list)
+		out := map[int64]map[string]any{}
+		for _, c := range list.Connections {
+			out[int64(c["id"].(float64))] = c
+		}
+		return out
+	}
+	access := func(v map[string]any) map[string]any {
+		a, _ := v["access"].(map[string]any)
+		return a
+	}
+	owner := func(v map[string]any) string {
+		o, _ := access(v)["owner"].(map[string]any)
+		return fmt.Sprint(o["userId"], " ", o["displayName"])
+	}
+	want := fmt.Sprintf("%d Person", se.aliceID)
+
+	c2 := fmt.Sprintf("/api/connections/%d", se.c2)
+
+	// Private: the owner sees an empty summary.
+	alice := se.machines(t, se.alice)[se.machine]
+	if a := access(alice); owner(alice) != want || fmt.Sprint(a["shared"]) != "map[members:0 team:false]" {
+		t.Fatalf("owner machine access = %v", a)
+	}
+
+	// Bob gets c1 and c2 directly, the team gets the machine.
+	var c1Grant, teamGrant struct{ ID int64 }
+	member := fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, se.bobID)
+	se.do(t, call{method: "PUT", path: c1 + "/grants", body: member, cookie: se.alice}, 201, &c1Grant)
+	se.do(t, call{method: "PUT", path: c2 + "/grants", body: member, cookie: se.alice}, 201, nil)
+	se.do(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, cookie: se.alice}, 201, &teamGrant)
+	if a := access(se.machines(t, se.alice)[se.machine]); fmt.Sprint(a["shared"]) != "map[members:0 team:true]" {
+		t.Fatalf("owner machine summary = %v", a)
+	}
+	// /api/connections lists an active connection only once it runs; retire
+	// c2 to read its record.
+	if err := se.store.WriteResources(t.Context(), func(tx db.ResourceTx) error { return tx.Connections().Retire(t.Context(), se.c2) }); err != nil {
+		t.Fatal(err)
+	}
+	if c := connections(se.alice)[se.c2]; owner(c) != want || fmt.Sprint(access(c)["shared"]) != "map[members:1 team:false]" {
+		t.Fatalf("owner connection = %v", c)
+	}
+
+	// Grantees learn the owner, never the summary.
+	carol := se.machines(t, se.carol)[se.machine]
+	if owner(carol) != want || access(carol)["shared"] != nil {
+		t.Fatalf("machine grantee access = %v", access(carol))
+	}
+	if c := connections(se.bob)[se.c2]; owner(c) != want || access(c)["shared"] != nil || fmt.Sprint(access(c)["sources"]) != "[machine_team connection_member]" {
+		t.Fatalf("overlapping grantee connection = %v", c)
+	}
+
+	// Removing the team grant: Bob keeps his own connections.
+	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, teamGrant.ID), cookie: se.alice}, 200, nil)
+	bob := se.machines(t, se.bob)[se.machine]
+	if owner(bob) != want || sortedKeys(bob) != "access,connections,id,kind,label,online,status" {
+		t.Fatalf("connection-only machine = %v", bob)
+	}
+	if c := connections(se.bob)[se.c2]; owner(c) != want || fmt.Sprint(access(c)["sources"]) != "[connection_member]" {
+		t.Fatalf("connection-only connection = %v", c)
+	}
+
+	// Bob makes c1 his team default; then that grant goes.
+	se.do(t, call{method: "PUT", path: "/api/preferences/default-connection", body: fmt.Sprintf(`{"connectionId":%d}`, se.c1), cookie: se.bob}, 200, nil)
+	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", c1, c1Grant.ID), cookie: se.alice}, 200, nil)
+	if cs := se.machines(t, se.bob)[se.machine]["connections"].([]any); len(cs) != 0 {
+		t.Fatalf("revoked connection still listed: %v", cs)
+	}
+	var prefs struct{ DefaultConnectionID *int64 }
+	se.do(t, call{method: "GET", path: "/api/preferences", cookie: se.bob}, 200, &prefs)
+	if prefs.DefaultConnectionID != nil {
+		t.Fatalf("stale default served: %d", *prefs.DefaultConnectionID)
+	}
+	se.do(t, call{method: "PUT", path: "/api/preferences/default-connection", body: fmt.Sprintf(`{"connectionId":%d}`, se.c1), cookie: se.bob}, 400, nil)
+	se.do(t, call{method: "GET", path: c1 + "/workspaces", cookie: se.bob}, 404, nil)
+}
+
 // A legacy server and personal mode have no sharing routes and no access
 // fields: machines read as before.
 func TestSharingAbsentOnLegacyAndPersonal(t *testing.T) {

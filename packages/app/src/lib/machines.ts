@@ -77,6 +77,20 @@ export function pairingPhase(status: Pick<PairingStatus, "state"> | undefined, e
   return Date.parse(expiresAt) <= now ? "expired" : "waiting";
 }
 
+/**
+ * Why an expired pairing link can't be used. `gone`: the server no longer knows the code in this team (revoked,
+ * pruned, or created in another team: Teams v1 codes are team-bound, docs/api.md "Worker registrations").
+ */
+export function pairingEndedText(gone: boolean, team: string | null): string {
+  if (!gone) return "The link was not used in time. Create a new link to try again.";
+  return `This link no longer works${team === null ? "" : ` in ${team}`}: it was revoked, expired, or created in another team. Create a new link to try again.`;
+}
+
+/** Teams v1: where a pairing puts the machine, and how one computer serves two teams (docs/runtime.md). */
+export function pairingTeamHint(team: string): string {
+  return `It joins ${team} as yours, private until you share it. A computer already paired with another team joins again as a separate machine: run each team's worker under its own OS account.`;
+}
+
 /** A machine's connection in the remove confirmation; usage counts when GET /connections lists it. */
 export type RemovedConnection = Pick<HarnessConnection, "harness" | "label"> & Partial<Pick<HarnessConnection, "tasks" | "bindings">>;
 

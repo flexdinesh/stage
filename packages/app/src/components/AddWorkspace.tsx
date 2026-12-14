@@ -10,6 +10,7 @@ import {
   addConnection, addFailure, addRequest, canSubmit, mintRequestId, nextRequestKey, pickSource, requestSignature,
   sourceControl, sourceFields, type AddConnection, type RequestKey,
 } from "../lib/workspaceAdd.ts";
+import { configuresConnection } from "../lib/sharing.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
@@ -31,9 +32,10 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const { machines } = useMachines();
   const refresh = useInvalidateProjects();
   const { availability } = useConnectionAvailability();
-  // Adding asks the harness now: only connections that run now (a broken or offline one can't answer).
+  // Adding asks the harness now: only connections that run now (a broken or offline one can't answer). Teams v1: and
+  // that the caller may configure (owner or machine grant); a connection grant permits starting work only.
   const candidates = harnesses.activeList.filter((c) =>
-    (fixedConnection === undefined || c.id === fixedConnection) && availability(c).kind === "runnable");
+    (fixedConnection === undefined || c.id === fixedConnection) && configuresConnection(c) && availability(c).kind === "runnable");
   const reads = useQueries({
     queries: (harnesses.loaded ? candidates : NO_CONNECTIONS).map((c) => ({
       ...connectionCapabilityOptions(api, c.id),

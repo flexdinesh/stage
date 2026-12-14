@@ -16,6 +16,7 @@ import { availableSetupActions } from "../lib/connectionSetup.ts";
 import { isDisconnected, removeConnectionPrompt, usageText } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { machineSetupAlert, machineStatusLabel } from "../lib/machines.ts";
+import { connectionAccessLine, ownsConnection, ownsMachine } from "../lib/sharing.ts";
 import { POLL } from "../lib/polling.ts";
 import { distinctLabel } from "../lib/projectGroups.ts";
 import { inventoryRefreshable } from "../lib/workspaceInventory.ts";
@@ -92,13 +93,56 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
   );
 }
 
-/** The machine's connection rows, then Add connection; a live machine without any offers a Connect button per harness it can add. */
-export function ConnectionRowList({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
+/** What Share opens: one connection of the machine. */
+export type ShareConnection = { id: number; name: string };
+
+/**
+ * The machine's connection rows, then Add connection; a live machine without any offers a Connect button per harness
+ * it can add. `onShare` (Teams v1, the owner) puts Share on each row.
+ */
+export function ConnectionRowList({ machine, connections, onManage, onShare }: {
+  machine: Machine;
+  connections: ReturnType<typeof useMachineConnections>;
+  onManage: (t: ManageTarget) => void;
+  onShare?: ((c: ShareConnection) => void) | undefined;
+}) {
   return (
     <>
-      <ConnectionRowItems machine={machine} connections={connections} onManage={onManage} />
+      <ConnectionRowItems machine={machine} connections={connections} onManage={onManage} onShare={onShare} />
       <AddConnectionRow machine={machine} connections={connections} onPick={onManage} />
     </>
+  );
+}
+
+/**
+ * A machine reached only through connection grants (Teams v1): the permitted connections, read-only. No setup,
+ * descriptors, inventory, Manage or Share: none of them are the recipient's.
+ */
+export function GrantedConnectionRows({ machine }: { machine: Machine }) {
+  const harnesses = useHarnesses();
+  const defaultId = usePreferences().data?.defaultConnectionId ?? null;
+  const targetId = useTargetConnection();
+  if (machine.connections.length === 0) return <Hint className="px-3 py-2">No connections shared with you here.</Hint>;
+  const offline = machine.status === "offline";
+  return (
+    <RowList label={`${machine.label} connections`}>
+      {machine.connections.map((c) => {
+        const known = harnesses.connection(c.id);
+        return (
+          <ConnectionRowTarget key={c.id} value={{ id: c.id, targeted: c.id === targetId, access: connectionAccessLine(known, machine), owner: false }}>
+            <ConnectionRow
+              kind={c.harness}
+              name={harnesses.kindName(c.harness)}
+              machine={machine}
+              detail={offline ? <MachineText text={`waiting for ${machine.label}`} machine={machine.label} /> : c.label}
+              chip={machineLive(machine) ? null : { tone: "idle", label: machineStatusLabel(machine.status) }}
+              disconnect={null}
+              isDefault={c.id === defaultId}
+            />
+          </ConnectionRowTarget>
+        );
+      })}
+    </RowList>
   );
 }
 
@@ -154,9 +198,16 @@ export function useTargetConnection(): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
-function ConnectionRowItems({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
+function ConnectionRowItems({ machine, connections, onManage, onShare }: {
+  machine: Machine;
+  connections: ReturnType<typeof useMachineConnections>;
+  onManage: (t: ManageTarget) => void;
+  onShare: ((c: ShareConnection) => void) | undefined;
+}) {
   const defaultId = usePreferences().data?.defaultConnectionId ?? null;
   const targetId = useTargetConnection();
+  const harnesses = useHarnesses();
+  const owner = ownsMachine(machine);
   if (connections.rows.length === 0) {
     if (!connections.live) return <Hint className="px-3 py-2">No harness connections.</Hint>;
     return <EmptyMachine machine={machine} connections={connections} onManage={onManage} />;
@@ -179,7 +230,13 @@ function ConnectionRowItems({ machine, connections, onManage }: { machine: Machi
   return (
     <RowList label={`${machine.label} connections`}>
       {connections.rows.map((r) => (
-        <ConnectionRowTarget key={r.id} value={{ id: r.id, targeted: r.id === targetId }}>{row(r)}</ConnectionRowTarget>
+        <ConnectionRowTarget key={r.id} value={{
+          id: r.id,
+          targeted: r.id === targetId,
+          access: connectionAccessLine(harnesses.connection(r.id), machine),
+          onShare: onShare === undefined ? undefined : () => onShare({ id: r.id, name: harnesses.kindName(r.harness) }),
+          owner,
+        }}>{row(r)}</ConnectionRowTarget>
       ))}
     </RowList>
   );
@@ -432,7 +489,8 @@ function RemoveConnection({ connection, machine, onRemoved, children }: {
 
 export function PreviousConnections({ machines }: { machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
-  const previous = harnesses.list.filter((connection) => !connection.active && connection.forgottenAt === null);
+  // Removing one is the owner's (Teams v1): a grantee's replaced connections are not theirs to tidy.
+  const previous = harnesses.list.filter((connection) => !connection.active && connection.forgottenAt === null && ownsConnection(connection));
   const targetId = useTargetConnection();
   if (previous.length === 0) return null;
   return (

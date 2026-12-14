@@ -19,8 +19,17 @@ export function MachineScope({ machine, children }: { machine: Pick<Machine, "id
   return <HarnessScopeProvider scope={scope}>{children}</HarnessScopeProvider>;
 }
 
-/** The connection a row shows, and whether a link targets it (Settings › Connections ?connection=id). */
-export const ConnectionRowTarget = createContext<{ id: number; targeted: boolean } | null>(null);
+/**
+ * The connection a row shows and whether a link targets it (Settings › Connections ?connection=id). Teams v1 adds the
+ * viewer's access: its neutral owner line, Share for the owner, and whether owner actions (Disconnect) apply.
+ */
+export const ConnectionRowTarget = createContext<{
+  id: number;
+  targeted: boolean;
+  access?: string | null;
+  onShare?: (() => void) | undefined;
+  owner?: boolean;
+} | null>(null);
 
 /** Outlines the targeted row (ink, so it reads on any state) until the page is used. */
 export const targetedRowClass = "shadow-[inset_0_0_0_2px_var(--fg)]";
@@ -34,7 +43,7 @@ export function ConnectionRow({
   chip,
   onManage,
   manageLabel = "Manage",
-  disconnect,
+  disconnect: disconnectAction,
   isDefault,
   overflow,
 }: {
@@ -58,8 +67,12 @@ export function ConnectionRow({
   const trigger = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLLIElement>(null);
   const statusDescription = useId();
-  const action = disconnect?.label ?? "Disconnect";
   const target = useContext(ConnectionRowTarget);
+  // Disconnect is the owner's (Teams v1); a machine grantee configures but never disconnects.
+  const disconnect = target?.owner === false ? null : disconnectAction;
+  const action = disconnect?.label ?? "Disconnect";
+  const onShare = target?.onShare;
+  const accessLine = target?.access ?? null;
   const targeted = target?.targeted === true;
   useEffect(() => {
     if (targeted) row.current?.scrollIntoView({ block: "center" });
@@ -72,13 +85,20 @@ export function ConnectionRow({
       {chip.label}
     </Chip>
   );
-  const title = (
+  const nameLine = (
     <span className="flex min-w-0 items-center gap-x-2">
       <HarnessMark kind={kind} size={14} label={false} />
       <span className="min-w-0 text-body font-medium text-fg wrap-anywhere">{name}</span>
       {isDefault ? <Chip className="shrink-0" title="New tasks start on this connection">default</Chip> : null}
     </span>
   );
+  const title = accessLine === null ? nameLine : (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      {nameLine}
+      <span className="min-w-0 font-mono text-meta wrap-anywhere text-muted">{accessLine}</span>
+    </span>
+  );
+  const shareName = `Share ${name} on ${machine.label}`;
   const reason = detail ? <span className="min-w-0 font-mono text-meta wrap-anywhere text-muted">{detail}</span> : null;
   const manageName = `${primaryLabel} ${name} on ${machine.label}`;
   return (
@@ -99,12 +119,14 @@ export function ConnectionRow({
               <span className="mt-0.5 text-muted"><IconStep /></span>
             </RowButton>
           )}
+          {onShare === undefined ? null : <Button small variant="ghost" className="mt-1 h-11 shrink-0" onClick={onShare} data-focus-return={`share:${machine.id}:${name}`} aria-label={shareName}>Share</Button>}
         </div>
         <div className="grid min-h-control min-w-0 flex-1 grid-cols-[minmax(8rem,12rem)_8rem_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pl-3 max-md:hidden">
           {title}
           {state ?? <span />}
           {reason ?? <span />}
           <div className="flex items-center gap-1.5">
+            {onShare === undefined ? null : <Button small variant="ghost" onClick={onShare} data-focus-return={`share:${machine.id}:${name}`} aria-label={shareName}>Share</Button>}
             {onManage === undefined ? null : <Button small variant={fix ? "primary" : "secondary"} onClick={onManage} data-focus-return={`connection:${machine.id}:${name}`} aria-label={manageName}>{primaryLabel}</Button>}
             {disconnect === null ? null : (
               <Button ref={trigger} small variant="danger" aria-expanded={confirm} aria-label={`${action} ${name} on ${machine.label}`}

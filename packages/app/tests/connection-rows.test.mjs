@@ -175,3 +175,26 @@ test("automatic setup failures name only affected harnesses without claiming the
   assert.equal(emptyConnectionsHint(studio, false, [], ["T3", "OpenCode"]), "Automatic setup for T3 and OpenCode is unavailable on studio. Use Add connection to pair manually.");
   assert.equal(emptyConnectionsHint(main, false, [], ["OpenCode"]), "Automatic setup for OpenCode is unavailable on deebox. Use Add connection to pair manually.");
 });
+
+test("Teams: a connection-only recipient's rows are its granted connections, read as set up; owner rows hide from grantees' Previous connections", async () => {
+  const { fullConnection, ownsConnection } = await import("../src/lib/sharing.ts");
+  const granted = fullConnection({ id: 11, machineId: 4, harness: "codex", label: "env", active: true, configured: true, retiredAt: null,
+    access: { use: true, configure: false, sources: ["connection_member"] } });
+  const lookup = (id) => (id === 11 ? granted : undefined);
+  assert.deepEqual(connectionRows({ connections: [{ id: 11, harness: "codex", label: "env" }] }, lookup), [{ id: 11, harness: "codex", label: "env", disconnected: false }]);
+  assert.equal(ownsConnection(granted), false);
+  assert.equal(ownsConnection({ ...granted, access: { ...granted.access, sources: ["owner"] } }), true);
+});
+
+test("Teams: one laptop paired with two teams is two machines, each listed only in its own team", () => {
+  const red = { id: 4, label: "laptop", kind: "remote", connections: [{ id: 11, harness: "codex", label: "" }] };
+  const blue = { id: 9, label: "laptop", kind: "remote", connections: [{ id: 21, harness: "codex", label: "" }] };
+  // Each team's GET /api/machines returns its own registration; nothing in one team's rows names the other.
+  assert.deepEqual(connectionRows(red, unknown).map((r) => r.id), [11]);
+  assert.deepEqual(connectionRows(blue, unknown).map((r) => r.id), [21]);
+  assert.deepEqual(connectedElsewhere([red], red.id, unknown, "codex"), [], "another team's laptop never counts as connected elsewhere");
+});
+
+function unknown() {
+  return undefined;
+}

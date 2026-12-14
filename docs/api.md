@@ -553,6 +553,12 @@ as do `workspaces` and `directories` ([team catalog](#team-catalog), #895);
   configuration.
 - `sources` are `owner`, `machine_team`, `machine_member`,
   `connection_team` and `connection_member`.
+- Both `access` objects carry `owner: {userId, displayName}`, the
+  registration's owner, to everyone who sees the resource (minimal views
+  included). For the owner in person only, `shared: {team, members}`
+  summarizes the resource's own grants (a whole-team grant, and the number
+  of member grants; a connection's excludes its machine's); it is absent
+  for everyone else (#906).
 - `GET /api/machines/removed` lists only the caller's own machines.
 - Requirements:
   - Owner: `PATCH` and `DELETE /api/machines/{id}`, `POST
@@ -572,6 +578,15 @@ as do `workspaces` and `directories` ([team catalog](#team-catalog), #895);
   resource_forbidden` when it is visible but the caller lacks the right.
 - A worker-gateway machine agent sees and reads only its own registration
   (`403` otherwise) and never mutates.
+
+**Shared app (#906).** Settings › Connections and project workspace rows
+show the owner and the caller's effective access from `access`; the owner
+shares and revokes through the grant routes above (subject only, never
+`/api/admin`). Minimal machine and connection views are filled with empty
+defaults and offer no setup or owner actions. A revoke `409
+revocation_disposition_required` leaves the grant in place; the in-flight
+run choice is #900/#908. Pairing names the active team, and a code from
+another team reads as ended.
 
 ### Worker registrations
 

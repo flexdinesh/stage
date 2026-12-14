@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { keys, useDestinations, useInvalidateProjects, useProject } from "../api/queries.ts";
 import type { GroupWorkspace, ProjectGroup } from "../api/types.ts";
 import { canRunProjectActions, groupWorkspaceBlocked } from "../lib/projectGroups.ts";
+import { connectionAccessLine } from "../lib/sharing.ts";
+import { useActiveTeam } from "./access/SessionContext.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddWorkspaceDrawer } from "./AddWorkspace.tsx";
 import { DeclaredActions } from "./DeclaredActions.tsx";
@@ -18,6 +20,7 @@ export function ProjectGroupWorkspaces({ group, connections }: {
   connections: WorkspaceConnections;
 }) {
   const destinations = useDestinations();
+  const inTeam = useActiveTeam() !== null;
   const [action, setAction] = useState<MembershipAction | null>(null);
   const closeMembership = useCallback(() => setAction(null), []);
   const [adding, setAdding] = useState(false);
@@ -33,7 +36,13 @@ export function ProjectGroupWorkspaces({ group, connections }: {
         {feedback === null ? null : <p ref={feedbackLine} tabIndex={-1} role="status" className="border-b border-line px-3 py-2 text-small wrap-anywhere">
           {feedback === "added" ? "Workspace added." : <>Workspace moved to <TextLink to={`/projects/${feedback.moved.id}`}>{feedback.moved.title}</TextLink>.</>}
         </p>}
-        {group.members.length === 0 ? <EmptyState inset>No workspaces in this project. Recorded work stays here.</EmptyState> : (
+        {group.members.length === 0 ? (
+          <EmptyState inset>
+            {inTeam
+              ? "No workspaces you can use in this project. Its work stays here; a teammate can share a machine or connection that has one."
+              : "No workspaces in this project. Recorded work stays here."}
+          </EmptyState>
+        ) : (
           <RowList>
             {group.members.map((workspace) => (
               <GroupWorkspaceRow key={workspace.workspaceId} group={group} workspace={workspace} connections={connections}
@@ -84,6 +93,9 @@ function GroupWorkspaceRow({ group, workspace, connections, actions, onMove }: {
   const path = groupWorkspaceLocation(workspace);
   const blocked = groupWorkspaceBlocked(workspace);
   const [open, setOpen] = useState(blocked !== null);
+  // Teams v1: who owns the destination and how the viewer reaches it (the server lists only usable rows).
+  const connection = connections.harnesses.connection(workspace.connectionId);
+  const access = connectionAccessLine(connection, connections.machines.machines.find((m) => m.id === workspace.machineId));
   const panelId = useId();
   const showTitle = workspace.title !== "" && workspace.title.toLocaleLowerCase() !== group.title.toLocaleLowerCase();
   return (
@@ -94,6 +106,7 @@ function GroupWorkspaceRow({ group, workspace, connections, actions, onMove }: {
           <GroupWorkspacePlace workspace={workspace} connections={connections} />
           <GroupWorkspaceState workspace={workspace} connections={connections} />
         </div>
+        {access === null ? null : <span className="min-w-0 font-mono text-meta wrap-anywhere text-muted">{access}</span>}
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <code className="min-w-0 wrap-anywhere text-meta text-muted">{path}</code>
           <CopyButton text={path} label="Copy" accessibleLabel={`Copy ${path} on ${site}`} variant="ghost" />

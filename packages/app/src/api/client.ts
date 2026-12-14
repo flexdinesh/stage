@@ -3,6 +3,7 @@ import type {
   IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
   Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
+  AccessLoss, Grant, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, MinimalConnection, MinimalMachine,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
   CompletionPreview,
   AcceptanceRequest,
@@ -82,19 +83,23 @@ import type {
   WorkspaceInventory,
 } from "./types.ts";
 import type { Transport } from "../platform/index.ts";
+import { fullConnection, fullMachine } from "../lib/sharing.ts";
 
 /** Non-2xx API response; `message` is the server's `{ error }` text, `code` its optional reason. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | null;
   readonly preview: unknown;
+  /** The whole error body (unchecked), for codes that carry more than a message (`affectedRuns`). */
+  readonly details: unknown;
 
-  constructor(status: number, message: string, code: string | null = null, preview?: unknown) {
+  constructor(status: number, message: string, code: string | null = null, preview?: unknown, details: unknown = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.preview = preview;
+    this.details = details;
   }
 }
 
@@ -157,6 +162,8 @@ const patch = (body: unknown): RequestOptions => ({ method: "PATCH", body });
 const put = (body: unknown): RequestOptions => ({ method: "PUT", body });
 const del: RequestOptions = { method: "DELETE" };
 
+const grantBase = (kind: GrantResourceKind, id: number) => (kind === "machine" ? `/machines/${id}` : `/connections/${id}`);
+
 const harnessPath = (kind: Harness, rest: string) => `/harnesses/${encodeURIComponent(kind)}${rest}`;
 
 type Fetch = <T>(path: string, init?: RequestOptions) => Promise<T>;
@@ -202,7 +209,7 @@ export function createApi(transport: Transport) {
       const body: unknown = await res.json().catch(() => null);
       const code = errorCode(body);
       const preview = code === "preview_changed" && typeof body === "object" && body !== null && "preview" in body ? body.preview : undefined;
-      throw new ApiError(res.status, errorMessage(body, `${res.status} ${res.statusText}`), code, preview);
+      throw new ApiError(res.status, errorMessage(body, `${res.status} ${res.statusText}`), code, preview, body);
     }
     return res;
   }
@@ -282,9 +289,27 @@ export function createApi(transport: Transport) {
     ...harnessCalls(apiFetch, ""),
     /** A remote machine's harness setup, driven through its worker. */
     forMachine: (id: number): HarnessApi => harnessCalls(apiFetch, `/machines/${id}`),
-    connections: () => apiFetch<{connections: HarnessConnection[]}>("/connections"),
-    /** Machines not removed, local (id 1) first. */
-    machines: () => apiFetch<{machines: Machine[]}>("/machines"),
+    /** Teams v1: only usable connections, each with `access`; a use-only one is minimal (filled in, lib/sharing.ts). */
+    connections: () =>
+      apiFetch<{connections: (HarnessConnection | MinimalConnection)[]}>("/connections").then((r) => ({ connections: r.connections.map(fullConnection) })),
+    /** Machines not removed, local (id 1) first. Teams v1: only those the caller owns or holds a grant on, each with `access`. */
+    machines: () => apiFetch<{machines: (Machine | MinimalMachine)[]}>("/machines").then((r) => ({ machines: r.machines.map(fullMachine) })),
+    /** Teams v1 sharing (owner in person): a machine's or connection's own grants. 403 sharing_forbidden for grantees. */
+    grants: (kind: GrantResourceKind, id: number) => apiFetch<GrantList>(`${grantBase(kind, id)}/grants`),
+    /** Members the owner can share with (IDs and display names only). */
+    grantRecipients: (kind: GrantResourceKind, id: number) => apiFetch<{recipients: GrantRecipient[]}>(`${grantBase(kind, id)}/grants/recipients`),
+    /** 201 added, 200 an identical grant exists; 409 connection_retired. */
+    putGrant: async (kind: GrantResourceKind, id: number, subject: GrantSubject): Promise<{grant: Grant; created: boolean}> => {
+      const res = await request(`${grantBase(kind, id)}/grants`, put({ subject: subject.kind === "team" ? { kind: "team" } : { kind: "member", userId: subject.userId } }));
+      const grant: Grant = await res.json();
+      return { grant, created: res.status === 201 };
+    },
+    /**
+     * No disposition: active runs that would lose access answer 409 revocation_disposition_required (`affectedRuns` in
+     * ApiError.details) and nothing changes. The run choice belongs to the session UI.
+     */
+    revokeGrant: (kind: GrantResourceKind, id: number, grantId: number) =>
+      apiFetch<{accessLoss: AccessLoss}>(`${grantBase(kind, id)}/grants/${grantId}`, del),
     /** 400 blank or over 100 characters; 404 unknown or removed. */
     renameMachine: (id: number, label: string) => apiFetch<Machine>(`/machines/${id}`, patch({label})),
     /** A remote machine's worker update policy (409 `local_machine` for machine 1). */
