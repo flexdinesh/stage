@@ -11,6 +11,9 @@ import (
 )
 
 func (s *server) runSync(w http.ResponseWriter, r *http.Request) error {
+	if _, ok := db.WorkViewerFrom(r.Context()); ok {
+		return s.runTeamSync(w, r)
+	}
 	// An unconfigured connection is skipped once another one is configured,
 	// so a fresh server with one harness set up syncs only that one.
 	var skip []int64
@@ -27,6 +30,46 @@ func (s *server) runSync(w http.ResponseWriter, r *http.Request) error {
 		skip = nil
 	}
 	res, err := s.Engine.Discovery.FullSync(r.Context(), skip...)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+// runTeamSync is POST /api/sync on a Teams request (#895): it enumerates the
+// team's connections the caller may use first, probes only their
+// connectors, and refreshes only them. Other teams' and unshared
+// connections are never touched.
+func (s *server) runTeamSync(w http.ResponseWriter, r *http.Request) error {
+	use, err := s.Store.TeamConnectionUse(r.Context())
+	if err != nil {
+		return err
+	}
+	usable := map[int64]bool{}
+	for _, id := range use.IDs() {
+		usable[id] = true
+	}
+	skip := map[int64]bool{}
+	configured := false
+	s.connectors().Each(func(machine int64, d harness.Descriptor, c harness.Connector) {
+		if !usable[s.Store.ActiveID(machine, d.Kind)] {
+			return
+		}
+		sum := c.Summary(r.Context())
+		if sum.Configured {
+			configured = true
+		} else if sum.ConnectionID != 0 {
+			skip[sum.ConnectionID] = true
+		}
+	})
+	var only []int64
+	for _, id := range use.IDs() {
+		if !configured || !skip[id] {
+			only = append(only, id)
+		}
+	}
+	res, err := s.Engine.Discovery.FullSyncOnly(r.Context(), only)
 	if err != nil {
 		return err
 	}

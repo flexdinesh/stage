@@ -44,6 +44,21 @@ membership and preview and confirm edits. A catalog project can appear in
 the group list without an equivalent legacy project listing. A project
 with recorded work can have no current workspace members.
 
+### Teams
+
+On a Teams v1 server ([ADR 0033](adr/0033-teams-v1.md), #895) grouping
+runs inside one team: the same repo on several machines of a team joins
+one group, and identical remotes or external IDs in two teams stay two
+groups. A connection's evidence belongs to its machine registration's
+team, stored with the connection; a background refresh resolves that team
+in its commit, never a request's selection. Members see a team's manual
+and used projects, and groups with a workspace on a connection they may
+use; unshared inventory stays out of team responses, including paths.
+Group edits, workspace adds and sync are limited the same way, and a
+disconnected machine leaves its projects and history behind. Discovery
+state and harness settings stay per connection and per registration. See
+[team catalog](api.md#team-catalog).
+
 ## Workspace evidence (07)
 
 Each inventory row identifies a workspace by connection, external ID and reported path. The path may be empty. Stage stores the latest usable evidence on that row, with its source and time. Rows carried forward from before the migration retain their old evidence until refreshed.

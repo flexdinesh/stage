@@ -162,16 +162,18 @@ func TestTeamsRequestScope(t *testing.T) {
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: owner, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: fmt.Sprintf("/api/teams/%d/members", red.ID), cookie: owner}, 403, "team_forbidden")
 
-	// Ada (Red only): her sole team is Red, which no product route serves
-	// until its slice converts it.
+	// Ada (Red only): her sole team is Red, which converted routes (the
+	// team catalog, #895) serve and unconverted ones refuse.
 	if got := te.do(t, call{method: "GET", path: fmt.Sprintf("/api/teams/%d", red.ID), cookie: ada}, 200, nil); got["name"] != "Red" || got["role"] != "admin" {
 		t.Fatalf("Ada checks Red = %v", got)
 	}
 	if got := te.do(t, call{method: "GET", path: "/api/me", cookie: ada}, 200, nil); got["instanceAdmin"] != false {
 		t.Fatalf("Ada /api/me = %v", got)
 	}
-	te.code(t, call{method: "GET", path: "/api/projects", cookie: ada}, 403, "team_forbidden")
-	te.code(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada}, 200, nil)
+	te.code(t, call{method: "GET", path: "/api/machines", cookie: ada}, 403, "team_forbidden")
+	te.do(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(red.ID)}}, 200, nil)
+	te.code(t, call{method: "GET", path: "/api/machines", cookie: ada, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: ada, headers: [][2]string{team(def)}}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: fmt.Sprintf("/api/teams/%d", def), cookie: ada}, 403, "team_forbidden")
 	te.code(t, call{method: "GET", path: "/api/teams/9999", cookie: ada}, 403, "team_forbidden")
@@ -203,7 +205,8 @@ func TestTeamsRequestScope(t *testing.T) {
 	// under the same cookie.
 	te.code(t, call{method: "GET", path: "/api/projects", cookie: bob}, 400, "team_required")
 	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(def)}}, 200, nil)
-	te.code(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
+	te.do(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{team(red.ID)}}, 200, nil)
+	te.code(t, call{method: "GET", path: "/api/machines", cookie: bob, headers: [][2]string{team(red.ID)}}, 403, "team_forbidden")
 	for _, bad := range []string{"abc", "0", "-1", "+1", " 1", "1,2", "01x", "99999999999999999999"} {
 		te.code(t, call{method: "GET", path: "/api/projects", cookie: bob, headers: [][2]string{{api.TeamHeader, bad}}}, 400, "invalid_team")
 	}
@@ -315,8 +318,8 @@ func TestLegacyServerIgnoresTeamSelection(t *testing.T) {
 // Every authorized route declares its audience and, separately, its team
 // class. Only the listed account routes ignore the team, only the ADR's
 // enumerated GETs take the query, only team administration takes the path,
-// and only the team-scoped work routes (#896) and machine and connection
-// sharing (#893) are converted.
+// and only the team-scoped work routes (#896), machine and connection
+// sharing (#893) and the team catalog (#895) are converted.
 func TestRouteTeamClassification(t *testing.T) {
 	te := newTeamsEnv(t, rollout.EnableTeams())
 	routes := api.RouteTeams(*te.deps)
@@ -350,9 +353,15 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/tasks/{id}/journal", "POST /api/tasks/{id}/journal", "GET /api/trees/{id}/journal",
 			"POST /api/trees/{id}/journal", "GET /api/journal/{id}", "POST /api/uploads", "DELETE /api/attachments/{id}",
 			"GET /api/refs/resolve",
+			"GET /api/projects", "POST /api/projects", "GET /api/projects/{id}", "PATCH /api/projects/{id}",
+			"GET /api/project-groups", "GET /api/project-groups/{id}", "POST /api/project-groups/membership", "POST /api/sync",
+			"GET /api/connections/{connectionId}/workspaces", "POST /api/connections/{connectionId}/workspaces",
+			"GET /api/connections/{connectionId}/directories",
+			"GET /api/snippets", "POST /api/snippets", "GET /api/snippets/{id}", "PATCH /api/snippets/{id}", "DELETE /api/snippets/{id}",
+			"GET /api/preferences", "PUT /api/preferences/default-connection",
 		},
-		"query+converted": {"GET /api/attachments/{id}"},
-		"query":           {"GET /api/notifications/stream", "GET /api/projects/{id}/events"},
+		"query+converted": {"GET /api/attachments/{id}", "GET /api/projects/{id}/events"},
+		"query":           {"GET /api/notifications/stream"},
 		"path": {
 			"DELETE /api/admin/teams/{teamId}/first-admin-invitations/{id}", "DELETE /api/teams/{teamId}/invitations/{id}",
 			"DELETE /api/teams/{teamId}/members/{userId}", "GET /api/admin/teams/{teamId}/first-admin-invitations",
@@ -378,7 +387,7 @@ func TestRouteTeamClassification(t *testing.T) {
 			t.Errorf("%s routes =\n%s\nwant\n%s", class, strings.Join(got, "\n"), strings.Join(patterns, "\n"))
 		}
 	}
-	if len(byClass["scoped"]) < 100 {
+	if len(byClass["scoped"]) < 80 {
 		t.Errorf("only %d scoped product routes", len(byClass["scoped"]))
 	}
 }

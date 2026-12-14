@@ -130,12 +130,12 @@ var queryRoutes = map[string]bool{
 	"GET /api/attachments/{id}":     true,
 }
 
-// convertedRoutes are the product routes whose data is team-scoped work
-// (ADR 0033, #896): tasks, trees and schedules, read and changed under the
-// request's work viewer, and their evidence and references (#897). Starts,
-// run control, live sessions, targets and session actions stay unconverted
-// until their slices (#898, #900) and admit only the default team, still
-// behind the visibility guard (workGuard).
+// convertedRoutes are the product routes whose data is team-scoped (ADR
+// 0033): tasks, trees and schedules, read and changed under the request's
+// work viewer (#896), their evidence and references (#897), and the team
+// catalog (#895). Starts, run control, live sessions, targets and session
+// actions stay unconverted until their slices (#898, #900) and admit only
+// the default team, still behind the visibility guard (workGuard).
 var convertedRoutes = map[string]bool{
 	"GET /api/tasks":                         true,
 	"POST /api/tasks":                        true,
@@ -187,6 +187,27 @@ var convertedRoutes = map[string]bool{
 	"GET /api/attachments/{id}":    true,
 	"DELETE /api/attachments/{id}": true,
 	"GET /api/refs/resolve":        true,
+	// Team catalog (#895): projects, groups, inventory, sync, workspace add,
+	// snippets and the team default connection.
+	"GET /api/projects":                               true,
+	"POST /api/projects":                              true,
+	"GET /api/projects/{id}":                          true,
+	"PATCH /api/projects/{id}":                        true,
+	"GET /api/projects/{id}/events":                   true,
+	"GET /api/project-groups":                         true,
+	"GET /api/project-groups/{id}":                    true,
+	"POST /api/project-groups/membership":             true,
+	"POST /api/sync":                                  true,
+	"GET /api/connections/{connectionId}/workspaces":  true,
+	"POST /api/connections/{connectionId}/workspaces": true,
+	"GET /api/connections/{connectionId}/directories": true,
+	"GET /api/snippets":                               true,
+	"POST /api/snippets":                              true,
+	"GET /api/snippets/{id}":                          true,
+	"PATCH /api/snippets/{id}":                        true,
+	"DELETE /api/snippets/{id}":                       true,
+	"GET /api/preferences":                            true,
+	"PUT /api/preferences/default-connection":         true,
 }
 
 // workRouteKind is the work a route's {id} names (tasks, trees, schedules),

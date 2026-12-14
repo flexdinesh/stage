@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -56,8 +57,24 @@ func (e *PreviewChangedError) Unwrap() error {
 	return &ConflictError{Code: "preview_changed", Msg: "The preview changed. Review it again."}
 }
 
+// projectID resolves id (a merged alias resolves) to its surviving project.
+// On a Teams request the project must be in the viewer's team: another
+// team's ID or alias reads as absent, naming only the requested ID.
 func projectID(ctx context.Context, tx store.Tx, id int64) (int64, error) {
-	return tx.Projects().CanonicalID(ctx, id)
+	canonical, err := tx.Projects().CanonicalID(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if v, ok := WorkViewerFrom(ctx); ok {
+		team, err := tx.Scopes().ProjectTeam(ctx, canonical)
+		if errors.Is(err, store.ErrNotFound) || err == nil && team != v.TeamID {
+			return 0, projectNotFound(id)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return canonical, nil
 }
 
 func (s *Store) ProjectID(ctx context.Context, id int64) (int64, error) {
@@ -231,6 +248,9 @@ func (s *Store) SplitProject(ctx context.Context, project, binding int64, title 
 		if err != nil {
 			return SplitResult{}, err
 		}
+		if err := placeProject(ctx, tx, into, src.TeamID); err != nil {
+			return SplitResult{}, err
+		}
 		if err := pr.ApplySplit(ctx, from, into, binding); err != nil {
 			return SplitResult{}, err
 		}
@@ -304,11 +324,15 @@ func (s *Store) DismissProjectMerge(ctx context.Context, project, other int64) e
 
 func (s *Store) ProjectEvents(ctx context.Context, project int64) ([]ProjectEvent, error) {
 	return read(ctx, s, func(tx store.Tx) ([]ProjectEvent, error) {
-		id, err := projectID(ctx, tx, project)
+		c, err := loadCatalogScope(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
-		return tx.Projects().ProjectEvents(ctx, id)
+		p, err := visibleProject(ctx, tx, c, project)
+		if err != nil {
+			return nil, err
+		}
+		return tx.Projects().ProjectEvents(ctx, p.ID)
 	})
 }
 

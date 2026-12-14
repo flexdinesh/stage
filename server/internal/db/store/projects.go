@@ -26,6 +26,12 @@ type Project struct {
 	// workspaces. Search metadata only; titles and paths stay authoritative.
 	Repos   []string       `json:"repos"`
 	Aliases []ProjectAlias `json:"aliases"`
+	// TeamID is the project's team (0: unscoped). Internal, never serialized.
+	TeamID int64 `json:"-"`
+	// CatalogGroup: discovery or a membership edit created the project.
+	CatalogGroup bool `json:"-"`
+	// Referenced: tasks, schedules or snippets name the project.
+	Referenced bool `json:"-"`
 }
 
 // ImportSummary counts the projects one connection's discovery created in
@@ -80,6 +86,10 @@ type StoredWorkspace struct {
 	InodeHint           string
 	GroupRevision       int64
 	HistoricalProjectID *int64
+	// TeamID is the connection's team; an unscoped connection (a legacy
+	// row awaiting reconciliation) partitions with the default team, as
+	// before Teams, but is never usable by a Teams viewer.
+	TeamID int64
 }
 
 type IdentityBinding struct {
@@ -87,6 +97,8 @@ type IdentityBinding struct {
 	Available                  bool
 	CanonicalPath, CheckoutKey string
 	InodeHint                  string
+	// TeamID is the binding's connection's team, like StoredWorkspace.
+	TeamID int64
 }
 
 type BindingState struct {

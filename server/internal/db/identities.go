@@ -98,7 +98,7 @@ func (s *Store) bind(ctx context.Context, tx store.Tx, b ProjectBinding) (int64,
 	case !errors.Is(err, ErrNotFound):
 		return 0, err
 	}
-	state, err := loadIdentity(ctx, pr)
+	state, err := loadIdentity(ctx, pr, b.ConnectionID)
 	if err != nil {
 		return 0, err
 	}
@@ -198,7 +198,7 @@ func (s *Store) UnbindProject(ctx context.Context, project, binding int64) (Proj
 		if !b.Active {
 			return ErrNotFound
 		}
-		state, err := loadIdentity(ctx, pr)
+		state, err := loadIdentity(ctx, pr, b.ConnectionID)
 		if err != nil {
 			return err
 		}

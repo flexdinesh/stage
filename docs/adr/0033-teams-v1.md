@@ -186,6 +186,24 @@ grants.
 - **Registrations.** `SetRegistration` gives a registration a verified owner
   and drops its legacy grant. #894 calls it at join.
 
+### Team catalog (#895)
+
+**Landed in #895** (Teams v1 servers only,
+[api.md](../api.md#team-catalog), [storage](../storage.md#team-catalog),
+[discovery](../discovery.md#teams)): project, group, inventory, sync,
+snippet and preference routes are converted. Identity resolution runs per
+team, so one repo on two machines of a team is one group and identical
+evidence in two teams stays separate; background refreshes use the
+connection's stored team. A request binds a connection use evaluator
+(account access, or a worker machine agent's own registration); members
+see manual and used projects plus groups with a usable workspace, trimmed
+to usable rows, and hidden or wrong-team IDs read as `404`. Group edit
+previews bind team and caller and recheck on confirm. Snippets and the
+default connection live in the team settings tables (legacy rows write
+through); notification filters stay global until #911. #898 and #906
+resolve launch destinations with `Store.ResolveTeamDestination` and list
+usable connections with `Store.TeamConnectionUse`.
+
 ### Wire contract (#892)
 
 One explicit contract for browser, desktop, CLI, MCP and agents.

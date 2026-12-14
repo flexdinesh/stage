@@ -265,6 +265,61 @@ func (s *Service) Inventory(ctx context.Context, actor Actor, team int64) (Inven
 	return inv, err
 }
 
+// ConnectionUse is the actor's use of team's connections as a storage
+// evaluator (#895): the catalog, destinations, defaults and group edits run
+// it inside the transaction that acts, so revocation is honored at commit.
+func (s *Service) ConnectionUse(actor Actor, team int64) db.ConnectionUse {
+	return func(ctx context.Context, tx db.ResourceTx) (db.Usable, error) {
+		if err := s.teamsOnly(); err != nil {
+			return db.Usable{}, err
+		}
+		f, err := loadFacts(ctx, tx.Access(), actor, false)
+		if err != nil {
+			return db.Usable{}, err
+		}
+		scope, err := actorScope(f, team)
+		if err != nil {
+			return db.Usable{}, err
+		}
+		rf, err := loadResourceFacts(ctx, tx.Scopes(), scope.Installation(), team)
+		if err != nil {
+			return db.Usable{}, err
+		}
+		var ids []int64
+		for id, c := range rf.conns {
+			if rf.connectionAccess(scope, c).Use {
+				ids = append(ids, id)
+			}
+		}
+		return db.UsableConnections(ids...), nil
+	}
+}
+
+// MachineConnectionUse is a worker-gateway machine agent's use: the team's
+// connections of its own live registration.
+func MachineConnectionUse(team, machine int64) db.ConnectionUse {
+	return func(ctx context.Context, tx db.ResourceTx) (db.Usable, error) {
+		reg, err := tx.Scopes().Registration(ctx, machine)
+		if errors.Is(err, store.ErrNotFound) || err == nil && reg.TeamID != team {
+			return db.UsableConnections(), nil
+		}
+		if err != nil {
+			return db.Usable{}, err
+		}
+		cs, err := tx.Scopes().TeamConnections(ctx, team)
+		if err != nil {
+			return db.Usable{}, err
+		}
+		var ids []int64
+		for _, c := range cs {
+			if c.MachineID == machine {
+				ids = append(ids, c.ConnectionID)
+			}
+		}
+		return db.UsableConnections(ids...), nil
+	}
+}
+
 // ConnectionAccess is the actor's current access to one connection of team,
 // read fresh for a launch (#898). An unknown connection, one in another team
 // or one on a removed machine has no access.

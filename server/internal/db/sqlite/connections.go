@@ -201,12 +201,18 @@ func (r connections) execAll(ctx context.Context, id any, qs ...string) error {
 }
 
 func (r connections) FollowReplacement(ctx context.Context, from, to int64) error {
-	_, err := r.Exec(ctx, `UPDATE preferences SET default_connection_id=$2 WHERE default_connection_id=$1`, from, to)
+	if _, err := r.Exec(ctx, `UPDATE preferences SET default_connection_id=$2 WHERE default_connection_id=$1`, from, to); err != nil {
+		return err
+	}
+	// A team's default follows a replacement in the same team (#895).
+	_, err := r.Exec(ctx, `UPDATE team_default_connections SET connection_id=$2 WHERE connection_id=$1
+ AND EXISTS (SELECT 1 FROM connection_scopes s WHERE s.connection_id=$2 AND s.team_id=team_default_connections.team_id)`, from, to)
 	return err
 }
 
 func (r connections) ClearDefault(ctx context.Context, id int64) error {
-	return r.execAll(ctx, id, `UPDATE preferences SET default_connection_id=NULL WHERE default_connection_id=$1`)
+	return r.execAll(ctx, id, `UPDATE preferences SET default_connection_id=NULL WHERE default_connection_id=$1`,
+		`DELETE FROM team_default_connections WHERE connection_id=$1`)
 }
 
 func (r connections) Delete(ctx context.Context, id int64) error {

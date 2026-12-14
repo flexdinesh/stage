@@ -184,7 +184,7 @@ func creationDestination(ctx context.Context, tx store.Tx, connection, project i
 			project = *w.ProjectID
 		default:
 			b := ProjectBinding{ConnectionID: connection, ExternalProjectID: w.ExternalID, Workspace: w.Workspace}
-			project, err = historicalWorkspaceProject(ctx, tx.Projects(), b, WorkspaceTitle(w.Title, w.Workspace))
+			project, err = historicalWorkspaceProject(ctx, tx, b, WorkspaceTitle(w.Title, w.Workspace))
 			if err != nil {
 				return 0, nil, err
 			}
@@ -257,7 +257,8 @@ func workDestination(ctx context.Context, tx store.Tx, task Task) (LaunchDestina
 	return d, nil
 }
 
-func historicalWorkspaceProject(ctx context.Context, pr store.Projects, b ProjectBinding, title string) (int64, error) {
+func historicalWorkspaceProject(ctx context.Context, tx store.Tx, b ProjectBinding, title string) (int64, error) {
+	pr := tx.Projects()
 	historical, group, err := pr.WorkspaceProjectReferences(ctx, b)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return 0, err
@@ -265,7 +266,7 @@ func historicalWorkspaceProject(ctx context.Context, pr store.Projects, b Projec
 	if historical != nil {
 		return *historical, nil
 	}
-	state, err := loadIdentity(ctx, pr)
+	state, err := loadIdentity(ctx, pr, b.ConnectionID)
 	if err != nil {
 		return 0, err
 	}
@@ -286,6 +287,9 @@ func historicalWorkspaceProject(ctx context.Context, pr store.Projects, b Projec
 		}, row.ExternalID)
 		id, err = pr.Insert(ctx, title, ActingUser(ctx), ActingMachine(ctx))
 		if err != nil {
+			return 0, err
+		}
+		if err := placeProject(ctx, tx, id, row.TeamID); err != nil {
 			return 0, err
 		}
 	}

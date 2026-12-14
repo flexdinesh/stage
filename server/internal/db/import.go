@@ -73,7 +73,7 @@ func (s *Store) resolveWorkspaces(ctx context.Context, connection int64, apply b
 				return ResolveResult{}, err
 			}
 		}
-		state, err := loadIdentity(ctx, pr)
+		state, err := loadIdentity(ctx, pr, connection)
 		if err != nil {
 			return ResolveResult{}, err
 		}
@@ -259,5 +259,29 @@ func (s *Store) SyncWorkspaceInventory(ctx context.Context, connection int64, in
 // ImportSummaries reports each connection's recent project creation.
 func (s *Store) ImportSummaries(ctx context.Context) ([]ImportSummary, error) {
 	since := time.Now().Add(-ImportNoticeWindow)
-	return read(ctx, s, func(tx store.Tx) ([]ImportSummary, error) { return tx.Projects().ImportSummaries(ctx, since) })
+	return read(ctx, s, func(tx store.Tx) ([]ImportSummary, error) {
+		c, err := loadCatalogScope(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		all, err := tx.Projects().ImportSummaries(ctx, since)
+		if err != nil || !c.viewer {
+			return all, err
+		}
+		// A Teams viewer sees imports on its team's connections it may use.
+		out := []ImportSummary{}
+		for _, m := range all {
+			team, err := tx.Scopes().ConnectionTeam(ctx, m.ConnectionID)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if c.connection(team, m.ConnectionID) {
+				out = append(out, m)
+			}
+		}
+		return out, nil
+	})
 }

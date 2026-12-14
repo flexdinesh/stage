@@ -37,7 +37,8 @@ func (r projects) WorkspaceRows(ctx context.Context) ([]store.StoredWorkspace, e
 	rows, err := r.Query(ctx, `SELECT e.connection_id,e.external_id,e.title,e.workspace,e.available,e.importable,e.archived,e.active_at,
  b.project_id,b.id,COALESCE(b.is_primary,0),e.file_host,e.canonical_path,e.repo,e.repo_path,e.evidence_at,e.evidence_source,
  e.resolution,e.resolution_reason,e.resolution_rule,e.candidates,c.machine_id,c.active,e.checkout_key,e.inode_hint,
- e.group_project_id,e.group_revision,e.historical_project_id,e.blocked_reason
+ e.group_project_id,e.group_revision,e.historical_project_id,e.blocked_reason,
+ COALESCE((SELECT s.team_id FROM connection_scopes s WHERE s.connection_id=e.connection_id),`+defaultTeamSQL+`,0)
  FROM external_projects e
  JOIN harness_connections c ON c.id=e.connection_id
  LEFT JOIN project_bindings b ON b.connection_id=e.connection_id AND b.external_project_id=e.external_id AND b.workspace=e.workspace AND b.active=1
@@ -50,7 +51,7 @@ func (r projects) WorkspaceRows(ctx context.Context) ([]store.StoredWorkspace, e
 		err := row.Scan(&w.ConnectionID, &w.ExternalID, &w.Title, &w.Workspace.Workspace, &w.Available, &w.Importable, &w.HarnessArchived, &w.ActiveAt,
 			&w.ProjectID, &w.BindingID, &w.Primary, &w.FileHost, &w.CanonicalPath, &w.Remote, &w.Subpath, &w.EvidenceAt, &w.EvidenceSource,
 			&w.Resolution.Outcome, &w.Resolution.Reason, &w.Resolution.Rule, &w.Resolution.Candidates,
-			&w.MachineID, &w.ConnectionActive, &w.CheckoutKey, &w.InodeHint, &w.GroupProjectID, &w.GroupRevision, &w.HistoricalProjectID, &w.BlockedReason)
+			&w.MachineID, &w.ConnectionActive, &w.CheckoutKey, &w.InodeHint, &w.GroupProjectID, &w.GroupRevision, &w.HistoricalProjectID, &w.BlockedReason, &w.TeamID)
 		return w, err
 	})
 }
@@ -63,14 +64,15 @@ func (r projects) SetWorkspaceGroup(ctx context.Context, w store.StoredWorkspace
 
 func (r projects) IdentityBindings(ctx context.Context) ([]store.IdentityBinding, error) {
 	rows, err := r.Query(ctx, `SELECT `+projectBindingJSON+`,
- COALESCE(e.available,b.status='available'), COALESCE(e.canonical_path,''), COALESCE(e.checkout_key,''), COALESCE(e.inode_hint,'')
+ COALESCE(e.available,b.status='available'), COALESCE(e.canonical_path,''), COALESCE(e.checkout_key,''), COALESCE(e.inode_hint,''),
+ COALESCE((SELECT s.team_id FROM connection_scopes s WHERE s.connection_id=b.connection_id),`+defaultTeamSQL+`,0)
  `+bindingWorkspaceJoin+` WHERE b.active=1 ORDER BY b.id`)
 	if err != nil {
 		return nil, err
 	}
 	return collectRows(rows, func(row rowScanner) (store.IdentityBinding, error) {
 		var b store.IdentityBinding
-		err := row.Scan(&b.ProjectBinding, &b.Available, &b.CanonicalPath, &b.CheckoutKey, &b.InodeHint)
+		err := row.Scan(&b.ProjectBinding, &b.Available, &b.CanonicalPath, &b.CheckoutKey, &b.InodeHint, &b.TeamID)
 		return b, err
 	})
 }

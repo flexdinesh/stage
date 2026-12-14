@@ -277,6 +277,14 @@ func (s *server) recordWorkspaceAdded(ctx context.Context, r *http.Request, resu
 	if result.Existing {
 		text = fmt.Sprintf("Workspace %s was already on %s; requested again (%s).", ws.Title, ws.ConnectionLabel, source.Label)
 	}
+	if _, ok := db.WorkViewerFrom(r.Context()); ok {
+		// Team history is read by members who may not use this connection:
+		// it names no workspace or connection (#895).
+		text = fmt.Sprintf("Added a workspace (%s).", source.Label)
+		if result.Existing {
+			text = fmt.Sprintf("A workspace was requested again (%s).", source.Label)
+		}
+	}
 	if err := s.Store.RecordWorkspaceAdded(ctx, result.Group.ID, text, requestID, caller); err != nil {
 		s.log.Error("record workspace added", "connection", ws.ConnectionID, "project", result.Group.ID, "err", err)
 	}
