@@ -5,7 +5,9 @@ import type { Harness, HarnessConnection, Machine, MachineColor, MachineFormFact
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
-export const MACHINE_COLORS: readonly (MachineColor | "auto")[] = ["auto", "violet", "copper", "berry", "denim"];
+export const MACHINE_COLORS: readonly (MachineColor | "auto")[] = [
+  "auto", "berry", "coral", "copper", "amber", "lime", "fern", "mint", "lagoon", "sky", "denim", "violet", "orchid",
+];
 
 export function machineColorClass(color: MachineColor | undefined): string | undefined {
   return color !== undefined && MACHINE_COLORS.includes(color) ? `machine-${color}` : undefined;

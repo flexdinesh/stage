@@ -23,11 +23,16 @@ export function useConnectionMachines(): (connectionIds: readonly number[], rece
 
 /**
  * A machine's icon (DESIGN.md "Machine icons"): its form factor in its color, the only place that color shows. A
- * monitor for an unreported form factor, the surrounding text's color without a preset. Decorative: the name is
- * always beside it.
+ * monitor for an unreported form factor, the surrounding text's color without a preset (or without a `look`: no one
+ * machine). Decorative: the name is always beside it, in the same font size, and `machine-icon` (index.css) centers the
+ * icon on its letters.
  */
-export function MachineIcon({ look, size }: { look: MachineLook | undefined; size?: number }) {
-  return <IconMachine formFactor={look?.formFactor} className={machineColorClass(look?.color)} {...(size === undefined ? {} : { size })} />;
+export function MachineIcon({ look }: { look?: MachineLook | undefined }) {
+  return (
+    <span aria-hidden className={cx("machine-icon", machineColorClass(look?.color))}>
+      <IconMachine formFactor={look?.formFactor} />
+    </span>
+  );
 }
 
 /**

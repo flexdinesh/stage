@@ -113,6 +113,23 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	89: {{name: "machine colors default to violet and constrain both presets", seed: seedV0032(`INSERT INTO machines(id,label) VALUES(2,'worker')`), check: checkV0089MachineColors}},
 	90: {{name: "connected machines get first choice per team in ID order", seed: seedV0032(migrationfixture.MachineColorSeed()...), check: checkV0090MachineColors}},
 	91: {{name: "machines read an unknown form factor, and only known ones are stored", seed: seedV0032(`INSERT INTO machines(id,label) VALUES(2,'worker')`), check: checkV0091MachineFormFactor}},
+	92: {{name: "twelve color presets; saved colors stay, unknown ones refused", seed: seedV0032(`INSERT INTO machines(id,label,auto_color,color_override) VALUES(2,'worker','copper','denim')`), check: checkV0092MachineColorPresets}},
+}
+
+// checkV0092MachineColorPresets: saved colors stay; both columns take the
+// presets added since 0089 and still refuse others.
+func checkV0092MachineColorPresets(t *testing.T, pool *sql.DB) {
+	wantTeamRows(t, pool, `SELECT id,auto_color,color_override FROM machines ORDER BY id`, "1|violet|", "2|copper|denim")
+	for _, column := range []string{"auto_color", "color_override"} {
+		for _, color := range []string{"coral", "amber", "lime", "fern", "mint", "lagoon", "sky", "orchid", "berry"} {
+			if _, err := pool.Exec(`UPDATE machines SET ` + column + `='` + color + `'`); err != nil {
+				t.Errorf("%s=%s: %v", column, color, err)
+			}
+		}
+		if _, err := pool.Exec(`UPDATE machines SET ` + column + `='red'`); err == nil {
+			t.Errorf("%s accepted an unknown preset", column)
+		}
+	}
 }
 
 // checkV0091MachineFormFactor: existing machines read an unknown form factor

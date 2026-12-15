@@ -104,32 +104,27 @@ export const IconChevronDown = sharp(ChevronDownIcon);
 export const IconChevronUp = sharp(ChevronUpIcon);
 /** Opens a switcher between peers (the team switcher). */
 export const IconSwitch = sharp(ChevronsUpDownIcon, 14);
-/** Solid shapes on a 13x12 grid, edges on whole units at the default size; `evenodd` cuts the drive lights out. */
-const MACHINE_SHAPES: Record<MachineFormFactor | "unknown", string> = {
-  laptop: "M2 1h9v7H2zM0 9h13v2H0z",
-  desktop: "M0 2h13v7H0zM9 5v1h2V5zM2 10h9v1H2z",
-  server: "M0 1h13v4H0zM9 2.5v1h2v-1zM0 7h13v4H0zM9 8.5v1h2v-1z",
-  unknown: "M0 1h13v8H0zM6 9h1v1H6zM3 10h7v1H3z",
+/** Duotone shapes on a 13x12 grid, one unit a pixel: a 1px edge (`evenodd` cuts the inside out), then the inside. */
+const MACHINE_SHAPES: Record<MachineFormFactor | "unknown", { edge: string; fill: string }> = {
+  laptop: { edge: "M2 1h9v7H2zM3 2v5h7V2zM0 9h13v2H0z", fill: "M3 2h7v5H3z" },
+  desktop: { edge: "M0 2h13v7H0zM1 3v5h11V3zM9 5v1h2V5zM2 10h9v1H2z", fill: "M1 3h11v5H1z" },
+  server: { edge: "M0 1h13v4H0zM1 2v2h11V2zM9 2.5v1h2v-1zM0 7h13v4H0zM1 8v2h11V8zM9 8.5v1h2v-1z", fill: "M1 2h11v2H1zM1 8h11v2H1z" },
+  unknown: { edge: "M0 1h13v8H0zM1 2v6h11V2zM6 9h1v1H6zM3 10h7v1H3z", fill: "M1 2h11v6H1z" },
 };
 
 /**
  * A machine (where a project's workspaces or a task run), drawn as its form factor: a laptop, a mini PC (any desktop),
- * a stacked server, or a monitor until it reports one. Filled, so a machine's color has area to read at 12px; drawn
- * here to keep square corners. `MachineIcon` (MachineLabel.tsx) adds the color.
+ * a stacked server, or a monitor until it reports one. A crisp edge in currentColor around a pale inside
+ * (`machine-fill`, index.css), so the color can be light and the shape still reads at 12px; drawn here to keep square
+ * corners. Decorative, and only ever shown through `MachineIcon` (MachineLabel.tsx), which adds the color and lines it
+ * up with the name.
  */
-export function IconMachine({ formFactor, size = 12, label, className }: IconProps & { formFactor?: MachineFormFactor | null | undefined; className?: string | undefined }) {
+export function IconMachine({ formFactor }: { formFactor?: MachineFormFactor | null | undefined }) {
+  const { edge, fill } = MACHINE_SHAPES[formFactor ?? "unknown"];
   return (
-    <svg
-      viewBox="0 0 13 12"
-      width={(size * 13) / 12}
-      height={size}
-      fill="currentColor"
-      role={label === undefined ? undefined : "img"}
-      aria-hidden={label === undefined ? true : undefined}
-      aria-label={label}
-      className={className === undefined ? "shrink-0" : `shrink-0 ${className}`}
-    >
-      <path fillRule="evenodd" d={MACHINE_SHAPES[formFactor ?? "unknown"]} />
+    <svg viewBox="0 0 13 12" width={13} height={12} aria-hidden className="shrink-0">
+      <path className="machine-fill" d={fill} />
+      <path fill="currentColor" fillRule="evenodd" d={edge} />
     </svg>
   );
 }

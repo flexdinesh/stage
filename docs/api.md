@@ -997,7 +997,7 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
 {
   "id": 2,
   "label": "work laptop",
-  "color": "berry",              // effective preset (violet | copper | berry | denim)
+  "color": "berry",              // effective preset (PATCH below lists them)
   "colorOverride": "berry",      // owner-selected preset, omitted for automatic color
   "formFactor": "laptop",        // laptop | desktop | server: the owner's choice, else the one the machine detected (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
   "formFactorOverride": "laptop", // owner's choice, omitted for automatic
@@ -1042,7 +1042,7 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 ### `PATCH /api/machines/{id}`
 Owner only. Send one of three strict request bodies.
 
-- `{ "color": "auto"|"violet"|"copper"|"berry"|"denim" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
+- `{ "color": "auto"|"berry"|"coral"|"copper"|"amber"|"lime"|"fern"|"mint"|"lagoon"|"sky"|"denim"|"violet"|"orchid" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
 - `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the form factor, and so the icon, for everyone who sees the machine. `"auto"` clears the override and shows the detected one. Send `formFactor` alone.
 - `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
 

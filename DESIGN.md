@@ -22,10 +22,18 @@ colors:
   idle: "#6b7280"
   on-need: "#0b0d14"
   on-bad: "#ffffff"
-  machine-violet: "#9a58e0"
-  machine-copper: "#d1701c"
-  machine-berry: "#cf2677"
-  machine-denim: "#2648b7"
+  machine-berry: "#ea568e"
+  machine-coral: "#ef5a4d"
+  machine-copper: "#c66915"
+  machine-amber: "#8d6905"
+  machine-lime: "#5c6400"
+  machine-fern: "#4f9c54"
+  machine-mint: "#00876c"
+  machine-lagoon: "#0a9aa0"
+  machine-sky: "#067cac"
+  machine-denim: "#5186fe"
+  machine-violet: "#9c7ade"
+  machine-orchid: "#ba4ab9"
   accent-dark: "#eef0f5"
   on-accent-dark: "#0b0d14"
   fg-dark: "#e6e8ee"
@@ -46,10 +54,18 @@ colors:
   idle-dark: "#9aa1b0"
   on-need-dark: "#0b0d14"
   on-bad-dark: "#0b0d14"
-  machine-violet-dark: "#cba6fd"
-  machine-copper-dark: "#f2a359"
-  machine-berry-dark: "#f86daa"
-  machine-denim-dark: "#5c87ec"
+  machine-berry-dark: "#d9678f"
+  machine-coral-dark: "#ff8476"
+  machine-copper-dark: "#bd8157"
+  machine-amber-dark: "#fbc127"
+  machine-lime-dark: "#aab806"
+  machine-fern-dark: "#7fe985"
+  machine-mint-dark: "#86dabf"
+  machine-lagoon-dark: "#04bdc4"
+  machine-sky-dark: "#4596c1"
+  machine-denim-dark: "#5a8af5"
+  machine-violet-dark: "#af93e9"
+  machine-orchid-dark: "#efa1ed"
 typography:
   headline:
     fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
@@ -276,18 +292,28 @@ An ink-and-paper neutral system with a semantic state palette. Harness marks and
 ### Named Rules
 **The State Earns Color Rule.** Hue appears on a state (a chip, a square marker, a stat count, an alert, the needs-input row edge, a run target box that needs input, or the mark's top step while anything needs input) and on harness marks and machine icons. Chrome, navigation, links and primary buttons stay ink. OS marks carry no hue.
 
-**Machine icons.** A machine is told apart by its icon: the shape says what it is, the color says which one. The color fills the icon and nothing else; the name, counts, hints, status markers and row backgrounds keep the surrounding ink, so a row holds one small spot of identity color next to its state. Missing machines, ambiguous prose and mixed targets draw the icon in the surrounding ink too.
+**Machine icons.** A machine is told apart by its icon: the shape says what it is, the color says which one. The color is in the icon and nothing else; the name, counts, hints, status markers and row backgrounds keep the surrounding ink, so a row holds one small spot of identity color next to its state. Missing machines, ambiguous prose and mixed targets draw the icon in the surrounding ink too.
 
-- **Shape** (`IconMachine`): a laptop, a mini PC for any desktop (Mac or Linux), a stacked server for Linux servers, virtual machines and containers, and a plain monitor until the machine reports its form factor. Solid, square-cornered, on a 13 by 12 unit grid at 12px, so the color has area to read at row size; no tile, outline or background behind it.
-- **Color:** each machine has a persistent preset whose light and dark values follow the active theme (`.machine-*` in `index.css`), at least 3:1 on every ground. The presets stay apart in lightness as well as hue, so they survive color-blind vision, and the name always sits beside the icon.
+- **Shape** (`IconMachine`): a laptop, a mini PC for any desktop (Mac or Linux), a stacked server for Linux servers, virtual machines and containers, and a plain monitor until the machine reports its form factor. Duotone and square-cornered on a 13 by 12 unit grid at 12px: a 1px edge in the machine's color around a pale inside of the same hue (the surrounding ink at 18% without a color). The edge carries the contrast, so the inside can stay light. One style for every machine; no tile or background behind it.
+- **Alignment** (`.machine-icon` in `index.css`): the icon centers on the letters of the name beside it, a third of the way from x-height to cap height, in whole pixels. Centered on the line it sits too high for lowercase names. Show it through `MachineIcon`, next to text of the same size, with no nudge of its own.
+- **Color:** each machine has one of twelve persistent presets whose light and dark values follow the active theme (`.machine-*` in `index.css`), the edge at least 3:1 on every ground. The presets vary in lightness as well as hue to help color-blind vision. Some pairs stay close (amber and lime in light), so color is never the only cue: the name always sits beside the icon.
+- **State hues:** coral, amber, fern, mint and sky come near Fault Red, Waiting Yellow, Settled Green, Settle Teal and Running Sky. User-approved, for the wider choice: a state is always a square marker, chip or edge with its word, never a machine shape.
 - Stage picks both. The machine's owner can change either (see Settings, Connections).
 
-| Preset | Light | Dark |
-| --- | --- | --- |
-| Violet | `#6748b4` | `#bca6ff` |
-| Copper | `#804020` | `#e2a77a` |
-| Berry | `#a43378` | `#ffb8e4` |
-| Denim | `#2a3e81` | `#879ae7` |
+| Preset | Light edge | Light inside | Dark edge | Dark inside |
+| --- | --- | --- | --- | --- |
+| Berry | `#ea568e` | `#ffd4e0` | `#d9678f` | `#713d4e` |
+| Coral | `#ef5a4d` | `#ffd6d0` | `#ff8476` | `#733f38` |
+| Copper | `#c66915` | `#ffd9c0` | `#bd8157` | `#6f4425` |
+| Amber | `#8d6905` | `#f4dfb4` | `#fbc127` | `#634c17` |
+| Lime | `#5c6400` | `#dfe7b9` | `#aab806` | `#4f5420` |
+| Fern | `#4f9c54` | `#c9edc9` | `#7fe985` | `#345b35` |
+| Mint | `#00876c` | `#b9efdd` | `#86dabf` | `#165d4a` |
+| Lagoon | `#0a9aa0` | `#b3eef1` | `#04bdc4` | `#005c60` |
+| Sky | `#067cac` | `#c2e7fe` | `#4596c1` | `#1e5673` |
+| Denim | `#5186fe` | `#d3e2fe` | `#5a8af5` | `#3b4f79` |
+| Violet | `#9c7ade` | `#e5dbff` | `#af93e9` | `#554674` |
+| Orchid | `#ba4ab9` | `#f8d4f6` | `#efa1ed` | `#664065` |
 
 **The Two-Token Tone Rule.** Every tone sets a marker/border color and a text color. Borders mix the tone at 45-55% into transparent, fills at 8-14%; the need chip fills at 14% so yellow reads at a glance. Never invent a tone outside the six.
 
@@ -357,7 +383,7 @@ Flat. Depth comes from tone and line, not shadow: a Bench Gray header bar over a
 
 Every corner is square (0px): buttons, inputs, chips, panels, drawers, keycaps, skeleton bars, the busy spinner, and state markers. Borders are always 1px; the only 2px strokes are the active-tab underline, the stat selection bar, the focus outline and the needs-input row edge. State markers are 6px squares (7px in alerts, 8px on the phone tab); the brand mark is a 16px stepped-bars glyph (see Brand mark). Tree panel cells are bordered boxes; not-started (backlog) members use a dashed border (cells and tree view state chips), the viewed member adds a 1px Ink Text outline offset 1px, the selected tree view row a 1px Ink Text outline inset 2px.
 
-Icons are Lucide (`lucide-react`), sharpened: square caps, miter joins, a constant 1.33px stroke at every size (`absoluteStrokeWidth`), currentColor, 16px by default (12px in chips), so they share the sharp geometry of the grid. All of them come through `packages/app/src/components/icons.tsx`; never import `lucide-react` elsewhere. `IconMachine` (a filled, square-cornered laptop, mini PC, server or monitor, 12px, drawn there; see Machine icons) marks every machine name the UI prints, prose included (**The Machine Glyph Rule**): `MachineName` (`components/MachineLabel.tsx`) is the icon in the machine color and the name in the surrounding color and font, kept on one line, taking its baseline from the name (an inline flex box otherwise takes it from the glyph's bottom edge, so the name rides high), never a `vertical-align` nudge, used in run lines, headers, pickers (the combobox's `tagIcon` / `detailIcon`), hints, alerts and setup copy ("[glyph] controlbox is offline"); a sentence built as text in `lib/` renders through `MachineText`, which draws each whole-word mention of the machines it is given. Machine lists use `MachinesLabel` (the same text baseline; sidebar project rows, the Projects page placement line, and tree rows, where the machines of the tree's tasks' connections follow the project label and a Slate `·`, ahead of the harness marks: `[glyph] controlbox +1` in mono, full list in its title; with several, the one with the latest task activity is named, then this machine, then label order). `IconProject` (a square-cornered folder, 12px, drawn in `icons.tsx` because Lucide's folder rounds its corners) leads every project name the UI prints (**The Project Glyph Rule**): `ProjectLabel` (`components/ProjectLabel.tsx`) is the glyph and the name in Ink Text, kept on one line, its baseline from the name like `MachineName`, several projects joined by a Slate `, ` (`compact` counts them as `2 projects` with the names in its title), screen readers hearing "Project:". It is the same on task rows, tree rows, tree members and graph boxes, schedule rows, schedule detail's Config, tree detail's Projects, the tree side panel, the Add existing task drawer, notification rows and toasts, and trails (as the trail step's `icon`). It links to the project page wherever a nested link fits (rows, Config, trails), underlined on hover only (see Row hover), and stays plain where the surrounding control is the target (graph boxes, picker rows, the side panel) or no project id is known (notifications). It joins the rest of a meta line with a Slate `·`, never a `/` and never a `Project:` prefix. Sidebar and Projects page project rows are the projects themselves and carry no glyph. Notification rows, toasts and waiting rows put the session's machine and harness mark after the project (see Notifications drawer). Text that cannot hold an icon (tooltips, accessible names, native option and button labels) names the machine in words. Task run lines lead with the machine, where before how: `[glyph] controlbox · [mark] Opus 5.5 · High`. Dashboard is the inbox, Schedules the calendar-clock; the timed-task chip keeps the plain clock. Tasks are `IconTaskKind` and trees `IconTree` everywhere they are named (see The Kind Mark Rule); list-checks (`IconPlan`) is only a harness's plan item in session activity, never a Stage task.
+Icons are Lucide (`lucide-react`), sharpened: square caps, miter joins, a constant 1.33px stroke at every size (`absoluteStrokeWidth`), currentColor, 16px by default (12px in chips), so they share the sharp geometry of the grid. All of them come through `packages/app/src/components/icons.tsx`; never import `lucide-react` elsewhere. `IconMachine` (a duotone, square-cornered laptop, mini PC, server or monitor, 12px, drawn there; see Machine icons) marks every machine name the UI prints, prose included (**The Machine Glyph Rule**): `MachineName` (`components/MachineLabel.tsx`) is the icon (`MachineIcon`) in the machine color, centered on the letters, and the name in the surrounding color and font, kept on one line, taking its baseline from the name (an inline flex box otherwise takes it from the glyph's bottom edge, so the name rides high), never a `vertical-align` nudge, used in run lines, headers, pickers (the combobox's `tagIcon` / `detailIcon`), hints, alerts and setup copy ("[glyph] controlbox is offline"); a sentence built as text in `lib/` renders through `MachineText`, which draws each whole-word mention of the machines it is given. Machine lists use `MachinesLabel` (the same text baseline; sidebar project rows, the Projects page placement line, and tree rows, where the machines of the tree's tasks' connections follow the project label and a Slate `·`, ahead of the harness marks: `[glyph] controlbox +1` in mono, full list in its title; with several, the one with the latest task activity is named, then this machine, then label order). `IconProject` (a square-cornered folder, 12px, drawn in `icons.tsx` because Lucide's folder rounds its corners) leads every project name the UI prints (**The Project Glyph Rule**): `ProjectLabel` (`components/ProjectLabel.tsx`) is the glyph and the name in Ink Text, kept on one line, its baseline from the name like `MachineName`, several projects joined by a Slate `, ` (`compact` counts them as `2 projects` with the names in its title), screen readers hearing "Project:". It is the same on task rows, tree rows, tree members and graph boxes, schedule rows, schedule detail's Config, tree detail's Projects, the tree side panel, the Add existing task drawer, notification rows and toasts, and trails (as the trail step's `icon`). It links to the project page wherever a nested link fits (rows, Config, trails), underlined on hover only (see Row hover), and stays plain where the surrounding control is the target (graph boxes, picker rows, the side panel) or no project id is known (notifications). It joins the rest of a meta line with a Slate `·`, never a `/` and never a `Project:` prefix. Sidebar and Projects page project rows are the projects themselves and carry no glyph. Notification rows, toasts and waiting rows put the session's machine and harness mark after the project (see Notifications drawer). Text that cannot hold an icon (tooltips, accessible names, native option and button labels) names the machine in words. Task run lines lead with the machine, where before how: `[glyph] controlbox · [mark] Opus 5.5 · High`. Dashboard is the inbox, Schedules the calendar-clock; the timed-task chip keeps the plain clock. Tasks are `IconTaskKind` and trees `IconTree` everywhere they are named (see The Kind Mark Rule); list-checks (`IconPlan`) is only a harness's plan item in session activity, never a Stage task.
 
 ### Named Rules
 **The Zero Radius Rule.** No element rounds a corner. A circle is never a state marker; the marker is a square.
