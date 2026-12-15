@@ -288,7 +288,7 @@ function ConnectionActionItems({ descriptor, machine, status, onPick }: {
 /** The harness's setup, or a scoped action selected from the invoking row. */
 export function ManageDrawer({ machine, target, onClose }: { machine: Machine; target: ManageTarget; onClose: () => void }) {
   return (
-    <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<><HarnessLabel kind={target.descriptor.kind} /> on <MachineName name={machine.label} color={machine.color} /></>} onClose={onClose}>
+    <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<><HarnessLabel kind={target.descriptor.kind} /> on <MachineName name={machine.label} look={machine} /></>} onClose={onClose}>
       <MachineScope machine={machine}>
         <ManageBody machine={machine} target={target} onClose={onClose} />
       </MachineScope>
@@ -506,7 +506,7 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
               <RemoveConnection connection={connection} machine={machine}>
                 <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-ui font-medium wrap-anywhere"><HarnessLabel kind={connection.harness} /> · {distinctLabel(connection.label, harnesses.kindName(connection.harness), machine) ?? `#${connection.id}`}</p>
-                  <Hint className="wrap-anywhere"><MachineName name={machine} color={host?.color} /> · {usageText(connection)}</Hint>
+                  <Hint className="wrap-anywhere"><MachineName name={machine} look={host} /> · {usageText(connection)}</Hint>
                 </div>
               </RemoveConnection>
             </Row>

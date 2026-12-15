@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -20,6 +21,8 @@ func init() {
 	register("ProjectGroupsSeparateAmbiguousMoves", caseProjectGroupsAmbiguousMoves)
 	register("ProjectGroupsConfirmConcurrentEdits", caseProjectGroupsConcurrentEdits)
 	register("ProjectGroupsOverrideLegacyBindings", caseProjectGroupsOverrideLegacyBindings)
+	register("RecentMachines", caseRecentMachines)
+	register("RecentMachinesVisibleWork", caseRecentMachinesVisibleWork)
 }
 
 // caseProjectGroupsOverrideLegacyBindings: once a workspace moves out of its
@@ -321,5 +324,117 @@ func caseProjectGroupsConcurrentEdits(t *testing.T, open Factory) {
 	}
 	if applied != 1 || stale != 1 {
 		t.Fatalf("concurrent edit applied %d, stale %d", applied, stale)
+	}
+}
+
+// touchTask moves a task's activity past every earlier one's, whatever the
+// engine's clock precision.
+func touchTask(t *testing.T, s *db.Store, id int64) {
+	t.Helper()
+	time.Sleep(5 * time.Millisecond)
+	if err := s.TouchTask(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// caseRecentMachines: a project's machines and a tree's connections follow
+// their tasks' activity, the latest first.
+func caseRecentMachines(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	const here = dbtest.T3Connection
+	p := mustProject(t, s, ctx, "app")
+	worker := join(t, s, ctx, "box", "").MachineID
+	there := groupConnection(t, s, ctx, worker, "t3")
+	refreshGroupWorkspaces(t, s, ctx, there, execution.WorkspaceInfo{ID: "app", WorkspaceRoot: "/w/app"})
+	moveWorkspace(t, s, ctx, there, db.WorkspaceID(there, "app", "/w/app"), p.ID)
+	recent := func() []int64 {
+		t.Helper()
+		one, err := s.GetProjectGroup(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := s.ListProjectGroups(ctx, "false")
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(all, func(g db.ProjectGroup) bool { return g.ID == p.ID })
+		if i < 0 || !slices.Equal(all[i].RecentMachineIDs, one.RecentMachineIDs) {
+			t.Fatalf("listed %+v, read %+v", all, one)
+		}
+		return one.RecentMachineIDs
+	}
+	if got := recent(); got == nil || len(got) != 0 {
+		t.Fatalf("no tasks: %#v, want an empty list", got)
+	}
+	task := func(title string, connection int64, needs ...int64) db.Task {
+		t.Helper()
+		out, err := s.CreateTask(ctx, db.NewTask{ConnectionID: connection, ProjectID: p.ID, Title: title, Prompt: "p", Needs: needs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	a := task("a", here)
+	if got := recent(); !slices.Equal(got, []int64{db.LocalMachine}) {
+		t.Fatalf("one machine with tasks: %v", got)
+	}
+	b := task("b", there, a.ID)
+	for _, step := range []struct {
+		touch       int64
+		machines    []int64
+		connections []int64
+	}{
+		{b.ID, []int64{worker, db.LocalMachine}, []int64{there, here}},
+		{a.ID, []int64{db.LocalMachine, worker}, []int64{here, there}},
+	} {
+		touchTask(t, s, step.touch)
+		if got := recent(); !slices.Equal(got, step.machines) {
+			t.Fatalf("machines after task %d: %v, want %v", step.touch, got, step.machines)
+		}
+		trees, err := s.ListTrees(ctx, db.TreeFilter{View: db.TreeViewAll})
+		if err != nil || len(trees) != 1 || !slices.Equal(trees[0].RecentConnectionIDs, step.connections) || !slices.IsSorted(trees[0].ConnectionIDs) {
+			t.Fatalf("tree after task %d: %+v, %v, want connections %v", step.touch, trees, err, step.connections)
+		}
+	}
+	// A note on a task is its activity too.
+	time.Sleep(5 * time.Millisecond)
+	if _, err := s.AppendNote(ctx, db.JournalOwner{TaskID: &b.ID}, db.AppendNoteInput{RequestID: "found-1", Text: "found it"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := recent(); !slices.Equal(got, []int64{worker, db.LocalMachine}) {
+		t.Fatalf("machines after a note: %v", got)
+	}
+}
+
+// caseRecentMachinesVisibleWork: another member's private work never moves
+// the order a viewer sees.
+func caseRecentMachinesVisibleWork(t *testing.T, open Factory) {
+	w := newVisibleWorld(t, open)
+	alice := as(w.red, w.alice)
+	on := func(connection int64) func(*db.NewTask) {
+		return func(in *db.NewTask) { in.ConnectionID = connection }
+	}
+	worker := join(t, w.s, context.Background(), "box", "").MachineID
+	there := groupConnection(t, w.s, context.Background(), worker, "t3")
+	w.task(t, alice, "shared", db.VisibilityTeam, on(dbtest.T3Connection))
+	secret := w.task(t, alice, "secret", db.VisibilityPrivate, on(there))
+	touchTask(t, w.s, secret.ID)
+	recent := func(account int64) []int64 {
+		t.Helper()
+		var out map[int64][]int64
+		if err := w.e.Read(t.Context(), func(tx store.Tx) error {
+			var err error
+			out, err = tx.Projects().RecentMachines(t.Context(), []int64{w.redProject}, &store.WorkViewer{TeamID: w.red, AccountID: account})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out[w.redProject]
+	}
+	if got := recent(w.alice); !slices.Equal(got, []int64{worker, db.LocalMachine}) {
+		t.Fatalf("the owner's order %v", got)
+	}
+	if got := recent(w.carol); !slices.Equal(got, []int64{db.LocalMachine}) {
+		t.Fatalf("a teammate's order %v names a machine of private work", got)
 	}
 }

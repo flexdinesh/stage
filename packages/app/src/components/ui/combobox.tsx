@@ -303,9 +303,9 @@ export function Combobox({
               {o.value === value && o.disabled !== true ? <IconCheck size={14} /> : null}
             </span>
             <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-              <span className={cx("flex min-w-0 items-center gap-2", o.labelClassName)}>
+              <span className="flex min-w-0 items-center gap-2">
                 {o.icon}
-                <span className={cx("min-w-0 truncate text-ui", o.disabled === true ? "text-muted" : o.labelClassName ?? "text-fg")}>
+                <span className={cx("min-w-0 truncate text-ui", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
                 {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (
@@ -313,7 +313,7 @@ export function Combobox({
                   <span className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
                     {o.chip === undefined ? null : <Chip tone={o.chipTone ?? "plain"} className="shrink-0">{o.chip}</Chip>}
                     {o.tag === undefined ? null : (
-                      <span className={cx("flex min-w-0 items-center gap-1 font-mono text-meta", o.tagClassName ?? "text-muted")}>
+                      <span className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
                         {o.tagIcon}
                         <span className="min-w-0 truncate"><Highlight text={o.tag} range={o.tagMatch} /></span>
                       </span>
@@ -484,7 +484,7 @@ export function Combobox({
             <span className="flex min-w-0 items-baseline gap-2">
               {lead === undefined ? null : <span className="flex self-center">{lead}</span>}
               <span className="min-w-0 truncate">{selected.label}</span>
-              <span className={cx("ml-auto flex min-w-0 items-center gap-1 self-center font-mono text-meta", selected.tagClassName ?? "text-muted")}>
+              <span className="ml-auto flex min-w-0 items-center gap-1 self-center font-mono text-meta text-muted">
                 {selected.tagIcon}
                 <span className="min-w-0 truncate">{selected.tag}</span>
               </span>
@@ -492,7 +492,7 @@ export function Combobox({
           ) : lead === undefined ? (
             selected.label
           ) : (
-            <span className={cx("flex min-w-0 items-center gap-2", selected.labelClassName)}>
+            <span className="flex min-w-0 items-center gap-2">
               {lead}
               <span className="min-w-0 truncate">{selected.label}</span>
             </span>

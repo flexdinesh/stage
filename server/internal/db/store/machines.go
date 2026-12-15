@@ -25,7 +25,11 @@ type MachineInfo struct {
 	CLI           string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
 	Color         string // effective preset, including any override
 	ColorOverride string // empty for the original automatic assignment
-	Connections   []MachineConnection
+	// FormFactor is effective (laptop, desktop or server; "" unknown),
+	// including any override (migration 0091).
+	FormFactor         string
+	FormFactorOverride string // empty to show what the machine reports
+	Connections        []MachineConnection
 }
 
 // MachineConnection is an active harness connection of a machine.
@@ -138,6 +142,11 @@ type Machines interface {
 	// SetOS records the OS a machine reports; false when it is removed or
 	// unchanged.
 	SetOS(ctx context.Context, id int64, os string) (bool, error)
+	// SetFormFactor records the form factor a machine reports; false when it
+	// is removed or unchanged.
+	SetFormFactor(ctx context.Context, id int64, formFactor string) (bool, error)
+	// SetFormFactorOverride sets or clears a machine's override, false if absent or removed.
+	SetFormFactorOverride(ctx context.Context, id int64, formFactor string) (bool, error)
 	SetLabel(ctx context.Context, id int64, label string) error
 	// SetLabelIfEmpty sets an empty label; false when it was set.
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)

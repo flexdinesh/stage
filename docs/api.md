@@ -519,9 +519,9 @@ and no grants, so user 1 sees the whole catalog.
 - **What a member sees.** Every team project record that is manual or used
   by work, schedules or snippets, plus groups that hold a workspace the
   caller may use ([sharing](#machine-and-connection-sharing)). Members,
-  bindings, repos, `state`, `relatedProjectIds`, `lastActivityAt` and the
-  summary `destinations` list only rows on connections the caller may use;
-  auto groups of unshared inventory are hidden. Another team's or a hidden
+  bindings, repos, `state`, `relatedProjectIds`, `recentMachineIds`,
+  `lastActivityAt` and the summary `destinations` list only rows on
+  connections the caller may use; auto groups of unshared inventory are hidden. Another team's or a hidden
   project, group or row is `404`, on lists, direct reads, edits, events,
   group targets and workspace-add `projectId`. A disconnected or forgotten
   machine's projects and history stay; its rows leave.
@@ -876,9 +876,10 @@ and `capabilities` and `resolve` ([starts](#starts), #898):
 - `GET /api/machines` and `GET /api/machines/{id}` list only machines the
   caller owns or holds a grant on, each with
   `access: {use, addConnections, share, sources}`. A machine reached only
-  through connection grants appears minimally as `{id, label, color, kind,
-  online, status, connections, access}`, with only the granted connections.
-  This view includes the effective color and omits `colorOverride`.
+  through connection grants appears minimally as `{id, label, color,
+  formFactor, kind, online, status, connections, access}`, with only the
+  granted connections. This view includes the effective color and form
+  factor and omits `colorOverride` and `formFactorOverride`.
 - `GET /api/connections` and `GET /api/connections/resolve` list only usable
   connections, each with `access: {use, configure, sources}`. A connection
   the caller can use but not configure is `{id, machineId, harness, label,
@@ -998,6 +999,8 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   "label": "work laptop",
   "color": "berry",              // effective preset (violet | copper | berry | denim)
   "colorOverride": "berry",      // owner-selected preset, omitted for automatic color
+  "formFactor": "laptop",        // laptop | desktop | server: the owner's choice, else the one the machine detected (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
+  "formFactorOverride": "laptop", // owner's choice, omitted for automatic
   "kind": "remote",              // local (id 1) | remote
   "online": false,               // local: always true; remote: live, ready worker channel
   "status": "offline",           // online | offline | negotiating | needs_update
@@ -1037,12 +1040,13 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 200 `Machine`. 404 unknown or removed.
 
 ### `PATCH /api/machines/{id}`
-Owner only. Send one of two strict request bodies.
+Owner only. Send one of three strict request bodies.
 
 - `{ "color": "auto"|"violet"|"copper"|"berry"|"denim" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
+- `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the form factor, and so the icon, for everyone who sees the machine. `"auto"` clears the override and shows the detected one. Send `formFactor` alone.
 - `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
 
-200 `Machine`. 400 invalid or mixed color request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
+200 `Machine`. 400 invalid or mixed color or form factor request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
 
 ### `DELETE /api/machines/{id}`
 Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label; a later join from its host, or a re-pairing code, restores it ([pairings](#post-apimachinespairings)). 409 `local_machine` for machine 1. 404 unknown or already removed.
@@ -1169,7 +1173,7 @@ The worker channel's down half is a `text/event-stream` ([runtime.md](runtime.md
 A newer stream replaces the old session. Removing the machine closes it.
 
 #### `POST /api/worker/channel`
-The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
+The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?, formFactor?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
 
 #### Worker observation
 
@@ -1379,7 +1383,9 @@ On a shared server it syncs only the caller's team connections the caller may us
   empty or retired-only groups.
 - `GET /api/project-groups/:id` accepts a project ID or legacy alias.
   Human responses include `id`, `title`, `archivedAt`, `aliases`,
-  `lastActivityAt`, `state`, `members`, and `relatedProjectIds`. State is `empty`,
+  `lastActivityAt`, `state`, `members`, `relatedProjectIds` and
+  `recentMachineIds`: its members' machines that have task activity, the
+  latest first, by the same rule as `lastActivityAt`. State is `empty`,
   `retired` when every member's connection is retired, or `current`
   when at least one member has an active connection. Related IDs share
   strong workspace evidence and can be reviewed manually.
@@ -2161,7 +2167,7 @@ A tree is a DAG of tasks: each member's `needs` are members that must be complet
 
 `TreeTimes` = `{ "startedAt": string | null, "lastActivityAt": string }`. `startedAt`: the earliest member `launchedAt` (null before any launch). `lastActivityAt`: the latest tree metadata, journal entry, current member update or member session update (so an agent working counts as activity).
 
-`TreeSummary` = `Tree` + `TreeTimes` + `{ "counts": TreeCounts, "levels": number, "projects": string[] (member project titles, sorted), "projectRefs": { "id": number, "title": string }[] (member projects, sorted by title then id; the list row links each), "harnesses": string[] (member tasks' harness kinds, sorted), "connectionIds": number[] (member tasks' harness connections, ascending; the list row names their machines), "completedAt": string | null }`. `counts`: `{ total, backlog, blocked, ready, running, needsInput, toReview, failed, completed, closed }`, by member `status` (`blocked` and `ready` split `backlog`; `running` includes launching; `failed` includes interrupted and cancelled). `completedAt`: once every member is completed or closed, the latest acceptance or close, else the tree's `finishedAt`, else null.
+`TreeSummary` = `Tree` + `TreeTimes` + `{ "counts": TreeCounts, "levels": number, "projects": string[] (member project titles, sorted), "projectRefs": { "id": number, "title": string }[] (member projects, sorted by title then id; the list row links each), "harnesses": string[] (member tasks' harness kinds, sorted), "connectionIds": number[] (member tasks' harness connections, ascending), "recentConnectionIds": number[] (`connectionIds` with the latest member or session activity first; the list row names that one's machine), "completedAt": string | null }`. `counts`: `{ total, backlog, blocked, ready, running, needsInput, toReview, failed, completed, closed }`, by member `status` (`blocked` and `ready` split `backlog`; `running` includes launching; `failed` includes interrupted and cancelled). `completedAt`: once every member is completed or closed, the latest acceptance or close, else the tree's `finishedAt`, else null.
 
 ### `GET /api/trees`
 Query (all optional): `status` (`active` default: open, not archived trees with a member neither completed nor closed; `completed`: completed, or open with every member completed or closed; `closed`; `finished`: `completed` or `closed`; these four exclude archived trees; `archived`; `all`; else 400), `all=1` (= `status=all`), `completedFrom` (with `active`: also not archived trees completed or closed at or after it), `completedBefore` (the latest member acceptance is before it), `project` (a member is in that project). 200 `{ "trees": TreeSummary[] }`, `createdAt` desc, then `id` desc (stable: activity never reorders the list). Paging: `limit`, `cursor` and `sort` as on `GET /api/tasks` (`sort=completed` orders by the latest member acceptance); with `limit`, 200 `{ "trees": TreeSummary[], "nextCursor": string | null, "total": number }`.

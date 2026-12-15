@@ -21,6 +21,7 @@ func init() {
 	register("SetMachineUpdatePolicy", caseSetMachineUpdatePolicy)
 	register("MachineColors", caseMachineColors)
 	register("TeamMachineColors", caseTeamMachineColors)
+	register("MachineFormFactor", caseMachineFormFactor)
 	register("RevokePairing", caseRevokePairing)
 	register("SetDefaultLocalLabelKeepsAGivenName", caseSetDefaultLocalLabelKeepsAGivenName)
 }
@@ -335,7 +336,7 @@ func caseMachineColors(t *testing.T, open Factory) {
 			t.Fatalf("set missing machine %d: %v", id, err)
 		}
 	}
-	for _, color := range []string{"berry", "denim", "violet"} {
+	for _, color := range []string{"denim", "berry", "violet"} {
 		id := pairMachine(t, s, ctx, color).MachineID
 		wantMachineColor(t, s, ctx, id, color, "")
 	}
@@ -366,4 +367,56 @@ func caseTeamMachineColors(t *testing.T, open Factory) {
 	other := f.join(t, f.scope(f.red, f.bob), "other", fpB)
 	wantMachineColor(t, f.s, f.ctx, other.MachineID, "copper", "")
 	wantMachineColor(t, f.s, f.ctx, away.MachineID, "violet", "")
+}
+
+func caseMachineFormFactor(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	worker := join(t, s, ctx, "box", fpA).MachineID
+	want := func(formFactor, override string) {
+		t.Helper()
+		m, err := s.GetMachineInfo(ctx, worker)
+		if err != nil || m.FormFactor != formFactor || m.FormFactorOverride != override {
+			t.Fatalf("machine = %q override %q, %v; want %q override %q", m.FormFactor, m.FormFactorOverride, err, formFactor, override)
+		}
+	}
+	report := func(formFactor string, wantChanged bool) {
+		t.Helper()
+		if changed, err := s.SetMachineFormFactor(ctx, worker, formFactor); err != nil || changed != wantChanged {
+			t.Fatalf("report %q: changed %v, %v", formFactor, changed, err)
+		}
+	}
+	want("", "")
+	report("laptop", true)
+	report("laptop", false)
+	want("laptop", "")
+	// The owner's choice wins; what the machine reports meanwhile shows once
+	// it is cleared.
+	if err := s.SetMachineFormFactorOverride(ctx, worker, "server"); err != nil {
+		t.Fatal(err)
+	}
+	report("desktop", true)
+	want("server", "server")
+	for _, bad := range []string{"", "tower", "AUTO", " laptop"} {
+		if err := s.SetMachineFormFactorOverride(ctx, worker, bad); !isInvalid(err) {
+			t.Fatalf("override %q: %v", bad, err)
+		}
+	}
+	for _, bad := range []string{"", "auto", "tower"} {
+		if _, err := s.SetMachineFormFactor(ctx, worker, bad); !isInvalid(err) {
+			t.Fatalf("report %q: %v", bad, err)
+		}
+	}
+	removeMachine(t, s, ctx, worker)
+	report("laptop", false)
+	for _, id := range []int64{worker, 999} {
+		if err := s.SetMachineFormFactorOverride(ctx, id, "auto"); !errors.Is(err, db.ErrNotFound) {
+			t.Fatalf("override missing machine %d: %v", id, err)
+		}
+	}
+	join(t, s, ctx, "box", fpA)
+	want("server", "server")
+	if err := s.SetMachineFormFactorOverride(ctx, worker, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	want("desktop", "")
 }

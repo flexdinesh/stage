@@ -20,24 +20,31 @@ import (
 // presence is persisted through the store.
 func newChannelHub(ctx context.Context, store *db.Store) *workerchan.Hub {
 	h := workerchan.NewHub(ctx, workerchan.Options{Version: buildinfo.Version, Seen: TouchMachineFunc(store, nil)})
-	RecordMachineOS(h, store, nil)
+	RecordMachineHost(h, store, nil)
 	h.SetConnectionOwner(store.ConnectionMachine)
 	return h
 }
 
-// RecordMachineOS persists the OS each worker's ready snapshot reports
-// (machines.os, ADR 0032). An older worker reports none and keeps the
-// stored value.
-func RecordMachineOS(hub *workerchan.Hub, store *db.Store, onErr func(error)) {
+// RecordMachineHost persists the OS and form factor each worker's ready
+// snapshot reports (machines.os and form_factor, ADR 0032). A worker that
+// reports none keeps the stored value.
+func RecordMachineHost(hub *workerchan.Hub, store *db.Store, onErr func(error)) {
 	hub.OnReady(func(id int64) {
 		ready, _ := hub.Advertisement(id)
-		if ready == nil || ready.OS == "" {
+		if ready == nil {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if _, err := store.SetMachineOS(ctx, id, ready.OS); err != nil && onErr != nil {
-			onErr(err)
+		if ready.OS != "" {
+			if _, err := store.SetMachineOS(ctx, id, ready.OS); err != nil && onErr != nil {
+				onErr(err)
+			}
+		}
+		if ready.FormFactor != "" {
+			if _, err := store.SetMachineFormFactor(ctx, id, ready.FormFactor); err != nil && onErr != nil {
+				onErr(err)
+			}
 		}
 	})
 }

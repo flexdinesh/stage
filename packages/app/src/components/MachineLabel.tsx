@@ -1,30 +1,45 @@
 // Where work runs, named by machine (DESIGN.md "Tree row", "Task row"): connections map to their machines' labels,
 // this machine first. Empty until the connections and machines load, so a row never flashes `Machine #id`.
 import { useHarnesses, useMachines } from "../api/queries.ts";
-import type { MachineColor } from "../api/types.ts";
-import { machineColorClass } from "../lib/machines.ts";
-import { connectionMachines, type MachineNames } from "../lib/projectGroups.ts";
+import { machineColorClass, type MachineLook } from "../lib/machines.ts";
+import { connectionMachines, recentFirst, type MachineNames } from "../lib/projectGroups.ts";
 import { IconMachine } from "./icons.tsx";
 import { cx } from "./ui.tsx";
 
-/** The machine labels of these connections; empty while connections or machines load. */
-export function useConnectionMachines(): (connectionIds: readonly number[]) => MachineNames {
+/**
+ * The machines of these connections, those of `recent` connections first in its order; empty while connections or
+ * machines load.
+ */
+export function useConnectionMachines(): (connectionIds: readonly number[], recent?: readonly number[]) => MachineNames {
   const harnesses = useHarnesses();
   const machines = useMachines();
   const known = machines.data !== undefined || machines.isError;
-  return (ids) => (harnesses.loaded && known ? connectionMachines(ids, (id) => harnesses.connection(id)?.machineId, machines.machines) : []);
+  const machineOf = (id: number) => harnesses.connection(id)?.machineId;
+  return (ids, recent = []) => {
+    if (!harnesses.loaded || !known) return [];
+    return recentFirst(connectionMachines(ids, machineOf, machines.machines), recent.flatMap((id) => machineOf(id) ?? []));
+  };
 }
 
 /**
- * One machine's name as the UI shows it anywhere, prose included: the machine glyph, then the name, kept together on
- * one line. It takes the machine color when known, the surrounding font, and its baseline from the name (flex otherwise takes
- * it from the glyph's bottom edge), so the name sits on the line's baseline with no vertical-align nudge. `srPrefix`
- * gives screen readers the word the glyph stands for (the run line's "on").
+ * A machine's icon (DESIGN.md "Machine icons"): its form factor in its color, the only place that color shows. A
+ * monitor for an unreported form factor, the surrounding text's color without a preset. Decorative: the name is
+ * always beside it.
  */
-export function MachineName({ name, color, srPrefix, className }: { name: string; color?: MachineColor | undefined; srPrefix?: string; className?: string }) {
+export function MachineIcon({ look, size }: { look: MachineLook | undefined; size?: number }) {
+  return <IconMachine formFactor={look?.formFactor} className={machineColorClass(look?.color)} {...(size === undefined ? {} : { size })} />;
+}
+
+/**
+ * One machine's name as the UI shows it anywhere, prose included: its icon (MachineIcon), then the name, kept
+ * together on one line. The name takes the surrounding color and font, and gives the line its baseline (flex otherwise
+ * takes it from the icon's bottom edge), so the name sits on the line's baseline with no vertical-align nudge. `srPrefix`
+ * gives screen readers the word the icon stands for (the run line's "on").
+ */
+export function MachineName({ name, look, srPrefix, className }: { name: string; look: MachineLook | undefined; srPrefix?: string; className?: string }) {
   return (
-    <span className={cx("inline-flex max-w-full items-center gap-1 whitespace-nowrap", machineColorClass(color), className)}>
-      <IconMachine />
+    <span className={cx("inline-flex max-w-full items-center gap-1 whitespace-nowrap", className)}>
+      <MachineIcon look={look} />
       {srPrefix === undefined ? null : <span className="sr-only">{srPrefix} </span>}
       <span className="min-w-0 self-baseline truncate">{name}</span>
     </span>
@@ -42,10 +57,10 @@ export function MachinesLabel({ machines, title = true, ink = false, className }
   const all = machines.map((m) => m.label).join(", ");
   const neutral = ink ? "text-fg" : "text-[color-mix(in_srgb,var(--muted)_85%,var(--bg))]";
   return (
-    <span title={title ? all : undefined} className={cx("inline-flex min-w-0 items-center gap-1", machineColorClass(first.color) ?? neutral, className)}>
-      <IconMachine />
+    <span title={title ? all : undefined} className={cx("inline-flex min-w-0 items-center gap-1", neutral, className)}>
+      <MachineIcon look={first} />
       <span aria-hidden className="min-w-0 self-baseline truncate">{first.label}</span>
-      {machines.length > 1 ? <span aria-hidden className={cx("shrink-0", neutral)}>+{machines.length - 1}</span> : null}
+      {machines.length > 1 ? <span aria-hidden className={"shrink-0"}>+{machines.length - 1}</span> : null}
       <span className="sr-only">on {all}</span>
     </span>
   );

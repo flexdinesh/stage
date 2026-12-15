@@ -10,12 +10,11 @@ import {
   addConnection, addFailure, addRequest, canSubmit, mintRequestId, nextRequestKey, pickSource, requestSignature,
   sourceControl, sourceFields, type AddConnection, type RequestKey,
 } from "../lib/workspaceAdd.ts";
-import { machineColorClass } from "../lib/machines.ts";
 import { configuresConnection } from "../lib/sharing.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
-import { IconMachine } from "./icons.tsx";
+import { MachineIcon } from "./MachineLabel.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
 import {
   Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, TextLink,
@@ -53,7 +52,7 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const current = options.find((o) => o.connection.id === chosenConnection) ?? options.find((o) => o.available);
   const sources = current?.available === true ? current.sources : [];
   const source = pickSource(sources, chosenSource);
-  const machineOf = (c: HarnessConnection): Pick<Machine, "label" | "color"> => machines.find((m) => m.id === c.machineId) ?? { label: `Machine #${c.machineId}` };
+  const machineOf = (c: HarnessConnection): Pick<Machine, "label" | "color" | "formFactor"> => machines.find((m) => m.id === c.machineId) ?? { label: `Machine #${c.machineId}` };
   const connectionName = (c: HarnessConnection) => <ConnectionLabel kind={c.harness} machine={machineOf(c)} />;
 
   const mutation = useMutation({
@@ -122,8 +121,7 @@ function connectionOption(add: WorkspaceAdd, o: AddConnection) {
     value: String(c.id),
     label: add.harnesses.kindName(c.harness),
     tag: machine.label,
-    tagClassName: machineColorClass(machine.color),
-    tagIcon: <IconMachine />,
+    tagIcon: <MachineIcon look={machine} />,
     icon: <HarnessMark kind={c.harness} size={14} label={false} />,
     detail: o.available ? c.label || undefined : o.reason ?? undefined,
     disabled: !o.available,

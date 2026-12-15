@@ -43,6 +43,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
+import type { MachineFormFactor } from "../api/types.ts";
 
 type IconProps = { size?: number; label?: string };
 
@@ -103,28 +104,32 @@ export const IconChevronDown = sharp(ChevronDownIcon);
 export const IconChevronUp = sharp(ChevronUpIcon);
 /** Opens a switcher between peers (the team switcher). */
 export const IconSwitch = sharp(ChevronsUpDownIcon, 14);
+/** Solid shapes on a 13x12 grid, edges on whole units at the default size; `evenodd` cuts the drive lights out. */
+const MACHINE_SHAPES: Record<MachineFormFactor | "unknown", string> = {
+  laptop: "M2 1h9v7H2zM0 9h13v2H0z",
+  desktop: "M0 2h13v7H0zM9 5v1h2V5zM2 10h9v1H2z",
+  server: "M0 1h13v4H0zM9 2.5v1h2v-1zM0 7h13v4H0zM9 8.5v1h2v-1z",
+  unknown: "M0 1h13v8H0zM6 9h1v1H6zM3 10h7v1H3z",
+};
+
 /**
- * A machine (where a project's workspaces or a task run): a square-cornered screen on a stand, drawn here because
- * Lucide's monitor rounds its corners. 1.33px stroke like the sharpened set.
+ * A machine (where a project's workspaces or a task run), drawn as its form factor: a laptop, a mini PC (any desktop),
+ * a stacked server, or a monitor until it reports one. Filled, so a machine's color has area to read at 12px; drawn
+ * here to keep square corners. `MachineIcon` (MachineLabel.tsx) adds the color.
  */
-export function IconMachine({ size = 11, label }: IconProps) {
+export function IconMachine({ formFactor, size = 12, label, className }: IconProps & { formFactor?: MachineFormFactor | null | undefined; className?: string | undefined }) {
   return (
     <svg
-      viewBox="0 0 12 12"
-      width={size}
+      viewBox="0 0 13 12"
+      width={(size * 13) / 12}
       height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.33}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
+      fill="currentColor"
       role={label === undefined ? undefined : "img"}
       aria-hidden={label === undefined ? true : undefined}
       aria-label={label}
-      className="shrink-0"
+      className={className === undefined ? "shrink-0" : `shrink-0 ${className}`}
     >
-      <rect x="1.5" y="2" width="9" height="6.2" vectorEffect="non-scaling-stroke" />
-      <path d="M4 10.4h4M6 8.2v2.2" vectorEffect="non-scaling-stroke" />
+      <path fillRule="evenodd" d={MACHINE_SHAPES[formFactor ?? "unknown"]} />
     </svg>
   );
 }

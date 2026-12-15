@@ -158,11 +158,11 @@
   --on-bad: #0b0d14;
 }
 
-/* Identity stays on the monitor and name. The root color-scheme follows the system or the user's override. */
-.machine-violet { color: light-dark(#6748b4, #bca6ff); }
-.machine-copper { color: light-dark(#804020, #e2a77a); }
-.machine-berry { color: light-dark(#a43378, #ffb8e4); }
-.machine-denim { color: light-dark(#2a3e81, #879ae7); }
+/* A machine's identity: its filled icon only, never its name. The root color-scheme follows the system or the user's override. */
+.machine-violet { color: light-dark(#9a58e0, #cba6fd); }
+.machine-copper { color: light-dark(#d1701c, #f2a359); }
+.machine-berry { color: light-dark(#cf2677, #f86daa); }
+.machine-denim { color: light-dark(#2648b7, #5c87ec); }
 
 /* Art drawn twice, once per theme (harness marks): the active theme shows one. Same theme resolution as the tokens. */
 .theme-dark-only {

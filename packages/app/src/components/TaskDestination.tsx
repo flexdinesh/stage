@@ -4,7 +4,7 @@ import { keys, useDestinations, useHarnesses, useMachines } from "../api/queries
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
 import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
 import { age, relativeTime } from "../lib/format.ts";
-import { machineColorClass, machinePresence } from "../lib/machines.ts";
+import { machinePresence } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import {
   availableTaskWorkspaces, blockedTaskWorkspaces, fallbackHint, matchingTaskWorkspace, noMatchingWorkspace, projectConnections, projectRecency,
@@ -13,7 +13,8 @@ import {
 import { addedChoice } from "../lib/workspaceAdd.ts";
 import { useApi } from "../platform/context.tsx";
 import { AddWorkspacePanel } from "./AddWorkspace.tsx";
-import { IconClose, IconMachine, IconPlus, IconRefresh } from "./icons.tsx";
+import { MachineIcon } from "./MachineLabel.tsx";
+import { IconClose, IconPlus, IconRefresh } from "./icons.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { Combobox, ErrorText, Field, IconButton, Marker, TextLink, type ComboboxOption } from "./ui.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
@@ -163,7 +164,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
     const presence = now.kind === "offline" && host !== undefined ? machinePresence(host) : null;
     const offlineChip = presence !== null && presence.kind !== "negotiating" ? presence.chip : "offline";
     return {
-      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagClassName: machineColorClass(host?.color), tagIcon: <IconMachine />, detail: c.label || undefined,
+      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <MachineIcon look={host} />, detail: c.label || undefined,
       icon: <HarnessMark kind={c.harness} size={14} label={false} />,
       chip: now.kind === "offline" ? offlineChip : c.id === initialConnection && allowPrefill ? "default" : undefined,
       chipTone: presence?.tone === "need" ? "need" : undefined,

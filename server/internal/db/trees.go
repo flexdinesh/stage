@@ -150,6 +150,9 @@ type TreeSummary struct {
 	// ConnectionIDs: member tasks' harness connections, ascending (the list
 	// row names their machines).
 	ConnectionIDs []int64 `json:"connectionIds"`
+	// RecentConnectionIDs: ConnectionIDs with the latest member or session
+	// activity first (the list row names that one's machine).
+	RecentConnectionIDs []int64 `json:"recentConnectionIds"`
 	// CompletedAt: the latest completion or close once every member is
 	// completed or closed (nil otherwise).
 	CompletedAt *time.Time `json:"completedAt"`
@@ -400,6 +403,7 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 	sum := TreeSummary{Tree: t, TreeTimes: treeTimes(t, members), Projects: []string{}, ProjectRefs: []ProjectRef{}, Harnesses: []string{}, ConnectionIDs: []int64{}}
 	c := &sum.Counts
 	var latest *time.Time
+	active := map[int64]time.Time{} // connection id to its members' latest activity
 	for _, m := range members {
 		c.Total++
 		at := m.CompletedAt
@@ -441,6 +445,15 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 		if m.ConnectionID != nil && !slices.Contains(sum.ConnectionIDs, *m.ConnectionID) {
 			sum.ConnectionIDs = append(sum.ConnectionIDs, *m.ConnectionID)
 		}
+		if m.ConnectionID != nil {
+			at := m.UpdatedAt
+			if m.SessionUpdatedAt != nil && m.SessionUpdatedAt.After(at) {
+				at = *m.SessionUpdatedAt
+			}
+			if at.After(active[*m.ConnectionID]) {
+				active[*m.ConnectionID] = at
+			}
+		}
 	}
 	slices.Sort(sum.Projects)
 	slices.SortFunc(sum.ProjectRefs, func(a, b ProjectRef) int {
@@ -448,6 +461,8 @@ func summarize(t Tree, members []Task, edges []TreeEdge) TreeSummary {
 	})
 	slices.Sort(sum.Harnesses)
 	slices.Sort(sum.ConnectionIDs)
+	sum.RecentConnectionIDs = slices.Clone(sum.ConnectionIDs)
+	slices.SortStableFunc(sum.RecentConnectionIDs, func(a, b int64) int { return active[b].Compare(active[a]) })
 	if c.Total > 0 && c.Completed+c.Closed == c.Total {
 		sum.CompletedAt = latest
 	}

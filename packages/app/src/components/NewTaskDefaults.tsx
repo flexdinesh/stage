@@ -38,7 +38,7 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
   const current = prefs.data?.defaultConnectionId ?? null;
   const other = current === null || current === connection.id ? undefined : harnesses.connection(current);
   const otherMachine = other === undefined ? undefined : machines.find((m) => m.id === other.machineId);
-  const otherName = other === undefined ? null : <><HarnessLabel kind={other.harness} /> on {otherMachine === undefined ? "another machine" : <MachineName name={otherMachine.label} color={otherMachine.color} />}</>;
+  const otherName = other === undefined ? null : <><HarnessLabel kind={other.harness} /> on {otherMachine === undefined ? "another machine" : <MachineName name={otherMachine.label} look={otherMachine} />}</>;
   if (prefs.data === undefined) return <ErrorText error={prefs.error} />;
   return (
     <div className="flex flex-col gap-1.5" aria-busy={save.isPending}>

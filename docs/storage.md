@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 89; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 89, schema head 90 with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop` and 0089 `machine_colors`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)) and 0090 `assign_machine_colors`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 91; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 91, with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop`, 0089 `machine_colors` and 0091 `machine_form_factor`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)) and 0090 `assign_machine_colors`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation (migration 0088, [Teams cutover](#teams-cutover), #911) as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895) | resources: #890 |
@@ -1063,6 +1063,13 @@ and paging. (Thread search was removed with API v3.)
   choose the one farthest from its closest existing color across both themes
   (OKLab distance). Break ties in palette order. Personal registrations use
   the default team.
+- **0091 `machine_form_factor`** adds checked text columns on `machines`
+  ([ADR 0032](adr/0032-machine-identity.md#form-factor)). `form_factor` is
+  what the machine detected, `form_factor_override` the owner's choice; each
+  is `laptop`, `desktop`, `server` or the empty string (unknown, or no
+  choice). Reads return the override, else the detected one.
+  `SetMachineFormFactorOverride` takes a form factor or `auto`, which clears
+  the override. Both survive renaming, reconnecting, removing and restoring.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.

@@ -1,7 +1,7 @@
-// Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark (the name only
-// for screen readers and in the tooltip), the connection's label when another live connection runs the same harness,
-// then the model and each non-default choice in the harness's own labels (lib/capabilities.ts runSummary), then the
-// machine glyph and its connection's machine. A default model says nothing. The machine keeps its own color.
+// Where and how a task runs, on list rows (task rows, the tree view's member rows): its connection's
+// machine (icon and name), its harness mark (the name only for screen readers and in the tooltip), the connection's
+// label when another live connection runs the same harness, then the model and each non-default choice in the harness's
+// own labels (lib/capabilities.ts runSummary). A default model says nothing.
 // The whole launch config is the line's tooltip. The line is inline text, not a wrapping flex row, so a row can wrap
 // it or cut it to one line with an ellipsis (the tree list does on wide lists).
 import type { ReactNode } from "react";
@@ -63,7 +63,7 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
 }
 
 /**
- * The run line itself: the harness mark, the connection label when given, the summary's values, then the machine. A
+ * The run line itself: the machine, the harness mark, the connection label when given, then the summary's values. A
  * null harness (no harness yet) reads one muted "No harness yet": no mark, no model.
  */
 export function RunLine({
@@ -77,7 +77,7 @@ export function RunLine({
   harness: Harness | null;
   /** Shown only when another live connection runs the same harness; null otherwise. */
   connection: string | null;
-  /** The machine its connection runs on, its glyph and name at the end; null when unknown. */
+  /** The machine its connection runs on, its icon and name lead the line; null when unknown. */
   machine?: MachineRef | null;
   run: RunSummary;
   className?: string | undefined;
@@ -96,6 +96,12 @@ export function RunLine({
   const title = runTitle({ harness: name, connection, detail: run.detail, machine: machine?.label ?? null });
   return (
     <span title={title} className={cx("min-w-0", className)}>
+      {machine === null ? null : (
+        <>
+          <MachineName name={machine.label} look={machine} srPrefix="on" className="text-fg" />
+          <span aria-hidden className="text-muted">{` ·${NBSP}`}</span>
+        </>
+      )}
       <HarnessMark kind={harness} label={false} className="align-[-2px]" />
       <span className="sr-only">{name}</span>
       {connection === null ? null : (
@@ -109,12 +115,6 @@ export function RunLine({
           {v}
         </Part>
       ))}
-      {machine === null ? null : (
-        <>
-          {" "}
-          <MachineName name={machine.label} color={machine.color} srPrefix="on" className={cx("text-fg", (connection !== null || run.values.length > 0) && "ml-1.5")} />
-        </>
-      )}
       {trailing === undefined ? null : <> {trailing}</>}
     </span>
   );

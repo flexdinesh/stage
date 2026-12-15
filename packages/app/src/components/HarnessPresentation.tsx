@@ -20,7 +20,7 @@ export function SetupMachine() {
   const scope = useHarnessScope();
   const { machines } = useMachines();
   const machine = machines.find((m) => m.id === scope.machineId);
-  return scope.machineId === null ? copy.machine : <MachineName name={scope.label} color={machine?.color} />;
+  return scope.machineId === null ? copy.machine : <MachineName name={scope.label} look={machine} />;
 }
 
 /** What a harness needs on its machine before Connect (its own list), naming the machine it runs on. */

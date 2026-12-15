@@ -6,12 +6,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
-import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
+import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineFormFactor, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
-import { MACHINE_COLORS, machineColorClass, UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
+import { MACHINE_COLORS, MACHINE_FORM_FACTORS, UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type MachineLook, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from "../lib/sharing.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
@@ -19,7 +19,7 @@ import { ConnectionRowList, GrantedConnectionRows, MachineScope, ManageDrawer, u
 import { ShareDrawer, type ShareTarget } from "./Sharing.tsx";
 import { MachineRuns } from "./MachineRuns.tsx";
 import { IconMachine } from "./icons.tsx";
-import { MachineName } from "./MachineLabel.tsx";
+import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
@@ -74,7 +74,7 @@ function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
     <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
       <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} color={m.color} /></h2>
+          <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} look={m} /></h2>
           <Chip tone={m.online ? "ok" : "idle"} dot className="shrink-0">{m.online ? "online" : machineStatusLabel(m.status)}</Chip>
           <Meta>{machineRole(m)}</Meta>
         </div>
@@ -85,34 +85,86 @@ function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
   );
 }
 
-function MachineColorPicker({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
-  const save = useSetMachineColor();
-  const selected = machine.colorOverride ?? "auto";
-  const same = machines.filter((m) => m.id !== machine.id && m.color === machine.color);
+const FORM_FACTOR_TEXT = { laptop: "a laptop", desktop: "a desktop", server: "a server" } as const;
+
+/** One setting of a machine's appearance: its presets as a row of pressable buttons, "auto" first, then what Auto means. */
+function AppearancePicker<T extends string>({ label, name, options, selected, look, note, busy, error, onPick }: {
+  label: string;
+  /** The group's accessible name. */
+  name: string;
+  options: readonly T[];
+  selected: T;
+  /** The icon an option shows, as it would look; undefined for none. */
+  look: (option: T) => MachineLook | undefined;
+  note: string;
+  busy: boolean;
+  error: unknown;
+  onPick: (option: T) => void;
+}) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div role="group" aria-label={`Color for ${machine.label}`} className="flex flex-wrap gap-1.5" aria-busy={save.isPending}>
-        {MACHINE_COLORS.map((color) => (
-          <Button
-            key={color}
-            small
-            aria-pressed={selected === color}
-            className="capitalize aria-pressed:outline aria-pressed:-outline-offset-1 aria-pressed:outline-fg max-md:h-11"
-            disabled={save.isPending}
-            onClick={() => {
-              if (color !== selected) save.mutate({ id: machine.id, color });
-            }}
-          >
-            {color === "auto" ? null : <span aria-hidden className={machineColorClass(color)}><IconMachine size={14} /></span>}
-            {color}
-          </Button>
-        ))}
+    <div className="flex flex-col gap-1.5 md:grid md:grid-cols-[4.5rem_minmax(0,1fr)] md:items-baseline md:gap-x-3">
+      <span aria-hidden className="label-caps">{label}</span>
+      <div role="group" aria-label={name} className="flex flex-wrap gap-1.5" aria-busy={busy}>
+        {options.map((option) => {
+          const sample = look(option);
+          return (
+            <Button
+              key={option}
+              small
+              aria-pressed={selected === option}
+              className="capitalize aria-pressed:outline aria-pressed:-outline-offset-1 aria-pressed:outline-fg max-md:h-11"
+              disabled={busy}
+              onClick={() => {
+                if (option !== selected) onPick(option);
+              }}
+            >
+              {sample === undefined ? null : <MachineIcon look={sample} size={14} />}
+              {option}
+            </Button>
+          );
+        })}
       </div>
-      <p className="text-meta wrap-anywhere text-muted" role="status">
-        {selected === "auto" ? `Auto uses ${machine.color}.` : "Choose Auto to restore the original color."}
-        {same.length === 0 ? null : ` Also used by ${same.map((m) => m.label).join(", ")}.`}
-      </p>
-      <ErrorText error={save.error} />
+      <p className="text-meta wrap-anywhere text-muted md:col-start-2" role="status">{note}</p>
+      <div className="empty:hidden md:col-start-2"><ErrorText error={error} /></div>
+    </div>
+  );
+}
+
+/** A machine's icon and color, for everyone who sees it (DESIGN.md "Machine icons"). */
+function MachineAppearance({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
+  const saveColor = useSetMachineColor();
+  const saveFormFactor = useSetMachineFormFactor();
+  const { formFactor } = machine;
+  const same = machines.filter((m) => m.id !== machine.id && m.color === machine.color);
+  const colorNote = machine.colorOverride === undefined ? `Auto uses ${machine.color}.` : "Choose Auto to restore the original color.";
+  return (
+    <div className="flex flex-col gap-3 py-1">
+      {formFactor === undefined ? null : (
+        <AppearancePicker
+          label="icon"
+          name={`Icon for ${machine.label}`}
+          options={MACHINE_FORM_FACTORS}
+          selected={machine.formFactorOverride ?? "auto"}
+          look={(f) => (f === "auto" ? undefined : { ...machine, formFactor: f })}
+          note={machine.formFactorOverride !== undefined ? "Choose Auto to use the type it detects."
+            : formFactor === null ? "Auto has not detected its type yet. A worker reports it once updated and connected."
+            : `Auto detected ${FORM_FACTOR_TEXT[formFactor]}.`}
+          busy={saveFormFactor.isPending}
+          error={saveFormFactor.error}
+          onPick={(f) => saveFormFactor.mutate({ id: machine.id, formFactor: f })}
+        />
+      )}
+      <AppearancePicker
+        label="color"
+        name={`Color for ${machine.label}`}
+        options={MACHINE_COLORS}
+        selected={machine.colorOverride ?? "auto"}
+        look={(c) => (c === "auto" ? undefined : { ...machine, color: c })}
+        note={`${colorNote}${same.length === 0 ? "" : ` Also used by ${same.map((m) => m.label).join(", ")}.`}`}
+        busy={saveColor.isPending}
+        error={saveColor.error}
+        onPick={(c) => saveColor.mutate({ id: machine.id, color: c })}
+      />
     </div>
   );
 }
@@ -120,7 +172,7 @@ function MachineColorPicker({ machine, machines }: { machine: Machine; machines:
 function MachinePanel({ machine: m, machines }: { machine: Machine; machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
   const connections = useMachineConnections(m, machines);
-  const [mode, setMode] = useState<"view" | "rename" | "remove" | "color">("view");
+  const [mode, setMode] = useState<"view" | "rename" | "remove" | "appearance">("view");
   const [manage, setManage] = useState<ManageTarget | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const remove = useRemoveMachine();
@@ -149,7 +201,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-              <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} color={m.color} /></h2>
+              <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} look={m} /></h2>
               <Chip tone={presence.tone} dot className="shrink-0" {...(m.lastSeenAt === null || presence.kind === "online" ? {} : { title: `Last seen ${dateTime(m.lastSeenAt)}` })}>
                 {presence.chip}
               </Chip>
@@ -170,13 +222,13 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
               ) : null}
               {owner && m.color !== undefined ? (
                 <DisclosureButton
-                  open={mode === "color"}
-                  aria-label={`Color for ${m.label}`}
+                  open={mode === "appearance"}
+                  aria-label={`Appearance of ${m.label}`}
                   disabled={mode === "remove"}
                   className="h-control-sm px-2 text-meta font-medium text-muted hover:text-fg disabled:opacity-45 max-md:h-11"
-                  onClick={() => setMode(mode === "color" ? "view" : "color")}
+                  onClick={() => setMode(mode === "appearance" ? "view" : "appearance")}
                 >
-                  Color
+                  Appearance
                 </DisclosureButton>
               ) : null}
               {owner ? (
@@ -198,7 +250,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
             </div>
           </div>
         )}
-        {mode === "color" && owner ? <MachineColorPicker machine={m} machines={machines} /> : null}
+        {mode === "appearance" && owner ? <MachineAppearance machine={m} machines={machines} /> : null}
         {mode === "remove" ? (
           <ConfirmInline
             danger
@@ -656,7 +708,7 @@ function PairingView({
   const steps = pairingSteps(pairing);
   // The machine the commands run on, as the steps name it.
   const named = repair ?? (pairing.label === "" ? null : pairing.label);
-  const target = named === null ? "the new machine" : <MachineName name={named} color={joined?.color} />;
+  const target = named === null ? "the new machine" : <MachineName name={named} look={joined} />;
   const [showLink, setShowLink] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -699,14 +751,14 @@ function PairingView({
           </section>
           <StartStep steps={steps} />
           <Muted>
-            Shown once. The link {repair === null ? "adds one machine" : <>brings <MachineName name={repair} /> back</>} and works for 10 minutes. Closing this drawer revokes it.
+            Shown once. The link {repair === null ? "adds one machine" : <>brings <MachineName name={repair} look={undefined} /> back</>} and works for 10 minutes. Closing this drawer revokes it.
           </Muted>
         </>
       ) : null}
       {phase === "joined" ? (
         <>
           <Muted>
-            <MachineName name={name} color={joined?.color} />
+            <MachineName name={name} look={joined} />
             {repair !== null
               ? " is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections."
               : " is listed under Machines. It shows online once its worker connects; then add its harness connections there."}

@@ -40,10 +40,10 @@ func insertMachine(ctx context.Context, tx store.Tx, teamID int64, label string,
 // OKLab distances from DESIGN.md's swatches, rounded to hundredths.
 func nextMachineColor(colors []string) string {
 	distance := [...][4]int{
-		{0, 19, 13, 9},
-		{19, 0, 15, 21},
-		{13, 15, 0, 20},
-		{9, 21, 20, 0},
+		{0, 22, 16, 18},
+		{22, 0, 19, 31},
+		{16, 19, 0, 25},
+		{18, 31, 25, 0},
 	}
 	var usage [4]int
 	for _, color := range colors {

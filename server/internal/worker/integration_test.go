@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/listen"
@@ -280,6 +281,12 @@ func TestMainAndWorker(t *testing.T) {
 		x := m.machine(c.MachineID)
 		return x.OS != nil && *x.OS == workerchan.HostOS(runtime.GOOS)
 	})
+	if want := formfactor.Host(); want != "" {
+		eventually(t, "machine form factor recorded", func() bool {
+			x := m.machine(c.MachineID)
+			return x.FormFactor != nil && *x.FormFactor == want
+		})
+	}
 	ping, err := m.client().PingMachine(ctx, c.MachineID)
 	if err != nil || ping.MachineID != c.MachineID {
 		t.Fatalf("ping: %+v %v", ping, err)

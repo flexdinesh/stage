@@ -16,7 +16,8 @@ type Machine struct {
 	StatusReason string     `json:"statusReason,omitempty"`
 	LastSeenAt   *time.Time `json:"lastSeenAt"`
 	Version      *string    `json:"version"`
-	OS           *string    `json:"os"` // macos, linux or other; nil unknown
+	OS           *string    `json:"os"`         // macos, linux or other; nil unknown
+	FormFactor   *string    `json:"formFactor"` // laptop, desktop or server; nil unknown
 	CreatedBy    int64      `json:"createdBy"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	Connections  []struct {

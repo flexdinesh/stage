@@ -53,7 +53,7 @@ Stage owns logical project groups, tasks, trees, schedules, journals, acceptance
 
 ## Brand Commitments
 - Name: stage (lowercase).
-- User-pinned visual direction: inspired by zed.dev and px0.ai; sharp borders, mildly colored borders; Ink accent (black on white / near-white on near-black); pure white light mode; color on states, harness marks and machine labels; Geist UI text with JetBrains Mono for metadata.
+- User-pinned visual direction: inspired by zed.dev and px0.ai; sharp borders, mildly colored borders; Ink accent (black on white / near-white on near-black); pure white light mode; color on states, harness marks and machine icons; Geist UI text with JetBrains Mono for metadata.
 
 ## Evidence on Hand
 Real data lives in the user's T3 instance; there are no testimonials, customers, or metrics to show and none should be invented.
@@ -62,6 +62,6 @@ Real data lives in the user's T3 instance; there are no testimonials, customers,
 1. Needs-input is never missable: it leads every view it appears in.
 2. The selected harness stays authoritative for conversations and approvals: Stage answers approvals and questions only where the harness allows it, and its own client keeps working. Stage retains accepted results and journals. Every task links straight to its session, or copies its resume command.
 3. Phone and laptop are both first-class; phone gets the glance and the quick action.
-4. Dense and scannable over decorative. State stays prominent beside harness marks and machine labels.
+4. Dense and scannable over decorative. State stays prominent beside harness marks and machine icons.
 
 Pre-existing external T3 sessions waiting for input appear as silent current-state rows in the inbox when they have no recorded notification group. They add no unread event, push, toast or synthetic history. A recorded group replaces the silent row.

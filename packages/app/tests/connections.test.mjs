@@ -242,7 +242,7 @@ test("statusTargets lists a worker's connection when the main machine has none s
 test("a worker's connected T3 makes the row All connected, in the worker's section", () => {
   const [target] = statusTargets([statusMain, statusWorker], (id) => configured.get(id));
   const item = connectionStatusItem(target, "T3", { tone: "ok", state: "connected", label: "T3 connected" }, true);
-  assert.deepEqual(item, { key: "4", group: "controlbox", name: "T3", machine: "controlbox", machineId: 2, machineColor: "violet", harness: "t3", tone: "ok", state: "connected", label: "T3 connected on controlbox" });
+  assert.deepEqual(item, { key: "4", group: "controlbox", name: "T3", machine: "controlbox", machineId: 2, machineLook: statusWorker, harness: "t3", tone: "ok", state: "connected", label: "T3 connected on controlbox" });
   const summary = statusRow([item], { checking: false, empty: "Connect a harness" });
   assert.deepEqual([summary.kind, summary.text], ["ok", "All connected"]);
 });
@@ -251,7 +251,7 @@ test("status keeps same-named machines with different colors in separate section
   const other = { ...statusWorker, id: 3, color: "copper", connections: [{ id: 5, harness: "t3", label: "" }] };
   const targets = statusTargets([statusWorker, other], () => ({ active: true, configured: true }));
   const items = targets.map((t) => connectionStatusItem(t, "T3", undefined, true));
-  assert.deepEqual(statusGroups(items).map((g) => g.items[0].machineColor), ["violet", "copper"]);
+  assert.deepEqual(statusGroups(items).map((g) => g.items[0].machineLook.color), ["violet", "copper"]);
 });
 
 test("one machine keeps the Harnesses section and unqualified sentence", () => {
