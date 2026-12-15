@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "react-router";
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
@@ -16,6 +16,7 @@ import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
+import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
@@ -174,11 +175,20 @@ function Shell() {
   const showBack = canGoBack && !TAB_ROOTS.includes(location.pathname);
   const statusAlert = useStatusAlert();
   const { hostHistoryControls } = usePlatform();
+  const sidebarId = useId();
+  const shellRef = useRef<HTMLDivElement>(null);
+  const sidebar = useSidebarWidth(shellRef);
+  const sidebarStyle: CSSProperties & { "--sidebar-width": string } = { "--sidebar-width": sidebar.width + "px" };
 
   return (
-    <div className="min-h-screen bg-bg text-fg lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div
+      ref={shellRef}
+      style={sidebarStyle}
+      data-resizing={sidebar.resizing || undefined}
+      className="min-h-screen bg-bg text-fg lg:grid lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] data-resizing:select-none data-resizing:[&_*]:cursor-col-resize!"
+    >
       {/* Laptop sidebar */}
-      <aside className="sticky top-0 z-40 hidden h-screen min-w-0 flex-col border-r border-line bg-bg pt-[var(--edge-band)] lg:flex">
+      <aside id={sidebarId} className="sticky top-0 z-40 hidden h-screen min-w-0 flex-col border-r border-line bg-bg pt-[var(--edge-band)] lg:flex">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-3 pl-4">
           <Mark needsInput={needsInput} />
           {/* A browser tab has its own arrows; the desktop shell and an installed app window do not. */}
@@ -217,17 +227,18 @@ function Shell() {
         </div>
         {/* Bottom row: popovers here anchor to the row (their wrappers are static), opening above it. */}
         <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-t border-line px-3">
-          <SettingsMenu />
+          <SettingsMenu sidebar={sidebar} />
           <div className="ml-auto">
             <NotificationsBell onOpen={openInbox} />
           </div>
         </div>
+        <SidebarResize sidebarId={sidebarId} width={sidebar.width} maxWidth={sidebar.maxWidth} onPreview={sidebar.setPreviewWidth} onResize={sidebar.setWidth} />
       </aside>
 
       {/* Laptop top band (0 high outside the installed iOS/iPadOS app): iPadOS colors the status bar from it instead of frosting it. */}
       <div aria-hidden="true" className="fixed inset-x-0 top-0 z-40 hidden h-[var(--edge-band)] bg-bg lg:block">
         {/* Carries the sidebar rule up through the band. */}
-        <div className="absolute inset-y-0 left-[247px] w-px bg-line" />
+        <div className="absolute inset-y-0 left-[calc(var(--sidebar-width)-1px)] w-px bg-line" />
       </div>
 
       <div className="min-w-0 pt-[calc(3.25rem+var(--inset-top))] lg:pt-[var(--edge-band)]">

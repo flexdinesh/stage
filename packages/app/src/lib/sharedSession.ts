@@ -1,6 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { Platform, Subscription, Transport } from "../platform/index.ts";
+import { SIDEBAR_WIDTH_KEY } from "./sidebarWidth.ts";
 import { teamLink } from "./teamScope.ts";
+
+// Device chrome preferences carry no account or team data.
+const DEVICE_PREFERENCES = new Set(["stage-theme", SIDEBAR_WIDTH_KEY]);
 
 /** The verified team a session is bound to for its whole life (Teams v1). */
 export interface SessionTeam {
@@ -122,10 +126,11 @@ export function createSharedSession(platform: Platform, onUnauthorized: () => vo
     ...(notifications === undefined ? {} : { notifications }),
     links: team === undefined ? platform.links : { ...platform.links, stageLink: (path) => platform.links.stageLink(teamLink(team.id, path)) },
     storage: {
-      get: (key) => key === "stage-theme" ? platform.storage.get(key) : preferences.get(key) ?? null,
+      get: (key) => DEVICE_PREFERENCES.has(key) ? platform.storage.get(key) : preferences.get(key) ?? null,
       set(key, value) {
-        if (key === "stage-theme") platform.storage.set(key, value);
-        else if (abort.signal.aborted || value === null) preferences.delete(key);
+        if (abort.signal.aborted) return;
+        if (DEVICE_PREFERENCES.has(key)) platform.storage.set(key, value);
+        else if (value === null) preferences.delete(key);
         else preferences.set(key, value);
       },
     },

@@ -5,6 +5,7 @@ import { grantKind, returnToWork } from "../src/lib/accessPaths.ts";
 import { observeAccess } from "../src/lib/accessState.ts";
 import { adminScope } from "../src/lib/adminAccess.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
+import { SIDEBAR_WIDTH_KEY } from "../src/lib/sidebarWidth.ts";
 import { LAST_DESTINATION_KEY } from "../src/lib/taskForm.ts";
 
 const to = (pathname, search = "", hash = "") => returnToWork({ pathname, search, hash });
@@ -46,11 +47,13 @@ test("a second account starts with an empty cache and cannot receive the prior s
   owner.client.setQueryData(["admin", "invitations"], ["owner-only invitation"]);
   owner.client.setQueryData(["device", "push"], "on");
   owner.platform.storage.set("stage-scope", "owner-project");
+  owner.platform.storage.set(SIDEBAR_WIDTH_KEY, "320");
   assert.equal(owner.platform.storage.get("stage-theme"), "dark");
 
   const stream = owner.platform.transport.subscribe("/notifications/stream", { events: {} });
   const pending = ownerAPI.account();
   owner.close();
+  owner.platform.storage.set(SIDEBAR_WIDTH_KEY, "400");
   stream.close();
   assert.deepEqual(closed, ["/notifications/stream"]);
   assert.deepEqual(attention, [0]);
@@ -64,6 +67,7 @@ test("a second account starts with an empty cache and cannot receive the prior s
   assert.equal(member.client.getQueryData(["admin", "invitations"]), undefined);
   assert.equal(member.client.getQueryData(["device", "push"]), undefined);
   assert.equal(member.platform.storage.get("stage-scope"), null);
+  assert.equal(member.platform.storage.get(SIDEBAR_WIDTH_KEY), "320");
   assert.equal(preferences.get("stage-scope"), "personal-only");
   member.close();
 });
