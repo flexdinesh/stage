@@ -221,13 +221,13 @@ export function Drawer({
       <div
         className={cx(
           "min-h-0 flex-1 overflow-y-auto p-4 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pl-[max(1rem,env(safe-area-inset-left))]",
-          footer === undefined && "max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]",
+          footer === undefined && "pb-[calc(1rem+env(safe-area-inset-bottom))]",
         )}
       >
         {children}
       </div>
       {footer === undefined ? null : (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-3 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))]">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pl-[max(1rem,env(safe-area-inset-left))]">
           {footer}
         </div>
       )}

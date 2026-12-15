@@ -102,6 +102,11 @@ const RULES = [
     pattern: /\brounded(?!-none)\b/,
     fix: "corners are square (DESIGN.md)",
   },
+  {
+    id: "screen-height",
+    pattern: /\b(min-h|max-h|h)-(screen\b|\[[^\]]*\b100vh\b)/,
+    fix: "use dvh: tablet and phone browsers size vh with their toolbars hidden, so a vh-tall shell runs off screen",
+  },
 ];
 
 function scan() {
@@ -153,6 +158,7 @@ test("the rules catch the hand-rolled recipes they name", () => {
     "muted-prose": '<p className="text-small text-muted">No tasks yet.</p>',
     shadow: 'className="border bg-surface shadow-lg"',
     rounded: 'className="rounded-md border"',
+    "screen-height": '<aside className="sticky top-0 flex h-screen flex-col">',
   };
   for (const rule of RULES) {
     assert.ok(rule.pattern.test(samples[rule.id]), `${rule.id} matches its sample`);
