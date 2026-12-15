@@ -453,7 +453,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("POST /api/machines/enrollment-keys", s.createEnrollmentKey)
 	h("DELETE /api/machines/enrollment-keys/{id}", s.revokeEnrollmentKey)
 	agent("GET /api/machines/{id}", s.getMachine)
-	h("PATCH /api/machines/{id}", s.guardMachine(needOwner, s.renameMachine))
+	h("PATCH /api/machines/{id}", s.guardMachine(needOwner, s.patchMachine))
 	h("DELETE /api/machines/{id}", s.guardMachine(needOwner, s.removeMachine))
 	h("POST /api/machines/{id}/ping", s.guardMachine(needManage, s.pingMachine))
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))

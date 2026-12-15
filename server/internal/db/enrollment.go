@@ -228,7 +228,7 @@ func (s *Store) redeemKey(ctx context.Context, key string, j JoinRequest) (Machi
 				return &ConflictError{Code: "enrollment_key_used_up", Msg: "This enrollment key has added as many machines as it allows. Create a new key, or remove the limit on a new one."}
 			}
 			g.Label = label
-			if g.MachineID, err = m.InsertMachine(ctx, g.Label, k.CreatedBy, version, fingerprint); err != nil {
+			if g.MachineID, err = insertMachine(ctx, tx, 0, g.Label, k.CreatedBy, version, fingerprint); err != nil {
 				return err
 			}
 			if k.UpdatePolicy != "" {

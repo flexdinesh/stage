@@ -114,7 +114,7 @@ export function liveChip(summary: Pick<HarnessSummary, "tone" | "state" | "label
 export interface StatusTarget {
   connectionId: number;
   harness: Harness;
-  machine: Pick<Machine, "id" | "kind" | "label" | "status" | "statusReason" | "lastSeenAt" | "os">;
+  machine: Pick<Machine, "id" | "kind" | "label" | "color" | "status" | "statusReason" | "lastSeenAt" | "os">;
 }
 
 /** Every machine's set-up connections (its connected Settings rows; disconnected ones are not), in machine order. */
@@ -133,7 +133,10 @@ export function statusTargets(
  */
 export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean, now: number = Date.now()): StatusItem {
   const { machine } = target;
-  const base = { key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness };
+  const base = {
+    key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness,
+    ...(grouped ? { machineId: machine.id, machineColor: machine.color } : {}),
+  };
   switch (machineSetupState(machine)) {
     case "offline": {
       const presence = machinePresence(machine, now);

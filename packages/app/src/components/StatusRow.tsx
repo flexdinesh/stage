@@ -104,8 +104,8 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
         <StatusItems items={only.items} details={details} onPick={onPick} />
       ) : (
         groups.map(({ group, items }) => (
-          <section key={group} aria-label={group}>
-            <PanelHeader as="h3" title={items[0]?.machine === group ? <MachineName name={group} /> : group} meta={items.length} />
+          <section key={items[0]?.machineId ?? group} aria-label={group}>
+            <PanelHeader as="h3" title={items[0]?.machine === group ? <MachineName name={group} color={items[0].machineColor} /> : group} meta={items.length} />
             <StatusItems items={items} details={details} onPick={onPick} />
           </section>
         ))

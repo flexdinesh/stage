@@ -17,13 +17,15 @@ type Machine struct {
 // reported, and its active connections.
 type MachineInfo struct {
 	Machine
-	CreatedAt    time.Time
-	LastSeenAt   *time.Time
-	Version      string
-	UpdatePolicy string // worker update policy: off, notify or auto (migration 0058)
-	OS           string // macos, linux or other; "" unknown (migration 0076)
-	CLI          string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
-	Connections  []MachineConnection
+	CreatedAt     time.Time
+	LastSeenAt    *time.Time
+	Version       string
+	UpdatePolicy  string // worker update policy: off, notify or auto (migration 0058)
+	OS            string // macos, linux or other; "" unknown (migration 0076)
+	CLI           string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
+	Color         string // effective preset, including any override
+	ColorOverride string // empty for the original automatic assignment
+	Connections   []MachineConnection
 }
 
 // MachineConnection is an active harness connection of a machine.
@@ -116,9 +118,12 @@ type Machines interface {
 	// MarkRedeemed redeems an unredeemed code for machine; false when it
 	// was already redeemed.
 	MarkRedeemed(ctx context.Context, id, machine int64) (bool, error)
-	// InsertMachine adds a remote machine heard from now, with its host
-	// fingerprint ("" when none).
-	InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint string) (int64, error)
+	// ColorsForUpdate serializes new assignments within the team and lists
+	// its nonremoved machines' effective colors.
+	ColorsForUpdate(ctx context.Context, teamID int64) ([]string, error)
+	// InsertMachine adds a remote machine with its original automatic color
+	// and host fingerprint ("" when none), heard from now.
+	InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint, autoColor string) (int64, error)
 	// Removed lists removed remote machines, most recently removed first
 	// (only id when nonzero).
 	Removed(ctx context.Context, id int64) ([]RemovedMachine, error)
@@ -138,6 +143,8 @@ type Machines interface {
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)
 	// Rename sets a label of a machine not removed; false when none.
 	Rename(ctx context.Context, id int64, label string) (bool, error)
+	// SetColorOverride sets or clears a machine's override, false if absent or removed.
+	SetColorOverride(ctx context.Context, id int64, color string) (bool, error)
 	// SetUpdatePolicy sets the update policy of a machine not removed;
 	// false when none.
 	SetUpdatePolicy(ctx context.Context, id int64, policy string) (bool, error)

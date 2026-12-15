@@ -6,12 +6,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
-import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
+import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
-import { UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
+import { MACHINE_COLORS, machineColorClass, UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from "../lib/sharing.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
@@ -74,7 +74,7 @@ function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
     <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
       <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
+          <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} color={m.color} /></h2>
           <Chip tone={m.online ? "ok" : "idle"} dot className="shrink-0">{m.online ? "online" : machineStatusLabel(m.status)}</Chip>
           <Meta>{machineRole(m)}</Meta>
         </div>
@@ -85,10 +85,42 @@ function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
   );
 }
 
+function MachineColorPicker({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
+  const save = useSetMachineColor();
+  const selected = machine.colorOverride ?? "auto";
+  const same = machines.filter((m) => m.id !== machine.id && m.color === machine.color);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label={`Color for ${machine.label}`} className="flex flex-wrap gap-1.5" aria-busy={save.isPending}>
+        {MACHINE_COLORS.map((color) => (
+          <Button
+            key={color}
+            small
+            aria-pressed={selected === color}
+            className="capitalize aria-pressed:outline aria-pressed:-outline-offset-1 aria-pressed:outline-fg max-md:h-11"
+            disabled={save.isPending}
+            onClick={() => {
+              if (color !== selected) save.mutate({ id: machine.id, color });
+            }}
+          >
+            {color === "auto" ? null : <span aria-hidden className={machineColorClass(color)}><IconMachine size={14} /></span>}
+            {color}
+          </Button>
+        ))}
+      </div>
+      <p className="text-meta wrap-anywhere text-muted" role="status">
+        {selected === "auto" ? `Auto uses ${machine.color}.` : "Choose Auto to restore the original color."}
+        {same.length === 0 ? null : ` Also used by ${same.map((m) => m.label).join(", ")}.`}
+      </p>
+      <ErrorText error={save.error} />
+    </div>
+  );
+}
+
 function MachinePanel({ machine: m, machines }: { machine: Machine; machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
   const connections = useMachineConnections(m, machines);
-  const [mode, setMode] = useState<"view" | "rename" | "remove">("view");
+  const [mode, setMode] = useState<"view" | "rename" | "remove" | "color">("view");
   const [manage, setManage] = useState<ManageTarget | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const remove = useRemoveMachine();
@@ -117,7 +149,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-              <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} /></h2>
+              <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} color={m.color} /></h2>
               <Chip tone={presence.tone} dot className="shrink-0" {...(m.lastSeenAt === null || presence.kind === "online" ? {} : { title: `Last seen ${dateTime(m.lastSeenAt)}` })}>
                 {presence.chip}
               </Chip>
@@ -135,6 +167,17 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
                 <Button small variant="ghost" className="max-md:h-11" data-focus-return={`share:${m.id}`} onClick={() => setSharing({ kind: "machine" })} aria-label={`Share ${m.label}`}>
                   Share
                 </Button>
+              ) : null}
+              {owner && m.color !== undefined ? (
+                <DisclosureButton
+                  open={mode === "color"}
+                  aria-label={`Color for ${m.label}`}
+                  disabled={mode === "remove"}
+                  className="h-control-sm px-2 text-meta font-medium text-muted hover:text-fg disabled:opacity-45 max-md:h-11"
+                  onClick={() => setMode(mode === "color" ? "view" : "color")}
+                >
+                  Color
+                </DisclosureButton>
               ) : null}
               {owner ? (
                 <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
@@ -155,6 +198,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
             </div>
           </div>
         )}
+        {mode === "color" && owner ? <MachineColorPicker machine={m} machines={machines} /> : null}
         {mode === "remove" ? (
           <ConfirmInline
             danger
@@ -612,7 +656,7 @@ function PairingView({
   const steps = pairingSteps(pairing);
   // The machine the commands run on, as the steps name it.
   const named = repair ?? (pairing.label === "" ? null : pairing.label);
-  const target = named === null ? "the new machine" : <MachineName name={named} />;
+  const target = named === null ? "the new machine" : <MachineName name={named} color={joined?.color} />;
   const [showLink, setShowLink] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -662,7 +706,7 @@ function PairingView({
       {phase === "joined" ? (
         <>
           <Muted>
-            <MachineName name={name} />
+            <MachineName name={name} color={joined?.color} />
             {repair !== null
               ? " is back under Machines with its tasks. Once its worker connects, reconnect its harnesses there to bring back their connections."
               : " is listed under Machines. It shows online once its worker connects; then add its harness connections there."}

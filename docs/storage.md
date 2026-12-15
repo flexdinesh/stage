@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 87; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 87, schema head 88 with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team` and 0087 `run_stop`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)) and 0088 `teams_cutover` ([Teams cutover](#teams-cutover)); #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 89; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 89, schema head 90 with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop` and 0089 `machine_colors`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)) and 0090 `assign_machine_colors`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation (migration 0088, [Teams cutover](#teams-cutover), #911) as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895) | resources: #890 |
@@ -483,6 +483,7 @@ records through the released cursor. The main requests a resample.
 | Acceptance | `ChangeAcceptance`, `ReportTask` (both complete through `completeTx`; reopen without a revision acts on the current one) | one revision sequence per task; idempotent `requestId` | task row lock before the request lookup; unique request key as a backstop | `ConcurrentAcceptance`, `ConcurrentAcceptanceRequestID` |
 | Tree mutations | `CreateTree`, `UpdateTree`, `SetTreeStatus`, `DeleteTree`, `DissolveTree`, `AddToTree`, `RemoveFromTree`, `SetNeeds` | no cycles; a task in at most one tree; needs within the tree | `lockTreeWork`: the named trees and the trees of the tasks involved, then the tasks (the task, its needs, the members joining), before any check; a task that moved meanwhile gets its new tree locked too | `ConcurrentNeedsSerialize`, `ConcurrentNeedsCycle`, `ConcurrentTreeMembership`, `ConcurrentNeedsAndRemoval`, `JournalMoveAndAppendSerialize` |
 | Schedule fire | `FireSchedule` | one spawn per fire time | schedule row lock; next fire advanced in the same transaction | `ConcurrentScheduleFire` |
+| Machine color assignment | `RedeemJoin` (new pairing or enrollment) | concurrent registrations use the least-used effective preset in their team | `Machines().ColorsForUpdate` locks the team row before reading colors | `ConcurrentMachineColors` |
 | Connection switch | `SwitchInstance`, `RetireConnection`, `ForgetConnection`, `RetireAndForget` | at most one active connection per machine and kind; identity unique per machine | the machine row lock; partial unique indexes | `ConcurrentConnectionSwitch` |
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
 | Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
@@ -1047,6 +1048,21 @@ and paging. (Thread search was removed with API v3.)
   step-wise scenarios on both engines (writes of intermediate builds; an
   already reconciled installation), the Teams upgrade tests,
   `TestTeamsCutoverConcurrentStartups` and `backfill.TestCutover`.
+- **0089 `machine_colors`** adds checked text columns on `machines`.
+  `auto_color` stores the original assignment (default `violet`).
+  `color_override` stores an explicit preset or the empty string for automatic
+  color. `SetMachineColor` accepts a preset or `auto`, which clears the override
+  and restores the original assignment. Renaming, reconnecting, removing and
+  restoring a machine preserve both values.
+- **0090 `assign_machine_colors`** assigns existing machines a preset per team
+  in repeating order `violet`, `copper`, `berry`, `denim`. Machines with active
+  connections come first, then idle machines, then removed machines, each
+  group in ascending machine ID order. New registrations count each
+  nonremoved machine in the same team once by its effective color (override
+  if set, otherwise automatic). They take the least-used preset. Among unused colors,
+  choose the one farthest from its closest existing color across both themes
+  (OKLab distance). Break ties in palette order. Personal registrations use
+  the default team.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1309,8 +1325,7 @@ holds no policy: services (#889, #891) decide who may call what.
 
 ### Teams cutover
 
-Upgrading to schema 0088 runs the [reconciliation](#teams) once, as the
-last migration of the first start.
+Migration 0088 runs the [reconciliation](#teams) once, before machine color assignment.
 
 1. **Back up first.** Stop the server and take your own backup before
    starting the new binary. SQLite also writes
@@ -1319,7 +1334,7 @@ last migration of the first start.
    start. Postgres takes no backup: run `pg_dump` (or your provider's
    snapshot) before upgrading.
 2. **Start the new binary.** Pending migrations run in order, each in its
-   own transaction, 0088 last. Concurrent Postgres starts serialize on
+   own transaction. Concurrent Postgres starts serialize on
    goose's session lock; the second finds 0088 applied.
 3. **If 0088 stops,** startup exits 78 (systemd does not restart it) with
    an error such as `migrate up: teams cutover (migration 0088) stopped:

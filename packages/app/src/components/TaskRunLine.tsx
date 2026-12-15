@@ -1,13 +1,14 @@
 // Where and how a task runs, on list rows (task rows, the tree view's member rows): its harness mark (the name only
 // for screen readers and in the tooltip), the connection's label when another live connection runs the same harness,
 // then the model and each non-default choice in the harness's own labels (lib/capabilities.ts runSummary), then the
-// machine glyph and its connection's machine. A default model says nothing; chosen values in Ink.
+// machine glyph and its connection's machine. A default model says nothing. The machine keeps its own color.
 // The whole launch config is the line's tooltip. The line is inline text, not a wrapping flex row, so a row can wrap
 // it or cut it to one line with an ellipsis (the tree list does on wide lists).
 import type { ReactNode } from "react";
 import { useConnectionCapabilities, useHarnesses } from "../api/queries.ts";
 import type { Harness, Task } from "../api/types.ts";
 import { configChosen, runSummary, runTitle, type RunSummary } from "../lib/capabilities.ts";
+import type { MachineRef } from "../lib/projectGroups.ts";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { MachineName, useConnectionMachines } from "./MachineLabel.tsx";
@@ -77,7 +78,7 @@ export function RunLine({
   /** Shown only when another live connection runs the same harness; null otherwise. */
   connection: string | null;
   /** The machine its connection runs on, its glyph and name at the end; null when unknown. */
-  machine?: string | null;
+  machine?: MachineRef | null;
   run: RunSummary;
   className?: string | undefined;
   trailing?: ReactNode;
@@ -92,7 +93,7 @@ export function RunLine({
     );
   }
   const name = kindName(harness);
-  const title = runTitle({ harness: name, connection, detail: run.detail, machine });
+  const title = runTitle({ harness: name, connection, detail: run.detail, machine: machine?.label ?? null });
   return (
     <span title={title} className={cx("min-w-0", className)}>
       <HarnessMark kind={harness} label={false} className="align-[-2px]" />
@@ -111,7 +112,7 @@ export function RunLine({
       {machine === null ? null : (
         <>
           {" "}
-          <MachineName name={machine} srPrefix="on" className={cx("text-fg", (connection !== null || run.values.length > 0) && "ml-1.5")} />
+          <MachineName name={machine.label} color={machine.color} srPrefix="on" className={cx("text-fg", (connection !== null || run.values.length > 0) && "ml-1.5")} />
         </>
       )}
       {trailing === undefined ? null : <> {trailing}</>}

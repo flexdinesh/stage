@@ -288,7 +288,7 @@ function ConnectionActionItems({ descriptor, machine, status, onPick }: {
 /** The harness's setup, or a scoped action selected from the invoking row. */
 export function ManageDrawer({ machine, target, onClose }: { machine: Machine; target: ManageTarget; onClose: () => void }) {
   return (
-    <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<><HarnessLabel kind={target.descriptor.kind} /> on <MachineName name={machine.label} /></>} onClose={onClose}>
+    <Drawer title={`${target.descriptor.name} on ${machine.label}`} heading={<><HarnessLabel kind={target.descriptor.kind} /> on <MachineName name={machine.label} color={machine.color} /></>} onClose={onClose}>
       <MachineScope machine={machine}>
         <ManageBody machine={machine} target={target} onClose={onClose} />
       </MachineScope>
@@ -498,14 +498,15 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
       <summary className="cursor-pointer bg-panel px-3 py-2 text-ui font-medium">Previous connections ({previous.length})</summary>
       <RowList label="Previous connections" className="border-t border-line">
         {previous.map((connection) => {
-          const machine = machines.find((m) => m.id === connection.machineId)?.label || `Machine #${connection.machineId}`;
+          const host = machines.find((m) => m.id === connection.machineId);
+          const machine = host?.label || `Machine #${connection.machineId}`;
           return (
             <Row key={connection.id} id={`connection-${connection.id}`} className={cx(connection.id === targetId && targetedRowClass)}
               ref={connection.id === targetId ? (row) => row?.scrollIntoView({ block: "center" }) : undefined}>
               <RemoveConnection connection={connection} machine={machine}>
                 <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="text-ui font-medium wrap-anywhere"><HarnessLabel kind={connection.harness} /> · {distinctLabel(connection.label, harnesses.kindName(connection.harness), machine) ?? `#${connection.id}`}</p>
-                  <Hint className="wrap-anywhere"><MachineName name={machine} /> · {usageText(connection)}</Hint>
+                  <Hint className="wrap-anywhere"><MachineName name={machine} color={host?.color} /> · {usageText(connection)}</Hint>
                 </div>
               </RemoveConnection>
             </Row>

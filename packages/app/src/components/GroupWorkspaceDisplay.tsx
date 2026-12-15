@@ -1,7 +1,7 @@
 import type { GroupWorkspace, ProjectGroup } from "../api/types.ts";
 import { groupWorkspaceBlocked, sidebarProjectFacts } from "../lib/projectGroups.ts";
 import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
-import { IconMachine } from "./icons.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { Chip, Meta, SkeletonBar, type ChipTone } from "./ui.tsx";
 import type { WorkspaceConnections } from "./WorkspaceDisplay.tsx";
 
@@ -12,7 +12,7 @@ function groupWorkspaceSite(workspace: GroupWorkspace, connections: WorkspaceCon
   const duplicate = harnesses.list.some((other) =>
     other.id !== workspace.connectionId && other.machineId === workspace.machineId &&
     placement(other.id).harness === site.harness);
-  return { kind: site.kind, machine: site.machineName, harness: site.harness, hint: duplicate ? `#${workspace.connectionId}` : null };
+  return { kind: site.kind, machine: site.machineName, color: site.machineColor, harness: site.harness, hint: duplicate ? `#${workspace.connectionId}` : null };
 }
 
 export function groupWorkspaceLabel(workspace: GroupWorkspace, connections: WorkspaceConnections): string {
@@ -25,10 +25,7 @@ export function GroupWorkspacePlace({ workspace, connections }: { workspace: Gro
   const site = groupWorkspaceSite(workspace, connections);
   return (
     <>
-      <span className="inline-flex min-w-0 items-center gap-1 font-mono text-meta wrap-anywhere">
-        <IconMachine />
-        {site.machine}
-      </span>
+      <MachineName name={site.machine} color={site.color} className="min-w-0 font-mono text-meta" />
       <span className="inline-flex min-w-0 items-center gap-1 font-mono text-meta wrap-anywhere">
         {site.kind === undefined ? null : <HarnessMark kind={site.kind} label={false} />}
         {site.harness}
@@ -52,12 +49,7 @@ export function ProjectPlace({ group, connections }: { group: ProjectGroup; conn
   const names = facts.machines.get(group.id) ?? [];
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 align-bottom">
-      {names.length === 0 ? null : (
-        <span className="inline-flex items-center gap-1 wrap-anywhere">
-          <IconMachine />
-          {names.join(", ")}
-        </span>
-      )}
+      {names.map((m) => <MachineName key={m.id} name={m.label} color={m.color} />)}
       <HarnessMarks kinds={facts.kinds.get(group.id) ?? []} />
       {state === null ? null : <Chip tone="idle">{state}</Chip>}
     </span>
@@ -83,21 +75,21 @@ export function GroupSummary({ group, connections, disambiguate = false, hint = 
   hint?: string | null;
 }) {
   const distinct = new Map(group.members.map((workspace) => [workspace.connectionId, workspace]));
-  const labels = Array.from(distinct.values(), (workspace) => groupWorkspaceLabel(workspace, connections));
+  const sites = Array.from(distinct.values()).slice(0, 2);
   const first = group.members[0];
   const state = groupStateLabel(group);
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-      {labels.length === 0 ? null : (
-        <Meta className="wrap-anywhere">
-          {/* Each label leads with its machine; the glyph marks the line as where the project lives. */}
-          <span className="mr-1 inline-block align-[-1px]">
-            <IconMachine />
-          </span>
-          {labels.slice(0, 2).join(" / ")}
-        </Meta>
-      )}
-      {labels.length <= 2 ? null : <Meta>+{labels.length - 2} more</Meta>}
+      {sites.map((workspace, i) => {
+        const site = groupWorkspaceSite(workspace, connections);
+        return (
+          <Meta key={workspace.connectionId} className="min-w-0 wrap-anywhere">
+            {i > 0 ? "/ " : null}<MachineName name={site.machine} color={site.color} /> · {site.harness}
+            {site.hint === null ? null : ` · ${site.hint}`}
+          </Meta>
+        );
+      })}
+      {distinct.size <= 2 ? null : <Meta>+{distinct.size - 2} more</Meta>}
       {group.members.length < 2 ? null : <Meta>{group.members.length} workspaces</Meta>}
       {first !== undefined && (disambiguate || group.members.length === 1)
         ? <Meta className="wrap-anywhere">{first.path || (disambiguate ? first.workspaceId : first.title)}</Meta> : null}

@@ -19,14 +19,16 @@ func (r machines) Get(ctx context.Context, id int64) (store.Machine, error) {
 	return m, notFound(err)
 }
 
+const effectiveMachineColor = `COALESCE(NULLIF(color_override, ''), auto_color)`
+
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -96,9 +98,22 @@ func (r machines) MarkRedeemed(ctx context.Context, id, machine int64) (bool, er
 	return res.RowsAffected() == 1, err
 }
 
-func (r machines) InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint string) (int64, error) {
+func (r machines) ColorsForUpdate(ctx context.Context, teamID int64) ([]string, error) {
+	if err := lockRows(ctx, r.runner, "teams", []int64{teamID}); err != nil {
+		return nil, err
+	}
+	rows, err := r.Query(ctx, `SELECT `+effectiveMachineColor+` FROM machines m
+		JOIN machine_registrations r ON r.machine_id = m.id
+		WHERE r.team_id = $1 AND m.removed_at IS NULL`, teamID)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows, rowTo[string])
+}
+
+func (r machines) InsertMachine(ctx context.Context, label string, createdBy int64, version, fingerprint, autoColor string) (int64, error) {
 	var id int64
-	err := r.QueryRow(ctx, `INSERT INTO machines(label,created_by_user_id,last_seen_at,version,fingerprint) VALUES($1,$2,`+nowSQL+`,$3,$4) RETURNING id`, label, createdBy, version, fingerprint).Scan(&id)
+	err := r.QueryRow(ctx, `INSERT INTO machines(label,created_by_user_id,last_seen_at,version,fingerprint,auto_color) VALUES($1,$2,`+nowSQL+`,$3,$4,$5) RETURNING id`, label, createdBy, version, fingerprint, autoColor).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -117,6 +132,11 @@ func (r machines) SetLabelIfEmpty(ctx context.Context, id int64, label string) (
 
 func (r machines) Rename(ctx context.Context, id int64, label string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET label=$2 WHERE id=$1 AND removed_at IS NULL`, id, label)
+	return res.RowsAffected() > 0, err
+}
+
+func (r machines) SetColorOverride(ctx context.Context, id int64, color string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET color_override=$2 WHERE id=$1 AND removed_at IS NULL`, id, color)
 	return res.RowsAffected() > 0, err
 }
 

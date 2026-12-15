@@ -25,8 +25,10 @@ import (
 
 // machineInfoJSON is a machine in /api/machines.
 type machineInfoJSON struct {
-	ID    int64  `json:"id"`
-	Label string `json:"label"`
+	ID            int64  `json:"id"`
+	Label         string `json:"label"`
+	Color         string `json:"color"`
+	ColorOverride string `json:"colorOverride,omitempty"`
 	// Kind is local (this server's machine, id 1) or remote (a worker).
 	Kind string `json:"kind"`
 	// Online: local always; remote while its worker channel is live.
@@ -69,6 +71,7 @@ const (
 func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInfoJSON {
 	out := machineInfoJSON{
 		ID: m.ID, Label: m.Label, Kind: "remote", Status: machineOffline, LastSeenAt: m.LastSeenAt,
+		Color: m.Color, ColorOverride: m.ColorOverride,
 		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections,
 	}
 	version := m.Version
@@ -182,6 +185,7 @@ func viewShared(s *auth.Sharing) *accessSharedJSON {
 type machineMinimalJSON struct {
 	ID          int64                  `json:"id"`
 	Label       string                 `json:"label"`
+	Color       string                 `json:"color"`
 	Kind        string                 `json:"kind"`
 	Online      bool                   `json:"online"`
 	Status      string                 `json:"status"`
@@ -218,7 +222,7 @@ func (s *server) machineView(ctx context.Context, v resourceView, m db.MachineIn
 		return out
 	}
 	full := s.toMachineJSON(ctx, m)
-	return machineMinimalJSON{ID: m.ID, Label: m.Label, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
+	return machineMinimalJSON{ID: m.ID, Label: m.Label, Color: m.Color, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
 }
 
 func (s *server) writeMachine(w http.ResponseWriter, r *http.Request, id int64) error {
@@ -245,31 +249,45 @@ func (s *server) getMachine(w http.ResponseWriter, r *http.Request) error {
 	return s.writeMachine(w, r, id)
 }
 
-func (s *server) renameMachine(w http.ResponseWriter, r *http.Request) error {
+func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {
 		return err
 	}
 	var body struct {
-		Label        *string `json:"label"`
-		UpdatePolicy *string `json:"updatePolicy"`
+		Label        db.Optional[string] `json:"label"`
+		UpdatePolicy db.Optional[string] `json:"updatePolicy"`
+		Color        db.Optional[string] `json:"color"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
 	}
-	if body.Label == nil && body.UpdatePolicy == nil {
-		return db.Invalid("Send label, updatePolicy or both.")
+	if body.Color.Set {
+		if body.Label.Set || body.UpdatePolicy.Set {
+			return db.Invalid("Send color separately from label and updatePolicy.")
+		}
+		if body.Color.Null || body.Color.V == "" {
+			return db.Invalid("Send a color preset or auto.")
+		}
+		if err := s.Store.SetMachineColor(r.Context(), id, body.Color.V); err != nil {
+			return err
+		}
+		return s.writeMachine(w, r, id)
 	}
-	if body.UpdatePolicy != nil && id == s.Engine.Connections.Machines().DefaultID() {
+	label, policy := body.Label.Ptr(), body.UpdatePolicy.Ptr()
+	if label == nil && policy == nil {
+		return db.Invalid("Send label, updatePolicy, both or color alone.")
+	}
+	if policy != nil && id == s.Engine.Connections.Machines().DefaultID() {
 		return &db.ConflictError{Code: "local_machine", Msg: "This computer runs the Stage server: it updates only when you update Stage here."}
 	}
-	if body.Label != nil {
-		if err := s.Store.RenameMachine(r.Context(), id, *body.Label); err != nil {
+	if label != nil {
+		if err := s.Store.RenameMachine(r.Context(), id, *label); err != nil {
 			return err
 		}
 	}
-	if body.UpdatePolicy != nil {
-		if err := s.Store.SetMachineUpdatePolicy(r.Context(), id, *body.UpdatePolicy); err != nil {
+	if policy != nil {
+		if err := s.Store.SetMachineUpdatePolicy(r.Context(), id, *policy); err != nil {
 			return err
 		}
 		go s.Updates.Reconcile(context.WithoutCancel(r.Context()), id)

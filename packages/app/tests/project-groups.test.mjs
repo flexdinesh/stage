@@ -9,7 +9,7 @@ import {
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 import { connectionAccessLine, fullMachine } from "../src/lib/sharing.ts";
 
-const facts = (id, over = {}) => ({ id, title: "stage", machines: ["studio"], connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
+const facts = (id, over = {}) => ({ id, title: "stage", machines: [machines[2]], connections: ["laptop"], harnesses: ["t3"], path: "/home/me/src/stage", live: true, ...over });
 const hintsOf = (projects) => Object.fromEntries(duplicateHints(projects));
 const groupMember = (connectionId, path, catalogState = "listed", machineId = 1) => ({ connectionId, path, catalogState, machineId });
 const machines = [{ id: 2, label: "controlbox", kind: "remote" }, { id: 3, label: "attic", kind: "remote" }, { id: 1, label: "studio", kind: "local" }];
@@ -36,12 +36,12 @@ test("a unique title gets no hint; titles differing only in case are copies", ()
 });
 
 test("copies on different machines rely on their meta line's machines", () => {
-  assert.deepEqual(hintsOf([facts(1), facts(2, { machines: ["controlbox"], connections: ["worker"] })]), {
+  assert.deepEqual(hintsOf([facts(1), facts(2, { machines: [machines[0]], connections: ["worker"] })]), {
     1: { kind: "machine", text: "studio" },
     2: { kind: "machine", text: "controlbox" },
   });
   // Machine sets, not lists: the same machines in another order tie, so the next factor decides.
-  assert.deepEqual(hintsOf([facts(1, { machines: ["studio", "attic"] }), facts(2, { machines: ["attic", "studio"], connections: ["worker"] })]), {
+  assert.deepEqual(hintsOf([facts(1, { machines: [machines[2], machines[1]] }), facts(2, { machines: [machines[1], machines[2]], connections: ["worker"] })]), {
     1: { kind: "connection", text: "laptop" },
     2: { kind: "connection", text: "worker" },
   });
@@ -49,16 +49,24 @@ test("copies on different machines rely on their meta line's machines", () => {
 });
 
 test("a workspace's machines read this machine first, then by label; an unlisted one by its id", () => {
-  assert.deepEqual(workspaceMachines([{ machineId: 2 }, { machineId: 3 }, { machineId: 1 }, { machineId: 2 }], machines), ["studio", "attic", "controlbox"]);
-  assert.deepEqual(workspaceMachines([{ machineId: 9 }], machines), ["Machine #9"]);
+  assert.deepEqual(workspaceMachines([{ machineId: 2 }, { machineId: 3 }, { machineId: 1 }, { machineId: 2 }], machines), [machines[2], machines[1], machines[0]]);
+  assert.deepEqual(workspaceMachines([{ machineId: 9 }], machines), [{ id: 9, label: "Machine #9", kind: "remote" }]);
   assert.deepEqual(workspaceMachines([], machines), []);
 });
 
 const machineOf = (id) => ({ 4: 2, 5: 1, 6: 2 })[id];
 
 test("connections name their machines once, this machine first; unknown connections drop out", () => {
-  assert.deepEqual(connectionMachines([4, 5, 6, 99], machineOf, machines), ["studio", "controlbox"]);
+  assert.deepEqual(connectionMachines([4, 5, 6, 99], machineOf, machines), [machines[2], machines[0]]);
   assert.deepEqual(connectionMachines([], machineOf, machines), []);
+});
+
+test("machine colors follow ids across duplicate labels, reordering and a rename", () => {
+  const workers = [{ id: 2, label: "desk", kind: "remote", color: "violet" }, { id: 3, label: "desk", kind: "remote", color: "copper" }];
+  const ids = [2, 3, 2];
+  const on = (list) => connectionMachines(ids, (id) => id, list).map(({ id, color }) => [id, color]);
+  assert.deepEqual(on(workers), [[2, "violet"], [3, "copper"]]);
+  assert.deepEqual(on([{ ...workers[1], label: "airbox" }, workers[0]]), [[3, "copper"], [2, "violet"]]);
 });
 
 test("copies on different connections show their connection labels", () => {
@@ -112,11 +120,11 @@ test("three copies need a factor that sets every one apart", () => {
 test("facts come from live members, else from replaced ones", () => {
   const connection = { label: (id) => (id === 7 ? "worker" : "laptop"), active: (id) => id === 7 };
   assert.deepEqual(groupDuplicateFacts({ id: 3, title: "stage", members: [groupMember(4, "/old", "listed", 1), groupMember(7, "/new", "listed", 2)] }, connection, ["t3"], machines), {
-    id: 3, title: "stage", machines: ["controlbox"], connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
+    id: 3, title: "stage", machines: [machines[0]], connections: ["worker"], harnesses: ["t3"], path: "/new", live: true,
   });
   const gone = groupDuplicateFacts({ id: 4, title: "stage", members: [groupMember(7, "/gone", "retired", 3)] }, connection, [], machines);
   assert.equal(gone.live, false);
-  assert.deepEqual(gone.machines, ["attic"]);
+  assert.deepEqual(gone.machines, [machines[1]]);
 });
 
 test("a hint reads as words for accessible names", () => {
@@ -141,7 +149,7 @@ test("sidebar facts follow group workspaces, not legacy bindings", () => {
   const { kinds, machines: places, hints, ready } = sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines);
   assert.equal(ready, true);
   assert.deepEqual(Object.fromEntries(kinds), { 39815: [], 75914: ["t3"] });
-  assert.deepEqual(Object.fromEntries(places), { 39815: [], 75914: ["controlbox"] });
+  assert.deepEqual(Object.fromEntries(places), { 39815: [], 75914: [machines[0]] });
   assert.deepEqual(Object.fromEntries(hints), { 39815: { kind: "empty" } });
 });
 
@@ -168,7 +176,7 @@ test("sidebar machines name every machine a project's live workspaces are on", (
     { connectionId: 9, path: "/c/stage", catalogState: "listed", machineId: 3 },
   ] }];
   // Connection 9 is not live, so its workspace on attic does not count while live ones exist.
-  assert.deepEqual(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines).machines.get(75914), ["studio", "controlbox"]);
+  assert.deepEqual(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines).machines.get(75914), [machines[2], machines[0]]);
 });
 
 test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {
@@ -329,7 +337,7 @@ test("Teams: a workspace on a connection-only machine names that machine and how
   const dana = { userId: 3, displayName: "Dana" };
   const studio = fullMachine({ id: 4, label: "studio", kind: "remote", online: false, status: "offline", connections: [{ id: 11, harness: "codex", label: "" }],
     access: { use: false, addConnections: false, share: false, sources: [], owner: dana } });
-  assert.deepEqual(workspaceMachines([groupMember(11, "/src/stage", "listed", 4)], [studio]), ["studio"]);
+  assert.deepEqual(workspaceMachines([groupMember(11, "/src/stage", "listed", 4)], [studio]), [studio]);
   const viaConnection = { access: { use: true, configure: false, sources: ["connection_member"], owner: dana } };
   assert.equal(connectionAccessLine(viaConnection, studio), "owner Dana · this connection only");
   const viaMachine = { access: { use: true, configure: true, sources: ["machine_team"], owner: dana } };

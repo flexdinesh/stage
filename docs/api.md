@@ -876,8 +876,9 @@ and `capabilities` and `resolve` ([starts](#starts), #898):
 - `GET /api/machines` and `GET /api/machines/{id}` list only machines the
   caller owns or holds a grant on, each with
   `access: {use, addConnections, share, sources}`. A machine reached only
-  through connection grants appears minimally as `{id, label, kind, online,
-  status, connections, access}`, with only the granted connections.
+  through connection grants appears minimally as `{id, label, color, kind,
+  online, status, connections, access}`, with only the granted connections.
+  This view includes the effective color and omits `colorOverride`.
 - `GET /api/connections` and `GET /api/connections/resolve` list only usable
   connections, each with `access: {use, configure, sources}`. A connection
   the caller can use but not configure is `{id, machineId, harness, label,
@@ -995,6 +996,8 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
 {
   "id": 2,
   "label": "work laptop",
+  "color": "berry",              // effective preset (violet | copper | berry | denim)
+  "colorOverride": "berry",      // owner-selected preset, omitted for automatic color
   "kind": "remote",              // local (id 1) | remote
   "online": false,               // local: always true; remote: live, ready worker channel
   "status": "offline",           // online | offline | negotiating | needs_update
@@ -1034,7 +1037,12 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 200 `Machine`. 404 unknown or removed.
 
 ### `PATCH /api/machines/{id}`
-Body (strict) `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }`, at least one. `label`: trimmed, nonblank, at most 100 characters. `updatePolicy` on machine 1 is 409 `local_machine` (the server updates only when someone runs it); a changed policy is applied at once (auto may send an update). 200 `Machine`. 400 invalid. 404 unknown or removed.
+Owner only. Send one of two strict request bodies.
+
+- `{ "color": "auto"|"violet"|"copper"|"berry"|"denim" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
+- `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
+
+200 `Machine`. 400 invalid or mixed color request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
 
 ### `DELETE /api/machines/{id}`
 Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label; a later join from its host, or a re-pairing code, restores it ([pairings](#post-apimachinespairings)). 409 `local_machine` for machine 1. 404 unknown or already removed.

@@ -4,10 +4,29 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/flexdinesh/stage/server/internal/db/dbtest/migrationfixture"
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
+
+func TestNextMachineColor(t *testing.T) {
+	for _, tc := range []struct {
+		used []string
+		want string
+	}{
+		{nil, "violet"},
+		{[]string{"violet"}, "copper"},
+		{[]string{"violet", "copper"}, "berry"},
+		{[]string{"berry"}, "denim"},
+		{[]string{"copper", "berry"}, "denim"},
+		{[]string{"violet", "copper", "berry", "denim", "violet"}, "copper"},
+	} {
+		if got := nextMachineColor(tc.used); got != tc.want {
+			t.Errorf("after %v got %s, want %s", tc.used, got, tc.want)
+		}
+	}
+}
 
 // Migration 0015: every connection moves to the local machine (seeded as
 // "This computer"); T3 identities are stable; harness kinds are open text;
@@ -115,5 +134,19 @@ func seedV0022LocalMachineLabel(label string) func(*testing.T, *sqlite.DB) {
 func checkV0022LocalMachineLabel(label string) func(*testing.T, *sqlite.DB) {
 	return func(t *testing.T, pool *sqlite.DB) {
 		wantRows(t, pool, `SELECT id,label FROM machines`, "1|"+label)
+	}
+}
+
+func TestMachineColorsAfterUpgrade(t *testing.T) {
+	pool := openUnmigrated(t)
+	migrateTo(t, pool, 89)
+	seedV0032(migrationfixture.MachineColorSeed()...)(t, pool)
+	migrateTo(t, pool, sqlite.MaxVersion())
+	s := NewStore(pool)
+	for id, want := range map[int64]string{1: "berry", 4: "violet", 9: "copper"} {
+		m, err := s.GetMachineInfo(t.Context(), id)
+		if err != nil || m.Color != want || m.ColorOverride != "" {
+			t.Errorf("machine %d after upgrade = %+v, %v, want automatic %s", id, m, err, want)
+		}
 	}
 }

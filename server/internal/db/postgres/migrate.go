@@ -28,9 +28,10 @@ type goRunner func(ctx context.Context, tx *sql.Tx) error
 // goMigrations holds the Postgres runner of every backfill.Steps version: the
 // shared logic in internal/db/backfill over this adapter's SQL.
 var goMigrations = map[int64]goRunner{
-	backfill.DefaultTeam.Version:  runDefaultTeam,
-	backfill.TeamScopes.Version:   runTeamScopes,
-	backfill.TeamsCutover.Version: runTeamsCutover,
+	backfill.DefaultTeam.Version:   runDefaultTeam,
+	backfill.TeamScopes.Version:    runTeamScopes,
+	backfill.TeamsCutover.Version:  runTeamsCutover,
+	backfill.MachineColors.Version: runMachineColors,
 }
 
 // newProvider is the goose provider over the embedded and Go migrations.

@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -121,6 +121,15 @@ export function useRenameMachine() {
     mutationFn: ({ id, label }: { id: number; label: string }) => api.renameMachine(id, label),
     // The local machine's label names the app and derives its badge initials.
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: keys.machines }), qc.invalidateQueries({ queryKey: keys.appIcon })]),
+  });
+}
+
+export function useSetMachineColor() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, color }: { id: number; color: MachineColor | "auto" }) => api.setMachineColor(id, color),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines, exact: true }),
   });
 }
 

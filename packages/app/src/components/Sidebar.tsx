@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useHarnesses, useMachines, useProjectGroups, useProjects, useTasks, useTrees } from "../api/queries.ts";
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
-import { duplicateHintText, sidebarProjectFacts, type DuplicateHint } from "../lib/projectGroups.ts";
+import { duplicateHintText, sidebarProjectFacts, type DuplicateHint, type MachineNames } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
 import { ProjectMachineLine } from "./DuplicateHint.tsx";
@@ -84,7 +84,7 @@ const activeProjectRowClass =
   "bg-panel after:pointer-events-none after:absolute after:inset-0 after:shadow-[inset_0_0_0_1px_var(--line-strong)]";
 
 /** Where a project row's meta line puts it: its machines and duplicate hint; null while they load. */
-type ProjectPlace = { machines: readonly string[]; hint: DuplicateHint | undefined } | null;
+type ProjectPlace = { machines: MachineNames; hint: DuplicateHint | undefined } | null;
 
 /**
  * A scope row: the row button picks the scope. A project row is two lines: its title and count, then its meta line
@@ -181,7 +181,7 @@ function ProjectNavItem({ project, harnesses, machines, hint, selected, load, pi
   project: { id: number; title: string };
   harnesses: readonly Harness[];
   /** The machines its meta line names; undefined while they load. */
-  machines: readonly string[] | undefined;
+  machines: MachineNames | undefined;
   hint: DuplicateHint | undefined;
   selected: boolean;
   load: ProjectLoad;

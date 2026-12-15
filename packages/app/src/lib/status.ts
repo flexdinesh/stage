@@ -2,7 +2,7 @@
 // connection on every machine (lib/connections.ts connectionStatusItem). The settings menu's cog carries a badge for
 // problems (statusBadge); its Status section lists the items.
 
-import type { Harness } from "../api/types.ts";
+import type { Harness, MachineColor } from "../api/types.ts";
 
 export type StatusTone = "ok" | "need" | "bad" | "idle";
 
@@ -18,6 +18,8 @@ export interface StatusItem {
   label: string;
   /** Its machine, which `group` and `label` may name (drawn with its glyph). */
   machine?: string | undefined;
+  machineId?: number;
+  machineColor?: MachineColor | undefined;
   /** The harness `name` names (drawn with its mark). */
   harness?: Harness | undefined;
   /** An expected absence (its machine offline a short while): idle, yet neither a problem nor still checking. */
@@ -63,9 +65,14 @@ export function statusRow(items: readonly StatusItem[], opts: { checking: boolea
 
 /** Groups in first-seen order, for the panel's sections. */
 export function statusGroups(items: readonly StatusItem[]): { group: string; items: StatusItem[] }[] {
-  const groups = new Map<string, StatusItem[]>();
-  for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-  return [...groups].map(([group, list]) => ({ group, items: list }));
+  const groups = new Map<number | string, { group: string; items: StatusItem[] }>();
+  for (const item of items) {
+    const key = item.machineId ?? item.group;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { group: item.group, items: [item] });
+    else group.items.push(item);
+  }
+  return [...groups.values()];
 }
 
 /** The settings cog's corner badge: the problem count in the worst tone (red over yellow); none without a problem. */

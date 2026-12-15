@@ -9,7 +9,7 @@ import { connectionCapabilityOptions, keys, useHarnesses, useInvalidateWork, use
 import type { Capabilities, Harness, Task, TreeTargetRequest, TreeTargetSkip, UpdateTaskRequest, WorkspaceInventory } from "../api/types.ts";
 import { LINGER_MS } from "../lib/dashboard.ts";
 import { machineLive } from "../lib/connectionRows.ts";
-import { machinePresence } from "../lib/machines.ts";
+import { machineColorClass, machinePresence } from "../lib/machines.ts";
 import { optionLabel, optionUnavailable, optionValueLabel } from "../lib/options.ts";
 import {
   changeTarget,
@@ -32,6 +32,7 @@ import { availableTaskWorkspaces, blockedTaskWorkspaces, matchingTaskWorkspace, 
 import { NO_HARNESS, isRetired } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
+import { MachineName } from "./MachineLabel.tsx";
 import { IconMachine } from "./icons.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
@@ -81,7 +82,7 @@ function machineOptions(w: World, harness: Harness | null | "mixed"): ComboboxOp
     const presence = machinePresence(m);
     const lacks = harness !== null && harness !== "mixed" && !w.world.connections.some((c) => c.machineId === m.id && c.harness === harness);
     return {
-      value: String(m.id), label: m.label, icon: <IconMachine />,
+      value: String(m.id), label: m.label, labelClassName: machineColorClass(m.color), icon: <IconMachine />,
       ...(presence.kind === "online" ? {} : { chip: presence.chip, chipTone: presence.tone === "need" ? "need" : "idle" }),
       ...(lacks && harness !== null && harness !== "mixed" ? { aside: `no ${w.harnesses.kindName(harness)}` } : {}),
     } satisfies ComboboxOption;
@@ -232,9 +233,9 @@ function boxViews(w: World, t: {
   boxes.push({
     field: "machine", label: "Machine", value: typeof t.machineId === "number" ? String(t.machineId) : "\u0000", options: machineOptions(w, t.harness), need: t.machineId === null,
     title: t.machineId === null ? "Choose a machine" : t.machineId === "mixed" ? "Machine: mixed" : `Machine: ${machine?.label ?? t.machineId}`,
-    display: t.machineId === null ? "machine" : (
-      <><IconMachine /><span className="sr-only">on </span>{t.machineId === "mixed" ? mixed : <span>{machine?.label ?? `#${t.machineId}`}</span>}</>
-    ),
+    display: t.machineId === null ? "machine" : t.machineId === "mixed" ? (
+      <><IconMachine /><span className="sr-only">on </span>{mixed}</>
+    ) : <MachineName name={machine?.label ?? `#${t.machineId}`} color={machine?.color} srPrefix="on" />,
   });
   if (t.workspace !== undefined) {
     const ws = t.workspace;

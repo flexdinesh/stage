@@ -4,12 +4,13 @@
 import { useMutation, useQueries } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { connectionCapabilityOptions, useHarnesses, useInvalidateProjects, useMachines } from "../api/queries.ts";
-import type { AddedWorkspace, HarnessConnection } from "../api/types.ts";
+import type { AddedWorkspace, HarnessConnection, Machine } from "../api/types.ts";
 import type { SetupValues } from "../lib/connectionSetup.ts";
 import {
   addConnection, addFailure, addRequest, canSubmit, mintRequestId, nextRequestKey, pickSource, requestSignature,
   sourceControl, sourceFields, type AddConnection, type RequestKey,
 } from "../lib/workspaceAdd.ts";
+import { machineColorClass } from "../lib/machines.ts";
 import { configuresConnection } from "../lib/sharing.ts";
 import { useApi } from "../platform/context.tsx";
 import { SetupInputs } from "./DeclaredActions.tsx";
@@ -52,8 +53,8 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const current = options.find((o) => o.connection.id === chosenConnection) ?? options.find((o) => o.available);
   const sources = current?.available === true ? current.sources : [];
   const source = pickSource(sources, chosenSource);
-  const machineLabel = (c: HarnessConnection) => machines.find((m) => m.id === c.machineId)?.label || `Machine #${c.machineId}`;
-  const connectionName = (c: HarnessConnection) => <ConnectionLabel kind={c.harness} machine={machineLabel(c)} />;
+  const machineOf = (c: HarnessConnection): Pick<Machine, "label" | "color"> => machines.find((m) => m.id === c.machineId) ?? { label: `Machine #${c.machineId}` };
+  const connectionName = (c: HarnessConnection) => <ConnectionLabel kind={c.harness} machine={machineOf(c)} />;
 
   const mutation = useMutation({
     mutationFn: ({ connectionId, body }: { connectionId: number; body: ReturnType<typeof addRequest> }) => api.addWorkspace(connectionId, body),
@@ -81,7 +82,7 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
     /** Still reading whether any connection can add. */
     checking: !harnesses.loaded || options.some((o) => o.checking),
     capable: options.some((o) => o.available),
-    machineLabel,
+    machineOf,
     connectionName,
     harnessName: current === undefined ? "the harness" : harnesses.kindName(current.connection.harness),
     chooseConnection(id: number) {
@@ -116,10 +117,12 @@ export type WorkspaceAdd = ReturnType<typeof useWorkspaceAdd>;
 
 function connectionOption(add: WorkspaceAdd, o: AddConnection) {
   const c = o.connection;
+  const machine = add.machineOf(c);
   return {
     value: String(c.id),
     label: add.harnesses.kindName(c.harness),
-    tag: add.machineLabel(c),
+    tag: machine.label,
+    tagClassName: machineColorClass(machine.color),
     tagIcon: <IconMachine />,
     icon: <HarnessMark kind={c.harness} size={14} label={false} />,
     detail: o.available ? c.label || undefined : o.reason ?? undefined,
