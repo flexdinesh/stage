@@ -19,8 +19,9 @@ import {
   withStyle,
   type DrawnIcon,
 } from "../lib/appIcon.ts";
+import { usePlatform } from "../platform/context.tsx";
 import { useSharedAccount } from "./access/SessionContext.ts";
-import { Button, ErrorText, Field, FieldGroup, Hint, Input, Panel, QueryState, Segmented, SwatchPicker } from "./ui.tsx";
+import { Button, ErrorText, Field, FieldGroup, Hint, Input, Panel, QueryState, Segmented, SwatchPicker, linkClass } from "./ui.tsx";
 
 const NEED = "#e3c341";
 /** Initials typed apply after this pause (or on blur). */
@@ -220,6 +221,29 @@ function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) 
   );
 }
 
+function InstalledIconHelp({ version }: { version: string }) {
+  const url = usePlatform().appIdentity?.iconDownloadUrl?.(version);
+  if (url === undefined) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-small text-muted hover:text-fg">Still seeing the old app icon?</summary>
+      <div className="mt-2 grid gap-2">
+        <Hint>
+          <strong>Safari on Mac.</strong>{" "}
+          <a href={url} download="Stage.png" className={linkClass("rest")}>Download the saved icon</a>.
+          Open the app from the Dock. In the menu bar, choose the app’s name → Settings → General.
+          Click the icon and select the downloaded PNG.
+        </Hint>
+        <Hint>
+          <strong>iPhone and iPad.</strong> Open Stage in Safari, reload the page, then choose Share → Add to Home Screen.
+          Check the new app before removing the old one.
+        </Hint>
+        <Hint><strong>Chrome.</strong> Open the installed app’s menu and choose Review app update if available.</Hint>
+      </div>
+    </details>
+  );
+}
+
 /** The App identity panel. Every pick saves at once; a later pick wins over an earlier one still on its way. */
 export function AppIconCard() {
   const q = useAppIcon();
@@ -315,10 +339,10 @@ export function AppIconCard() {
               </div>
             </div>
             <Hint>
-              Changes apply at once to every tab, installed app and desktop window of this server. An installed app takes a
-              new name and icon when the browser next checks it; on iPhone and iPad, add Stage to the Home Screen again.
+              Changes apply to this server on every device. Installed web apps may keep their old name and icon.
               {shared ? " On a shared server the app name, icon and machine name are public." : ""}
             </Hint>
+            <InstalledIconHelp version={icon.version} />
             {editable ? null : <Hint>Only admins can change the app name and icon.</Hint>}
             <ErrorText error={set.error} />
           </div>

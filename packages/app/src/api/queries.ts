@@ -752,10 +752,10 @@ export const usePreferences = () => {
   return useQuery({ queryKey: keys.preferences, queryFn: api.preferences, refetchInterval: false, staleTime: 30_000 });
 };
 
-/** The server's app icon (Settings > General); changes only from Settings or a machine rename, so no polling. */
+/** Pick up changes from another window or device as soon as this one becomes visible. */
 export const useAppIcon = () => {
   const api = useApi();
-  return useQuery({ queryKey: keys.appIcon, queryFn: api.appIcon, refetchInterval: false, staleTime: 60_000 });
+  return useQuery({ queryKey: keys.appIcon, queryFn: api.appIcon, refetchInterval: false, refetchOnWindowFocus: "always", staleTime: 60_000 });
 };
 
 /** Applies an app icon choice at once; the response is the new state. */

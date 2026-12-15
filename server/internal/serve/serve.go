@@ -526,12 +526,12 @@ func Run(ctx context.Context, o Options) error {
 	// The app icon files and manifest are drawn from this server's icon
 	// choice (DESIGN.md "Brand mark"), ahead of the embedded UI's copies.
 	// Public like the UI: browsers fetch them without credentials.
-	icons := appicon.Handler(api.LoadAppIcon(database, api.DevServer(cfg)))
+	loadIcon := api.LoadAppIcon(database, api.DevServer(cfg))
+	icons := appicon.Handler(loadIcon)
 	for _, p := range appicon.Paths {
 		mux.Handle(p, icons)
 	}
-	// The page names the app as the manifest does.
-	mux.Handle("/", webui.Handler(api.LoadAppName(database, api.DevServer(cfg))))
+	mux.Handle("/", webui.Handler(loadIcon))
 
 	handler := http.Handler(mux)
 	if localAgent != nil {

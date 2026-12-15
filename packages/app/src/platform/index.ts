@@ -116,6 +116,8 @@ export interface AppIdentityInfo {
 /** Shows the server's app icon and name in host chrome: the tab icon (browser), the Dock icon and window title (desktop). */
 export interface AppIdentity {
   set(identity: AppIdentityInfo): void;
+  /** A downloadable PNG for installed web apps whose icons are managed manually. */
+  iconDownloadUrl?(version: string): string;
 }
 
 /** Per-device preferences. Never throws: unavailable storage reads as null and drops writes. */

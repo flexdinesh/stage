@@ -1,21 +1,28 @@
 package webui
 
-import "testing"
+import (
+	"testing"
 
-func TestNamed(t *testing.T) {
+	"github.com/flexdinesh/stage/server/internal/appicon"
+)
+
+func TestHomeScreenIdentity(t *testing.T) {
 	index := []byte(`<head>
     <meta name="apple-mobile-web-app-title" content="Stage" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Stage</title>
 </head>`)
-	got := string(Named(index, `Stage · <work> & "co"`))
+	icon := appicon.Resolve(appicon.Settings{Style: appicon.StyleTile, Color: "teal"}, "", false)
+	icon.Suffix = `<work> & "co"`
+	got := string(withIdentity(index, icon))
 	want := `<head>
     <meta name="apple-mobile-web-app-title" content="Stage · &lt;work&gt; &amp; &#34;co&#34;" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=` + icon.Version() + `" />
     <title>Stage · &lt;work&gt; &amp; &#34;co&#34;</title>
 </head>`
 	if got != want {
-		t.Fatalf("Named:\n%s\nwant:\n%s", got, want)
-	}
-	if string(Named(index, "Stage")) != string(index) {
-		t.Fatal("the plain name changed the page")
+		t.Fatalf("withIdentity:\n%s\nwant:\n%s", got, want)
 	}
 }
