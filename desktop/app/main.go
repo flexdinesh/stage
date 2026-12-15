@@ -85,7 +85,7 @@ func main() {
 	h.appID = &identityShell{
 		target:  api.Target,
 		fetch:   fetchAppIcon,
-		setIcon: mygo.App.Dock.SetIcon,
+		setIcon: setDockIcon,
 		setTitle: func(title string) {
 			if w := h.win.Load(); w != nil {
 				w.SetTitle(windowTitle(title))
