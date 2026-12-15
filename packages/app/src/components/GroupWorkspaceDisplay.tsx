@@ -12,7 +12,7 @@ function groupWorkspaceSite(workspace: GroupWorkspace, connections: WorkspaceCon
   const duplicate = harnesses.list.some((other) =>
     other.id !== workspace.connectionId && other.machineId === workspace.machineId &&
     placement(other.id).harness === site.harness);
-  return { kind: site.kind, machine: site.machineName, color: site.machineColor, harness: site.harness, hint: duplicate ? `#${workspace.connectionId}` : null };
+  return { kind: site.kind, machine: site.machineName, look: site.machineLook, harness: site.harness, hint: duplicate ? `#${workspace.connectionId}` : null };
 }
 
 export function groupWorkspaceLabel(workspace: GroupWorkspace, connections: WorkspaceConnections): string {
@@ -25,7 +25,7 @@ export function GroupWorkspacePlace({ workspace, connections }: { workspace: Gro
   const site = groupWorkspaceSite(workspace, connections);
   return (
     <>
-      <MachineName name={site.machine} color={site.color} className="min-w-0 font-mono text-meta" />
+      <MachineName name={site.machine} look={site.look} className="min-w-0 font-mono text-meta" />
       <span className="inline-flex min-w-0 items-center gap-1 font-mono text-meta wrap-anywhere">
         {site.kind === undefined ? null : <HarnessMark kind={site.kind} label={false} />}
         {site.harness}
@@ -49,7 +49,7 @@ export function ProjectPlace({ group, connections }: { group: ProjectGroup; conn
   const names = facts.machines.get(group.id) ?? [];
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 align-bottom">
-      {names.map((m) => <MachineName key={m.id} name={m.label} color={m.color} />)}
+      {names.map((m) => <MachineName key={m.id} name={m.label} look={m} />)}
       <HarnessMarks kinds={facts.kinds.get(group.id) ?? []} />
       {state === null ? null : <Chip tone="idle">{state}</Chip>}
     </span>
@@ -84,7 +84,7 @@ export function GroupSummary({ group, connections, disambiguate = false, hint = 
         const site = groupWorkspaceSite(workspace, connections);
         return (
           <Meta key={workspace.connectionId} className="min-w-0 wrap-anywhere">
-            {i > 0 ? "/ " : null}<MachineName name={site.machine} color={site.color} /> · {site.harness}
+            {i > 0 ? "/ " : null}<MachineName name={site.machine} look={site.look} /> · {site.harness}
             {site.hint === null ? null : ` · ${site.hint}`}
           </Meta>
         );

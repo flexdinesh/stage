@@ -19,14 +19,16 @@ func (r machines) Get(ctx context.Context, id int64) (store.Machine, error) {
 
 const effectiveMachineColor = `COALESCE(NULLIF(color_override, ''), auto_color)`
 
+const effectiveMachineFormFactor = `COALESCE(NULLIF(form_factor_override, ''), form_factor)`
+
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,form_factor_override FROM machines WHERE removed_at IS NULL AND ($1=0 OR id=$1) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.FormFactorOverride)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -132,6 +134,11 @@ func (r machines) Rename(ctx context.Context, id int64, label string) (bool, err
 
 func (r machines) SetColorOverride(ctx context.Context, id int64, color string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET color_override=$2 WHERE id=$1 AND removed_at IS NULL`, id, color)
+	return res.RowsAffected() > 0, err
+}
+
+func (r machines) SetFormFactorOverride(ctx context.Context, id int64, formFactor string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET form_factor_override=$2 WHERE id=$1 AND removed_at IS NULL`, id, formFactor)
 	return res.RowsAffected() > 0, err
 }
 
@@ -242,6 +249,14 @@ func (r machines) Restore(ctx context.Context, id int64, version, fingerprint st
 
 func (r machines) SetOS(ctx context.Context, id int64, os string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET os=$2 WHERE id=$1 AND removed_at IS NULL AND os<>$2`, id, os)
+	if err != nil {
+		return false, err
+	}
+	return res.RowsAffected() == 1, nil
+}
+
+func (r machines) SetFormFactor(ctx context.Context, id int64, formFactor string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET form_factor=$2 WHERE id=$1 AND removed_at IS NULL AND form_factor<>$2`, id, formFactor)
 	if err != nil {
 		return false, err
 	}

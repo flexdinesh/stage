@@ -31,7 +31,7 @@ export function MachineText({ text, machine }: { text: string; machine: string |
     // Plain prose has no machine id. Never guess when two machines share the name.
     const { name } = next;
     const matches = machines.filter((m) => m.label === name);
-    parts.push(text.slice(from, next.at), <MachineName key={next.at} name={name} color={matches.length === 1 ? matches[0]?.color : undefined} />);
+    parts.push(text.slice(from, next.at), <MachineName key={next.at} name={name} look={matches.length === 1 ? matches[0] : undefined} />);
     from = next.at + next.name.length;
   }
   if (parts.length === 0) return text;

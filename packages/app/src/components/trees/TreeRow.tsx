@@ -103,7 +103,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const projects = treeProjectRefs(tree);
   const order = useHarnessOrder();
   const marks = harnessSet(tree.harnesses, order);
-  const machines = useConnectionMachines()(tree.connectionIds ?? []);
+  const machines = useConnectionMachines()(tree.connectionIds ?? [], tree.recentConnectionIds);
   // Phone keeps Start ready and View tasks; the row itself opens the tree, so Open drops.
   const phoneAction = !closed && (next.kind === "answer" || next.kind === "start");
   const nextTone = cx(next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad");
@@ -158,13 +158,13 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             )}
             {projects.length === 0 ? NO_MEMBER_PROJECTS : <ProjectLabel projects={projects} compact linkClassName={rowLiftClass} />}
             {marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="text-muted">{" · "}</span>}
-            {marks.length === 0 ? null : <HarnessMarks kinds={marks} />}
             {machines.length === 0 ? null : (
               <>
-                {marks.length === 0 ? null : " "}
                 <MachinesLabel machines={machines} ink />
+                {marks.length === 0 ? null : <span aria-hidden className="text-muted">{" · "}</span>}
               </>
             )}
+            {marks.length === 0 ? null : <HarnessMarks kinds={marks} />}
           </span>
           {outcome !== null ? (
             <span {...(outcomeAt === null ? {} : { title: dateTime(outcomeAt) })}>
@@ -178,9 +178,10 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
           {projects.length === 0 ? <span className="min-w-0">{NO_MEMBER_PROJECTS}</span> : <ProjectLabel projects={projects} wrap linkClassName={rowLiftClass} className="min-w-0" />}
           {targets === null && marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="shrink-0 whitespace-pre text-muted">{" · "}</span>}
           {targets === null ? (
-            <span className="flex shrink-0 items-center gap-1.5">
-              <HarnessMarks kinds={marks} className={rowTipClass} />
+            <span className="flex shrink-0 items-center">
               <MachinesLabel machines={machines} ink className={rowTipClass} />
+              {marks.length === 0 || machines.length === 0 ? null : <span aria-hidden className="whitespace-pre text-muted">{" · "}</span>}
+              <HarnessMarks kinds={marks} className={rowTipClass} />
             </span>
           ) : (
             <TreeRunTarget treeId={tree.id} tasks={targets} inline="hover" />

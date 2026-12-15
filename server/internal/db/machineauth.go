@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -483,6 +484,36 @@ func (s *Store) SetMachineOS(ctx context.Context, id int64, os string) (bool, er
 		return false, Invalid("A machine OS is macos, linux or other.")
 	}
 	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetOS(ctx, id, os) })
+}
+
+// machineFormFactors are the form factors a machine reports or its owner
+// picks (machines.form_factor, ADR 0032); "" is unknown.
+var machineFormFactors = []string{"laptop", "desktop", "server"}
+
+// SetMachineFormFactor records the form factor a machine reports. It reports
+// whether the stored one changed; a removed machine is left alone.
+func (s *Store) SetMachineFormFactor(ctx context.Context, id int64, formFactor string) (bool, error) {
+	if !slices.Contains(machineFormFactors, formFactor) {
+		return false, Invalid("A machine form factor is laptop, desktop or server.")
+	}
+	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetFormFactor(ctx, id, formFactor) })
+}
+
+// SetMachineFormFactorOverride overrides a machine's form factor. "auto"
+// shows the one it reports again.
+func (s *Store) SetMachineFormFactorOverride(ctx context.Context, id int64, formFactor string) error {
+	if formFactor == "auto" {
+		formFactor = ""
+	} else if !slices.Contains(machineFormFactors, formFactor) {
+		return Invalid("A machine form factor must be laptop, desktop, server or auto.")
+	}
+	set, err := write(ctx, s, func(tx store.Tx) (bool, error) {
+		return tx.Machines().SetFormFactorOverride(ctx, id, formFactor)
+	})
+	if err == nil && !set {
+		return ErrNotFound
+	}
+	return err
 }
 
 // RemovedMachine is a removed remote machine a pairing code can re-pair.

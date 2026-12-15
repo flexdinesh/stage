@@ -192,6 +192,9 @@ type Ready struct {
 	Build *Build `json:"build,omitempty"`
 	// OS is the worker machine's OS (HostOS; "": an older worker).
 	OS string `json:"os,omitempty"`
+	// FormFactor is the worker machine's hardware form (formfactor.Host; "":
+	// undetected, or an older worker).
+	FormFactor string `json:"formFactor,omitempty"`
 }
 
 // Machine OS values (ADR 0032).

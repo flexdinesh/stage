@@ -145,6 +145,21 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	},
 	89: {{"machine colors default to violet and constrain both presets", seedV0058Machines, checkV0089MachineColors}},
 	90: {{"connected machines get first choice per team in ID order", seedV0032(migrationfixture.MachineColorSeed()...), checkV0090MachineColors}},
+	91: {{"machines read an unknown form factor, and only known ones are stored", seedV0058Machines, checkV0091MachineFormFactor}},
+}
+
+// checkV0091MachineFormFactor: existing machines read an unknown form factor
+// and no override; both accept only known values.
+func checkV0091MachineFormFactor(t *testing.T, pool *sqlite.DB) {
+	wantRows(t, pool, `SELECT id,form_factor,form_factor_override FROM machines ORDER BY id`, "1||", "2||")
+	for _, column := range []string{"form_factor", "form_factor_override"} {
+		if _, err := pool.Exec(`UPDATE machines SET ` + column + `='tower'`); err == nil {
+			t.Errorf("%s accepted an unknown form factor", column)
+		}
+		if _, err := pool.Exec(`UPDATE machines SET ` + column + `='laptop'`); err != nil {
+			t.Errorf("%s: %v", column, err)
+		}
+	}
 }
 
 func checkV0089MachineColors(t *testing.T, pool *sqlite.DB) {

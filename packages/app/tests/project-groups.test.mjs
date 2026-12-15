@@ -4,7 +4,7 @@ import { createApi } from "../src/api/client.ts";
 import { hostAccessScope } from "../src/lib/host.ts";
 import {
   canRunProjectActions, connectionMachines, connectionName, distinctLabel, duplicateHints, duplicateHintText, groupDuplicateFacts, groupWorkspaceBlocked, groupWorkspaceSummary, isCurrentGroup,
-  renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
+  recentFirst, renamedTitle, requestGroupEdit, sidebarProjectFacts, workspaceMachines,
 } from "../src/lib/projectGroups.ts";
 import { createSharedSession } from "../src/lib/sharedSession.ts";
 import { connectionAccessLine, fullMachine } from "../src/lib/sharing.ts";
@@ -177,6 +177,25 @@ test("sidebar machines name every machine a project's live workspaces are on", (
   ] }];
   // Connection 9 is not live, so its workspace on attic does not count while live ones exist.
   assert.deepEqual(sidebarProjectFacts(splitProjects, groups, sidebarConnection, ["t3"], machines).machines.get(75914), [machines[2], machines[0]]);
+});
+
+test("the machine active last leads; machines without activity keep this machine first, then label order", () => {
+  const [controlbox, attic, studio] = machines;
+  const listed = [studio, attic, controlbox];
+  assert.deepEqual(recentFirst(listed, []), listed);
+  assert.deepEqual(recentFirst(listed, [2]), [controlbox, studio, attic]);
+  // An id the project is no longer on (its connection was replaced) changes nothing.
+  assert.deepEqual(recentFirst(listed, [9, 3, 2]), [attic, controlbox, studio]);
+
+  const members = [
+    { connectionId: 4, path: "/a/stage", catalogState: "listed", machineId: 1 },
+    { connectionId: 4, path: "/b/stage", catalogState: "listed", machineId: 2 },
+  ];
+  const named = (recentMachineIds) =>
+    sidebarProjectFacts(splitProjects, [{ id: 75914, members, recentMachineIds }], sidebarConnection, ["t3"], machines).machines.get(75914);
+  assert.deepEqual(named([2, 1]), [controlbox, studio]);
+  // An older server sends no activity order.
+  assert.deepEqual(named(undefined), [studio, controlbox]);
 });
 
 test("a rename saves the trimmed title and only closes when it is blank or unchanged", () => {

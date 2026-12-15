@@ -312,6 +312,8 @@ export interface ProjectGroup extends Pick<Project, "id" | "title" | "archivedAt
   state: "current" | "empty" | "retired";
   members: GroupWorkspace[];
   relatedProjectIds: number[];
+  /** Its members' machines with task activity, the latest active first; absent from an older server. */
+  recentMachineIds?: number[];
 }
 
 export interface GroupEditInput {
@@ -585,6 +587,8 @@ export interface MachineProfile { kind: "desktop" | "server" | "container"; loca
 /** GET /api/harnesses (the local machine) and GET /api/machines/{id}/harnesses. */
 export interface HarnessesReply { machine: Machine & { profile: MachineProfile }; harnesses: HarnessDescriptor[] }
 export type MachineColor = "violet" | "copper" | "berry" | "denim";
+/** A machine's hardware form (docs/adr/0032-machine-identity.md "Form factor"). */
+export type MachineFormFactor = "laptop" | "desktop" | "server";
 
 /** GET /api/machines: a host that runs harnesses. Machine 1 is local (this server); others run `stage worker`. */
 export interface Machine {
@@ -592,6 +596,9 @@ export interface Machine {
   /** Effective preset. Older servers omit it. An absent override means Auto. */
   color?: MachineColor;
   colorOverride?: MachineColor;
+  /** The owner's choice, else what it reports; null when unknown. Older servers omit it. An absent override means Auto. */
+  formFactor?: MachineFormFactor | null;
+  formFactorOverride?: MachineFormFactor;
   label: string;
   kind: "local" | "remote";
   /** Local: always. Remote: its worker is ready to serve requests. */
@@ -649,7 +656,7 @@ export interface ConnectionAccess {
   shared?: ResourceSharing;
 }
 /** A machine seen only through grants on some of its connections (GET /api/machines, Teams v1). */
-export type MinimalMachine = Pick<Machine, "id" | "color" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
+export type MinimalMachine = Pick<Machine, "id" | "color" | "formFactor" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
 /** A connection the caller may use but not configure (GET /api/connections, Teams v1). */
 export type MinimalConnection = Pick<HarnessConnection, "id" | "machineId" | "harness" | "label" | "active" | "configured" | "retiredAt"> & { access: ConnectionAccess };
 export type GrantResourceKind = "machine" | "connection";
@@ -1539,6 +1546,8 @@ export interface TreeSummary extends Tree, TreeTimes {
   harnesses: Harness[];
   /** Member tasks' harness connections, ascending; absent from an older server. */
   connectionIds?: number[];
+  /** `connectionIds`, the latest active first; absent from an older server. */
+  recentConnectionIds?: number[];
   /** Latest completion or close once every member is completed or closed; null while work remains. */
   completedAt: string | null;
 }

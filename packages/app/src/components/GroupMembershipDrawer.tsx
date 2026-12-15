@@ -7,7 +7,7 @@ import { hostAccessScope } from "../lib/host.ts";
 import { requestGroupEdit } from "../lib/projectGroups.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { groupStateLabel, groupWorkspaceLabel, groupWorkspaceLocation } from "./GroupWorkspaceDisplay.tsx";
-import { IconMachine } from "./icons.tsx";
+import { MachineIcon } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { Alert, Button, Combobox, Drawer, ErrorText, Field, Meta, Muted, QueryState, TextLink } from "./ui.tsx";
 import type { WorkspaceConnections } from "./WorkspaceDisplay.tsx";
@@ -94,7 +94,7 @@ export function GroupMembershipDrawer({ action, group, connections, onClose, onA
       const location = first === undefined ? groupStateLabel(candidate) : groupWorkspaceLabel(first, connections);
       const detail = [location, first?.path].filter(Boolean).join(" · ");
       // A member's location starts with its machine.
-      return { value: String(candidate.id), label: `${candidate.title} (#${candidate.id})`, detail, ...(first === undefined ? {} : { detailIcon: <IconMachine /> }) };
+      return { value: String(candidate.id), label: `${candidate.title} (#${candidate.id})`, detail, ...(first === undefined ? {} : { detailIcon: <MachineIcon look={connections.placement(first.connectionId, first).machineLook} /> }) };
     });
 
   return (

@@ -116,7 +116,7 @@ function useWhere(connectionId: number): Where | null {
 
 /**
  * Where a notification's session runs (DESIGN.md "Notifications drawer"), after a separator when `separated`: the
- * harness mark, then the machine glyph and name; a replaced connection adds an idle `replaced` chip. The tooltip names
+ * machine icon and name, then the harness mark; a replaced connection adds an idle `replaced` chip. The tooltip names
  * harness and machine. Hovering a task's segment reads the task, so the tooltip gains its run config in the harness's
  * labels ("T3 Code · Model: Opus 5.5 on studio"); the read stops when the pointer leaves, the cached task stays.
  */
@@ -135,9 +135,10 @@ function NotificationWhere({ where, taskId, separated }: { where: Where; taskId:
         onPointerLeave={() => setHovered(false)}
         className="inline-flex min-w-0 items-center gap-[5px]"
       >
+        <MachinesLabel machines={[where.machine]} title={false} />
+        <MetaDot />
         <HarnessMark kind={where.harness} label={false} />
         <span className="sr-only">{where.name}</span>
-        <MachinesLabel machines={[where.machine]} title={false} />
       </span>
       {where.retired ? (
         <Chip tone="idle" title={`Ran on ${where.name}, which was replaced.`}>

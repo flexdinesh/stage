@@ -29,6 +29,9 @@ type ProjectGroup struct {
 	State             string           `json:"state"`
 	Members           []GroupWorkspace `json:"members"`
 	RelatedProjectIDs []int64          `json:"relatedProjectIds"`
+	// RecentMachineIDs: its members' machines with task activity the viewer
+	// sees, the latest active first (the row names that one).
+	RecentMachineIDs []int64 `json:"recentMachineIds"`
 }
 
 type GroupWorkspace struct {
@@ -206,7 +209,7 @@ func groupViews(projects []Project, rows []store.StoredWorkspace) []ProjectGroup
 	for i, p := range projects {
 		out[i] = ProjectGroup{
 			ProjectGroupSummary: SummarizeProjectGroup(p), LastActivityAt: p.LastActivityAt,
-			State: "empty", Members: []GroupWorkspace{}, RelatedProjectIDs: []int64{},
+			State: "empty", Members: []GroupWorkspace{}, RelatedProjectIDs: []int64{}, RecentMachineIDs: []int64{},
 		}
 		groups[p.ID] = &out[i]
 	}
@@ -304,9 +307,29 @@ func (s *Store) GetProjectGroup(ctx context.Context, id int64) (ProjectGroup, er
 	})
 }
 
-// groupActivity limits each group's last activity to work the viewer sees.
+// groupActivity orders each group's machines by activity and limits its last
+// activity to work the viewer sees.
 func groupActivity(ctx context.Context, tx store.Tx, groups []ProjectGroup) error {
-	if _, ok := WorkViewerFrom(ctx); !ok || len(groups) == 0 {
+	if len(groups) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(groups))
+	for i, g := range groups {
+		ids[i] = g.ID
+	}
+	recent, err := tx.Projects().RecentMachines(ctx, ids, viewerFilter(ctx))
+	if err != nil {
+		return err
+	}
+	for i := range groups {
+		for _, id := range recent[groups[i].ID] {
+			// Never name a machine whose workspaces the viewer does not see.
+			if slices.ContainsFunc(groups[i].Members, func(m GroupWorkspace) bool { return m.MachineID == id }) {
+				groups[i].RecentMachineIDs = append(groups[i].RecentMachineIDs, id)
+			}
+		}
+	}
+	if _, ok := WorkViewerFrom(ctx); !ok {
 		return nil
 	}
 	projects := make([]Project, len(groups))

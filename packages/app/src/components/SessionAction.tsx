@@ -15,7 +15,7 @@ function useResumeMachine(connectionId: number | null) {
   const harnesses = useHarnesses();
   const { machines } = useMachines();
   const id = harnesses.connection(connectionId)?.machineId ?? 0;
-  return { machine: resumeMachine(machines, id), color: machines.find((m) => m.id === id)?.color };
+  return { machine: resumeMachine(machines, id), look: machines.find((m) => m.id === id) };
 }
 
 const resumeTitle = (machine: string | undefined, command: string) =>
@@ -61,12 +61,12 @@ export function SessionActionButton({
  * remote machine it must run on, and a ghost copy icon. One control, no fill: the row's state carries the urgency.
  */
 export function ResumeCommand({ command, connectionId, className }: { command: string; connectionId: number | null; className?: string }) {
-  const { machine, color } = useResumeMachine(connectionId);
+  const { machine, look } = useResumeMachine(connectionId);
   const [status, copy] = useCopy();
   const label = copyStatusText(status, resumeLabel(machine));
   return (
     <div className={cx("flex min-w-0 items-center gap-2 font-mono text-meta text-muted", className)}>
-      {machine === undefined ? null : <span className="shrink-0">on <MachineName name={machine} color={color} /></span>}
+      {machine === undefined ? null : <span className="shrink-0">on <MachineName name={machine} look={look} /></span>}
       <code title={resumeTitle(machine, command)} className="min-w-0 truncate text-fg">
         {command}
       </code>

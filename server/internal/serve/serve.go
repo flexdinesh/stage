@@ -26,6 +26,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/engine"
+	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/guard"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -283,6 +284,11 @@ func Run(ctx context.Context, o Options) error {
 	if _, err := store.SetMachineOS(ctx, db.LocalMachine, workerchan.HostOS(runtime.GOOS)); err != nil {
 		logger.Warn("local machine os", "err", err)
 	}
+	if f := formfactor.Host(); f != "" {
+		if _, err := store.SetMachineFormFactor(ctx, db.LocalMachine, f); err != nil {
+			logger.Warn("local machine form factor", "err", err)
+		}
+	}
 	// The machine-runtime seam: the in-process local machine, plus a remote
 	// machine per joined worker (below, ADR 0002).
 	local = &localMachine{Local: machine.NewLocal(db.LocalMachine, profile, machine.LocalOps{})}
@@ -381,8 +387,8 @@ func Run(ctx context.Context, o Options) error {
 			}
 		},
 	})
-	api.RecordMachineOS(channels, store, func(err error) {
-		logger.Warn("machine os", "err", err)
+	api.RecordMachineHost(channels, store, func(err error) {
+		logger.Warn("machine os and form factor", "err", err)
 	})
 	channels.SetConnectionOwner(store.ConnectionMachine)
 	eng.ServeWorkers(channels)

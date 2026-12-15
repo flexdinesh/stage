@@ -192,6 +192,8 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
   await api.renameMachine(2, "desk");
   await api.setMachineColor(2, "berry");
   await api.setMachineColor(2, "auto");
+  await api.setMachineFormFactor(2, "server");
+  await api.setMachineFormFactor(2, "auto");
   await api.setMachineUpdatePolicy(2, "auto");
   await api.updateMachine(2);
   await api.updateMachine(2, "0.2.0", true);
@@ -207,6 +209,8 @@ test("machine routes: list, rename, remove, pairing create/status/revoke", async
     { path: "/machines/2", method: "PATCH", body: { label: "desk" } },
     { path: "/machines/2", method: "PATCH", body: { color: "berry" } },
     { path: "/machines/2", method: "PATCH", body: { color: "auto" } },
+    { path: "/machines/2", method: "PATCH", body: { formFactor: "server" } },
+    { path: "/machines/2", method: "PATCH", body: { formFactor: "auto" } },
     { path: "/machines/2", method: "PATCH", body: { updatePolicy: "auto" } },
     { path: "/machines/2/update", method: "POST", body: {} },
     { path: "/machines/2/update", method: "POST", body: { to: "0.2.0", check: true } },

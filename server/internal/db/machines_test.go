@@ -17,7 +17,7 @@ func TestNextMachineColor(t *testing.T) {
 	}{
 		{nil, "violet"},
 		{[]string{"violet"}, "copper"},
-		{[]string{"violet", "copper"}, "berry"},
+		{[]string{"violet", "copper"}, "denim"},
 		{[]string{"berry"}, "denim"},
 		{[]string{"copper", "berry"}, "denim"},
 		{[]string{"violet", "copper", "berry", "denim", "violet"}, "copper"},

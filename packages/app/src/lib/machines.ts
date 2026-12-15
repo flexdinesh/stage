@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, MachineColor, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineColor, MachineFormFactor, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -10,6 +10,11 @@ export const MACHINE_COLORS: readonly (MachineColor | "auto")[] = ["auto", "viol
 export function machineColorClass(color: MachineColor | undefined): string | undefined {
   return color !== undefined && MACHINE_COLORS.includes(color) ? `machine-${color}` : undefined;
 }
+
+export const MACHINE_FORM_FACTORS: readonly (MachineFormFactor | "auto")[] = ["auto", "laptop", "desktop", "server"];
+
+/** What a machine's icon draws: its form factor in its color (components/MachineLabel.tsx MachineIcon). */
+export type MachineLook = Pick<Machine, "color" | "formFactor">;
 
 /** The server's own machine (GET /api/machines lists it first). */
 export const LOCAL_MACHINE_ID = 1;

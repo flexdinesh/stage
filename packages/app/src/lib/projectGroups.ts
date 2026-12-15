@@ -140,7 +140,7 @@ export function distinctLabel(label: string | undefined, harness: string, machin
 }
 
 /** The machines Stage knows, for naming a workspace's machine. */
-export type MachineRef = Pick<Machine, "id" | "label" | "kind" | "color">;
+export type MachineRef = Pick<Machine, "id" | "label" | "kind" | "color" | "formFactor">;
 export type MachineNames = readonly MachineRef[];
 
 /**
@@ -164,6 +164,15 @@ export function connectionMachines(
     const machineId = machineOf(id);
     return machineId === undefined ? [] : [{ machineId }];
   }), machines);
+}
+
+/** `machines` with those in `recent` first, in its order; the rest keep theirs. A "+1" line names the first one. */
+export function recentFirst(machines: MachineNames, recent: readonly number[]): MachineNames {
+  const rank = (m: MachineRef) => {
+    const at = recent.indexOf(m.id);
+    return at < 0 ? recent.length : at;
+  };
+  return machines.toSorted((a, b) => rank(a) - rank(b));
 }
 
 /** The workspaces that speak for a group: its listed ones on a live connection, else all of them. */
@@ -198,7 +207,7 @@ export function groupDuplicateFacts(
 export interface SidebarProjectFacts {
   /** Its harness marks. */
   kinds: Map<number, Harness[]>;
-  /** The machines its meta line names; empty for a project with no workspace. */
+  /** The machines its meta line names, the latest active first; empty for a project with no workspace. */
   machines: Map<number, MachineNames>;
   hints: Map<number, DuplicateHint>;
   /** False while groups, connections or machines load: rows hold their meta line's space. */
@@ -212,22 +221,22 @@ export interface SidebarProjectFacts {
  */
 export function sidebarProjectFacts(
   projects: readonly Pick<Project, "id" | "title">[],
-  groups: readonly Pick<ProjectGroup, "id" | "members">[] | undefined,
+  groups: readonly Pick<ProjectGroup, "id" | "members" | "recentMachineIds">[] | undefined,
   connection: { label: (id: number) => string; active: (id: number) => boolean; harness: (id: number) => Harness | null },
   order: readonly Harness[],
   machines: MachineNames | undefined,
 ): SidebarProjectFacts {
   if (groups === undefined || machines === undefined) return { kinds: new Map(), machines: new Map(), hints: new Map(), ready: false };
-  const members = new Map(groups.map((g) => [g.id, g.members]));
+  const byId = new Map(groups.map((g) => [g.id, g]));
   const harnessOf = (id: number) => (connection.active(id) ? connection.harness(id) : null);
   const kinds = new Map<number, Harness[]>();
   const places = new Map<number, MachineNames>();
   const facts = projects.map((p) => {
-    const group = { id: p.id, title: p.title, members: members.get(p.id) ?? [] };
+    const group = { id: p.id, title: p.title, members: byId.get(p.id)?.members ?? [] };
     const marks = groupHarnesses(group.members, harnessOf, order);
     kinds.set(p.id, marks);
     const fact = groupDuplicateFacts(group, connection, marks, machines);
-    places.set(p.id, fact.machines);
+    places.set(p.id, recentFirst(fact.machines, byId.get(p.id)?.recentMachineIds ?? []));
     return fact;
   });
   return { kinds, machines: places, hints: duplicateHints(facts), ready: true };

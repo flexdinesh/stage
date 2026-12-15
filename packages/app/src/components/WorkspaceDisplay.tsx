@@ -27,7 +27,7 @@ export function useWorkspaceConnections() {
       const disconnected = connection?.active === true && !connection.configured;
       const live = connection?.active === true && connection.configured && machine?.online === true;
       return {
-        kind, machineName, machineColor: machine?.color, machineStatus, machineReason: machine?.statusReason, retired, disconnected, live,
+        kind, machineName, machineLook: machine, machineStatus, machineReason: machine?.statusReason, retired, disconnected, live,
         harness: connectionName(name, label, machineName),
         extra: distinctLabel(label, name, machineName),
         hint: kind === undefined ? undefined : harnesses.descriptor(kind)?.discoveryHint,
@@ -72,7 +72,7 @@ export function RecordedWorkspaceDisplay({
           <section key={machineId} aria-label={site.machineName} className="border-t border-line first:border-0">
             <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2">
               <Meta>Machine</Meta>
-              <h3 className="wrap-anywhere text-small font-semibold"><MachineName name={site.machineName} color={site.machineColor} /></h3>
+              <h3 className="wrap-anywhere text-small font-semibold"><MachineName name={site.machineName} look={site.machineLook} /></h3>
               {site.machineStatus === null ? null : <Chip tone="idle">{site.machineStatus}</Chip>}
               {site.machineReason ? <Meta className="wrap-anywhere">{site.machineReason}</Meta> : null}
             </div>

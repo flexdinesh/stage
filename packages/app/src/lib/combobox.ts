@@ -4,8 +4,6 @@ import type { MatchRange } from "./projects.ts";
 export interface ComboboxOption {
   value: string;
   label: string;
-  /** Color for a label and its leading icon. */
-  labelClassName?: string | undefined;
   /** Span of `label` to bold. */
   labelMatch?: MatchRange | null | undefined;
   /** Secondary mono line (e.g. a path). */
@@ -22,8 +20,6 @@ export interface ComboboxOption {
   icon?: ReactNode;
   /** Muted mono label at the row's end (e.g. a model's provider). */
   tag?: string | undefined;
-  /** Color for a tag and its icon, including on the closed trigger. */
-  tagClassName?: string | undefined;
   /** Span of `tag` to bold. */
   tagMatch?: MatchRange | null | undefined;
   /** Art before the tag, in the list and a `showTag` trigger (e.g. the machine glyph on a connection's machine). */

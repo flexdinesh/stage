@@ -2,7 +2,8 @@
 // connection on every machine (lib/connections.ts connectionStatusItem). The settings menu's cog carries a badge for
 // problems (statusBadge); its Status section lists the items.
 
-import type { Harness, MachineColor } from "../api/types.ts";
+import type { Harness } from "../api/types.ts";
+import type { MachineLook } from "./machines.ts";
 
 export type StatusTone = "ok" | "need" | "bad" | "idle";
 
@@ -19,7 +20,7 @@ export interface StatusItem {
   /** Its machine, which `group` and `label` may name (drawn with its glyph). */
   machine?: string | undefined;
   machineId?: number;
-  machineColor?: MachineColor | undefined;
+  machineLook?: MachineLook;
   /** The harness `name` names (drawn with its mark). */
   harness?: Harness | undefined;
   /** An expected absence (its machine offline a short while): idle, yet neither a problem nor still checking. */

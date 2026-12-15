@@ -171,6 +171,32 @@ func (r projects) VisibleActivity(ctx context.Context, ids []int64, v store.Work
 	return collectActivity(r.Query(ctx, fmt.Sprintf(q, "", "(SELECT value FROM json_each($"+strconv.Itoa(len(w.args)+1)+"))"), append(w.args, jsonArray(ids))...))
 }
 
+func (r projects) RecentMachines(ctx context.Context, ids []int64, v *store.WorkViewer) (map[int64][]int64, error) {
+	var w where
+	in := `(SELECT value FROM json_each(` + w.arg(jsonArray(ids)) + `))`
+	if v != nil {
+		in += ` AND ` + visibleSQL(&w, v, "task_scopes", "task_id", "t.id")
+	}
+	rows, err := r.Query(ctx, `SELECT t.project_id, c.machine_id, max(max(t.updated_at, COALESCE((SELECT max(j.created_at) FROM journal_entries j WHERE j.task_id = t.id), ''))) AS at
+ FROM tasks t JOIN harness_connections c ON c.id = t.connection_id
+ WHERE t.project_id IN `+in+`
+ GROUP BY t.project_id, c.machine_id ORDER BY t.project_id, at DESC, c.machine_id`, w.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int64{}
+	for rows.Next() {
+		var project, machine int64
+		var at time.Time
+		if err := rows.Scan(&project, &machine, &at); err != nil {
+			return nil, err
+		}
+		out[project] = append(out[project], machine)
+	}
+	return out, rows.Err()
+}
+
 func collectActivity(rows *rowSet, err error) (map[int64]*time.Time, error) {
 	if err != nil {
 		return nil, err

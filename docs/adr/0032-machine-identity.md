@@ -84,6 +84,23 @@ machine holds, the fingerprint moves to the re-paired machine.
 - Machine JSON, `stage machine ls` and MCP `list_machines` show it; Settings
   draws a monochrome OS mark beside its name.
 
+### Form factor
+
+- `machines.form_factor` is `laptop`, `desktop`, `server` or `''` (unknown).
+  It picks the machine's icon and nothing else: no behavior may depend on it.
+- Detection is best effort and read-only (`server/internal/formfactor`), once
+  per process. Linux: a container or virtual machine is a server; hardware
+  goes by its SMBIOS chassis type, then by its own battery, else it is a
+  server. macOS: by `hw.model`, then by battery. Other systems report none.
+- It travels like the OS: a worker sends it in its ready snapshot
+  (`formFactor`), an older worker sends none and keeps the stored value, and
+  the local machine records the server's at start. The server ignores a value
+  it does not know.
+- The hardware cannot say how a machine is used (a laptop serving in a
+  closet), so the owner can set it by hand. `machines.form_factor_override`
+  holds that choice apart from the detected value, so Auto always returns to
+  the latest detection.
+
 ## Consequences
 
 - Leave and join no longer loses a machine's work: reconnecting the same

@@ -160,6 +160,10 @@ type Projects interface {
 	// the work v may see (ADR 0033, #896), by project id; a project with
 	// none maps to nil.
 	VisibleActivity(ctx context.Context, ids []int64, v WorkViewer) (map[int64]*time.Time, error)
+	// RecentMachines is, by project id, the machines its tasks are on, the one
+	// with the latest task or task journal activity first (ties by id): among
+	// the work v may see, all work for nil.
+	RecentMachines(ctx context.Context, ids []int64, v *WorkViewer) (map[int64][]int64, error)
 	// Bound is the project with the active, available binding of
 	// (connection, external project, workspace).
 	Bound(ctx context.Context, b ProjectBinding) (Project, error)

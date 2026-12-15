@@ -1,15 +1,15 @@
 // Run target boxes (DESIGN.md "Run target boxes"): a backlog task's run line as four independent compact boxes
-// (harness, model, effort, machine) plus a workspace box when the connection needs one, and the same boxes for a whole
+// (machine, harness, model, effort) plus a workspace box when the connection needs one, and the same boxes for a whole
 // tree's unstarted members. Changing a box keeps the others the new target accepts and clears the rest (lib/runTarget.ts);
 // a target with a cleared box is a draft, held here until the user fills it, that blocks Start through the launch gate.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { connectionCapabilityOptions, keys, useHarnesses, useInvalidateWork, useMachines } from "../api/queries.ts";
 import type { Capabilities, Harness, Task, TreeTargetRequest, TreeTargetSkip, UpdateTaskRequest, WorkspaceInventory } from "../api/types.ts";
 import { LINGER_MS } from "../lib/dashboard.ts";
 import { machineLive } from "../lib/connectionRows.ts";
-import { machineColorClass, machinePresence } from "../lib/machines.ts";
+import { machinePresence } from "../lib/machines.ts";
 import { optionLabel, optionUnavailable, optionValueLabel } from "../lib/options.ts";
 import {
   changeTarget,
@@ -32,7 +32,7 @@ import { availableTaskWorkspaces, blockedTaskWorkspaces, matchingTaskWorkspace, 
 import { NO_HARNESS, isRetired } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
-import { MachineName } from "./MachineLabel.tsx";
+import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { IconMachine } from "./icons.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
@@ -82,7 +82,7 @@ function machineOptions(w: World, harness: Harness | null | "mixed"): ComboboxOp
     const presence = machinePresence(m);
     const lacks = harness !== null && harness !== "mixed" && !w.world.connections.some((c) => c.machineId === m.id && c.harness === harness);
     return {
-      value: String(m.id), label: m.label, labelClassName: machineColorClass(m.color), icon: <IconMachine />,
+      value: String(m.id), label: m.label, icon: <MachineIcon look={m} />,
       ...(presence.kind === "online" ? {} : { chip: presence.chip, chipTone: presence.tone === "need" ? "need" : "idle" }),
       ...(lacks && harness !== null && harness !== "mixed" ? { aside: `no ${w.harnesses.kindName(harness)}` } : {}),
     } satisfies ComboboxOption;
@@ -147,20 +147,24 @@ function Boxes({ boxes, inline, onChange }: { boxes: BoxView[]; inline: "hover" 
   return (
     // Plain inline, not one atomic inline-flex: a truncating line then cuts only the boxes past its end.
     <span className={cx(inline === "hover" && "-ml-1")}>
-      {boxes.map((b) => (
-        <span key={b.field} title={b.title} className={cx(rowLiftClass, "mr-0.5 inline-flex align-middle last:mr-0")}>
-          <Combobox
-            inline={inline}
-            need={b.need}
-            value={b.value}
-            options={b.options}
-            display={b.display}
-            listLabel={b.label}
-            aria-label={b.title}
-            disabled={b.disabled === true}
-            onChange={(v) => onChange(b.field, v)}
-          />
-        </span>
+      {boxes.map((b, i) => (
+        <Fragment key={b.field}>
+          <span title={b.title} className={cx(rowLiftClass, "mr-0.5 inline-flex align-middle last:mr-0")}>
+            <Combobox
+              inline={inline}
+              need={b.need}
+              value={b.value}
+              options={b.options}
+              display={b.display}
+              listLabel={b.label}
+              aria-label={b.title}
+              disabled={b.disabled === true}
+              onChange={(v) => onChange(b.field, v)}
+            />
+          </span>
+          {/* Where, then how: the run line's dot. */}
+          {inline === "hover" && b.field === "machine" && i < boxes.length - 1 ? <span aria-hidden className="mr-0.5 text-muted">·</span> : null}
+        </Fragment>
       ))}
     </span>
   );
@@ -203,6 +207,14 @@ function boxViews(w: World, t: {
     return [{ field: "harness", label: "Harness", value: "", options: harnessOptions(w, null), need: false, title: `${NO_HARNESS}: choose one to let Stage run it`, display: muted(NO_HARNESS) }];
   }
   const boxes: BoxView[] = [];
+  const machine = typeof t.machineId === "number" ? w.machines.find((m) => m.id === t.machineId) : undefined;
+  boxes.push({
+    field: "machine", label: "Machine", value: typeof t.machineId === "number" ? String(t.machineId) : "\u0000", options: machineOptions(w, t.harness), need: t.machineId === null,
+    title: t.machineId === null ? "Choose a machine" : t.machineId === "mixed" ? "Machine: mixed" : `Machine: ${machine?.label ?? t.machineId}`,
+    display: t.machineId === null ? "machine" : t.machineId === "mixed" ? (
+      <><IconMachine /><span className="sr-only">on </span>{mixed}</>
+    ) : <MachineName name={machine?.label ?? `#${t.machineId}`} look={machine} srPrefix="on" />,
+  });
   const kind = t.harness === null || t.harness === "mixed" ? null : t.harness;
   boxes.push({
     field: "harness", label: "Harness", value: kind ?? "", options: harnessOptions(w, t.machineId), need: t.harness === null,
@@ -229,14 +241,6 @@ function boxViews(w: World, t: {
       display: t.effort === null ? name.toLowerCase() : t.effort === "mixed" ? mixed : t.effort === "" ? muted(name.toLowerCase()) : optionValueLabel(effort, t.effort),
     });
   }
-  const machine = typeof t.machineId === "number" ? w.machines.find((m) => m.id === t.machineId) : undefined;
-  boxes.push({
-    field: "machine", label: "Machine", value: typeof t.machineId === "number" ? String(t.machineId) : "\u0000", options: machineOptions(w, t.harness), need: t.machineId === null,
-    title: t.machineId === null ? "Choose a machine" : t.machineId === "mixed" ? "Machine: mixed" : `Machine: ${machine?.label ?? t.machineId}`,
-    display: t.machineId === null ? "machine" : t.machineId === "mixed" ? (
-      <><IconMachine /><span className="sr-only">on </span>{mixed}</>
-    ) : <MachineName name={machine?.label ?? `#${t.machineId}`} color={machine?.color} srPrefix="on" />,
-  });
   if (t.workspace !== undefined) {
     const ws = t.workspace;
     boxes.push({

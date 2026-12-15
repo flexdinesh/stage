@@ -29,6 +29,10 @@ type machineInfoJSON struct {
 	Label         string `json:"label"`
 	Color         string `json:"color"`
 	ColorOverride string `json:"colorOverride,omitempty"`
+	// FormFactor is laptop, desktop or server: the owner's choice, else what
+	// the machine reports (null when unknown, ADR 0032).
+	FormFactor         *string `json:"formFactor"`
+	FormFactorOverride string  `json:"formFactorOverride,omitempty"`
 	// Kind is local (this server's machine, id 1) or remote (a worker).
 	Kind string `json:"kind"`
 	// Online: local always; remote while its worker channel is live.
@@ -71,7 +75,7 @@ const (
 func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInfoJSON {
 	out := machineInfoJSON{
 		ID: m.ID, Label: m.Label, Kind: "remote", Status: machineOffline, LastSeenAt: m.LastSeenAt,
-		Color: m.Color, ColorOverride: m.ColorOverride,
+		Color: m.Color, ColorOverride: m.ColorOverride, FormFactorOverride: m.FormFactorOverride,
 		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections,
 	}
 	version := m.Version
@@ -111,6 +115,9 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 	if m.OS != "" {
 		os := m.OS
 		out.OS = &os
+	}
+	if m.FormFactor != "" {
+		out.FormFactor = &m.FormFactor
 	}
 	switch {
 	case out.Kind == "local":
@@ -186,6 +193,7 @@ type machineMinimalJSON struct {
 	ID          int64                  `json:"id"`
 	Label       string                 `json:"label"`
 	Color       string                 `json:"color"`
+	FormFactor  *string                `json:"formFactor"`
 	Kind        string                 `json:"kind"`
 	Online      bool                   `json:"online"`
 	Status      string                 `json:"status"`
@@ -222,7 +230,7 @@ func (s *server) machineView(ctx context.Context, v resourceView, m db.MachineIn
 		return out
 	}
 	full := s.toMachineJSON(ctx, m)
-	return machineMinimalJSON{ID: m.ID, Label: m.Label, Color: m.Color, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
+	return machineMinimalJSON{ID: m.ID, Label: m.Label, Color: m.Color, FormFactor: full.FormFactor, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
 }
 
 func (s *server) writeMachine(w http.ResponseWriter, r *http.Request, id int64) error {
@@ -258,9 +266,22 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 		Label        db.Optional[string] `json:"label"`
 		UpdatePolicy db.Optional[string] `json:"updatePolicy"`
 		Color        db.Optional[string] `json:"color"`
+		FormFactor   db.Optional[string] `json:"formFactor"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
+	}
+	if body.FormFactor.Set {
+		if body.Color.Set || body.Label.Set || body.UpdatePolicy.Set {
+			return db.Invalid("Send formFactor separately from the other fields.")
+		}
+		if body.FormFactor.Null || body.FormFactor.V == "" {
+			return db.Invalid("Send a form factor or auto.")
+		}
+		if err := s.Store.SetMachineFormFactorOverride(r.Context(), id, body.FormFactor.V); err != nil {
+			return err
+		}
+		return s.writeMachine(w, r, id)
 	}
 	if body.Color.Set {
 		if body.Label.Set || body.UpdatePolicy.Set {
@@ -276,7 +297,7 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 	}
 	label, policy := body.Label.Ptr(), body.UpdatePolicy.Ptr()
 	if label == nil && policy == nil {
-		return db.Invalid("Send label, updatePolicy, both or color alone.")
+		return db.Invalid("Send label, updatePolicy, both, or color or formFactor alone.")
 	}
 	if policy != nil && id == s.Engine.Connections.Machines().DefaultID() {
 		return &db.ConflictError{Code: "local_machine", Msg: "This computer runs the Stage server: it updates only when you update Stage here."}
