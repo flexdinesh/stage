@@ -2,6 +2,7 @@ package db
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/db/dbtest/migrationfixture"
@@ -16,11 +17,11 @@ func TestNextMachineColor(t *testing.T) {
 		want string
 	}{
 		{nil, "violet"},
-		{[]string{"violet"}, "copper"},
-		{[]string{"violet", "copper"}, "denim"},
-		{[]string{"berry"}, "denim"},
+		{[]string{"violet"}, "lime"},
+		{[]string{"violet", "lime"}, "coral"},
+		{[]string{"berry"}, "fern"},
 		{[]string{"copper", "berry"}, "denim"},
-		{[]string{"violet", "copper", "berry", "denim", "violet"}, "copper"},
+		{append(slices.Clone(machineColors), "violet"), "copper"},
 	} {
 		if got := nextMachineColor(tc.used); got != tc.want {
 			t.Errorf("after %v got %s, want %s", tc.used, got, tc.want)

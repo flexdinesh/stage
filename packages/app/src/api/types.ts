@@ -586,7 +586,9 @@ export interface HarnessStatus<D = unknown> {
 export interface MachineProfile { kind: "desktop" | "server" | "container"; localProcesses: boolean }
 /** GET /api/harnesses (the local machine) and GET /api/machines/{id}/harnesses. */
 export interface HarnessesReply { machine: Machine & { profile: MachineProfile }; harnesses: HarnessDescriptor[] }
-export type MachineColor = "violet" | "copper" | "berry" | "denim";
+export type MachineColor =
+  | "berry" | "coral" | "copper" | "amber" | "lime" | "fern"
+  | "mint" | "lagoon" | "sky" | "denim" | "violet" | "orchid";
 /** A machine's hardware form (docs/adr/0032-machine-identity.md "Form factor"). */
 export type MachineFormFactor = "laptop" | "desktop" | "server";
 

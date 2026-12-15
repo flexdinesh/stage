@@ -158,11 +158,33 @@
   --on-bad: #0b0d14;
 }
 
-/* A machine's identity: its filled icon only, never its name. The root color-scheme follows the system or the user's override. */
-.machine-violet { color: light-dark(#9a58e0, #cba6fd); }
-.machine-copper { color: light-dark(#d1701c, #f2a359); }
-.machine-berry { color: light-dark(#cf2677, #f86daa); }
-.machine-denim { color: light-dark(#2648b7, #5c87ec); }
+/* A machine's identity: its duotone icon only, never its name. `color` is the edge, `--machine-fill` the inside. The root
+   color-scheme follows the system or the user's override. */
+.machine-berry { color: light-dark(#ea568e, #d9678f); --machine-fill: light-dark(#ffd4e0, #713d4e); }
+.machine-coral { color: light-dark(#ef5a4d, #ff8476); --machine-fill: light-dark(#ffd6d0, #733f38); }
+.machine-copper { color: light-dark(#c66915, #bd8157); --machine-fill: light-dark(#ffd9c0, #6f4425); }
+.machine-amber { color: light-dark(#8d6905, #fbc127); --machine-fill: light-dark(#f4dfb4, #634c17); }
+.machine-lime { color: light-dark(#5c6400, #aab806); --machine-fill: light-dark(#dfe7b9, #4f5420); }
+.machine-fern { color: light-dark(#4f9c54, #7fe985); --machine-fill: light-dark(#c9edc9, #345b35); }
+.machine-mint { color: light-dark(#00876c, #86dabf); --machine-fill: light-dark(#b9efdd, #165d4a); }
+.machine-lagoon { color: light-dark(#0a9aa0, #04bdc4); --machine-fill: light-dark(#b3eef1, #005c60); }
+.machine-sky { color: light-dark(#067cac, #4596c1); --machine-fill: light-dark(#c2e7fe, #1e5673); }
+.machine-denim { color: light-dark(#5186fe, #5a8af5); --machine-fill: light-dark(#d3e2fe, #3b4f79); }
+.machine-violet { color: light-dark(#9c7ade, #af93e9); --machine-fill: light-dark(#e5dbff, #554674); }
+.machine-orchid { color: light-dark(#ba4ab9, #efa1ed); --machine-fill: light-dark(#f8d4f6, #664065); }
+/* Without a preset: the surrounding text color, thinned. */
+.machine-fill { fill: var(--machine-fill, color-mix(in srgb, currentColor 18%, transparent)); }
+
+/* Centers a machine icon on the letters beside it, not on their line box, whose middle is too high for lowercase names.
+   The strut gives the box the surrounding font's baseline; the icon (12px, so 6px is its middle) stands on it, then drops
+   to the middle of the letters (a third of the way from x-height to caps) in whole pixels, so its edges stay sharp.
+   Without `cap` or `round()` it centers on the line. */
+.machine-icon { display: inline-flex; flex-shrink: 0; align-items: center; }
+.machine-icon::before { content: "\200b"; width: 0; }
+@supports (translate: 0 round(1cap, 1px)) {
+  .machine-icon { align-items: baseline; }
+  .machine-icon > svg { translate: 0 round(calc(6px - (1cap + 2ex) / 6), 1px); }
+}
 
 /* Art drawn twice, once per theme (harness marks): the active theme shows one. Same theme resolution as the tokens. */
 .theme-dark-only {

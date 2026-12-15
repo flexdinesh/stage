@@ -303,9 +303,10 @@ export function Combobox({
               {o.value === value && o.disabled !== true ? <IconCheck size={14} /> : null}
             </span>
             <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-              <span className="flex min-w-0 items-center gap-2">
+              {/* The icon lines up with the label's letters, so they share a font size (MachineIcon). */}
+              <span className="flex min-w-0 items-center gap-2 text-ui">
                 {o.icon}
-                <span className={cx("min-w-0 truncate text-ui", o.disabled === true ? "text-muted" : "text-fg")}>
+                <span className={cx("min-w-0 truncate", o.disabled === true ? "text-muted" : "text-fg")}>
                   <Highlight text={o.label} range={o.labelMatch} />
                 </span>
                 {o.chip === undefined && o.tag === undefined && o.aside === undefined ? null : (

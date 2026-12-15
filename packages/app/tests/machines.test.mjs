@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   LOCAL_MACHINE_ID,
+  MACHINE_COLORS,
   connectionOptions,
   countdown,
+  machineColorClass,
   machineKey,
   machineSetupAlert,
   machineSetupState,
@@ -299,4 +302,36 @@ test("Teams: a connection-only machine (filled-in minimal view) has no update li
   assert.equal(updateView(m), null, "no update state reaches a recipient");
   assert.deepEqual([connectionOnly(m), ownsMachine(m), configuresMachine(m)], [true, false, false]);
   assert.equal(m.lastSeenAt, null);
+});
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("machine colors: every preset has its own values, and its edge reads at 3:1 on every ground in both themes", () => {
+  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const grounds = { light: ["#ffffff", "#f6f7f9", "#f3f4f7"], dark: ["#1a1d23", "#1f2229", "#252830", "#282b34"] };
+  for (const ground of [...grounds.light, ...grounds.dark]) assert.ok(css.includes(ground), `${ground} is still a ground`);
+  const presets = MACHINE_COLORS.filter((c) => c !== "auto");
+  assert.equal(new Set(presets).size, 12);
+  const seen = new Set();
+  for (const preset of presets) {
+    const rule = new RegExp(`\\.${machineColorClass(preset)} \\{ color: light-dark\\((#\\w{6}), (#\\w{6})\\); --machine-fill: light-dark\\(#\\w{6}, #\\w{6}\\); \\}`).exec(css);
+    assert.ok(rule, `${preset} has a rule`);
+    const [, light, dark] = rule;
+    seen.add(light).add(dark);
+    for (const g of grounds.light) assert.ok(contrast(light, g) >= 3, `${preset} light on ${g}`);
+    for (const g of grounds.dark) assert.ok(contrast(dark, g) >= 3, `${preset} dark on ${g}`);
+  }
+  assert.equal(seen.size, 24);
+});
+
+test("machine colors: a preset this app does not know draws the icon in the text color", () => {
+  assert.equal(machineColorClass("teal"), undefined);
+  assert.equal(machineColorClass(undefined), undefined);
 });

@@ -197,7 +197,10 @@ func TestMachinesListRenameRemove(t *testing.T) {
 func TestMachineColor(t *testing.T) {
 	e := newEnv(t, withPublicURL)
 	const path = "/api/machines/1"
-	presets := []string{"violet", "copper", "berry", "denim"}
+	presets := []string{
+		"violet", "copper", "berry", "denim", "coral", "amber",
+		"lime", "fern", "mint", "lagoon", "sky", "orchid",
+	}
 	var initial map[string]any
 	e.must("GET", path, nil, 200, &initial)
 	auto, _ := initial["color"].(string)

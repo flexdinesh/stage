@@ -18,7 +18,6 @@ import { useActiveTeam } from "./access/SessionContext.ts";
 import { ConnectionRowList, GrantedConnectionRows, MachineScope, ManageDrawer, useMachineConnections, type ManageTarget } from "./ConnectionRows.tsx";
 import { ShareDrawer, type ShareTarget } from "./Sharing.tsx";
 import { MachineRuns } from "./MachineRuns.tsx";
-import { IconMachine } from "./icons.tsx";
 import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { OsMark } from "./osMarks.tsx";
@@ -118,7 +117,7 @@ function AppearancePicker<T extends string>({ label, name, options, selected, lo
                 if (option !== selected) onPick(option);
               }}
             >
-              {sample === undefined ? null : <MachineIcon look={sample} size={14} />}
+              {sample === undefined ? null : <MachineIcon look={sample} />}
               {option}
             </Button>
           );
@@ -589,7 +588,7 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
                 searchable={false}
                 value={target === undefined ? "" : String(target.id)}
                 onChange={setPicked}
-                options={removed.machines.map((m) => ({ ...removedMachineOption(m), icon: <IconMachine /> }))}
+                options={removed.machines.map((m) => ({ ...removedMachineOption(m), icon: <MachineIcon /> }))}
                 listLabel="Removed machines"
               />
             )}

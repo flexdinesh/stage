@@ -33,7 +33,6 @@ import { NO_HARNESS, isRetired } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { MachineIcon, MachineName } from "./MachineLabel.tsx";
-import { IconMachine } from "./icons.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { TaskRunLine } from "./TaskRunLine.tsx";
 import { useRunDrafts } from "./RunDrafts.tsx";
@@ -212,7 +211,7 @@ function boxViews(w: World, t: {
     field: "machine", label: "Machine", value: typeof t.machineId === "number" ? String(t.machineId) : "\u0000", options: machineOptions(w, t.harness), need: t.machineId === null,
     title: t.machineId === null ? "Choose a machine" : t.machineId === "mixed" ? "Machine: mixed" : `Machine: ${machine?.label ?? t.machineId}`,
     display: t.machineId === null ? "machine" : t.machineId === "mixed" ? (
-      <><IconMachine /><span className="sr-only">on </span>{mixed}</>
+      <><MachineIcon /><span className="sr-only">on </span>{mixed}</>
     ) : <MachineName name={machine?.label ?? `#${t.machineId}`} look={machine} srPrefix="on" />,
   });
   const kind = t.harness === null || t.harness === "mixed" ? null : t.harness;

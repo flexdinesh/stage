@@ -446,9 +446,7 @@ func caseConcurrentMachineColors(t *testing.T, open Factory) {
 	for _, m := range ms {
 		count[m.Color]++
 	}
-	for _, color := range []string{"violet", "copper", "berry", "denim"} {
-		if count[color] != 2 {
-			t.Fatalf("concurrent assignments including local: %v, want two of each", count)
-		}
+	if len(count) != len(codes)+1 {
+		t.Fatalf("concurrent assignments including local: %v, want %d different colors", count, len(codes)+1)
 	}
 }

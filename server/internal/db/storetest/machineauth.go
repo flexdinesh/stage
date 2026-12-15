@@ -309,8 +309,11 @@ func caseMachineColors(t *testing.T, open Factory) {
 	key := newKey(t, s, ctx, db.EnrollmentKeyInput{}).Key
 	first := mustKeyJoin(t, s, ctx, key, "worker", fpA).MachineID
 	wantMachineColor(t, s, ctx, db.LocalMachine, "violet", "")
-	wantMachineColor(t, s, ctx, first, "copper", "")
-	for _, color := range []string{"violet", "copper", "berry", "denim"} {
+	wantMachineColor(t, s, ctx, first, "lime", "")
+	for _, color := range []string{
+		"violet", "copper", "berry", "denim", "coral", "amber",
+		"lime", "fern", "mint", "lagoon", "sky", "orchid",
+	} {
 		if err := s.SetMachineColor(ctx, first, color); err != nil {
 			t.Fatal(err)
 		}
@@ -325,47 +328,48 @@ func caseMachineColors(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	mustKeyJoin(t, s, ctx, key, "renamed", fpA)
-	wantMachineColor(t, s, ctx, first, "denim", "denim")
+	wantMachineColor(t, s, ctx, first, "orchid", "orchid")
 
-	// The override frees copper. Removal also frees denim.
+	// The override frees lime. Removal also frees orchid.
 	second := pairMachine(t, s, ctx, "second").MachineID
-	wantMachineColor(t, s, ctx, second, "copper", "")
+	wantMachineColor(t, s, ctx, second, "lime", "")
 	removeMachine(t, s, ctx, first)
 	for _, id := range []int64{first, 999} {
 		if err := s.SetMachineColor(ctx, id, "auto"); !errors.Is(err, db.ErrNotFound) {
 			t.Fatalf("set missing machine %d: %v", id, err)
 		}
 	}
-	for _, color := range []string{"denim", "berry", "violet"} {
+	for _, color := range []string{"coral", "lagoon", "denim"} {
 		id := pairMachine(t, s, ctx, color).MachineID
 		wantMachineColor(t, s, ctx, id, color, "")
 	}
 	join(t, s, ctx, "restored", fpA)
 	ms, err := s.ListMachines(ctx)
-	if err != nil || len(ms) != 6 || ms[1].ID != first || ms[1].Color != "denim" || ms[1].ColorOverride != "denim" {
+	if err != nil || len(ms) != 6 || ms[1].ID != first || ms[1].Color != "orchid" || ms[1].ColorOverride != "orchid" {
 		t.Fatalf("machines after restore: %+v, %v", ms, err)
 	}
-	// A new assignment would now choose berry. Reset must still give copper.
+	// A new assignment never takes a used color while one is free. Reset still gives
+	// lime, which second holds.
 	extra := pairMachine(t, s, ctx, "extra").MachineID
-	wantMachineColor(t, s, ctx, extra, "copper", "")
+	wantMachineColor(t, s, ctx, extra, "fern", "")
 	if err := s.SetMachineColor(ctx, first, "auto"); err != nil {
 		t.Fatal(err)
 	}
-	wantMachineColor(t, s, ctx, first, "copper", "")
-	wantMachineColor(t, s, ctx, second, "copper", "")
+	wantMachineColor(t, s, ctx, first, "lime", "")
+	wantMachineColor(t, s, ctx, second, "lime", "")
 }
 
 func caseTeamMachineColors(t *testing.T, open Factory) {
 	f := newTeamsFixture(t, open)
 	home := f.join(t, f.scope(f.team, f.alice), "home", fpA)
 	away := f.join(t, f.scope(f.red, f.alice), "away", fpA)
-	wantMachineColor(t, f.s, f.ctx, home.MachineID, "copper", "")
+	wantMachineColor(t, f.s, f.ctx, home.MachineID, "lime", "")
 	wantMachineColor(t, f.s, f.ctx, away.MachineID, "violet", "")
 	if err := f.s.SetMachineColor(f.ctx, home.MachineID, "berry"); err != nil {
 		t.Fatal(err)
 	}
 	other := f.join(t, f.scope(f.red, f.bob), "other", fpB)
-	wantMachineColor(t, f.s, f.ctx, other.MachineID, "copper", "")
+	wantMachineColor(t, f.s, f.ctx, other.MachineID, "lime", "")
 	wantMachineColor(t, f.s, f.ctx, away.MachineID, "violet", "")
 }
 
