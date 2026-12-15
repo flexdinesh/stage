@@ -46,16 +46,6 @@ func loadAppIcon(ctx context.Context, store *db.Store, dev bool) (appicon.Icon, 
 	return icon, settings, m.Label, nil
 }
 
-// LoadAppName is the app name ("Stage", or "Stage · <suffix>"), for the
-// page's title.
-func LoadAppName(store *db.Store, dev bool) func(context.Context) (string, error) {
-	load := LoadAppIcon(store, dev)
-	return func(ctx context.Context) (string, error) {
-		icon, err := load(ctx)
-		return icon.Name(), err
-	}
-}
-
 // appIconJSON is GET/PUT /api/appearance/icon: the stored choice, what it
 // draws, and what the Settings panel offers.
 type appIconJSON struct {

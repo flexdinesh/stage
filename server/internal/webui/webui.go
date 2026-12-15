@@ -2,6 +2,7 @@
 package webui
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/flexdinesh/stage/server/internal/appicon"
 )
 
 //go:embed all:dist
@@ -17,9 +20,9 @@ var dist embed.FS
 
 // Handler serves static files from dist, falling back to index.html for client
 // routes. With an empty dist (dev: Vite serves the UI) it returns a hint.
-// appName names the app in index.html's <title> and iOS Home Screen title
-// (DESIGN.md "Brand mark"); on an error the built name stays.
-func Handler(appName func(context.Context) (string, error)) http.Handler {
+// The initial HTML includes the server's name and versioned Home Screen
+// icon even before sign-in. On error the built defaults stay.
+func Handler(loadIcon func(context.Context) (appicon.Icon, error)) http.Handler {
 	root, err := fs.Sub(dist, "dist")
 	if err != nil {
 		panic(err) // embed path is static; cannot fail
@@ -47,8 +50,8 @@ func Handler(appName func(context.Context) (string, error)) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		page := index
-		if name, err := appName(r.Context()); err == nil {
-			page = Named(index, name)
+		if icon, err := loadIcon(r.Context()); err == nil {
+			page = withIdentity(index, icon)
 		}
 		_, _ = w.Write(page)
 	})
@@ -59,11 +62,12 @@ var (
 	appleTitle = regexp.MustCompile(`(<meta name="apple-mobile-web-app-title" content=")[^"]*(")`)
 )
 
-// Named sets the page's <title> and its apple-mobile-web-app-title (iOS
-// reads it ahead of the manifest when adding to the Home Screen) to name.
-func Named(index []byte, name string) []byte {
-	esc := []byte(html.EscapeString(name))
-	out := titleTag.ReplaceAllFunc(index, func([]byte) []byte {
+// iOS prefers the Apple title and touch icon over the manifest.
+func withIdentity(index []byte, icon appicon.Icon) []byte {
+	const touch = `href="/icons/apple-touch-icon.png`
+	out := bytes.Replace(index, []byte(touch+`"`), []byte(touch+"?v="+icon.Version()+`"`), 1)
+	esc := []byte(html.EscapeString(icon.Name()))
+	out = titleTag.ReplaceAllFunc(out, func([]byte) []byte {
 		return append(append([]byte("<title>"), esc...), "</title>"...)
 	})
 	return appleTitle.ReplaceAllFunc(out, func(m []byte) []byte {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/api"
+	"github.com/flexdinesh/stage/server/internal/appicon"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
@@ -163,7 +164,7 @@ func TestSharedAccountsThroughHTTPSProxyAndUnix(t *testing.T) {
 		t.Fatalf("setup state %+v: %v", status, err)
 	}
 	static := httptest.NewRecorder()
-	webui.Handler(func(context.Context) (string, error) { return "Stage", nil }).ServeHTTP(static, httptest.NewRequest("GET", "/", nil))
+	webui.Handler(func(context.Context) (appicon.Icon, error) { return appicon.Icon{}, nil }).ServeHTTP(static, httptest.NewRequest("GET", "/", nil))
 	get(anon, "/", static.Code, nil)
 	get(anon, "/api/tasks", 403, nil)
 	get(anon, "/mcp", 403, nil)
