@@ -185,10 +185,10 @@ function Shell() {
       ref={shellRef}
       style={sidebarStyle}
       data-resizing={sidebar.resizing || undefined}
-      className="min-h-screen bg-bg text-fg lg:grid lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] data-resizing:select-none data-resizing:[&_*]:cursor-col-resize!"
+      className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] data-resizing:select-none data-resizing:[&_*]:cursor-col-resize!"
     >
-      {/* Laptop sidebar */}
-      <aside id={sidebarId} className="sticky top-0 z-40 hidden h-screen min-w-0 flex-col border-r border-line bg-bg pt-[var(--edge-band)] lg:flex">
+      {/* Laptop sidebar: dvh, not vh (tablet browsers size vh with their toolbars hidden, pushing the bottom row off screen). */}
+      <aside id={sidebarId} className="sticky top-0 z-40 hidden h-dvh min-w-0 flex-col border-r border-line bg-bg pt-[var(--edge-band)] lg:flex">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-3 pl-4">
           <Mark needsInput={needsInput} />
           {/* A browser tab has its own arrows; the desktop shell and an installed app window do not. */}
@@ -226,7 +226,7 @@ function Shell() {
           <ProjectNav />
         </div>
         {/* Bottom row: popovers here anchor to the row (their wrappers are static), opening above it. */}
-        <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-t border-line px-3">
+        <div className="relative flex h-[calc(3rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-1.5 border-t border-line px-3 pb-[env(safe-area-inset-bottom)]">
           <SettingsMenu sidebar={sidebar} />
           <div className="ml-auto">
             <NotificationsBell onOpen={openInbox} />
@@ -341,7 +341,7 @@ function Shell() {
  */
 function AccountOnlyLayout() {
   return (
-    <div className="min-h-screen bg-bg text-fg">
+    <div className="min-h-dvh bg-bg text-fg">
       <header className="flex h-[calc(3.25rem+var(--inset-top))] items-center gap-3 border-b border-line pt-[var(--inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:h-12">
         <Mark needsInput={0} />
         <Link to="/" className="ml-auto inline-flex items-center gap-1 text-small text-muted transition-colors duration-150 hover:text-fg">

@@ -37,7 +37,7 @@ export function SettingsMenu({ sidebar }: {
         <IconCog />
         {badge === null ? null : <CornerBadge count={badge.count} tone={badge.tone} />}
       </Button>
-      <PopoverPanel popover={popover} label="Settings menu" className="absolute bottom-full left-3 mb-1 max-h-[calc(100dvh-var(--edge-band)-3.5rem)] w-[300px] overflow-y-auto">
+      <PopoverPanel popover={popover} label="Settings menu" className="absolute bottom-full left-3 mb-1 max-h-[calc(100dvh-var(--edge-band)-env(safe-area-inset-bottom)-3.5rem)] w-[300px] overflow-y-auto">
         <nav aria-label="Settings" className="flex flex-col py-1">
           {settingsDestinations(admin).map(({ to, label: name, icon: Icon }) => (
             <NavLink key={to} to={to} onClick={popover.close} className={({ isActive }) => cx(rowButtonClass(isActive), "gap-2.5 text-ui text-fg")}>
