@@ -2713,7 +2713,7 @@ Body `{ "endpoint": string }`. Sends a test notification to the current browser 
 Body `{ "binding": string, "eventId": number }`, where zero represents a test. Resolves a shared push reference using the active browser cookie without extending its idle window. It takes no team selector: on a shared server the binding names the team ([Team delivery](#team-delivery-903)). Returns the display payload for an unread event belonging to that account and binding, or 204 when no delivery remains. Signed-out and revoked sessions receive 401. CLI and agent credentials cannot manage or redeem browser push.
 
 ### `GET /api/badge`
-200 `{ "needsInput": number, "unread"?: number }`. `needsInput` counts shared tasks and external sessions needing input. Shared human sessions also receive their own unread count: notification groups (a task, tree, schedule or session) with unread events, not events. Installed app badges use `unread` in shared access and `needsInput` in personal mode.
+200 `{ "needsInput": number, "unread"?: number }`. `needsInput` counts shared tasks and external sessions needing input. Shared human sessions also receive their own unread count: notification groups (a task, tree, schedule or session) with unread events, not events. Installed web apps use `unread` in shared access and `needsInput` in personal mode. Desktop uses the notification stream's unread group count in both modes.
 
 ### Push payload
 The display payload is built from the stored inbox row, using the same fields as `GET /api/notifications/stream`. Personal Web Push carries it directly. Shared Web Push carries only `binding` and `eventId`. The worker redeems the reference before displaying or opening an alert. An offline or stale reference cannot display work details.
@@ -2796,7 +2796,7 @@ Events, in order:
 - `hello` (`id: <cursor>`): `{ "latestId": number, "reset": boolean }`. `latestId` = newest id at connect (0 when empty).
 - `gap` (no id): `{}`, sent when more than 100 rows follow the cursor; only the newest 100 are replayed.
 - `notification` (`id: <id>`), per row id > cursor, ascending: `{ "id": 12, "event": "needs_input", "createdAt": "2026-11-08T10:00:00Z", "read": false, "tag": "task-7", "title": "Say OK", "body": "Needs input · stage", "url": "/tasks/7", "tier": "loud" }`. `tag`, `title`, `body`, `url` and `tier` are the Push payload of that row; `tag` is `""` for identity-less rows. Replay includes rows already read (`read: true`).
-- `unread` (no id) carries `{ "tags": string[], "badge": number }` with the recipient's unread tags and displayed badge count. Sent once after replay, then on changes.
+- `unread` (no id) carries `{ "tags": string[], "badge": number, "unread": number }`. `unread` counts all groups with unread events, including those without tags. Desktop sums this count across servers. For compatibility `badge` remains the personal needs-input count or the shared recipient’s unread group count. Sent once after replay, then on changes.
 - `access-ended` (no id) carries `{}` and terminates a shared stream when its session loses access. The host clears that session's badge, alerts, and reconnect cursor. A reconnect without valid credentials returns 401.
 - `team-ended` (no id, shared servers only): see [Team delivery](#team-delivery-903).
 

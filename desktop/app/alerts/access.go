@@ -144,7 +144,7 @@ func (s *Service) clearAccessLocked(st *stream) (countChanged, cleared bool) {
 	st.summaryTags, st.unread, st.snapSeq = nil, nil, 0
 	st.session = Session{}
 	countChanged = st.hasBadge
-	st.badge, st.hasBadge, st.badgeScope = 0, false, ""
+	st.badge, st.needsInput, st.hasBadge, st.badgeScope = 0, 0, false, ""
 	if len(s.pendingCloses) > 0 {
 		signal(s.queueWake)
 	}

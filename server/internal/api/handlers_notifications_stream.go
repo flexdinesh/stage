@@ -47,10 +47,12 @@ type streamHello struct {
 	Reset    bool  `json:"reset"`
 }
 
-// streamUnread: push tags of groups with unread entries and the badge count.
+// Unread counts all unread groups, including those without a push tag.
+// Badge retains the personal needs-input count for older clients and the server list.
 type streamUnread struct {
-	Tags  []string `json:"tags"`
-	Badge int      `json:"badge"`
+	Tags   []string `json:"tags"`
+	Badge  int      `json:"badge"`
+	Unread int      `json:"unread"`
 }
 
 // streamCursorPrefix starts an opaque Teams v1 stream cursor (#903).
@@ -296,7 +298,7 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 			if err != nil {
 				return ended(err)
 			}
-			latest, badge, err := s.Store.NotificationReadState(ctx)
+			latest, unread, err := s.Store.NotificationReadState(ctx)
 			if err != nil {
 				return ended(err)
 			}
@@ -308,13 +310,14 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) err
 				}
 				continue
 			}
+			badge := unread
 			if s.Access == nil {
 				badge, err = s.Store.NeedsInputCount(ctx)
 				if err != nil {
 					return false
 				}
 			}
-			b, err := json.Marshal(streamUnread{Tags: tags, Badge: badge})
+			b, err := json.Marshal(streamUnread{Tags: tags, Badge: badge, Unread: unread})
 			if err != nil {
 				return false
 			}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask } from "../src/lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, silentSessions } from "../src/lib/notification-inbox.ts";
 
 const group = (key, id, extra = {}) => ({
   key,
@@ -11,6 +11,14 @@ const group = (key, id, extra = {}) => ({
   title: key,
   createdAt: "2026-12-09T00:00:00Z",
   ...extra,
+});
+
+test("14 silent waiting sessions appear only under All, even with no unread groups", () => {
+  const waitingSessions = Array.from({ length: 14 }, (_, i) => ({ connectionId: 1, externalSessionId: String(i) }));
+  const page = { groups: [], unread: 0, waitingSessions };
+  assert.deepEqual(silentSessions("unread", page), []);
+  assert.deepEqual(silentSessions("all", page), waitingSessions);
+  assert.deepEqual(silentSessions("all", undefined), []);
 });
 
 test("pages merge one group per key, newest page wins, needs input first", () => {

@@ -92,7 +92,7 @@ type Config struct {
 	// catch-up batch, with its newest id; once per live row), shown or not.
 	// It must not block. Nil means no-op.
 	Delivered func(serverID string, id int64)
-	// Changed runs when a server's badge count (Badges) changed. It
+	// Changed runs when a server's unread or needs-input count changes. It
 	// must not block. Nil means no-op.
 	Changed func()
 	// AccessEnded reports a rejected native sign-in after clearing its alerts.
@@ -162,6 +162,7 @@ type stream struct {
 	unread         map[string]bool
 	snapSeq        uint64
 	badge          int
+	needsInput     int
 	hasBadge       bool
 	// badgeScope is the session scope the badge was verified in.
 	badgeScope string
@@ -435,7 +436,7 @@ func (s *Service) State() State {
 	return StateOn
 }
 
-// Badges is each server's count, for the servers whose
+// Badges is each server's unread group count, for servers whose
 // stream sent an unread snapshot.
 func (s *Service) Badges() map[string]int {
 	return s.badges(false)
@@ -452,7 +453,11 @@ func (s *Service) badges(personalOnly bool) map[string]int {
 	out := map[string]int{}
 	for id, st := range s.streams {
 		if st.hasBadge && (!personalOnly || st.session.ID == "") {
-			out[id] = st.badge
+			if personalOnly {
+				out[id] = st.needsInput
+			} else {
+				out[id] = st.badge
+			}
 		}
 	}
 	return out
@@ -1040,8 +1045,9 @@ type wireNotification struct {
 }
 
 type wireUnread struct {
-	Tags  []string `json:"tags"`
-	Badge int      `json:"badge"`
+	Tags   []string `json:"tags"`
+	Badge  int      `json:"badge"`
+	Unread *int     `json:"unread,omitempty"`
 }
 
 // run reads one connection until it ends; hello reports whether it got a
@@ -1248,10 +1254,20 @@ func (s *Service) onUnread(st *stream, gen uint64, u wireUnread) {
 	for _, t := range u.Tags {
 		set[t] = true
 	}
-	countChanged := !st.hasBadge || st.badge != u.Badge
+	// Older personal servers send only the needs-input badge. Their
+	// unread tags are the best available count (legacy groups can lack a tag).
+	badge, needsInput := u.Badge, 0
+	if st.session.ID == "" {
+		badge, needsInput = len(set), u.Badge
+	}
+	if u.Unread != nil {
+		badge = *u.Unread
+	}
+	countChanged := !st.hasBadge || st.badge != badge || st.needsInput != needsInput
+	st.needsInput = needsInput
 	st.unread = set
 	st.snapSeq++
-	st.badge, st.hasBadge, st.badgeScope = u.Badge, true, st.session.scope(st.t)
+	st.badge, st.hasBadge, st.badgeScope = badge, true, st.session.scope(st.t)
 	closes := s.reconcileLocked(st)
 	setBadge := s.badgeLocked()
 	s.mu.Unlock()
