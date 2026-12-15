@@ -1,7 +1,12 @@
-import type { Notification, NotificationGroup } from "../api/types.ts";
+import type { Notification, NotificationGroup, NotificationGroupPage } from "../api/types.ts";
 
 /** Inbox drawer tabs: `unread` (unread groups plus current needs input) or `all`. */
 export type InboxFilter = "unread" | "all";
+
+/** Sessions with no notification history have no read state. */
+export function silentSessions(tab: InboxFilter, page: NotificationGroupPage | undefined) {
+  return tab === "all" ? (page?.waitingSessions ?? []) : [];
+}
 
 export type InboxRow = { group: NotificationGroup; unread: boolean };
 

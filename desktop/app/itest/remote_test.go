@@ -256,15 +256,15 @@ func TestDesktopRemote(t *testing.T) {
 	})
 }
 
-// tcpBadge reads a remote's needs-input count over TCP.
+// tcpBadge reads a remote's unread group count over TCP.
 func tcpBadge(t *testing.T, base string) int {
 	t.Helper()
 	var b struct {
-		NeedsInput int `json:"needsInput"`
+		Unread int `json:"unread"`
 	}
 	tg := target.Target{ID: "s-x", Kind: target.KindRemote, URL: base}
-	if err := launch.TargetGetter(context.Background(), tg, "/api/badge", &b); err != nil {
+	if err := launch.TargetGetter(context.Background(), tg, "/api/notifications?limit=1", &b); err != nil {
 		t.Fatal(fmt.Errorf("badge: %w", err))
 	}
-	return b.NeedsInput
+	return b.Unread
 }

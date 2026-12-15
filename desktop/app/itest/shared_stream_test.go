@@ -30,6 +30,7 @@ func TestDesktopSharedStreams(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "event: hello\ndata: {\"latestId\":6}\n\n")
 		fmt.Fprintf(w, "event: notification\ndata: {\"id\":7,\"tag\":\"task-7\",\"title\":\"Task 7\",\"createdAt\":%q}\n\n", time.Now().Format(time.RFC3339))
+		// Legacy snapshot. Shared badge counts groups, personal badge counts needs input.
 		fmt.Fprintf(w, "event: unread\ndata: {\"tags\":[\"task-7\"],\"badge\":2}\n\n")
 		_ = http.NewResponseController(w).Flush()
 		<-r.Context().Done()
@@ -132,7 +133,7 @@ func TestDesktopSharedStreams(t *testing.T) {
 	rec, done := a.stream(ctx, "/api/notifications/stream", "")
 	waitUntil(t, "shared and personal streams", time.Second, func() bool {
 		badges := svc.Badges()
-		return badges[box.ID] == 2 && badges[lab.ID] == 2 && connections.Load() == 2 && len(sink.notes()) == 2 && rec.sentHeader() != nil
+		return badges[box.ID] == 2 && badges[lab.ID] == 1 && connections.Load() == 2 && len(sink.notes()) == 2 && rec.sentHeader() != nil
 	})
 	if h := rec.sentHeader(); h.Get("Cache-Control") != "private, no-store" || h.Get("Set-Cookie") != "" {
 		t.Fatal("unexpected SSE header policy")
@@ -148,7 +149,7 @@ func TestDesktopSharedStreams(t *testing.T) {
 	}
 	waitUntil(t, "expired stream and badge cleared", time.Second, func() bool {
 		b := svc.Badges()
-		return connections.Load() == 0 && b[box.ID] == 0 && b[lab.ID] == 2 && slices.Contains(sink.closed(), "shared/task-7")
+		return connections.Load() == 0 && b[box.ID] == 0 && b[lab.ID] == 1 && slices.Contains(sink.closed(), "shared/task-7")
 	})
 	if slices.Contains(sink.closed(), "personal/task-7") {
 		t.Fatal("expiry cleared another server's notification")

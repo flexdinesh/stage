@@ -78,13 +78,13 @@ export function scopedPageName(page: string, project: string | null): string {
 /**
  * The document title for a page name ("Tasks · Stage"); the bare app name when there is none. `app` is the server's
  * app name, ending in its optional suffix ("Tasks · Stage · work"), so the page name leads and a suffix only shows
- * where a server sets one. An empty `app` reads "Stage". `needsInput` above zero leads with its count
- * ("(2) Tasks · Stage"), as the favicon's yellow step does, so a pinned or background tab shows work waiting.
+ * where a server sets one. An empty `app` reads "Stage". `unread` above zero leads with its count
+ * ("(2) Tasks · Stage"), matching the current server's notifications bell.
  */
-export function documentTitle(name: string | null, app = "Stage", needsInput = 0): string {
+export function documentTitle(name: string | null, app = "Stage", unread = 0): string {
   const base = app === "" ? "Stage" : app;
   const title = name === null ? base : `${name} · ${base}`;
-  return needsInput > 0 ? `(${needsInput}) ${title}` : title;
+  return unread > 0 ? `(${unread}) ${title}` : title;
 }
 
 export const canGoBack = (h: NavHistory): boolean => h.idx > 0;

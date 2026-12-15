@@ -101,6 +101,29 @@ func (m *multi) idle() {
 	})
 }
 
+func TestBadgeCountsUnreadGroupsAcrossServers(t *testing.T) {
+	m := newMulti(t, "")
+	local, remote := m.local.next(t), m.remote.next(t)
+	local.hello(0, false)
+	remote.hello(0, false)
+	// Fourteen silent sessions and no unread notifications on first launch.
+	local.send("event: unread\ndata: " + `{"tags":[],"badge":14,"unread":0}` + "\n\n")
+	m.badge(0)
+	if got := m.svc.NeedsInput()[target.LocalID]; got != 14 {
+		t.Fatalf("server list needs input = %d, want 14", got)
+	}
+	// An older personal server only supplies tags and its needs-input count.
+	remote.send("event: unread\ndata: " + `{"tags":["task-2"],"badge":7}` + "\n\n")
+	m.badge(1)
+	// The exact count also includes groups with no tag.
+	local.send("event: unread\ndata: " + `{"tags":["task-1"],"badge":14,"unread":2}` + "\n\n")
+	m.badge(3)
+	local.send("event: unread\ndata: " + `{"tags":[],"badge":14,"unread":0}` + "\n\n")
+	m.badge(1)
+	remote.send("event: unread\ndata: " + `{"tags":[],"badge":7}` + "\n\n")
+	m.badge(0)
+}
+
 // TestTwoServers: every saved server streams at once; the badge is the
 // sum; note IDs carry the server, so the same task number on two servers
 // never collides; titles name the server; clicks know their server; the

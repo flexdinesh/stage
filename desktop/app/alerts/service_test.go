@@ -141,7 +141,7 @@ func (c *fakeConn) note(n wireNotification) {
 }
 
 func (c *fakeConn) unread(badge int, tags ...string) {
-	b, _ := json.Marshal(wireUnread{Tags: tags, Badge: badge})
+	b, _ := json.Marshal(wireUnread{Tags: tags, Badge: badge, Unread: &badge})
 	c.send(": ping\n\nevent: unread\ndata: " + string(b) + "\n\n")
 }
 

@@ -58,13 +58,13 @@ import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.ts
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NotifyAskCard } from "./NotifyAsk.tsx";
 import { canStart } from "../lib/tasks.ts";
-import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
+import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, silentSessions, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
 
 const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
 
-/** A needs-input notification whose task/session is still waiting (what the app badge counts). */
+/** A needs-input notification whose task/session is still waiting. */
 const stillWaiting = (n: Notification) => n.event === "needs_input" && n.currentState === "needs_input";
 
 /** A ready notification whose task still waits in backlog: it can be started from here. */
@@ -509,7 +509,6 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<InboxFilter>("unread");
   const inbox = useNotificationInbox(tab);
-  const silent = inbox.data?.pages[0]?.waitingSessions ?? [];
   const push = useQuery({
     queryKey: keys.device.push,
     queryFn: () => notifications?.state() ?? Promise.resolve(undefined),
@@ -538,6 +537,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   }
   const rows = inboxRows(items, tab === "unread" ? kept : new Map(), readNow);
   const firstPage = inbox.data?.pages[0];
+  const silent = silentSessions(tab, firstPage);
   const unreadCount = firstPage?.unread ?? 0;
 
   const switchTab = (next: InboxFilter) => {
@@ -591,7 +591,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
           Mark all read
         </Button>
       </div>
-      <QueryState isPending={inbox.isPending} error={inbox.error} hasData={rows.length > 0}>
+      <QueryState isPending={inbox.isPending} error={inbox.error} hasData={rows.length > 0 || silent.length > 0}>
         {rows.length === 0 && silent.length === 0 ? (
           tab === "unread" ? (
             <EmptyState
@@ -843,7 +843,7 @@ function NotificationHistory({ groupKey }: { groupKey: string }) {
 }
 
 /**
- * Sessions waiting outside Stage (it never launched them; they never notify): last in the inbox, folded to a header
+ * Sessions waiting outside Stage (it never launched them; they never notify): last under All, folded to a header
  * with their count until opened. Not remembered: each opening of the inbox starts folded.
  */
 function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
@@ -863,7 +863,7 @@ function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
             {title}
           </DisclosureButton>
         }
-        meta={<span className="tabular">{sessions.length}</span>}
+        meta={<span className="tabular">{sessions.length} {sessions.length === 1 ? "session" : "sessions"}</span>}
       />
       <div id={bodyId} hidden={!open}>
         {open ? (

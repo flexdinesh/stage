@@ -148,7 +148,7 @@ test("the current name falls back to the route until the page names itself", () 
   assert.equal(documentTitle(currentName(h), "Stage · work"), "Fix login redirect · Stage · work");
   assert.equal(documentTitle(null, "Stage · work"), "Stage · work");
   assert.equal(documentTitle(null, ""), "Stage");
-  // Work waiting on the user leads with its count.
+  // The active server's unread group count leads the title, omitted at zero.
   assert.equal(documentTitle(currentName(h), "Stage", 2), "(2) Fix login redirect · Stage");
   assert.equal(documentTitle(null, "Stage · work", 1), "(1) Stage · work");
   assert.equal(documentTitle(null, "Stage", 0), "Stage");

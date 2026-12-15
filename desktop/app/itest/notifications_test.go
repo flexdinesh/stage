@@ -234,10 +234,10 @@ func (a api) latestID() int64 {
 func (a api) badge() int {
 	a.t.Helper()
 	var res struct {
-		NeedsInput int `json:"needsInput"`
+		Unread int `json:"unread"`
 	}
-	a.do("GET", "/api/badge", nil, 200, &res)
-	return res.NeedsInput
+	a.do("GET", "/api/notifications?limit=1", nil, 200, &res)
+	return res.Unread
 }
 
 func (a api) task(id int64) task {
@@ -409,9 +409,7 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		h = open(outer, prefs, e.sock, 0, &fg)
 		h.waitSnapshot(t)
 		waitUntil(t, "cursor persisted at latestId", notifWait, func() bool { return cursor(t, prefs) == latest })
-		// The badge follows the server (external threads converge on the
-		// stream's 15s ping).
-		waitUntil(t, "badge equals GET /api/badge", notifWait, func() bool {
+		waitUntil(t, "badge equals unread groups", notifWait, func() bool {
 			b, _ := h.sink.badge()
 			return b == a.badge()
 		})
@@ -457,6 +455,10 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		start := time.Now()
 		a.read(fmt.Sprintf("task:%d", live.ID))
 		waitUntil(t, "Close "+tag, 5*time.Second, func() bool { return slices.Contains(h.sink.closed(), noteID(tag)) })
+		waitUntil(t, "badge follows the read while the task still needs input", notifWait, func() bool {
+			b, _ := h.sink.badge()
+			return b == a.badge()
+		})
 		t.Logf("closed %s %s after the read", tag, time.Since(start).Round(time.Millisecond))
 		if got := h.clickPath(tag); got != "/tasks/"+fmt.Sprint(live.ID) {
 			t.Fatalf("Target after close %q, want the derived /tasks/%d", got, live.ID)
@@ -549,6 +551,10 @@ func TestNotificationsAgainstRealServer(t *testing.T) {
 		// Reopened 20 minutes later: nothing new, nothing repeated.
 		h3 := open(t, prefs, e.sock, 20*time.Minute, &fg)
 		h3.waitSnapshot(t)
+		gotBadge, _ := h3.sink.badge()
+		if wantBadge := a.badge(); gotBadge != wantBadge {
+			t.Fatalf("badge on reopen = %d, want %d unread groups", gotBadge, wantBadge)
+		}
 		if n := h3.sink.notes(); len(n) != 0 {
 			t.Fatalf("reopen showed %+v", n)
 		}
