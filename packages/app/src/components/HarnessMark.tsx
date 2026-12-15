@@ -3,7 +3,7 @@
 // with its mark (HarnessLabel), and a connection pairs it with its machine (ConnectionLabel).
 import { useMemo } from "react";
 import { useHarnesses } from "../api/queries.ts";
-import type { Harness } from "../api/types.ts";
+import type { Harness, Machine } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
 import { distinctLabel } from "../lib/projectGroups.ts";
 import { MachineName } from "./MachineLabel.tsx";
@@ -52,13 +52,13 @@ export function HarnessLabel({ kind, className }: { kind: Harness; className?: s
  * muted text only when that names neither (lib/projectGroups.ts distinctLabel), so the default label never repeats the
  * machine.
  */
-export function ConnectionLabel({ kind, machine, label, className }: { kind: Harness; machine: string | undefined; label?: string | undefined; className?: string | undefined }) {
+export function ConnectionLabel({ kind, machine, label, className }: { kind: Harness; machine: Pick<Machine, "label" | "color"> | undefined; label?: string | undefined; className?: string | undefined }) {
   const { kindName } = useHarnesses();
-  const extra = distinctLabel(label, kindName(kind), machine);
+  const extra = distinctLabel(label, kindName(kind), machine?.label);
   return (
     <span className={className}>
       <HarnessLabel kind={kind} />
-      {machine === undefined ? null : <> · <MachineName name={machine} /></>}
+      {machine === undefined ? null : <> · <MachineName name={machine.label} color={machine.color} /></>}
       {extra === undefined ? null : <span className="text-muted"> {extra}</span>}
     </span>
   );

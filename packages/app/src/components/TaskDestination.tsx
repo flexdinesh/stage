@@ -4,7 +4,7 @@ import { keys, useDestinations, useHarnesses, useMachines } from "../api/queries
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
 import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
 import { age, relativeTime } from "../lib/format.ts";
-import { machinePresence } from "../lib/machines.ts";
+import { machineColorClass, machinePresence } from "../lib/machines.ts";
 import { POLL } from "../lib/polling.ts";
 import {
   availableTaskWorkspaces, blockedTaskWorkspaces, fallbackHint, matchingTaskWorkspace, noMatchingWorkspace, projectConnections, projectRecency,
@@ -163,7 +163,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
     const presence = now.kind === "offline" && host !== undefined ? machinePresence(host) : null;
     const offlineChip = presence !== null && presence.kind !== "negotiating" ? presence.chip : "offline";
     return {
-      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagIcon: <IconMachine />, detail: c.label || undefined,
+      value: String(c.id), label: harnesses.kindName(c.harness), tag: machineLabel(c), tagClassName: machineColorClass(host?.color), tagIcon: <IconMachine />, detail: c.label || undefined,
       icon: <HarnessMark kind={c.harness} size={14} label={false} />,
       chip: now.kind === "offline" ? offlineChip : c.id === initialConnection && allowPrefill ? "default" : undefined,
       chipTone: presence?.tone === "need" ? "need" : undefined,
@@ -231,7 +231,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
     workspacePlaceholder: loading ? "Discovering workspaces…" : connection === null ? "Choose a harness first" : "Choose a workspace…",
     /** Why a new form opened on another connection than the last used (or default) one, until one is chosen. */
     fallbackHint: fellBack === null ? null : fallbackHint(projectTitle, fullName(fellBack.from), fullName(fellBack.to)),
-    connectionName: picked === undefined ? harnesses.name(connection) : <ConnectionLabel kind={picked.harness} machine={machineLabel(picked)} label={picked.label} />,
+    connectionName: picked === undefined ? harnesses.name(connection) : <ConnectionLabel kind={picked.harness} machine={machineOf(picked) ?? { label: machineLabel(picked) }} label={picked.label} />,
     /** Null: no harness yet. */
     chooseConnection(id: number | null) {
       refresh.reset();

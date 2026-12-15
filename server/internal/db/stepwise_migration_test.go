@@ -143,6 +143,22 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		{"legacy writes since 0081 map to the default team; nothing inferred, nothing revoked recreated; marker set", seedV0088Legacy, checkV0088Cutover},
 		{"an installation already reconciled is left unchanged", seedV0088Reconciled, checkV0088AlreadyReconciled},
 	},
+	89: {{"machine colors default to violet and constrain both presets", seedV0058Machines, checkV0089MachineColors}},
+	90: {{"connected machines get first choice per team in ID order", seedV0032(migrationfixture.MachineColorSeed()...), checkV0090MachineColors}},
+}
+
+func checkV0089MachineColors(t *testing.T, pool *sqlite.DB) {
+	wantRows(t, pool, `SELECT id,auto_color,color_override FROM machines ORDER BY id`, "1|violet|", "2|violet|")
+	for _, column := range []string{"auto_color", "color_override"} {
+		if _, err := pool.Exec(`UPDATE machines SET ` + column + `='auto'`); err == nil {
+			t.Errorf("%s accepted auto as a preset", column)
+		}
+	}
+}
+
+func checkV0090MachineColors(t *testing.T, pool *sqlite.DB) {
+	wantRows(t, pool, `SELECT id,auto_color,color_override FROM machines ORDER BY id`,
+		"1|berry|", "2|violet|", "3|denim|", "4|violet|", "6|violet|", "9|copper|")
 }
 
 // checkV0082EnrollmentKeys: no keys exist; machines are untouched; a key

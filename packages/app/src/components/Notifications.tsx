@@ -15,6 +15,7 @@ import {
 } from "../api/queries.ts";
 import { configChosen, runSummary, runTitle } from "../lib/capabilities.ts";
 import { HarnessMark } from "./HarnessMark.tsx";
+import type { MachineRef } from "../lib/projectGroups.ts";
 import { MachinesLabel, useConnectionMachines } from "./MachineLabel.tsx";
 import { ProjectLabel } from "./ProjectLabel.tsx";
 import type { Badge, Harness, Notification, NotificationEvent, NotificationGroup, NotificationPage, WaitingSession } from "../api/types.ts";
@@ -102,7 +103,7 @@ function NotificationProject({ n }: { n: Notification }) {
 }
 
 /** Where a notification's session runs: its connection's harness and machine, and whether that connection was replaced. */
-type Where = { harness: Harness; name: string; machine: string; retired: boolean };
+type Where = { harness: Harness; name: string; machine: MachineRef; retired: boolean };
 
 /** The connection's harness and machine; null for an unknown connection (tree and schedule rows) or until connections and machines load. */
 function useWhere(connectionId: number): Where | null {
@@ -129,7 +130,7 @@ function NotificationWhere({ where, taskId, separated }: { where: Where; taskId:
     <span className="flex min-w-0 items-center gap-2">
       {separated ? <MetaDot /> : null}
       <span
-        title={runTitle({ harness: where.name, detail, machine: where.machine })}
+        title={runTitle({ harness: where.name, detail, machine: where.machine.label })}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
         className="inline-flex min-w-0 items-center gap-[5px]"

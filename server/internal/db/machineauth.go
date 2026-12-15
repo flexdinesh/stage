@@ -399,7 +399,7 @@ func (s *Store) RedeemJoin(ctx context.Context, j JoinRequest) (MachineGrant, er
 			if g.Label == "" {
 				g.Label = label
 			}
-			if g.MachineID, err = m.InsertMachine(ctx, g.Label, pair.CreatedBy, version, fingerprint); err != nil {
+			if g.MachineID, err = insertMachine(ctx, tx, 0, g.Label, pair.CreatedBy, version, fingerprint); err != nil {
 				return err
 			}
 		}

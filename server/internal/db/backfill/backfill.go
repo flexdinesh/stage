@@ -19,4 +19,4 @@ type Step struct {
 
 // Steps lists every backfill in version order. Each adapter registers a
 // runner for exactly these versions (its migrator tests check it).
-var Steps = []Step{DefaultTeam, TeamScopes, TeamsCutover}
+var Steps = []Step{DefaultTeam, TeamScopes, TeamsCutover, MachineColors}

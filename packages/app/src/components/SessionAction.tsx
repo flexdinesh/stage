@@ -11,10 +11,11 @@ import { MachineName } from "./MachineLabel.tsx";
 import { AppButton, AppIconButton, CopyButton, IconButton, copyStatusText, cx, useCopy, type Variant } from "./ui.tsx";
 
 /** The machine a session's resume command must run on, when it is a remote one. */
-function useResumeMachine(connectionId: number | null): string | undefined {
+function useResumeMachine(connectionId: number | null) {
   const harnesses = useHarnesses();
   const { machines } = useMachines();
-  return resumeMachine(machines, harnesses.connection(connectionId)?.machineId ?? 0);
+  const id = harnesses.connection(connectionId)?.machineId ?? 0;
+  return { machine: resumeMachine(machines, id), color: machines.find((m) => m.id === id)?.color };
 }
 
 const resumeTitle = (machine: string | undefined, command: string) =>
@@ -40,7 +41,7 @@ export function SessionActionButton({
   /** The session's connection: its machine, when remote, is named on Copy resume command. */
   connectionId: number | null;
 }) {
-  const machine = useResumeMachine(connectionId);
+  const { machine } = useResumeMachine(connectionId);
   if (action === null) return null;
   if (action.kind === "open") {
     if (iconOnly) {
@@ -60,12 +61,12 @@ export function SessionActionButton({
  * remote machine it must run on, and a ghost copy icon. One control, no fill: the row's state carries the urgency.
  */
 export function ResumeCommand({ command, connectionId, className }: { command: string; connectionId: number | null; className?: string }) {
-  const machine = useResumeMachine(connectionId);
+  const { machine, color } = useResumeMachine(connectionId);
   const [status, copy] = useCopy();
   const label = copyStatusText(status, resumeLabel(machine));
   return (
     <div className={cx("flex min-w-0 items-center gap-2 font-mono text-meta text-muted", className)}>
-      {machine === undefined ? null : <span className="shrink-0">on <MachineName name={machine} /></span>}
+      {machine === undefined ? null : <span className="shrink-0">on <MachineName name={machine} color={color} /></span>}
       <code title={resumeTitle(machine, command)} className="min-w-0 truncate text-fg">
         {command}
       </code>

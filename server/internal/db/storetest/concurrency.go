@@ -29,6 +29,7 @@ func init() {
 	register("ConcurrentNeedsAndRemoval", caseConcurrentNeedsAndRemoval)
 	register("ConcurrentScheduleFire", caseConcurrentScheduleFire)
 	register("ConcurrentConnectionSwitch", caseConcurrentConnectionSwitch)
+	register("ConcurrentMachineColors", caseConcurrentMachineColors)
 	register("ConcurrentNoteRequestIDConflict", caseConcurrentNoteRequestIDConflict)
 	register("ConcurrentImportAcrossConnections", caseConcurrentImportAcrossConnections)
 }
@@ -416,5 +417,38 @@ func caseConcurrentNoteRequestIDConflict(t *testing.T, open Factory) {
 	}
 	if notes != 1 {
 		t.Fatalf("%d notes, want 1", notes)
+	}
+}
+
+func caseConcurrentMachineColors(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	var codes [7]string
+	for i := range codes {
+		p, err := s.CreatePairing(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes[i] = p.Code
+	}
+	for _, err := range race(len(codes), func(i int) error {
+		_, err := s.RedeemPairing(ctx, codes[i], "", "")
+		return err
+	}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, err := s.ListMachines(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := make(map[string]int)
+	for _, m := range ms {
+		count[m.Color]++
+	}
+	for _, color := range []string{"violet", "copper", "berry", "denim"} {
+		if count[color] != 2 {
+			t.Fatalf("concurrent assignments including local: %v, want two of each", count)
+		}
 	}
 }

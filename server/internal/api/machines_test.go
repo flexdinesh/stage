@@ -194,6 +194,54 @@ func TestMachinesListRenameRemove(t *testing.T) {
 	}
 }
 
+func TestMachineColor(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	const path = "/api/machines/1"
+	presets := []string{"violet", "copper", "berry", "denim"}
+	var initial map[string]any
+	e.must("GET", path, nil, 200, &initial)
+	auto, _ := initial["color"].(string)
+	if _, set := initial["colorOverride"]; set || !slices.Contains(presets, auto) {
+		t.Fatalf("automatic machine color = %v", initial)
+	}
+	for _, color := range presets {
+		var got map[string]any
+		e.must("PATCH", path, map[string]any{"color": color}, 200, &got)
+		if got["color"] != color || got["colorOverride"] != color {
+			t.Fatalf("setting %q returned %v", color, got)
+		}
+	}
+	var reset map[string]any
+	e.must("PATCH", path, map[string]any{"color": "auto"}, 200, &reset)
+	if _, set := reset["colorOverride"]; set || reset["color"] != auto {
+		t.Fatalf("reset to %q returned %v", auto, reset)
+	}
+}
+
+func TestMachineColorRejectsInvalidOrMixedPatch(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	path := fmt.Sprintf("/api/machines/%d", e.join("laptop").MachineID)
+	e.must("PATCH", path, map[string]any{"color": "copper"}, 200, nil)
+	for _, body := range []map[string]any{
+		{"color": "red"}, {"color": "Violet"}, {"color": " berry "},
+		{"color": ""}, {"color": nil}, {"color": 1}, {"colorOverride": "berry"},
+		{"color": "red", "label": "changed"}, {"color": nil, "label": "changed"},
+		{"color": "berry", "label": "changed"}, {"color": "auto", "updatePolicy": "off"},
+	} {
+		e.must("PATCH", path, body, 400, nil)
+	}
+	var got struct {
+		Label, Color, ColorOverride string
+		Update                      struct{ Policy string }
+	}
+	e.must("GET", path, nil, 200, &got)
+	if got.Label != "laptop" || got.Update.Policy != "notify" || got.Color != "copper" || got.ColorOverride != "copper" {
+		t.Fatalf("rejected patches changed machine: %+v", got)
+	}
+	e.must("DELETE", path, nil, 204, nil)
+	e.must("PATCH", path, map[string]any{"color": "berry"}, 404, nil)
+}
+
 // TestRejoinKeepsMachine: a join with a removed machine's fingerprint, or
 // a code that re-pairs it, brings that machine back (ADR 0032).
 func TestRejoinKeepsMachine(t *testing.T) {
@@ -575,6 +623,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 	}
 	se.do(t, call{method: "GET", path: m, cookie: se.carol}, 404, nil)
 	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.owner}, 404, "resource_unavailable")
+	se.do(t, call{method: "PATCH", path: m, body: `{"color":"berry"}`, cookie: se.alice}, 200, nil)
 
 	// Alice shares c1 with Bob: idempotent PUT.
 	grant := fmt.Sprintf(`{"subject":{"kind":"member","userId":%d}}`, se.bobID)
@@ -589,7 +638,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.do(t, call{method: "PUT", path: fmt.Sprintf("/api/connections/%d/grants", se.c1), body: grant, cookie: se.alice}, 200, nil)
 
 	bobView := se.machines(t, se.bob)[se.machine]
-	if sortedKeys(bobView) != "access,connections,id,kind,label,online,status" {
+	if sortedKeys(bobView) != "access,color,connections,id,kind,label,online,status" || bobView["color"] != "berry" {
 		t.Fatalf("connection grantee machine = %v", bobView)
 	}
 	if cs, _ := bobView["connections"].([]any); len(cs) != 1 || cs[0].(map[string]any)["id"] != float64(se.c1) {
@@ -599,13 +648,14 @@ func TestTeamsMachineSharing(t *testing.T) {
 		t.Fatalf("connection grantee machine access = %v", a)
 	}
 	got := se.do(t, call{method: "GET", path: m, cookie: se.bob}, 200, nil)
-	if sortedKeys(got) != "access,connections,id,kind,label,online,status" {
+	if sortedKeys(got) != "access,color,connections,id,kind,label,online,status" || got["color"] != "berry" {
 		t.Fatalf("connection grantee GET machine = %v", got)
 	}
 	se.code(t, call{method: "GET", path: m + "/harnesses", cookie: se.bob}, 403, "resource_forbidden")
 	se.code(t, call{method: "GET", path: m + "/grants", cookie: se.bob}, 403, "sharing_forbidden")
 	se.code(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, cookie: se.bob}, 403, "sharing_forbidden")
 	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.bob}, 403, "resource_forbidden")
+	se.code(t, call{method: "PATCH", path: m, body: `{"color":"auto"}`, cookie: se.bob}, 403, "resource_forbidden")
 
 	// A whole-team machine grant: setup and adding connections, no owner
 	// operations and no resharing.
@@ -613,9 +663,11 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.do(t, call{method: "PUT", path: m + "/grants", body: `{"subject":{"kind":"team"}}`, cookie: se.alice}, 201, &teamGrant)
 	se.do(t, call{method: "GET", path: m + "/harnesses", cookie: se.carol}, 200, nil)
 	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.carol}, 403, "resource_forbidden")
+	se.code(t, call{method: "PATCH", path: m, body: `{"color":"denim"}`, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "DELETE", path: m, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "PUT", path: m + "/grants", body: grant, cookie: se.carol}, 403, "sharing_forbidden")
-	if got := se.machines(t, se.carol)[se.machine]; got["version"] == nil || got["access"].(map[string]any)["use"] != true {
+	if got := se.machines(t, se.carol)[se.machine]; got["version"] == nil || got["access"].(map[string]any)["use"] != true ||
+		got["color"] != "berry" || got["colorOverride"] != "berry" {
 		t.Fatalf("machine grantee machine = %v", got)
 	}
 
@@ -745,7 +797,7 @@ func TestTeamsAccessOwnerAndSharing(t *testing.T) {
 	// Removing the team grant: Bob keeps his own connections.
 	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, teamGrant.ID), cookie: se.alice}, 200, nil)
 	bob := se.machines(t, se.bob)[se.machine]
-	if owner(bob) != want || sortedKeys(bob) != "access,connections,id,kind,label,online,status" {
+	if owner(bob) != want || sortedKeys(bob) != "access,color,connections,id,kind,label,online,status" {
 		t.Fatalf("connection-only machine = %v", bob)
 	}
 	if c := connections(se.bob)[se.c2]; owner(c) != want || fmt.Sprint(access(c)["sources"]) != "[connection_member]" {

@@ -33,7 +33,7 @@ export function ShareDrawer({ machine, target, onClose, onOpenMachine }: {
   return (
     <Drawer
       title={`Share ${destination}`}
-      heading={target.kind === "machine" ? <>Share <MachineName name={machine.label} /></> : <>Share {target.name} on <MachineName name={machine.label} /></>}
+      heading={target.kind === "machine" ? <>Share <MachineName name={machine.label} color={machine.color} /></> : <>Share {target.name} on <MachineName name={machine.label} color={machine.color} /></>}
       onClose={onClose}
     >
       {/* Keyed: switching between the machine and a connection starts clean (no stale selection or result). */}

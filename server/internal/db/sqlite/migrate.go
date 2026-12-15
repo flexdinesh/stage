@@ -19,9 +19,10 @@ type goRunner func(ctx context.Context, tx *sql.Tx) error
 // shared logic in internal/db/backfill over this adapter's SQL
 // (docs/storage.md "Adding a migration").
 var goMigrations = map[int64]goRunner{
-	backfill.DefaultTeam.Version:  runDefaultTeam,
-	backfill.TeamScopes.Version:   runTeamScopes,
-	backfill.TeamsCutover.Version: runTeamsCutover,
+	backfill.DefaultTeam.Version:   runDefaultTeam,
+	backfill.TeamScopes.Version:    runTeamScopes,
+	backfill.TeamsCutover.Version:  runTeamsCutover,
+	backfill.MachineColors.Version: runMachineColors,
 }
 
 // newProvider is the goose provider over the embedded migrations and the Go

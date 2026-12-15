@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMachines } from "../api/queries.ts";
 import { useHarnessScope, useSetupCopy } from "../api/harnessScope.tsx";
 import type { HarnessFact, HarnessStatus, ReplacedConnection } from "../api/types.ts";
 import { connectionStatusChip } from "../lib/connections.ts";
@@ -16,8 +17,10 @@ export function useSetupMachine(): string | undefined {
 /** The machine setup copy names: "this machine", or a remote machine's name with its glyph (useSetupCopy). */
 export function SetupMachine() {
   const copy = useSetupCopy();
-  const remote = useSetupMachine();
-  return remote === undefined ? copy.machine : <MachineName name={remote} />;
+  const scope = useHarnessScope();
+  const { machines } = useMachines();
+  const machine = machines.find((m) => m.id === scope.machineId);
+  return scope.machineId === null ? copy.machine : <MachineName name={scope.label} color={machine?.color} />;
 }
 
 /** What a harness needs on its machine before Connect (its own list), naming the machine it runs on. */

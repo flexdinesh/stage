@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectionGate, connectionStatusChip, connectionStatusItem, harnessStatusView, harnessSummary, liveChip, statusRead, statusTargets, unreachableDetail } from "../src/lib/connections.ts";
-import { statusBadge, statusRow } from "../src/lib/status.ts";
+import { statusBadge, statusGroups, statusRow } from "../src/lib/status.ts";
 import { serviceHostText } from "../src/harnesses/opencode/opencode.ts";
 import { openCodeErrorText, openCodeRowDetail, openCodeStatusView, openCodeSummary } from "../src/harnesses/opencode/status.ts";
 import { t3ErrorText, t3RowDetail, t3StatusView, t3Summary } from "../src/harnesses/t3/status.ts";
@@ -227,7 +227,7 @@ test("status views: any other kind reads the generic status (reason, else last e
 // The status button reads every machine's set-up connections, not just the main machine's.
 // The main machine's T3 was disconnected (its Settings row stays, as Disconnected); its OpenCode was never set up.
 const statusMain = { id: 1, kind: "local", label: "stage.local", status: "online", lastSeenAt: null, version: "dev", connections: [{ id: 1, harness: "t3", label: "controlbox" }, { id: 2, harness: "opencode", label: "" }] };
-const statusWorker = { id: 2, kind: "remote", label: "controlbox", status: "online", lastSeenAt: "2026-01-01T00:00:00Z", os: "linux", version: "dev", connections: [{ id: 4, harness: "t3", label: "controlbox" }] };
+const statusWorker = { id: 2, kind: "remote", label: "controlbox", color: "violet", status: "online", lastSeenAt: "2026-01-01T00:00:00Z", os: "linux", version: "dev", connections: [{ id: 4, harness: "t3", label: "controlbox" }] };
 const statusConn = (configured, label, tasks) => ({ active: true, configured, label, tasks, bindings: 0 });
 const configured = new Map([[1, statusConn(false, "controlbox", 400)], [2, statusConn(false, "", 0)], [4, statusConn(true, "controlbox", 6)]]);
 
@@ -242,9 +242,16 @@ test("statusTargets lists a worker's connection when the main machine has none s
 test("a worker's connected T3 makes the row All connected, in the worker's section", () => {
   const [target] = statusTargets([statusMain, statusWorker], (id) => configured.get(id));
   const item = connectionStatusItem(target, "T3", { tone: "ok", state: "connected", label: "T3 connected" }, true);
-  assert.deepEqual(item, { key: "4", group: "controlbox", name: "T3", machine: "controlbox", harness: "t3", tone: "ok", state: "connected", label: "T3 connected on controlbox" });
+  assert.deepEqual(item, { key: "4", group: "controlbox", name: "T3", machine: "controlbox", machineId: 2, machineColor: "violet", harness: "t3", tone: "ok", state: "connected", label: "T3 connected on controlbox" });
   const summary = statusRow([item], { checking: false, empty: "Connect a harness" });
   assert.deepEqual([summary.kind, summary.text], ["ok", "All connected"]);
+});
+
+test("status keeps same-named machines with different colors in separate sections", () => {
+  const other = { ...statusWorker, id: 3, color: "copper", connections: [{ id: 5, harness: "t3", label: "" }] };
+  const targets = statusTargets([statusWorker, other], () => ({ active: true, configured: true }));
+  const items = targets.map((t) => connectionStatusItem(t, "T3", undefined, true));
+  assert.deepEqual(statusGroups(items).map((g) => g.items[0].machineColor), ["violet", "copper"]);
 });
 
 test("one machine keeps the Harnesses section and unqualified sentence", () => {

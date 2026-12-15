@@ -2,7 +2,7 @@ import type {
   AccessStatus, Account, AppIcon, AppIconSettings, AccountRole, AgentCredential, AgentSetup, GrantInfo, GrantKind, Invitation, IssuedLink,
   IssuedTeamInvite, TeamInvitation, TeamMember, TeamMembershipChange, TeamRole, TeamSummary,
   AddedWorkspace, AddWorkspaceRequest, DirectoryListing, HarnessAction,
-  Machine, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
+  Machine, MachineColor, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine, EnrollmentKey, EnrollmentKeyInput, NewEnrollmentKey,
   AccessLoss, Grant, GrantImpact, GrantList, GrantRecipient, GrantResourceKind, GrantSubject, MachineRun, MinimalConnection, MinimalMachine,
   RevocationDisposition, RunStop,
   ActionResult, Harness, HarnessFact, HarnessConnection, HarnessesReply, HarnessStatus, Capabilities, ExecutionConfig, ExecutionLinks, TaskState,
@@ -328,6 +328,7 @@ export function createApi(transport: Transport) {
       apiFetch<{handle: string; stop: RunStop | null}>(`/machines/${id}/runs/${encodeURIComponent(handle)}/stop`, post()),
     /** 400 blank or over 100 characters; 404 unknown or removed. */
     renameMachine: (id: number, label: string) => apiFetch<Machine>(`/machines/${id}`, patch({label})),
+    setMachineColor: (id: number, color: MachineColor | "auto") => apiFetch<Machine>(`/machines/${id}`, patch({color})),
     /** A remote machine's worker update policy (409 `local_machine` for machine 1). */
     setMachineUpdatePolicy: (id: number, updatePolicy: MachineUpdatePolicy) => apiFetch<Machine>(`/machines/${id}`, patch({updatePolicy})),
     /** Ask a remote machine's worker to update: to its target, or `to` (a release or a commit of main). 202 once started. */

@@ -41,8 +41,8 @@ export function renamedTitle(input: string, current: string): string | null {
 export interface DuplicateFacts {
   id: number;
   title: string;
-  /** Labels of the machines its live workspaces are on (of its replaced ones when none is live), this machine first. */
-  machines: readonly string[];
+  /** The machines its live workspaces are on (of its replaced ones when none is live), this machine first. */
+  machines: MachineNames;
   /** Labels of its live connections; of its replaced ones when none is live. */
   connections: readonly string[];
   /** The harnesses it runs on now, as its marks show them. */
@@ -86,8 +86,9 @@ export function duplicateHints(projects: readonly DuplicateFacts[]): Map<number,
 }
 
 function copyHints(copies: readonly DuplicateFacts[]): [number, DuplicateHint][] {
-  if (allDistinct(copies.map((c) => setKey(c.machines))))
-    return copies.map((c) => [c.id, { kind: "machine", text: unique(c.machines).join(", ") }]);
+  const labels = (c: DuplicateFacts) => c.machines.map((m) => m.label);
+  if (allDistinct(copies.map((c) => setKey(labels(c)))))
+    return copies.map((c) => [c.id, { kind: "machine", text: unique(labels(c)).join(", ") }]);
   if (allDistinct(copies.map((c) => setKey(c.connections))))
     return copies.map((c) => [c.id, { kind: "connection", text: unique(c.connections).join(", ") }]);
   if (allDistinct(copies.map((c) => setKey(c.harnesses)))) return copies.map((c) => [c.id, { kind: "harness" }]);
@@ -139,26 +140,26 @@ export function distinctLabel(label: string | undefined, harness: string, machin
 }
 
 /** The machines Stage knows, for naming a workspace's machine. */
-export type MachineNames = readonly Pick<Machine, "id" | "label" | "kind">[];
+export type MachineRef = Pick<Machine, "id" | "label" | "kind" | "color">;
+export type MachineNames = readonly MachineRef[];
 
 /**
- * The labels of the machines these workspaces are on, once each: this machine first, then by label. A machine Stage
+ * The machines these workspaces are on, once each: this machine first, then by label. A machine Stage
  * does not list (removed, or the list failed) reads `Machine #id`.
  */
-export function workspaceMachines(members: readonly Pick<GroupWorkspace, "machineId">[], machines: MachineNames): string[] {
-  const named = (id: number): MachineNames[number] => machines.find((m) => m.id === id) ?? { id, label: `Machine #${id}`, kind: "remote" };
+export function workspaceMachines(members: readonly Pick<GroupWorkspace, "machineId">[], machines: MachineNames): MachineNames {
+  const named = (id: number): MachineRef => machines.find((m) => m.id === id) ?? { id, label: `Machine #${id}`, kind: "remote" };
   return [...new Set(members.map((m) => m.machineId))]
     .map(named)
-    .toSorted((a, b) => Number(b.kind === "local") - Number(a.kind === "local") || a.label.localeCompare(b.label))
-    .map((m) => m.label);
+    .toSorted((a, b) => Number(b.kind === "local") - Number(a.kind === "local") || a.label.localeCompare(b.label));
 }
 
-/** The labels of the machines these connections run on, ordered as `workspaceMachines`; unknown connections drop out. */
+/** The machines these connections run on, ordered as `workspaceMachines`; unknown connections drop out. */
 export function connectionMachines(
   connectionIds: readonly number[],
   machineOf: (connectionId: number) => number | undefined,
   machines: MachineNames,
-): string[] {
+): MachineNames {
   return workspaceMachines(connectionIds.flatMap((id) => {
     const machineId = machineOf(id);
     return machineId === undefined ? [] : [{ machineId }];
@@ -198,7 +199,7 @@ export interface SidebarProjectFacts {
   /** Its harness marks. */
   kinds: Map<number, Harness[]>;
   /** The machines its meta line names; empty for a project with no workspace. */
-  machines: Map<number, string[]>;
+  machines: Map<number, MachineNames>;
   hints: Map<number, DuplicateHint>;
   /** False while groups, connections or machines load: rows hold their meta line's space. */
   ready: boolean;
@@ -220,13 +221,13 @@ export function sidebarProjectFacts(
   const members = new Map(groups.map((g) => [g.id, g.members]));
   const harnessOf = (id: number) => (connection.active(id) ? connection.harness(id) : null);
   const kinds = new Map<number, Harness[]>();
-  const places = new Map<number, string[]>();
+  const places = new Map<number, MachineNames>();
   const facts = projects.map((p) => {
     const group = { id: p.id, title: p.title, members: members.get(p.id) ?? [] };
     const marks = groupHarnesses(group.members, harnessOf, order);
     kinds.set(p.id, marks);
     const fact = groupDuplicateFacts(group, connection, marks, machines);
-    places.set(p.id, [...fact.machines]);
+    places.set(p.id, fact.machines);
     return fact;
   });
   return { kinds, machines: places, hints: duplicateHints(facts), ready: true };

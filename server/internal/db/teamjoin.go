@@ -197,7 +197,7 @@ func joinIssuer(ctx context.Context, tx store.Tx, read func(context.Context, int
 // addTeamMachine inserts a machine created by the issuer and registers it
 // in the team for the issuer. Teams joins never write machines.fingerprint.
 func addTeamMachine(ctx context.Context, tx store.Tx, scope JoinScope, label, version string) (int64, error) {
-	id, err := tx.Machines().InsertMachine(ctx, label, scope.IssuerUserID, version, "")
+	id, err := insertMachine(ctx, tx, scope.TeamID, label, scope.IssuerUserID, version, "")
 	if err != nil {
 		return 0, err
 	}

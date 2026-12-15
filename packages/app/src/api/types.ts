@@ -584,9 +584,14 @@ export interface HarnessStatus<D = unknown> {
 export interface MachineProfile { kind: "desktop" | "server" | "container"; localProcesses: boolean }
 /** GET /api/harnesses (the local machine) and GET /api/machines/{id}/harnesses. */
 export interface HarnessesReply { machine: Machine & { profile: MachineProfile }; harnesses: HarnessDescriptor[] }
+export type MachineColor = "violet" | "copper" | "berry" | "denim";
+
 /** GET /api/machines: a host that runs harnesses. Machine 1 is local (this server); others run `stage worker`. */
 export interface Machine {
   id: number;
+  /** Effective preset. Older servers omit it. An absent override means Auto. */
+  color?: MachineColor;
+  colorOverride?: MachineColor;
   label: string;
   kind: "local" | "remote";
   /** Local: always. Remote: its worker is ready to serve requests. */
@@ -644,7 +649,7 @@ export interface ConnectionAccess {
   shared?: ResourceSharing;
 }
 /** A machine seen only through grants on some of its connections (GET /api/machines, Teams v1). */
-export type MinimalMachine = Pick<Machine, "id" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
+export type MinimalMachine = Pick<Machine, "id" | "color" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
 /** A connection the caller may use but not configure (GET /api/connections, Teams v1). */
 export type MinimalConnection = Pick<HarnessConnection, "id" | "machineId" | "harness" | "label" | "active" | "configured" | "retiredAt"> & { access: ConnectionAccess };
 export type GrantResourceKind = "machine" | "connection";
