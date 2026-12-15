@@ -1,7 +1,7 @@
 // Where work runs, named by machine (DESIGN.md "Tree row", "Task row"): connections map to their machines' labels,
 // this machine first. Empty until the connections and machines load, so a row never flashes `Machine #id`.
 import { useHarnesses, useMachines } from "../api/queries.ts";
-import { machineColorClass, type MachineLook } from "../lib/machines.ts";
+import { machineColorClass, machineIcon, type MachineLook } from "../lib/machines.ts";
 import { connectionMachines, recentFirst, type MachineNames } from "../lib/projectGroups.ts";
 import { IconMachine } from "./icons.tsx";
 import { cx } from "./ui.tsx";
@@ -22,15 +22,15 @@ export function useConnectionMachines(): (connectionIds: readonly number[], rece
 }
 
 /**
- * A machine's icon (DESIGN.md "Machine icons"): its form factor in its color, the only place that color shows. A
- * monitor for an unreported form factor, the surrounding text's color without a preset (or without a `look`: no one
+ * A machine's icon (DESIGN.md "Machine icons"): its operating system's logo or its form factor, in its
+ * color, the only place that color shows. A monitor until it reports either, the surrounding text's color without a preset (or without a `look`: no one
  * machine). Decorative: the name is always beside it, in the same font size, and `machine-icon` (index.css) centers the
  * icon on its letters.
  */
 export function MachineIcon({ look }: { look?: MachineLook | undefined }) {
   return (
     <span aria-hidden className={cx("machine-icon", machineColorClass(look?.color))}>
-      <IconMachine formFactor={look?.formFactor} />
+      <IconMachine icon={machineIcon(look)} />
     </span>
   );
 }

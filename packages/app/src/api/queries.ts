@@ -8,7 +8,7 @@ import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineFormFactor, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -133,11 +133,11 @@ export function useSetMachineColor() {
   });
 }
 
-export function useSetMachineFormFactor() {
+export function useSetMachineIcon() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, formFactor }: { id: number; formFactor: MachineFormFactor | "auto" }) => api.setMachineFormFactor(id, formFactor),
+    mutationFn: ({ id, icon }: { id: number; icon: MachineIconName | "auto" }) => api.setMachineIcon(id, icon),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.machines, exact: true }),
   });
 }

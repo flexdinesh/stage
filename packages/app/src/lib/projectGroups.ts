@@ -140,7 +140,7 @@ export function distinctLabel(label: string | undefined, harness: string, machin
 }
 
 /** The machines Stage knows, for naming a workspace's machine. */
-export type MachineRef = Pick<Machine, "id" | "label" | "kind" | "color" | "formFactor">;
+export type MachineRef = Pick<Machine, "id" | "label" | "kind" | "color" | "icon" | "formFactor">;
 export type MachineNames = readonly MachineRef[];
 
 /**

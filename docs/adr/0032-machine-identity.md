@@ -82,12 +82,26 @@ machine holds, the fingerprint moves to the re-paired machine.
 - The local machine records the server's OS at start. A server in a
   container records `linux`, which is where its local harnesses run.
 - Machine JSON, `stage machine ls` and MCP `list_machines` show it; Settings
-  draws a monochrome OS mark beside its name.
+  names it beside the machine.
+
+### Distribution
+
+- `machines.distro` is a Linux machine's os-release `ID` (`arch`, `fedora`) or
+  `''` (unknown, or not Linux). Any well-formed ID is stored, so an icon added
+  later needs no new worker. It picks the machine's icon and its OS name in
+  Settings, and nothing else.
+- Detection is read-only (`server/internal/distro`), once per process, from
+  `/etc/os-release`, else `/usr/lib/os-release`. `ID_LIKE` is not read: a
+  derivative is not its parent. A Docker, Podman or Kubernetes container
+  reports none, because its os-release names the image (Stage's own is Debian)
+  and not the machine.
+- It travels like the OS: a worker sends it in its ready snapshot (`distro`),
+  and one that sends none keeps the stored value.
 
 ### Form factor
 
 - `machines.form_factor` is `laptop`, `desktop`, `server` or `''` (unknown).
-  It picks the machine's icon and nothing else: no behavior may depend on it.
+  It can pick the machine's icon and nothing else: no behavior may depend on it.
 - Detection is best effort and read-only (`server/internal/formfactor`), once
   per process. Linux: a container or virtual machine is a server; hardware
   goes by its SMBIOS chassis type, then by its own battery, else it is a
@@ -96,10 +110,16 @@ machine holds, the fingerprint moves to the re-paired machine.
   (`formFactor`), an older worker sends none and keeps the stored value, and
   the local machine records the server's at start. The server ignores a value
   it does not know.
-- The hardware cannot say how a machine is used (a laptop serving in a
-  closet), so the owner can set it by hand. `machines.form_factor_override`
-  holds that choice apart from the detected value, so Auto always returns to
-  the latest detection.
+
+### Icon
+
+- A machine shows the owner's choice, else the logo of its OS (macOS, Arch,
+  Debian, Ubuntu), else its form factor, else a plain monitor.
+- Detection cannot say how a machine is used (a laptop serving in a closet),
+  so the owner can pick any of `macos`, `arch`, `debian`, `ubuntu`, `windows`,
+  `laptop`, `desktop` or `server`. `machines.icon_override` holds that choice
+  apart from the detected values, so Auto always returns to the latest
+  detection. Windows can only be picked: Stage ships no Windows build.
 
 ## Consequences
 

@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -499,21 +500,72 @@ func (s *Store) SetMachineFormFactor(ctx context.Context, id int64, formFactor s
 	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetFormFactor(ctx, id, formFactor) })
 }
 
-// SetMachineFormFactorOverride overrides a machine's form factor. "auto"
-// shows the one it reports again.
-func (s *Store) SetMachineFormFactorOverride(ctx context.Context, id int64, formFactor string) error {
-	if formFactor == "auto" {
-		formFactor = ""
-	} else if !slices.Contains(machineFormFactors, formFactor) {
-		return Invalid("A machine form factor must be laptop, desktop, server or auto.")
+// validDistro is an os-release ID (os-release(5)).
+var validDistro = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
+
+// SetMachineDistro records the Linux distribution a machine reports, as its
+// os-release ID. Any ID is stored, with or without an icon of its own. It
+// reports whether the stored one changed; a removed machine is left alone.
+func (s *Store) SetMachineDistro(ctx context.Context, id int64, distro string) (bool, error) {
+	if !validDistro.MatchString(distro) {
+		return false, Invalid("A machine distro is an os-release ID.")
+	}
+	return write(ctx, s, func(tx store.Tx) (bool, error) { return tx.Machines().SetDistro(ctx, id, distro) })
+}
+
+// The icons migration 0093 allows: machineDistroIcons and the other operating
+// systems, then machineFormFactors. Their shapes are the app's (DESIGN.md).
+var (
+	machineDistroIcons = []string{"arch", "debian", "ubuntu"}
+	machineIcons       = slices.Concat([]string{"macos"}, machineDistroIcons, []string{"windows"}, machineFormFactors)
+)
+
+// MachineIcon is the icon a machine shows: the owner's choice, else its
+// operating system when it has an icon, else its form factor ("" unknown).
+func MachineIcon(m MachineInfo) string {
+	switch {
+	case m.IconOverride != "":
+		return m.IconOverride
+	case m.OS == OSMacOS:
+		return "macos"
+	case m.OS == OSLinux && slices.Contains(machineDistroIcons, m.Distro):
+		return m.Distro
+	}
+	return m.FormFactor
+}
+
+// MachineFormFactorOverride is the owner's icon when it is a form factor,
+// else "".
+func MachineFormFactorOverride(m MachineInfo) string {
+	if slices.Contains(machineFormFactors, m.IconOverride) {
+		return m.IconOverride
+	}
+	return ""
+}
+
+// SetMachineIcon overrides a machine's icon. "auto" picks it from what the
+// machine reports again.
+func (s *Store) SetMachineIcon(ctx context.Context, id int64, icon string) error {
+	if icon == "auto" {
+		icon = ""
+	} else if !slices.Contains(machineIcons, icon) {
+		return Invalid("A machine icon must be %s or auto.", strings.Join(machineIcons, ", "))
 	}
 	set, err := write(ctx, s, func(tx store.Tx) (bool, error) {
-		return tx.Machines().SetFormFactorOverride(ctx, id, formFactor)
+		return tx.Machines().SetIconOverride(ctx, id, icon)
 	})
 	if err == nil && !set {
 		return ErrNotFound
 	}
 	return err
+}
+
+// SetMachineFormFactorOverride sets the icon to a form factor, or "auto".
+func (s *Store) SetMachineFormFactorOverride(ctx context.Context, id int64, formFactor string) error {
+	if formFactor != "auto" && !slices.Contains(machineFormFactors, formFactor) {
+		return Invalid("A machine form factor must be laptop, desktop, server or auto.")
+	}
+	return s.SetMachineIcon(ctx, id, formFactor)
 }
 
 // RemovedMachine is a removed remote machine a pairing code can re-pair.

@@ -29,6 +29,11 @@ type machineInfoJSON struct {
 	Label         string `json:"label"`
 	Color         string `json:"color"`
 	ColorOverride string `json:"colorOverride,omitempty"`
+	// Icon is the icon the machine shows: the owner's choice (IconOverride),
+	// else its operating system when it has one, else its form factor (null
+	// when unknown, ADR 0032).
+	Icon         *string `json:"icon"`
+	IconOverride string  `json:"iconOverride,omitempty"`
 	// FormFactor is laptop, desktop or server: the owner's choice, else what
 	// the machine reports (null when unknown, ADR 0032).
 	FormFactor         *string `json:"formFactor"`
@@ -46,6 +51,8 @@ type machineInfoJSON struct {
 	// OS is the OS the machine reports: macos, linux or other (null when
 	// unknown, ADR 0032).
 	OS *string `json:"os"`
+	// Distro is the os-release ID a Linux machine reports (null when unknown).
+	Distro *string `json:"distro"`
 	// CLI is the Stage CLI on the machine's PATH: the server's own for the
 	// local machine, the name its worker last reported for a remote one,
 	// else inferred from its version (CLIInferred).
@@ -75,7 +82,7 @@ const (
 func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInfoJSON {
 	out := machineInfoJSON{
 		ID: m.ID, Label: m.Label, Kind: "remote", Status: machineOffline, LastSeenAt: m.LastSeenAt,
-		Color: m.Color, ColorOverride: m.ColorOverride, FormFactorOverride: m.FormFactorOverride,
+		Color: m.Color, ColorOverride: m.ColorOverride, IconOverride: m.IconOverride, FormFactorOverride: db.MachineFormFactorOverride(m),
 		CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt, Connections: m.Connections,
 	}
 	version := m.Version
@@ -116,8 +123,14 @@ func (s *server) toMachineJSON(ctx context.Context, m db.MachineInfo) machineInf
 		os := m.OS
 		out.OS = &os
 	}
+	if m.OS == db.OSLinux && m.Distro != "" {
+		out.Distro = &m.Distro
+	}
 	if m.FormFactor != "" {
 		out.FormFactor = &m.FormFactor
+	}
+	if icon := db.MachineIcon(m); icon != "" {
+		out.Icon = &icon
 	}
 	switch {
 	case out.Kind == "local":
@@ -193,6 +206,7 @@ type machineMinimalJSON struct {
 	ID          int64                  `json:"id"`
 	Label       string                 `json:"label"`
 	Color       string                 `json:"color"`
+	Icon        *string                `json:"icon"`
 	FormFactor  *string                `json:"formFactor"`
 	Kind        string                 `json:"kind"`
 	Online      bool                   `json:"online"`
@@ -230,7 +244,7 @@ func (s *server) machineView(ctx context.Context, v resourceView, m db.MachineIn
 		return out
 	}
 	full := s.toMachineJSON(ctx, m)
-	return machineMinimalJSON{ID: m.ID, Label: m.Label, Color: m.Color, FormFactor: full.FormFactor, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
+	return machineMinimalJSON{ID: m.ID, Label: m.Label, Color: m.Color, Icon: full.Icon, FormFactor: full.FormFactor, Kind: full.Kind, Online: full.Online, Status: full.Status, Connections: conns, Access: access}
 }
 
 func (s *server) writeMachine(w http.ResponseWriter, r *http.Request, id int64) error {
@@ -266,10 +280,23 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 		Label        db.Optional[string] `json:"label"`
 		UpdatePolicy db.Optional[string] `json:"updatePolicy"`
 		Color        db.Optional[string] `json:"color"`
+		Icon         db.Optional[string] `json:"icon"`
 		FormFactor   db.Optional[string] `json:"formFactor"`
 	}
 	if err := decodeStrict(r, &body); err != nil {
 		return err
+	}
+	if body.Icon.Set {
+		if body.FormFactor.Set || body.Color.Set || body.Label.Set || body.UpdatePolicy.Set {
+			return db.Invalid("Send icon separately from the other fields.")
+		}
+		if body.Icon.Null || body.Icon.V == "" {
+			return db.Invalid("Send an icon or auto.")
+		}
+		if err := s.Store.SetMachineIcon(r.Context(), id, body.Icon.V); err != nil {
+			return err
+		}
+		return s.writeMachine(w, r, id)
 	}
 	if body.FormFactor.Set {
 		if body.Color.Set || body.Label.Set || body.UpdatePolicy.Set {
@@ -297,7 +324,7 @@ func (s *server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 	}
 	label, policy := body.Label.Ptr(), body.UpdatePolicy.Ptr()
 	if label == nil && policy == nil {
-		return db.Invalid("Send label, updatePolicy, both, or color or formFactor alone.")
+		return db.Invalid("Send label, updatePolicy, both, or color, icon or formFactor alone.")
 	}
 	if policy != nil && id == s.Engine.Connections.Machines().DefaultID() {
 		return &db.ConflictError{Code: "local_machine", Msg: "This computer runs the Stage server: it updates only when you update Stage here."}

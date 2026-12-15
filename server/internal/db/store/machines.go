@@ -25,11 +25,16 @@ type MachineInfo struct {
 	CLI           string // the Stage CLI name its worker last reported; "" unknown (migration 0077)
 	Color         string // effective preset, including any override
 	ColorOverride string // empty for the original automatic assignment
-	// FormFactor is effective (laptop, desktop or server; "" unknown),
-	// including any override (migration 0091).
-	FormFactor         string
-	FormFactorOverride string // empty to show what the machine reports
-	Connections        []MachineConnection
+	// Distro is the os-release ID a Linux machine reports; "" unknown
+	// (migration 0093).
+	Distro string
+	// FormFactor is effective (laptop, desktop or server; "" unknown): the
+	// override when it is one, else what the machine reports (migration 0091).
+	FormFactor string
+	// IconOverride is the owner's icon (migration 0093); empty picks it from
+	// what the machine reports.
+	IconOverride string
+	Connections  []MachineConnection
 }
 
 // MachineConnection is an active harness connection of a machine.
@@ -145,8 +150,11 @@ type Machines interface {
 	// SetFormFactor records the form factor a machine reports; false when it
 	// is removed or unchanged.
 	SetFormFactor(ctx context.Context, id int64, formFactor string) (bool, error)
-	// SetFormFactorOverride sets or clears a machine's override, false if absent or removed.
-	SetFormFactorOverride(ctx context.Context, id int64, formFactor string) (bool, error)
+	// SetDistro records the distribution a machine reports; false when it is
+	// removed or unchanged.
+	SetDistro(ctx context.Context, id int64, distro string) (bool, error)
+	// SetIconOverride sets or clears a machine's override, false if absent or removed.
+	SetIconOverride(ctx context.Context, id int64, icon string) (bool, error)
 	SetLabel(ctx context.Context, id int64, label string) error
 	// SetLabelIfEmpty sets an empty label; false when it was set.
 	SetLabelIfEmpty(ctx context.Context, id int64, label string) (bool, error)

@@ -114,7 +114,7 @@ export function liveChip(summary: Pick<HarnessSummary, "tone" | "state" | "label
 export interface StatusTarget {
   connectionId: number;
   harness: Harness;
-  machine: Pick<Machine, "id" | "kind" | "label" | "color" | "formFactor" | "status" | "statusReason" | "lastSeenAt" | "os">;
+  machine: Pick<Machine, "id" | "kind" | "label" | "color" | "icon" | "formFactor" | "status" | "statusReason" | "lastSeenAt" | "os">;
 }
 
 /** Every machine's set-up connections (its connected Settings rows; disconnected ones are not), in machine order. */

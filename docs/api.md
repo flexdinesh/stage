@@ -877,9 +877,9 @@ and `capabilities` and `resolve` ([starts](#starts), #898):
   caller owns or holds a grant on, each with
   `access: {use, addConnections, share, sources}`. A machine reached only
   through connection grants appears minimally as `{id, label, color,
-  formFactor, kind, online, status, connections, access}`, with only the
-  granted connections. This view includes the effective color and form
-  factor and omits `colorOverride` and `formFactorOverride`.
+  icon, formFactor, kind, online, status, connections, access}`, with only
+  the granted connections. This view includes the effective color, icon and
+  form factor and omits their overrides.
 - `GET /api/connections` and `GET /api/connections/resolve` list only usable
   connections, each with `access: {use, configure, sources}`. A connection
   the caller can use but not configure is `{id, machineId, harness, label,
@@ -999,8 +999,10 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   "label": "work laptop",
   "color": "berry",              // effective preset (PATCH below lists them)
   "colorOverride": "berry",      // owner-selected preset, omitted for automatic color
+  "icon": "arch",                // macos | arch | debian | ubuntu | windows | laptop | desktop | server: the owner's choice, else its OS when it has an icon, else its form factor; null unknown
+  "iconOverride": "arch",        // owner's choice, omitted for automatic
   "formFactor": "laptop",        // laptop | desktop | server: the owner's choice, else the one the machine detected (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
-  "formFactorOverride": "laptop", // owner's choice, omitted for automatic
+  "formFactorOverride": "laptop", // iconOverride when it is a form factor, else omitted
   "kind": "remote",              // local (id 1) | remote
   "online": false,               // local: always true; remote: live, ready worker channel
   "status": "offline",           // online | offline | negotiating | needs_update
@@ -1008,6 +1010,7 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   "lastSeenAt": "2026-11-22T10:00:00Z",  // null for the local machine; remote: last worker contact (join, channel connect and disconnect, at most once a minute while connected)
   "version": "v1.5.0",           // the build it runs: the server's for local; null when unknown
   "os": "macos",                 // macos | linux | other, as the machine reports it (local: at server start; remote: in its ready snapshot); null unknown (an older worker)
+  "distro": null,                // a Linux machine's os-release ID ("arch", "fedora"), reported like os; null unknown, not Linux or in a container
   "cli": "stage",                // the Stage CLI on its PATH: the server's own (local); the name its worker last reported (Stage-Worker-CLI); else inferred from version (stage-dev for a dev build, stage otherwise; the server's identity when no version)
   "cliInferred": false,          // true: cli is that guess (its worker never reported one); Settings says so beside the commands it names
   "createdBy": 1,                // the user who created its pairing code
@@ -1040,13 +1043,14 @@ Statuses are computed when read and when a worker becomes ready; nothing polls. 
 200 `Machine`. 404 unknown or removed.
 
 ### `PATCH /api/machines/{id}`
-Owner only. Send one of three strict request bodies.
+Owner only. Send one of four strict request bodies.
 
 - `{ "color": "auto"|"berry"|"coral"|"copper"|"amber"|"lime"|"fern"|"mint"|"lagoon"|"sky"|"denim"|"violet"|"orchid" }` sets the preset for everyone who sees the machine. `"auto"` clears the override and restores the machine's original automatic preset. Send `color` alone.
-- `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the form factor, and so the icon, for everyone who sees the machine. `"auto"` clears the override and shows the detected one. Send `formFactor` alone.
+- `{ "icon": "auto"|"macos"|"arch"|"debian"|"ubuntu"|"windows"|"laptop"|"desktop"|"server" }` sets the icon for everyone who sees the machine. `"auto"` clears the override and shows the detected one. Send `icon` alone.
+- `{ "formFactor": "auto"|"laptop"|"desktop"|"server" }` sets the same icon from its form factors only, for older clients. Send `formFactor` alone.
 - `{ "label"?: string, "updatePolicy"?: "off"|"notify"|"auto" }` requires at least one field. Stage trims `label` and requires 1 to 100 characters. A changed policy applies at once and `auto` may send an update. Machine 1 rejects `updatePolicy` with 409 `local_machine` (the server updates only when someone runs it).
 
-200 `Machine`. 400 invalid or mixed color or form factor request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
+200 `Machine`. 400 invalid or mixed color, icon or form factor request. 403 `resource_forbidden` for a grantee. 404 unknown or removed.
 
 ### `DELETE /api/machines/{id}`
 Remove a remote machine. 204. Its token hashes are deleted, so its worker gets 401 on its next request. Its active connections retire as history under the rules of a replaced instance ([architecture.md](architecture.md#project-and-session-identity)): a connection something references (a binding, a session, a task or a schedule) keeps its tasks, sessions and bindings, never polled or launched on (409 `connection_retired`), and can be forgotten (`DELETE /api/connections/{id}`); an unreferenced one is deleted. Unlaunched tasks and schedules stay on the retired connection until moved. The row is kept, hidden, so history keeps its label; a later join from its host, or a re-pairing code, restores it ([pairings](#post-apimachinespairings)). 409 `local_machine` for machine 1. 404 unknown or already removed.
@@ -1173,7 +1177,7 @@ The worker channel's down half is a `text/event-stream` ([runtime.md](runtime.md
 A newer stream replaces the old session. Removing the machine closes it.
 
 #### `POST /api/worker/channel`
-The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?, formFactor?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
+The up half takes one envelope (at most 32 MiB), with `Stage-Channel-Session: <hello.session>`. `ready` carries `body: {kinds, channelKinds, upKinds?, connections: [{connectionId, traits}], details?, build?, os?, formFactor?, distro?}` (`os`: `macos`, `linux` or `other`, stored as the machine's `os`; an older worker omits it; `distro`: a Linux machine's os-release ID). It publishes or replaces capabilities after composition (204). `heartbeat` (every 15s) and `result` (reply by id) also return 204. A worker-initiated call gets a `result` envelope (200). Launch callbacks name the waiting request in `call`. When it stops waiting they get `call_ended`. A replaced or ended session returns 409 `channel_replaced`.
 
 #### Worker observation
 

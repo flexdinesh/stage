@@ -25,6 +25,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/distro"
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/guard"
@@ -287,6 +288,11 @@ func Run(ctx context.Context, o Options) error {
 	if f := formfactor.Host(); f != "" {
 		if _, err := store.SetMachineFormFactor(ctx, db.LocalMachine, f); err != nil {
 			logger.Warn("local machine form factor", "err", err)
+		}
+	}
+	if d := distro.Host(); d != "" {
+		if _, err := store.SetMachineDistro(ctx, db.LocalMachine, d); err != nil {
+			logger.Warn("local machine distro", "err", err)
 		}
 	}
 	// The machine-runtime seam: the in-process local machine, plus a remote

@@ -21,16 +21,16 @@ func (r machines) Get(ctx context.Context, id int64) (store.Machine, error) {
 
 const effectiveMachineColor = `COALESCE(NULLIF(color_override, ''), auto_color)`
 
-const effectiveMachineFormFactor = `COALESCE(NULLIF(form_factor_override, ''), form_factor)`
+const effectiveMachineFormFactor = `CASE WHEN icon_override IN ('laptop', 'desktop', 'server') THEN icon_override ELSE form_factor END`
 
 func (r machines) List(ctx context.Context, id int64) ([]store.MachineInfo, error) {
-	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,form_factor_override FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
+	rows, err := r.Query(ctx, `SELECT id,label,created_by_user_id,created_at,last_seen_at,version,update_policy,os,cli,`+effectiveMachineColor+`,color_override,`+effectiveMachineFormFactor+`,distro,icon_override FROM machines WHERE removed_at IS NULL AND ($1::bigint=0 OR id=$1::bigint) ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := collectRows(rows, func(r rowScanner) (store.MachineInfo, error) {
 		var m store.MachineInfo
-		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.FormFactorOverride)
+		err := r.Scan(&m.ID, &m.Label, &m.CreatedBy, &m.CreatedAt, &m.LastSeenAt, &m.Version, &m.UpdatePolicy, &m.OS, &m.CLI, &m.Color, &m.ColorOverride, &m.FormFactor, &m.Distro, &m.IconOverride)
 		m.Connections = []store.MachineConnection{}
 		return m, err
 	})
@@ -142,8 +142,8 @@ func (r machines) SetColorOverride(ctx context.Context, id int64, color string) 
 	return res.RowsAffected() > 0, err
 }
 
-func (r machines) SetFormFactorOverride(ctx context.Context, id int64, formFactor string) (bool, error) {
-	res, err := r.Exec(ctx, `UPDATE machines SET form_factor_override=$2 WHERE id=$1 AND removed_at IS NULL`, id, formFactor)
+func (r machines) SetIconOverride(ctx context.Context, id int64, icon string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET icon_override=$2 WHERE id=$1 AND removed_at IS NULL`, id, icon)
 	return res.RowsAffected() > 0, err
 }
 
@@ -251,6 +251,14 @@ func (r machines) Restore(ctx context.Context, id int64, version, fingerprint st
 
 func (r machines) SetOS(ctx context.Context, id int64, os string) (bool, error) {
 	res, err := r.Exec(ctx, `UPDATE machines SET os=$2 WHERE id=$1 AND removed_at IS NULL AND os<>$2`, id, os)
+	if err != nil {
+		return false, err
+	}
+	return res.RowsAffected() == 1, nil
+}
+
+func (r machines) SetDistro(ctx context.Context, id int64, distro string) (bool, error) {
+	res, err := r.Exec(ctx, `UPDATE machines SET distro=$2 WHERE id=$1 AND removed_at IS NULL AND distro<>$2`, id, distro)
 	if err != nil {
 		return false, err
 	}

@@ -22,6 +22,7 @@ func init() {
 	register("MachineColors", caseMachineColors)
 	register("TeamMachineColors", caseTeamMachineColors)
 	register("MachineFormFactor", caseMachineFormFactor)
+	register("MachineIcon", caseMachineIcon)
 	register("RevokePairing", caseRevokePairing)
 	register("SetDefaultLocalLabelKeepsAGivenName", caseSetDefaultLocalLabelKeepsAGivenName)
 }
@@ -373,14 +374,82 @@ func caseTeamMachineColors(t *testing.T, open Factory) {
 	wantMachineColor(t, f.s, f.ctx, away.MachineID, "violet", "")
 }
 
+func caseMachineIcon(t *testing.T, open Factory) {
+	s, ctx := setup(t, open)
+	worker := join(t, s, ctx, "box", fpA).MachineID
+	want := func(when, icon, formFactor string) {
+		t.Helper()
+		m, err := s.GetMachineInfo(ctx, worker)
+		if err != nil || db.MachineIcon(m) != icon || m.FormFactor != formFactor {
+			t.Fatalf("%s: icon %q form factor %q, %v; want %q %q", when, db.MachineIcon(m), m.FormFactor, err, icon, formFactor)
+		}
+	}
+	report := func(set func(context.Context, int64, string) (bool, error), value string, wantChanged bool) {
+		t.Helper()
+		if changed, err := set(ctx, worker, value); err != nil || changed != wantChanged {
+			t.Fatalf("report %q: changed %v, %v", value, changed, err)
+		}
+	}
+	choose := func(icon string) {
+		t.Helper()
+		if err := s.SetMachineIcon(ctx, worker, icon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("nothing reported", "", "")
+	report(s.SetMachineFormFactor, "laptop", true)
+	report(s.SetMachineOS, db.OSLinux, true)
+	want("a Linux without a distro", "laptop", "laptop")
+	report(s.SetMachineDistro, "fedora", true)
+	report(s.SetMachineDistro, "fedora", false)
+	want("a distro without an icon", "laptop", "laptop")
+	for _, distro := range []string{"arch", "debian", "ubuntu"} {
+		report(s.SetMachineDistro, distro, true)
+		want("detected "+distro, distro, "laptop")
+	}
+	report(s.SetMachineOS, db.OSMacOS, true)
+	want("macOS, with a distro left from before", "macos", "laptop")
+	report(s.SetMachineOS, db.OSOther, true)
+	want("another OS", "laptop", "laptop")
+
+	// The owner's choice wins over everything detected, meanwhile or later.
+	report(s.SetMachineOS, db.OSLinux, true)
+	choose("windows")
+	want("an OS chosen", "windows", "laptop")
+	choose("server")
+	report(s.SetMachineDistro, "arch", true)
+	want("a form factor chosen", "server", "server")
+	for _, bad := range []string{"", "linux", "fedora", "AUTO", " arch"} {
+		if err := s.SetMachineIcon(ctx, worker, bad); !isInvalid(err) {
+			t.Fatalf("icon %q: %v", bad, err)
+		}
+	}
+	for _, bad := range []string{"", "Arch", "arch linux", strings.Repeat("a", 65)} {
+		if _, err := s.SetMachineDistro(ctx, worker, bad); !isInvalid(err) {
+			t.Fatalf("distro %q: %v", bad, err)
+		}
+	}
+	removeMachine(t, s, ctx, worker)
+	report(s.SetMachineDistro, "debian", false)
+	for _, id := range []int64{worker, 999} {
+		if err := s.SetMachineIcon(ctx, id, "auto"); !errors.Is(err, db.ErrNotFound) {
+			t.Fatalf("icon of missing machine %d: %v", id, err)
+		}
+	}
+	join(t, s, ctx, "box", fpA)
+	want("restored", "server", "server")
+	choose("auto")
+	want("auto again", "arch", "laptop")
+}
+
 func caseMachineFormFactor(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	worker := join(t, s, ctx, "box", fpA).MachineID
 	want := func(formFactor, override string) {
 		t.Helper()
 		m, err := s.GetMachineInfo(ctx, worker)
-		if err != nil || m.FormFactor != formFactor || m.FormFactorOverride != override {
-			t.Fatalf("machine = %q override %q, %v; want %q override %q", m.FormFactor, m.FormFactorOverride, err, formFactor, override)
+		if err != nil || m.FormFactor != formFactor || db.MachineFormFactorOverride(m) != override {
+			t.Fatalf("machine = %q override %q, %v; want %q override %q", m.FormFactor, db.MachineFormFactorOverride(m), err, formFactor, override)
 		}
 	}
 	report := func(formFactor string, wantChanged bool) {

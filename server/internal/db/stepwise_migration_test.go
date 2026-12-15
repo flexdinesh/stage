@@ -147,6 +147,7 @@ var stepwiseMigrations = map[int64][]migrationStep{
 	90: {{"connected machines get first choice per team in ID order", seedV0032(migrationfixture.MachineColorSeed()...), checkV0090MachineColors}},
 	91: {{"machines read an unknown form factor, and only known ones are stored", seedV0058Machines, checkV0091MachineFormFactor}},
 	92: {{"twelve color presets; saved colors stay, unknown ones refused", seedV0092Machines, checkV0092MachineColorPresets}},
+	93: {{"a saved form factor choice becomes the icon; unknown icons refused", seedV0093Machines, checkV0093MachineIcon}},
 }
 
 func seedV0092Machines(t *testing.T, pool *sqlite.DB) {
@@ -167,6 +168,25 @@ func checkV0092MachineColorPresets(t *testing.T, pool *sqlite.DB) {
 		if _, err := pool.Exec(`UPDATE machines SET ` + column + `='red'`); err == nil {
 			t.Errorf("%s accepted an unknown preset", column)
 		}
+	}
+}
+
+func seedV0093Machines(t *testing.T, pool *sqlite.DB) {
+	t.Helper()
+	mustExec(t, pool, `INSERT INTO machines(id,label,form_factor,form_factor_override) VALUES(2,'worker','laptop','server')`)
+}
+
+// checkV0093MachineIcon: a form factor the owner chose stays as the icon, the
+// distribution starts unknown, and only known icons are stored.
+func checkV0093MachineIcon(t *testing.T, pool *sqlite.DB) {
+	wantRows(t, pool, `SELECT id,distro,icon_override,form_factor FROM machines ORDER BY id`, "1|||", "2||server|laptop")
+	for _, icon := range []string{"macos", "arch", "debian", "ubuntu", "windows", "laptop", "desktop", "server", ""} {
+		if _, err := pool.Exec(`UPDATE machines SET icon_override='` + icon + `'`); err != nil {
+			t.Errorf("icon_override=%s: %v", icon, err)
+		}
+	}
+	if _, err := pool.Exec(`UPDATE machines SET icon_override='fedora'`); err == nil {
+		t.Error("icon_override accepted an unknown icon")
 	}
 }
 
