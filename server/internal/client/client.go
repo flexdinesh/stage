@@ -255,6 +255,7 @@ type TaskSession struct {
 	Session     db.SessionRef    `json:"session"`
 	Current     bool             `json:"current"`
 	RecordedAt  time.Time        `json:"recordedAt"`
+	Title       string           `json:"title,omitempty"`
 	State       string           `json:"state"`
 	StateReason string           `json:"stateReason"`
 	ObservedAt  *time.Time       `json:"observedAt"`

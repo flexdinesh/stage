@@ -375,7 +375,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 		readable := view.Attempt(id, session.Attempt) && view.Ref(&session.Session)
 		if !readable {
 			// Attempt history is progress; its session is the initiator's.
-			state.Session, state.Links = db.SessionRef{}, nil
+			state.Session, state.Links, state.Title = db.SessionRef{}, nil, ""
 		}
 		if view.Restricted() {
 			state.Readable = &readable

@@ -9,6 +9,7 @@ import { harnessSessionSlots } from "../../harnesses/index.ts";
 import { launchParts } from "../../lib/capabilities.ts";
 import { splitToolbarActions } from "../../lib/connectionSetup.ts";
 import { agentRunView } from "../../lib/agentRun.ts";
+import { dateTime } from "../../lib/format.ts";
 import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
@@ -28,10 +29,11 @@ import { LaunchMeta } from "../LaunchMeta.tsx";
 import { LaunchRecovery } from "../LaunchRecovery.tsx";
 import { useMarkNotificationGroupsRead } from "../Notifications.tsx";
 import { RequestsPanel } from "../Requests.tsx";
+import { MachineName, useConnectionMachines } from "../MachineLabel.tsx";
 import { SessionActionButton } from "../SessionAction.tsx";
 import { SessionToolbarActions } from "../SessionToolbarActions.tsx";
 import { UsagePanel } from "../Usage.tsx";
-import { Alert, Button, EmptyState, ErrorText, Panel, QueryState, TextLink, linkClass } from "../ui.tsx";
+import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, QueryState, TextLink, linkClass } from "../ui.tsx";
 import { ActivitySection } from "./ActivitySection.tsx";
 import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
@@ -126,6 +128,8 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const connectionId = ref?.connectionId ?? task.connectionId;
   const kind = current ? task.harness : harnesses.connection(connectionId)?.harness ?? task.harness;
   const harness = harnesses.kindName(kind);
+  const [machine] = useConnectionMachines()(ref ? [ref.connectionId] : []);
+  const connection = harnesses.label(connectionId) || (current ? task.connectionLabel : "");
   const connectionActive = current ? !isRetired(task) : !harnesses.retired(connectionId);
   const recorded = current ? task.session !== null : snapshot !== undefined;
   const queueSession = { launchAttempt: task.launchAttempt, externalSessionId: task.externalSessionId };
@@ -182,6 +186,14 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       state={recorded || recovering ? state : undefined}
       reason={snapshot?.stateReason ?? summary?.stateReason}
       sessionId={ref?.externalSessionId}
+      sessionTitle={snapshot?.title ?? summary?.title ?? seen?.title}
+      context={ref ? (
+        <MetaLine className="min-w-0 wrap-anywhere">
+          {machine ? <MachineName name={machine.label} look={machine} className="align-bottom" /> : null}
+          {connection && connection !== machine?.label ? `Connection ${connection}` : null}
+          {summary ? <time dateTime={summary.recordedAt}>Recorded {dateTime(summary.recordedAt)}</time> : null}
+        </MetaLine>
+      ) : null}
       extra={HeaderExtra && slotProps ? <HeaderExtra {...slotProps} /> : null}
       actions={hasActions ? (
         <div {...barProps}>

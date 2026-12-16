@@ -15,6 +15,7 @@ type taskSessionStateJSON struct {
 	Attempt     int              `json:"attempt"`
 	Session     db.SessionRef    `json:"session,omitzero"`
 	Current     bool             `json:"current"`
+	Title       string           `json:"title,omitempty"`
 	State       string           `json:"state"`
 	StateReason string           `json:"stateReason"`
 	ObservedAt  *time.Time       `json:"observedAt"`
@@ -41,7 +42,7 @@ func taskSessionState(session db.TaskSession) taskSessionStateJSON {
 	o := session.Observation
 	out := taskSessionStateJSON{
 		Attempt: session.Attempt, Session: session.Session, Current: session.Current,
-		State: o.State, StateReason: o.StateReason,
+		Title: o.Title, State: o.State, StateReason: o.StateReason,
 	}
 	if !o.CapturedAt.IsZero() {
 		out.ObservedAt = &o.CapturedAt

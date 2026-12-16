@@ -58,10 +58,11 @@ func TestTitleEditRenamesLaunchedSession(t *testing.T) {
 	ref := sessionOf(e, a.ID)
 
 	renameTitle(e, a.ID, "New title")
-	if len(e.fake.Renamed) != 1 || e.fake.Renamed[0] != (t3.FakeRename{ThreadID: ref.ExternalSessionID, Title: "New title"}) {
+	want := fmt.Sprintf("#%d · New title", a.ID)
+	if len(e.fake.Renamed) != 1 || e.fake.Renamed[0] != (t3.FakeRename{ThreadID: ref.ExternalSessionID, Title: want}) {
 		t.Fatalf("renames %+v", e.fake.Renamed)
 	}
-	if d, err := e.fake.ReadThread(t.Context(), ref.ExternalSessionID); err != nil || d.Title != "New title" {
+	if d, err := e.fake.ReadThread(t.Context(), ref.ExternalSessionID); err != nil || d.Title != want {
 		t.Fatalf("thread title %q, %v", d.Title, err)
 	}
 	// An unchanged title, or a task without a session, renames nothing.
@@ -73,8 +74,9 @@ func TestTitleEditRenamesLaunchedSession(t *testing.T) {
 	}
 	// Edits in a row run in order; the last one names the session.
 	e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"title": "Second"}, 200, nil)
-	renameTitle(e, a.ID, "Third")
-	if last := e.fake.Renamed[len(e.fake.Renamed)-1]; last.Title != "Third" {
+	alreadyNumbered := fmt.Sprintf("#%d · Third", a.ID)
+	renameTitle(e, a.ID, alreadyNumbered)
+	if last := e.fake.Renamed[len(e.fake.Renamed)-1]; last.Title != alreadyNumbered {
 		t.Fatalf("last rename %+v", e.fake.Renamed)
 	}
 	if n := notes(e, a.ID); len(n) != 0 {

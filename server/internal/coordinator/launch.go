@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -160,7 +161,7 @@ func (s *Service) launch(ctx context.Context, id int64, detail string, automatic
 	if e != nil {
 		return t, e
 	}
-	in := execution.Intent{RequestID: claim.RequestID, ConnectionID: t.Connection(), Project: dest.ExternalProjectID, Directory: dest.Workspace, Title: t.Title, Prompt: prompt, Config: *config, Images: []execution.Image{}}
+	in := execution.Intent{RequestID: claim.RequestID, ConnectionID: t.Connection(), Project: dest.ExternalProjectID, Directory: dest.Workspace, Title: sessionTitle(t), Prompt: prompt, Config: *config, Images: []execution.Image{}}
 	if correlated {
 		in.Marker = execution.LaunchMarker(claim.RequestID)
 		in.Prompt += "\n\n" + in.Marker
@@ -374,6 +375,12 @@ func (s *Service) correlated(ctx context.Context, a execution.Launcher, attempt 
 		return o, errors.New("no session carries this launch's marker; if it started, link the session")
 	}
 	return o, err
+}
+
+// sessionTitle names the harness session without changing the task or its prompt.
+func sessionTitle(t db.Task) string {
+	prefix := fmt.Sprintf("#%d · ", t.ID)
+	return prefix + strings.TrimPrefix(t.Title, prefix)
 }
 
 // launchPrompt is the task's prompt, or its title when the prompt is blank

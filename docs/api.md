@@ -690,7 +690,7 @@ mode is unchanged.
   `externalSessionId`, `links`, `lastWordPreview`, `lastWordAt`,
   `lastError`, `launch.reason`, `launch.session`, `finalReply`, `usage`,
   `facts`, `sessionPush`, `sessionOperations` and `reported`. `sessions[]`
-  keeps each attempt's state without its `session` and `links`; accepted
+  keeps each attempt's state without its `session`, `title` or `links`; accepted
   evidence is projected like a published result; handoff and origin
   session refs show only when readable. Each session ref is decided by
   the attempt that owns it. Agent claim sessions stay visible, except a
@@ -1823,7 +1823,9 @@ Query: `brief` (`1`/`true`; `0`, `false` or empty: none; else 400). 200 `TaskDet
 
 `sessions` lists recorded attempts newest first and is empty before a
 session is attached. Each entry has `attempt`, `session`, `current`,
-`recordedAt`, `state`, `stateReason`, `observedAt` and optional `links`.
+`recordedAt`, `state`, `stateReason`, `observedAt` and optional `title` and `links`.
+`title` is the last observed harness title for that attempt. It can differ
+from the task title and is omitted when missing or private.
 `current` marks the session named by the task's current pointer. A
 pending restart may have no current session. `observedAt` is the time
 Stage captured the stored observation. Without one it is null and the
@@ -1834,7 +1836,7 @@ prints one line per session.
 ### `GET /api/tasks/:id/sessions/:attempt`
 
 200 read-only snapshot with `attempt`, `session`, `current`, `state`,
-`stateReason`, `observedAt`, optional `links`, `reply`, `usage`,
+`stateReason`, `observedAt`, optional `title` and `links`, `reply`, `usage`,
 `facts` and optional `reported`. The reply carries the same shape as
 `finalReply` and is bounded to 4000 characters. Replies use Markdown
 and the browser sanitizes the rendered HTML. Reply and usage are null

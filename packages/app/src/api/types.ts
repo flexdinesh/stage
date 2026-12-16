@@ -1292,6 +1292,8 @@ export interface Usage {
 }
 
 interface TaskSessionState {
+  /** Last observed harness title, omitted when unknown or private. */
+  title?: string;
   attempt: number;
   session: SessionRef;
   current: boolean;

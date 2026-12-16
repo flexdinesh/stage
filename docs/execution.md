@@ -836,11 +836,16 @@ when it runs, so the last edit names the session. A declared-unavailable
 operation is skipped. Any other failure (the harness or worker is
 unreachable, its declaration cannot be read, or the rename fails) appends
 a system journal note, "Could not rename the <harness> session: <reason>",
-and never fails the update. The harness owns the name; Stage stores
-nothing about it.
+and never fails the update.
 
-Each harness names a session at launch from the task title, and renames
-it with its own interface:
+For new launches and supported renames Stage requests `#1042 · Title`,
+using the task number and current task title. An existing matching prefix
+appears only once. The task title and prompt stay unchanged. Retries of a
+prepared launch reuse its saved title. The harness owns the name, so the
+Session tab shows the last observed title for that attempt, even if
+someone changed it in the harness.
+
+Each harness uses its own naming interface.
 
 | Harness | Name at launch | Rename |
 | --- | --- | --- |
