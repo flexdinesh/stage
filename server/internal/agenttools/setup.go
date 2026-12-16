@@ -51,21 +51,22 @@ func NewAgentSetup(cli string) AgentSetup {
 }
 
 // instructionSnippet is the instruction block: a pointer to the skill and the guide,
-// then the core workflow, naming cli.
+// when to use Stage, then the core commands, naming cli.
 func instructionSnippet(cli string) string {
 	var b strings.Builder
-	b.WriteString("## Stage (task queue)\n\n")
-	b.WriteString("Use `" + cli + "` to queue, plan and track work in Stage. Load the `stage` skill for the workflow; `" + cli + " guide` and `" + cli + " help` cover the rest.")
+	b.WriteString("## Stage (tasks for future sessions)\n\n")
+	b.WriteString("Stage holds tasks for future work: saved prompts that run later as their own agent sessions. Use `" + cli + "` only when I ask you to create or manage Stage tasks, or to work one. Create tasks on your own only when I have told you to. Do not check Stage for other requests: it is not this session's todo list, backlog or decision log.\n\n")
+	b.WriteString("Load the `stage` skill for the workflow; `" + cli + " guide` and `" + cli + " help` cover the rest.")
 	if cli != "stage" {
 		b.WriteString(" The skill says `stage`; on this machine the CLI is `" + cli + "`.")
 	}
 	b.WriteString("\n\n")
 	for _, l := range []string{
-		"`" + cli + " context`: your session, project, owning task and tree",
-		"`" + cli + " task add --title TITLE --prompt PROMPT`: queue a task (`--claim` to take it yourself)",
-		"`" + cli + " next --claim`: take the next ready task and print its brief",
-		"`" + cli + " task done ID --summary TEXT`: report a task finished",
-		"`" + cli + " task notes ID add --text TEXT`: record a finding or decision",
+		"`" + cli + " task add --title TITLE --prompt PROMPT`: save a task to the backlog for a future session",
+		"`" + cli + " next --claim`: when asked to work Stage tasks, take the next ready one and print its brief",
+		"`" + cli + " context`: while working a Stage task, your session, project, owning task and tree",
+		"`" + cli + " task notes ID add --text TEXT`: record a finding or decision on the Stage task you are working",
+		"`" + cli + " task done ID --summary TEXT`: report that task finished",
 	} {
 		b.WriteString("- " + l + "\n")
 	}

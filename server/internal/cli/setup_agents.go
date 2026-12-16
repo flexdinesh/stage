@@ -417,7 +417,7 @@ func printAgentGuide(w io.Writer, cli string, kind guideKind) {
 	if kind == guideUpdate {
 		fmt.Fprintf(w, "%s\n", boldStyle.Render("Make sure your agents on this machine are set up:"))
 		fmt.Fprintf(w, "  %s %s   %s\n", dim("skill:"), cmdText(s.SkillCommand), dim("(installed: "+s.SkillUpdateCommand+")"))
-		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (task queue)” block.\n", dim("instructions:"), cmdText(s.CLI+" setup"))
+		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (tasks for future sessions)” block.\n", dim("instructions:"), cmdText(s.CLI+" setup"))
 		fmt.Fprintf(w, "                Paste it into %s (Claude Code)\n", s.InstructionFiles[0])
 		fmt.Fprintf(w, "                or %s (Codex).\n", s.InstructionFiles[1])
 		fmt.Fprintf(w, "  %s %s %s\n", dim("mcp:"), cmdText(s.MCPCommand), dim("(optional)"))

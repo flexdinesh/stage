@@ -1,9 +1,18 @@
 ---
 name: stage
-description: Use Stage, the task queue, through the stage CLI. Use when the user mentions Stage, a Stage task, tree, schedule or journal, a Stage link (…/tasks/<id>, …/trees/<id>), a <stage-journal> block, asks to queue, plan, fan out, schedule or track work for later or for other agents, or asks you to pick up, run or continue a Stage task or tree yourself, or what Stage work is ready to take.
+description: Create and manage Stage tasks, saved prompts that run later as their own agent sessions, through the stage CLI. Use when the user asks, or has instructed you, to save, queue or schedule work in Stage for a future session or another agent, to manage Stage backlog tasks, trees or schedules, or to pick up, run, continue or report a Stage task or tree, or when given a Stage link (…/tasks/<id>, …/trees/<id>) or a <stage-journal> block. Do not use it for the work in this session, such as checking whether it is already tracked, looking up a backlog or past decisions, planning, or logging progress.
 ---
 
 # Stage
+
+## When to use Stage
+
+- Stage is for creating tasks and managing backlog tasks for future work. A task is a saved prompt that runs later as its own agent session. Stage is not this session's todo list, plan, backlog or decision log.
+- Use Stage when the user asks you to save, queue or schedule work in it for a future session or another agent, to manage Stage tasks, trees or schedules, or to pick up, run or report a Stage task or tree; when the user gives you a Stage link; or when Stage launched this session.
+- Create tasks only when the user asks, or has instructed you to create them on your own. Otherwise suggest the follow-up in your reply.
+- For any other request, leave Stage alone: do not call it to check whether the work is already tracked, to look up a backlog or past decisions, to plan, or to log progress.
+
+## Commands
 
 Stage owns projects, tasks, trees (dependencies), accepted results, schedules and journals. Drive it with the stage CLI:
 
@@ -23,7 +32,7 @@ Reach Stage
 - If the CLI warns that the server is newer, a command or flag may be missing: tell the user to update the CLI, and meanwhile run the tool with stage call TOOL JSON (it runs a tool this CLI lacks on the server) or over HTTP.
 - MCP profiles: the full profile (default) lists every tool. The runner profile lists only what working tasks needs (get_context, list_ready, claim_next, get_task, get_tree, claim_task, append_note, read_journal, get_journal_entry, report_task, release_task, wait_task): stage mcp --profile runner, or HTTP /mcp?profile=runner or the header Stage-MCP-Profile: runner; stage setup mcp --profile runner registers it.
 - Caller session: {connectionId, externalSessionId}, your harness connection in Stage and your session there. The stage CLI and stdio MCP detect it from your harness's session variable (stage context shows it). Harness integrations may also send it per call. Otherwise pass callerSession, or over HTTP MCP send the header Stage-Caller-Session: <connectionId>:<externalSessionId>. CLI: export STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, or pass --caller-connection and --caller-session. HTTP: pass {connectionId, externalSessionId} as originSession on task creates and sourceSession on journal notes, and send Stage-Caller-Session on claims and reports; GET /api/connections/{connectionId}/sessions/{externalSessionId}/context returns your context.
-- Call get_context to see your scoped session, project, owning task and current tree. Before work, read the task journal and the current tree journal. Refresh membership before contributing a tree note.
+- When you work a Stage task, call get_context to see your scoped session, project, owning task and current tree, and first read the task journal and the current tree journal. Refresh membership before contributing a tree note.
 
 Two ways to run work
 - Run by Stage: start_task, start_tree or a tree run by Stage launches each task into a new harness session and observes it. The launched session reports its task when it finishes.
@@ -45,7 +54,7 @@ Finish with a report
 
 Plan work
 - Create work with create_task. Supply a self-contained prompt (optional: a launch without one sends the title). The default is backlog. A backlog task needs only a Stage project and a title: to leave it for whichever agent picks it up, create it with runBy "agent" (it then lists in list_ready) and omit connectionId if no harness should launch it (claim_task needs no connection; your own connection is not borrowed). To let Stage launch it, choose connectionId and workspaceId together from list_projects, which includes unbound workspaces; start_task needs both. Stage assigns a project when omitted with a workspace. The same pair in list_models shows workspace-specific executionConfig choices. CLI equivalents use --connection and --workspace-id; --no-connection on edit removes the harness. Select that pair again to repair an unavailable destination. To plan on a harness without a workspace yet, provide the connection and Stage project context and omit workspaceId.
-- In Stage, trees are the only way to express dependencies. Set needs to task IDs or use create_tree to group tasks. To track your own work and run something after it, create_task with claim=true (your task, running, no launch), then create the dependent with needs on it; report_task completed completes your task and releases the dependent. Only completion in Stage releases dependencies. start_tree starts ready members.
+- In Stage, trees are the only way to express dependencies. Set needs to task IDs or use create_tree to group tasks. When the user asks to run something after your current work, create_task with claim=true (your task, running, no launch), then create the dependent with needs on it; report_task completed completes your task and releases the dependent. Only completion in Stage releases dependencies. start_tree starts ready members.
 - A dependent's launch, and its claim brief, always carry each need's stored accepted result and references (handoff). Stage does not start a dependent from its predecessor's branch: the handoff carries the branch the harness reported. A worktree, its base ref or branch are launch options in executionConfig where the harness declares them (list_models).
 - create_schedule queues recurring work: runBy "stage" launches each run, runBy "agent" (stage schedule add --run-by agent) spawns each run as a ready task for an agent to claim. Use get_task, get_tree, list_tasks or wait_task for progress.
 

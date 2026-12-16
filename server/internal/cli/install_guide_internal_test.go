@@ -30,7 +30,7 @@ func TestFinishInstallPrintsGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := out.String()
-	for _, w := range []string{"Set up your agents on this machine", agenttools.SkillCommand, "~/.claude/CLAUDE.md or ~/.codex/AGENTS.md", "## Stage (task queue)", "stage next --claim", "stage setup --mcp"} {
+	for _, w := range []string{"Set up your agents on this machine", agenttools.SkillCommand, "~/.claude/CLAUDE.md or ~/.codex/AGENTS.md", "## Stage (tasks for future sessions)", "stage next --claim", "stage setup --mcp"} {
 		if !strings.Contains(s, w) {
 			t.Errorf("fresh install output missing %q:\n%s", w, s)
 		}
@@ -45,7 +45,7 @@ func TestFinishInstallPrintsGuide(t *testing.T) {
 		"Make sure your agents on this machine are set up",
 		agenttools.SkillCommand,
 		agenttools.SkillUpdateCommand,
-		"Run stage setup and copy the “## Stage (task queue)” block.",
+		"Run stage setup and copy the “## Stage (tasks for future sessions)” block.",
 		"Paste it into ~/.claude/CLAUDE.md (Claude Code)",
 		"or ~/.codex/AGENTS.md (Codex).",
 		"stage setup --mcp (optional)",

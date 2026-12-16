@@ -96,7 +96,7 @@ Where and how a session starts is a harness launch option in `executionConfig.op
   "cli": "stage",
   "skillCommand": "npx skills add flexdinesh/stage -g",
   "skillUpdateCommand": "npx skills update",
-  "snippet": "## Stage (task queue)\n\nUse `stage` to queue, plan and track work in Stage. ...",
+  "snippet": "## Stage (tasks for future sessions)\n\nStage holds tasks for future work: ...",
   "instructionFiles": ["~/.claude/CLAUDE.md", "~/.codex/AGENTS.md"],
   "mcpCommand": "stage setup --mcp",
   "opencodeMcpCommand": "opencode mcp add stage -- stage mcp"

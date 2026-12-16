@@ -30,7 +30,7 @@ func TestSetupAgents(t *testing.T) {
 	if code != 0 || len(h.execs) != 0 {
 		t.Fatalf("setup: %d %v\n%s%s", code, h.execs, stdout, stderr)
 	}
-	for _, w := range []string{"Set up your agents on this machine", agenttools.SkillCommand, "## Stage (task queue)", "stage task done ID --summary TEXT", "stage setup --mcp", "opencode mcp add stage -- stage mcp"} {
+	for _, w := range []string{"Set up your agents on this machine", agenttools.SkillCommand, "## Stage (tasks for future sessions)", "stage task done ID --summary TEXT", "stage setup --mcp", "opencode mcp add stage -- stage mcp"} {
 		if !strings.Contains(stdout, w) {
 			t.Errorf("setup output missing %q:\n%s", w, stdout)
 		}
@@ -49,7 +49,7 @@ func TestSetupAgents(t *testing.T) {
 	}
 
 	code, stdout, _ = h.run("", "setup", "--check")
-	if code != 0 || strings.Contains(stdout, "## Stage (task queue)") {
+	if code != 0 || strings.Contains(stdout, "## Stage (tasks for future sessions)") {
 		t.Fatalf("check: %d\n%s", code, stdout)
 	}
 
