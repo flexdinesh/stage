@@ -55,7 +55,7 @@ export const features: Feature[] = [
     title: 'Plan in one session. Fan out across harnesses.',
     body: 'Let a session plan a complex job and split it into independent pieces. Through stage’s MCP it creates the tasks, puts the ones that depend on each other in a tree, and gives each the harness and model that suit it.',
     facts: ['create_task and create_tree over MCP or CLI', 'run after me waits for completion in Stage', 'task detail shows the batch it created'],
-    link: { text: 'Agents, CLI and MCP', href: '/docs/guides/agents' },
+    link: { text: 'Create a task from your agent', href: '/docs/guides/first-task' },
     demoLabel: "Animated demo: an OpenCode session plans a migration and calls stage's MCP to create four tasks, each on its own harness and model (Claude Code, Codex, OpenCode, T3 Code), groups three into a tree, and starts it.",
   },
   {
@@ -63,7 +63,7 @@ export const features: Feature[] = [
     title: 'Know when work needs you.',
     body: 'Install stage as an app and get a push when a session needs input, fails or finishes. Tap it to open the task’s Session tab and answer the question or approval right there.',
     facts: ['installable PWA with Web Push', 'needs input, failed, ready, done', 'the app badge counts what is waiting'],
-    link: { text: 'Install and notifications', href: '/docs/guides/phone' },
+    link: { text: 'Web notifications', href: '/docs/guides/self-hosting#notifications' },
     demoLabel: "Animated demo: a stage push asks for input on a phone's lock screen; tapping it opens the task's Codex session in the installed app, where Run command answers the approval and the task goes back to running.",
   },
 ]
@@ -71,9 +71,9 @@ export const features: Feature[] = [
 export const closing = {
   title: 'Connect your harness.',
   body: 'Install the desktop app, or the headless server on a remote machine, then connect the harnesses you use and bind a project workspace.',
-  primary: { text: 'Install stage', href: '/docs/reference/install' },
+  primary: { text: 'Install stage', href: '/docs/install' },
   secondary: { text: 'Read the docs', href: '/docs' },
-  // Condensed from /docs/reference/install (desktop, then headless).
+  // Condensed from /docs/install (desktop, then headless).
   // Entries starting with '# ' render as comments.
   quickstart: [
     '# desktop',

@@ -3,7 +3,7 @@
 Examples for machines that join a Stage main server as workers on boot, with
 no one at the keyboard: a container image, a cloud-init VM and a Kubernetes
 StatefulSet. They are starting points to adapt, not supported images.
-Guide: [Multiple machines](https://stage.hoplabs.dev/docs/usage/workers#unattended-workers).
+Guide: [Multiple machines](https://stage.hoplabs.dev/docs/guides/self-hosting#multiple-machines).
 Contract: [ADR 0034](../../docs/adr/0034-unattended-workers.md),
 [docs/runtime.md](../../docs/runtime.md#worker-process).
 

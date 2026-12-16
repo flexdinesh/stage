@@ -1,0 +1,61 @@
+---
+title: Self-hosting
+description: Open Stage in a browser, configure remote access and connect workers to one server.
+showAskAi: false
+---
+
+# Self-hosting
+
+The [desktop app](/docs/install#desktop-app) runs its own Stage server. You can use it on one computer without configuring a web address.
+
+For a browser on a laptop or phone, use that same server or [install a headless server](/docs/install#server) on an always-on machine. One server keeps your projects, tasks and results. [Workers](#multiple-machines) let other machines run the work.
+
+## Open Stage in a browser
+
+1. Run `stage service status` on the server. If the service hasn’t started, run `stage service start`.
+2. Open `service.env` in `~/.config/stage/` on Linux or `~/Library/Application Support/stage/` on macOS. Set the following line. Keep `unix` for the desktop app and CLI.
+
+```sh
+STAGE_LISTEN=unix,127.0.0.1:7380
+```
+
+3. Run `stage service restart`. On the server, open `http://127.0.0.1:7380` in a browser. You should see the same projects as `stage projects ls`.
+
+For a temporary server without a service, run `stage serve --local-harnesses` in a terminal. Only one server can use a [data directory](/docs/reference/configuration#data) at a time.
+
+## Reach it from another device
+
+:::warning
+Personal Stage has no sign-in. Anyone who can reach it can read your work and launch agents. Keep the listener private and restrict access to people you trust.
+:::
+
+Put an authenticating HTTPS reverse proxy in front of `127.0.0.1:7380`. Set `STAGE_PUBLIC_URL` in `service.env` to its origin, such as `https://stage.example.com`. Restart the service. Open that address on the other device.
+
+### Auth proxy
+
+Preserve Host, Origin, cookies and Authorization headers. Disable response buffering and allow idle connections longer than 15 seconds for live updates.
+
+For workers, allow request bodies of at least 32 MiB. On a personal server, let only `/api/worker/*` use Stage’s worker credentials without a proxy login. Keep the UI, `/api` and `/mcp` protected.
+
+### Notifications
+
+Open the HTTPS URL and install the web app from your browser. On iOS, use **Share > Add to Home Screen**. Open the installed app and choose **Settings > Notifications > Enable notifications**. Use **Send test** to check delivery.
+
+### Enable shared access
+
+For separate accounts, back up your data first. Keep the upstream private, set `STAGE_PUBLIC_URL` to the HTTPS origin and add `STAGE_MULTI_USER=1`. Restart Stage. Shared mode persists on this database.
+
+Open the private setup link in `owner/bootstrap.txt` under the data directory within 30 minutes to claim the first admin account. For recovery and container setup, see [shared setup](https://github.com/flexdinesh/stage/blob/main/docs/runtime.md#shared-setup-and-owner-recovery).
+
+## Multiple machines
+
+Pair a worker when the repository or harness lives on another computer. The worker connects out to the main server. You don’t need an incoming port on the worker.
+
+1. Set [the server’s public URL](#reach-it-from-another-device) to an address the worker can reach.
+2. [Install and join the worker](/docs/install#worker). The pairing link is private, works once and expires after ten minutes. Use a machine without a Stage server service under the same user.
+3. In **Settings > Connections**, find the online worker and choose **Add connection**. [Connect the harness](/docs/concepts/connections#connect-a-harness) using the login on that machine.
+4. Open **Projects**. Choose a workspace on the worker and [run a task](/docs/guides/first-task#stage). Check the machine listed on the task.
+
+Repeat for each machine. If a worker goes offline, check `stage worker status` there. Keep the server and workers on compatible versions with [updates](/docs/install#update).
+
+For automatic enrollment, see the [worker example](https://github.com/flexdinesh/stage/tree/main/examples/worker). Deployments with [Kubernetes](https://github.com/flexdinesh/stage/tree/main/examples/kubernetes) or [Postgres](https://github.com/flexdinesh/stage/tree/main/examples/postgres) have separate examples.

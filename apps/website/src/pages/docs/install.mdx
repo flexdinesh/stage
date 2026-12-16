@@ -1,0 +1,76 @@
+---
+title: Install
+description: Install Stage on a desktop, server or worker, set up your agent and update Stage.
+showAskAi: false
+---
+
+# Install
+
+Use the **desktop app** to run Stage on your computer. Choose a [server](#server) for browser access or a [worker](#worker) to add a machine to an existing server.
+
+Install as your regular user on Linux or macOS (amd64 or arm64). Each option includes the `stage` CLI in `~/.local/bin`. Make sure that directory is on your `PATH`.
+
+## Desktop app
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh
+```
+
+Open **Stage** from your app launcher. It starts a local service and opens your dashboard. You can [connect a harness](/docs/concepts/connections) now or start with an empty [project](/docs/concepts/projects).
+
+- **Linux** needs glibc, GTK 3 and WebKitGTK 4.1. If anything is missing, the installer prints the package command for your distribution.
+- **macOS 12 or later** needs the script to sign the app locally. A browser download is blocked by Gatekeeper.
+
+## Server
+
+For a machine without a desktop app, install the CLI and server together.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless
+stage service status
+```
+
+A fresh install tries to start the service with systemd on Linux or launchd on macOS. If startup fails, follow the warning and run `stage service start`. The service starts with a private socket. [Enable browser access](/docs/guides/self-hosting#open-stage-in-a-browser) to use the web UI.
+
+## Worker
+
+On the extra machine, install without starting a second server.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service
+```
+
+First [configure a URL the worker can reach](/docs/guides/self-hosting#reach-it-from-another-device) on the main server. Then open **Settings > Connections > Add machine** there. Run the generated `stage worker join` command on the worker, then run these commands there.
+
+```sh
+stage worker service start
+stage worker status
+```
+
+Look for **Online** in **Connections**. To connect a harness on the worker, follow [Multiple machines](/docs/guides/self-hosting#multiple-machines).
+
+## Set up your agent
+
+On the machine where your agent runs, choose how it reaches Stage.
+
+- **CLI** works with agents that can run shell commands. Run `stage setup` for the instructions to give your agent. Install the Stage skill with `npx skills add flexdinesh/stage -g`.
+- **MCP** gives your agent named tools. Run `stage setup mcp --claude` or `stage setup mcp --codex`. For other clients, see [MCP setup](/docs/reference/mcp#connect-a-client).
+
+Open a new agent session and ask it to list your Stage projects. If it cannot reach Stage, run `stage setup --check` on that machine.
+
+[Create your first task](/docs/guides/first-task)
+
+## Update
+
+```sh
+stage update --check
+stage update
+```
+
+The installer keeps your current mode and restarts running services. Restart a foreground server yourself. Update workers with `stage worker update`. If you installed a Linux package, use your package manager.
+
+Use `--version X.Y.Z` with the script or `stage update` to select a release. If an update fails after a database migration, check `stage service logs` before trying to roll back. [Recovery instructions](https://github.com/flexdinesh/stage/blob/main/docs/install.md#recovery)
+
+## Uninstall
+
+Run `stage uninstall` to remove the app, CLI and services. Stage keeps your [data, configuration](/docs/reference/configuration#data), backups and logs.

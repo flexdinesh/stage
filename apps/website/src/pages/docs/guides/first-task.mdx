@@ -1,0 +1,67 @@
+---
+title: Your first task
+description: Ask your agent to save a task, then run it in a new session or hand it to your own agent.
+showAskAi: false
+---
+
+# Your first task
+
+Ask your agent to check the README against the project’s test command. First you’ll save the request in Stage. Then you’ll choose who runs it.
+
+You’ll need [Stage and an agent with CLI or MCP access](/docs/install#set-up-your-agent). Open the agent in a [project](/docs/concepts/projects) that has a README.
+
+## Save the task
+
+Paste this into your agent.
+
+```text
+Use the Stage CLI or MCP to save a backlog task in this project called “Check the test command”.
+
+Ask the agent to find the test command in the project config and compare it with the README. Report any difference and cite both files. Don’t change files.
+
+Return the task link. Don’t start or claim it.
+```
+
+Open the link. You should see **Check the test command** in **Backlog**. You can still edit the prompt.
+
+## Choose who runs it
+
+### Stage
+
+Under **Who runs it**, choose **Stage**. Edit the task to select a [connected harness](/docs/concepts/connections) and its workspace, then save. Choose **Start**.
+
+Stage opens a new session in Claude Code, Codex, OpenCode or T3 Code. Follow it in **Session**. If the agent asks a question, answer there or open the harness.
+
+### My agent
+
+Choose **My agent**, then **Copy for agent**. Paste the prompt into a session with the Stage skill. For an agent without the skill, copy **Full brief** instead. Either way, the agent needs CLI or MCP access.
+
+The agent claims the task, checks the files and reports the result. It uses `stage task claim` and `stage task complete`, or `claim_task` and `report_task`. Stage records the updates without launching another session.
+
+## Check the result
+
+Open the task and look for the command and the files the agent checked. If the task shows **Done**, review the answer and choose **Complete**. If it already shows **Completed**, the result is saved.
+
+## What the agent calls
+
+The agent finds the project with `stage projects ls` or `list_projects`. It saves the task with `stage task add` or the MCP tool `create_task`. Replace `website` with your project title if you try it yourself.
+
+:::code-group
+
+```sh [CLI]
+stage task add --project website \
+  --title "Check the test command" \
+  --prompt "Compare the test command in the project config and README. Cite both files. Don’t change files."
+```
+
+```json [MCP · create_task]
+{
+  "project": "website",
+  "title": "Check the test command",
+  "prompt": "Compare the test command in the project config and README. Cite both files. Don’t change files."
+}
+```
+
+:::
+
+[Give another task this result](/docs/guides/first-tree)

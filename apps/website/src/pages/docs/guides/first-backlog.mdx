@@ -1,0 +1,46 @@
+---
+title: Your first backlog
+description: Collect independent tasks for a project and give your agent one item at a time.
+showAskAi: false
+---
+
+# Your first backlog
+
+A backlog holds work you want to keep for later. Start with two small tasks that can happen in either order.
+
+## Pick a project
+
+Open **Projects**. Choose your repository or use **New project** to create a project called **Website**. You can plan before connecting a harness.
+
+## Collect two ideas
+
+Paste this into an [agent with Stage access](/docs/install#set-up-your-agent). Replace Website with your project name.
+
+```text
+Use Stage to save two separate backlog tasks for Website.
+Set both to run by agent. Don’t start or claim them.
+
+- Check the README for broken relative links.
+- Find environment variables missing from the setup guide.
+
+Ask for a list of findings with file paths in each task.
+Return both task links.
+```
+
+The agent uses `stage task add --run-by agent` or `create_task` with `runBy` set to `agent` for each idea.
+
+To add another yourself, choose **New task**, enter the project, title and prompt, choose **Backlog**, then **Save to backlog**.
+
+## Pick up one task
+
+Select the project in the sidebar and open **Tasks**. Check that both items are in the backlog. Open one and choose **Copy for agent** under **My agent** to hand it to a specific session.
+
+If either task will do, ask the agent to take just the next ready item. Use this only when you’re ready for it to start work.
+
+```sh
+stage next --project Website --claim
+```
+
+The MCP equivalent is `claim_next` with `project` set to `Website`. The claim marks one task running. After the agent reports its result, the other task should still be waiting.
+
+[Make a check repeat on a schedule](/docs/guides/first-schedule)

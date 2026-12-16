@@ -1,66 +1,30 @@
 ---
 title: Trees
-description: A tree links tasks by needs, so each task starts only after you complete the tasks it depends on.
+description: Use dependencies to decide which tasks can start and what each task receives.
 showAskAi: false
 ---
 
 # Trees
 
-A tree is a group of tasks where a task can **need** other members. It forms a DAG (no loops) and can span projects. Trees are the only way to express dependencies in Stage, and a task is in at most one tree.
+A **tree** groups tasks that depend on each other. If “Write setup instructions” needs “Check the install command”, Stage holds the writing task until the check is **Completed**.
 
-## Needs
+## Which tasks are ready?
 
-A task becomes eligible to start when you have completed every task it needs, in Stage. A need that merely finished executing does not count: complete it, or edit the dependencies. A blocked task cannot start early.
+A task with no needs is ready first. Tasks that need the same result can run in parallel. A task with several needs waits for all of them. Closing a task without a result leaves its dependents blocked.
 
-- Tasks with no needs are **roots** and run in parallel. Chaining is always explicit: nothing adds needs for you.
-- Needs change only while a task is in the backlog.
-- Two tasks that need the same member run in parallel once it is completed.
+## Who starts the next task?
 
-## Run by
+One choice applies to the whole tree.
 
-You choose who runs a tree when you plan it: Stage or an agent. Every task in the tree follows it; a task outside a tree has its own setting.
+- **Stage** starts the ready tasks when you choose **Start ready**. It then launches dependent tasks as soon as all their needs are completed. Adding a task whose needs are already complete can start it immediately.
+- **My agent** coordinates the work. Stage marks tasks ready for the agent to claim. The agent reports each result before taking the next task.
 
-| Run by | When a task's needs are completed |
-|---|---|
-| Stage (default) | Stage launches it |
-| Agent | It becomes **ready** and you get a `ready` notification. An agent claims it through the CLI, MCP or HTTP, or you press Start |
+If review is required, a **Done** task waits for your approval. Only **Completed** releases the next task.
 
-Switch it with **Who runs it** under the tree header (Stage or My agent); run by an agent, **Copy for agent** gives you the text to paste into an agent, and **How they differ** compares the two side by side. Ready tasks Stage would start, such as backlog roots, list under Ready to start on the Dashboard and Tasks; ready tasks run by an agent list under Ready for pickup. Stage never launches a root by itself: start it, or use **Start ready** on the tree. In a tree run by Stage, a task added after its needs are already completed launches at once.
+## What carries forward?
 
-## Handoff
+Each dependent receives its prerequisites’ accepted results, including the summary and available links, branches and worktree paths. The agent can follow references back to earlier tasks and read the tree journal for shared decisions.
 
-When a task with needs starts, Stage appends one handoff block per completed need to its prompt: the cached final reply (trimmed), branch or worktree, task and journal references, and the session ID and link when available. Work carries its context forward.
+A handoff passes information. If a task needs code from a different checkout, include the commit or branch and tell the next agent how to use it.
 
-Handoff is always on, and an agent that claims a task to run it itself gets the same blocks in its brief. It reads results saved in Stage at completion, so it works with the earlier harness offline. A missing reply stays marked as missing. Task detail shows what was appended.
-
-## Stacked work
-
-Stage does not start a task from the branch of a task it needs. Each task starts where its own launch options say (the project root, or a new worktree the harness makes), and the handoff names the branch each need reported, so the agent can build on unmerged changes from there.
-
-## Running a tree with an agent
-
-An agent can run a whole tree for you. It reads the tree's brief, claims the tree so Stage launches none of its members, then claims, works and reports each member in order. Its reports complete the members and release their dependents. [Run a task itself](/docs/guides/agents#run-a-task-itself)
-
-## Editing a tree
-
-- **Remove a task**: it is spliced out and its dependents take over its needs (A → X → B becomes A → B). This can make dependents ready at once.
-- **Mark done**: you will not work on the rest. Members keep their states and nothing more starts.
-- **Archive**: close the tree. **Reopen** or **Unarchive** undoes either. A closed tree stays closed until you reopen it, and its tasks leave the Dashboard.
-- **Dissolve**: detach every task and archive the tree. Emptying a tree also archives it.
-- **Delete**: only for a tree where nothing started and nothing was recorded. It deletes its tasks.
-
-Done and archive need every member stopped first.
-
-## Building trees
-
-- From task detail: the Tree panel, or **Add to tree** (a new tree or an active one).
-- From an agent in a harness session: it creates and claims its own task, then adds dependents with needs on it ([Sessions](/docs/concepts/sessions)).
-
-The Trees page lists trees by their next step. The tree view shows members in level order as a list or a top-down graph, with a side panel for activity or the selected task's needs.
-
-## Next steps
-
-- [Build your first tree](/docs/guides/first-tree): a guided example.
-- [Agents that queue work](/docs/guides/agents#run-a-task-itself): let an agent claim and run a tree.
-- [Journals](/docs/concepts/journals): notes shared across a tree.
-- [Tasks](/docs/concepts/tasks): how completion works.
+[Create your first tree](/docs/guides/first-tree)

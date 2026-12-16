@@ -172,6 +172,14 @@ a {
 [data-v-code-container] > pre[data-v] > code > .line {
   padding-right: 3rem;
 }
+/* Agent prompts are read as prose, including on narrow screens. */
+[data-v-code-container] code[data-language="text"] > .line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-v-content] td code {
+  overflow-wrap: anywhere;
+}
 /* Code that scrolls under the pinned buttons hides behind the panel. */
 [data-v-code-container] > pre[data-v] > button:is([data-copied], [data-wrapped]) {
   background: var(--st-panel);

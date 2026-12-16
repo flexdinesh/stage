@@ -1,71 +1,24 @@
 ---
 title: Overview
-description: What Stage is, the concepts it is built on, how to pick a setup, and how it is built.
+description: Save a prompt in Stage, choose who runs it and use the result in the next task.
 showAskAi: false
 ---
 
-import { HarnessList } from '../../components/site/HarnessMark'
-
 # Overview
 
-Stage is a task manager for coding agents. It plans, queues, schedules and links tasks across Claude Code, Codex, OpenCode V2 and T3 Code. Pick a harness per task, answer supported requests in its Session tab, and accept the result in Stage to release dependent work.
+Stage is a self-hosted task manager for coding agents. Save a prompt now, run it later, and keep the result with the task.
 
-<HarnessList variant="grid" size={28} />
+[Install Stage](/docs/install) on your computer or a server. Already set up? [Create your first task](/docs/guides/first-task) from a conversation with your agent.
 
-What each harness supports, and how to connect it: [Harnesses](/docs/harnesses).
+## Who runs the work?
 
-## Concepts
+**Stage** starts a new session in Claude Code, Codex, OpenCode or T3 Code. You choose the [machine and connection](/docs/concepts/connections) and the workspace. Stage follows the session so you can see when it needs you.
 
-Stage is built around eight concepts. Read them in order for a top-down picture, or go to one when you need it.
+**My agent** lets you hand the task to an agent you already have open. It claims the task, does the work and reports back through the [CLI](/docs/reference/cli) or [MCP](/docs/reference/mcp).
 
-- **[Projects](/docs/concepts/projects)**: a Stage-owned title that groups work and points at a workspace on each connection.
-- **[Connections](/docs/concepts/connections)**: one harness (Claude Code, Codex, OpenCode or T3 Code) on one machine, where tasks run.
-- **[Tasks](/docs/concepts/tasks)**: a prompt plus where and how to run it, tracked from backlog to your completion.
-- **[Trees](/docs/concepts/trees)**: tasks linked by needs, so one starts only after you complete what it depends on.
-- **[Journals](/docs/concepts/journals)**: append-only notes and events on every task and tree, shared by you and your agents.
-- **[Schedules](/docs/concepts/schedules)**: a task template that spawns and starts a new task on a cron.
-- **[Sessions and references](/docs/concepts/sessions)**: the harness conversation behind a task, and the links that point at tasks, trees and sessions.
-- **[Machines](/docs/concepts/machines)**: the computers that run harnesses: this server, or workers joined to it.
+## What can I do next?
 
-## The data model
-
-```txt
-Stage server
-├── Project        a title, bound to a workspace on each connection
-│   └── Task       a prompt, run as a harness session
-├── Tree           tasks linked by needs (a DAG, can span projects)
-├── Schedule       spawns a new task on each cron fire
-├── Journal        append-only notes and events on every task and tree
-└── Machine        this server, or a worker
-    └── Connection a Claude Code, Codex, OpenCode or T3 harness on that machine
-```
-
-How work moves through them: [Concepts](/docs/concepts).
-
-## Pick a setup
-
-| Setup | For | Guide |
-|---|---|---|
-| Desktop app | Stage, its server and your harnesses on one machine | [Desktop app](/docs/usage/desktop) |
-| Self-hosted server | Stage on a machine you reach over HTTP from a browser or phone | [Self-hosted server](/docs/usage/server) |
-| Multiple machines | One main server, with laptops and desktops running harnesses as workers | [Multiple machines](/docs/usage/workers) |
-
-Every setup needs Linux or macOS (amd64 or arm64) and, for execution, Claude Code or Codex on your computer, or an existing OpenCode V2 or T3 Code service. Planning works without one. Details: [Install and update](/docs/reference/install).
-
-Stage starts in personal mode. Enable shared access when people need their own accounts and inboxes, in one or more isolated teams. [Shared access setup](/docs/usage/server#enable-shared-access), [Teams](/docs/guides/teams)
-
-## How it is built
-
-- **Server and CLI**: one Go binary, `stage`. `stage serve` (or `stage` with no arguments) runs the server; every other subcommand is the CLI.
-- **Storage**: one SQLite database (`stage.db`) in the server's data dir ([Configuration](/docs/reference/configuration)).
-- **Web app**: React, served by the server, installable as a PWA with Web Push.
-- **Desktop app**: the same UI in a native window, talking to this machine's server over its private socket.
-- **Harnesses**: Claude Code through the `claude` command (background sessions) and Codex through its app-server daemon, both on the machine where Stage runs or a worker; OpenCode through its V2 HTTP API; T3 through its MCP endpoint, OAuth and upload endpoints ([Harnesses](/docs/harnesses), [Connections](/docs/reference/connections)).
-- **Agent interface**: the `stage` CLI, a stdio MCP server (`stage mcp`) and an HTTP MCP endpoint (`/mcp`), all over the server's REST API ([CLI](/docs/reference/cli), [MCP tools](/docs/reference/mcp)).
-
-## Next steps
-
-- [Concepts](/docs/concepts): how the pieces fit together.
-- [Desktop app](/docs/usage/desktop): the quickest way to run Stage on one machine.
-- [Your first tree](/docs/guides/first-tree): plan and run a small chain of tasks.
-- [Agents that queue work](/docs/guides/agents): let agents create and link their own tasks.
+- [Build a backlog](/docs/guides/first-backlog) to collect ideas for a project without starting them.
+- [Create a tree](/docs/guides/first-tree) when one task needs the result of another.
+- [Set a schedule](/docs/guides/first-schedule) to create a new task every weekday.
+- [Self-host Stage](/docs/guides/self-hosting) to open it in a browser or run work on several machines.

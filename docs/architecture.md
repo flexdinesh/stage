@@ -57,21 +57,11 @@ Two homes, no shared or generated content between them:
 | --- | --- |
 | [features.md](features.md), [api.md](api.md) (tree, journal, handoff, base rules), [runtime.md](runtime.md) (machines) | `/docs`, `/docs/concepts/*` |
 | [discovery.md](discovery.md) (inventory, membership, and exact workspace selection) | `/docs/concepts/projects` |
-| [execution.md](execution.md) (session lifecycle, capabilities and placement), [api.md](api.md) (connection operations) | `/docs/concepts/sessions`, `/docs/concepts/connections`, `/docs/concepts/machines` |
-| [desktop.md](desktop.md) | `/docs/usage/desktop` |
-| [service.md](service.md), [runtime.md](runtime.md) (listeners, origin policy) | `/docs/usage/server`, `/docs/guides/phone` |
-| [service.md](service.md) (worker service), [runtime.md](runtime.md) (worker process, agent gateway, remote main server), [storage.md](storage.md) (engines), [ADR 0034](adr/0034-unattended-workers.md) (unattended workers), `examples/kubernetes/`, `examples/postgres/`, `examples/worker/` | `/docs/usage/workers` |
-| [features.md](features.md), [api.md](api.md) (MCP, tree rules) | `/docs/guides/first-tree`, `/docs/guides/agents` |
-| [features.md](features.md) (harness setup), [execution.md](execution.md) (placement, launch options, interaction, closures), [harnesses.md](harnesses.md) | `/docs/harnesses` |
-| [features.md](features.md) (Claude Code), [execution.md](execution.md#claude-code-adapter) (Claude Code adapter), [api.md](api.md) (Claude setup) | `/docs/harnesses/claude-code` |
-| [features.md](features.md) (Codex setup), [execution.md](execution.md#codex-adapter) (Codex adapter), [runtime.md](runtime.md#codex-connection), [api.md](api.md) (Codex setup) | `/docs/harnesses/codex` |
-| [features.md](features.md), [execution.md](execution.md#opencode-adapter) (OpenCode adapter), [api.md](api.md) (OpenCode setup) | `/docs/harnesses/opencode` |
-| [features.md](features.md) (T3 setup), [execution.md](execution.md#t3-adapter) (T3 adapter), [api.md](api.md) (T3 setup) | `/docs/harnesses/t3-code` |
-| [install.md](install.md), [release.md](release.md) (assets, platforms) | `/docs/reference/install` |
-| [features.md](features.md) (harness setup), [execution.md](execution.md) (placement and adapter behavior), [api.md](api.md) (connection setup) | `/docs/reference/connections` |
-| [service.md](service.md), [runtime.md](runtime.md) (listeners, data dir), [storage.md](storage.md) (engines), `.env.example` | `/docs/reference/configuration` |
-| [runtime.md](runtime.md) (origin policy, worker auth) | `/docs/reference/security` |
-| [features.md](features.md) (UI, Settings) | `/docs/reference/app` |
+| [execution.md](execution.md), [harnesses.md](harnesses.md), [api.md](api.md) (setup, sessions and placement) | `/docs/concepts/connections`, `/docs/concepts/tasks` |
+| [install.md](install.md), [release.md](release.md), [desktop.md](desktop.md) | `/docs/install` |
+| [service.md](service.md), [runtime.md](runtime.md) (browser access, origin policy and workers), [deployment examples](../examples/) | `/docs/guides/self-hosting` |
+| [features.md](features.md), [api.md](api.md) (agent workflows, dependencies, schedules) | `/docs/guides/first-task`, `/docs/guides/first-tree`, `/docs/guides/first-backlog`, `/docs/guides/first-schedule` |
+| [service.md](service.md), [runtime.md](runtime.md), [storage.md](storage.md), `.env.example` | `/docs/reference/configuration` |
 | CLI (`server/internal/cli`), [api.md](api.md) (CLI) | `/docs/reference/cli` |
 | MCP tools (`server/internal/agenttools`), [api.md](api.md) (MCP) | `/docs/reference/mcp` |
 

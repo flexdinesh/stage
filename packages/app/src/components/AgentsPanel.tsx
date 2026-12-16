@@ -10,8 +10,8 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { ChoiceList, CommandBox, CommandTabs, ExternalLink, Hint, Panel, QueryState, SubHeading } from "./ui.tsx";
 
-const AGENTS_DOCS_URL = "https://stage.hoplabs.dev/docs/guides/agents";
-const WORKERS_DOCS_URL = "https://stage.hoplabs.dev/docs/usage/workers";
+const AGENTS_DOCS_URL = "https://stage.hoplabs.dev/docs/install#set-up-your-agent";
+const WORKERS_DOCS_URL = "https://stage.hoplabs.dev/docs/guides/self-hosting#multiple-machines";
 
 type Method = "cli" | "mcp";
 
@@ -109,7 +109,7 @@ export function AgentsPanel() {
               ]}
             />
             <Hint>
-              <ExternalLink href={AGENTS_DOCS_URL}>Agents that queue work</ExternalLink>
+              <ExternalLink href={AGENTS_DOCS_URL}>Agent setup</ExternalLink>
             </Hint>
           </div>
         )}

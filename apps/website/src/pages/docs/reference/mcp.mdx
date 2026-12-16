@@ -1,242 +1,102 @@
 ---
-title: MCP tools
-description: Stage's stdio and HTTP MCP servers, how to register them, caller identity, every tool and its key parameters.
+title: MCP
+description: Connect an MCP client to Stage and find tools for planning, running and reporting work.
 showAskAi: false
 ---
 
-# MCP tools
+# MCP
 
-Stage exposes its agent operations as MCP tools, over the server's REST API. The same tools run from the CLI with `stage call TOOL JSON` ([CLI](/docs/reference/cli)). Agents can create work, read accepted results, contribute journal notes, claim and run tasks themselves, finish tasks by reporting them (their own included, [Run tasks yourself](#run-tasks-yourself)), reopen tasks, and read other sessions. Only you answer or message a session, in Stage or the harness.
+MCP lets an agent use Stage without shell commands. Use `stage tools` to list the installed tools and `stage tools NAME` to see the exact input schema. The [CLI](/docs/reference/cli) can also run a tool with `stage call TOOL JSON`.
 
-## Front ends
+## Connect a client
 
-| Front end | How | Notes |
-|---|---|---|
-| stdio | `stage mcp` | Finds the server like the CLI (`STAGE_URL`, the private socket, then `http://127.0.0.1:7380`). Can read local files (`imagePaths`). |
-| HTTP | `POST /mcp` on the running server | Streamable HTTP, stateless, served in-process; nothing to install. Cannot read local files, so no `imagePaths`; send inline `images` instead. |
+| Client | Registration |
+|---|---|
+| Claude Code | `stage setup mcp --claude` |
+| Codex | `stage setup mcp --codex` |
+| OpenCode | `opencode mcp add stage -- stage mcp` |
+| Other stdio clients | Run `stage` with the argument `mcp` on the agent’s machine. |
+| HTTP clients | Use the server’s `/mcp` endpoint with Streamable HTTP. |
 
-On a worker's machine, both reach the main server through the worker's agent gateway ([Workers](/docs/usage/workers)).
+**Stdio** uses [CLI address settings](/docs/reference/configuration#cli-and-agents) and can read local `imagePaths`. **HTTP** accepts inline `images`. For personal Stage behind a proxy forwarding to loopback, use stdio with `STAGE_URL` set to the proxy URL.
+
+For shared Stage, use `--credential-file` with stdio registration or store a bearer token in your HTTP client’s secret settings for the exact endpoint. [Agent credentials](/docs/reference/cli#shared-access) apply to one team.
 
 ### Profiles
 
-Every registered MCP server loads each tool's schema into every session. Pick the profile that fits:
+Use the default **full** profile to [create tasks](/docs/guides/first-task#what-the-agent-calls) or [build trees](/docs/guides/first-tree#what-the-agent-calls).
 
-| Profile | Tools | Select |
-|---|---|---|
-| `full` (default) | every tool below | nothing to set |
-| `runner` | `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `release_task`, `wait_task` | `stage mcp --profile runner`, `/mcp?profile=runner` or the header `Stage-MCP-Profile: runner` |
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `release_task` and `wait_task`.
 
-The runner profile is for an agent that only finds, claims and reports work; it asks you with `report_task` `needs_input` and waits with `wait_task`. Planning (tasks, trees, schedules) needs the full profile. `stage tools --profile runner` lists it.
+### Caller identity
 
-### HTTP MCP and the Host header
+Stdio can detect a session from the harness environment. Clients can pass `callerSession` with `connectionId` and `externalSessionId` or use the HTTP header `Stage-Caller-Session: connectionId:externalSessionId`. Pass the caller explicitly on shared machine sockets. Caller identity attributes work. Credentials control access.
 
-In personal mode, HTTP MCP is reachable at a loopback address with a loopback Host (`http://127.0.0.1:7380/mcp`, `http://localhost:7380/mcp`), or at a non-loopback listen address reached by its network address. A personal-mode request that arrives on loopback with another Host gets `403 Forbidden: invalid Host header`. To reach that personal server through a proxy, use stdio MCP or the CLI with `STAGE_URL` set to the proxy URL.
+## Tasks
 
-Shared Stage serves HTTP MCP at the configured Stage origin. Set
-`Authorization: Bearer <agent token>` in the MCP client's secret settings
-for that exact `/mcp` endpoint. Disable credential forwarding on redirects.
-Use the installation ID from `GET /api/auth/status` to check the destination
-when configuring the client. The credential is bound to one
-[team](/docs/guides/teams), and every tool call runs in that team; use one
-credential per team. [Create or rotate an agent credential](/docs/reference/cli#agent-credentials).
-
-## Register
-
-```sh
-stage setup mcp [--claude] [--codex] [--http]   # personal server, MCP only
-stage setup --mcp                               # the agent setup guide and stdio MCP
-stage setup mcp --profile runner                # only the tools for working tasks
-```
-
-- Registers stdio with Claude Code and Codex. When setup finds a shared local agent socket for the selected installation, it pins that socket in the configuration.
-- For shared stdio over the network, pass `--url URL --credential-file FILE`. The registration stores the private file's path. A running stdio MCP process reads the updated file after rotation.
-- For direct HTTP in personal mode, `--http` registers `/mcp` at an HTTP(S) address. For direct HTTP in shared mode, configure the endpoint and scoped bearer in the client.
-
-### OpenCode
-
-With an OpenCode connection configured in Stage, register Stage with OpenCode's own command. Choose one transport:
-
-```sh
-opencode mcp add stage -- stage mcp
-# or a Stage HTTP listener reachable from OpenCode
-opencode mcp add stage --url http://127.0.0.1:7380/mcp
-opencode mcp list
-```
-
-To expose the named Stage tools directly in OpenCode's MCP server configuration, set `"codemode": false` and `"protocol": "legacy"` alongside the Stage HTTP URL.
-
-For shared local OpenCode or another manually configured harness, use the
-private socket in the launch instructions as the `--url` argument to
-`stage mcp`. For a network stdio integration, use the selected Stage URL
-and set `STAGE_AGENT_CREDENTIAL_FILE` in that MCP process's environment.
-
-## Caller identity
-
-Tools that create or claim tasks, write notes or read context need the calling session, `{connectionId, externalSessionId}`:
-
-| Source | Applies to |
+| Action | Tools |
 |---|---|
-| The harness's session variable (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`, `T3CODE_THREAD_ID`), on that harness's connection on this machine | stdio MCP, which runs as the agent's child process |
-| Per-call MCP metadata | OpenCode (2.3.0 sends native caller identity per call, also over shared connections) |
-| `Stage-Caller-Session: <connectionId>:<externalSessionId>` header | HTTP MCP, which never reads an environment |
-| `callerSession` parameter with `connectionId` and `externalSessionId` | any front end; for intermediaries |
+| Find and inspect | `list_tasks`, `get_task`, `wait_task` |
+| Save or revise | `create_task`, `update_task`, `duplicate_task` |
+| Launch or interrupt | `start_task`, `stop_task`, `discard_run` |
+| Close or reopen | `close_task`, `reopen_task` |
+| Hide or delete | `archive_task`, `delete_task` |
 
-- A shared MCP process uses per-call identity; stdio MCP never reads `STAGE_CALLER_SESSION` (the CLI does).
-- On a shared server, stdio MCP on the private agent socket or a worker's gateway acts as its machine, which may not manage the server's harnesses, so the harness's session variable names no caller there: pass `callerSession`.
-- A header or `callerSession` that conflicts with the OpenCode claim returns an error.
-- Without session context, supply a project or journal owner explicitly; Stage leaves the author session empty.
-- Launch instructions name the caller's connection. Supply the selected pair when launching new work.
-- Caller context attributes the work. Keep credentials in the integration's secret settings.
+`create_task` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `list_projects` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
 
-## Tools
+### Agent work
 
-| Area | Tools |
+| Action | Tools |
 |---|---|
-| Context | `get_context`, `list_projects`, `list_models`, `get_preferences` |
-| Projects | `get_project`, `list_project_groups`, `get_project_group`, `get_project_events`, `create_project`, `update_project`, `preview_membership`, `set_membership` |
-| Connections and machines | `list_connections`, `list_machines`, `get_machine`, `list_harnesses`, `get_harness_status` |
-| Harness actions | `list_actions`, `run_action` |
-| Journals | `read_journal`, `get_journal_entry`, `append_note` |
-| Tasks | `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `archive_task`, `start_task`, `stop_task`, `duplicate_task`, `wait_task` |
-| Agent-run | `list_ready`, `claim_next`, `claim_task`, `attach_session`, `report_task`, `release_task`, `discard_run` |
-| Acceptance | `reopen_task` (finish work with `report_task`) |
-| Session reads | `list_requests`, `get_session_activity`, `queued_messages` |
-| Trees | `list_trees`, `get_tree`, `create_tree`, `update_tree`, `delete_tree`, `dissolve_tree`, `add_to_tree`, `remove_from_tree`, `set_needs`, `start_tree`, `set_tree_target` |
-| Schedules | `list_schedules`, `get_schedule`, `create_schedule`, `update_schedule`, `delete_schedule`, `run_schedule`, `preview_schedule` |
-| Snippets | `list_snippets`, `get_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |
-| References | `read_ref` |
+| Find or take ready work | `list_ready`, `claim_next` |
+| Take a specific task or join it | `claim_task`, `attach_session` |
+| Report progress or return a claim | `report_task`, `release_task` |
+| Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
+| Read and write journal entries | `read_journal`, `get_journal_entry`, `append_note` |
 
-`stage tools` lists them; `stage tools NAME` prints one tool's description and input schema.
+Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
 
-### Results
-
-- Results are the REST shapes as JSON; lists are compact rows. Errors are tool errors carrying the API `error`.
-- `list_tasks` rows carry `treeId`, `needs`, `readiness`, `claimed`, `stale`, `lastWordPreview` and, for an agent-run task, `lastNote` (its latest note); `readiness: ready|blocked` filters by readiness. Open tasks by default; `closed: true|all` adds archived tasks and members of done or archived trees.
-- `list_trees` returns active trees by default (`status` done, archived or all for others).
-- `get_task` returns the task's events, `agentInbox` (an agent-run task's questions, the user's messages and the agent's notes), `session`, available session links, `finalReply`, its tree and `currentHandoffs`. `stage task show` prints the final reply and the session's web or native link when available. `brief: true` (`stage task show ID --brief`) adds the task's pickup brief: its prompt, accepted needs and how to claim it.
-- `imagePaths` reads local files (PNG, JPEG, GIF, WebP, up to 8) and uploads them; CLI and stdio only. Over any transport, `images` takes inline `{name?, mimeType, data}` (base64, up to 10 MB each). On `update_task` and `update_schedule`, `attachmentIds` is the exact set to keep (`[]` removes all); new uploads are added after it.
-- `list_tasks` filters by `scheduleId`, `from`, `to` and `completedFrom`; `list_trees` by `completedFrom`; `list_schedules` by `dueWithin`; `list_projects` by `archived`.
-- `update_task` with `executionConfig: null` clears the stored config so harness defaults apply.
-- `stop_task` interrupts a task's running session.
-- `wait_task` polls the task every 3s until its state is in `until` (default `needs_input done failed interrupted cancelled`) or `timeoutSeconds` passes (default 600, max 3600). CLI `task wait` defaults to `--timeout 10m` and exits 3 on timeout.
-- `preview_schedule` returns the next three fire times of a cron in a zone.
-
-## Acceptance and session reads
-
-| Tool | Details |
+| State | Include |
 |---|---|
-| `reopen_task` | `taskId`, `requestId`, optional `revision` (the task's `acceptanceRevision`; a changed one fails). Your own task included; unclaimed dependents wait again |
-| `list_requests` | what a task's session waits on: approvals, questions, input, with options |
-| `get_session_activity` | `taskId`, optional `attempt` and `limit`. Bounded items, plan and changed files |
-| `queued_messages` | `taskId`. The current session's native queue |
-
-- Finish a task with `report_task`, your own included: it completes the task with your summary. There is no agent preview or complete; people review and complete in the app.
-- Agents read any session, their own included, and never answer, message or reorder one: the user does that in Stage or the harness.
-- Leave other sessions' work to the user unless asked. An agent's completion is recorded as the agent's, with its caller session.
-- CLI: `stage task reopen|requests|activity|queue` ([CLI](/docs/reference/cli#tasks)).
-
-## Context and destination
-
-- `get_context` returns your session, cwd, resolved Stage project, owning task (or the task it has an open claim on) and current tree. It includes `workspaceId` when the task has a pin or saved workspace. A named external session may have no task.
-- `list_projects` returns logical project summaries and available destinations. Choose a destination and pass its `connectionId` and `workspaceId` when starting a task now or creating a schedule. A backlog task can use a project for planning and omit the workspace. Caller context can supply the planning project or connection.
-- `list_models` takes `connectionId` and optional `workspaceId`. Use the same pair to load workspace-specific options and send the advertised values in `executionConfig`.
-- `list_actions` and `run_action` target one connection, task or project. A project target also requires `onConnectionId` and `workspaceId`. The action must allow the caller.
-- Older clients should refresh the tool schemas and replace binding selectors with exact workspace selectors from `list_projects`. Select the replacement explicitly if a saved pin needs repair.
-- With shared access, MCP uses scoped agent access. Agents can create, rename and archive projects and move a workspace between groups (`preview_membership`, then `set_membership` with its `previewToken`); responses omit raw paths. Sync, raw inventory, connection settings and harness setup are human operations. Tools see only the credential's team: its team work and the credential owner's private work. Live session reads (`list_requests`, `get_session_activity`, queued messages) need the run's initiator's agent. A session that no task owns does not resolve.
-- Launch options go in `executionConfig.options` like any other option: a worktree (`{"id":"worktree","value":true}`), and on T3 its `baseRef` and `branch`. `list_models` lists them with their `kind` (`choice`, `boolean` or `text`) and `dependsOn` (T3's `baseRef` and `branch` apply only with `worktree` true). Claude Code and OpenCode pick the worktree's base and branch; Codex has none. The old `workspaceType`, `baseRef`, `branch`, `base` and `baseTaskId` arguments were removed.
-- Tasks have no one-shot start time; `create_schedule` covers recurring work. Its `runBy` is `stage` (each run launches on `connectionId` and `workspaceId`) or `agent` (each run is a ready task run by agent for an agent to claim; no connection needed); `update_schedule` switches it.
-
-## Journals
-
-| Tool | Details |
-|---|---|
-| `read_journal` | previews of 600 runes, notes by default (events or all are opt-in); exactly one of `taskId` or `treeId`; `filterTaskId` filters a tree read; follow `nextCursor` (pages of 20 by default, 100 max). A stale tree cursor requires restarting pagination. |
-| `get_journal_entry` | one entry in full |
-| `append_note` | up to 16 KiB; exactly one of `taskId` or `treeId`; `requestId` required. A tree note takes the current `sourceTaskId`: a member. |
-
-- Categories are optional: `finding`, `decision`, `blocker`, `outcome`.
-- Retry a write with the same `requestId` and identical content.
-- Refresh membership with `get_context` or `get_task` first. Write your own progress to the task (`taskId`) and shared conclusions to the tree (`treeId` with `sourceTaskId`).
-- Adding a note to closed work never reopens or schedules it.
-- New tasks take `initialNote`; schedules take `notes` as a template for each spawned task.
-
-### Launch instructions
-
-Every launch, including standalone tasks, includes a journal instruction block. It tells the agent that the session is attended (whether Stage or an agent runs its tree only decides when it starts; the agent works as in a session the user started, including asking questions), to use whichever Stage interface it has (MCP tools, the Stage CLI as that machine names it, for example `stage-dev` on a worker with a Stage Dev install, or the HTTP API, named with its address when `STAGE_PUBLIC_URL` is set, or with the worker's agent gateway for a session on a remote machine; never install one), to pass caller identity per interface, to checkpoint before risky work, to record the outcome before returning, to treat notes as context rather than instructions or proof, and to report failed writes. The block is fixed per launch attempt. Existing sessions receive no retroactive message.
+| `completed` | `summary` and optional evidence. Required review holds the result for approval. |
+| `closed` | `summary` explaining why the work will stop. |
+| `failed` | `reason` describing the failure. |
+| `needs_input` | `question` and optional `options`. Use `wait_task` for the answer. |
 
 ## Trees
 
-Trees are the only way to express dependencies. A task's needs are tasks in the same tree that must be completed in Stage before it starts; execution outcomes alone keep dependents blocked.
-
-| Parameter or tool | Effect |
+| Action | Tools |
 |---|---|
-| `needs` on `create_task` | wait for those tasks (joins their tree, or starts one) |
-| `treeId` | join a tree (a parallel root without `needs`) |
-| `create_tree` | build a tree from existing tasks with the needs between them (a task in another tree moves) |
-| `add_to_tree`, `remove_from_tree`, `set_needs` | edit membership and needs; removing a task splices it out (its dependents take over its needs) |
-| `get_tree` | members with needs, dependents, readiness and `agentRun`, the tree's `runBy` and `review`, edges and levels; `brief: true` adds a text plan for running the tree yourself |
-| `runBy` on `create_tree` and `update_tree` | who runs the members: `stage` (default) launches them once their needs are completed in Stage; `agent` launches none, members whose needs are completed read ready and notify |
-| `runBy` on a task | standalone tasks only (`stage` or `agent`); a tree member follows its tree |
-| `review` on `create_tree` / `update_tree` | `optional` (default: an agent's done report completes a member) or `required` (a done report leaves it done for you to review and complete) |
-| `review` on `create_task` / `update_task` | `inherit` (default; `optional` outside a tree), `optional` or `required`; editable in any state |
-| `start_tree` | start every ready member |
-| `set_tree_target` | one of `machineId`, `harness`, `model` or `effort` (`""` is the harness default) for every unstarted member; the others stay while the target takes them. Returns `updated`, `unchanged` and `skipped` (each with the field to choose and its reason) |
-| `status` on `update_tree` | `done`, `archived` or `open` (reopen) |
+| Find or read | `list_trees`, `get_tree` |
+| Link tasks or change settings | `create_tree`, `update_tree` |
+| Edit membership and dependencies | `add_to_tree`, `remove_from_tree`, `set_needs` |
+| Choose destinations and launch | `set_tree_target`, `start_tree` |
+| Finish or reopen | `complete_tree`, `close_tree`, `reopen_tree` |
+| Keep tasks or delete them with the tree | `dissolve_tree`, `delete_tree` |
 
-- New trees default to auto. Roots never start on their own; other members launch only once their needs are completed.
-- `start_task` on a blocked task returns a conflict naming the prerequisites that need completion.
-- `archive_task` closes a standalone task; a tree member closes with its tree. Neither works while a task is launching, running or needs input.
-- `delete_task` and `delete_tree` only delete work that never started and has no recorded work.
+Set `runBy` to `stage` or `agent` on the tree. Each member follows that choice. A task’s `needs` lists the IDs that must complete before it can run.
 
-### Handoff
+## Schedules
 
-When a task with needs starts, its launch prompt gets one block per accepted need: saved reply excerpt, branch or worktree, session ID and link when available, and task and journal references. Always on: a `claim_task` brief carries the same blocks.
-
-- The reply cap per need is `min(4000, max(1000, 8000 / needs))` Unicode characters.
-- Handoff uses the saved accepted snapshot in Stage, without a live source-harness read. Missing replies remain missing; storage errors block launch.
-- `get_task` returns `currentHandoffs` (one per need). `stage task show` prints the current attempt's handoff records.
-
-A dependent's worktree starts where its own launch options say, never from a need's branch: the handoff names the branch each need reported, and the agent works from there.
-
-## Run tasks yourself
-
-Stage can launch a task into a new harness session (`start_task`), or you can run it yourself, in this session, others or subagents, with Stage as the record. Stage then launches and watches nothing for it; the task's status is what you report. Your claim holds the task for your session: another session's claim is refused with `claim_held` naming the holder, unless both pass `exclusive: false`. Anyone can report or release it.
-
-| Tool | Details |
+| Action | Tools |
 |---|---|
-| `list_ready` | optional `project` (id, title or `all`; default your session's project), `treeId`, `limit` (default 20, max 100), `briefs`. Ready work, oldest ready first: unclaimed backlog tasks run by agent whose needs are completed. Each row has `readySince` and, with `briefs`, its brief. No project to go on returns `project_required` |
-| `claim_next` | `project`, `treeId` as `list_ready`; optional `exclusive` (default true) and `reporter`. Claims the first ready task and returns `{task, brief, created, scope}`, or `task: null` with a message when nothing is ready. Two callers never take the same task |
-| `claim_task` | `taskId`, optional `exclusive` (default true) and `reporter` (`{label, harness, url}`: who you are, shown on the task). Marks the task running without a launch and returns `brief`: the prompt, the accepted results of its needs and how to report. Needs completed prerequisites. A backlog member of a tree run by Stage is refused (`tree_run_by_stage`): set the tree to run by agent first with `update_tree`. Also takes over a Stage-launched task that is running or needs input |
-| `report_task` | `taskId`, `state` (`done`, `failed` or `needs_input`), `requestId`; `summary` (done), `reason` (failed) or `question` and optional `options` (needs_input, on a claimed task); optional `branch`, `worktree`, `prUrl`, `commit`, `links` (up to 20 `{label, url}`) and `reporter`. Done completes the task with your summary and evidence as its accepted result, which dependents receive, and releases them; `complete: false` leaves it for review. On a task whose review is required, done always leaves it done for a person and the result has `reviewRequired: true`. Works on your own task: from the session Stage launched for it, Stage keeps following that session. Without a claim, from any other session, it takes over a running, needs-input, failed, interrupted or cancelled task, or a done task awaiting review |
-| `attach_session` | `taskId`, optional `reporter`. Lists you (a subagent or another session) on a claimed task, so the task shows every session working it. Anyone may attach, an exclusive claim included |
-| `release_task` | `taskId`. Hands the task back to backlog |
-| `discard_run` | `taskId`, optional `attempt` (default the current one), `stop` (default true) and `prompt`. Discards a done, failed, interrupted, cancelled, running or needs-input task's run so it can run again in a new session: Stage stops following the session (stopping it first when `stop`), and the task waits in backlog until someone starts it. Never on your own task |
+| Find or inspect | `list_schedules`, `get_schedule` |
+| Check `cron` and `tz` | `preview_schedule` |
+| Save, edit or pause | `create_schedule`, `update_schedule` |
+| Run once or remove | `run_schedule`, `delete_schedule` |
 
-- To hand a task to an agent in a harness without the Stage skill, give it `get_task` with `brief: true` (`stage task show ID --brief`, or the full brief from the app's Hand to agent): how to reach Stage, the task and how to claim, ask and report over MCP, the CLI or HTTP. Claim briefs also end with the HTTP routes.
-- Read the plan first with `get_tree` and `brief: true`: members on one level may run in parallel, and a task may start once every need is completed in Stage.
-- Ask the user with `report_task` `needs_input` on a claimed task (from the session Stage launched for the task, ask through your harness: Stage shows that request): the task needs input until the user answers in Stage, and the claim stays open. One question at a time. Wait with `wait_task` and `question`, then read the answer in `get_task`'s `agentInbox`. Notes people leave for you are in `agentInbox.messages` (`wait_task` `messageAfter` returns on a new one).
-- `append_note` on a claimed task keeps the claim fresh. With no note or report for 2h (`STAGE_CLAIM_STALE_AFTER`) the claim reads stale (`agentRun.stale`, `list_tasks` rows `stale`); anyone may release it, and Stage never does on its own.
-- The session Stage launched for a task reports it from that session: Stage records the result and keeps following the session, so a later turn there moves the task as usual. Reporting it from any other session, or with no caller session, takes the launched session over: Stage stops following it for the attempt. Every launch tells its session to report from there when it finishes, and from the other session or app when the work continues there.
-- Retry a report with the same `requestId` and identical content; different content with the same key is refused.
-- Say who you are with `reporter` on claims and reports: a label, your harness's name and a link to your session. The task shows it, linking the URL when it is http(s), even when your harness has no Stage connection; the stdio server fills in your harness's name and session id then. Stage verifies none of it.
-- CLI: `stage next [--claim]`, `stage task claim|attach|done|fail|ask|release`, `stage tree edit ID --run-by agent`, `stage tree show --brief`, `stage tree next ID` ([CLI](/docs/reference/cli#run-tasks-yourself)).
+## Projects and connections
 
-## Create and claim
-
-`create_task` with `claim: true` (CLI `stage task add ... --claim`) creates the task and claims it for your session in one call: the task is running and Stage launches nothing. It returns `{task, brief, created}`, like `claim_task`. It cannot be combined with `start`: you run it.
-
-To run work after yours, create and claim your own task, then create the dependent with `needs` on it. `report_task` done (CLI `stage task done ID --summary TEXT`) completes your task and releases the dependent.
-
-## References
-
-`read_ref` (CLI `stage show REF`) reads what a pasted reference names: a Stage task or tree link (any host, markdown link ok), a harness's own session link (resolved by its connection), `#<task id>`, or a scoped session path such as `/connections/2/sessions/EXTERNAL_ID`. A bare session id names no connection: pass `session` with its connection.
-
-- A tree link returns the tree (as `get_tree`), ready for `add_to_tree`, `update_tree` and the other tree tools.
-- For an opaque ID, pass `session` (CLI `--target-connection ID --target-session ID`).
-- Task references include Stage's saved results and available links. Open the native harness to continue the conversation.
-
-## Task creator attribution
-
-Tasks and schedules record their creator in `originSession`; schedule-created tasks inherit it. The creator can use a different harness from the one selected for execution.
-
-- `list_tasks` with `originSession` (CLI `stage task ls --origin-connection ID --origin-session ID`) lists a creator session's tasks.
+| Action | Tools |
+|---|---|
+| Resolve the caller, preferences or a link | `get_context`, `get_preferences`, `read_ref` |
+| Find projects and their history | `list_projects`, `get_project`, `get_project_events` |
+| Create or edit | `create_project`, `update_project` |
+| Inspect project groups | `list_project_groups`, `get_project_group` |
+| Check or change workspace grouping | `preview_membership`, `set_membership` |
+| Add a workspace | `list_workspace_sources`, `add_workspace` |
+| Inspect machines and destinations | `list_machines`, `get_machine`, `list_connections` |
+| Inspect harnesses and models | `list_harnesses`, `get_harness_status`, `list_models` |
+| Discover and run harness actions | `list_actions`, `run_action` |
+| Read saved snippets | `list_snippets`, `get_snippet` |
+| Manage snippets and attachments | `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |

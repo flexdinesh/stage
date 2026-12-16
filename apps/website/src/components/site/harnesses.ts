@@ -7,15 +7,15 @@ export type HarnessSlug = 'claude-code' | 'codex' | 'opencode' | 't3-code'
 export type Harness = {
   slug: HarnessSlug
   name: string
-  /** The harness's docs page on this site. */
+  /** The harness's setup section on this site. */
   href: string
 }
 
 export const harnesses: readonly Harness[] = [
-  { slug: 'claude-code', name: 'Claude Code', href: '/docs/harnesses/claude-code' },
-  { slug: 'codex', name: 'Codex', href: '/docs/harnesses/codex' },
-  { slug: 'opencode', name: 'OpenCode', href: '/docs/harnesses/opencode' },
-  { slug: 't3-code', name: 'T3 Code', href: '/docs/harnesses/t3-code' },
+  { slug: 'claude-code', name: 'Claude Code', href: '/docs/concepts/connections#claude-code' },
+  { slug: 'codex', name: 'Codex', href: '/docs/concepts/connections#codex' },
+  { slug: 'opencode', name: 'OpenCode', href: '/docs/concepts/connections#opencode' },
+  { slug: 't3-code', name: 'T3 Code', href: '/docs/concepts/connections#t3-code' },
 ]
 
 export function harness(slug: HarnessSlug): Harness {

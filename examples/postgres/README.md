@@ -5,7 +5,7 @@ on Postgres instead: the Stage image built from the repository `Dockerfile`
 (the only build with Postgres support) and a Postgres container. It is a
 starting point to adapt, not a supported deployment. Contract:
 [docs/storage.md](../../docs/storage.md#engines-and-selection). Guide:
-[Multiple machines](https://stage.hoplabs.dev/docs/usage/workers#postgres).
+[Postgres](https://stage.hoplabs.dev/docs/reference/configuration#postgres).
 
 | Service | What |
 | --- | --- |
@@ -67,10 +67,10 @@ empty): [cutover and rollback](../../docs/storage.md#cutover).
 
 This example runs personal Stage, published on host loopback. To reach it
 outside a trusted network, put an authenticating HTTPS proxy in front.
-[Proxy settings](https://stage.hoplabs.dev/docs/usage/workers#auth-proxy)
+[Proxy settings](https://stage.hoplabs.dev/docs/guides/self-hosting#auth-proxy)
 
 For shared access, change the Stage listener inside its container to
 loopback, put the proxy in the same network namespace and publish only
 the proxy. Enable `STAGE_MULTI_USER=1` and set the canonical HTTPS
 `STAGE_PUBLIC_URL`. The Postgres connection remains on a private network.
-[Shared container setup](https://stage.hoplabs.dev/docs/usage/server#shared-access-in-a-container)
+[Shared container setup](https://stage.hoplabs.dev/docs/guides/self-hosting#enable-shared-access)

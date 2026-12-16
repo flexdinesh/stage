@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://stage.hoplabs.dev/docs/harnesses/claude-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/claude-code-dark.svg"><img src="apps/website/public/harnesses/claude-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Claude&nbsp;Code</a>
+  <a href="https://stage.hoplabs.dev/docs/concepts/connections#claude-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/claude-code-dark.svg"><img src="apps/website/public/harnesses/claude-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Claude&nbsp;Code</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://stage.hoplabs.dev/docs/harnesses/codex"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/codex-dark.svg"><img src="apps/website/public/harnesses/codex-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Codex</a>
+  <a href="https://stage.hoplabs.dev/docs/concepts/connections#codex"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/codex-dark.svg"><img src="apps/website/public/harnesses/codex-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;Codex</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://stage.hoplabs.dev/docs/harnesses/opencode"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/opencode-dark.svg"><img src="apps/website/public/harnesses/opencode-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;OpenCode</a>
+  <a href="https://stage.hoplabs.dev/docs/concepts/connections#opencode"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/opencode-dark.svg"><img src="apps/website/public/harnesses/opencode-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;OpenCode</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://stage.hoplabs.dev/docs/harnesses/t3-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/t3-code-dark.svg"><img src="apps/website/public/harnesses/t3-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;T3&nbsp;Code</a>
+  <a href="https://stage.hoplabs.dev/docs/concepts/connections#t3-code"><picture><source media="(prefers-color-scheme: dark)" srcset="apps/website/public/harnesses/t3-code-dark.svg"><img src="apps/website/public/harnesses/t3-code-light.svg" width="20" height="20" alt="" valign="middle"></picture>&nbsp;T3&nbsp;Code</a>
 </p>
 
 <p align="center">
@@ -57,11 +57,11 @@ curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/insta
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless  # CLI/server only
 ```
 
-Then open Settings > Connections and connect the harnesses you use: Claude Code and Codex where Stage or a worker runs, an OpenCode V2 service, a paired T3 Code. Setup per harness: [Harnesses](https://stage.hoplabs.dev/docs/harnesses). `stage update` installs the latest release, `stage update --check` compares versions, and `stage uninstall` removes stage and keeps your data. Headless: `stage service start` runs the server as a per-user service. Guide: [Install and update](https://stage.hoplabs.dev/docs/reference/install).
+Then open Settings > Connections and connect the harnesses you use: Claude Code and Codex where Stage or a worker runs, an OpenCode V2 service, a paired T3 Code. Setup per harness: [Machines and connections](https://stage.hoplabs.dev/docs/concepts/connections). `stage update` installs the latest release, `stage update --check` compares versions, and `stage uninstall` removes stage and keeps your data. A fresh headless install starts the per-user service unless you pass `--no-service`. Guide: [Install and update](https://stage.hoplabs.dev/docs/install).
 
 ## Share a Stage server
 
-Stage starts in personal mode. Anyone who can reach a personal listener on your trusted network can operate it. To share one server with named accounts in isolated teams, set `STAGE_MULTI_USER=1` and put Stage behind HTTPS with a private upstream. The first admin claims the installation, becoming instance admin and admin of the default team, then invites people. Work is Team or Private, each machine belongs to the person who paired it and is shared deliberately, and a run's live session stays with whoever started it. [Set up shared access](https://stage.hoplabs.dev/docs/usage/server#enable-shared-access) · [Teams](https://stage.hoplabs.dev/docs/guides/teams)
+Stage starts in personal mode. Anyone who can reach a personal listener on your trusted network can operate it. To share one server with named accounts in isolated teams, set `STAGE_MULTI_USER=1` and put Stage behind HTTPS with a private upstream. The first admin claims the installation, becoming instance admin and admin of the default team, then invites people. Work is Team or Private, each machine belongs to the person who paired it and is shared deliberately, and a run's live session stays with whoever started it. [Set up shared access](https://stage.hoplabs.dev/docs/guides/self-hosting#enable-shared-access)
 
 ## For agents
 
@@ -82,7 +82,7 @@ stage task add --title "Plan auth" --claim                                  # th
 stage task add --title "Deploy" --prompt-file deploy.md --needs 44         # runs after you report #44 done
 ```
 
-Per-harness setup and the full tool list: [Agents that queue work](https://stage.hoplabs.dev/docs/guides/agents), [MCP tools](https://stage.hoplabs.dev/docs/reference/mcp).
+Per-harness setup and the full tool list: [Agent setup](https://stage.hoplabs.dev/docs/install#set-up-your-agent), [MCP tools](https://stage.hoplabs.dev/docs/reference/mcp).
 
 ## HTTPS and push notifications
 
@@ -92,7 +92,7 @@ Push notifications and installing the PWA need a secure context. `http://localho
 tailscale serve --bg http://127.0.0.1:7380    # https://<machine>.<tailnet>.ts.net, tailnet only
 ```
 
-or Caddy (`reverse_proxy 127.0.0.1:7380`) with a real or mkcert certificate. Add that HTTPS origin to `STAGE_PUBLIC_URL` or `STAGE_ALLOWED_ORIGINS`, or stage answers `403 host … not allowed`. Then open the URL, add it to the Home Screen (iOS 16.4+) or Dock (macOS Safari), and enable Settings, Notifications. Full setup, proxy streaming settings and the security model: [Self-hosted server](https://stage.hoplabs.dev/docs/usage/server#https-and-push-notifications).
+or Caddy (`reverse_proxy 127.0.0.1:7380`) with a real or mkcert certificate. Add that HTTPS origin to `STAGE_PUBLIC_URL` or `STAGE_ALLOWED_ORIGINS`, or stage answers `403 host … not allowed`. Then open the URL, add it to the Home Screen (iOS 16.4+) or Dock (macOS Safari), and enable Settings, Notifications. Full setup, proxy streaming settings and the security model: [Self-hosted server](https://stage.hoplabs.dev/docs/guides/self-hosting#notifications).
 
 ## Docs
 

@@ -1,78 +1,37 @@
 ---
 title: Tasks
-description: A task is one prompt and where to run it, tracked through execution and then completed by you.
+description: Understand a saved prompt, who runs it and when its result is ready to use.
 showAskAi: false
 ---
 
 # Tasks
 
-A task is one unit of agent work: a prompt, plus where and how to run it. Stage launches it as a [session](/docs/concepts/sessions) on a [connection](/docs/concepts/connections), follows its state, and waits for you to complete it.
+A **task** is a prompt you want an agent to carry out. For example, “Find the command that runs this project’s tests and check it against the README.”
 
-## What a task holds
+Save it in a [project](/docs/concepts/projects) to work on later. It stays in the **backlog** until someone starts or claims it.
 
-- **Prompt**, and optional images (PNG, JPEG, GIF or WebP, up to 8 of 10 MB each). Images go with the prompt on every launch, to Claude Code, Codex and T3 Code.
-- **Project, connection and workspace.** Select a connection and an exact workspace before launching. Backlog planning can save with project context and no workspace. Task detail shows the workspace that the launch used.
-- **Options** the harness declares: model and its options, and launch options such as a new worktree (with a base ref and branch on T3). Stage passes them on; the harness makes the worktree.
-- An optional **initial note** for its [journal](/docs/concepts/journals).
-- On a shared server, a **visibility** chosen at creation: **Team** (every member of the [team](/docs/guides/teams) sees and edits it) or **Private** (only you and your agents). A tree member takes its tree's visibility.
+## Who runs it
 
-Save it to the backlog to plan, or start it right away. A backlog task is fully editable; once it has launched, only its title changes.
+- **Stage** opens a new session on the selected [connection](/docs/concepts/connections) in the workspace you chose. The **Session** tab shows activity and supported questions or approvals. Open the harness for the full conversation.
+- **My agent** works in a session you choose. It claims the task and sends updates to Stage. Stage knows what the agent reports.
 
-## Execution states
+## Progress and results
 
-Stage mirrors what the session is doing:
-
-| State | Meaning |
+| State | What happens next |
 |---|---|
-| Backlog | Not started |
-| Launch unconfirmed | Stage sent the launch but has not confirmed it. It reconciles automatically, reusing the same attempt. |
-| Running | The agent is working |
-| Needs input | The agent asked a question or needs an approval. Answer in the harness. |
-| Done | Execution finished. It awaits your review. |
-| Failed | Execution failed |
-| Interrupted | Execution stopped before finishing |
-| Cancelled | Execution was cancelled |
+| Running | The agent is working. |
+| Needs input | Answer in Stage when available, or open the harness. |
+| Done | The run ended. Review the result and complete the task. |
+| Completed | The accepted result is available to dependent tasks. |
+| Failed, interrupted or cancelled | Inspect the last attempt before trying again. |
+| Closed | Work stopped without an accepted result. Dependents stay blocked. |
 
-Losing the connection keeps the last known state.
+By default, an agent can complete its own task by reporting a result. Require review if you want to approve it first. A connection can also complete successful runs when you archive, remove or settle the session in the harness.
 
-## Completion is yours
+## Notes and links
 
-Execution finishing is not the same as the work being accepted. You complete a task in Stage:
+The **journal** keeps notes and events across attempts. Use it to record a decision or a blocker. Put the final summary and links in the completion report so the next task receives them.
 
-- Pick **Completed** in the task's State picker, or **Review** on a finished row. A review shows the cached final reply, links and which dependents it would release, with an optional acceptance note.
-- Active work must stop first. Any stopped task can be completed, including a failed one.
-- Moving a completed task back (State picker, **Change state**) keeps its accepted-result history and blocks dependents that have not started yet.
-- Later harness activity never revokes your acceptance.
-- Agents report their own outcome in notes. When asked, an agent can complete or reopen another task after the same review, never its own.
+Paste a task link into your agent or use `stage show '#42'` to look up task 42. A task keeps its own history even if you start a new session.
 
-A connection with auto-complete on can also complete a successful run for you ([Connections](/docs/concepts/connections)). In a [tree](/docs/concepts/trees), completion is what releases the next tasks.
-
-## Run it again
-
-To throw a run away and run the task again in a new session, pick **backlog** in its State picker ("discard this run"). It works on a task that is done, failed, interrupted, cancelled, running or waiting for input, and not completed or claimed.
-
-- The run is discarded. Stage stops following its session; the harness keeps it, and Stage deletes nothing.
-- A running session is stopped first when its harness can stop it. Untick **Stop the session** to leave it running, unwatched.
-- The discarded attempt stays readable under Session attempts. Notes, tree position and dependents stay.
-- Prompt and settings unlock. You can edit the prompt in the same drawer.
-- Nothing starts until you press **Start**, which runs the next attempt. Until then the task never launches on its own and never reads ready.
-- A late report from the discarded session is kept as a note and changes nothing.
-
-## Actions
-
-- **Start**: from backlog, or a fresh attempt after failed, interrupted or cancelled.
-- **Stop**: interrupt the session.
-- **Duplicate**: a new backlog task with the same config and images, without notes or tree.
-- **Archive**: close a standalone task. A tree member closes with its tree.
-- **Delete**: only for a task that never started and has no recorded work. Archive recorded work instead.
-- **Session** shows requests, messaging and recent activity where the connection supports them. Use **Open** or **Copy resume command** for the full conversation or requests that need the harness's own controls.
-
-## Notifications
-
-Needs input, failed, ready and completed (by the harness or an agent, never by you) send a notification, as do a completed tree and a skipped scheduled run: an inbox entry and toast in the app, Web Push on an installed web app, native notifications in the desktop app. One filter in Settings chooses which events notify, on every device. See [App reference](/docs/reference/app) and [Use Stage on your phone](/docs/guides/phone).
-
-## Next steps
-
-- [Trees](/docs/concepts/trees): make tasks wait on each other.
-- [Sessions and references](/docs/concepts/sessions): the conversation behind a task.
-- [Schedules](/docs/concepts/schedules): start tasks on a timer.
+[Create your first task](/docs/guides/first-task)

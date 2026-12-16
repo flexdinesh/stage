@@ -1,4 +1,4 @@
-import { harness, harnesses, type HarnessSlug } from './harnesses'
+import { harnesses, type HarnessSlug } from './harnesses'
 import './harness-mark.css'
 
 /**
@@ -14,28 +14,10 @@ export function HarnessMark({ slug, size = 16, label }: { slug: HarnessSlug; siz
   )
 }
 
-/** A harness's mark and name, for prose and table cells. */
-export function Harness({ slug, link = false }: { slug: HarnessSlug; link?: boolean }) {
-  const h = harness(slug)
-  const body = (
-    <>
-      <HarnessMark slug={slug} size={14} />
-      <span>{h.name}</span>
-    </>
-  )
-  return link ? (
-    <a className="harness-name" href={h.href}>
-      {body}
-    </a>
-  ) : (
-    <span className="harness-name">{body}</span>
-  )
-}
-
-/** Every harness as a linked mark and name, in the site's order. `variant="grid"` lays them out as docs cards. */
-export function HarnessList({ variant = 'row', size = 20 }: { variant?: 'row' | 'grid'; size?: number }) {
+/** Every harness as a linked mark and name, in the site's order. */
+export function HarnessList({ size = 20 }: { size?: number }) {
   return (
-    <ul className={`harness-list harness-list--${variant}`} aria-label="Supported harnesses">
+    <ul className="harness-list" aria-label="Supported harnesses">
       {harnesses.map((h) => (
         <li key={h.slug}>
           <a href={h.href}>
