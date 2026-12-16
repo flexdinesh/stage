@@ -1295,7 +1295,6 @@ interface TaskSessionState {
   /** Last observed harness title, omitted when unknown or private. */
   title?: string;
   attempt: number;
-  session: SessionRef;
   current: boolean;
   state: string;
   stateReason: string;
@@ -1306,6 +1305,8 @@ interface TaskSessionState {
 }
 
 export interface TaskSessionSummary extends TaskSessionState {
+  /** Private attempts expose progress without a session reference. */
+  session?: SessionRef;
   recordedAt: string;
 }
 
@@ -1318,6 +1319,7 @@ interface TaskReply {
 }
 
 export interface TaskSessionSnapshot extends TaskSessionState {
+  session: SessionRef;
   reply: TaskReply | null;
   usage: Usage | null;
   facts: HarnessFact[];

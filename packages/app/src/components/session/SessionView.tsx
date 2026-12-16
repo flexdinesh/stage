@@ -83,7 +83,7 @@ export function SessionView({ task, attempt }: { task: TaskDetail; attempt?: num
 function PrivateSessionView({ task, attempt, current }: { task: TaskDetail; attempt: number | undefined; current: boolean }) {
   const harnesses = useHarnesses();
   const summary = current ? task.sessions.find((session) => session.current) : task.sessions.find((session) => session.attempt === attempt);
-  const kind = current ? task.harness : harnesses.connection(summary?.session.connectionId ?? task.connectionId)?.harness ?? task.harness;
+  const kind = current ? task.harness : harnesses.connection(summary?.session?.connectionId ?? task.connectionId)?.harness ?? task.harness;
   const harness = harnesses.kindName(kind);
   const state = current ? summary?.state || task.state : summary?.state;
   const discarded = current && task.session === null && task.runDiscardedAt !== null;
