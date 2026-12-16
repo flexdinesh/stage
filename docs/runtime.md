@@ -903,7 +903,7 @@ authenticating HTTPS proxy, and workers on the machines that run harnesses
 ([ADR 0002](adr/0002-machines-and-workers.md)). Examples:
 `examples/kubernetes/` (SQLite), `examples/postgres/` (compose, Postgres),
 `examples/worker/` (unattended workers with an enrollment key).
-User guide: website `/docs/usage/workers` (Multiple machines).
+User guide: website `/docs/guides/self-hosting#multiple-machines` (Multiple machines).
 
 **Main server.**
 

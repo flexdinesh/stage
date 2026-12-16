@@ -2,7 +2,7 @@
 
 A minimal example for running the Stage main server in a cluster, with
 workers on laptops dialing in. It is a starting point to adapt, not a
-supported chart. Guide: [Multiple machines](https://stage.hoplabs.dev/docs/usage/workers).
+supported chart. Guide: [Multiple machines](https://stage.hoplabs.dev/docs/guides/self-hosting#multiple-machines).
 Contract: [docs/runtime.md](../../docs/runtime.md#remote-main-server-and-workers).
 
 | File | What |

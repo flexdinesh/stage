@@ -1,332 +1,177 @@
 ---
 title: CLI
-description: The stage command groups, their key flags, how the CLI finds a server and its caller, output modes and exit codes.
+description: Find Stage commands for projects, tasks, trees, schedules, agents, servers and workers.
 showAskAi: false
 ---
 
 # CLI
 
-`stage` is one binary: `stage serve` (or `stage` with no arguments) runs the server, and every other subcommand is the CLI. The desktop app and the headless install both put it in `~/.local/bin`. This page groups the commands; `stage help` lists every flag.
+Run `stage help` for command syntax and flags, `stage guide` for agent instructions or `stage status` to check the server. Use `--json` for scripts. [Try your first task](/docs/guides/first-task#what-the-agent-calls).
 
-Coding agents with a shell use the CLI by default: it costs no context until used, while a registered MCP server loads every tool schema into every session ([Agents](/docs/guides/agents)).
+## Projects and workspaces
+
+| Command | Purpose |
+|---|---|
+| `stage context` | Show the calling session, project, task and tree. |
+| `stage show REF` | Resolve a Stage link, session link or quoted task number. |
+| `stage projects ls` | Find projects, connection IDs and workspace IDs. |
+| `stage projects add --title T` | Create an empty project. |
+| `stage projects edit ID` | Change `--title` or `--archived`. |
+| `stage models ls --connection ID` | List models and launch options. Add `--workspace-id` to narrow the list. |
+| `stage workspaces sources --connection ID` | List ways to add a workspace. |
+| `stage workspaces add --connection ID --source S` | Ask the harness to add one. Supply `--input` as JSON when needed. |
+| `stage action ls TARGET` | List harness actions on a connection, task or workspace. |
+| `stage action run ACTION_ID TARGET` | Run an action with its declared input and confirmation. |
 
 ## Tasks
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage task ls [--project P] [--state S,..] [--readiness ready\|blocked] [-q TEXT] [--closed true\|all] [--limit N]` | list tasks; open tasks by default. An agent's claim shows as `(agent)`, `(agent, stale)` once it has had no note or report for 2h |
-| `stage task show ID [--brief]` | a task with its final reply, available session link, launch options and handoff; an agent-run task's last note; `--brief` prints its pickup brief (how to reach Stage, prompt, accepted needs, how to claim and report it), self-contained for any agent |
-| `stage task add --title T --prompt TEXT\|- [config]` | create a task, saved to backlog unless `--start` |
-| `stage task edit ID [config]` | edit a task; outside backlog only the title changes |
-| `stage task needs ID [NEED...]` | replace a backlog task's needs (none clears them) |
-| `stage task start\|stop\|dup ID` | start in a new harness session (requires completed prerequisites), stop, duplicate |
-| `stage task rm ID` | delete a task that never started and has no recorded work |
-| `stage task archive ID [--undo]` | archive a standalone task (`--undo` unarchives) |
-| `stage task wait ID [--until S,..] [--timeout 10m] [--question QID] [--message-after NOTE]` | wait for a state, an answer to question QID, or a message newer than NOTE; exit 3 on timeout |
-| `stage task notes ID ...` | the task's journal ([Journals](#journals)) |
-| `stage task reopen ID [--revision N] [--request-id KEY]` | reopen a completed task, your own included; `--revision` refuses it if the acceptance changed |
-| `stage task requests ID` | what the task's session waits on (you answer it in Stage or the harness) |
-| `stage task activity ID [--attempt N] [--limit N]` | read recent activity from the current session or an earlier attempt |
-| `stage task queue ID` | list native queued messages |
+| `stage task ls` | List open tasks. Filter by `--project`, `--state`, `--readiness`, `--finished` or `-q`. |
+| `stage task show ID` | Read a task. Add `--brief` for pickup instructions. |
+| `stage task add --title T --prompt TEXT` | Save to backlog. Add `--start` to launch or `--claim` to take it yourself. |
+| `stage task edit ID` | Change a backlog task. Use `--no-connection` to clear its harness. |
+| `stage task needs ID [NEED...]` | Replace dependencies. Omit needs to clear them. |
+| `stage task start ID` / `stop ID` | Launch a new session or interrupt it. |
+| `stage task dup ID` / `rm ID` | Duplicate a task or delete one that never ran. |
+| `stage task discard-run ID` | Reset to backlog. Use `--no-stop` to leave the old session running. |
+| `stage task archive ID` | Hide a standalone task. Reverse with `--undo`. |
+| `stage task reopen ID` | Reopen completed or closed work. |
+| `stage task requests ID` / `activity ID` / `queue ID` | Read pending requests, recent activity or queued messages. |
+| `stage task wait ID` | Wait for `--until` states, `--question` or `--message-after`. Timeout exits 3. |
 
-Agents read sessions and never answer, message or reorder one. Finish a task with `task done` (below), your own included.
+### Task options
 
-### Run tasks yourself
+- **Destination** uses `--project` for planning or `--connection` and `--workspace-id` for a launch. Set model and harness options with `--execution-config JSON`.
+- **Input** accepts `--prompt -` for stdin, `--prompt-file PATH`, repeatable `--image PATH` and `--initial-note TEXT`.
+- **Dependencies** use `--tree ID` or `--needs ID,..`. A member follows its tree’s `--run-by stage` or `--run-by agent`. Use `--review required` to hold results for review.
+- **Creator** filters on `task ls` use `--origin-connection` and `--origin-session` together.
 
-Run a task in this session, others or subagents instead of having Stage launch it. Stage launches and watches nothing for it; its status is what you report.
+### Agent work
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage next [--project P\|--all] [--tree ID] [--limit N]` | ready work: unclaimed backlog tasks run by agent whose needs are completed, oldest ready first, in this session's project unless scoped. With no project to go on it asks for `--project`, `--all` or `--tree` |
-| `stage next --claim [--shared] [scope]` | claim the first ready task and print its brief. Two agents never take the same task. Prints a message and exits 0 when nothing is ready |
-| `stage task claim ID [--shared] [--as LABEL] [--harness NAME] [--session-url URL]` | mark the task running without a launch and print its brief (prompt, accepted needs, how to report). `--as`, `--harness` and `--session-url` say who you are on the task (also on `done`, `fail`, `ask`, `attach`, `task add --claim` and `next --claim`); without them, a harness Stage has no connection for is named with its session id. The claim holds the task for your session: another session's claim is refused with who holds it, unless both claims are `--shared`. A backlog member of a tree run by Stage is refused: run `stage tree edit TREE --run-by agent` first |
-| `stage task attach ID` | list yourself (a subagent or another session) on a claimed task |
-| `stage task done ID --summary TEXT\|- [--summary-file F] [--branch B] [--worktree W] [--pr URL] [--commit SHA] [--link LABEL=URL]... [--no-complete] [--request-id KEY]` | report it done; completes it with the summary and evidence as its accepted result and releases dependents, unless `--no-complete` or the task's review is required (then it stays done for you to complete) |
-| `stage task fail ID --reason TEXT\|- [--request-id KEY]` | report it failed |
-| `stage task ask ID --question TEXT\|- [--option O]... [--wait] [--timeout 1h] [--request-id KEY]` | ask the user: the task needs input until they answer in Stage, the claim stays open; `--wait` waits and prints the answer (exit 3 on timeout). One question at a time |
-| `stage task release ID` | hand it back unfinished (back to backlog). Anyone may release a claim, for example a stale one that was abandoned |
-| `stage task discard-run ID [--no-stop] [--prompt TEXT\|-] [--attempt N]` | discard a task's run to run it again in a new session: back to backlog, Stage stops following its session (stopping it first unless `--no-stop`), held until someone starts it. Never on your own task |
+| `stage next` | List ready agent work. Scope with `--project`, `--tree` or `--all`. |
+| `stage next --claim` | Take the oldest ready task and read its brief. |
+| `stage task claim ID` | Take one task. Claims are exclusive unless shared with `--shared`. |
+| `stage task attach ID` | Identify another session working on a claimed task. |
+| `stage task ask ID --question TEXT` | Ask for input. Repeat `--option` for choices. Use `--wait` for the answer. |
+| `stage task complete ID --summary TEXT` | Report the result. Add `--no-complete` to leave it for review. |
+| `stage task close ID --reason TEXT` | End work without releasing dependents. |
+| `stage task fail ID --reason TEXT` | Record a failure. |
+| `stage task release ID` | Return an unfinished claim to backlog. |
 
-`done` and `fail` also work without a claim on a task that is running, needs input, failed, interrupted, cancelled or done (awaiting review): they take it over, and Stage stops following a session it launched. They are how an agent finishes a task, its own included. Without `--request-id` the CLI derives the key from the task and report, so rerunning the same command is safe.
-
-### Task flags
-
-| Flag | Meaning |
-|---|---|
-| `--project P` | project id or title |
-| `--connection ID` | the connection that owns the selected workspace |
-| `--workspace-id ID` | exact workspace on that connection, from `stage projects ls`. An empty value clears the pin on an untimed backlog task edit |
-| `--execution-config JSON` | harness options advertised by `stage models ls`, launch options included (a worktree, and on T3 its `baseRef` and `branch`). `--workspace`, `--base-ref`, `--branch`, `--base` and `--base-task` were removed |
-| `--prompt-file PATH`, `--prompt -` | read the prompt from a file or stdin |
-| `--image PATH...` | attach local images (PNG, JPEG, GIF, WebP, up to 8) |
-| `--needs ID,..` | wait for completion of those tasks (joins their tree, or starts one) |
-| `--tree ID` | join a tree (a parallel root unless `--needs`) |
-| `--run-by stage\|agent` | who runs a standalone task; a tree member follows its tree |
-| `--review optional\|required\|inherit` | whether an agent's done report completes the task or leaves it for your review; `inherit` (default) follows the tree (`task edit --review` works in any state) |
-| `--start` | launch now |
-| `--claim [--shared]` | create it and claim it for yourself: running, no launch; prints its brief. Not with `--start` |
-| `--initial-note TEXT` | first journal note |
-| `--origin-connection ID --origin-session ID` | on `task ls`: tasks a session created |
-
-Use `stage projects ls --json` to select a matching connection and
-workspace. Pass both flags for immediate starts and schedule creation. A
-backlog task can use `--connection ID --project P`
-and omit the workspace. When upgrading scripts, replace `--binding` with
-`--workspace-id` and pass the workspace's connection. Use Projects in the
-app to move or separate workspaces previously managed by `projects merge`
-or `projects split`.
+Attach evidence with `--branch`, `--worktree`, `--pr`, `--commit` or `--link LABEL=URL`. Use `--as`, `--harness` and `--session-url` to identify the reporter. Reuse a `--request-id` only when retrying the same report.
 
 ## Trees
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage tree ls [--status active\|done\|archived\|all] [--all] [--project P]` | list trees; active by default |
-| `stage tree show ID [--brief]` | levels, states, needs, readiness; `--brief` adds the plan for running it yourself (order, prompts, accepted results) |
-| `stage tree new --title T [--run-by stage\|agent] [--review optional\|required] ID[:NEED,..]...` | build a tree from existing tasks |
-| `stage tree add TREE_ID TASK_ID [--needs ID,..]` | add a task (a task in another tree moves) |
-| `stage tree rm TASK_ID` | take a task out of its tree (dependents take its needs) |
-| `stage tree edit ID [--title T] [--run-by stage\|agent] [--review optional\|required]` | rename, or set who runs its members (agent: Stage launches none on its own) or their review |
-| `stage tree next ID` | the tree's ready members with their briefs, for an agent running the tree |
-| `stage tree start ID` | start every ready member |
-| `stage tree target ID [--machine ID\|LABEL] [--harness KIND] [--model M] [--effort E]` | change where every unstarted member runs, one setting at a time; the others stay where the target takes them, and members it can't complete are listed with what to choose |
-| `stage tree done\|archive ID [--undo]` | mark done or archive (`--undo` reopens) |
-| `stage tree rm-tree ID` | delete a tree and its tasks (none started) |
-| `stage tree notes ID ...` | the tree's journal ([Journals](#journals)) |
+| `stage tree ls` | Filter by `--project` or `--status`. |
+| `stage tree show ID` | Inspect dependencies and states. Add `--brief` for the full plan. |
+| `stage tree new --title T ID[:NEED,..]...` | [Link existing tasks](/docs/guides/first-tree#what-the-agent-calls). |
+| `stage tree add TREE_ID TASK_ID` | Add or move a member. Set `--needs` for dependencies. |
+| `stage tree rm TASK_ID` | Detach a member. Its dependents inherit its needs. |
+| `stage tree edit ID` | Change `--title`, `--run-by` or `--review`. |
+| `stage tree next ID` / `start ID` | Read ready briefs or launch ready members. |
+| `stage tree target ID` | Change `--machine`, `--harness`, `--model` or `--effort` for unstarted tasks. |
+| `stage tree complete ID` / `close ID --reason TEXT` | Finish the tree. Remaining unfinished members close. |
+| `stage tree reopen ID` | Reopen the tree and members closed with it. |
+| `stage tree archive ID` | Hide the tree. Reverse with `--undo`. |
+| `stage tree dissolve ID` | Keep tasks, remove dependencies and archive the tree. |
+| `stage tree rm-tree ID` | Delete a tree and its tasks before any start. |
 
-## Journals
+### Journals
 
-| Command | Does |
-|---|---|
-| `stage task\|tree notes ID [list] [--kind notes\|events\|all] [--category C] [--q TEXT] [--cursor C] [--limit N]` | read entries; a tree read takes `--task ID` to filter |
-| `stage task\|tree notes ID add --text TEXT [--category C] [--request-id KEY]` | append a note; `--text -` reads stdin; a tree note takes `--source-task ID` |
-| `stage task\|tree notes ID get ENTRY_ID` | one entry in full |
-
-Categories are optional: `finding`, `decision`, `blocker`, `outcome`. The CLI generates a request id when you omit one.
+Use `stage task notes ID` or `stage tree notes ID` with `list`, `get ENTRY_ID` or `add --text TEXT`. Add `--source-task ID` to attribute a tree note. Filter by `--kind`, `--category` or `--q`.
 
 ## Schedules
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage schedule ls [--project P]` | list schedules |
-| `stage schedule show ID` | a schedule with its recent runs |
-| `stage schedule add --title T --prompt TEXT --cron CRON --tz ZONE [config] [--paused] [--notes TEXT] [--run-by stage\|agent]` | create a schedule; `--notes` is a template for each spawned task's note; `--run-by agent` spawns each run for an agent to claim (no connection needed) |
-| `stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage\|agent]` | edit it |
-| `stage schedule rm\|run\|pause\|resume ID` | delete (spawned tasks stay), run now, pause, resume |
-| `stage schedule preview --cron CRON --tz ZONE` | the next three fire times |
+| `stage schedule ls` / `show ID` | List schedules or inspect one and its runs. |
+| `stage schedule preview --cron CRON --tz ZONE` | Check the next three times. |
+| `stage schedule add --title T --cron CRON --tz ZONE` | Save a template with task options, `--notes` or `--paused`. |
+| `stage schedule edit ID` | Change future runs. |
+| `stage schedule pause ID` / `resume ID` | Stop or resume recurring runs. |
+| `stage schedule run ID` / `rm ID` | Create a task now or remove the schedule. Existing tasks stay. |
 
-## Sessions, context and lookup
+## Agent setup and tools
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage show REF` | what a Stage link, a harness session link, `#ID` or a scoped session path names; `--target-connection ID --target-session ID` names a session by id |
-| `stage context` | your session, cwd, resolved project, owning task and tree |
-| `stage projects ls [--json]` | logical projects, connections and exact workspace selectors |
-| `stage projects add --title T` | create an empty project |
-| `stage projects edit ID [--title T] [--archived true\|false]` | rename, archive or unarchive; omitted flags keep their value |
-| `stage models ls --connection ID [--workspace-id ID]` | models, agents and options for a connection or an exact workspace |
-| `stage action ls\|run` | declared harness actions. For a project workspace, pass `--project ID --on-connection ID --workspace-id ID` |
+| `stage setup` | Print [agent setup](/docs/install#set-up-your-agent). Select `--claude`, `--codex` or `--opencode`. |
+| `stage setup --check` | Check the CLI, server, caller and MCP. |
+| `stage setup mcp` | Register MCP. `stage setup --mcp` also prints setup instructions. |
+| `stage mcp` | Serve [MCP](/docs/reference/mcp) over stdio. |
+| `stage tools [NAME]` | List tools or inspect an input schema. |
+| `stage call TOOL JSON` | Call a tool. Use `-` to read JSON from stdin. |
 
-## Tools
+## Harnesses
 
-| Command | Does |
+`stage harness list` shows availability. Use `stage harness KIND` with `claude`, `codex`, `opencode` or `t3` and one of these operations.
+
+| Operation | Purpose |
 |---|---|
-| `stage tools [NAME] [--profile runner]` | list every MCP tool, or one tool's description and input schema |
-| `stage call TOOL [JSON\|-]` | run one tool with JSON arguments (`-` reads stdin) and print its JSON result exactly as over MCP; exit 1 on a tool error. A tool this CLI lacks but the server has runs on the server |
-| `stage mcp [--profile runner]` | the tools over stdio MCP; `runner` lists only the tools for working tasks ([MCP tools](/docs/reference/mcp#profiles)) |
+| `status` | Show [connection settings](/docs/concepts/connections), state and actions. |
+| `set FIELD=VALUE` | Save settings. Use `--reset FIELD` to restore a default. |
+| `run ACTION` | Connect or pair with the advertised inputs. |
+| `disconnect` | Forget credentials and keep recorded tasks. |
 
-## Setup
+## Server and services
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage setup [--claude] [--codex] [--opencode] [--mcp]` | print how to set up agents on this machine (the Stage skill command and the instructions snippet; it writes neither), then a check; `--mcp` also registers stdio MCP with Claude Code and Codex |
-| `stage setup --check` | report only: CLI on `PATH`, server, caller detection, per-agent MCP; exit 1 on problems |
-| `stage setup mcp [--claude] [--codex] [--http \| --credential-file FILE] [--profile runner]` | register MCP only. Use a private credential file for shared stdio MCP over the network |
+| `stage serve` | Run in the foreground. Accepts `--listen`, `--local-harnesses` and `--multi-user`. Bare `stage` also serves. |
+| `stage status --wait DUR` | Wait for readiness and show harness states. |
+| `stage service start` / `restart` / `stop` | Register and start, apply config changes or stop. |
+| `stage service status` / `logs` | Inspect service health or logs. Use `-f` to follow logs. |
+| `stage service enable` / `disable` | Change startup at login. |
+| `stage service linger on` / `off` | Control Linux user services after logout. |
+| `stage service trace arm` / `cancel` / `show` | Capture or inspect a managed startup. |
+| `stage service uninstall` | Remove the service definition and keep its data. |
+| `stage db copy --from PATH --to URL` | Copy stopped SQLite data to empty Postgres using the Docker image. |
+| `stage db invalidate-access` | Clear copied sessions and links after a restore. Set `STAGE_DATA_DIR` explicitly. |
 
-Agents are found by their command on `PATH` or their config directory. Install the Stage skill yourself with `npx skills add flexdinesh/stage -g` (drop `-g` for one project; `npx skills update` refreshes it), and add the printed snippet to `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`. `stage install` and `stage update` print the same guide.
+## Machines and workers
 
-## Harness
-
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage harness [list]` | harnesses this server knows, its machine profile, which can run here |
-| `stage harness KIND [status]` | KIND's connection: state, settings, actions |
-| `stage harness KIND set FIELD=VALUE... [--reset FIELD]...` | save settings |
-| `stage harness KIND run ACTION [FIELD=VALUE...]` | `claude`: `connect`; `codex`: `connect`; `opencode`: `connect-local`, `pair link=LINK`; `t3`: `auto-pair`, `pair code=CODE` |
-| `stage harness KIND disconnect` | forget the credentials (tasks stay) |
+| `stage machine ls` / `ping ID` | List machines or check a worker. |
+| `stage machine pair` | Issue a one-time [join link](/docs/install#worker). |
+| `stage machine key add` | Issue a reusable key. Limit with `--expires` or `--max-uses`. Save with `--out`. |
+| `stage machine key ls` / `rm ID` | List or revoke enrollment keys. |
+| `stage machine rename ID LABEL` / `rm ID` | Rename a worker or revoke its access. |
+| `stage machine update ID` | Request an update. Use `--to` for a specific build. |
+| `stage machine policy ID POLICY` | Set `off`, `notify` or `auto`. |
+| `stage worker join LINK` | Pair once. For unattended joins use a server URL and `--key-file`. |
+| `stage worker run` | Run in the foreground with optional `--listen` and `--local-harnesses`. |
+| `stage worker service` | Use start, restart, stop, status, logs, enable, disable, linger or uninstall. |
+| `stage worker harness` | List or configure this machine’s harnesses using the harness operations above. |
+| `stage worker status` / `update` | Check connectivity or update this worker. |
+| `stage worker leave` | Remove this machine and its config. `--local` forgets it only here. |
 
-Fields and actions: [Connections](/docs/reference/connections).
+## Shared access
 
-## Server
+Use `--url` to select a server, `--human` for a saved login and `--team ID` to choose a team. [Connection settings](/docs/reference/configuration#cli-and-agents)
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage serve [--listen ADDR]... [--multi-user]` | run in the foreground (also `stage` with no arguments). `--multi-user` enables [shared access](/docs/usage/server#enable-shared-access). |
-| `stage serve --managed` | run as the per-user service (what `stage service` registers) |
-| `stage status [--wait DUR]` | the server this CLI reaches: version, readiness, harness states; exit 1 unreachable or another API version, 3 when `--wait` expires |
-| `stage owner reissue-setup` | replace the private first-admin setup link while setup is pending |
-| `stage owner recover-admin --email EMAIL` | issue a 30-minute password reset link for an active Instance Admin |
-| `stage db invalidate-access` | clear copied sessions and grants after restoring a database, before starting the server |
+| `stage auth login --email EMAIL` | Sign in to the selected server. |
+| `stage auth whoami` / `logout` | Show or revoke the saved session. |
+| `stage auth teams` / `teams accept` | List memberships or accept a link from stdin. |
+| `stage auth agent rotate --out FILE` | Issue a private 30-day credential for one team. Use `--target` for a different agent address. |
+| `stage auth agent revoke` | Revoke the current credential for the selected team. |
+| `stage owner reissue-setup` | Replace the first admin link on the server. |
+| `stage owner recover-admin --email EMAIL` | Issue an admin recovery link on the server. |
 
-Run the owner commands on the server as its OS user. For restore, set `STAGE_DATA_DIR` explicitly and leave the server stopped until invalidation succeeds. [Configuration](/docs/reference/configuration#data)
+## Installation
 
-## Service
-
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `stage service start [--wait 30s]` | register or update the definition, create `service.env`, start if not running, wait for readiness; never restarts a running server |
-| `stage service restart` | start, and restart a running server (apply `service.env` edits) |
-| `stage service stop` | stop through the service manager; the server drains for up to 100s |
-| `stage service status` | state, Stage health and T3 reported separately, log location, problems with fixes |
-| `stage service logs [-f] [-n 100]` | recent log lines |
-| `stage service enable` / `disable` | login startup on or off (neither starts nor stops it) |
-| `stage service uninstall` | stop, disable and remove the definition; keeps data, `service.env` and logs |
+| `stage version` | Show the binary and installation details. |
+| `stage install --from DIR` | Install a verified release. Options include `--desktop`, `--headless`, `--no-service` and `--cli-name`. |
+| `stage update` | Check with `--check`, pin with `--version` or use an offline directory with `--from`. |
+| `stage uninstall` | Remove the installation while keeping data and logs. |
 
-Every command but `logs` takes `--json`. Service commands always act on this installation's own service; `--url` and `STAGE_URL` do not apply. Without a user manager (no logind session, containers, WSL without systemd) they exit 6.
-
-| Exit | Meaning |
-|---|---|
-| 0 | ok (status: running and ready) |
-| 1 | failed |
-| 2 | usage |
-| 3 | `--wait` expired |
-| 4 | status only: not running or not installed |
-| 5 | another (foreground) server holds the data dir |
-| 6 | no usable service manager |
-| 7 | invalid configuration (for example an invalid `service.env`) |
-
-## Worker and machines
-
-| Command | Does |
-|---|---|
-| `stage machine [ls]` | machines that run harnesses: kind, status, connections |
-| `stage machine pair [--label L]` | a one-time link (10 minutes) and the `stage worker join` command; needs `STAGE_PUBLIC_URL` on the server |
-| `stage machine rename ID LABEL` | rename a machine |
-| `stage machine rm ID` | remove a remote machine: revokes its token, keeps its connections as history |
-| `stage machine ping ID` | a round trip through the machine's worker channel |
-| `stage machine key add [--label L] [--expires DUR\|TIME] [--max-uses N] [--update-policy P] [--out FILE]` | a reusable enrollment key for [unattended workers](/docs/usage/workers#unattended-workers), shown once (or written to a new `0600` file); needs `STAGE_PUBLIC_URL` |
-| `stage machine key ls \| rm ID` | list or revoke enrollment keys; machines a key joined keep their tokens |
-| `stage worker join <link> [--label L]` | redeem a pairing link; already joined to that server, it changes nothing; a removed machine joins again |
-| `stage worker join <url> --key-file F [--id ID] [--wait DUR]` | join with an enrollment key (`STAGE_JOIN_URL`, `STAGE_JOIN_KEY_FILE`, `STAGE_WORKER_ID`), safe on every boot; `--id` names the machine across rebuilds |
-| `stage worker harness [list] \| KIND status\|set\|run\|disconnect` | this machine's own harness setup, as `stage harness`; `--wait DUR` retries while the worker starts, `run --if-disconnected` skips a connected harness, `FIELD=@FILE` reads a value from a file |
-| `stage worker run [--listen ADDR]` | the worker in the foreground (instead of the service) |
-| `stage worker status` | config, the main server's view of this machine, the running process and its gateway addresses; exit 0 online, 1 not online, 4 not joined, 7 revoked |
-| `stage worker leave [--local]` | remove this machine on the main server, then delete the local config; `--local` deletes only locally |
-| `stage worker service start\|stop\|restart\|status\|logs\|enable\|disable\|uninstall` | the worker service, with the same flags and exit codes as `stage service` |
-
-Worker commands take `--config PATH` and `--json`, and never use `--url` or `STAGE_URL`: the main server's URL comes from the worker config. Setup: [Workers](/docs/usage/workers).
-
-## Install
-
-| Command | Does |
-|---|---|
-| `stage update [--check] [--version X] [--from DIR]` | install the latest stable release (or X) in the same mode |
-| `stage uninstall` | remove this installation; keeps data, config, logs and backups |
-| `stage install --from DIR` | install a downloaded, verified release (run by the install script and `stage update`) |
-| `stage version [--json]` | this binary and its installation |
-
-Exit codes: [Install and update](/docs/reference/install).
-
-## Server selection
-
-The CLI and `stage mcp` reach the server at:
-
-1. `--url URL`
-2. `STAGE_AGENT_URL` for agent commands, then `STAGE_URL`. Both accept an HTTP(S) address or `unix:///abs/path.sock`
-3. the private shared agent socket for agent commands, then the default Stage socket, when live
-4. `http://127.0.0.1:7380`
-
-`stage status` shows which server the CLI reaches. Agent commands never start a server; when nothing answers, their error suggests `stage service start`. On a worker's machine the CLI finds the worker's agent gateway socket the same way.
-
-## Sign in to shared Stage
-
-```sh
-stage auth login --url https://stage.example.com --email you@example.com
-stage auth whoami --url https://stage.example.com
-stage projects ls --human --url https://stage.example.com
-stage auth logout --url https://stage.example.com
-```
-
-The password prompt hides input. The CLI stores the session for this address
-and installation in an owner-only file under
-`${XDG_CONFIG_HOME:-$HOME/.config}/stage/cli` for the regular installation.
-Use the same address for later commands. A human CLI session has the signed-in
-account's current role. Logout revokes that session and removes the file.
-
-### Teams
-
-```sh
-stage auth teams --url https://stage.example.com                   # your teams: ID, name, role
-stage auth teams accept --url https://stage.example.com < link.txt   # accept an invitation (link on stdin)
-stage task ls --human --team 3 --url https://stage.example.com
-```
-
-`--team ID`, or `STAGE_TEAM_ID`, selects the [team](/docs/guides/teams) per
-command; nothing is saved on the server. With one team you can omit it. With
-several, or after a removal from a team, a command without one fails with
-`team_required`. `team_forbidden` means you are not an active member of that
-team: accept its invitation or ask for a new one. A personal server has no
-teams and ignores the selection.
-
-### Agent credentials
-
-Use the private agent socket for local agents. Without a credential it acts
-as the machine: team work only, no starts, private work or live session
-reads. To let an agent act as you, or for a network integration, create a
-30-day agent credential bound to one team. Use `--target URL` if the agent
-will connect to the same installation at a different address from your CLI,
-including a private agent socket (`unix:///abs/path.sock`).
-
-```sh
-stage auth agent rotate --url https://stage.example.com --team 3 --out "$HOME/.config/stage-agent/stage.json"
-stage setup mcp --url https://stage.example.com --credential-file "$HOME/.config/stage-agent/stage.json"
-stage auth agent revoke --url https://stage.example.com --team 3
-```
-
-Without `--team` the credential is for your only team. The credential acts
-only in its team: a different `--team` or `STAGE_TEAM_ID` is refused. A
-credential from before Teams is refused on team routes; rotate it with
-`--team`. The credential file and its directory are owner-only. A network
-CLI or stdio MCP process reads the file from `STAGE_AGENT_CREDENTIAL_FILE`.
-Rotation invalidates your previous credential for that team only. After
-revocation, remove the retired file from the integration's secret storage.
-
-## Caller context
-
-Commands that create or claim tasks, write notes or show context know the calling session:
-
-1. `--caller-connection ID --caller-session ID`
-2. `STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>`
-3. the harness's session variable (`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` for Codex, `OPENCODE_SESSION_ID` for OpenCode, `T3CODE_THREAD_ID` for T3; inside a Claude process T3 runs, T3's wins), on that harness's connection on this machine. The CLI and `stage mcp` run as the agent's child processes, so they read it themselves.
-
-`stage context` shows the session and where it came from. Without a session, supply a project or journal owner explicitly.
-
-On a shared server, the private agent socket and a worker's gateway act as their machine, which may not manage the server's harnesses, so the harness's session variable names no caller there: use the flags or `STAGE_CALLER_SESSION`.
-
-## Output
-
-- Human output by default; `--json` for agents and scripts.
-- Usage errors exit 2; other failures exit 1.
-- An older CLI than the server: when a command, flag or tool is unknown and the server has tools this CLI lacks, the CLI says so (both versions, what is missing, how to update) instead of printing usage. Meanwhile `stage call TOOL JSON` runs the server's tool.
-- Documented exit codes: `stage task wait` exits 3 on timeout; `stage status` 1 or 3 (above); `stage call` 1 on a tool error; `stage setup --check` 1 on problems; `stage service` 0 to 7; `stage worker status` 0, 1, 4, 7.
-
-## Examples
-
-Set `WORKSPACE_ID` to a workspace selector listed on connection 2.
-
-```sh
-stage projects ls --json
-stage task add --title "Fix flaky test" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --execution-config '{"model":"m","options":[{"id":"effort","value":"high"}]}'  # backlog
-stage task add --title "Migrate" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --claim                         # this session runs it; prints its id (41) and brief
-stage task add --title "Deploy" --prompt-file deploy.md --connection 2 --workspace-id "$WORKSPACE_ID" --needs 41             # eligible once 41 is completed (stage task done 41)
-echo "..." | stage task add --title "Refactor" --prompt - --connection 2 --workspace-id "$WORKSPACE_ID" --execution-config '{"options":[{"id":"worktree","value":true},{"id":"baseRef","value":"origin/main"}]}' --start
-stage task ls --state backlog --json
-stage task wait 42 --until done --timeout 30m                          # exit 3 on timeout
-stage tree new --title "Auth" 41 43:41 42:43                                   # 43 needs 41, 42 needs 43
-stage task add --title "Docs" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --needs 42                        # joins 42's tree
-stage tree start 7                                                             # start every ready member
-stage tree target 7 --machine studio                                           # move its unstarted members to studio, each keeping its harness
-stage task notes 42 add --text "Chose cookie sessions" --category decision
-stage task ls --origin-connection 1 --origin-session "$T3CODE_THREAD_ID"        # tasks a T3 session created (connection 1)
-stage show "http://127.0.0.1:7380/tasks/12"                                     # what a pasted link names
-stage schedule add --title "Nightly deps" --prompt "..." --connection 2 --workspace-id "$WORKSPACE_ID" --cron "0 2 * * *" --tz Europe/Berlin
-```
+[Install and update instructions](/docs/install)

@@ -1,0 +1,43 @@
+---
+title: Your first schedule
+description: Set up a weekday check, preview its run times and test it once.
+showAskAi: false
+---
+
+# Your first schedule
+
+Create a task every weekday at 9 am that summarizes yesterday’s commits. Start with a [connected workspace](/docs/concepts/connections) that contains a Git repository.
+
+## Set the timing
+
+1. Open **New task**. Choose your project, connection and workspace.
+2. Name it **Daily changes** and paste the prompt below.
+3. Under **Start**, choose **Repeat**, then **Weekdays**. Set the time to **09:00** and select your time zone.
+4. Check the next run times and choose **Save schedule**.
+
+```text
+Summarize yesterday’s commits in this repository.
+Group related changes and include the commit IDs.
+If there were no commits, say so. Don’t edit files.
+```
+
+## Test it once
+
+Open **Schedules** and select **Daily changes**. Choose **Run now** once. This creates a real task, even when the schedule is paused. Open the task to check the summary.
+
+Choose **Pause** if you only wanted to try it. **Resume** picks up at the next weekday run.
+
+## Create it from your agent
+
+Instead of using the form, ask your agent to create the same schedule with the CLI or MCP. Start paused so you can check the timing first.
+
+```text
+In Stage, preview 0 9 * * 1-5 in Australia/Sydney.
+Create a paused schedule called Daily changes for this project's workspace using that time and zone.
+Each task should summarize yesterday’s commits with IDs.
+Don’t edit files. Show me the next three run times.
+```
+
+The CLI uses `stage schedule preview` and `stage schedule add --paused`. MCP uses `preview_schedule` and `create_schedule` with `paused` set to `true`. Open **Schedules** and resume it when ready.
+
+[See when Stage skips a run](/docs/concepts/schedules#skipped-runs)

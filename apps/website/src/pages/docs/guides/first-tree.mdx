@@ -1,72 +1,74 @@
 ---
 title: Your first tree
-description: Plan two or three dependent tasks, run them in order, and watch each one hand its result to the next.
+description: Ask your agent to link two tasks and pass a verified command from one to the next.
 showAskAi: false
 ---
 
 # Your first tree
 
-A [tree](/docs/concepts/trees) groups tasks so that one starts only after the tasks it needs are completed by you. This guide builds a small tree, runs it, and shows the handoff. You need Stage running with one harness connected ([Desktop app](/docs/usage/desktop) or [Self-hosted server](/docs/usage/server)).
+Make a [tree](/docs/concepts/trees) that checks a test command before drafting instructions. You’ll see the second task wait for the first result.
 
-:::steps
+Open an [agent with CLI or MCP access](/docs/install#set-up-your-agent) in your project. You can start here even if you skipped the first task guide.
 
-### Open a project
+## Ask your agent to build the tree
 
-Open **Projects** and choose the group that lists the workspace you want
-to run in. Give discovery time to refresh after connecting a harness.
-[Projects](/docs/concepts/projects)
+```text
+Use the Stage CLI or MCP in this project.
+Create two backlog tasks, then put them in a tree called “Document testing”.
 
-### Add backlog tasks
+1. Find the test command in the project config. Report the command and its source file.
+2. Use that result to draft a README testing section. Return the draft without editing files.
 
-Press `N` (or click **New task**). Pick the connection and exact workspace, enter a title and prompt, set Start to **Backlog**, and click **Save to backlog**. Add two or three tasks, for example "Add the API endpoint" and "Write the client for it". More: [Tasks](/docs/concepts/tasks).
-
-### Group them into a tree
-
-Open the first task and click **Add to tree**. Pick **New tree**, give it a title, choose who runs it (next step) and click **Create tree**. That task is the tree's root.
-
-Open the second task, click **Add to tree**, pick the new tree, and under **After** pick the first task. Repeat for a third task: pick the first task to run it in parallel with the second, or the second to chain it.
-
-From a terminal, the same tree in one command (task 43 needs 41):
-
-```sh
-stage tree new --title "API and client" 41 43:41
+Make task 2 depend on task 1. Don’t start either.
+Give me the tree link.
 ```
 
-### Pick who runs it
+Open the link. The first task has no dependencies. The draft should be blocked until the first task is **completed**.
 
-- **Stage**: a task starts on its own once every task it needs is completed.
-- **Agent**: it reads ready when its needs are completed, for an agent to claim or for you to start.
+## Choose who runs the tree
 
-Either way a root waits for you to start it. Every task follows its tree; change it with **Who runs it** under the tree header.
+### Stage
 
-### Start the root
+Under **Who runs it**, choose **Stage**. Use **Runs on** or edit each task to choose a [connected harness](/docs/concepts/connections) and workspace for both tasks. Choose **Start ready**.
 
-The root reads ready: it lists in the Dashboard's Ready to start group. Click **Start**. The others stay blocked and cannot start early.
+Stage starts the check in a new session. Once the result is accepted, it launches the draft with that result. The two tasks can use different harnesses.
 
-### Answer questions
+### My agent
 
-When the agent asks something, the task reads needs input at the top of the Dashboard. Answer it in the Session tab when Stage supports that request, or in the harness: **Copy resume command** (Claude Code, Codex), **Open in OpenCode** or **Open in T3**. [Harnesses](/docs/harnesses#sessions)
+Choose **My agent**, then **Copy for agent**. Paste it into an agent with the Stage skill. Use **Full brief** if the agent lacks the skill. Give the agent access to the project and Stage through the CLI or MCP.
 
-### Review and complete
+The agent coordinates the tree. It can start a session for each ready task or do the work in order itself. It checks what’s ready, claims a task, reports its result and repeats. Stage records each update.
 
-When the run finishes, the task waits for you in the Dashboard. Click **Review** to read its final reply and what completing it will start, add an optional note, and complete it. **Complete** on the row does the same in one click, with Undo for a few seconds. A connection can also complete a successful task for you when you remove a Claude Code session, archive a Codex thread or OpenCode session, or settle a T3 thread. Auto-complete is on by default and configurable per connection.
+The CLI loop uses `stage next --tree ID --claim` and `stage task complete`. The MCP equivalents are `claim_next` with `treeId` and `report_task`.
 
-### Watch the dependent
+## Check the handoff
 
-Run by Stage, the dependent starts on its own. Run by an agent, it reads ready and a ready notification offers **Start**.
+If the check shows **to review**, open the task and check the result. Under **State**, select **completed** and confirm with **Complete task**.
 
-### See the handoff
+Open the second task. Its handoff should include the command and file from the first task. Compare the draft with that command before accepting it.
 
-Open the dependent's task detail. Stage appended one block per completed need to its prompt: the reply excerpt, links, branch or worktree, and task and journal references. That is how work carries context forward.
+## What the agent calls
 
-### Mark the tree done
+First the agent [creates two tasks](/docs/guides/first-task#what-the-agent-calls) with `stage task add` or `create_task`. It uses the IDs Stage returns. If those are `41` and `42`, the agent uses `stage tree new` or the MCP tool `create_tree`.
 
-When the tree is finished, or you will not work on the rest, open the tree's menu and choose **Mark done**. Nothing more starts, and the tree leaves the Dashboard. **Reopen** undoes it.
+:::code-group
+
+```sh [CLI]
+stage tree new --title "Document testing" 41 42:41
+```
+
+```json [MCP · create_tree]
+{
+  "title": "Document testing",
+  "tasks": [
+    { "id": 41 },
+    { "id": 42, "needs": [41] }
+  ]
+}
+```
 
 :::
 
-## Next steps
+`42:41` means task 42 needs task 41. Use your own IDs.
 
-- [Trees](/docs/concepts/trees): run by, editing and handoff in depth.
-- [Agents that queue work](/docs/guides/agents): let an agent build trees for you.
-- [App reference](/docs/reference/app): the Dashboard, task detail and the tree view.
+[Collect independent tasks in a backlog](/docs/guides/first-backlog)

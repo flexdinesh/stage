@@ -1,67 +1,59 @@
 ---
-title: Connections
-description: A connection is one harness service on one machine, the place where Stage runs a task's agent session.
+title: Machines and connections
+description: Choose the computer and coding tool that will run your task.
 showAskAi: false
 ---
 
-import { Harness } from '../../../components/site/HarnessMark'
+# Machines and connections
 
-# Connections
+A **machine** is a computer that can run work. It can be the computer running Stage or a [worker](/docs/guides/self-hosting#multiple-machines) you pair with it.
 
-Stage does not run agents itself. It hands each task to a **harness**, a service that runs coding agents, and follows the result. A **connection** is one harness service on one [machine](/docs/concepts/machines).
+A **connection** links Stage to one coding tool, called a **harness**, on one machine. For example, Codex on your laptop and Codex on a server are two connections. Each machine can have one active connection per harness.
 
-## Harnesses
+## Connect a harness
 
-| Harness | How Stage talks to it |
+Open **Settings > Connections**, find the machine and choose **Add connection**. On a new dashboard, **Connect a harness** takes you there.
+
+### Claude Code
+
+Install Claude Code and run `claude auth login` on the selected machine. Choose **Connect**. Stage checks the `claude` command and your login. If Stage cannot find the command, set **Claude command** to its full path.
+
+Stage starts background sessions. Use **Copy resume command** to attach in a terminal on that machine.
+
+### Codex
+
+Install the Codex CLI, run `codex login` on the selected machine and choose **Connect**. Stage starts the Codex app server if needed. Set **Codex CLI** to its full path if Stage cannot find it.
+
+Use **Copy resume command** to continue a thread in the project folder.
+
+### OpenCode
+
+Use an OpenCode V2 service. Choose **Connect** if it runs on the same machine. For another machine, run `opencode pair` there and paste the link into Stage.
+
+Under **Advanced**, set **Server URL** to the address Stage can reach. Set **Browser URL** if your browser uses another address, or **Web client URL** for a separate web client. **Open in OpenCode** takes you to the session.
+
+### T3 Code
+
+Choose **Pair with T3** if T3 and its CLI are on the same machine. Otherwise set **T3 URL** to the server address, run `t3 pair` on the T3 host and paste the code into Stage.
+
+If **Open in T3** needs a different address on your device, set **Browser URL**.
+
+### Connection settings
+
+Use **Manage** to check or disconnect a harness. Disconnecting keeps its tasks. For the CLI, `stage harness KIND status` lists the settings and setup actions available on this machine.
+
+| Harness | Settings |
 |---|---|
-| <Harness slug="claude-code" link /> | The `claude` command on its computer (where Stage runs, or a worker; background sessions) |
-| <Harness slug="codex" link /> | The Codex app-server daemon on its computer (where Stage runs, or a worker) |
-| <Harness slug="opencode" link /> | OpenCode's V2 HTTP API (tested with 2.3.0) |
-| <Harness slug="t3-code" link /> | T3's MCP endpoint, with T3's OAuth and upload endpoints |
+| Claude Code and Codex | `binary` overrides the path to the command. |
+| OpenCode | `endpoint`, `browserEndpoint` and `webClient` control service and browser addresses. Set a username and password for HTTP Basic authentication if required. |
+| T3 Code | `url` defaults to `http://127.0.0.1:3773`. `publicUrl` overrides browser links. An optional `adminToken` lets Stage renew its session. |
 
-The harness keeps what it owns: models, workspaces and worktrees, conversations and its own UI. Stage keeps tasks, trees, journals, acceptance and handoff. What each harness supports: [Harnesses](/docs/harnesses).
+## Where tasks run
 
-## One service, one machine
+Choose a [project](/docs/concepts/projects), then the connection and workspace for the task. The harness supplies the available models and launch options. It owns the conversation and any worktree it creates.
 
-Each harness instance is its own connection: a Claude Code config folder, a Codex home, an OpenCode service or a T3 environment. A machine has at most one active connection per harness, so one Claude Code, one Codex, one OpenCode and one T3. With workers, each machine has its own.
+Claude Code and Codex need local processes. The desktop app and managed services allow them. For a foreground process, use `stage serve --local-harnesses` or `stage worker run --local-harnesses`. The Stage Docker image cannot run them locally.
 
-## Connecting
+## If a connection goes offline
 
-A new install has no connections. Until one is set up, the Dashboard shows **Connect a harness**, which leads to Settings > Connections.
-
-- **Claude Code**: click **Connect**. Stage checks the `claude` command and Claude's own login. Only on your computer, never in the Docker image. [Claude Code](/docs/harnesses/claude-code)
-- **Codex**: click **Connect**. Stage starts the Codex app-server daemon when it is down and uses Codex's own login. Only on your computer, never in the Docker image. [Codex](/docs/harnesses/codex)
-- **OpenCode**: click **Connect** for the service on the same machine, or paste an `opencode pair` link from another machine. [OpenCode](/docs/harnesses/opencode)
-- **T3**: pair Stage with T3, in one click when T3 runs on the same machine, else with a code from `t3 pair`. T3 counts as connected only once paired; before that Stage never contacts it. [T3 Code](/docs/harnesses/t3-code)
-
-"On your computer" means where Stage runs (the desktop app or Stage's per-user service, or `stage serve --local-harnesses`), or a [worker](/docs/usage/workers) with local harnesses (the worker service, or `stage worker run --local-harnesses`). Setup details, addresses and tokens: [Connections reference](/docs/reference/connections).
-
-## Choosing a connection per task
-
-Choose a connection and an exact workspace for a task or schedule. The default connection can prefill the form. Each connection keeps its own new-task defaults, such as a pinned model. [App reference](/docs/reference/app)
-
-## When a connection is offline
-
-Stage and its harnesses fail independently.
-
-- Planning works offline for projects, backlog tasks and trees. A new schedule needs an exact workspace on a selected connection.
-- A lost connection preserves each task's state. Launches on it wait or are refused until it is back.
-- A disconnected harness leaves the other harnesses, and planning, available.
-- Accepted results are saved in Stage, so handoff to the next task works with the earlier task's harness offline.
-
-The status button at the bottom of the sidebar sums up every connection on every machine. Click it for each one's state.
-
-## Replacing a connection
-
-Confirming a different OpenCode service or pairing a different T3 retires the old connection. Its tasks and saved destinations stay on record. Select an exact workspace on the replacement for future launches. Reconnecting the original instance can restore its connection and make its exact workspace pins usable again.
-
-## Auto-complete
-
-A connection can complete a task for you. When a run succeeds and its Claude Code session is removed (`claude rm`), its Codex thread or OpenCode session archived, or its T3 thread settled, Stage accepts the task automatically, once per run, with that provenance shown. Failed or interrupted runs never auto-complete, and changing the task's state back undoes it. Auto-complete is on by default; turn it off per connection in its setup in Settings > Connections. See [Tasks](/docs/concepts/tasks) for completion.
-
-## Next steps
-
-- [Tasks](/docs/concepts/tasks): what runs on a connection.
-- [Machines](/docs/concepts/machines): connections on more than one computer.
-- [Harnesses](/docs/harnesses): what each harness supports, with a page per harness.
-- [Connections reference](/docs/reference/connections): connect Claude Code, Codex and OpenCode, and pair T3.
+Check **Settings > Connections** on the affected machine. Stage keeps the last known task state and saved results. You can keep planning and use other connections. If you replace a service, choose a workspace on the new connection before starting work there.

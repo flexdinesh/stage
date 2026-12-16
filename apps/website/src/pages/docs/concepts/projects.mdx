@@ -1,58 +1,25 @@
 ---
 title: Projects
-description: A Stage project organizes related workspaces and recorded work under a title you own.
+description: Group related work and choose the workspace a task should use.
 showAskAi: false
 ---
 
 # Projects
 
-A Stage project organizes workspace rows, tasks, trees, schedules and
-snippets under one title. Stage owns the project's ID, title and archive
-state. Each [connection](/docs/concepts/connections) owns its workspace catalog.
-On a shared server, each project belongs to one [team](/docs/guides/teams), and
-every member of that team sees and edits it. The same repository in two teams
-is two separate projects.
+A **project** keeps related tasks, trees and schedules together. A **workspace** is where a harness actually runs the task.
 
-## Find or create a project
+For example, your website project might have a checkout on your laptop and another on a build machine. You can keep one backlog for both.
 
-In **Projects**, open the group for your repository or folder. Stage groups
-new workspaces when strong evidence identifies one existing project. A
-matching repository origin and a known checkout subpath can group clones
-across machines. Local directory and checkout evidence is scoped to the
-machine that holds the files. Ambiguous workspaces get their own groups.
+## Find your project
 
-Use **New project** and enter a title to create an empty group for planning.
-To add a workspace to it, open the existing group that lists the workspace,
-choose **Move to project**, select the target, then review and confirm.
-When a group has several members, use **Separate** from a workspace row
-to place it in a new group. If someone
-changes the membership while the preview is open, review the updated
-preview before confirming.
+Open **Projects** after [connecting a harness](/docs/concepts/connections). Stage groups workspaces when it can identify the same repository and folder. If the match is unclear, it keeps them separate.
 
-## Choose where work runs
+Choose **New project** to start planning with just a title. Select the project in the sidebar to see its work across the dashboard, tasks, trees and schedules.
 
-When saving a task that will run or creating a schedule, select a connection
-and an exact workspace on it. A launch uses the selected pair even if
-someone later moves the workspace to a different group. Save an untimed
-backlog task for planning if you need to choose the workspace later.
+## Choose a workspace
 
-A missing workspace or retired connection can still appear in project
-history. Select a replacement explicitly to run future work there. Old
-links, snippets and recorded work remain available in **Project history**.
+For a Stage launch, select the connection and the exact workspace. Moving the workspace to another project later keeps that choice intact. If the workspace disappears, select a replacement.
 
-## Archive
+Use **Move to project** to put an existing workspace in another group. Use **Separate** to give it its own project. Review the change before confirming. Neither action moves files on disk.
 
-Archive and unarchive projects in the **Project actions** menu. A harness archive is stored as
-workspace information. External removal preserves Stage tasks and history.
-
-A workspace row's **Harness actions** run the harness's own project management: trust a folder in Claude Code, rename an OpenCode project, or rename, archive, restore or remove a T3 project. They change the harness's project, never the Stage project title. Removing a T3 project asks first, keeps its files on disk, and is open to people only.
-
-## Project scope
-
-The sidebar lists projects with open work by recent activity, with counts for needs input, waiting on you and running. Pick one to scope Dashboard, Tasks, Trees and Schedules to it. Each device remembers the choice. Details: [App reference](/docs/reference/app).
-
-## Next steps
-
-- [Connections](/docs/concepts/connections): where workspaces and sessions live.
-- [Tasks](/docs/concepts/tasks): the work inside a project.
-- [Harnesses](/docs/harnesses): each harness's workspaces and how to add one.
+[Build your first backlog](/docs/guides/first-backlog)

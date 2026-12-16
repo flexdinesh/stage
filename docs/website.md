@@ -12,6 +12,11 @@ source: Cloudflare Workers Builds builds and deploys it on every push to
 - Repository `flexdinesh/stage`, branch `main`, directory `apps/website`.
 - Deploying is merging to `main`. Never run `wrangler deploy` by hand unless
   the owner asks (for example, a rollback the dashboard cannot do).
+- Run `mise run website:check` before shipping docs changes. The static
+  check verifies the sidebar order, public links and heading targets.
+  Keep redirects for moved pages in `apps/website/public/_redirects`
+  with and without a trailing slash. Point both at the final directory URL,
+  including its trailing slash before any fragment.
 - Local preview, served the way Cloudflare serves it:
   `mise run website:preview` (`wrangler dev`, :8787).
 - Branches other than `main` never build or deploy (preview builds are off).
