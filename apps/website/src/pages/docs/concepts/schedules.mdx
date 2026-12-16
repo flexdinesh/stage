@@ -16,9 +16,9 @@ Choose hourly, daily, weekdays, weekly or a five-field cron expression. Stage fo
 
 ## Skipped runs
 
-Stage skips a run if the previous task is still waiting to start, claimed, running or waiting for input. A task awaiting review in **Done** allows the next run.
+Stage skips a run if the previous task is still waiting to start, claimed, running or waiting for input. If it shows **to review**, the next run can go ahead.
 
-Stage also skips times missed while the server was down. If a saved workspace becomes unavailable, check the run history and select a replacement.
+After a restart, Stage can still run a task up to two minutes late. It marks older runs as missed. If a saved workspace becomes unavailable, check the run history and select a replacement.
 
 ## Changes
 

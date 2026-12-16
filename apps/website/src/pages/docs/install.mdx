@@ -53,7 +53,7 @@ Look for **Online** in **Connections**. To connect a harness on the worker, foll
 
 On the machine where your agent runs, choose how it reaches Stage.
 
-- **CLI** works with agents that can run shell commands. Run `stage setup` for the instructions to give your agent. Install the Stage skill with `npx skills add flexdinesh/stage -g`.
+- **CLI** works with agents that can run shell commands. Install the Stage skill with `npx skills add flexdinesh/stage -g`. The skill teaches your agent to claim work and report results with `stage task complete`.
 - **MCP** gives your agent named tools. Run `stage setup mcp --claude` or `stage setup mcp --codex`. For other clients, see [MCP setup](/docs/reference/mcp#connect-a-client).
 
 Open a new agent session and ask it to list your Stage projects. If it cannot reach Stage, run `stage setup --check` on that machine.
