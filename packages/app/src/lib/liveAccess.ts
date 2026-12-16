@@ -4,7 +4,8 @@
 // and reads the caller may open at all, so a denied viewer sends no session request and sees no session control.
 // Off Teams (`teams` false: personal and legacy servers) everything stays as before. On Teams a missing flag is
 // denied. Pure: no React, no platform.
-import type { LiveAccess, PublishedResult, TaskState } from "../api/types.ts";
+import type { LiveAccess, PublishedResult, Task, TaskState } from "../api/types.ts";
+import { agentRunView } from "./agentRun.ts";
 import { taskPath, taskSessionPath } from "./taskSession.ts";
 
 interface LiveScoped {
@@ -13,6 +14,11 @@ interface LiveScoped {
 
 /** Whether the caller may read the task's current live session. */
 export const canReadLive = (task: LiveScoped, teams: boolean): boolean => !teams || task.liveAccess?.read === true;
+
+/** The selected tree task links directly to its readable, recorded harness session. */
+export function treeSessionPath(task: Pick<Task, "id" | "session" | "agentRun" | "liveAccess">, teams: boolean): string | null {
+  return task.session && !agentRunView(task) && canReadLive(task, teams) ? taskSessionPath(task.id) : null;
+}
 
 /** Whether the caller may answer, message and queue on the task's current live session (in person). */
 export const canInteractLive = (task: LiveScoped, teams: boolean): boolean => !teams || task.liveAccess?.interact === true;

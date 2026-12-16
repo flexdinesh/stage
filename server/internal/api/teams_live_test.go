@@ -424,7 +424,7 @@ func TestTeamsLiveRenameInitiatorOnly(t *testing.T) {
 	}
 	le.do(t, call{method: "PATCH", path: path, body: `{"title":"Bob's title"}`, cookie: le.bob}, 200, nil)
 	le.engine.Coordinator.WaitRenames()
-	if len(le.fake.Renamed) != 1 || le.fake.Renamed[0].ThreadID != thread || le.fake.Renamed[0].Title != "Bob's title" {
+	if len(le.fake.Renamed) != 1 || le.fake.Renamed[0].ThreadID != thread || le.fake.Renamed[0].Title != fmt.Sprintf("#%d · Bob's title", id) {
 		t.Fatalf("renamed = %+v", le.fake.Renamed)
 	}
 }

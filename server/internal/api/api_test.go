@@ -548,7 +548,7 @@ func TestTaskLifecycle(t *testing.T) {
 	}
 	// Launch payload reached T3.
 	d, err := e.fake.ReadThread(context.Background(), threadID)
-	if err != nil || d.Model != "claude-haiku-5-5" || d.ProjectID != p.T3ProjectID || d.Title != "Say OK" {
+	if err != nil || d.Model != "claude-haiku-5-5" || d.ProjectID != p.T3ProjectID || started.Title != "Say OK" || d.Title != fmt.Sprintf("#%d · Say OK", tk.ID) {
 		t.Fatalf("fake thread %+v %v", d, err)
 	}
 	e.must("POST", fmt.Sprintf("/api/tasks/%d/start", tk.ID), nil, 409, nil)

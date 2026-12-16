@@ -48,6 +48,9 @@ func TestTeamsLiveAccessFlags(t *testing.T) {
 	if len(sessions) != 1 || sessions[0].(map[string]any)["readable"] != true {
 		t.Fatalf("initiator sessions = %v", bob["sessions"])
 	}
+	if title, _ := sessions[0].(map[string]any)["title"].(string); title == "" {
+		t.Fatal("missing initiator's session title")
+	}
 	if got := le.do(t, call{method: "GET", path: sessionRef, cookie: le.bob}, 200, nil); got["readable"] != true || got["taskId"] != float64(id) {
 		t.Fatalf("initiator session ref = %v", got)
 	}
@@ -61,6 +64,9 @@ func TestTeamsLiveAccessFlags(t *testing.T) {
 		sessions, _ := got["sessions"].([]any)
 		if len(sessions) != 1 || sessions[0].(map[string]any)["readable"] != false {
 			t.Fatalf("%s sessions = %v", who.name, got["sessions"])
+		}
+		if _, ok := sessions[0].(map[string]any)["title"]; ok {
+			t.Fatalf("%s can read the session title", who.name)
 		}
 		if read, _ := liveAccessOf(t, who.name+" row", le.listed(t, call{cookie: who.cookie}, id)); read {
 			t.Fatalf("%s list row readable", who.name)

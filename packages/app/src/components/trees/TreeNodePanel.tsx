@@ -6,6 +6,8 @@ import type { Review, Task, TreeDetail } from "../../api/types.ts";
 import { AutomationPauseAlert } from "../AutomationPause.tsx";
 import { useApi } from "../../platform/context.tsx";
 import { needCandidates, treeClosed } from "../../lib/trees.ts";
+import { useActiveTeam } from "../access/SessionContext.ts";
+import { treeSessionPath } from "../../lib/liveAccess.ts";
 import { canHandToAgent } from "../../lib/agentRun.ts";
 import { MemberWhoRuns } from "../WhoRuns.tsx";
 import { REVIEW_LABELS, REVIEW_MEANING } from "../../lib/tasks.ts";
@@ -90,6 +92,8 @@ export function TreeNodePanel({
 }) {
   const api = useApi();
   const result = resultPanel(task);
+  const teams = useActiveTeam() !== null;
+  const sessionPath = treeSessionPath(task, teams);
   return (
     <Panel
       title={`Task #${task.id}`}
@@ -115,6 +119,11 @@ export function TreeNodePanel({
         <MetaLine>
           <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} link={false} />
           <HarnessName task={task} className="align-bottom" />
+          {sessionPath ? (
+            <TextLink to={sessionPath} className="inline-flex items-center gap-1">
+              Session <IconArrowRight size={12} />
+            </TextLink>
+          ) : null}
         </MetaLine>
       </div>
       <Section label="State">

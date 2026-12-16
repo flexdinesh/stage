@@ -43,7 +43,7 @@ func (s *Service) RenameSessionLater(ctx context.Context, id int64) {
 func (s *Service) WaitRenames() { s.renames.wg.Wait() }
 
 // RenameSession gives the session Stage launched for task id the task's
-// current title, when its harness offers sessionRename. A
+// number and current title, when its harness offers sessionRename. A
 // declared-unavailable operation is skipped. Any other failure appends a
 // system note to the task's journal.
 // Renames of one task run in order, each with the title current when it
@@ -70,7 +70,7 @@ func (s *Service) RenameSession(ctx context.Context, id int64) {
 		}
 		return
 	}
-	skipped, err := s.renameSession(ctx, ref, t.Title)
+	skipped, err := s.renameSession(ctx, ref, sessionTitle(t))
 	if skipped || err == nil {
 		return
 	}

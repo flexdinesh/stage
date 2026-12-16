@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  canInteractLive, canReadAttempt, canReadLive, PRIVATE_SESSION_HINT, PRIVATE_SESSION_TEXT, reportPrefill, rowPreview, sessionRefPath, WAITING_ELSEWHERE,
+  canInteractLive, canReadAttempt, canReadLive, PRIVATE_SESSION_HINT, PRIVATE_SESSION_TEXT, reportPrefill, rowPreview, sessionRefPath, treeSessionPath, WAITING_ELSEWHERE,
 } from "../src/lib/liveAccess.ts";
 import { NO_RESULT, plainSummary, prLabel, resultFields, resultPanel } from "../src/lib/result.ts";
 import { matchRoutes } from "react-router";
@@ -57,6 +57,16 @@ test("off Teams every session view and read stays as before; on Teams only the i
   assert.equal(canReadAttempt({ readable: false }, true), false, "past attempts are decided one by one");
   assert.equal(canReadAttempt({}, true), false);
   assert.equal(canReadAttempt(undefined, true), false);
+});
+
+test("the selected tree task links only to a readable harness session", () => {
+  const task = { id: 12, session: { connectionId: 4, externalSessionId: "thread" }, agentRun: null };
+  assert.equal(treeSessionPath(task, false), "/tasks/12/session");
+  assert.equal(treeSessionPath({ ...task, ...bob }, true), "/tasks/12/session");
+  assert.equal(treeSessionPath({ ...task, ...alice }, true), null);
+  assert.equal(treeSessionPath(task, true), null);
+  assert.equal(treeSessionPath({ ...task, session: null }, false), null);
+  assert.equal(treeSessionPath({ ...task, agentRun: { active: true, tookOver: true } }, false), null);
 });
 
 test("the private session words name nobody and no session", () => {

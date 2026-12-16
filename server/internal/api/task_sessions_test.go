@@ -51,6 +51,7 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	captured := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
+	past.Title = "Renamed inside the harness"
 	past.StateReason, past.Branch, past.Directory = "reason for attempt 1", "past-branch", "/past-work"
 	past.Reply = &execution.Reply{ItemID: "past-reply", Text: "First attempt: " + strings.Repeat("界", 4000)}
 	past.Usage = &execution.Usage{Turns: 2}
@@ -76,7 +77,7 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		}
 	}
 	old := detail.Sessions[2]
-	if old.State != "failed" || old.StateReason != past.StateReason || old.ObservedAt == nil || !old.ObservedAt.Equal(captured) || old.Links == nil || *old.Links != past.Links {
+	if old.Title != past.Title || old.State != "failed" || old.StateReason != past.StateReason || old.ObservedAt == nil || !old.ObservedAt.Equal(captured) || old.Links == nil || *old.Links != past.Links {
 		t.Fatalf("past summary %+v", old)
 	}
 	var snapshot struct {
@@ -89,7 +90,7 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		} `json:"reported"`
 	}
 	e.must("GET", path+"/sessions/1", nil, 200, &snapshot)
-	if snapshot.Current || snapshot.Attempt != 1 || snapshot.Session != refs[0] || snapshot.State != "failed" ||
+	if snapshot.Title != past.Title || snapshot.Current || snapshot.Attempt != 1 || snapshot.Session != refs[0] || snapshot.State != "failed" ||
 		snapshot.Reply == nil || snapshot.Reply.ItemID != "past-reply" || !snapshot.Reply.Truncated ||
 		!strings.HasPrefix(snapshot.Reply.Text, "First attempt: ") || utf8.RuneCountInString(snapshot.Reply.Text) != 4000 ||
 		snapshot.Usage == nil || snapshot.Usage.Turns != 2 || snapshot.Reported.Branch != past.Branch || snapshot.Reported.Directory != past.Directory ||
