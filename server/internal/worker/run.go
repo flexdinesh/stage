@@ -22,6 +22,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/distro"
 	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
@@ -646,6 +647,7 @@ func (c *channel) ready() error {
 	}
 	snapshot.OS = workerchan.HostOS(runtime.GOOS)
 	snapshot.FormFactor = formfactor.Host()
+	snapshot.Distro = distro.Host()
 	slices.Sort(snapshot.ChannelKinds)
 	body, err := json.Marshal(snapshot)
 	if err != nil {

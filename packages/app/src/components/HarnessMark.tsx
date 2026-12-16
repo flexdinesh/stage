@@ -52,7 +52,7 @@ export function HarnessLabel({ kind, className }: { kind: Harness; className?: s
  * muted text only when that names neither (lib/projectGroups.ts distinctLabel), so the default label never repeats the
  * machine.
  */
-export function ConnectionLabel({ kind, machine, label, className }: { kind: Harness; machine: Pick<Machine, "label" | "color" | "formFactor"> | undefined; label?: string | undefined; className?: string | undefined }) {
+export function ConnectionLabel({ kind, machine, label, className }: { kind: Harness; machine: Pick<Machine, "label" | "color" | "icon" | "formFactor"> | undefined; label?: string | undefined; className?: string | undefined }) {
   const { kindName } = useHarnesses();
   const extra = distinctLabel(label, kindName(kind), machine?.label);
   return (

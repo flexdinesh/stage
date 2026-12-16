@@ -276,6 +276,47 @@ func TestMachineFormFactor(t *testing.T) {
 	want("PATCH", map[string]any{"formFactor": "auto"}, "laptop", nil)
 }
 
+// TestMachineIcon: the owner's choice shows over the detected operating
+// system, which shows over the form factor. The form factor fields older
+// clients use keep working.
+func TestMachineIcon(t *testing.T) {
+	e := newEnv(t, withPublicURL)
+	id := e.join("laptop").MachineID
+	path := fmt.Sprintf("/api/machines/%d", id)
+	want := func(method string, body, icon, override, formFactor, formFactorOverride any) {
+		t.Helper()
+		var got map[string]any
+		e.must(method, path, body, 200, &got)
+		v, present := got["icon"]
+		if !present || v != icon || got["iconOverride"] != override || got["formFactor"] != formFactor || got["formFactorOverride"] != formFactorOverride {
+			t.Fatalf("%s %v returned %v, want icon %v override %v form factor %v override %v", method, body, got, icon, override, formFactor, formFactorOverride)
+		}
+	}
+	want("GET", nil, nil, nil, nil, nil)
+	for value, set := range map[string]func(context.Context, int64, string) (bool, error){
+		"laptop": e.store.SetMachineFormFactor, "linux": e.store.SetMachineOS, "arch": e.store.SetMachineDistro,
+	} {
+		if _, err := set(t.Context(), id, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("GET", nil, "arch", nil, "laptop", nil)
+	var got map[string]any
+	if e.must("GET", path, nil, 200, &got); got["distro"] != "arch" || got["os"] != "linux" {
+		t.Fatalf("machine = %v", got)
+	}
+	want("PATCH", map[string]any{"icon": "windows"}, "windows", "windows", "laptop", nil)
+	want("PATCH", map[string]any{"icon": "desktop"}, "desktop", "desktop", "desktop", "desktop")
+	for _, body := range []map[string]any{
+		{"icon": "fedora"}, {"icon": ""}, {"icon": nil}, {"iconOverride": "arch"},
+		{"icon": "arch", "label": "changed"}, {"icon": "arch", "color": "berry"}, {"icon": "arch", "formFactor": "server"}, {"icon": "auto", "updatePolicy": "off"},
+	} {
+		e.must("PATCH", path, body, 400, nil)
+	}
+	want("PATCH", map[string]any{"formFactor": "server"}, "server", "server", "server", "server")
+	want("PATCH", map[string]any{"formFactor": "auto"}, "arch", nil, "laptop", nil)
+}
+
 // TestRejoinKeepsMachine: a join with a removed machine's fingerprint, or
 // a code that re-pairs it, brings that machine back (ADR 0032).
 func TestRejoinKeepsMachine(t *testing.T) {
@@ -673,7 +714,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.do(t, call{method: "PUT", path: fmt.Sprintf("/api/connections/%d/grants", se.c1), body: grant, cookie: se.alice}, 200, nil)
 
 	bobView := se.machines(t, se.bob)[se.machine]
-	if sortedKeys(bobView) != "access,color,connections,formFactor,id,kind,label,online,status" || bobView["color"] != "berry" || bobView["formFactor"] != "server" {
+	if sortedKeys(bobView) != "access,color,connections,formFactor,icon,id,kind,label,online,status" || bobView["color"] != "berry" || bobView["formFactor"] != "server" || bobView["icon"] != "server" {
 		t.Fatalf("connection grantee machine = %v", bobView)
 	}
 	if cs, _ := bobView["connections"].([]any); len(cs) != 1 || cs[0].(map[string]any)["id"] != float64(se.c1) {
@@ -683,7 +724,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 		t.Fatalf("connection grantee machine access = %v", a)
 	}
 	got := se.do(t, call{method: "GET", path: m, cookie: se.bob}, 200, nil)
-	if sortedKeys(got) != "access,color,connections,formFactor,id,kind,label,online,status" || got["color"] != "berry" {
+	if sortedKeys(got) != "access,color,connections,formFactor,icon,id,kind,label,online,status" || got["color"] != "berry" {
 		t.Fatalf("connection grantee GET machine = %v", got)
 	}
 	se.code(t, call{method: "GET", path: m + "/harnesses", cookie: se.bob}, 403, "resource_forbidden")
@@ -692,6 +733,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.bob}, 403, "resource_forbidden")
 	se.code(t, call{method: "PATCH", path: m, body: `{"color":"auto"}`, cookie: se.bob}, 403, "resource_forbidden")
 	se.code(t, call{method: "PATCH", path: m, body: `{"formFactor":"auto"}`, cookie: se.bob}, 403, "resource_forbidden")
+	se.code(t, call{method: "PATCH", path: m, body: `{"icon":"arch"}`, cookie: se.bob}, 403, "resource_forbidden")
 
 	// A whole-team machine grant: setup and adding connections, no owner
 	// operations and no resharing.
@@ -701,6 +743,7 @@ func TestTeamsMachineSharing(t *testing.T) {
 	se.code(t, call{method: "PATCH", path: m, body: `{"label":"mine"}`, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "PATCH", path: m, body: `{"color":"denim"}`, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "PATCH", path: m, body: `{"formFactor":"laptop"}`, cookie: se.carol}, 403, "resource_forbidden")
+	se.code(t, call{method: "PATCH", path: m, body: `{"icon":"arch"}`, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "DELETE", path: m, cookie: se.carol}, 403, "resource_forbidden")
 	se.code(t, call{method: "PUT", path: m + "/grants", body: grant, cookie: se.carol}, 403, "sharing_forbidden")
 	if got := se.machines(t, se.carol)[se.machine]; got["version"] == nil || got["access"].(map[string]any)["use"] != true ||
@@ -834,7 +877,7 @@ func TestTeamsAccessOwnerAndSharing(t *testing.T) {
 	// Removing the team grant: Bob keeps his own connections.
 	se.do(t, call{method: "DELETE", path: fmt.Sprintf("%s/grants/%d", m, teamGrant.ID), cookie: se.alice}, 200, nil)
 	bob := se.machines(t, se.bob)[se.machine]
-	if owner(bob) != want || sortedKeys(bob) != "access,color,connections,formFactor,id,kind,label,online,status" {
+	if owner(bob) != want || sortedKeys(bob) != "access,color,connections,formFactor,icon,id,kind,label,online,status" {
 		t.Fatalf("connection-only machine = %v", bob)
 	}
 	if c := connections(se.bob)[se.c2]; owner(c) != want || fmt.Sprint(access(c)["sources"]) != "[connection_member]" {

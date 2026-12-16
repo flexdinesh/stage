@@ -25,9 +25,9 @@ func newChannelHub(ctx context.Context, store *db.Store) *workerchan.Hub {
 	return h
 }
 
-// RecordMachineHost persists the OS and form factor each worker's ready
-// snapshot reports (machines.os and form_factor, ADR 0032). A worker that
-// reports none keeps the stored value.
+// RecordMachineHost persists the OS, distribution and form factor each
+// worker's ready snapshot reports (machines.os, distro and form_factor, ADR
+// 0032). A worker that reports none keeps the stored value.
 func RecordMachineHost(hub *workerchan.Hub, store *db.Store, onErr func(error)) {
 	hub.OnReady(func(id int64) {
 		ready, _ := hub.Advertisement(id)
@@ -38,6 +38,11 @@ func RecordMachineHost(hub *workerchan.Hub, store *db.Store, onErr func(error)) 
 		defer cancel()
 		if ready.OS != "" {
 			if _, err := store.SetMachineOS(ctx, id, ready.OS); err != nil && onErr != nil {
+				onErr(err)
+			}
+		}
+		if ready.Distro != "" {
+			if _, err := store.SetMachineDistro(ctx, id, ready.Distro); err != nil && onErr != nil {
 				onErr(err)
 			}
 		}

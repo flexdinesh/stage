@@ -8,6 +8,18 @@ import (
 
 func detect() string { return fromLinux(readLinux("/")) }
 
+// Contained reports whether root ("/"; a fixture in tests) is a container's:
+// Docker and Podman mark theirs, Kubernetes mounts its service account
+// directory.
+func Contained(root string) bool {
+	for _, path := range []string{".dockerenv", "run/.containerenv", "var/run/secrets/kubernetes.io"} {
+		if _, err := os.Stat(filepath.Join(root, path)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // readLinux reads the facts under root ("/"; a fixture in tests). A file it
 // cannot read leaves its fact empty.
 func readLinux(root string) linuxHost {
@@ -23,13 +35,8 @@ func readLinux(root string) linuxHost {
 		Vendor:  read("sys/class/dmi/id/sys_vendor"),
 		Product: read("sys/class/dmi/id/product_name"),
 		Chassis: read("sys/class/dmi/id/chassis_type"),
-	}
-	// Docker and Podman mark their containers; Kubernetes mounts its service
-	// account directory.
-	for _, path := range []string{".dockerenv", "run/.containerenv", "var/run/secrets/kubernetes.io"} {
-		if _, err := os.Stat(filepath.Join(root, path)); err == nil {
-			h.Contained = true
-		}
+
+		Contained: Contained(root),
 	}
 	supplies, _ := filepath.Glob(filepath.Join(root, "sys/class/power_supply/*"))
 	for _, dir := range supplies {

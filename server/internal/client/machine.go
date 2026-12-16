@@ -17,6 +17,7 @@ type Machine struct {
 	LastSeenAt   *time.Time `json:"lastSeenAt"`
 	Version      *string    `json:"version"`
 	OS           *string    `json:"os"`         // macos, linux or other; nil unknown
+	Distro       *string    `json:"distro"`     // os-release ID; nil unknown or not Linux
 	FormFactor   *string    `json:"formFactor"` // laptop, desktop or server; nil unknown
 	CreatedBy    int64      `json:"createdBy"`
 	CreatedAt    time.Time  `json:"createdAt"`

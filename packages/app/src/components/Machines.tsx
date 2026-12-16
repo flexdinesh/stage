@@ -6,12 +6,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
-import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineFormFactor, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
-import type { Machine, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
+import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineIcon, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
+import type { Machine, MachineIconName, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
-import { MACHINE_COLORS, MACHINE_FORM_FACTORS, UPDATE_POLICIES, countdown, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type MachineLook, type OfflineGuide } from "../lib/machines.ts";
+import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, countdown, machineIcon, machinePresence, machineStatusLabel, pairingEndedText, pairingTeamHint, machineSetupAlert, offlineGuide, osLabel, pairingPhase, pairingSteps, removePrompt, removedMachineOption, targetHint, updateView, type MachineLook, type OfflineGuide } from "../lib/machines.ts";
 import { useApi } from "../platform/context.tsx";
 import { connectionOnly, machineAccessLine, ownsMachine, sharesMachine } from "../lib/sharing.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
@@ -20,9 +20,8 @@ import { ShareDrawer, type ShareTarget } from "./Sharing.tsx";
 import { MachineRuns } from "./MachineRuns.tsx";
 import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
-import { OsMark } from "./osMarks.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, EmptyState, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox } from "./ui.tsx";
+import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, EmptyState, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox, cx } from "./ui.tsx";
 
 /** Every machine as its own panel, the main machine first; place inside a 14px-gap column. */
 export function MachinePanels() {
@@ -84,14 +83,19 @@ function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
   );
 }
 
-const FORM_FACTOR_TEXT = { laptop: "a laptop", desktop: "a desktop", server: "a server" } as const;
+const DETECTED_TEXT: Record<MachineIconName, string> = {
+  macos: "macOS", arch: "Arch Linux", debian: "Debian", ubuntu: "Ubuntu", windows: "Windows",
+  laptop: "a laptop", desktop: "a desktop", server: "a server",
+};
 
-/** One setting of a machine's appearance: its presets as a row of pressable buttons, "auto" first, then what Auto means. */
-function AppearancePicker<T extends string>({ label, name, options, selected, look, note, busy, error, onPick }: {
+/** One setting of a machine's appearance: its presets as rows of pressable buttons, "auto" first, then what Auto means. */
+function AppearancePicker<T extends string>({ label, name, options, text, selected, look, note, busy, error, onPick }: {
   label: string;
   /** The group's accessible name. */
   name: string;
-  options: readonly T[];
+  options: readonly (readonly T[])[];
+  /** An option's words; its own name, capitalized, without one. */
+  text?: Record<T, string>;
   selected: T;
   /** The icon an option shows, as it would look; undefined for none. */
   look: (option: T) => MachineLook | undefined;
@@ -103,25 +107,29 @@ function AppearancePicker<T extends string>({ label, name, options, selected, lo
   return (
     <div className="flex flex-col gap-1.5 md:grid md:grid-cols-[4.5rem_minmax(0,1fr)] md:items-baseline md:gap-x-3">
       <span aria-hidden className="label-caps">{label}</span>
-      <div role="group" aria-label={name} className="flex flex-wrap gap-1.5" aria-busy={busy}>
-        {options.map((option) => {
-          const sample = look(option);
-          return (
-            <Button
-              key={option}
-              small
-              aria-pressed={selected === option}
-              className="capitalize aria-pressed:outline aria-pressed:-outline-offset-1 aria-pressed:outline-fg max-md:h-11"
-              disabled={busy}
-              onClick={() => {
-                if (option !== selected) onPick(option);
-              }}
-            >
-              {sample === undefined ? null : <MachineIcon look={sample} />}
-              {option}
-            </Button>
-          );
-        })}
+      <div role="group" aria-label={name} className="flex flex-col gap-1.5" aria-busy={busy}>
+        {options.map((row) => (
+          <div key={row.join()} className="flex flex-wrap gap-1.5">
+            {row.map((option) => {
+              const sample = look(option);
+              return (
+                <Button
+                  key={option}
+                  small
+                  aria-pressed={selected === option}
+                  className={cx("aria-pressed:outline aria-pressed:-outline-offset-1 aria-pressed:outline-fg max-md:h-11", text === undefined && "capitalize")}
+                  disabled={busy}
+                  onClick={() => {
+                    if (option !== selected) onPick(option);
+                  }}
+                >
+                  {sample === undefined ? null : <MachineIcon look={sample} />}
+                  {text === undefined ? option : text[option]}
+                </Button>
+              );
+            })}
+          </div>
+        ))}
       </div>
       <p className="text-meta wrap-anywhere text-muted md:col-start-2" role="status">{note}</p>
       <div className="empty:hidden md:col-start-2"><ErrorText error={error} /></div>
@@ -132,31 +140,32 @@ function AppearancePicker<T extends string>({ label, name, options, selected, lo
 /** A machine's icon and color, for everyone who sees it (DESIGN.md "Machine icons"). */
 function MachineAppearance({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
   const saveColor = useSetMachineColor();
-  const saveFormFactor = useSetMachineFormFactor();
-  const { formFactor } = machine;
+  const saveIcon = useSetMachineIcon();
+  const icon = machineIcon(machine);
   const same = machines.filter((m) => m.id !== machine.id && m.color === machine.color);
   const colorNote = machine.colorOverride === undefined ? `Auto uses ${machine.color}.` : "Choose Auto to restore the original color.";
   return (
     <div className="flex flex-col gap-3 py-1">
-      {formFactor === undefined ? null : (
+      {machine.icon === undefined ? null : (
         <AppearancePicker
           label="icon"
           name={`Icon for ${machine.label}`}
-          options={MACHINE_FORM_FACTORS}
-          selected={machine.formFactorOverride ?? "auto"}
-          look={(f) => (f === "auto" ? undefined : { ...machine, formFactor: f })}
-          note={machine.formFactorOverride !== undefined ? "Choose Auto to use the type it detects."
-            : formFactor === null ? "Auto has not detected its type yet. A worker reports it once updated and connected."
-            : `Auto detected ${FORM_FACTOR_TEXT[formFactor]}.`}
-          busy={saveFormFactor.isPending}
-          error={saveFormFactor.error}
-          onPick={(f) => saveFormFactor.mutate({ id: machine.id, formFactor: f })}
+          options={MACHINE_ICONS}
+          text={MACHINE_ICON_LABEL}
+          selected={machine.iconOverride ?? "auto"}
+          look={(i) => (i === "auto" ? undefined : { ...machine, icon: i })}
+          note={machine.iconOverride !== undefined ? "Choose Auto to use the system or type it detects."
+            : icon === null ? "Auto has not detected its system or type yet. A worker reports them once updated and connected."
+            : `Auto detected ${DETECTED_TEXT[icon]}.`}
+          busy={saveIcon.isPending}
+          error={saveIcon.error}
+          onPick={(i) => saveIcon.mutate({ id: machine.id, icon: i })}
         />
       )}
       <AppearancePicker
         label="color"
         name={`Color for ${machine.label}`}
-        options={MACHINE_COLORS}
+        options={[MACHINE_COLORS]}
         selected={machine.colorOverride ?? "auto"}
         look={(c) => (c === "auto" ? undefined : { ...machine, color: c })}
         note={`${colorNote}${same.length === 0 ? "" : ` Also used by ${same.map((m) => m.label).join(", ")}.`}`}
@@ -206,9 +215,8 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
               </Chip>
               <Meta title={role === "main" ? "Stage runs here; workers connect to it" : "Runs harnesses for the main machine"}>{role}</Meta>
               {connections.container ? <Meta title="Stage runs in a container. Pair remote services by URL.">container</Meta> : null}
-              <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os)}`}>
-                <OsMark os={m.os} className="mr-1 inline-block align-[-1px]" />
-                {osLabel(m.os)}
+              <Meta title={m.os === null ? "Its worker reports no OS; update the worker to see it" : `Runs ${osLabel(m.os, m.distro)}`}>
+                {osLabel(m.os, m.distro)}
               </Meta>
               {m.version === null ? null : <span className="font-mono text-meta wrap-anywhere text-muted tabular" title="The Stage build it runs">{m.version}</span>}
             </div>

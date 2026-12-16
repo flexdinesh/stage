@@ -1,7 +1,7 @@
 // Machines (GET /api/machines): hosts that run harness connections. Machine 1 is local (the main machine, Stage's own process); others
 // run `stage worker` and join by pairing. Settings lists them; connection pickers name a connection's machine only when
 // more than one exists, so a single-machine install reads exactly as before. Rendering: components/Machines.tsx.
-import type { Harness, HarnessConnection, Machine, MachineColor, MachineFormFactor, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
+import type { Harness, HarnessConnection, Machine, MachineColor, MachineIconName, MachineOS, MachinePairing, MachineUpdatePolicy, PairingStatus, RemovedMachine } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 import { relativeTime } from "./format.ts";
 
@@ -13,10 +13,27 @@ export function machineColorClass(color: MachineColor | undefined): string | und
   return color !== undefined && MACHINE_COLORS.includes(color) ? `machine-${color}` : undefined;
 }
 
-export const MACHINE_FORM_FACTORS: readonly (MachineFormFactor | "auto")[] = ["auto", "laptop", "desktop", "server"];
+/** The icons an owner can pick, as the picker's rows: operating systems after Auto, then hardware. */
+export const MACHINE_ICONS: readonly (readonly (MachineIconName | "auto")[])[] = [
+  ["auto", "macos", "arch", "debian", "ubuntu", "windows"],
+  ["laptop", "desktop", "server"],
+];
 
-/** What a machine's icon draws: its form factor in its color (components/MachineLabel.tsx MachineIcon). */
-export type MachineLook = Pick<Machine, "color" | "formFactor">;
+export const MACHINE_ICON_LABEL: Record<MachineIconName | "auto", string> = {
+  auto: "Auto", macos: "macOS", arch: "Arch", debian: "Debian", ubuntu: "Ubuntu", windows: "Windows",
+  laptop: "Laptop", desktop: "Desktop", server: "Server",
+};
+
+/** What a machine's icon draws: its shape in its color (components/MachineLabel.tsx MachineIcon). */
+export type MachineLook = Pick<Machine, "color" | "icon" | "formFactor">;
+
+/**
+ * The icon a machine shows; its form factor when the server sends no icon (an older one) or one this app does not know,
+ * else null (a monitor).
+ */
+export function machineIcon(look: MachineLook | undefined): MachineIconName | null {
+  return [look?.icon, look?.formFactor].find((i) => i != null && i in MACHINE_ICON_LABEL) ?? null;
+}
 
 /** The server's own machine (GET /api/machines lists it first). */
 export const LOCAL_MACHINE_ID = 1;
@@ -139,8 +156,14 @@ export function removePrompt(
 
 const OS_LABEL: Record<MachineOS, string> = { macos: "macOS", linux: "Linux", other: "Other OS" };
 
-/** A machine's OS as text: "macOS", "Linux", "Other OS", or "OS unknown" (an older worker reports none). */
-export const osLabel = (os: MachineOS | "" | null): string => (os === null || os === "" ? "OS unknown" : OS_LABEL[os]);
+/** Linux distributions with an icon of their own, by os-release ID. */
+const DISTRO_LABEL = new Map([["arch", "Arch Linux"], ["debian", "Debian"], ["ubuntu", "Ubuntu"]]);
+
+/** A machine's OS as text: "macOS", "Arch Linux", "Linux", "Other OS", or "OS unknown" (an older worker reports none). */
+export const osLabel = (os: MachineOS | "" | null, distro: string | null = null): string => {
+  if (os === null || os === "") return "OS unknown";
+  return (os === "linux" && distro !== null ? DISTRO_LABEL.get(distro) : undefined) ?? OS_LABEL[os];
+};
 
 /** A removed machine in the re-pair picker: its name, and its OS and last contact as the detail. */
 export function removedMachineOption(m: RemovedMachine, now: number = Date.now()): ComboboxOption {

@@ -195,6 +195,9 @@ type Ready struct {
 	// FormFactor is the worker machine's hardware form (formfactor.Host; "":
 	// undetected, or an older worker).
 	FormFactor string `json:"formFactor,omitempty"`
+	// Distro is the worker machine's Linux distribution (distro.Host; "": not
+	// Linux, undetected, or an older worker).
+	Distro string `json:"distro,omitempty"`
 }
 
 // Machine OS values (ADR 0032).

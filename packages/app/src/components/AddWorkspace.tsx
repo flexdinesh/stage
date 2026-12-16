@@ -52,7 +52,7 @@ export function useWorkspaceAdd({ fixedConnection, projectId }: { fixedConnectio
   const current = options.find((o) => o.connection.id === chosenConnection) ?? options.find((o) => o.available);
   const sources = current?.available === true ? current.sources : [];
   const source = pickSource(sources, chosenSource);
-  const machineOf = (c: HarnessConnection): Pick<Machine, "label" | "color" | "formFactor"> => machines.find((m) => m.id === c.machineId) ?? { label: `Machine #${c.machineId}` };
+  const machineOf = (c: HarnessConnection): Pick<Machine, "label" | "color" | "icon" | "formFactor"> => machines.find((m) => m.id === c.machineId) ?? { label: `Machine #${c.machineId}` };
   const connectionName = (c: HarnessConnection) => <ConnectionLabel kind={c.harness} machine={machineOf(c)} />;
 
   const mutation = useMutation({

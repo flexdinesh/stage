@@ -4,9 +4,12 @@ import { test } from "node:test";
 import {
   LOCAL_MACHINE_ID,
   MACHINE_COLORS,
+  MACHINE_ICONS,
+  MACHINE_ICON_LABEL,
   connectionOptions,
   countdown,
   machineColorClass,
+  machineIcon,
   machineKey,
   machineSetupAlert,
   machineSetupState,
@@ -215,6 +218,22 @@ test("OS label names each OS and says when it is unknown", () => {
   assert.equal(osLabel("other"), "Other OS");
   assert.equal(osLabel(null), "OS unknown");
   assert.equal(osLabel(""), "OS unknown");
+  assert.equal(osLabel("linux", "arch"), "Arch Linux");
+  assert.equal(osLabel("linux", "ubuntu"), "Ubuntu");
+  assert.equal(osLabel("linux", "fedora"), "Linux", "a distribution without an icon");
+  assert.equal(osLabel("macos", "arch"), "macOS");
+});
+
+test("machine icon: the server's choice, an older server's form factor, else the monitor", () => {
+  for (const icon of MACHINE_ICONS.flat().filter((i) => i !== "auto")) {
+    assert.equal(machineIcon({ icon, formFactor: "laptop" }), icon);
+    assert.ok(MACHINE_ICON_LABEL[icon], `${icon} has words`);
+  }
+  assert.equal(machineIcon({ formFactor: "server" }), "server", "an older server sends no icon");
+  assert.equal(machineIcon({ icon: null, formFactor: null }), null);
+  assert.equal(machineIcon({ icon: "fedora" }), null, "a newer server's icon this app does not know");
+  assert.equal(machineIcon({ icon: "fedora", formFactor: "laptop" }), "laptop");
+  assert.equal(machineIcon(undefined), null);
 });
 
 test("removed machine option shows its OS and last contact", () => {

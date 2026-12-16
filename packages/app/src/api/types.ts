@@ -591,6 +591,8 @@ export type MachineColor =
   | "mint" | "lagoon" | "sky" | "denim" | "violet" | "orchid";
 /** A machine's hardware form (docs/adr/0032-machine-identity.md "Form factor"). */
 export type MachineFormFactor = "laptop" | "desktop" | "server";
+/** What a machine's icon draws: an operating system's logo or a hardware form (the same ADR, "Icon"). */
+export type MachineIconName = "macos" | "arch" | "debian" | "ubuntu" | "windows" | MachineFormFactor;
 
 /** GET /api/machines: a host that runs harnesses. Machine 1 is local (this server); others run `stage worker`. */
 export interface Machine {
@@ -598,9 +600,11 @@ export interface Machine {
   /** Effective preset. Older servers omit it. An absent override means Auto. */
   color?: MachineColor;
   colorOverride?: MachineColor;
-  /** The owner's choice, else what it reports; null when unknown. Older servers omit it. An absent override means Auto. */
+  /** The owner's choice, else its OS, else its form factor; null when unknown. Older servers omit it. An absent override means Auto. */
+  icon?: MachineIconName | null;
+  iconOverride?: MachineIconName;
+  /** The icon's source on older servers, which send no `icon`. */
   formFactor?: MachineFormFactor | null;
-  formFactorOverride?: MachineFormFactor;
   label: string;
   kind: "local" | "remote";
   /** Local: always. Remote: its worker is ready to serve requests. */
@@ -614,6 +618,8 @@ export interface Machine {
   version: string | null;
   /** The OS it reports (docs/adr/0032-machine-identity.md); null when unknown (an older worker). */
   os: MachineOS | null;
+  /** The Linux distribution it reports, as its os-release ID; null when unknown or not Linux. Older servers omit it. */
+  distro?: string | null;
   /** The Stage CLI on its PATH: the server's own (local), its worker's last report (remote), else inferred from its version. */
   cli: string;
   /** `cli` is a guess from its version: its worker never reported one. */
@@ -658,7 +664,7 @@ export interface ConnectionAccess {
   shared?: ResourceSharing;
 }
 /** A machine seen only through grants on some of its connections (GET /api/machines, Teams v1). */
-export type MinimalMachine = Pick<Machine, "id" | "color" | "formFactor" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
+export type MinimalMachine = Pick<Machine, "id" | "color" | "icon" | "formFactor" | "label" | "kind" | "online" | "status" | "connections"> & { access: MachineAccess };
 /** A connection the caller may use but not configure (GET /api/connections, Teams v1). */
 export type MinimalConnection = Pick<HarnessConnection, "id" | "machineId" | "harness" | "label" | "active" | "configured" | "retiredAt"> & { access: ConnectionAccess };
 export type GrantResourceKind = "machine" | "connection";

@@ -23,7 +23,7 @@ import { LaunchMeta } from "../components/LaunchMeta.tsx";
 import { launchParts, runSummary } from "../lib/capabilities.ts";
 import { isLive } from "../lib/tasks.ts";
 import { MachineName } from "../components/MachineLabel.tsx";
-import { MACHINE_COLORS, MACHINE_FORM_FACTORS } from "../lib/machines.ts";
+import { MACHINE_COLORS, MACHINE_ICONS } from "../lib/machines.ts";
 import { RunLine } from "../components/TaskRunLine.tsx";
 import { AGENT_TARGET, harnessTarget, rowRequestAction } from "../lib/requests.ts";
 import { composerDelivery } from "../lib/sessionComposer.ts";
@@ -678,16 +678,16 @@ export function DevUiPage() {
         <Panel title="Codex session">
           <LaunchMeta parts={launchParts(SAMPLE_CONFIG, SAMPLE_CAPS)} reported={{ branch: "codex/fix-empty-state", directory: "~/src/zero/.worktrees/fix-empty-state" }} harness="Codex" />
         </Panel>
-        <Panel title="Machine icons" meta="components/MachineLabel.tsx · form factor by color">
+        <Panel title="Machine icons" meta="components/MachineLabel.tsx · system or form factor by color">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 font-mono text-meta text-fg">
-            {MACHINE_FORM_FACTORS.flatMap((f) => MACHINE_COLORS.flatMap((color) => color === "auto" ? [] : [
-              <MachineName key={`${f}:${color}`} name={f === "auto" ? "unknown" : f} look={{ color, formFactor: f === "auto" ? null : f }} />,
+            {MACHINE_ICONS.flat().flatMap((icon) => MACHINE_COLORS.flatMap((color) => color === "auto" ? [] : [
+              <MachineName key={`${icon}:${color}`} name={icon === "auto" ? "unknown" : icon} look={{ color, icon: icon === "auto" ? null : icon }} />,
             ]))}
           </div>
         </Panel>
         <Panel title="Run line" meta="components/TaskRunLine.tsx · task rows, tree view rows">
           <div className="flex flex-col gap-2 font-mono text-meta text-muted">
-            <RunLine harness="hosted" connection={null} machine={{ id: 2, label: "controlbox", kind: "remote", color: "copper", formFactor: "server" }} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
+            <RunLine harness="hosted" connection={null} machine={{ id: 2, label: "controlbox", kind: "remote", color: "copper", icon: "arch" }} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection={null} run={runSummary(SAMPLE_CONFIG, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection={null} run={runSummary(null, SAMPLE_CAPS)} />
             <RunLine harness="hosted" connection="worker" run={runSummary({ ...SAMPLE_CONFIG, model: "gpt-5-mini", options: [] }, SAMPLE_CAPS)} />

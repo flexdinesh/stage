@@ -21,6 +21,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
+	"github.com/flexdinesh/stage/server/internal/distro"
 	"github.com/flexdinesh/stage/server/internal/formfactor"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -285,6 +286,12 @@ func TestMainAndWorker(t *testing.T) {
 		eventually(t, "machine form factor recorded", func() bool {
 			x := m.machine(c.MachineID)
 			return x.FormFactor != nil && *x.FormFactor == want
+		})
+	}
+	if want := distro.Host(); want != "" {
+		eventually(t, "machine distro recorded", func() bool {
+			x := m.machine(c.MachineID)
+			return x.Distro != nil && *x.Distro == want
 		})
 	}
 	ping, err := m.client().PingMachine(ctx, c.MachineID)
