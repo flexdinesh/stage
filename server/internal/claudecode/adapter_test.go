@@ -475,7 +475,7 @@ func TestObserveUsage(t *testing.T) {
 	if o, err = a.Observe(t.Context(), ref); err != nil {
 		t.Fatal(err)
 	}
-	want := execution.Usage{Turns: 2, InputTokens: 20, CacheReadTokens: 200, CacheWriteTokens: 40, OutputTokens: 10, WorkingMs: fakestate.ReplyDurationMs}
+	want := execution.Usage{Turns: 2, InputTokens: 20, CacheReadTokens: 200, CacheWriteTokens: 40, OutputTokens: 10, WorkingMs: fakestate.ReplyDurationMs, ContextTokens: 130}
 	if o.Usage == nil || *o.Usage != want {
 		t.Fatalf("usage %+v, want %+v", o.Usage, want)
 	}
@@ -492,9 +492,12 @@ func TestObserveUsage(t *testing.T) {
 	if o, err = a.Observe(t.Context(), ref); err != nil {
 		t.Fatal(err)
 	}
-	want.InputTokens, want.CacheReadTokens, want.CacheWriteTokens, want.OutputTokens = 21, 202, 43, 14
+	want.InputTokens, want.CacheReadTokens, want.CacheWriteTokens, want.OutputTokens = 21, 202, 43, 14 // the context stays the main chain's
 	if o.Usage == nil || *o.Usage != want {
 		t.Fatalf("with a subagent %+v, want %+v", o.Usage, want)
+	}
+	if !slices.Contains(o.Facts, execution.Fact{ID: "subagents", Label: "Subagents", Value: "1"}) {
+		t.Fatalf("subagent fact %+v", o.Facts)
 	}
 
 	if err := os.Remove(transcript); err != nil {

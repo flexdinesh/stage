@@ -22,6 +22,7 @@ type session struct {
 	Model                                          *wireModel
 	Cost                                           *float64
 	Tokens                                         *sessionTokens
+	Fork                                           *struct{ SessionID string }
 	Location                                       location
 	Time                                           wireTime
 	Metadata                                       map[string]interface{}
@@ -43,7 +44,8 @@ func (s session) usage() *execution.Usage {
 	}
 	u := &execution.Usage{CostUSD: s.Cost}
 	if v := s.Tokens; v != nil {
-		u.InputTokens, u.OutputTokens = v.Input, v.Output
+		// OpenCode counts reasoning beside output.
+		u.InputTokens, u.OutputTokens, u.ReasoningTokens = v.Input, v.Output+v.Reasoning, v.Reasoning
 		u.CacheReadTokens, u.CacheWriteTokens = v.Cache.Read, v.Cache.Write
 	}
 	return u

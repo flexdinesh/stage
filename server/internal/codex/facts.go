@@ -25,10 +25,25 @@ func (a *Adapter) facts(t thread) []execution.Fact {
 		facts = execution.AppendFact(facts, "approvals", "Approvals", s.ApprovalPolicy)
 		facts = execution.AppendFact(facts, "sandbox", "Sandbox", cmp.Or(sandboxLabels[s.Sandbox], s.Sandbox))
 	}
+	if t.GitInfo != nil && t.GitInfo.SHA != nil {
+		facts = execution.AppendFact(facts, "startCommit", "Start commit", *t.GitInfo.SHA)
+	}
+	facts = execution.AppendFact(facts, "version", "Created with", prefixed("Codex ", t.CLIVersion))
 	if t.ParentThreadID != nil {
 		facts = execution.AppendFact(facts, "parent", "Parent thread", *t.ParentThreadID)
 	}
+	if t.ForkedFromID != nil {
+		facts = execution.AppendFact(facts, "forkedFrom", "Forked from", *t.ForkedFromID)
+	}
 	return facts
+}
+
+// prefixed is prefix and s, "" when s is.
+func prefixed(prefix, s string) string {
+	if s == "" {
+		return ""
+	}
+	return prefix + s
 }
 
 // preset is the label of the permission preset s matches ("" for none). The

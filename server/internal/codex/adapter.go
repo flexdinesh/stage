@@ -36,7 +36,9 @@ type Adapter struct {
 	// settings are the last permissions read for each thread: Codex reports
 	// them only while a client is attached.
 	settings map[string]threadSettings
-	sends    [32]sync.Mutex // serialize Stage follow-ups to the same thread
+	// usage is the last token usage Codex pushed for each thread.
+	usage map[string]execution.Usage
+	sends [32]sync.Mutex // serialize Stage follow-ups to the same thread
 }
 
 // Cache windows: health is read on every sync tick; the model catalog

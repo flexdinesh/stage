@@ -49,6 +49,15 @@ test("rows: no cache line without cache tokens, no working time before a turn en
   assert.deepEqual(usageRows(usage({ cacheWriteTokens: 0 }))[1].detail, ["27.6k cache read"]);
 });
 
+test("rows: reasoning splits out of output, and context shows its share of a known window", () => {
+  const rows = usageRows(usage({ reasoningTokens: 1200, contextTokens: 95_000, contextWindow: 475_000 }));
+  assert.deepEqual(rows.slice(2, 4), [
+    { label: "Output tokens", value: "4.9k", exact: "4,875 tokens", detail: ["1.2k reasoning"] },
+    { label: "Context", value: "95k", exact: "95,000 of 475,000 tokens", detail: ["20% of 475k"] },
+  ]);
+  assert.deepEqual(usageRows(usage({ contextTokens: 95_000 }))[3], { label: "Context", value: "95k", exact: "95,000 tokens" });
+});
+
 test("rows: a harness-reported cost shows to the cent", () => {
   const cost = usageRows(usage({ costUsd: 1.234 })).at(-1);
   assert.deepEqual(cost, { label: "Cost", value: "$1.23", exact: "$1.234" });

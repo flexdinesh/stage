@@ -326,7 +326,7 @@ type Reply struct {
 }
 
 // Usage is what a session has consumed over its whole life, as its harness
-// records it: cumulative, best effort, never estimated by Stage.
+// records it: cumulative except for the context, best effort, never estimated by Stage.
 type Usage struct {
 	// Turns: prompts the session answered or is answering.
 	Turns int `json:"turns"`
@@ -334,7 +334,14 @@ type Usage struct {
 	InputTokens      int64 `json:"inputTokens"`
 	CacheReadTokens  int64 `json:"cacheReadTokens"`
 	CacheWriteTokens int64 `json:"cacheWriteTokens"`
-	OutputTokens     int64 `json:"outputTokens"`
+	// OutputTokens includes reasoning; ReasoningTokens is its reasoning part
+	// (0 when none or not split out).
+	OutputTokens    int64 `json:"outputTokens"`
+	ReasoningTokens int64 `json:"reasoningTokens,omitempty"`
+	// ContextTokens: the model's context in use after its last response, of
+	// ContextWindow (each 0 when unknown). Not cumulative: compaction lowers it.
+	ContextTokens int64 `json:"contextTokens,omitempty"`
+	ContextWindow int64 `json:"contextWindow,omitempty"`
 	// WorkingMs: time spent on finished turns (0 when unknown).
 	WorkingMs int64 `json:"workingMs"`
 	// CostUSD: a cost the harness itself reports; nil when it reports none.

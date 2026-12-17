@@ -1284,7 +1284,13 @@ export interface Usage {
   inputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Includes reasoning. */
   outputTokens: number;
+  /** The reasoning part of outputTokens; absent when none or not split out. */
+  reasoningTokens?: number;
+  /** The model's context in use after its last response, of contextWindow; each absent when unknown. */
+  contextTokens?: number;
+  contextWindow?: number;
   /** Time spent on finished turns; 0 when unknown. */
   workingMs: number;
   /** A cost the harness itself reports; null when it reports none (Claude Code never does). */

@@ -15,11 +15,11 @@ func TestPrintUsage(t *testing.T) {
 	var b strings.Builder
 	printTaskDetail(&b, client.TaskDetail{Usage: &execution.Usage{Turns: 1, InputTokens: 2, CacheReadTokens: 27618, CacheWriteTokens: 16652, OutputTokens: 4875, WorkingMs: 23015}})
 	cost := 1.234
-	printTaskDetail(&b, client.TaskDetail{Usage: &execution.Usage{Turns: 3, InputTokens: 999, OutputTokens: 1_260_000, CostUSD: &cost}})
+	printTaskDetail(&b, client.TaskDetail{Usage: &execution.Usage{Turns: 3, InputTokens: 999, OutputTokens: 1_260_000, ContextTokens: 95_000, ContextWindow: 475_000, CostUSD: &cost}})
 	printTaskDetail(&b, client.TaskDetail{})
 	for _, want := range []string{
 		"usage    1 turn · 44.3k in (27.6k cached) · 4.9k out · 23s working\n",
-		"usage    3 turns · 999 in · 1.3M out · $1.23\n",
+		"usage    3 turns · 999 in · 1.3M out · 95k of 475k context · $1.23\n",
 	} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("missing %q:\n%s", want, b.String())

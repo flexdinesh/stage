@@ -634,6 +634,8 @@ Visibility shows only inside an active team (`useActiveTeam()`). Personal mode r
 ### Session details
 The last block of the Session header (`components/session/SessionDetails.tsx`), under a hairline: a definition grid of every fact the harness reports about the attempt, in its own labels. Slate 12px label over a mono value, no boxes, icons or copy buttons. Two columns on phone; as many 10rem columns as fit on laptop. A value over 22 characters (paths, session IDs) spans two. How the session runs comes first, then launch choices the harness does not report back (a Slate "chosen at launch" under the value), branch, directory and the rest. Unknown values are left out. The title and the full session ID sit above the actions as plain text; one click selects the whole ID.
 
+The Usage side panel (`components/Usage.tsx`) keeps the counts: compact values, the exact number on hover, and one Slate line below for parts of a value (cache read and write under Input, reasoning under Output, the share of the model's window under Context). Context is what the session holds now, not a total. Rows with nothing reported are left out.
+
 ### Launch meta line
 Before a session is recorded, the Launch details side panel shows the chosen launch model and non-default options in the harness’s labels, or "Harness defaults". The current Session’s header can link to browser address settings where declared.
 

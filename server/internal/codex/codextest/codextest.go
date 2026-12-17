@@ -420,6 +420,14 @@ func (s *Server) broadcastStatus(id string) {
 	s.broadcast("thread/status/changed", map[string]any{"threadId": id, "status": st})
 }
 
+// PushUsage sends a thread's token usage to its subscribers, as Codex does
+// after each model response.
+func (s *Server) PushUsage(id string, usage map[string]any) {
+	for _, c := range s.subscribers(id) {
+		c.write(map[string]any{"method": "thread/tokenUsage/updated", "params": map[string]any{"threadId": id, "turnId": "turn", "tokenUsage": usage}})
+	}
+}
+
 func (s *Server) broadcast(method string, params any) {
 	s.mu.Lock()
 	cs := make([]*wsClient, 0, len(s.clients))

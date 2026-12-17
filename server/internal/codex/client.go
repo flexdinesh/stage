@@ -19,7 +19,7 @@ const startBackoff = 30 * time.Second
 var quiet = []string{
 	"item/agentMessage/delta", "item/commandExecution/outputDelta", "item/fileChange/outputDelta",
 	"item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta",
-	"thread/tokenUsage/updated", "turn/diff/updated", "turn/plan/updated",
+	"turn/diff/updated", "turn/plan/updated",
 }
 
 // Client is one connection to the Codex daemon, dialed on demand: it

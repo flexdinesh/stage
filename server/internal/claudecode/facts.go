@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -13,7 +14,11 @@ func (s session) facts() []execution.Fact {
 	facts := execution.AppendFact(nil, execution.FactModel, "Model", t.Model)
 	facts = execution.AppendFact(facts, optionEffort, "Effort", effortLabel(t.Effort))
 	facts = execution.AppendFact(facts, execution.FactPermission, "Permissions", permissionLabel(t.PermissionMode))
-	return execution.AppendFact(facts, "kind", "Session type", s.kindLabel())
+	facts = execution.AppendFact(facts, "kind", "Session type", s.kindLabel())
+	if n := len(s.subagents()); n > 0 {
+		facts = execution.AppendFact(facts, "subagents", "Subagents", strconv.Itoa(n))
+	}
+	return execution.AppendFact(facts, "version", "Claude Code version", t.Version)
 }
 
 func effortLabel(id string) string {
