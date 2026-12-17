@@ -107,8 +107,8 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   // Phone keeps Start ready and View tasks; the row itself opens the tree, so Open drops.
   const phoneAction = !closed && (next.kind === "answer" || next.kind === "start");
   const nextTone = cx(next.kind === "answer" && "text-need-fg", next.kind === "retry" && "text-bad");
-  // Running and finished work are already represented in the counts.
-  const nextStep = next.kind === "running" || next.kind === "done" ? null : <span className={nextTone}>{nextActionText(next)}</span>;
+  // Running, review and finished work are already represented in the counts.
+  const nextStep = next.kind === "running" || next.kind === "complete" || next.kind === "done" ? null : <span className={nextTone}>{nextActionText(next)}</span>;
   const countToggle =
     tasks === undefined ? (
       memberCount

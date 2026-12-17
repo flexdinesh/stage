@@ -27,7 +27,7 @@ const parseView = (v: string | null): View => VIEWS.find((o) => o.value === v)?.
 /** Stat strip cells and filtered panel titles; a tree counts under its most pressing next step. */
 const TREE_GROUP_META: Record<TreeGroupKey, GroupMeta> = {
   needs: { title: "Needs input", stat: "Needs input", short: "need", tone: "need", empty: "No tree is waiting on you." },
-  done: { title: "Awaiting review", stat: "Review", short: "review", tone: "done", empty: "No tree has finished runs to review." },
+  done: { title: "Awaiting review", stat: "Review", short: "review", tone: "review", empty: "No tree has finished runs to review." },
   ready: { title: "Ready", stat: "Ready", short: "ready", tone: "idle", empty: "No tree has tasks ready to start." },
   failed: { title: "Failed", stat: "Failed", short: "fail", tone: "bad", empty: "No tree has failed, interrupted or cancelled tasks." },
   running: { title: "Running", stat: "Running", short: "run", tone: "run", live: true, empty: "No tree is running." },

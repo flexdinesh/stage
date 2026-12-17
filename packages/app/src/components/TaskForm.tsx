@@ -55,7 +55,7 @@ import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { HarnessFields, harnessDefaults, incompatibleSettings } from "./HarnessFields.tsx";
 import { prefillConfig } from "../lib/capabilities.ts";
 import { SnippetTextarea } from "./SnippetPicker.tsx";
-import { TaskStateBadge } from "./StateBadge.tsx";
+import { NodeChip } from "./trees/TreeNode.tsx";
 import { TaskDestinationFields, useTaskDestination } from "./TaskDestination.tsx";
 import {
   Alert,
@@ -531,7 +531,7 @@ function TaskFormDrawer({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="flex flex-col gap-3.5">
         {task === undefined || full ? null : (
           <Alert tone="plain">
-            Task is <TaskStateBadge state={task.state} />; only the title and review can change. Add notes in its journal.
+            <NodeChip task={task} tag /> Only the title and review can change. Add notes in the task journal.
           </Alert>
         )}
         {!isNew || defaultTree === undefined ? null : (

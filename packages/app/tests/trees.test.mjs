@@ -245,10 +245,20 @@ test("segments order finished work first and drop empty states", () => {
   assert.equal(rollupLabel(r), "6 tasks: 2 completed, 1 closed, 1 running, 1 ready, 1 blocked");
 });
 
+test("a mixed tree distinguishes review from running even when input takes priority", () => {
+  const r = treeRollup(counts([member("running"), member("done"), member("done"), member("needs_input")]));
+  assert.equal(r.next.kind, "answer");
+  assert.deepEqual(
+    r.segments.map((s) => [s.key, s.tone]),
+    [["to_review", "review"], ["running", "run"], ["needs_input", "need"]],
+  );
+  assert.equal(rollupLabel(r), "4 tasks: 2 to review, 1 running, 1 needs input");
+});
+
 test("next action text", () => {
   assert.equal(nextActionText({ kind: "answer", count: 1 }), "1 needs input");
   assert.equal(nextActionText({ kind: "answer", count: 2 }), "2 need input");
-  assert.equal(nextActionText({ kind: "complete", count: 2 }), "2 to complete");
+  assert.equal(nextActionText({ kind: "complete", count: 2 }), "2 to review");
   assert.equal(nextActionText({ kind: "done", count: 3 }), "all completed");
 });
 

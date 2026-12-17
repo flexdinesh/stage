@@ -95,7 +95,7 @@ import {
   type ChipTone,
 } from "../components/ui.tsx";
 
-const TONES: readonly ChipTone[] = ["need", "run", "done", "ok", "bad", "idle", "plain"];
+const TONES: readonly ChipTone[] = ["need", "run", "review", "done", "ok", "bad", "idle", "plain"];
 /** Each status chip with a tag or provenance line it can carry (ADR 0031). */
 const STATUS_DETAIL: Record<(typeof TASK_STATUSES)[number], { tag?: string; provenance?: string }> = {
   backlog: { tag: "blocked · need #4 closed" },
@@ -107,7 +107,7 @@ const STATUS_DETAIL: Record<(typeof TASK_STATUSES)[number], { tag?: string; prov
   closed: { provenance: 'closed by you · "approach abandoned"' },
 };
 const BADGES: readonly (readonly [number, "plain" | "need" | "bad"])[] = [[3, "plain"], [55, "plain"], [120, "plain"], [7, "need"], [2, "bad"]];
-const COLORS = ["bg", "surface", "panel", "line", "line-strong", "fg", "muted", "accent", "need", "need-fg", "run", "done", "ok", "bad", "idle"] as const;
+const COLORS = ["bg", "surface", "panel", "line", "line-strong", "fg", "muted", "accent", "need", "need-fg", "run", "review", "done", "ok", "bad", "idle"] as const;
 const TYPE_ROLES = ["label", "meta-sm", "meta", "detail", "small", "ui", "body", "title", "headline"] as const;
 
 const choice = (id: string, label: string) => ({ id, label, available: true });

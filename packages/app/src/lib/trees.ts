@@ -230,7 +230,7 @@ export function countMembers(members: readonly Pick<Task, "status" | "readiness"
 export interface Segment {
   key: "completed" | "closed" | "to_review" | "running" | "needs_input" | "failed" | "ready" | "waiting";
   label: string;
-  tone: "ok" | "done" | "run" | "need" | "bad" | "idle";
+  tone: "ok" | "review" | "run" | "need" | "bad" | "idle";
   count: number;
   hollow: boolean;
 }
@@ -257,7 +257,7 @@ export function treeRollup(counts: TreeCounts): Rollup {
   const all: Segment[] = [
     { key: "completed", label: "completed", tone: "ok", count: counts.completed, hollow: false },
     { key: "closed", label: "closed", tone: "idle", count: counts.closed, hollow: false },
-    { key: "to_review", label: "to review", tone: "done", count: counts.toReview, hollow: false },
+    { key: "to_review", label: "to review", tone: "review", count: counts.toReview, hollow: false },
     { key: "running", label: "running", tone: "run", count: counts.running, hollow: false },
     { key: "needs_input", label: "needs input", tone: "need", count: counts.needsInput, hollow: false },
     { key: "failed", label: "failed", tone: "bad", count: counts.failed, hollow: false },
@@ -318,7 +318,7 @@ export function rollupLabel(r: Rollup): string {
   return `${n} task${n === 1 ? "" : "s"}${parts.length === 0 ? "" : `: ${parts.join(", ")}`}`;
 }
 
-/** Short mono status for the next action: "1 needs input", "2 ready", "2 to complete", "all completed". */
+/** Short mono status for the next action: "1 needs input", "2 ready", "2 to review", "all completed". */
 export function nextActionText(next: NextAction): string {
   switch (next.kind) {
     case "answer":
@@ -328,7 +328,7 @@ export function nextActionText(next: NextAction): string {
     case "retry":
       return `${next.count} failed`;
     case "complete":
-      return `${next.count} to complete`;
+      return `${next.count} to review`;
     case "running":
       return `${next.count} running`;
     case "waiting":

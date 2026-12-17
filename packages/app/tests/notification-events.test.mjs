@@ -5,6 +5,7 @@ import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_EVENT_GROUPS,
   notificationEventLabel,
+  notificationEventTone,
   notificationPath,
   notificationSubject,
 } from "../src/lib/notification-events.ts";
@@ -23,6 +24,7 @@ test("subject follows the event, then the task identity", () => {
 });
 
 test("done names its subject and never reads as completed", () => {
+  assert.equal(notificationEventTone("done"), "done", "a finished run alone does not imply pending review");
   assert.equal(notificationEventLabel("done"), "session finished");
   assert.equal(notificationEventLabel("done", "task"), "run finished");
   assert.equal(notificationEventLabel("completed", "task"), "completed");
