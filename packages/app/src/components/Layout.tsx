@@ -3,11 +3,12 @@ import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
+import { isScopedPath } from "../lib/scope.ts";
 import { moreDestinations } from "./destinations.ts";
 import { useAccountOnly, useActiveTeam, useAdminScope } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconBack, IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconClose, IconCog, IconDashboard, IconFilter, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
@@ -20,7 +21,7 @@ import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
-import { Drawer, IconButton, Kbd, PickerButton, cx, rowButtonClass, toneClass } from "./ui.tsx";
+import { Button, Drawer, IconButton, Kbd, PickerButton, cx, rowButtonClass, toneClass } from "./ui.tsx";
 
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
 const TAB_ICON = 24;
@@ -170,6 +171,7 @@ function Shell() {
   const inMoreSection = moreDestinations(admin).some(({ to }) => matchPath({ path: to, end: false }, location.pathname) !== null);
   const dashboardLoad = useDashboardLoad();
   const scope = useScope();
+  const filteredProject = isScopedPath(location.pathname) ? scope.project : null;
   const [scopeSheet, setScopeSheet] = useState(false);
   const canGoBack = useCanGoBack();
   const showBack = canGoBack && !TAB_ROOTS.includes(location.pathname);
@@ -248,14 +250,37 @@ function Shell() {
         <div className="flex w-10 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
           {showBack ? <PhoneBack /> : <Mark needsInput={needsInput} compact />}
         </div>
-        <PickerButton
-          mono
-          onClick={() => setScopeSheet(true)}
-          aria-label={`Project: ${scope.project?.title ?? "All projects"}`}
-          className="min-w-0"
-        >
-          <span className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>
-        </PickerButton>
+        {filteredProject === null ? (
+          <PickerButton
+            mono
+            onClick={() => setScopeSheet(true)}
+            aria-label={`Project: ${scope.project?.title ?? "All projects"}`}
+            className="min-w-0"
+          >
+            <span className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>
+          </PickerButton>
+        ) : (
+          <div className="flex min-w-0 items-center bg-accent">
+            <Button
+              variant="primary"
+              className="min-w-0 px-2! font-mono focus-visible:-outline-offset-2 focus-visible:outline-on-accent"
+              aria-label={`Project: ${filteredProject.title} only`}
+              onClick={() => setScopeSheet(true)}
+            >
+              <span className="max-[360px]:hidden"><IconFilter /></span>
+              <span className="truncate">{filteredProject.title}</span>
+              <span className="max-[375px]:hidden">only</span>
+            </Button>
+            <Button
+              variant="primary"
+              className="w-control shrink-0 px-0! focus-visible:-outline-offset-2 focus-visible:outline-on-accent"
+              aria-label="Show all projects"
+              onClick={() => scope.setProjectId(null)}
+            >
+              <IconClose />
+            </Button>
+          </div>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-2 max-md:[&_button>svg]:size-[18px]">
           <NotificationsBell onOpen={openInbox} />
           <IconButton variant="secondary" onClick={() => setPalette(true)} label="Search" icon={IconSearch} />

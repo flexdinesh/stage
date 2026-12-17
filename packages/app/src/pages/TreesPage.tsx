@@ -8,7 +8,6 @@ import { TreeItem } from "../components/trees/TreeItem.tsx";
 import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
 import { OlderCompleted } from "../components/OlderCompleted.tsx";
 import { EmptyState, LoadMoreRow, PageHeader, Panel, QueryState, RowList, Segmented, buttonClass } from "../components/ui.tsx";
-import { scopedPageName } from "../lib/history.ts";
 import { pageCount, pageRows } from "../lib/pages.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { completedWindowStart } from "../lib/completed.ts";
@@ -56,8 +55,8 @@ export function TreesPage() {
   return (
     <>
       <PageHeader
-        title={scope.project === null ? "Trees" : <><span className="text-muted">{scope.project.title} / </span>Trees</>}
-        name={scopedPageName("Trees", scope.project?.title ?? null)}
+        title="Trees"
+        projectTitle={scope.project?.title}
         meta={scope.project === null ? "Plans of dependent tasks across projects" : groupWorkspaceSummary(scope.project)}
         tabRoot
         actions={scope.project === null ? undefined : (

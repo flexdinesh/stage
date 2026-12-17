@@ -1,5 +1,7 @@
 import { Fragment, useContext, useEffect, type ReactNode } from "react";
 import { Link, NavLink } from "react-router";
+import { scopedPageName } from "../../lib/history.ts";
+import { IconFilter } from "../icons.tsx";
 import { NavLabelContext, type TrailSegment } from "../navContext.ts";
 import { cx } from "./cx.ts";
 
@@ -205,6 +207,7 @@ const metaLinkClass = "text-fg underline-offset-2 hover:underline";
 export function PageHeader({
   title,
   name: givenName,
+  projectTitle,
   meta,
   subtitle,
   actions,
@@ -220,6 +223,8 @@ export function PageHeader({
    * picker names the project, so the header takes no space there. The H1 and meta stay for screen readers; actions hide.
    */
   tabRoot?: boolean;
+  /** Active filter on a list page. Keep the heading fixed and name the project in its summary and history. */
+  projectTitle?: string | undefined;
   /** False hides the `//` meta line below 768px (a static page description that only costs phone space). */
   metaOnPhone?: boolean;
   /**
@@ -237,13 +242,13 @@ export function PageHeader({
 }) {
   const line = meta ?? subtitle;
   const nameEntry = useContext(NavLabelContext);
-  const name = givenName ?? (typeof title === "string" ? title : trail?.at(-1)?.label);
+  const name = givenName ?? (typeof title === "string" ? scopedPageName(title, projectTitle ?? null) : trail?.at(-1)?.label);
   useEffect(() => {
     if (name !== undefined) nameEntry?.(name);
   }, [name, nameEntry]);
   const headingType = "min-w-0 text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance";
   const block = (
-    <div className={cx(tools === undefined ? "min-w-0" : "min-w-0 flex-1", tabRoot && "max-lg:sr-only")}>
+    <div className={cx(tools === undefined && !tabRoot ? "min-w-0" : "min-w-0 flex-1", tabRoot && "max-lg:sr-only")}>
       {titleAction === undefined ? <h1 className={headingType}>{title}</h1> : (
         // Inline, so the actions follow the title's last word when it wraps instead of the heading box's edge.
         <div className={headingType}>
@@ -253,7 +258,20 @@ export function PageHeader({
           </span>
         </div>
       )}
-      {line === undefined && trail === undefined ? null : (
+      {tabRoot && (line !== undefined || projectTitle !== undefined) ? (
+        <div className="mt-1 flex h-lh items-center gap-1.5 font-mono text-detail text-muted">
+          {projectTitle === undefined ? <span className="font-bold text-fg">{"//"}</span> : (
+            <>
+              <IconFilter />
+              <span className="flex min-w-0 max-w-[55%] shrink-0 gap-1.5 font-semibold text-fg" title={projectTitle}>
+                <span className="truncate">{projectTitle}</span> only
+              </span>
+              {line === undefined ? null : "·"}
+            </>
+          )}
+          <span className="truncate" title={typeof line === "string" ? line : undefined}>{line}</span>
+        </div>
+      ) : line === undefined && trail === undefined ? null : (
         <div className={cx("mt-1 font-mono text-detail text-muted", !metaOnPhone && "max-md:hidden")}>
           <span className="font-bold text-fg">{"//"}</span>{" "}
           {trail === undefined ? null : (

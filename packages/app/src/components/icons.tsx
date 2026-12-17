@@ -16,6 +16,7 @@ import {
   FileCodeIcon,
   FileTextIcon,
   FolderIcon,
+  FunnelIcon,
   ImageIcon,
   InboxIcon,
   LinkIcon,
@@ -38,6 +39,7 @@ import {
   SlidersHorizontalIcon,
   TerminalIcon,
   SunIcon,
+  Undo2Icon,
   UsersIcon,
   WrenchIcon,
   TriangleAlertIcon,
@@ -93,6 +95,8 @@ export const IconMore = sharp(EllipsisIcon);
 /** Rename: edit a title in place. */
 export const IconPencil = sharp(PencilIcon);
 export const IconSearch = sharp(SearchIcon);
+export const IconFilter = sharp(FunnelIcon, 14);
+export const IconUndo = sharp(Undo2Icon);
 export const IconPlus = sharp(PlusIcon);
 export const IconMinus = sharp(MinusIcon);
 export const IconCheck = sharp(CheckIcon);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   attentionOf,
+  isScopedPath,
   parsePinned,
   parseScope,
   projectLoads,
@@ -9,6 +10,15 @@ import {
   togglePin,
   totalLoad,
 } from "../src/lib/scope.ts";
+
+test("project filtering stays on list pages and excludes individual items and settings", () => {
+  for (const path of ["/", "/tasks", "/trees", "/schedules", "/tasks/"]) {
+    assert.equal(isScopedPath(path), true, path);
+  }
+  for (const path of ["/tasks/1", "/trees/2", "/schedules/3", "/projects/4", "/settings", "/more"]) {
+    assert.equal(isScopedPath(path), false, path);
+  }
+});
 
 const task = (id, projectId, state, extra = {}) => ({
   id,

@@ -20,7 +20,6 @@ import {
   type GroupKey,
   type TreeFilter,
 } from "../lib/dashboard.ts";
-import { scopedPageName } from "../lib/history.ts";
 import { pageCount, pageRows } from "../lib/pages.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
@@ -70,8 +69,8 @@ export function TasksPage() {
   return (
     <>
       <PageHeader
-        title={scope.project === null ? "Tasks" : <><span className="text-muted">{scope.project.title} / </span>Tasks</>}
-        name={scopedPageName("Tasks", scope.project?.title ?? null)}
+        title="Tasks"
+        projectTitle={scope.project?.title}
         meta={scope.project === null ? "Tasks across projects" : groupWorkspaceSummary(scope.project)}
         tabRoot
         actions={

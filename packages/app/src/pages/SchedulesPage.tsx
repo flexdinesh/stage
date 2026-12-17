@@ -3,9 +3,8 @@ import { IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { useScope } from "../components/Scope.tsx";
 import { ScheduleRows, ScheduleRowsSkeleton } from "../components/ScheduleList.tsx";
-import { Button, PageHeader, Panel, QueryState } from "../components/ui.tsx";
+import { Button, PageHeader, Panel, QueryState, SkeletonBar } from "../components/ui.tsx";
 import { relativeTime } from "../lib/format.ts";
-import { scopedPageName } from "../lib/history.ts";
 
 export function SchedulesPage() {
   const scope = useScope();
@@ -19,7 +18,7 @@ export function SchedulesPage() {
 
   const meta =
     schedules.data === undefined
-      ? undefined
+      ? <SkeletonBar className="skeleton-reveal h-3 w-36" />
       : [
           `${list.length} schedule${list.length === 1 ? "" : "s"}`,
           list.length === active.length ? null : `${list.length - active.length} paused`,
@@ -36,10 +35,10 @@ export function SchedulesPage() {
   return (
     <>
       <PageHeader
-        title={scope.project === null ? "Schedules" : <><span className="text-muted">{scope.project.title} / </span>Schedules</>}
-        name={scopedPageName("Schedules", scope.project?.title ?? null)}
+        title="Schedules"
+        projectTitle={scope.project?.title}
         tabRoot
-        {...(meta === undefined ? {} : { meta })}
+        meta={meta}
         actions={newSchedule}
       />
       {/* Below 1024px the tab header hides its actions; New schedule keeps its own row. */}

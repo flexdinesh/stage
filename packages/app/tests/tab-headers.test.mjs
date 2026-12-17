@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isScopedPath } from "../src/lib/scope.ts";
 
 const src = new URL("../src/", import.meta.url).pathname;
 const read = (rel) => readFileSync(join(src, rel), "utf8");
@@ -35,6 +36,16 @@ test("exactly the bottom tab pages pass PageHeader tabRoot", () => {
     .map((f) => f.replace(/\.tsx$/, ""))
     .toSorted();
   assert.deepEqual(actual, expected);
+});
+
+test("project filtering keeps each list title fixed and supplies the project separately", () => {
+  for (const path of tabPaths().filter(isScopedPath)) {
+    const page = routePage(path);
+    const header = read(`pages/${page}.tsx`).match(/<PageHeader\b[\s\S]*?\/>/)?.[0];
+    assert.ok(header, page);
+    assert.ok(header.includes(`title="${page.replace(/Page$/, "")}"`), `${page} has a stable heading`);
+    assert.match(header, /projectTitle=\{scope\.project\?\.title\}/, page);
+  }
 });
 
 test("the phone project sheet links the scoped project's settings, only while a project is scoped", () => {

@@ -4,19 +4,16 @@ import { useHarnesses, useMachines, useProjectGroups, useProjects, useTasks, use
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
 import { duplicateHintText, sidebarProjectFacts, type DuplicateHint, type MachineNames } from "../lib/projectGroups.ts";
-import { EMPTY_LOAD, LIVE_STATES, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
+import { EMPTY_LOAD, LIVE_STATES, isScopedPath, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
 import { ProjectMachineLine } from "./DuplicateHint.tsx";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
-import { IconArrowRight, IconMore } from "./icons.tsx";
+import { IconArrowRight, IconFilter, IconMore, IconUndo } from "./icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useScope } from "./Scope.tsx";
 import {
   DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, activeRowClass, cx, iconButtonClass, useMenu,
 } from "./ui.tsx";
-
-/** Views that follow the scope; picking a project anywhere else opens the Dashboard. */
-const SCOPED_PATHS = ["/", "/tasks", "/trees", "/schedules"];
 
 /** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
 export function useProjectLoads(): { loads: Map<number, ProjectLoad>; ready: boolean } {
@@ -40,7 +37,8 @@ export function useDashboardLoad(): ProjectLoad {
 /** Sidebar nav row style: the active row box when current (`fill` false: the row's parent paints it). */
 export function navRowClass(active: boolean, touch = false, fill = true): string {
   return cx(
-    "flex w-full min-w-0 items-center gap-2.5 px-2.5 text-left text-ui transition-colors duration-150",
+    "flex w-full min-w-0 items-center gap-2.5 px-2.5 text-left text-ui",
+    fill && "transition-colors duration-150",
     touch ? "min-h-11" : "min-h-8",
     active ? "font-medium text-fg" : "text-muted hover:text-fg",
     fill && (active ? activeRowClass : "hover:bg-panel"),
@@ -87,17 +85,15 @@ const activeProjectRowClass =
 type ProjectPlace = { machines: MachineNames; hint: DuplicateHint | undefined } | null;
 
 /**
- * A scope row: the row button picks the scope. A project row is two lines: its title and count, then its meta line
- * (machines, the hint's words) and its harness marks, both ends on one right-aligned column; All projects is one
- * line. `actions` (a project's menu) lays over that column on laptop, shown on hover, keyboard focus or while open; on
+ * A project row is two lines: its title and count, then its machines, duplicate hint and harness marks, both ends
+ * on one right-aligned column. The menu overlays that column on laptop on hover, keyboard focus or while open; on
  * touch it follows the row, and a spacer keeps counts aligned where there is none. `editing` replaces the row button
  * (a rename in place); the row keeps its height.
  */
 function ProjectItem({
   label,
   place,
-  mono = true,
-  harnesses = [],
+  harnesses,
   selected,
   load,
   onSelect,
@@ -106,20 +102,16 @@ function ProjectItem({
   touch,
 }: {
   label: string;
-  /** Its meta line; undefined for a one-line row (All projects). */
-  place?: ProjectPlace | undefined;
-  mono?: boolean;
-  /** The harnesses its workspaces run on, as marks before the count. */
-  harnesses?: readonly Harness[];
+  place: ProjectPlace;
+  harnesses: readonly Harness[];
   selected: boolean;
   load: ProjectLoad;
   onSelect: () => void;
-  actions?: ReactNode;
+  actions: ReactNode;
   editing?: ReactNode;
   touch: boolean;
 }) {
-  const overlay = !touch && editing === undefined && actions !== undefined && actions !== null;
-  const twoLine = place !== undefined;
+  const overlay = !touch && editing === undefined;
   // At least the menu's width with the row's end padding, so a laid-over menu never covers the label.
   const end = cx(
     "flex shrink-0 items-center justify-end gap-2.5",
@@ -127,13 +119,12 @@ function ProjectItem({
     overlay &&
       "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0 group-has-[:popover-open]/project:opacity-0",
   );
-  const marks = <HarnessMarks kinds={harnesses} />;
   return (
     <li
       className={cx(
         "group/project relative flex items-stretch",
-        twoLine && (touch ? "min-h-14" : "min-h-12"),
-        selected ? activeProjectRowClass : "hover:bg-panel",
+        touch ? "min-h-14" : "min-h-12",
+        selected ? (editing === undefined ? "bg-accent" : activeProjectRowClass) : "hover:bg-panel",
       )}
     >
       {editing ?? (
@@ -141,34 +132,32 @@ function ProjectItem({
           type="button"
           aria-pressed={selected}
           onClick={onSelect}
-          className={cx(navRowClass(selected, touch, false), "flex-1")}
+          className={cx(navRowClass(selected, touch, false), "flex-1", selected && "selected-project")}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2.5">
-              <span className={cx("min-w-0 flex-1 truncate", mono && "font-mono text-detail")}>{label}</span>
-              <span className={end}>
-                {twoLine ? null : marks}
-                <LoadCount load={load} />
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-detail">
+                <span className="truncate" title={label}>{label}</span>
+                {selected ? <IconFilter size={12} /> : null}
               </span>
+              <span className={end}><LoadCount load={load} /></span>
             </span>
-            {twoLine ? (
-              <span className="flex min-h-4 min-w-0 items-center gap-2.5 font-mono text-meta-sm font-normal text-[color-mix(in_srgb,var(--muted)_85%,var(--bg))]">
-                {place === null ? (
-                  <span className="flex-1">
-                    <SkeletonBar className="h-2.5 w-16" />
-                  </span>
-                ) : (
-                  <ProjectMachineLine machines={place.machines} hint={place.hint} />
-                )}
-                <span className={end}>{marks}</span>
-              </span>
-            ) : null}
+            <span className="flex min-h-4 min-w-0 items-center gap-2.5 font-mono text-meta-sm font-normal text-[color-mix(in_srgb,var(--muted)_85%,var(--bg))]">
+              {place === null ? (
+                <span className="flex-1">
+                  <SkeletonBar className="h-2.5 w-16" />
+                </span>
+              ) : (
+                <ProjectMachineLine machines={place.machines} hint={place.hint} />
+              )}
+              <span className={end}><HarnessMarks kinds={harnesses} /></span>
+            </span>
           </span>
         </button>
       )}
       {overlay ? (
         <span className="absolute inset-y-0 right-0 flex w-control-sm items-center justify-center">{actions}</span>
-      ) : (actions ?? (touch || editing !== undefined ? <span aria-hidden className="w-control-sm shrink-0" /> : null))}
+      ) : (actions ?? <span aria-hidden className="w-control-sm shrink-0" />)}
     </li>
   );
 }
@@ -211,11 +200,13 @@ function ProjectNavItem({ project, harnesses, machines, hint, selected, load, pi
           <IconButton
             small
             icon={IconMore}
+            variant={selected ? "primary" : "ghost"}
             label={`Actions for ${named}`}
             title="Project actions"
             {...menu.triggerProps}
             className={cx(
               "self-center focus-visible:opacity-100",
+              selected && "focus-visible:-outline-offset-2 focus-visible:outline-on-accent",
               !touch &&
                 "opacity-0 transition-opacity duration-150 group-hover/project:opacity-100 group-has-[:focus-visible]/project:opacity-100 group-has-[:popover-open]/project:opacity-100",
             )}
@@ -273,7 +264,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
 
   const pick = (id: number | null) => {
     scope.setProjectId(id);
-    if (!SCOPED_PATHS.includes(location.pathname)) void navigate("/");
+    if (!isScopedPath(location.pathname)) void navigate("/");
     onPick?.();
   };
   const order = useHarnessOrder();
@@ -303,16 +294,21 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
 
   return (
     <nav aria-label="Projects" className="flex flex-col">
-      <ul>
-        <ProjectItem
-          label="All projects"
-          mono={false}
-          selected={scope.projectId === null}
-          load={totalLoad(loads.values())}
-          onSelect={() => pick(null)}
-          touch={touch}
-        />
-      </ul>
+      <button
+        type="button"
+        aria-pressed={scope.projectId === null}
+        onClick={() => pick(null)}
+        className={cx(
+          navRowClass(true, touch, false),
+          scope.projectId === null ? activeRowClass : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-panel",
+        )}
+      >
+        {scope.projectId === null ? (
+          <>All projects <LoadCount load={totalLoad(loads.values())} /></>
+        ) : (
+          <><IconUndo /> Show all projects</>
+        )}
+      </button>
       {lists.pinned.length === 0 ? null : (
         <>
           <SubHeading title="Pinned" className="px-2.5 pt-3 pb-1" />
