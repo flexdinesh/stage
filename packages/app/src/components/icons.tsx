@@ -30,6 +30,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   RepeatIcon,
+  RotateCcwIcon,
   SearchIcon,
   ScanIcon,
   ServerCogIcon,
@@ -218,6 +219,7 @@ export const IconBell = sharp(BellIcon);
 /** Status button: a problem (need or bad tone), still checking, nothing connected. */
 export const IconTriangleAlert = sharp(TriangleAlertIcon);
 export const IconRefresh = sharp(RefreshCwIcon);
+export const IconReset = sharp(RotateCcwIcon);
 export const IconPlug = sharp(PlugIcon);
 /** Clock: a session activity event. */
 export const IconClock = sharp(ClockIcon, 12);
