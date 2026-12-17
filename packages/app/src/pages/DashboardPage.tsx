@@ -12,7 +12,6 @@ import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
 import { useStatus } from "../components/StatusRow.tsx";
 import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteAll, useCompletionLinger } from "../components/QuickComplete.tsx";
 import { awaitingReview, dashboardGroups, dashboardProblems, groupTasks, harnessNotice, needsYouCount, type GroupKey } from "../lib/dashboard.ts";
-import { scopedPageName } from "../lib/history.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { recentlyCompletedStart } from "../lib/completed.ts";
@@ -159,8 +158,8 @@ function Dashboard() {
   return (
     <>
       <PageHeader
-        title={scope.project === null ? "Dashboard" : <><span className="text-muted">{scope.project.title} / </span>Dashboard</>}
-        name={scopedPageName("Dashboard", scope.project?.title ?? null)}
+        title="Dashboard"
+        projectTitle={scope.project?.title}
         tabRoot
         {...(meta === "" ? {} : { meta })}
         actions={scope.project === null ? undefined : (

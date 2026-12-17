@@ -1,5 +1,10 @@
 import type { Project, Task, TaskState } from "../api/types.ts";
 
+/** The four lists where changing or clearing the project filter keeps the current view. */
+export function isScopedPath(pathname: string): boolean {
+  return pathname === "/" || /^\/(tasks|trees|schedules)\/?$/i.test(pathname);
+}
+
 /**
  * Open work the Dashboard, Tasks view and sidebar read, including finished work awaiting review.
  */

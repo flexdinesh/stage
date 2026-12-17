@@ -187,23 +187,28 @@
 }
 
 /* Art drawn twice, once per theme (harness marks): the active theme shows one. Same theme resolution as the tokens. */
-.theme-dark-only {
-  display: none;
-}
+.theme-light-only { display: var(--light-mark, block); }
+.theme-dark-only { display: var(--dark-mark, none); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .theme-light-only {
-    display: none;
-  }
-  :root:not([data-theme="light"]) .theme-dark-only {
-    display: block;
+  :root:not([data-theme="light"]) {
+    --light-mark: none;
+    --dark-mark: block;
   }
 }
-:root[data-theme="dark"] .theme-light-only {
-  display: none;
+:root[data-theme="dark"] {
+  --light-mark: none;
+  --dark-mark: block;
 }
-:root[data-theme="dark"] .theme-dark-only {
-  display: block;
+
+/* A selected project has an Ink ground. Only invert the picker button, never its menu or rename field. */
+.selected-project {
+  --fg: var(--on-accent);
+  --muted: var(--on-accent);
+  --bg: var(--accent);
 }
+.selected-project .machine-icon { color: inherit; }
+.selected-project .theme-light-only { display: var(--dark-mark, none); }
+.selected-project .theme-dark-only { display: var(--light-mark, block); }
 
 /* A stacked harness mark tucked 2px under the one before (HarnessMarks): its covered 3px masked off, a 1px gap that
    reads on any ground. */
