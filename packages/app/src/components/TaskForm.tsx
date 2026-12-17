@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Activity, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useConnectionCapabilities, usePreferences, useInvalidateWork, useProjects, useSchedulePreview } from "../api/queries.ts";
 import {
@@ -27,6 +27,7 @@ import {
   type RepeatSpec,
 } from "../lib/schedules.ts";
 import { REVIEW_LABELS, isFullyEditable } from "../lib/tasks.ts";
+import { sameValue } from "../lib/changes.ts";
 import {
   LAST_DESTINATION_KEY,
   blockedStartModes,
@@ -48,7 +49,8 @@ import { VISIBILITY_LABELS, createVisibility, visibilityHint, visibilityLine } f
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { LaunchBlockAlert, useAccessRefresh, useOperationGate } from "./LaunchGate.tsx";
 import { useArmNotifyAsk } from "./NotifyAsk.tsx";
-import { ImageDropzone, ImageStrip, useImageSet } from "./Images.tsx";
+import { ImageDropzone, ImageStrip, useImageSet, type ImageSet } from "./Images.tsx";
+import { TaskDraftActions } from "./TaskDraftActions.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { HarnessFields, harnessDefaults, incompatibleSettings } from "./HarnessFields.tsx";
 import { prefillConfig } from "../lib/capabilities.ts";
@@ -213,6 +215,15 @@ function useDebounced<T extends string | null>(value: T, ms: number): T {
 }
 
 interface TaskFormProps {
+  /** Only the standalone New task drawer can resume after dismissal. */
+  recovery?: {
+    hidden: boolean;
+    restored: boolean;
+    undo: boolean;
+    onAction: () => void;
+    onEdit: () => void;
+    onKeep: () => void;
+  };
   /** Edit this task. */
   task?: Task;
   /** Start a new backlog draft from this task. */
@@ -231,8 +242,10 @@ interface TaskFormProps {
 /** Create (no `task`/`schedule`) or edit form in a drawer. A new one waits for preferences (usually cached) to start on the default connection. */
 export function TaskFormModal(props: TaskFormProps) {
   const prefs = usePreferences();
+  // Uploads and blob URLs must outlive Activity's effect cleanup while hidden.
+  const images = useImageSet((props.task ?? props.schedule ?? props.duplicate)?.attachments);
   if (props.task !== undefined || props.schedule !== undefined || props.duplicate !== undefined) {
-    return <TaskFormDrawer {...props} defaultConnection={null} />;
+    return <TaskFormDrawer {...props} images={images} defaultConnection={null} />;
   }
   if (prefs.isPending) {
     return (
@@ -241,10 +254,14 @@ export function TaskFormModal(props: TaskFormProps) {
       </Drawer>
     );
   }
-  return <TaskFormDrawer {...props} defaultConnection={prefs.data?.defaultConnectionId ?? null} />;
+  const form = <TaskFormDrawer {...props} images={images} defaultConnection={prefs.data?.defaultConnectionId ?? null} />;
+  // Suspend subscriptions and polling between openings, keeping the form's local state.
+  return props.recovery === undefined ? form : <Activity mode={props.recovery.hidden ? "hidden" : "visible"}>{form}</Activity>;
 }
 
 function TaskFormDrawer({
+  recovery,
+  images,
   task,
   schedule,
   duplicate,
@@ -254,7 +271,7 @@ function TaskFormDrawer({
   onClose,
   onSaved,
   defaultConnection,
-}: TaskFormProps & { defaultConnection: number | null }) {
+}: TaskFormProps & { defaultConnection: number | null; images: ImageSet }) {
   const api = useApi();
   const { storage } = usePlatform();
   const [copySource] = useState(duplicate);
@@ -297,7 +314,6 @@ function TaskFormDrawer({
   const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
   const issues = bound && !destination.offline && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
   const acceptsImages = !destination.offline && (caps.data === undefined || caps.data.operations.images?.available === true);
-  const images = useImageSet(source?.attachments);
   const isNew = existing === undefined;
   // The API verifies images when the destination changes or when a draft adds an image.
   const checksImages =
@@ -317,6 +333,17 @@ function TaskFormDrawer({
   // An offline machine's connection plans work: it saves to backlog and is started once the machine is back.
   const mode = planningMode(s.mode, destination.offline);
   if (mode !== s.mode) set({ mode });
+  // Automatic prefills (including an offline machine's Backlog mode) aren't edits.
+  // An explicit connection or workspace choice calls resetConfig, even if no model was picked.
+  const [defaults] = useState(s);
+  const changed = recovery !== undefined && (
+    !keepOriginalConfig || draftConfig !== null || images.items.length > 0 ||
+    !sameValue(s, { ...defaults, mode: planningMode(defaults.mode, destination.offline) })
+  );
+  const undo = recovery?.undo === true && !recovery.hidden;
+  useEffect(() => {
+    if (undo && changed) recovery.onEdit();
+  }, [undo, changed, recovery]);
   // A schedule run by agent launches nothing: its harness and workspace are optional, but a harness needs its workspace.
   const agentRepeat = mode === "repeat" && s.runBy === "agent";
   const requiresLaunch = mode === "now" || (mode === "repeat" && !destination.offline && !agentRepeat && connection !== null && (isNew || destinationChanged));
@@ -423,6 +450,12 @@ function TaskFormDrawer({
         throw startError(error);
       }
     },
+    // A per-call callback is detached when the user closes during a save.
+    // Clear the retained form on success even in that case.
+    onSuccess: () => {
+      void invalidate();
+      if (recovery !== undefined) onClose();
+    },
     onError: refreshAccess,
   });
 
@@ -454,9 +487,8 @@ function TaskFormDrawer({
       }
       // A new task created to start now is a launch from this device.
       if (saved.kind === "task" && mode === "now" && task === undefined && copySource === undefined) armNotifyAsk();
-      void invalidate();
       onSaved?.(saved);
-      onClose();
+      if (recovery === undefined) onClose();
     } });
   };
 
@@ -489,8 +521,13 @@ function TaskFormDrawer({
     </>
   );
 
+  if (recovery?.hidden) return null;
+  const dismiss = recovery !== undefined && changed ? recovery.onKeep : onClose;
+  const headerActions = recovery !== undefined && (undo || (recovery.restored && changed))
+    ? <TaskDraftActions undo={undo} onAction={recovery.onAction} disabled={save.isPending} />
+    : null;
   return (
-    <Drawer title={title} onClose={onClose} wide footer={footer}>
+    <Drawer title={title} onClose={dismiss} wide footer={footer} headerActions={headerActions}>
       <form onSubmit={submit} onKeyDown={onKeyDown} className="flex flex-col gap-3.5">
         {task === undefined || full ? null : (
           <Alert tone="plain">
@@ -515,7 +552,7 @@ function TaskFormDrawer({
         )}
         <TaskDestinationFields
           destination={destination}
-          onClose={onClose}
+          onClose={dismiss}
           readOnly={!full}
           canClear={mode === "backlog"}
           checkingLaunch={checkingLaunch}
