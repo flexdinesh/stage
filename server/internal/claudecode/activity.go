@@ -63,10 +63,7 @@ func (a *Adapter) Activity(ctx context.Context, ref execution.SessionRef, q exec
 
 type activityRecord struct {
 	record
-	PermissionMode string `json:"permissionMode"`
-	Effort         string `json:"effort"`
-	PerTurnEffort  string `json:"perTurnEffort"`
-	Worktree       *struct {
+	Worktree *struct {
 		Path string `json:"worktreePath"`
 	} `json:"worktreeSession"`
 	ToolUseResult json.RawMessage `json:"toolUseResult"`

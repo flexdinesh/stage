@@ -20,6 +20,10 @@ type taskSessionStateJSON struct {
 	StateReason string           `json:"stateReason"`
 	ObservedAt  *time.Time       `json:"observedAt"`
 	Links       *execution.Links `json:"links,omitempty"`
+	// CreatedAt and ActiveAt: when the harness says the session started and
+	// last changed; omitted when unknown or private.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	ActiveAt  *time.Time `json:"activeAt,omitempty"`
 	// Readable: whether the viewer may read this attempt's live session
 	// (Teams v1, #908); omitted where no live projection applies.
 	Readable *bool `json:"readable,omitempty"`
@@ -46,6 +50,12 @@ func taskSessionState(session db.TaskSession) taskSessionStateJSON {
 	}
 	if !o.CapturedAt.IsZero() {
 		out.ObservedAt = &o.CapturedAt
+	}
+	if !o.CreatedAt.IsZero() {
+		out.CreatedAt = &o.CreatedAt
+	}
+	if !o.UpdatedAt.IsZero() {
+		out.ActiveAt = &o.UpdatedAt
 	}
 	if o.Links != (execution.Links{}) {
 		out.Links = &o.Links
@@ -88,9 +98,7 @@ func (s *server) getTaskSession(w http.ResponseWriter, r *http.Request) error {
 	if out.Facts == nil {
 		out.Facts = []execution.Fact{}
 	}
-	if o.Branch != "" || o.Directory != "" {
-		out.Reported = &reportedJSON{Branch: o.Branch, Directory: o.Directory}
-	}
+	out.Reported = reported(o.Observation)
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }

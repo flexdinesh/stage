@@ -1,12 +1,11 @@
 import type { Activity, Capabilities } from "../api/types.ts";
-import { Chip, Panel } from "../components/ui.tsx";
+import { Panel } from "../components/ui.tsx";
 import type { SessionSlots } from "./types.ts";
 
 // Matches the hosted test connection used by the engine's session surface contract.
 export const SESSION_FIXTURE_KIND = "hosted";
 
 export const SESSION_FIXTURE_SLOTS: SessionSlots = {
-  HeaderExtra: ({ current }) => <Chip>{current ? "Live fixture" : "Recorded fixture"}</Chip>,
   Sections: ({ activity }) => {
     if (typeof activity?.details !== "object" || activity.details === null || !("summary" in activity.details)) return null;
     const { summary } = activity.details;

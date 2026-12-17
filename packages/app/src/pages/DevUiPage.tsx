@@ -5,6 +5,7 @@ import { IconArrowRight, IconBell, IconClose, IconOpen, IconPlus, IconRefresh, I
 import { RequestCard, RowRequestControls, RowRequestLine } from "../components/Requests.tsx";
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
+import { SessionDetails } from "../components/session/SessionDetails.tsx";
 import { SessionComposer } from "../components/session/SessionComposer.tsx";
 import { ApiError } from "../api/client.ts";
 import type { GrantImpact, MachineRun, PublishedResult, RevocationDisposition } from "../api/types.ts";
@@ -21,6 +22,7 @@ import { SessionToolbarActions } from "../components/SessionToolbarActions.tsx";
 import { ResumeCommand } from "../components/SessionAction.tsx";
 import { LaunchMeta } from "../components/LaunchMeta.tsx";
 import { launchParts, runSummary } from "../lib/capabilities.ts";
+import { sessionDetails, type SessionDetail } from "../lib/sessionDetails.ts";
 import { isLive } from "../lib/tasks.ts";
 import { MachineName } from "../components/MachineLabel.tsx";
 import { MACHINE_COLORS, MACHINE_ICONS } from "../lib/machines.ts";
@@ -190,6 +192,39 @@ const SAMPLE_CAPS: Capabilities = {
     sessionRename: { available: true },
   },
 };
+const SAMPLE_SESSION_DETAILS = [
+  {
+    harness: "T3",
+    details: sessionDetails({
+      facts: [
+        { id: "provider", label: "Provider", value: "Codex" },
+        { id: "model", label: "Model", value: "gpt-6.2-sol" },
+        { id: "permission", label: "Runtime mode", value: "full-access" },
+        { id: "mode", label: "Interaction mode", value: "default" },
+        { id: "projectFolder", label: "Project folder", value: "/Users/dee/workspace/octo" },
+        { id: "runs", label: "Runs", value: "3" },
+        { id: "lastRun", label: "Last run took", value: "16m 4s" },
+        { id: "pullRequest1", label: "Pull request", value: "flexdinesh/octo#212 open", link: "https://github.com/flexdinesh/octo/pull/212" },
+      ],
+      reported: { branch: "main" },
+      choices: [{ id: "reasoningEffort", label: "Reasoning effort", value: "high" }],
+    }),
+  },
+  {
+    harness: "Claude Code",
+    details: sessionDetails({
+      facts: [
+        { id: "model", label: "Model", value: "claude-opus-5-5" },
+        { id: "effort", label: "Effort", value: "High" },
+        { id: "permission", label: "Permissions", value: "Accept edits" },
+        { id: "kind", label: "Session type", value: "Background" },
+        { id: "continueIn", label: "Continue in", value: "Couldn't open in Claude Desktop: not installed", tone: "warn" },
+      ],
+      reported: { branch: "worktree-fix-empty-state", directory: "/home/dee/src/zero/.claude/worktrees/fix-empty-state" },
+    }),
+  },
+] satisfies { harness: string; details: SessionDetail[] }[];
+
 const SAMPLE_CONFIG: ExecutionConfig = { model: "gpt-5", options: [{ id: "effort", value: "high" }, { id: "worktree", value: true }, { id: "baseRef", value: "main" }], permission: "workspace", mode: "" };
 
 function HarnessFieldsDemo() {
@@ -643,6 +678,12 @@ export function DevUiPage() {
         </Panel>
       </Section>
 
+      <Section title="Session details" meta="components/session/SessionDetails.tsx · facts each harness reports">
+        {SAMPLE_SESSION_DETAILS.map(({ harness, details }) => (
+          <Panel key={harness} title={`${harness} session`} flush><SessionDetails harness={harness} details={details} /></Panel>
+        ))}
+      </Section>
+
       <Section title="Session composer" meta="components/session/SessionComposer.tsx">
         <ComposerDemo state="running" initial="Also verify the empty response." />
         <ComposerDemo state="done" sent="send" />
@@ -676,7 +717,7 @@ export function DevUiPage() {
           <CapabilityList operations={{}} name="Codex" />
         </Panel>
         <Panel title="Codex session">
-          <LaunchMeta parts={launchParts(SAMPLE_CONFIG, SAMPLE_CAPS)} reported={{ branch: "codex/fix-empty-state", directory: "~/src/zero/.worktrees/fix-empty-state" }} harness="Codex" />
+          <LaunchMeta parts={launchParts(SAMPLE_CONFIG, SAMPLE_CAPS)} />
         </Panel>
         <Panel title="Machine icons" meta="components/MachineLabel.tsx · system or form factor by color">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 font-mono text-meta text-fg">

@@ -41,7 +41,8 @@ export function usageRows(u: Usage): UsageRow[] {
     u.cacheWriteTokens > 0 ? `${compactCount(u.cacheWriteTokens)} cache write` : "",
   ].filter((part) => part !== "");
   const rows: UsageRow[] = [
-    { label: "Turns", value: String(u.turns) },
+    // A harness that counts no turns reports 0 (OpenCode); a session with usage answered at least one.
+    ...(u.turns > 0 ? [{ label: "Turns", value: String(u.turns) }] : []),
     { label: "Input tokens", value: compactCount(input), exact: tokens(input), ...(cache.length > 0 ? { detail: cache } : {}) },
     { label: "Output tokens", value: compactCount(u.outputTokens), exact: tokens(u.outputTokens) },
   ];

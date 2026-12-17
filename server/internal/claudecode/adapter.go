@@ -594,6 +594,7 @@ func (a *Adapter) observation(s session) (execution.Observation, error) {
 		Links:       a.links(s),
 		Config:      execution.Config{Options: []execution.ModelOption{}},
 		Origin:      t.Entrypoint,
+		Facts:       s.facts(),
 	}
 	if o.Title == "" {
 		o.Title = s.entry.Name

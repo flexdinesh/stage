@@ -249,6 +249,7 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 			o.Config.Options = []execution.ModelOption{{ID: "variant", Value: execution.StringValue(s.Model.Variant)}}
 		}
 	}
+	o.Facts = s.facts()
 	_, running := active[s.ID]
 	switch {
 	case permission || form:

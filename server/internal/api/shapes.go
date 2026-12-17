@@ -96,8 +96,8 @@ type taskDetailJSON struct {
 	// narrows the connection's; omitted when it reports none.
 	SessionOperations map[execution.Op]execution.Availability `json:"sessionOperations,omitempty"`
 	Sessions          []taskSessionJSON                       `json:"sessions"`
-	// Reported: the branch and directory the current session's harness reports
-	// (its observation); omitted when it reports neither.
+	// Reported: where the current session's harness says it works and the
+	// settings it reports (its observation); omitted when it reports none.
 	Reported    *reportedJSON    `json:"reported,omitempty"`
 	Acceptances []acceptanceJSON `json:"acceptances"`
 	taskJSON
@@ -123,10 +123,23 @@ type sessionPushJSON struct {
 	Live      bool      `json:"live"`
 }
 
-// reportedJSON is where a session's harness says it works; "" when it does not say.
+// reportedJSON is where a session's harness says it works, and its model,
+// permission and mode as configuration IDs; "" when it does not say. Facts
+// carry the same settings in the harness's words when its adapter sends them.
 type reportedJSON struct {
-	Branch    string `json:"branch,omitempty"`
-	Directory string `json:"directory,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Directory  string `json:"directory,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+}
+
+func reported(o execution.Observation) *reportedJSON {
+	out := reportedJSON{Branch: o.Branch, Directory: o.Directory, Model: o.Config.Model, Permission: o.Config.Permission, Mode: o.Config.Mode}
+	if out == (reportedJSON{}) {
+		return nil
+	}
+	return &out
 }
 
 // treeDetailJSON is db.TreeDetail with API task shapes.

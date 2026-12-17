@@ -7,11 +7,9 @@ import type { ConnectionRowProps, HarnessSlots } from "../types.ts";
 import { ClaudeMark } from "./Mark.tsx";
 import { CLAUDE, CLAUDE_DISCONNECT_PROMPT, claudeRowDetail, claudeStatusView } from "./claude.ts";
 import { ClaudeSetup } from "./Setup.tsx";
-import { ClaudeSessionHeader } from "./SessionHeader.tsx";
 
 export const CLAUDE_SLOTS: HarnessSlots = {
   Mark: ClaudeMark,
-  session: { HeaderExtra: ClaudeSessionHeader, activityModelInHeader: true },
   Setup: ClaudeSetup,
   Row: ClaudeRow,
   // The generic status (same query and cache as its Settings row), read as Claude Code's.

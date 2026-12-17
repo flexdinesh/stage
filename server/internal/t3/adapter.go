@@ -19,6 +19,7 @@ type Adapter struct {
 	ConnectionID int64
 	replies      sync.Map
 	asked        askedRequests
+	names        catalogNames
 }
 
 // NewAdapter is the adapter of the original T3 connection (tests).
@@ -143,8 +144,11 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 					continue
 				}
 				taken[o.ID] = true
-				if o.ID == "effort" {
+				if o.ID == "effort" || o.ID == "reasoningEffort" {
 					opt.Label = "Effort"
+					if o.ID == "reasoningEffort" {
+						opt.Label = "Reasoning effort"
+					}
 					opt.ValueLabels = make(map[string]string)
 					for _, value := range o.Values {
 						if label := effortLabels[value.Str]; label != "" {
@@ -325,6 +329,7 @@ func (a *Adapter) Observe(ctx context.Context, ref execution.SessionRef) (execut
 		o.Parent.ConnectionID = ref.ConnectionID
 	}
 	o.Links = a.sessionLinks(ctx, ref)
+	o.Facts = a.facts(ctx, d)
 	if err = o.Valid(); err != nil {
 		return o, err
 	}

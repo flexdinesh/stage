@@ -50,7 +50,7 @@ export function HarnessStatusChip({ status }: { status: Pick<HarnessStatus, "pha
   return <Chip tone={tone} dot>{label}</Chip>;
 }
 
-const factTone = { neutral: "text-fg", ok: "text-ok", warn: "text-need-fg", bad: "text-bad" };
+export const factTone = { neutral: "text-fg", ok: "text-ok", warn: "text-need-fg", bad: "text-bad" };
 
 export function HarnessFacts({ facts, offline = false }: { facts?: readonly HarnessFact[] | undefined; offline?: boolean }) {
   if (facts === undefined || facts.length === 0) return null;

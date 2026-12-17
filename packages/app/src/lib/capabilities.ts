@@ -67,7 +67,12 @@ export function launchParts(config: ExecutionConfig | null | undefined, caps: La
   return launchEntries(config, caps).map(({ label, value }) => ({ label, value }));
 }
 
-type LaunchCaps = Pick<Capabilities, "models" | "options" | "permissions" | "modes" | "modeLabel">;
+/** launchParts with each part's ID: `model`, `permission`, `mode` or the option's, the IDs session facts use. */
+export function launchChoices(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): (LaunchPart & { id: string })[] {
+  return launchEntries(config, caps).map(({ id, label, value }) => ({ id, label, value }));
+}
+
+export type LaunchCaps = Pick<Capabilities, "models" | "options" | "permissions" | "modes" | "modeLabel">;
 
 /** The saved model and effort (or model variant) for a compact task card. */
 export function modelEffortSummary(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined) {
@@ -86,24 +91,24 @@ export function modelEffortSummary(config: ExecutionConfig | null | undefined, c
   };
 }
 
-/** launchParts, each marking whether it is a boolean option (its value alone, On or Off, names nothing). */
-function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): (LaunchPart & { flag: boolean })[] {
+/** launchParts, each with its ID and whether it is a boolean option (its value alone, On or Off, names nothing). */
+function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): (LaunchPart & { id: string; flag: boolean })[] {
   if (config === null || config === undefined) return [];
   const model = caps?.models?.find((m) => m.id === config.model);
   const declared = optionsFor(caps, model);
   const options = config.options ?? [];
-  const parts: (LaunchPart & { flag: boolean })[] = [];
-  if (config.model !== "") parts.push({ label: "Model", value: model?.label || (modelName(config.model) ?? config.model), flag: false });
+  const parts: (LaunchPart & { id: string; flag: boolean })[] = [];
+  if (config.model !== "") parts.push({ id: "model", label: "Model", value: model?.label || (modelName(config.model) ?? config.model), flag: false });
   const ordered = [...declared.flatMap((o) => options.filter((v) => v.id === o.id)), ...options.filter((v) => !declared.some((o) => o.id === v.id))];
   for (const v of ordered) {
     const o = declared.find((d) => d.id === v.id);
     if (typeof v.value !== "boolean" && o?.default === v.value) continue;
-    parts.push({ label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value), flag: typeof v.value === "boolean" });
+    parts.push({ id: v.id, label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value), flag: typeof v.value === "boolean" });
   }
   const permission = (model?.permissions ?? caps?.permissions)?.find((p) => p.id === config.permission);
-  if (config.permission !== "") parts.push({ label: "Permission", value: permission?.label || config.permission, flag: false });
+  if (config.permission !== "") parts.push({ id: "permission", label: "Permission", value: permission?.label || config.permission, flag: false });
   const mode = caps?.modes?.find((m) => m.id === config.mode);
-  if (config.mode !== "") parts.push({ label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode, flag: false });
+  if (config.mode !== "") parts.push({ id: "mode", label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode, flag: false });
   return parts;
 }
 

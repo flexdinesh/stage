@@ -6,13 +6,13 @@ import {
 } from "../../api/queries.ts";
 import type { TaskDetail } from "../../api/types.ts";
 import { harnessSessionSlots } from "../../harnesses/index.ts";
-import { launchParts } from "../../lib/capabilities.ts";
+import { launchChoices } from "../../lib/capabilities.ts";
 import { splitToolbarActions } from "../../lib/connectionSetup.ts";
 import { agentRunView } from "../../lib/agentRun.ts";
-import { dateTime } from "../../lib/format.ts";
 import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
+import { sessionDetails } from "../../lib/sessionDetails.ts";
 import { liveActivity } from "../../lib/sessionActivity.ts";
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
@@ -21,7 +21,6 @@ import { parseAttempt, REQUESTS_ANCHOR, requestsPath } from "../../lib/taskSessi
 import { canStop } from "../../lib/tasks.ts";
 import { usePlatform } from "../../platform/context.tsx";
 import { DeclaredActions } from "../DeclaredActions.tsx";
-import { HarnessFacts } from "../HarnessPresentation.tsx";
 import { IconArrowRight } from "../icons.tsx";
 import { LastWordPanel } from "../LastWord.tsx";
 import { BlockedReason, LaunchBlockAlert, useStopTask } from "../LaunchGate.tsx";
@@ -33,7 +32,7 @@ import { MachineName, useConnectionMachines } from "../MachineLabel.tsx";
 import { SessionActionButton } from "../SessionAction.tsx";
 import { SessionToolbarActions } from "../SessionToolbarActions.tsx";
 import { UsagePanel } from "../Usage.tsx";
-import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, QueryState, TextLink, linkClass } from "../ui.tsx";
+import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, QueryState, RelTime, TextLink, cx, linkClass } from "../ui.tsx";
 import { ActivitySection } from "./ActivitySection.tsx";
 import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
@@ -149,7 +148,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   useSessionPushRefresh(task.id, queueSession, current ? task.sessionPush?.changedAt : undefined);
   const slots = harnessSessionSlots(kind);
   const slotProps = summary === undefined ? undefined : { task, session: summary, activity: activityOffered ? activity.data : undefined, current };
-  const { HeaderExtra, Sections } = slots ?? {};
+  const { Sections } = slots ?? {};
   const result = draft.result?.attempt === task.launchAttempt ? draft.result : null;
   const unlisted = harnesses.descriptor(kind)?.unlistedRequests;
   const delivery = composerDelivery(state ?? "", operations, {
@@ -177,6 +176,18 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
     requestsAnchor.current?.focus({ preventScroll: true });
   }, [waiting, location]);
 
+  const choices = current ? launchChoices(task.executionConfig, launchCaps.data) : [];
+  const configure = current && recorded && action === null && connectionActive && harnesses.descriptor(kind)?.webAddress === true;
+  const details = recorded ? sessionDetails({
+    facts: current ? task.facts : snapshot?.facts,
+    reported: current ? task.reported : snapshot?.reported,
+    choices,
+    modeLabel: caps.data?.modeLabel,
+  }) : [];
+  const usage = current ? task.usage : snapshot?.usage;
+  const launchDetails = current && !recorded;
+  const side = usage != null || launchDetails;
+
   const header = (
     <SessionHeader
       kind={kind}
@@ -191,10 +202,12 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
         <MetaLine className="min-w-0 wrap-anywhere">
           {machine ? <MachineName name={machine.label} look={machine} className="align-bottom" /> : null}
           {connection && connection !== machine?.label ? `Connection ${connection}` : null}
-          {summary ? <time dateTime={summary.recordedAt}>Recorded {dateTime(summary.recordedAt)}</time> : null}
+          {summary ? <RelTime at={summary.createdAt ?? summary.recordedAt} prefix="Started" /> : null}
+          {summary?.activeAt ? <RelTime at={summary.activeAt} prefix="Last active" /> : null}
         </MetaLine>
       ) : null}
-      extra={HeaderExtra && slotProps ? <HeaderExtra {...slotProps} /> : null}
+      extra={configure ? <TextLink to={SETTINGS_PATH.connections} className="inline-flex items-center gap-1 text-small">Configure browser address <IconArrowRight size={12} /></TextLink> : null}
+      details={details}
       actions={hasActions ? (
         <div {...barProps}>
           {hasPrimaryActions ? (
@@ -218,11 +231,6 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       ) : null}
     />
   );
-  const reported = current ? task.reported : snapshot?.reported;
-  const facts = current ? task.facts : snapshot?.facts;
-  const parts = current ? launchParts(task.executionConfig, launchCaps.data) : [];
-  const configure = current && recorded && action === null && connectionActive && harnesses.descriptor(kind)?.webAddress === true;
-  const metadata = (current && !recorded) || parts.length > 0 || reported !== undefined || (facts?.length ?? 0) > 0 || configure;
   const activityError = activity.error;
   const offline = activity.fetchStatus === "paused" || (activityError instanceof ApiError && activityError.status === 503);
 
@@ -238,7 +246,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
         {current && !recovering && task.lastError !== null ? (
           <Alert tone="bad"><span className="font-medium">Last error:</span> {task.lastError}</Alert>
         ) : null}
-        <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className={cx("grid min-w-0 gap-3.5", side && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
           <div className="flex min-w-0 flex-col gap-3.5">
             {!recorded && !recovering ? <Panel><EmptyState>{current && task.runDiscardedAt !== null ? discardedText(task.launchAttempt) : "No session yet. Start the task to launch one."}</EmptyState></Panel> : null}
             {current && recorded ? (
@@ -286,22 +294,19 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
               </div>
             ) : null}
             <LastWordPanel reply={current ? task.finalReply : snapshot?.reply} harness={harness} href={destination} />
-            {activityOffered ? <ActivitySection activity={activity.data} loading={activity.isPending} offline={offline} error={activityError} harness={harness} href={destination} showModel={!slots?.activityModelInHeader} /> : null}
+            {activityOffered ? <ActivitySection activity={activity.data} loading={activity.isPending} offline={offline} error={activityError} harness={harness} href={destination} showModel={!details.some((d) => d.id === "model" && !d.chosen)} /> : null}
             {Sections && slotProps ? <Sections {...slotProps} /> : null}
           </div>
-          <div className="flex min-w-0 flex-col gap-3.5">
-            <UsagePanel usage={current ? task.usage : snapshot?.usage} live={active} />
-            {metadata ? (
-              <Panel title={recorded ? "Session details" : "Launch details"}>
-                <div className="flex flex-col gap-3">
-                  <LaunchMeta parts={parts} reported={reported} harness={harness} />
-                  {!recorded && parts.length === 0 && reported === undefined ? <EmptyState>Harness defaults</EmptyState> : null}
-                  <HarnessFacts facts={facts} />
-                  {configure ? <TextLink to={SETTINGS_PATH.connections} className="text-small">Configure browser address <IconArrowRight size={12} /></TextLink> : null}
-                </div>
-              </Panel>
-            ) : null}
-          </div>
+          {side ? (
+            <div className="flex min-w-0 flex-col gap-3.5">
+              <UsagePanel usage={usage} live={active} />
+              {launchDetails ? (
+                <Panel title="Launch details">
+                  {choices.length === 0 ? <EmptyState>Harness defaults</EmptyState> : <LaunchMeta parts={choices} />}
+                </Panel>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </QueryState>
       {spacer}

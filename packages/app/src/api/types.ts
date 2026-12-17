@@ -1300,6 +1300,9 @@ interface TaskSessionState {
   stateReason: string;
   observedAt: string | null;
   links?: ExecutionLinks;
+  /** When the harness says the session started and last changed; omitted when unknown or private. */
+  createdAt?: string;
+  activeAt?: string;
   /** Teams v1 (#908): whether the caller may read this attempt's live session; omitted elsewhere. */
   readable?: boolean;
 }
@@ -1318,12 +1321,21 @@ interface TaskReply {
   updatedAt: string;
 }
 
+/** Where a session's harness says it works, and the settings it reports as configuration IDs. */
+export interface ReportedSession {
+  branch?: string;
+  directory?: string;
+  model?: string;
+  permission?: string;
+  mode?: string;
+}
+
 export interface TaskSessionSnapshot extends TaskSessionState {
   session: SessionRef;
   reply: TaskReply | null;
   usage: Usage | null;
   facts: HarnessFact[];
-  reported?: { branch?: string; directory?: string };
+  reported?: ReportedSession;
 }
 
 /**
@@ -1348,8 +1360,8 @@ export interface TaskDetail extends Task {
    * one now, e.g. it continues in another app); absent when its harness reports none.
    */
   sessionOperations?: Partial<Record<Delivery, { available: boolean; reason?: string }>>;
-  /** Where the current session's harness says it works; absent when it reports neither. */
-  reported?: { branch?: string; directory?: string };
+  /** What the current session's harness reports about where and how it works; absent when it reports nothing. */
+  reported?: ReportedSession;
   acceptances: Acceptance[];
   events: TaskEvent[];
   /** The task's tree; null outside one. */

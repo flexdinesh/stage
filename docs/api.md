@@ -690,7 +690,8 @@ mode is unchanged.
   `externalSessionId`, `links`, `lastWordPreview`, `lastWordAt`,
   `lastError`, `launch.reason`, `launch.session`, `finalReply`, `usage`,
   `facts`, `sessionPush`, `sessionOperations` and `reported`. `sessions[]`
-  keeps each attempt's state without its `session`, `title` or `links`; accepted
+  keeps each attempt's state without its `session`, `title`, `links`,
+  `createdAt` or `activeAt`; accepted
   evidence is projected like a published result; handoff and origin
   session refs show only when readable. Each session ref is decided by
   the attempt that owns it. Agent claim sessions stay visible, except a
@@ -1759,7 +1760,7 @@ attempt is consumed.
 ```
 `fromState` null for the creation event.
 
-`TaskDetail` = `Task` + `{ "events": TaskEvent[] (oldest first), "sessions": TaskSessionSummary[] (newest first), "finalReply"?: {itemId, runId, text, truncated, updatedAt}, "tree": TreeDetail | null, "currentHandoffs": Handoff[], "usage"?: Usage, "sessionPush"?: {changedAt, live}, "reported"?: {branch?, directory?}, "sessionOperations"?: { "send"|"steer"|"queue": {available, reason?} } }`. `sessionOperations`: the current session's own availability of the message operations its harness reports (other operations dropped, an unavailable one always with a reason), omitted when it reports none. It only narrows the connection's `operations`: the app shows a refused delivery disabled with the reason and keeps the draft read-only; the harness still refuses a message (409 `session_busy`). `sessionPush`: the current session's pushed data changes, omitted until its harness pushes one (OpenCode inbox and usage events, [execution.md](execution.md#opencode-push)). `changedAt` is the latest pushed change; `live` is true while the connection's event stream has no current error. Clients re-read the native queue and recent activity when `changedAt` changes, and poll the queue every 30 seconds instead of 5 while `live`. `reported`: the branch and directory the current session's harness reports (its observation), each omitted when unreported and the object omitted when it reports neither. `usage`: the current session's usage, omitted when its harness reports none; `Usage` = `{ "turns", "inputTokens" (uncached), "cacheReadTokens", "cacheWriteTokens", "outputTokens", "workingMs" (finished turns; 0 unknown), "costUsd": number | null }`, cumulative and best effort ([execution.md](execution.md)). `costUsd` is a cost the harness itself reports, else null; Stage never prices tokens, and Claude Code reports none. `stage task show` prints it as one line (`usage    1 turn · 44.3k in (27.6k cached) · 4.9k out · 23s working`, plus `$1.23` when a cost is reported). `tree`: the task's tree (see "Trees"); null outside one. `currentHandoffs`: the current launch attempt's handoff records, one per need, by need id (see "Handoff"); `[]` before the first launch or without needs. `finalReply`: the session's latest reply excerpt, omitted before one is read (API v8 removed `thread`).
+`TaskDetail` = `Task` + `{ "events": TaskEvent[] (oldest first), "sessions": TaskSessionSummary[] (newest first), "finalReply"?: {itemId, runId, text, truncated, updatedAt}, "tree": TreeDetail | null, "currentHandoffs": Handoff[], "usage"?: Usage, "sessionPush"?: {changedAt, live}, "reported"?: {branch?, directory?, model?, permission?, mode?}, "sessionOperations"?: { "send"|"steer"|"queue": {available, reason?} } }`. `sessionOperations`: the current session's own availability of the message operations its harness reports (other operations dropped, an unavailable one always with a reason), omitted when it reports none. It only narrows the connection's `operations`: the app shows a refused delivery disabled with the reason and keeps the draft read-only; the harness still refuses a message (409 `session_busy`). `sessionPush`: the current session's pushed data changes, omitted until its harness pushes one (OpenCode inbox and usage events, [execution.md](execution.md#opencode-push)). `changedAt` is the latest pushed change; `live` is true while the connection's event stream has no current error. Clients re-read the native queue and recent activity when `changedAt` changes, and poll the queue every 30 seconds instead of 5 while `live`. `reported`: the branch and directory the current session's harness reports (its observation), each omitted when unreported and the object omitted when it reports neither. `usage`: the current session's usage, omitted when its harness reports none; `Usage` = `{ "turns", "inputTokens" (uncached), "cacheReadTokens", "cacheWriteTokens", "outputTokens", "workingMs" (finished turns; 0 unknown), "costUsd": number | null }`, cumulative and best effort ([execution.md](execution.md)). `costUsd` is a cost the harness itself reports, else null; Stage never prices tokens, and Claude Code reports none. `stage task show` prints it as one line (`usage    1 turn · 44.3k in (27.6k cached) · 4.9k out · 23s working`, plus `$1.23` when a cost is reported). `tree`: the task's tree (see "Trees"); null outside one. `currentHandoffs`: the current launch attempt's handoff records, one per need, by need id (see "Handoff"); `[]` before the first launch or without needs. `finalReply`: the session's latest reply excerpt, omitted before one is read (API v8 removed `thread`).
 
 ### `GET /api/tasks`
 Query (all optional): `originConnectionId` with `originSessionId` (the creator session; `originThreadId` is 400 since v6), `project` (project id), `schedule` (schedule id: tasks it spawned), `state` (repeatable TaskState), `q` (case-insensitive substring of title or prompt), `from`, `to` (createdAt), `completedFrom` (`completedAt >= completedFrom`), `finished` (`false` default: not archived and not in a completed, closed or archived tree; `true`: only those; `all`: both; else 400; `closed` is 400 `closed was renamed finished`), `readiness` (`ready|blocked`: backlog tasks with that readiness; else 400; it also lists ready tasks agents may not take, such as roots of trees run by Stage: ready work is `GET /api/tasks/ready`), `completed` (`true`: accepted tasks only; `false`: unaccepted only; else 400), `completedBefore` (`completedAt < completedBefore`), `tree` (`any` default; `none`: tasks outside a tree; else 400).
@@ -1823,8 +1824,9 @@ Query: `brief` (`1`/`true`; `0`, `false` or empty: none; else 400). 200 `TaskDet
 
 `sessions` lists recorded attempts newest first and is empty before a
 session is attached. Each entry has `attempt`, `session`, `current`,
-`recordedAt`, `state`, `stateReason`, `observedAt` and optional `title` and `links`.
-`title` is the last observed harness title for that attempt. It can differ
+`recordedAt`, `state`, `stateReason`, `observedAt` and optional `title`, `links`, `createdAt` and `activeAt`.
+`createdAt` and `activeAt` are when the harness says the session started
+and last changed, omitted when unknown or private. `title` is the last observed harness title for that attempt. It can differ
 from the task title and is omitted when missing or private.
 `current` marks the session named by the task's current pointer. A
 pending restart may have no current session. `observedAt` is the time
@@ -1836,12 +1838,15 @@ prints one line per session.
 ### `GET /api/tasks/:id/sessions/:attempt`
 
 200 read-only snapshot with `attempt`, `session`, `current`, `state`,
-`stateReason`, `observedAt`, optional `title` and `links`, `reply`, `usage`,
+`stateReason`, `observedAt`, optional `title`, `links`, `createdAt` and
+`activeAt`, `reply`, `usage`,
 `facts` and optional `reported`. The reply carries the same shape as
 `finalReply` and is bounded to 4000 characters. Replies use Markdown
 and the browser sanitizes the rendered HTML. Reply and usage are null
 when absent. Facts follow the session harness's display policy.
-`reported` contains a branch and directory when available. The route
+`reported` contains the branch and directory, and the model, permission
+and mode as configuration IDs, when available; facts carry the same
+settings in the harness's words. The route
 uses Stage's observation cache and works without a live connection.
 400 invalid attempt. 404 no session recorded for that task and attempt.
 
