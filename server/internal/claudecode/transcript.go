@@ -26,6 +26,11 @@ type Transcript struct {
 	Title, Branch, Model string
 	// PermissionMode and Effort are the latest the main chain records.
 	PermissionMode, Effort string
+	// Version is the Claude Code that wrote the newest main-chain record.
+	Version string
+	// ContextTokens is the input of the main chain's last API message, caches
+	// included: the context it was sent.
+	ContextTokens int64
 	// LastPromptID is the uuid of the last typed user prompt: one per turn.
 	LastPromptID string
 	// Reply is the text of the last assistant message of the current turn
@@ -82,6 +87,7 @@ type record struct {
 	IsMeta      bool   `json:"isMeta"`
 	Entrypoint  string `json:"entrypoint"`
 	SessionKind string `json:"sessionKind"`
+	Version     string `json:"version"`
 	Cwd         string `json:"cwd"`
 	GitBranch   string `json:"gitBranch"`
 	SessionID   string `json:"sessionId"`
@@ -267,6 +273,9 @@ func parseTranscript(r io.Reader) (Transcript, error) {
 		if rec.PermissionMode != "" && (rec.Type == "permission-mode" || rec.Type == "user" && !rec.IsMeta) {
 			t.PermissionMode = rec.PermissionMode
 		}
+		if rec.Version != "" {
+			t.Version = rec.Version
+		}
 		if rec.Timestamp == "" {
 			return true
 		}
@@ -302,6 +311,9 @@ func parseTranscript(r io.Reader) (Transcript, error) {
 				return true
 			}
 			t.TurnOver = false
+			if _, tok, ok := rec.tokens(); ok {
+				t.ContextTokens = tok.Input + tok.CacheRead + tok.CacheWrite
+			}
 			if rec.Message.Model != "" && !strings.HasPrefix(rec.Message.Model, "<") {
 				t.Model = rec.Message.Model
 				if effort := cmp.Or(rec.PerTurnEffort, rec.Effort); effort != "" {

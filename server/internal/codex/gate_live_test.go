@@ -581,6 +581,12 @@ func TestLiveAdapterRoundTrip(t *testing.T) {
 	}
 	done := poll("done")
 	t.Logf("reply %q", done.Reply.Text)
+	if u := done.Usage; u == nil || u.InputTokens+u.CacheReadTokens+u.CacheWriteTokens == 0 || u.OutputTokens == 0 || u.ContextTokens == 0 || u.ContextWindow < u.ContextTokens {
+		t.Fatalf("usage of a watched turn %+v", u)
+	} else {
+		t.Logf("usage %+v", *u)
+	}
+	t.Logf("facts %+v", done.Facts)
 	if rs, err := a.Requests(ctx, ref); err != nil || len(rs) != 0 {
 		t.Fatalf("requests after %+v %v", rs, err)
 	}

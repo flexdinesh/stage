@@ -32,10 +32,12 @@ const tokens = (n: number) => `${exactFormat.format(n)} tokens`;
 
 /**
  * The Usage panel's rows. Input counts every input token; the detail line splits out cache reads and writes.
+ * Output's detail is its reasoning part; Context is what the model holds now, not a total.
  * Working time shows once a turn has finished; cost only when the harness reported one (Stage never prices tokens).
  */
 export function usageRows(u: Usage): UsageRow[] {
   const input = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+  const { reasoningTokens: reasoning = 0, contextTokens: context = 0, contextWindow: window = 0 } = u;
   const cache = [
     u.cacheReadTokens > 0 ? `${compactCount(u.cacheReadTokens)} cache read` : "",
     u.cacheWriteTokens > 0 ? `${compactCount(u.cacheWriteTokens)} cache write` : "",
@@ -44,8 +46,16 @@ export function usageRows(u: Usage): UsageRow[] {
     // A harness that counts no turns reports 0 (OpenCode); a session with usage answered at least one.
     ...(u.turns > 0 ? [{ label: "Turns", value: String(u.turns) }] : []),
     { label: "Input tokens", value: compactCount(input), exact: tokens(input), ...(cache.length > 0 ? { detail: cache } : {}) },
-    { label: "Output tokens", value: compactCount(u.outputTokens), exact: tokens(u.outputTokens) },
+    { label: "Output tokens", value: compactCount(u.outputTokens), exact: tokens(u.outputTokens), ...(reasoning > 0 ? { detail: [`${compactCount(reasoning)} reasoning`] } : {}) },
   ];
+  if (context > 0) {
+    rows.push({
+      label: "Context",
+      value: compactCount(context),
+      exact: window > 0 ? `${exactFormat.format(context)} of ${tokens(window)}` : tokens(context),
+      ...(window > 0 ? { detail: [`${Math.round((context / window) * 100)}% of ${compactCount(window)}`] } : {}),
+    });
+  }
   if (u.workingMs > 0) rows.push({ label: "Working time", value: workingTime(u.workingMs) });
   if (u.costUsd !== null) rows.push({ label: "Cost", value: `$${u.costUsd.toFixed(2)}`, exact: `$${u.costUsd}` });
   return rows;

@@ -273,6 +273,10 @@ Task #561 evaluated the native operations on scratch sessions: t3 0.1.13
 
 ## Follow-ups
 
+- **Codex usage. Shipped.** The tracked watch keeps the totals and context
+  window Codex pushes after each response. Stage does not read them through
+  the deprecated full-history resume, so a thread Stage has not watched
+  shows none.
 - **OpenCode SSE inbox and usage (#559). Shipped.** OpenCode 2.3.2's
   inbox and usage events wake `Observe` and stamp
   `Observation.dataChangedAt`, in process and through workers. Task detail

@@ -55,6 +55,7 @@ func (a *Adapter) TrackedEvents(ctx context.Context, refs []execution.SessionRef
 	w := &approvalWatch{ctx: ctx, threads: make(map[string]*threadApprovals)}
 	c, err := a.client.session(ctx, func(n notification) {
 		w.notify(n)
+		a.noteUsage(n)
 		queueObservation(queue, n)
 	}, w.receive)
 	if err != nil {

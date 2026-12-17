@@ -87,7 +87,7 @@ func TestSessionActivity(t *testing.T) {
 	}
 	o, err := a.Observe(ctx, liveRef)
 	cost := 0.42
-	if err != nil || !reflect.DeepEqual(o.Usage, &execution.Usage{InputTokens: 21, OutputTokens: 13, CacheReadTokens: 8, CacheWriteTokens: 3, CostUSD: &cost}) {
+	if err != nil || !reflect.DeepEqual(o.Usage, &execution.Usage{InputTokens: 21, OutputTokens: 18, ReasoningTokens: 5, CacheReadTokens: 8, CacheWriteTokens: 3, CostUSD: &cost}) {
 		t.Fatalf("usage %+v: %v", o.Usage, err)
 	}
 	last, err := a.Activity(ctx, liveRef, execution.ActivityQuery{Limit: 2})

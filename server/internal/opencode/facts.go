@@ -10,5 +10,9 @@ func (s session) facts() []execution.Fact {
 		facts = execution.AppendFact(facts, execution.FactModel, "Model", s.Model.ProviderID+"/"+s.Model.ID)
 		facts = execution.AppendFact(facts, "variant", "Variant", s.Model.Variant)
 	}
-	return execution.AppendFact(facts, "parent", "Parent session", s.ParentID)
+	facts = execution.AppendFact(facts, "parent", "Parent session", s.ParentID)
+	if s.Fork != nil {
+		facts = execution.AppendFact(facts, "forkedFrom", "Forked from", s.Fork.SessionID)
+	}
+	return facts
 }

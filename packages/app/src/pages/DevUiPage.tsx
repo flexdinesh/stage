@@ -6,6 +6,7 @@ import { RequestCard, RowRequestControls, RowRequestLine } from "../components/R
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
 import { SessionDetails } from "../components/session/SessionDetails.tsx";
+import { UsagePanel } from "../components/Usage.tsx";
 import { SessionComposer } from "../components/session/SessionComposer.tsx";
 import { ApiError } from "../api/client.ts";
 import type { GrantImpact, MachineRun, PublishedResult, RevocationDisposition } from "../api/types.ts";
@@ -14,7 +15,7 @@ import { PrivateSessionNotice } from "../components/session/SessionView.tsx";
 import { ActiveRunsView } from "../components/MachineRuns.tsx";
 import { RunChoice } from "../components/Sharing.tsx";
 import { WAITING_ELSEWHERE } from "../lib/liveAccess.ts";
-import { TASK_STATUSES, type ActionResult, type AgentInbox, type AgentQuestion, type Capabilities, type Delivery, type ExecutionConfig, type HarnessAction, type SessionRequest } from "../api/types.ts";
+import { TASK_STATUSES, type ActionResult, type AgentInbox, type AgentQuestion, type Capabilities, type Delivery, type ExecutionConfig, type HarnessAction, type SessionRequest, type Usage } from "../api/types.ts";
 import { OutcomeProvenance, StatusTag, statusChipView } from "../components/StateBadge.tsx";
 import { CapabilityList } from "../components/ConnectionCapabilities.tsx";
 import { HarnessFields } from "../components/HarnessFields.tsx";
@@ -192,6 +193,12 @@ const SAMPLE_CAPS: Capabilities = {
     sessionRename: { available: true },
   },
 };
+/** Every count reported with a context window, then a harness that names no window, turns or time. */
+const SAMPLE_USAGE: Usage[] = [
+  { turns: 4, inputTokens: 38_140, cacheReadTokens: 361_330, cacheWriteTokens: 16_652, outputTokens: 12_480, reasoningTokens: 7_900, contextTokens: 95_120, contextWindow: 475_000, workingMs: 252_000, costUsd: 1.234 },
+  { turns: 0, inputTokens: 120, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 70, contextTokens: 1_450, workingMs: 0, costUsd: null },
+];
+
 const SAMPLE_SESSION_DETAILS = [
   {
     harness: "T3",
@@ -682,6 +689,7 @@ export function DevUiPage() {
         {SAMPLE_SESSION_DETAILS.map(({ harness, details }) => (
           <Panel key={harness} title={`${harness} session`} flush><SessionDetails harness={harness} details={details} /></Panel>
         ))}
+        {SAMPLE_USAGE.map((usage) => <UsagePanel key={usage.contextTokens} usage={usage} live />)}
       </Section>
 
       <Section title="Session composer" meta="components/session/SessionComposer.tsx">

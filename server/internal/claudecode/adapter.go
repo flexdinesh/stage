@@ -641,14 +641,22 @@ func (a *Adapter) usage(s session) *execution.Usage {
 		return nil
 	}
 	tok := t.Tokens
-	subagents, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(s.logPath, ".jsonl"), "subagents", "*.jsonl"))
-	for _, p := range subagents {
+	for _, p := range s.subagents() {
 		if sub, err := a.logs.read(p); err == nil {
 			tok = tok.add(sub.Tokens)
 		}
 	}
 	return &execution.Usage{Turns: t.Turns, InputTokens: tok.Input, CacheReadTokens: tok.CacheRead,
-		CacheWriteTokens: tok.CacheWrite, OutputTokens: tok.Output, WorkingMs: t.WorkingMs}
+		CacheWriteTokens: tok.CacheWrite, OutputTokens: tok.Output, WorkingMs: t.WorkingMs, ContextTokens: t.ContextTokens}
+}
+
+// subagents are the transcripts of the subagents the session started.
+func (s session) subagents() []string {
+	if !s.hasLog {
+		return nil
+	}
+	paths, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(s.logPath, ".jsonl"), "subagents", "*.jsonl"))
+	return paths
 }
 
 // Observe reads the session list and the transcript. Named tracking reads

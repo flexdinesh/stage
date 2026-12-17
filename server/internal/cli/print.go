@@ -547,6 +547,13 @@ func printUsage(w io.Writer, u *execution.Usage) {
 		in += " (" + compactCount(u.CacheReadTokens) + " cached)"
 	}
 	parts = append(parts, in, compactCount(u.OutputTokens)+" out")
+	if u.ContextTokens > 0 {
+		used := compactCount(u.ContextTokens)
+		if u.ContextWindow > 0 {
+			used += " of " + compactCount(u.ContextWindow)
+		}
+		parts = append(parts, used+" context")
+	}
 	if u.WorkingMs > 0 {
 		parts = append(parts, (time.Duration(u.WorkingMs)*time.Millisecond).Round(time.Second).String()+" working")
 	}

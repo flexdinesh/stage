@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -36,5 +37,14 @@ func TestThreadFactsKeepTheLastPermissions(t *testing.T) {
 	}
 	if got := a.facts(thread{ID: "other", ParentThreadID: &parent}); !slices.Equal(got, []execution.Fact{fact("parent", "Parent thread", parent)}) {
 		t.Fatalf("another thread: %+v", got)
+	}
+	var origin thread
+	if err := json.Unmarshal([]byte(`{"id":"fork","gitInfo":{"sha":"4be1d2"},"forkedFromId":"source-thread","cliVersion":"0.178.0"}`), &origin); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.facts(origin); !slices.Equal(got, []execution.Fact{
+		fact("startCommit", "Start commit", "4be1d2"), fact("version", "Created with", "Codex 0.178.0"), fact("forkedFrom", "Forked from", "source-thread"),
+	}) {
+		t.Fatalf("origin facts: %+v", got)
 	}
 }

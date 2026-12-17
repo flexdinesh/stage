@@ -149,6 +149,7 @@ func (a *Adapter) observation(t thread, last *turn, archived bool) (execution.Ob
 		Archived: archived,
 		Origin:   t.Originator,
 		Facts:    a.facts(t),
+		Usage:    a.lastUsage(t.ID),
 	}
 	if t.GitInfo != nil && t.GitInfo.Branch != nil {
 		o.Branch = *t.GitInfo.Branch

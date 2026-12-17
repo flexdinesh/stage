@@ -456,9 +456,11 @@ command when that write fails. Acceptance and handoff retain their captured
 session link (web first, then native).
 
 `Usage` is optional, cumulative and best effort. It carries turns, uncached
-input tokens, cache read and write tokens, output tokens, finished-turn
-working time (0 when unknown) and the harness's reported cost (null if
-absent). Stage keeps the last reported usage when an update omits it and
+input tokens, cache read and write tokens, output tokens with their
+reasoning part, finished-turn working time (0 when unknown) and the
+harness's reported cost (null if absent). It also carries the context in use
+after the model's last response and the model's context window, each 0 when
+unknown; compaction lowers the context. Stage keeps the last reported usage when an update omits it and
 does not estimate cost. The Session tab shows the usage of the selected attempt.
 
 `DataChangedAt` is optional: when the harness last pushed a change to
@@ -1100,9 +1102,9 @@ Branch, directory, usage and times have their own observation fields.
 
 | Harness | Facts |
 | --- | --- |
-| Claude Code | model, effort and permissions (the latest on the transcript's main chain), session type (background or interactive), Continue in |
-| Codex | model, reasoning, permissions (the matching preset, else approvals and sandbox), parent thread |
-| OpenCode | agent, model, variant, parent session |
+| Claude Code | model, effort and permissions (the latest on the transcript's main chain), session type (background or interactive), subagents started, the Claude Code version of the newest record, Continue in |
+| Codex | model, reasoning, permissions (the matching preset, else approvals and sandbox), the commit checked out when the thread was created, the Codex version that created it, parent thread, fork source |
+| OpenCode | agent, model, variant, parent session, fork source |
 | T3 | provider, model, the model the newest run used when it differs, runtime mode, interaction mode, project folder (no worktree), runs, how long the last finished run took, pull requests (first 10), parent thread or fork source |
 
 - The IDs `model`, `permission` and `mode` are shared, and an effort or
@@ -1584,7 +1586,8 @@ or position, and the inbox keeps enqueue order (verified live).
   completed todo tool call in the window supplies the plan. `/diff` supplies the
   latest turn's file counts, grouped by path. `Session.Info` supplies the
   model, agent, variant and cumulative cost and token counts. The shared Usage
-  panel shows the reported totals, without turns: OpenCode counts none. Stage reads the view on demand.
+  panel shows the reported totals, without turns: OpenCode counts none.
+  OpenCode counts reasoning beside output; Stage adds it to output. Stage reads the view on demand.
 
 OpenCode's native inbox supports listing, deleting and changing a message
 to `steer` to wake session execution. Stage checks the inbox before
@@ -1821,7 +1824,9 @@ to run on that machine.
   message once (deduped by message id plus request id, the largest value of
   each channel), sidechains and `<transcript without .jsonl>/subagents/*.jsonl`
   included, `<synthetic>` messages skipped; working time sums the main chain's
-  `turn_duration` records (finished turns). No cost: Claude records none for
+  `turn_duration` records (finished turns). The context is the input of the
+  main chain's last API message, caches included; the transcript names no
+  context window. No cost: Claude records none for
   a background session. None before the first turn or without a transcript.
 - **Inventory** uses the state file's project map and the exact folder paths
   on Claude's current native session roster. On the owning machine, Stage
@@ -2253,10 +2258,18 @@ server's `harness_settings` row for that machine
   command previews with status and exit code, file paths, MCP tools and
   plans. Only completed file edits contribute to file totals. The
   latest plan item in the page supplies the checklist or proposed plan
-  text. Codex's live plan updates and token usage are outside this view.
+  text. Codex's live plan updates are outside this view.
   `thread/read` supplies the model and reasoning effort. Effective
   approval policy and sandbox come from the resumed thread when loaded.
   Unloaded and archived threads can return history without resuming.
+- **Usage.** Codex pushes `thread/tokenUsage/updated` to a thread's
+  subscribers after each model response, with the thread's totals, the last
+  response and the context window. The tracked watch keeps the latest per
+  thread and the next `Observe` reports it, without turns or working time.
+  No read returns it, and a resume replays it only with the deprecated full
+  history (0.178). A thread therefore shows usage only after it responds
+  while Stage watches it; until then, and after a restart, Stage keeps the
+  stored usage and estimates nothing.
 - **References.** `ResolveLink` takes a thread id or a `codex resume` command
   and refuses ephemeral and subagent threads. An observation's `origin` is
   the thread's originator, raw; the coordinator refuses a thread another

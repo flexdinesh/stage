@@ -50,8 +50,11 @@ type thread struct {
 	Name            *string      `json:"name"`
 	GitInfo         *struct {
 		Branch *string `json:"branch"`
+		SHA    *string `json:"sha"` // HEAD when the thread was created
 	} `json:"gitInfo"`
-	Turns []turn `json:"turns"`
+	ForkedFromID *string `json:"forkedFromId"`
+	CLIVersion   string  `json:"cliVersion"` // created the thread
+	Turns        []turn  `json:"turns"`
 }
 
 // Turn statuses.
