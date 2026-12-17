@@ -4,11 +4,12 @@ import { cx } from "./cx.ts";
 import { syncLive } from "./live.ts";
 
 /** Semantic tone → CSS class from index.css (sets --c / --cf). */
-export type ChipTone = "need" | "run" | "done" | "ok" | "bad" | "idle" | "plain";
+export type ChipTone = "need" | "run" | "review" | "done" | "ok" | "bad" | "idle" | "plain";
 
 const TONE_CLASS: Record<ChipTone, string> = {
   need: "tone-need",
   run: "tone-run",
+  review: "tone-review",
   done: "tone-done",
   ok: "tone-ok",
   bad: "tone-bad",

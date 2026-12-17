@@ -29,7 +29,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     title: "Awaiting review",
     stat: "Review",
     short: "review",
-    tone: "done",
+    tone: "review",
     empty: "Finished runs wait here until you complete their tasks.",
   },
   stale: {

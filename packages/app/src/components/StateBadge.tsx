@@ -32,7 +32,7 @@ const STATUS_VIEW: Record<StatusChip, { label: string; tone: ChipTone }> = {
   backlog: { label: "backlog", tone: "idle" },
   running: { label: "running", tone: "run" },
   needs_input: { label: "needs input", tone: "need" },
-  to_review: { label: "to review", tone: "done" },
+  to_review: { label: "to review", tone: "review" },
   failed: { label: "failed", tone: "bad" },
   completed: { label: "completed", tone: "ok" },
   closed: { label: "closed", tone: "idle" },

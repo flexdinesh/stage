@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { TreeCounts } from "../../api/types.ts";
-import { rollupLabel, type Rollup } from "../../lib/trees.ts";
+import { nextActionText, rollupLabel, type Rollup } from "../../lib/trees.ts";
 import { SkeletonBar, cx, toneClass } from "../ui.tsx";
 
 const metrics = [
@@ -23,6 +23,9 @@ export function CompactTreeCounts({ counts, total }: { counts: TreeCounts; total
           </span>
         );
       })}
+      {counts.toReview > 0 ? (
+        <strong className="font-semibold whitespace-nowrap text-review">{nextActionText({ kind: "complete", count: counts.toReview })}</strong>
+      ) : null}
     </div>
   );
 }

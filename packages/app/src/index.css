@@ -24,6 +24,7 @@
   --need: #d9a900;
   --need-fg: #7a5c00;
   --run: #0369a1;
+  --review: #8626b7;
   --done: #0f766e;
   --ok: #15803d;
   --bad: #b3261e;
@@ -124,6 +125,7 @@
     --need: #e3c341;
     --need-fg: #efd36a;
     --run: #5ec4f0;
+    --review: #e3a4ff;
     --done: #4fd1c5;
     --ok: #5fd38a;
     --bad: #ec8378;
@@ -150,6 +152,7 @@
   --need: #e3c341;
   --need-fg: #efd36a;
   --run: #5ec4f0;
+  --review: #e3a4ff;
   --done: #4fd1c5;
   --ok: #5fd38a;
   --bad: #ec8378;
@@ -254,6 +257,7 @@
   --color-need: var(--need);
   --color-need-fg: var(--need-fg);
   --color-run: var(--run);
+  --color-review: var(--review);
   --color-done: var(--done);
   --color-ok: var(--ok);
   --color-bad: var(--bad);
@@ -347,6 +351,10 @@
   .tone-run {
     --c: var(--run);
     --cf: var(--run);
+  }
+  .tone-review {
+    --c: var(--review);
+    --cf: var(--review);
   }
   .tone-done {
     --c: var(--done);
