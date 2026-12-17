@@ -260,6 +260,8 @@ type TaskSession struct {
 	StateReason string           `json:"stateReason"`
 	ObservedAt  *time.Time       `json:"observedAt"`
 	Links       *execution.Links `json:"links,omitempty"`
+	CreatedAt   *time.Time       `json:"createdAt,omitempty"`
+	ActiveAt    *time.Time       `json:"activeAt,omitempty"`
 }
 
 // TreeDetail is a tree with its members, edges and levels.

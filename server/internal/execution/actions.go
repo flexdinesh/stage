@@ -147,6 +147,23 @@ type Fact struct {
 	Copyable bool   `json:"copyable,omitempty"`
 }
 
+// Fact IDs every adapter uses for a session's model, permission and mode. A
+// launch choice whose option ID matches a fact is replaced by that fact, and
+// these three fall back to Observation.Config when no fact reports them.
+const (
+	FactModel      = "model"
+	FactPermission = "permission"
+	FactMode       = "mode"
+)
+
+// AppendFact adds a fact with a value; a blank value is unknown and adds none.
+func AppendFact(facts []Fact, id, label, value string) []Fact {
+	if value = strings.TrimSpace(value); value == "" {
+		return facts
+	}
+	return append(facts, Fact{ID: id, Label: label, Value: value})
+}
+
 // ActionWorkspace identifies the bound workspace in the adapter's namespace.
 type ActionWorkspace struct {
 	ExternalProjectID string `json:"externalProjectId"`

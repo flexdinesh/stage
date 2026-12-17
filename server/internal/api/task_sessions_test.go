@@ -59,6 +59,8 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		{ID: "valid", Label: "Work", Value: "Past", Link: "https://example.test/past"},
 		{ID: "unsafe", Label: "Link", Value: "Past", Link: "javascript:unsafe"},
 	}
+	past.CreatedAt = captured.Add(-2 * time.Hour)
+	past.Config = execution.Config{Model: "past-model", Permission: "auto", Mode: "plan"}
 	past.Links = execution.Links{Web: "https://example.test/first"}
 	if err := e.store.PutObservationAt(ctx, past, captured); err != nil {
 		t.Fatal(err)
@@ -77,7 +79,8 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		}
 	}
 	old := detail.Sessions[2]
-	if old.Title != past.Title || old.State != "failed" || old.StateReason != past.StateReason || old.ObservedAt == nil || !old.ObservedAt.Equal(captured) || old.Links == nil || *old.Links != past.Links {
+	if old.Title != past.Title || old.State != "failed" || old.StateReason != past.StateReason || old.ObservedAt == nil || !old.ObservedAt.Equal(captured) || old.Links == nil || *old.Links != past.Links ||
+		old.CreatedAt == nil || !old.CreatedAt.Equal(past.CreatedAt) || old.ActiveAt == nil || !old.ActiveAt.Equal(past.UpdatedAt) {
 		t.Fatalf("past summary %+v", old)
 	}
 	var snapshot struct {
@@ -86,7 +89,7 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		Usage    *execution.Usage `json:"usage"`
 		Facts    []execution.Fact `json:"facts"`
 		Reported struct {
-			Branch, Directory string
+			Branch, Directory, Model, Permission, Mode string
 		} `json:"reported"`
 	}
 	e.must("GET", path+"/sessions/1", nil, 200, &snapshot)
@@ -94,6 +97,7 @@ func TestTaskSessionHistoryAfterTwoRestarts(t *testing.T) {
 		snapshot.Reply == nil || snapshot.Reply.ItemID != "past-reply" || !snapshot.Reply.Truncated ||
 		!strings.HasPrefix(snapshot.Reply.Text, "First attempt: ") || utf8.RuneCountInString(snapshot.Reply.Text) != 4000 ||
 		snapshot.Usage == nil || snapshot.Usage.Turns != 2 || snapshot.Reported.Branch != past.Branch || snapshot.Reported.Directory != past.Directory ||
+		snapshot.Reported.Model != "past-model" || snapshot.Reported.Permission != "auto" || snapshot.Reported.Mode != "plan" ||
 		len(snapshot.Facts) != 2 || snapshot.Facts[0].Link != "https://example.test/past" || snapshot.Facts[1].Link != "" {
 		t.Fatalf("past snapshot %+v", snapshot)
 	}

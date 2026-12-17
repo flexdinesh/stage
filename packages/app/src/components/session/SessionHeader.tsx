@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { Harness, TaskDetail } from "../../api/types.ts";
 import { HarnessMark } from "../HarnessMark.tsx";
-import { Chip, CopyButton, Meta, Panel, type ChipTone } from "../ui.tsx";
+import { Chip, Meta, Panel, type ChipTone } from "../ui.tsx";
+import type { SessionDetail } from "../../lib/sessionDetails.ts";
 import { AttemptSwitcher } from "./AttemptSwitcher.tsx";
+import { SessionDetails } from "./SessionDetails.tsx";
 
 const STATE_TONE: Readonly<Record<string, ChipTone>> = {
   running: "run", launching: "run", needs_input: "need", done: "done", idle: "idle",
@@ -12,7 +14,7 @@ const STATE_TONE: Readonly<Record<string, ChipTone>> = {
 export const SESSION_ACTIONS_ANCHOR = "session-actions";
 
 export function SessionHeader({
-  task, kind, harness, attempt, state, reason, sessionId, sessionTitle, context, extra, actions,
+  task, kind, harness, attempt, state, reason, sessionId, sessionTitle, context, extra, actions, details = [],
 }: {
   task: TaskDetail;
   /** The shown attempt's harness (a past attempt may have run on another); null: no harness yet. */
@@ -26,6 +28,8 @@ export function SessionHeader({
   context?: ReactNode;
   extra?: ReactNode;
   actions?: ReactNode;
+  /** What the harness reports about the session (lib/sessionDetails.ts). */
+  details?: readonly SessionDetail[];
 }) {
   return (
     <Panel
@@ -46,15 +50,11 @@ export function SessionHeader({
               {reason ? <Meta className="min-w-0 wrap-anywhere">{reason}</Meta> : null}
               {context}
               {sessionId ? (
-                <div className="grid min-w-0 basis-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
-                  {sessionTitle?.trim() ? (
-                    <>
-                      <span className="text-body font-medium wrap-anywhere">{sessionTitle}</span>
-                      <CopyButton key={sessionTitle} text={sessionTitle} label="Copy title" accessibleLabel="Copy session title" />
-                    </>
-                  ) : null}
-                  <Meta className="wrap-anywhere">{sessionId}</Meta>
-                  <CopyButton key={sessionId} text={sessionId} label="Copy session ID" className="min-w-30 md:min-w-28" />
+                <div className="flex min-w-0 basis-full flex-col gap-0.5">
+                  {sessionTitle?.trim() ? <span className="text-body font-medium wrap-anywhere">{sessionTitle}</span> : null}
+                  <span className="font-mono text-detail break-all">
+                    <span className="text-muted">ID</span> <span className="select-all">{sessionId}</span>
+                  </span>
                 </div>
               ) : null}
               {extra}
@@ -67,6 +67,7 @@ export function SessionHeader({
           ) : null}
         </div>
       ) : null}
+      <SessionDetails details={details} harness={harness} />
     </Panel>
   );
 }

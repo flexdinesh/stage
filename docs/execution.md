@@ -1090,6 +1090,31 @@ outside the journal transaction, so a storage retry cannot repeat the action.
 results. Stage filters malformed or duplicate facts and clears unsafe links.
 [Actions and facts API](api.md#declared-actions-and-facts)
 
+#### Session facts
+
+An adapter puts what its harness reports about a session on
+`Observation.Facts`, in the harness's own labels and values. They are
+stored with the observation, so they show offline, on past attempts and
+through workers. An unknown value adds no fact (`execution.AppendFact`).
+Branch, directory, usage and times have their own observation fields.
+
+| Harness | Facts |
+| --- | --- |
+| Claude Code | model, effort and permissions (the latest on the transcript's main chain), session type (background or interactive), Continue in |
+| Codex | model, reasoning, permissions (the matching preset, else approvals and sandbox), parent thread |
+| OpenCode | agent, model, variant, parent session |
+| T3 | provider, model, the model the newest run used when it differs, runtime mode, interaction mode, project folder (no worktree), runs, how long the last finished run took, pull requests (first 10), parent thread or fork source |
+
+- The IDs `model`, `permission` and `mode` are shared, and an effort or
+  variant fact uses its launch option's ID. The app shows a launch choice,
+  marked as chosen at launch, only when no fact has its ID. Without those
+  three facts (an older worker, or a session last read before facts) it
+  falls back to the observation's `Config`.
+- Codex reports approvals and sandbox only to an attached client. The
+  adapter remembers the last ones it read for each thread until it restarts.
+- A T3 thread names its provider and project by ID. The adapter reads their
+  names and folders at most every 10 minutes (a minute after a failure).
+
 ## Machines
 
 ### The machine seam
@@ -1326,8 +1351,7 @@ Update T3 reason.
   queued in an active turn, and read a bounded activity page. That client
   also answered a scratch thread's question in `plan` mode. A pending
   command approval appeared in activity and was absent from the question
-  list. The Session header shows the reported provider instance, model
-  and runtime mode.
+  list.
 
 ### T3 workspace sources
 
@@ -1559,9 +1583,8 @@ or position, and the inbox keeps enqueue order (verified live).
   Reasoning displays a title. Tool inputs supply previews, and the latest
   completed todo tool call in the window supplies the plan. `/diff` supplies the
   latest turn's file counts, grouped by path. `Session.Info` supplies the
-  model, agent, variant and cumulative cost and token counts. The OpenCode
-  header shows agent, model and variant, and the shared Usage panel shows
-  the reported totals. Stage reads the view on demand.
+  model, agent, variant and cumulative cost and token counts. The shared Usage
+  panel shows the reported totals, without turns: OpenCode counts none. Stage reads the view on demand.
 
 OpenCode's native inbox supports listing, deleting and changing a message
 to `steer` to wake session execution. Stage checks the inbox before
@@ -1571,7 +1594,6 @@ success response. Workers use `adapter.requests`,
 `adapter.respond`, `adapter.send`, `adapter.deliver`, `adapter.activity`
 and `adapter.queue`. Inbox and usage events stamp the session's data
 change ([OpenCode push](#opencode-push)), and bounded polling reconciles.
-The Session header shows the reported agent, model and variant.
 
 ### OpenCode push
 

@@ -1698,14 +1698,14 @@ func TestTaskDetailReportsHarnessWorkspace(t *testing.T) {
 	if after.Reported == nil || after.Reported.Branch != "feat/where" || after.Reported.Directory != "/w/wt-where" {
 		t.Fatalf("reported %+v", after.Reported)
 	}
-	o.Branch, o.Directory = "", ""
+	o.Branch, o.Directory, o.Config = "", "", execution.Config{}
 	if err := e.store.PutObservation(ctx, o); err != nil {
 		t.Fatal(err)
 	}
 	var cleared detail
 	e.must("GET", fmt.Sprintf("/api/tasks/%d", tk.ID), nil, 200, &cleared)
 	if cleared.Reported != nil {
-		t.Fatalf("reported neither, got %+v", *cleared.Reported)
+		t.Fatalf("reported nothing, got %+v", *cleared.Reported)
 	}
 }
 

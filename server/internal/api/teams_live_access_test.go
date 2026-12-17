@@ -65,8 +65,10 @@ func TestTeamsLiveAccessFlags(t *testing.T) {
 		if len(sessions) != 1 || sessions[0].(map[string]any)["readable"] != false {
 			t.Fatalf("%s sessions = %v", who.name, got["sessions"])
 		}
-		if _, ok := sessions[0].(map[string]any)["title"]; ok {
-			t.Fatalf("%s can read the session title", who.name)
+		for _, field := range []string{"title", "createdAt", "activeAt"} {
+			if _, ok := sessions[0].(map[string]any)[field]; ok {
+				t.Fatalf("%s can read the session's %s", who.name, field)
+			}
 		}
 		if read, _ := liveAccessOf(t, who.name+" row", le.listed(t, call{cookie: who.cookie}, id)); read {
 			t.Fatalf("%s list row readable", who.name)

@@ -376,6 +376,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 		if !readable {
 			// Attempt history is progress; its session is the initiator's.
 			state.Session, state.Links, state.Title = db.SessionRef{}, nil, ""
+			state.CreatedAt, state.ActiveAt = nil, nil
 		}
 		if view.Restricted() {
 			state.Readable = &readable
@@ -426,9 +427,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) error {
 			d, _ := s.registry().Lookup(task.HarnessKind())
 			out.Facts = d.DisplayFacts(obs.Facts)
 			out.SessionOperations = execution.SessionOperations(obs.Operations)
-			if obs.Branch != "" || obs.Directory != "" {
-				out.Reported = &reportedJSON{Branch: obs.Branch, Directory: obs.Directory}
-			}
+			out.Reported = reported(obs)
 		} else if !errors.Is(e, db.ErrNotFound) {
 			return e
 		}

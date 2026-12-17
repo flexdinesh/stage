@@ -85,6 +85,7 @@ func (a *Adapter) Activity(ctx context.Context, ref execution.SessionRef, q exec
 		call, cancel := context.WithTimeout(ctx, 2*time.Second)
 		if s, err := a.resume(call, t.ID); err == nil {
 			settings = s.settings
+			a.rememberSettings(t.ID, settings)
 			s.close(call)
 		}
 		cancel()

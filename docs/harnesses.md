@@ -335,14 +335,15 @@ See the [action and facts API](api.md#declared-actions-and-facts).
   the other declared actions. A kind without a custom slot uses the
   [generic renderer](../packages/app/src/harnesses/generic.tsx) for settings,
   action fields and confirmation, availability, facts and fixes.
-  To extend Session, register `session: { HeaderExtra, Sections }` on
-  the harness's slots object in `src/harnesses/<kind>/index.tsx`. Both
-  components are optional. The shared view keeps generic actions, the
-  composer, queue and activity. Each receives the task, selected
+  The Session header shows every fact the adapter puts on an observation
+  ([session facts](execution.md#session-facts)), so what a session runs
+  with needs no UI. For more, register `session: { Sections }` on
+  the harness's slots object in `src/harnesses/<kind>/index.tsx`. It
+  is optional. The shared view keeps generic actions, the
+  composer, queue and activity. It receives the task, selected
   attempt summary, bounded activity when available and a current-attempt
   flag. Render harness-specific activity `details` in that slot. Gate
-  session writes on the current flag and the declared operation. Set
-  `activityModelInHeader` if the slot already shows the activity model.
+  session writes on the current flag and the declared operation.
   Exercise the generic view with and without the slot. For worker parity,
   run the local and worker engine contracts and check that an older
   worker gets a declared reason from `remote.operationKinds`.

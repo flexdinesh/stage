@@ -45,7 +45,7 @@ shared session view and can add its own sections.
   attempts, dates and destination. Task actions are Start/Restart, Edit,
   Duplicate, Archive and Delete.
 - **Session area, per session.** Header with harness, attempt switcher,
-  state and reason, and session ID. Open in {harness} or Copy resume,
+  state and reason, session title and ID, and session facts. Open in {harness} or Copy resume,
   Stop, and declared session actions. `LaunchRecovery`, requests,
   composer, last reply, recent activity and harness slot sections.
   Usage, launch metadata, reported branch and directory, and facts.
@@ -116,8 +116,12 @@ shared session view and can add its own sections.
 
 - Shared `SessionView` uses generic sections gated by operations in
   `packages/app/src/components/session/`.
-- `HarnessSlots.session?: { HeaderExtra?, Sections? }` takes
+- `HarnessSlots.session?: { Sections? }` takes
   `{task, session, activity, current}`. The generic entry has no slot.
+  *Amended 2026-12-17 (task #1055): the per-harness `HeaderExtra` slot is
+  removed. The header shows each harness's
+  [session facts](../execution.md#session-facts) in one shared grid, so
+  they no longer depend on a live activity read.*
 - The composer has one textarea. While running it offers **Steer** and
   **Queue**. After the turn ends it offers **Send**. Otherwise it shows
   the declared reason and Open in {harness} or Copy resume. The draft

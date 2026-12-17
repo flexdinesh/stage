@@ -535,16 +535,18 @@ func printUsage(w io.Writer, u *execution.Usage) {
 	if u == nil {
 		return
 	}
-	turns := "turns"
-	if u.Turns == 1 {
-		turns = "turn"
+	var parts []string
+	switch {
+	case u.Turns == 1:
+		parts = append(parts, "1 turn")
+	case u.Turns > 1: // 0: the harness counts none
+		parts = append(parts, fmt.Sprintf("%d turns", u.Turns))
 	}
-	in := u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens
-	parts := []string{fmt.Sprintf("%d %s", u.Turns, turns), compactCount(in) + " in"}
+	in := compactCount(u.InputTokens+u.CacheReadTokens+u.CacheWriteTokens) + " in"
 	if u.CacheReadTokens > 0 {
-		parts[1] += " (" + compactCount(u.CacheReadTokens) + " cached)"
+		in += " (" + compactCount(u.CacheReadTokens) + " cached)"
 	}
-	parts = append(parts, compactCount(u.OutputTokens)+" out")
+	parts = append(parts, in, compactCount(u.OutputTokens)+" out")
 	if u.WorkingMs > 0 {
 		parts = append(parts, (time.Duration(u.WorkingMs)*time.Millisecond).Round(time.Second).String()+" working")
 	}
