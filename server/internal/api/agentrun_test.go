@@ -170,6 +170,22 @@ func TestSelfReportKeepsSessionFollowed(t *testing.T) {
 	if got := e.getTask(tk.ID); got.State != "done" || got.Status != "completed" || got.SessionActivity != nil {
 		t.Fatalf("follow-up finished: %+v", got)
 	}
+
+	// More work after completion, as the launch prompt asks: the session
+	// reopens its task mid-turn, the turn moves it, and it reports again.
+	e.must("POST", path, pushBody(sample("running", "turn-4", 8, false)), 200, nil)
+	state("done", 3)
+	if rec := raw(t, e.h, "POST", fmt.Sprintf("/api/tasks/%d/reopen", tk.ID), caller, map[string]any{"requestId": "self-reopen"}, nil); rec.Code != 200 {
+		t.Fatalf("reopen: %d %s", rec.Code, rec.Body)
+	}
+	e.must("POST", path, pushBody(sample("running", "turn-4", 9, false)), 200, nil)
+	if got := e.getTask(tk.ID); got.State != "running" || got.Status != "running" || got.AcceptanceID != nil {
+		t.Fatalf("reopened mid-turn: %+v", got)
+	}
+	report(map[string]any{"state": "completed", "summary": "Merged.", "requestId": "self-5"}, 200, &out)
+	if out.AcceptanceID == nil || out.Task.Status != "completed" {
+		t.Fatalf("report after reopen %+v", out)
+	}
 }
 
 // A tree run by agent reads with runBy and its brief; claim_task refuses a

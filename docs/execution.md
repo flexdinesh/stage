@@ -427,8 +427,13 @@ Every launch adds separate journal instructions, including launches of
 tasks without needs. They identify the task and tree at launch, the connection, the
 agent transport and caller hint. They ask the agent to refresh task and tree
 context, read relevant notes and journal progress and outcomes, and to
-report the task (`report_task`, `stage task done|fail`) if they finish it
-or continue it in another session or app. A task whose review is required
+report the task (`report_task`, `stage task complete|fail`) if they finish it
+or continue it in another session or app. Finished means everything the
+prompt and the user's later messages ask for is done and nothing waits on
+the user: an agent whose plan, preview or question awaits the user ends its
+turn without a report. Completion is terminal
+([ADR 0030](adr/0030-one-task-status.md)), so they ask the agent to reopen
+the task before more work on it. A task whose review is required
 at launch adds that a done report leaves it done for a person
 ([ADR 0026](adr/0026-review-policy.md)). Retries reuse the instruction
 block. [Handoff API](api.md#handoff)
