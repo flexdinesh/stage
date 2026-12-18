@@ -91,7 +91,9 @@ func (r machines) DeleteUnredeemedPairing(ctx context.Context, id int64) error {
 
 func (r machines) RedeemablePairing(ctx context.Context, id int64) (store.PairingSecret, error) {
 	var p store.PairingSecret
-	err := r.QueryRow(ctx, `SELECT secret_hash,label,created_by_user_id,target_machine_id FROM pairing_codes WHERE id=$1 AND redeemed_at IS NULL AND expires_at>`+nowSQL, id).Scan(&p.Hash, &p.Label, &p.CreatedBy, &p.Target)
+	// Serialize redemptions before checking the host identity. Otherwise a
+	// loser can see the winner's new registration after reading a live code.
+	err := r.QueryRow(ctx, `SELECT secret_hash,label,created_by_user_id,target_machine_id FROM pairing_codes WHERE id=$1 AND redeemed_at IS NULL AND expires_at>`+nowSQL+` FOR NO KEY UPDATE`, id).Scan(&p.Hash, &p.Label, &p.CreatedBy, &p.Target)
 	return p, notFound(err)
 }
 
