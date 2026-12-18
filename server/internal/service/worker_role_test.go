@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,5 +178,57 @@ func TestWorkerLaunchd(t *testing.T) {
 	plist, err := os.ReadFile(filepath.Join(w.dataDir, LabelFor(RoleWorker)+".plist"))
 	if err != nil || !strings.Contains(string(plist), "<string>worker</string>") || !strings.Contains(string(plist), "worker.launchd.stderr.log") {
 		t.Fatalf("plist %s %v", plist, err)
+	}
+}
+
+// A binary with the same identity and version but a different product
+// cannot run the service. Reject it before writing a unit or plist.
+func TestRejectOtherProductExecutable(t *testing.T) {
+	for _, role := range []Role{RoleServer, RoleWorker} {
+		t.Run(role.Product(), func(t *testing.T) {
+			w := newWorld(t, "linux")
+			w.role = role
+			if role == RoleWorker {
+				w.join()
+			}
+			exe := w.exe + "-other"
+			if err := os.WriteFile(exe, []byte("#!/bin/sh"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			d := w.deps()
+			d.Probe = func(context.Context, string) (BuildInfo, error) {
+				return ThisBuild(role.Other(), 1), nil
+			}
+			r := New(d).Start(ctx, StartOptions{Exe: exe})
+			if r.Code != CodeInvalid || !strings.Contains(r.Message, "product") {
+				t.Fatalf("unexpected result: %+v", r)
+			}
+			if _, err := os.Stat(w.unitPath()); !os.IsNotExist(err) {
+				t.Fatalf("unexpected definition: %v", err)
+			}
+		})
+	}
+}
+
+// A failed first upgrade after the split must still be able to restart
+// the previous server. A legacy binary never qualifies as a lean worker.
+func TestLegacyExecutableOnRollback(t *testing.T) {
+	w := newWorld(t, "linux")
+	exe := w.exe + "-legacy"
+	if err := os.WriteFile(exe, []byte("#!/bin/sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := w.deps()
+	d.Probe = func(context.Context, string) (BuildInfo, error) {
+		bi := ThisBuild(RoleServer, 1)
+		bi.Product = ""
+		return bi, nil
+	}
+	if _, err := New(d).resolveExe(ctx, exe, &Report{}); err != nil {
+		t.Fatal(err)
+	}
+	d.Role = RoleWorker
+	if _, err := New(d).resolveExe(ctx, exe, &Report{}); err == nil {
+		t.Fatal("worker accepted a legacy full executable")
 	}
 }

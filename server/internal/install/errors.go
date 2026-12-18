@@ -1,7 +1,7 @@
 // Package install is the single authority that installs, updates and
 // uninstalls a Stage installation (docs/install.md): the desktop app with
-// its bundled CLI/server, or the headless CLI/server. scripts/install.sh,
-// scripts/install-dev.sh and `stage update` only fetch and verify a
+// its bundled CLI/server, the headless server or the standalone worker.
+// The installer scripts and `stage update` only fetch and verify a
 // release, then run the new release's `stage install --from DIR`, which
 // does everything else here: locking, staging, the swap, links, desktop
 // registration, the service restart, readiness and rollback.

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/claudecode"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -343,7 +343,7 @@ func (s *Service) Connect(ctx context.Context) (harness.Result, error) {
 		if code == "" {
 			code = CodeUnresponsive
 		}
-		return harness.Result{}, &db.ConflictError{Code: code, Msg: reason}
+		return harness.Result{}, &contract.ConflictError{Code: code, Msg: reason}
 	}
 	next := s.saved
 	next.ConfigDir, next.Disconnected = au.ConfigDirectory, false
@@ -391,7 +391,7 @@ func (s *Service) Configure(ctx context.Context, raw json.RawMessage) error {
 	var in struct {
 		Binary *string `json:"binary"`
 	}
-	if err := db.DecodeStrict(raw, &in); err != nil {
+	if err := contract.DecodeStrict(raw, &in); err != nil {
 		return err
 	}
 	s.mu.Lock()

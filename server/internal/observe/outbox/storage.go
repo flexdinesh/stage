@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/google/uuid"
 )
 
@@ -27,16 +27,16 @@ const (
 var ErrCorrupt = errors.New("corrupt outbox")
 
 type diskState struct {
-	Schema    int          `json:"schema"`
-	Identity  string       `json:"identity"`
-	Producer  string       `json:"producer"`
-	Acked     int64        `json:"acked"`
-	Cursor    int64        `json:"cursor"`
-	Lost      uint64       `json:"lost"`
-	Gap       *observe.Gap `json:"gap,omitempty"`
-	SealedGap *observe.Gap `json:"sealedGap,omitempty"`
-	Sealed    []entry      `json:"sealed,omitempty"`
-	Pending   []entry      `json:"pending,omitempty"`
+	Schema    int           `json:"schema"`
+	Identity  string        `json:"identity"`
+	Producer  string        `json:"producer"`
+	Acked     int64         `json:"acked"`
+	Cursor    int64         `json:"cursor"`
+	Lost      uint64        `json:"lost"`
+	Gap       *sampling.Gap `json:"gap,omitempty"`
+	SealedGap *sampling.Gap `json:"sealedGap,omitempty"`
+	Sealed    []entry       `json:"sealed,omitempty"`
+	Pending   []entry       `json:"pending,omitempty"`
 }
 
 // Open loads or creates the queue for a joined worker. A different identity
@@ -88,7 +88,7 @@ func Open(dir, identity string, limits Limits) (*Queue, error) {
 		}
 	}
 	q.producer = next.Producer
-	b, err := json.Marshal(observe.Batch{Producer: q.producer, Cursor: 1, Records: []observe.Record{}})
+	b, err := json.Marshal(sampling.Batch{Producer: q.producer, Cursor: 1, Records: []sampling.Record{}})
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func Open(dir, identity string, limits Limits) (*Queue, error) {
 // gap even when a previous gap is sealed, and cursor growth needs no eviction.
 func baseStateBytes(s diskState) (int, error) {
 	at := time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.FixedZone("", 23*60*60+59*60))
-	gap := observe.Gap{From: at, To: at, Count: math.MaxUint64}
+	gap := sampling.Gap{From: at, To: at, Count: math.MaxUint64}
 	s.Producer = uuid.Nil.String()
 	s.Acked, s.Cursor, s.Lost = math.MaxInt64, math.MaxInt64, math.MaxUint64
 	s.Gap, s.SealedGap = &gap, &gap
@@ -180,7 +180,7 @@ func (q *Queue) check(s diskState) error {
 	if count+len(s.Pending) > q.limits.MaxRecords {
 		return errors.New("persisted state exceeds record limit")
 	}
-	for _, gap := range []*observe.Gap{s.Gap, s.SealedGap} {
+	for _, gap := range []*sampling.Gap{s.Gap, s.SealedGap} {
 		if gap != nil && (gap.Count == 0 || gap.Count > s.Lost || gap.To.Before(gap.From)) {
 			return errors.New("invalid outbox gap")
 		}
@@ -188,7 +188,7 @@ func (q *Queue) check(s diskState) error {
 	for _, entries := range [][]entry{s.Sealed, s.Pending} {
 		for i := range entries {
 			e := &entries[i]
-			var r observe.Record
+			var r sampling.Record
 			if err := json.Unmarshal(e.Data, &r); err != nil {
 				return err
 			}

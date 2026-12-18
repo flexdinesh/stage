@@ -1,13 +1,11 @@
 package db
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"sync/atomic"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -28,17 +26,10 @@ func NewStore(e store.Engine) *Store {
 // App errors shared by db, sync, links and api (api maps them to statuses).
 var ErrNotFound = store.ErrNotFound
 
-// ConflictError: action not allowed in current state / duplicate (409).
-// Code, when set, is a machine-readable reason (error body "code").
-type ConflictError struct {
-	Msg  string
-	Code string
-}
-
-func (e *ConflictError) Error() string { return e.Msg }
+type ConflictError = contract.ConflictError
 
 func Conflict(format string, args ...any) error {
-	return &ConflictError{Msg: fmt.Sprintf(format, args...)}
+	return contract.Conflict(format, args...)
 }
 
 // AlreadyAnsweredError: a guarded answer (expectedStateRevision) lost:
@@ -53,24 +44,16 @@ func (e *AlreadyAnsweredError) Error() string {
 	return fmt.Sprintf("Already answered: the task is %s at state revision %d.", e.State, e.StateRevision)
 }
 
-// InvalidError: invalid input (400). Code, when set, is a machine-readable
-// reason (error body "code").
-type InvalidError struct {
-	Msg  string
-	Code string
-}
-
-func (e *InvalidError) Error() string { return e.Msg }
+type InvalidError = contract.InvalidError
+type HarnessError = contract.HarnessError
 
 func Invalid(format string, args ...any) error {
-	return &InvalidError{Msg: fmt.Sprintf(format, args...)}
+	return contract.Invalid(format, args...)
 }
 
-// HarnessError wraps a failed adapter operation.
-type HarnessError struct{ Err error }
-
-func (e *HarnessError) Error() string { return e.Err.Error() }
-func (e *HarnessError) Unwrap() error { return e.Err }
+func ConnectionRetired() error {
+	return contract.ConnectionRetired()
+}
 
 func nullIfEmpty(s string) *string {
 	if s == "" {
@@ -104,21 +87,8 @@ func write[T any](ctx context.Context, s *Store, fn func(store.Tx) (T, error)) (
 	return out, err
 }
 
-// DecodeStrict decodes one JSON object (empty: {}) into v, rejecting unknown
-// fields; errors are Invalid.
 func DecodeStrict(raw []byte, v any) error {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		raw = []byte("{}")
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		return Invalid("invalid JSON body: %v", err)
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return Invalid("body must contain one JSON object")
-	}
-	return nil
+	return contract.DecodeStrict(raw, v)
 }
 
 // ForbiddenError: the caller may not do this (403). Code is a

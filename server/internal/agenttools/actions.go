@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
 type ListActionsArgs struct {
 	client.ActionScope
-	CallerSession *db.SessionRef `json:"callerSession,omitempty" jsonschema:"your Stage connectionId and externalSessionId, if not supplied by your harness"`
+	CallerSession *contract.SessionRef `json:"callerSession,omitempty" jsonschema:"your Stage connectionId and externalSessionId, if not supplied by your harness"`
 }
 
 type ActionsOut struct {

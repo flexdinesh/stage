@@ -44,9 +44,11 @@ type Deps struct {
 	// Identity and Version are this binary's (buildinfo).
 	Identity, Version string
 	Service           ServiceOps
-	// WorkerService is this installation's worker service (`stage worker
-	// service`); nil when the platform has none (tests).
-	WorkerService ServiceOps
+	// Worker selects the product of this executable. Service controls
+	// exactly that product. A request flag must never change it.
+	Worker bool
+	// CheckConflict checks for the other product before installation.
+	CheckConflict func(ctx context.Context, prior *Record) error
 	Desktop       DesktopOps
 	// Run runs a command with extra env and returns its combined output.
 	Run       func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
@@ -66,7 +68,7 @@ func (d Deps) logf(format string, a ...any) {
 // Options are `stage install --from DIR` flags.
 type Options struct {
 	From    string
-	Mode    string // "" keeps the recorded mode, else desktop
+	Mode    string // "" keeps the recorded mode, else the binary's default
 	CLIName string // "" keeps the recorded name, else the identity
 	// NoService keeps a fresh headless install from starting the server
 	// service (--no-service).
@@ -106,11 +108,41 @@ func (r *Result) warn(format string, a ...any) {
 
 // probeInfo is `stage version --json` (the fields the installer reads).
 type probeInfo struct {
+	Product  string `json:"product"`
 	Identity string `json:"identity"`
 	Version  string `json:"version"`
 	Commit   string `json:"commit"`
 	Build    string `json:"build"`
 	Schema   int64  `json:"schema"`
+}
+
+func (d Deps) product() string {
+	if d.Worker {
+		return service.RoleWorker.Product()
+	}
+	return service.RoleServer.Product()
+}
+
+func (d Deps) checkRecord(rec *Record) error {
+	if rec == nil {
+		return nil
+	}
+	if rec.Identity != d.Identity {
+		return newErr(CodeUnsupported, "", "%s belongs to identity %s", rec.App, rec.Identity)
+	}
+	if (rec.Mode == ModeWorker) != d.Worker || (rec.Product != "" && rec.Product != d.product()) {
+		return newErr(CodeUnsupported, fmt.Sprintf("run `%s uninstall` first with the installed CLI (keeps data and worker pairing), then run the other installer", rec.CLIName),
+			"Stage is installed in %s mode", rec.Mode)
+	}
+	return nil
+}
+
+// Keep the existing JSON field names while managing a single service.
+func (r *Result) serviceOutcome() *string {
+	if r.Mode == ModeWorker {
+		return &r.WorkerService
+	}
+	return &r.Service
 }
 
 func (d Deps) probe(ctx context.Context, exe string) (probeInfo, error) {
@@ -235,6 +267,9 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		return wrapErr(CodeFailed, err, "move it aside and reinstall", "unreadable install record")
 	}
 	mode, cliName := o.Mode, o.CLIName
+	if err := d.checkRecord(prior); err != nil {
+		return err
+	}
 	if prior != nil {
 		if mode == "" {
 			mode = prior.Mode
@@ -245,6 +280,12 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	}
 	if mode == "" {
 		mode = ModeDesktop
+		if d.Worker {
+			mode = ModeWorker
+		}
+	}
+	if (mode == ModeWorker) != d.Worker {
+		return newErr(CodeUnsupported, "use scripts/install.sh for Stage or scripts/install-worker.sh for Stage Worker", "this %s binary cannot install %s mode", d.product(), mode)
 	}
 	l, err := LayoutFor(d.Platform, d.Identity, mode, cliName)
 	if err != nil {
@@ -259,7 +300,7 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	m := v.Manifest
 	res.Version = m.Version
 	if m.Version != d.Version {
-		return newErr(CodeVerify, "run the CLI from the release you install (scripts/install.sh does)", "this stage is %s but the release is %s", d.Version, m.Version)
+		return newErr(CodeVerify, "run the CLI from the release you install ("+d.installerScript()+" does)", "this stage is %s but the release is %s", d.Version, m.Version)
 	}
 
 	lk, err := lockRoot(l)
@@ -271,14 +312,11 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	if err != nil {
 		return wrapErr(CodeFailed, err, "move it aside and reinstall", "unreadable install record")
 	}
-	if prior, err = recoverActivation(d, l, prior); err != nil {
+	if err := d.checkRecord(prior); err != nil {
 		return err
 	}
 	if prior != nil {
 		res.Previous = prior.Version
-		if prior.Identity != d.Identity {
-			return newErr(CodeUnsupported, "", "%s belongs to identity %s", l.Record, prior.Identity)
-		}
 		if prior.Mode != mode {
 			return newErr(CodeUnsupported, fmt.Sprintf("uninstall first (%s uninstall), then install in %s mode", prior.CLIName, mode), "Stage is installed in %s mode", prior.Mode)
 		}
@@ -287,6 +325,14 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 		}
 	} else if _, err := os.Lstat(l.App); err == nil {
 		return newErr(CodeUnsupported, fmt.Sprintf("move %s away (it was not installed by the Stage installer), then retry", l.App), "%s already exists", l.App)
+	}
+	if d.CheckConflict != nil {
+		if err := d.CheckConflict(ctx, prior); err != nil {
+			return err
+		}
+	}
+	if prior, err = recoverActivation(d, l, prior); err != nil {
+		return err
 	}
 
 	// Same version and intact: repair links and entries only.
@@ -299,6 +345,7 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 			return err
 		}
 		prior.Files, prior.Link, prior.Entry, prior.CLIName = files, l.Link, l.Entry, filepath.Base(l.Link)
+		prior.Product = d.product()
 		if err := writeRecord(l.Record, prior); err != nil {
 			return permErr(err, l.Record)
 		}
@@ -321,6 +368,9 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	if target.Identity != d.Identity || target.Version != m.Version {
 		return newErr(CodeVerify, verifyFix, "the release's CLI is %s %s, the manifest says %s %s", target.Identity, target.Version, m.Identity, m.Version)
 	}
+	if target.Product != d.product() {
+		return newErr(CodeVerify, verifyFix, "the release's CLI reports product %q, expected %s", target.Product, d.product())
+	}
 	if mode == ModeDesktop {
 		if err := signApp(ctx, d, l, staged); err != nil {
 			return err
@@ -334,25 +384,18 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	}
 
 	st := d.Service.Status(ctx)
-	if dbSchema, ok := d.Service.ServerSchema(ctx, st); ok && target.Schema > 0 && dbSchema > target.Schema {
-		return newErr(CodeUnsupported, "install the newer version again, or restore a database backup first (docs/install.md#recovery)",
-			"the running server's database is at schema %d, newer than %s %s knows (%d): it would not start", dbSchema, l.AppName, m.Version, target.Schema)
-	}
 	var prevInfo probeInfo
-	if prior != nil {
-		if pi, err := d.probe(ctx, l.CLI); err == nil {
-			prevInfo = pi
+	if !d.Worker {
+		if dbSchema, ok := d.Service.ServerSchema(ctx, st); ok && target.Schema > 0 && dbSchema > target.Schema {
+			return newErr(CodeUnsupported, "install the newer version again, or restore a database backup first (docs/install.md#recovery)",
+				"the running server's database is at schema %d, newer than %s %s knows (%d): it would not start", dbSchema, l.AppName, m.Version, target.Schema)
+		}
+		if prior != nil {
+			prevInfo, _ = d.probe(ctx, l.CLI)
 		}
 	}
 	ours := serviceOurs(st, l)
 	running := ours && (st.State == "running" || st.State == "starting")
-	var wst service.Status
-	workerOurs, workerRunning := false, false
-	if d.WorkerService != nil {
-		wst = d.WorkerService.Status(ctx)
-		workerOurs = serviceOurs(wst, l)
-		workerRunning = workerOurs && (wst.State == "running" || wst.State == "starting")
-	}
 
 	// Disruption starts here.
 	var desktopPIDs []int
@@ -381,7 +424,7 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	discardPrev(ctx, d, l, res)
 
 	rec := &Record{
-		Identity: d.Identity, Channel: m.Channel, Mode: mode, Version: m.Version, Commit: m.Commit,
+		Identity: d.Identity, Channel: m.Channel, Product: d.product(), Mode: mode, Version: m.Version, Commit: m.Commit,
 		CLIName: filepath.Base(l.Link), App: l.App, CLI: l.CLI, Link: l.Link, Entry: l.Entry,
 		State: StateActivating, To: m.Version, InstalledAt: d.Now().UTC().Format(time.RFC3339),
 	}
@@ -412,55 +455,38 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	}
 
 	// Restart the service onto the new binary, only if it was running ours.
+	outcome := res.serviceOutcome()
+	noun := "server"
+	if d.Worker {
+		noun = "worker"
+	}
 	switch {
 	case running:
-		d.logf("restarting the %s service", d.Identity)
+		d.logf("restarting the %s %s service", d.Identity, noun)
 		rep := d.Service.Restart(ctx, l.CLI)
-		ok := rep.Code == 0 && reportVersion(rep) == m.Version
+		ok := rep.Code == 0 && d.reportVersion(rep) == m.Version
 		if !ok {
-			return activationFailed(ctx, d, l, rec, prior, hadPrev, prevInfo, target, rep, res, relaunch, false)
+			return activationFailed(ctx, d, l, rec, prior, hadPrev, prevInfo, target, rep, res, relaunch)
 		}
-		res.Service = "restarted"
+		*outcome = "restarted"
 	case st.State == "not-installed":
-		res.Service = "not-installed"
+		*outcome = "not-installed"
 		if mode == ModeHeadless {
-			workerDefined := d.WorkerService != nil && wst.State != "not-installed"
-			startHeadless(ctx, d, l, o, prior == nil, workerDefined, res)
+			startHeadless(ctx, d, l, o, prior == nil, res)
 		}
 	case st.State == "unknown":
-		res.Service = "unavailable"
+		*outcome = "unavailable"
 	case !ours && st.Definition.Present:
-		res.Service = "foreign"
-		res.note("the %s service runs %s, not this install; it was not restarted", d.Identity, st.Definition.Exe)
+		*outcome = "foreign"
+		res.note("the %s %s service runs %s, not this install; it was not restarted", d.Identity, noun, st.Definition.Exe)
 	default:
-		res.Service = "stopped"
+		*outcome = "stopped"
 	}
 	if h := st.Lock.Holder; h != nil && !st.Lock.OwnedByService {
 		res.note("a foreground stage server (pid %d) holds the data dir; restart it to run %s", h.PID, m.Version)
 	}
-	// The worker service likewise (a machine runs one role's service).
-	if d.WorkerService != nil {
-		switch {
-		case workerRunning:
-			d.logf("restarting the %s worker service", d.Identity)
-			rep := d.WorkerService.Restart(ctx, l.CLI)
-			if rep.Code != 0 || workerVersion(rep) != m.Version {
-				return activationFailed(ctx, d, l, rec, prior, hadPrev, prevInfo, target, rep, res, relaunch, true)
-			}
-			res.WorkerService = "restarted"
-		case wst.State == "not-installed":
-			res.WorkerService = "not-installed"
-		case wst.State == "unknown":
-			res.WorkerService = "unavailable"
-		case !workerOurs && wst.Definition.Present:
-			res.WorkerService = "foreign"
-			res.note("the %s worker service runs %s, not this install; it was not restarted", d.Identity, wst.Definition.Exe)
-		default:
-			res.WorkerService = "stopped"
-		}
-		if wk := wst.Worker; wk != nil && wk.Holder != nil && !wk.OwnedByService {
-			res.note("a foreground stage worker (pid %d) holds the worker dir; restart it to run %s", wk.Holder.PID, m.Version)
-		}
+	if wk := st.Worker; wk != nil && wk.Holder != nil && !wk.OwnedByService {
+		res.note("a foreground stage worker (pid %d) holds the worker dir; restart it to run %s", wk.Holder.PID, m.Version)
 	}
 
 	rec.State, rec.From, rec.To = StateActive, "", ""
@@ -480,25 +506,27 @@ func install(ctx context.Context, d Deps, o Options, res *Result) error {
 	if mode == ModeDesktop && prior == nil {
 		res.note("open %s from your app launcher; it starts the Stage server", l.AppName)
 	}
+	if mode == ModeWorker && prior == nil {
+		cli := filepath.Base(l.Link)
+		if st.Worker == nil || !st.Worker.Joined {
+			res.note("join a server with `%s worker join <link>`", cli)
+		}
+		res.note("run `%s worker service start` in the background or `%s worker run` in the foreground", cli, cli)
+	}
 	pathNote(d, l, res)
 	return nil
 }
 
 // startHeadless starts the server service after a fresh headless install
-// (docs/install.md#service): no install record before, no --no-service,
-// and no worker service definition (a machine runs one role per
-// identity). An update or reinstall never registers it, so a stopped or
+// (docs/install.md#service): no install record before and no --no-service.
+// An update or reinstall never registers it, so a stopped or
 // uninstalled service stays so. A failed start is a warning: the files are
 // installed.
-func startHeadless(ctx context.Context, d Deps, l Layout, o Options, fresh, workerDefined bool, res *Result) {
+func startHeadless(ctx context.Context, d Deps, l Layout, o Options, fresh bool, res *Result) {
 	cli := filepath.Base(l.Link)
 	hint := fmt.Sprintf("start the server as a per-user service: %s service start (docs/install.md#service)", cli)
-	switch {
-	case !fresh || o.NoService:
+	if !fresh || o.NoService {
 		res.note("%s", hint)
-		return
-	case workerDefined:
-		res.note("this machine has the %s worker service, so the server service was not started (a machine runs one role per identity); %s", d.Identity, hint)
 		return
 	}
 	d.logf("starting the %s service", d.Identity)
@@ -721,28 +749,21 @@ func serviceOurs(st service.Status, l Layout) bool {
 // version: the binaries roll back only when the schema did not change (a
 // worker has no database: it always rolls back when a previous version
 // exists).
-func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior *Record, hadPrev bool, prev, target probeInfo, rep service.Report, res *Result, relaunch func(), worker bool) error {
+func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior *Record, hadPrev bool, prev, target probeInfo, rep service.Report, res *Result, relaunch func()) error {
 	res.LogTail = rep.LogTail
-	svc, outcome, cmd := d.Service, &res.Service, "service"
-	if worker {
-		svc, outcome, cmd = d.WorkerService, &res.WorkerService, "worker service"
+	outcome := res.serviceOutcome()
+	cmd, noun := "service", "server"
+	if d.Worker {
+		cmd, noun = "worker service", "worker"
 	}
 	why := rep.Message
 	if rep.Code == 0 {
-		v := reportVersion(rep)
-		if worker {
-			v = workerVersion(rep)
-		}
-		noun := "server"
-		if worker {
-			noun = "worker"
-		}
-		why = fmt.Sprintf("the %s reports version %q, expected %s", noun, v, target.Version)
+		why = fmt.Sprintf("the %s reports version %q, expected %s", noun, d.reportVersion(rep), target.Version)
 	}
-	safe := hadPrev && prior != nil && (worker || (prev.Schema > 0 && prev.Schema == target.Schema))
+	safe := hadPrev && prior != nil && (d.Worker || (prev.Schema > 0 && prev.Schema == target.Schema))
 	if !safe {
 		*outcome = "failed"
-		if worker {
+		if d.Worker {
 			rec.State, rec.From, rec.To = StateActive, "", ""
 			_ = writeRecord(l.Record, rec)
 			discardPrev(ctx, d, l, res)
@@ -784,7 +805,7 @@ func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior 
 	}
 	prior.State, prior.From, prior.To = StateActive, "", ""
 	_ = writeRecord(l.Record, prior)
-	back := svc.Restart(ctx, l.CLI)
+	back := d.Service.Restart(ctx, l.CLI)
 	*outcome = "rolled-back"
 	if back.Code != 0 {
 		res.warn("the previous version did not restart either: %s", back.Message)
@@ -794,18 +815,15 @@ func activationFailed(ctx context.Context, d Deps, l Layout, rec *Record, prior 
 		"%s %s did not start (%s); rolled back to %s", l.AppName, target.Version, why, prior.Version)
 }
 
-// workerVersion is the version of the worker a worker service report's
-// status names ("" when unknown).
-func workerVersion(rep service.Report) string {
-	if rep.Status == nil || rep.Status.Worker == nil || rep.Status.Worker.Holder == nil {
-		return ""
-	}
-	return rep.Status.Worker.Holder.Version
-}
-
-func reportVersion(rep service.Report) string {
+func (d Deps) reportVersion(rep service.Report) string {
 	if rep.Status == nil {
 		return ""
+	}
+	if d.Worker {
+		if rep.Status.Worker == nil || rep.Status.Worker.Holder == nil {
+			return ""
+		}
+		return rep.Status.Worker.Holder.Version
 	}
 	return rep.Status.Stage.Version
 }

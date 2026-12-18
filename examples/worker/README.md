@@ -9,13 +9,14 @@ Contract: [ADR 0034](../../docs/adr/0034-unattended-workers.md),
 
 | File | What |
 | --- | --- |
-| `Dockerfile` | A worker image: Debian slim, Stage installed headless, the entrypoint below |
+| `Dockerfile` | Debian slim with Stage Worker and the entrypoint below |
 | `entrypoint.sh` | Join (a no-op once joined), run the worker, connect harnesses from `STAGE_CONNECT` |
 | `statefulset.yaml` | Kubernetes workers named by their pod names, the key from a Secret |
 | `cloud-init.yaml` | A VM with a systemd unit that joins and runs the worker on every boot |
 
-Workers and the main server must run the same release (the same API version);
-enrollment keys need a release that has them.
+Use a release that includes `install-worker.sh`. Pin the worker to the
+main server's release. The worker includes the agent CLI and runs without
+a desktop app, database or local Stage server.
 
 ## 1. Create an enrollment key
 

@@ -8,29 +8,29 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // ---- trees ----
 
 // TreeRow is a compact tree for lists.
 type TreeRow struct {
-	ID       int64     `json:"id"`
-	Title    string    `json:"title"`
-	RunBy    db.RunBy  `json:"runBy"`
-	Review   db.Review `json:"review"`
-	Tasks    int       `json:"tasks"`
-	Levels   int       `json:"levels"`
-	Projects []string  `json:"projects"`
+	ID       int64           `json:"id"`
+	Title    string          `json:"title"`
+	RunBy    contract.RunBy  `json:"runBy"`
+	Review   contract.Review `json:"review"`
+	Tasks    int             `json:"tasks"`
+	Levels   int             `json:"levels"`
+	Projects []string        `json:"projects"`
 	// States counts members by status (blocked and ready split backlog);
 	// zero counts are left out.
-	States      map[string]int `json:"states"`
-	CompletedAt *time.Time     `json:"completedAt,omitempty"`
-	Status      db.TreeStatus  `json:"status"` // open | completed | closed
-	Archived    bool           `json:"archived,omitempty"`
+	States      map[string]int      `json:"states"`
+	CompletedAt *time.Time          `json:"completedAt,omitempty"`
+	Status      contract.TreeStatus `json:"status"` // open | completed | closed
+	Archived    bool                `json:"archived,omitempty"`
 }
 
-func treeRow(t db.TreeSummary) TreeRow {
+func treeRow(t contract.TreeSummary) TreeRow {
 	c := t.Counts
 	states := map[string]int{}
 	for k, v := range map[string]int{
@@ -128,15 +128,15 @@ func (o *Ops) CreateTree(ctx context.Context, a CreateTreeArgs) (client.TreeDeta
 	if err != nil {
 		return client.TreeDetail{}, err
 	}
-	in := client.NewTree{Title: a.Title, RunBy: by, Review: rv, Tasks: make([]db.TreeMember, len(a.Tasks))}
+	in := client.NewTree{Title: a.Title, RunBy: by, Review: rv, Tasks: make([]contract.TreeMember, len(a.Tasks))}
 	for i, t := range a.Tasks {
-		in.Tasks[i] = db.TreeMember{TaskID: t.ID, Needs: t.Needs}
+		in.Tasks[i] = contract.TreeMember{TaskID: t.ID, Needs: t.Needs}
 	}
 	return o.Client.CreateTree(ctx, in)
 }
 
 // treeReview parses a tree review (optional | required; "" = omitted).
-func treeReview(s string) (*db.Review, error) {
+func treeReview(s string) (*contract.Review, error) {
 	r, err := review(s)
 	if err != nil || r.inherit {
 		return nil, fmt.Errorf("invalid review %q (want optional|required)", s)
@@ -197,11 +197,11 @@ type FinishTreeArgs struct {
 }
 
 func (o *Ops) CompleteTree(ctx context.Context, a FinishTreeArgs) (client.TreeDetail, error) {
-	return o.Client.FinishTree(ctx, a.ID, db.TreeCompleted, db.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
+	return o.Client.FinishTree(ctx, a.ID, contract.TreeCompleted, contract.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
 }
 
 func (o *Ops) CloseTree(ctx context.Context, a FinishTreeArgs) (client.TreeDetail, error) {
-	return o.Client.FinishTree(ctx, a.ID, db.TreeClosed, db.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
+	return o.Client.FinishTree(ctx, a.ID, contract.TreeClosed, contract.FinishRequest{RequestID: a.RequestID, Reason: a.Reason})
 }
 
 func (o *Ops) ReopenTree(ctx context.Context, a TreeIDArgs) (client.TreeDetail, error) {

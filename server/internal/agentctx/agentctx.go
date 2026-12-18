@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // The generic caller channels every harness can use besides an explicit
@@ -32,19 +32,19 @@ const (
 )
 
 // ParseSession reads "<connectionId>:<externalSessionId>".
-func ParseSession(v string) (db.SessionRef, error) {
+func ParseSession(v string) (contract.SessionRef, error) {
 	id, session, ok := strings.Cut(strings.TrimSpace(v), ":")
 	n, err := strconv.ParseInt(id, 10, 64)
 	if !ok || err != nil || n <= 0 || strings.TrimSpace(session) == "" {
-		return db.SessionRef{}, errors.New("want <connectionId>:<externalSessionId>")
+		return contract.SessionRef{}, errors.New("want <connectionId>:<externalSessionId>")
 	}
-	return db.SessionRef{ConnectionID: n, ExternalSessionID: strings.TrimSpace(session)}, nil
+	return contract.SessionRef{ConnectionID: n, ExternalSessionID: strings.TrimSpace(session)}, nil
 }
 
 // Caller is the calling agent's context; empty fields are unknown.
 type Caller struct {
-	Session *db.SessionRef `json:"session"`
-	Cwd     string         `json:"cwd"`
+	Session *contract.SessionRef `json:"session"`
+	Cwd     string               `json:"cwd"`
 	// Source names where Session came from: SourceRequest, SourceArgument,
 	// SourceEnv, or a harness's environment variable (agenttools); "" when
 	// unknown.
@@ -78,7 +78,7 @@ func fromEnv(getenv func(string) string) Caller {
 // Resolve combines an explicit caller with a per-call transport claim
 // (harness request metadata or CallerHeader). An explicit caller overrides
 // the process environment; it must agree with a transport claim.
-func (c Caller) Resolve(explicit *db.SessionRef, cwd string, claim *db.SessionRef) (Caller, error) {
+func (c Caller) Resolve(explicit *contract.SessionRef, cwd string, claim *contract.SessionRef) (Caller, error) {
 	if explicit != nil && (explicit.ConnectionID <= 0 || strings.TrimSpace(explicit.ExternalSessionID) == "") {
 		return Caller{}, errors.New("callerSession requires connectionId and externalSessionId")
 	}
@@ -106,30 +106,30 @@ var ErrNoProject = errors.New("no project")
 // ResolveProject picks the explicit project by ID or unambiguous exact title,
 // including merge aliases, or falls back to the caller session's project.
 // Source: explicit | session.
-func ResolveProject(ctx context.Context, c *client.Client, caller Caller, explicit string) (db.Project, string, error) {
+func ResolveProject(ctx context.Context, c *client.Client, caller Caller, explicit string) (contract.Project, string, error) {
 	if s := strings.TrimSpace(explicit); s != "" {
 		projects, err := c.Projects(ctx)
 		if err != nil {
-			return db.Project{}, "", err
+			return contract.Project{}, "", err
 		}
 		if p, ok := matchProject(projects, s); ok {
 			return p, "explicit", nil
 		}
-		return db.Project{}, "", fmt.Errorf("%w %q; projects: %s", ErrNoProject, s, projectNames(projects))
+		return contract.Project{}, "", fmt.Errorf("%w %q; projects: %s", ErrNoProject, s, projectNames(projects))
 	}
 	if caller.Session != nil {
 		d, err := c.SessionContext(ctx, *caller.Session)
 		if err != nil {
-			return db.Project{}, "", fmt.Errorf("resolve caller project or pass project explicitly: %w", err)
+			return contract.Project{}, "", fmt.Errorf("resolve caller project or pass project explicitly: %w", err)
 		}
 		if d.Project != nil {
 			return *d.Project, "session", nil
 		}
 	}
-	return db.Project{}, "", fmt.Errorf("%w for this caller; pass project (id or unambiguous title)", ErrNoProject)
+	return contract.Project{}, "", fmt.Errorf("%w for this caller; pass project (id or unambiguous title)", ErrNoProject)
 }
 
-func matchProject(projects []db.Project, s string) (db.Project, bool) {
+func matchProject(projects []contract.Project, s string) (contract.Project, bool) {
 	if id, err := strconv.ParseInt(s, 10, 64); err == nil {
 		for _, p := range projects {
 			if p.ID == id {
@@ -144,12 +144,12 @@ func matchProject(projects []db.Project, s string) (db.Project, bool) {
 			}
 		}
 	}
-	var match db.Project
+	var match contract.Project
 	found := false
 	for _, p := range projects {
 		if strings.EqualFold(p.Title, s) {
 			if found {
-				return db.Project{}, false
+				return contract.Project{}, false
 			}
 			match = p
 			found = true
@@ -162,7 +162,7 @@ func matchProject(projects []db.Project, s string) (db.Project, bool) {
 		for _, a := range p.Aliases {
 			if strings.EqualFold(a.Title, s) {
 				if found {
-					return db.Project{}, false
+					return contract.Project{}, false
 				}
 				match, found = p, true
 				break
@@ -172,7 +172,7 @@ func matchProject(projects []db.Project, s string) (db.Project, bool) {
 	return match, found
 }
 
-func projectNames(projects []db.Project) string {
+func projectNames(projects []contract.Project) string {
 	names := make([]string, 0, len(projects))
 	for _, p := range projects {
 		names = append(names, fmt.Sprintf("%d %s", p.ID, p.Title))

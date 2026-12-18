@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // runNotes accepts notes OWNER_ID [list|add|get], with flags anywhere.
@@ -33,7 +33,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		return err
 	}
 	if len(c.pos) == 0 {
-		return usagef("%s notes: want an owner id", kind)
+		return Usagef("%s notes: want an owner id", kind)
 	}
 	id, err := parseID(c.pos[0])
 	if err != nil {
@@ -52,10 +52,10 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 	switch action {
 	case "list", "ls":
 		if len(c.pos) > 2 || c.set("text") || c.set("request-id") || c.set("source-task") {
-			return usagef("%s notes list: unexpected arguments or append flags", kind)
+			return Usagef("%s notes list: unexpected arguments or append flags", kind)
 		}
 		if read.Limit < 1 {
-			return usagef("--limit must be between 1 and 100")
+			return Usagef("--limit must be between 1 and 100")
 		}
 		read.JournalOwnerArgs = owner
 		read.FilterTaskID = int64Flag(c, "task", filterTask)
@@ -73,7 +73,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		})
 	case "add", "append":
 		if len(c.pos) != 2 || !c.set("text") || c.set("kind") || c.set("q") || c.set("cursor") || c.set("limit") || c.set("task") {
-			return usagef("%s notes ID add: want --text, optional --category, --request-id, --source-task", kind)
+			return Usagef("%s notes ID add: want --text, optional --category, --request-id, --source-task", kind)
 		}
 		if appendArgs.Text == "-" {
 			body, err := io.ReadAll(io.LimitReader(c.env.Stdin, 16*1024+1))
@@ -99,7 +99,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		return c.out(entry, func(w io.Writer) { printJournalEntry(w, entry) })
 	case "get", "show":
 		if len(c.pos) != 3 || c.set("kind") || c.set("category") || c.set("q") || c.set("cursor") || c.set("limit") || c.set("task") || c.set("text") || c.set("request-id") || c.set("source-task") {
-			return usagef("%s notes ID get: want one entry id", kind)
+			return Usagef("%s notes ID get: want one entry id", kind)
 		}
 		entryID, err := parseID(c.pos[2])
 		if err != nil {
@@ -115,7 +115,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 	}
 }
 
-func printJournalEntry(w io.Writer, entry db.JournalEntry) {
+func printJournalEntry(w io.Writer, entry contract.JournalEntry) {
 	fmt.Fprintf(w, "#%d  %s  %s  %s\n", entry.ID, entry.Kind, dash(entry.Category), ts(&entry.CreatedAt))
 	var source []string
 	if entry.TaskID != nil {

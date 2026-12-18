@@ -86,22 +86,22 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) > 0 {
-		return usagef("setup: unexpected argument %q", c.pos[0])
+		return Usagef("setup: unexpected argument %q", c.pos[0])
 	}
 	p, err := agenttools.ParseProfile(profile)
 	if err != nil {
-		return usagef("setup: %v", err)
+		return Usagef("setup: %v", err)
 	}
 	if p != agenttools.ProfileFull && !mcp {
-		return usagef("setup: --profile applies to --mcp")
+		return Usagef("setup: --profile applies to --mcp")
 	}
 	chosen := agents(true)
 	if !check {
 		if !c.json {
-			printAgentGuide(env.stdout(), env.cliName(), guideSetup)
+			printAgentGuide(env.Output(), env.CLIName(), guideSetup)
 		}
 		if mcp && len(chosen) == 0 {
-			warn(env.stdout(), "No agents found (Claude Code, Codex, OpenCode); pass --claude, --codex or --opencode")
+			Warn(env.Output(), "No agents found (Claude Code, Codex, OpenCode); pass --claude, --codex or --opencode")
 		}
 		if mcp {
 			var mcpArgs []string
@@ -123,7 +123,7 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 					if target != "" {
 						command += " --url " + shellArg(target)
 					}
-					warn(env.stdout(), "Register %s as a local MCP server named %s in %s", cmdText(command), mcpName, a.label)
+					Warn(env.Output(), "Register %s as a local MCP server named %s in %s", CmdText(command), mcpName, a.label)
 					if file != "" {
 						fmt.Fprintf(env.Stdout, "Set %s in the MCP server's environment to %s.\n", agentCredentialEnv, file)
 					}
@@ -147,12 +147,12 @@ func setupAgents(ctx context.Context, env Env, args []string) error {
 		fmt.Fprintln(env.Stdout)
 	}
 	report := setupCheck(ctx, env, c.url, credentialFile, chosen)
-	human := func(w io.Writer) { printSetupReport(w, report, env.Home, env.cliName(), check) }
+	human := func(w io.Writer) { printSetupReport(w, report, env.Home, env.CLIName(), check) }
 	if err := c.out(report, human); err != nil {
 		return err
 	}
 	if check && report.Problems > 0 {
-		return exitError{1}
+		return ExitError{1}
 	}
 	return nil
 }
@@ -189,7 +189,7 @@ func problem(format string, a ...any) checkLine {
 
 func setupCheck(ctx context.Context, env Env, url, credentialFile string, agents []agentTarget) setupReport {
 	var r setupReport
-	cli := env.cliName()
+	cli := env.CLIName()
 	switch path, err := which(env, cli); {
 	case err != nil:
 		r.CLI = problem("%s is not on PATH; agents run `%s`: add %s to PATH", cli, cli, filepath.Dir(env.Executable))
@@ -278,7 +278,7 @@ func (r setupReport) lines() []checkLine {
 // mcpCheck reads the agent's MCP config for a server named mcpName.
 func mcpCheck(env Env, a agentTarget) checkLine {
 	if !a.mcp {
-		return info("not set by %s setup (optional)", env.cliName())
+		return info("not set by %s setup (optional)", env.CLIName())
 	}
 	path := filepath.Join(env.Home, a.mcpConfig)
 	b, err := os.ReadFile(path)
@@ -331,18 +331,18 @@ func checkRank(status string) int {
 }
 
 // groupTone is a group heading's tone: its worst line (info counts as ok).
-func groupTone(lines ...checkLine) tone {
+func groupTone(lines ...checkLine) Tone {
 	worst := 0
 	for _, l := range lines {
 		worst = max(worst, checkRank(l.Status))
 	}
 	switch worst {
 	case 2:
-		return toneWarn
+		return ToneWarn
 	case 3:
-		return toneBad
+		return ToneBad
 	}
-	return toneOK
+	return ToneOK
 }
 
 // printSetupReport prints the server group, then one group per agent: a
@@ -360,40 +360,40 @@ func printSetupReport(w io.Writer, r setupReport, home, cli string, check bool) 
 		d := tilde(l.Detail)
 		switch l.Status {
 		case "info":
-			d = dim(d)
+			d = Dim(d)
 		case "note":
-			d = toneWarn.paint(d)
+			d = ToneWarn.Paint(d)
 		case "problem":
-			d = toneBad.paint(d)
+			d = ToneBad.Paint(d)
 		}
-		kv(w, label, "%s", d)
+		KV(w, label, "%s", d)
 	}
-	line(w, groupTone(r.Server, r.CLI, r.Caller), "%s", tilde(r.Server.Detail))
+	Line(w, groupTone(r.Server, r.CLI, r.Caller), "%s", tilde(r.Server.Detail))
 	row("cli", r.CLI)
 	row("caller", r.Caller)
 	for _, a := range r.Agents {
 		fmt.Fprintln(w)
-		line(w, groupTone(a.MCP), "%s", a.Agent)
+		Line(w, groupTone(a.MCP), "%s", a.Agent)
 		row("mcp", a.MCP)
 	}
-	var steps []step
+	var steps []Step
 	if len(r.Agents) == 0 {
 		fmt.Fprintln(w)
-		warn(w, "No agents found (Claude Code, Codex, OpenCode)")
-		steps = append(steps, step{cli + " setup --claude|--codex|--opencode", "pick agents to check MCP for"})
+		Warn(w, "No agents found (Claude Code, Codex, OpenCode)")
+		steps = append(steps, Step{cli + " setup --claude|--codex|--opencode", "pick agents to check MCP for"})
 	}
 	if r.Problems > 0 {
 		fmt.Fprintln(w)
-		line(w, toneBad, "%d problem(s)", r.Problems)
+		Line(w, ToneBad, "%d problem(s)", r.Problems)
 	}
 	if check {
-		steps = append(steps, step{agenttools.SkillCommand, "the Stage skill (" + cli + " setup prints the instructions snippet)"})
+		steps = append(steps, Step{agenttools.SkillCommand, "the Stage skill (" + cli + " setup prints the instructions snippet)"})
 	}
 	if len(r.mcpOptional) > 0 {
-		steps = append(steps, step{cli + " setup --mcp", "optional: stdio MCP for " + strings.Join(r.mcpOptional, ", ")})
+		steps = append(steps, Step{cli + " setup --mcp", "optional: stdio MCP for " + strings.Join(r.mcpOptional, ", ")})
 	}
 	if len(steps) > 0 {
-		nextSteps(w, steps...)
+		NextSteps(w, steps...)
 	}
 }
 
@@ -416,16 +416,16 @@ func printAgentGuide(w io.Writer, cli string, kind guideKind) {
 	fmt.Fprintln(w)
 	if kind == guideUpdate {
 		fmt.Fprintf(w, "%s\n", boldStyle.Render("Make sure your agents on this machine are set up:"))
-		fmt.Fprintf(w, "  %s %s   %s\n", dim("skill:"), cmdText(s.SkillCommand), dim("(installed: "+s.SkillUpdateCommand+")"))
-		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (tasks for future sessions)” block.\n", dim("instructions:"), cmdText(s.CLI+" setup"))
+		fmt.Fprintf(w, "  %s %s   %s\n", Dim("skill:"), CmdText(s.SkillCommand), Dim("(installed: "+s.SkillUpdateCommand+")"))
+		fmt.Fprintf(w, "  %s Run %s and copy the “## Stage (tasks for future sessions)” block.\n", Dim("instructions:"), CmdText(s.CLI+" setup"))
 		fmt.Fprintf(w, "                Paste it into %s (Claude Code)\n", s.InstructionFiles[0])
 		fmt.Fprintf(w, "                or %s (Codex).\n", s.InstructionFiles[1])
-		fmt.Fprintf(w, "  %s %s %s\n", dim("mcp:"), cmdText(s.MCPCommand), dim("(optional)"))
+		fmt.Fprintf(w, "  %s %s %s\n", Dim("mcp:"), CmdText(s.MCPCommand), Dim("(optional)"))
 		return
 	}
 	fmt.Fprintf(w, "%s\n", boldStyle.Render("Set up your agents on this machine:"))
-	fmt.Fprintf(w, "  1. Install the Stage skill: %s\n", cmdText(s.SkillCommand))
-	fmt.Fprintf(w, "     %s\n", dim("drop -g to install it for one project"))
+	fmt.Fprintf(w, "  1. Install the Stage skill: %s\n", CmdText(s.SkillCommand))
+	fmt.Fprintf(w, "     %s\n", Dim("drop -g to install it for one project"))
 	fmt.Fprintf(w, "  2. Add to %s:\n\n", strings.Join(s.InstructionFiles, " or "))
 	for l := range strings.SplitSeq(strings.TrimRight(s.Snippet, "\n"), "\n") {
 		if l == "" {
@@ -434,6 +434,6 @@ func printAgentGuide(w io.Writer, cli string, kind guideKind) {
 		}
 		fmt.Fprintf(w, "     %s\n", l)
 	}
-	fmt.Fprintf(w, "\n  3. Optional, stdio MCP: %s %s\n", cmdText(s.MCPCommand), dim("(Claude Code, Codex)"))
-	fmt.Fprintf(w, "     %s\n", dim("OpenCode: "+s.OpenCodeMCPCommand))
+	fmt.Fprintf(w, "\n  3. Optional, stdio MCP: %s %s\n", CmdText(s.MCPCommand), Dim("(Claude Code, Codex)"))
+	fmt.Fprintf(w, "     %s\n", Dim("OpenCode: "+s.OpenCodeMCPCommand))
 }

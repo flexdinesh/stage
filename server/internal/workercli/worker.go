@@ -1,4 +1,4 @@
-package cli
+package workercli
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -27,23 +28,24 @@ import (
 	"github.com/flexdinesh/stage/server/internal/workersetup"
 )
 
+// Run selects the worker command and shared agent commands.
+func Run(ctx context.Context, args []string, env cli.Env) int {
+	return cli.RunWorker(ctx, args, env, runWorker)
+}
+
 // runWorker is `stage worker join|run|status|leave|update|harness|service`:
 // this machine as a remote worker of a Stage server (docs/runtime.md
 // "Worker process"). Worker commands act on the local worker config, never
 // on --url/STAGE_URL.
-func runWorker(ctx context.Context, env Env, args []string) error {
+func runWorker(ctx context.Context, env cli.Env, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		return usagef("worker: want join|run|status|leave|update|harness|service")
+		return cli.Usagef("worker: want join|run|status|leave|update|harness|service")
 	}
 	verb, rest := args[0], args[1:]
 	switch verb {
-	case "service":
-		return runRoleService(ctx, env, rest, service.RoleWorker)
-	case "harness":
-		return runWorkerHarness(ctx, env, rest)
 	case "join", "run", "status", "leave", "update":
 	default:
-		return usagef("worker %s: unknown (want join, run, status, leave, update, harness or service)", verb)
+		return cli.Usagef("worker %s: unknown (want join, run, status, leave, update, harness or service)", verb)
 	}
 	fs := flag.NewFlagSet("worker "+verb, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -53,7 +55,7 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	var joinWait time.Duration
 	var managed, local, localHarnesses, check, detached bool
 	var to string
-	var listenFlags listFlag
+	var listenFlags cli.ListFlag
 	switch verb {
 	case "join":
 		fs.StringVar(&label, "label", "", "name this machine suggests (default: its host name)")
@@ -71,14 +73,20 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	case "leave":
 		fs.BoolVar(&local, "local", false, "only delete the local worker config (the server is unreachable or already removed the machine)")
 	}
+	// The pairing and enrollment commands put the URL before the flags.
+	// FlagSet stops at the first positional argument.
+	var target []string
+	if verb == "join" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		target, rest = rest[:1:1], rest[1:]
+	}
 	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(env.Stdout, usage)
+			fmt.Fprint(env.Stdout, env.Usage())
 			return err
 		}
-		return usagef("worker %s: %v", verb, err)
+		return cli.Usagef("worker %s: %v", verb, err)
 	}
-	pos := fs.Args()
+	pos := append(target, fs.Args()...)
 	var join worker.JoinOptions
 	if verb == "join" {
 		var err error
@@ -86,14 +94,14 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 	} else if len(pos) > 0 {
-		return usagef("worker %s: unexpected argument %q", verb, pos[0])
+		return cli.Usagef("worker %s: unexpected argument %q", verb, pos[0])
 	}
 	if verb == "run" {
 		if managed && *cfgFlag != "" {
-			return usagef("worker run: --managed takes the worker config from worker.env (%s); drop --config", config.WorkerConfigEnv)
+			return cli.Usagef("worker run: --managed takes the worker config from worker.env (%s); drop --config", config.WorkerConfigEnv)
 		}
 		if managed && len(listenFlags) > 0 {
-			return usagef("worker run: --managed takes the gateway listeners from worker.env (%s); drop --listen", config.WorkerListenEnv)
+			return cli.Usagef("worker run: --managed takes the gateway listeners from worker.env (%s); drop --listen", config.WorkerListenEnv)
 		}
 		return runWorkerRun(ctx, env, *cfgFlag, managed, localHarnesses, strings.Join(listenFlags, ","))
 	}
@@ -103,9 +111,9 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 	}
 	out := func(v any, human func(io.Writer)) error {
 		if *asJSON {
-			return writeJSON(env.Stdout, v)
+			return cli.WriteJSON(env.Stdout, v)
 		}
-		human(env.stdout())
+		human(env.Output())
 		return nil
 	}
 	switch verb {
@@ -113,13 +121,13 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		return runWorkerUpdate(ctx, env, path, to, check, detached)
 	case "join":
 		// One role per identity: refuse before spending the one-time code.
-		if err := service.New(env.serviceDeps(service.RoleWorker)).RoleConflict(ctx); err != nil {
+		if err := service.New(env.ServiceDeps(service.RoleWorker)).RoleConflict(ctx); err != nil {
 			var se *service.Error
 			if !errors.As(err, &se) {
 				return err
 			}
-			printOutcome(env.stdout(), env.stderr(), outcome{message: se.Msg, fix: se.Fix})
-			return codeErr(se.Code)
+			env.PrintFailure(se.Msg, se.Fix)
+			return cli.CodeErr(se.Code)
 		}
 		join.ConfigPath = path
 		c, err := worker.JoinMachine(ctx, join)
@@ -128,36 +136,36 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		}
 		return out(map[string]any{"machineId": c.MachineID, "label": c.Label, "url": c.URL, "config": path, "restored": c.Restored,
 			"rotated": c.Rotated, "alreadyJoined": c.AlreadyJoined, "unverified": c.Unverified}, func(w io.Writer) {
-			cli := env.cliName()
+			name := env.CLIName()
 			switch {
 			case c.AlreadyJoined && c.Unverified:
-				warn(w, "Already joined %s as machine %d (%s); the server did not answer, so the token is unchecked", c.URL, c.MachineID, c.Label)
+				cli.Warn(w, "Already joined %s as machine %d (%s); the server did not answer, so the token is unchecked", c.URL, c.MachineID, c.Label)
 			case c.AlreadyJoined:
-				success(w, "Already joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+				cli.Success(w, "Already joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
 				// The code was not used: one worker is one team registration.
-				kv(w, "another team", "run a separate worker under another OS account (docs/runtime.md \"One device, several teams\")")
+				cli.KV(w, "another team", "run a separate worker under another OS account (docs/runtime.md \"One device, several teams\")")
 			case c.Rotated:
-				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(new token; its connections stay)"))
+				cli.Success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, cli.Dim("(new token; its connections stay)"))
 			case c.Restored:
-				success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, dim("(its tasks come back; reconnect its harnesses to revive their connections)"))
+				cli.Success(w, "Rejoined %s as machine %d (%s) %s", c.URL, c.MachineID, c.Label, cli.Dim("(its tasks come back; reconnect its harnesses to revive their connections)"))
 			default:
-				success(w, "Joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
+				cli.Success(w, "Joined %s as machine %d (%s)", c.URL, c.MachineID, c.Label)
 			}
-			kv(w, "config", "%s", path)
-			nextSteps(w,
-				step{cli + " worker service start", "run in the background, restarted by the OS"},
-				step{cli + " worker run", "run in the foreground"})
+			cli.KV(w, "config", "%s", path)
+			cli.NextSteps(w,
+				cli.Step{Cmd: name + " worker service start", Why: "run in the background, restarted by the OS"},
+				cli.Step{Cmd: name + " worker run", Why: "run in the foreground"})
 		})
 	case "status":
 		st, code := worker.ReadStatus(ctx, path, nil)
 		if *asJSON {
-			if err := writeJSON(env.Stdout, st); err != nil {
+			if err := cli.WriteJSON(env.Stdout, st); err != nil {
 				return err
 			}
 		} else {
-			printWorkerStatus(env.stdout(), st, env.cliName())
+			printWorkerStatus(env.Output(), st, env.CLIName())
 		}
-		return codeErr(code)
+		return cli.CodeErr(code)
 	default: // leave
 		res, err := worker.Leave(ctx, worker.LeaveOptions{ConfigPath: path, Local: local})
 		if err != nil {
@@ -165,23 +173,23 @@ func runWorker(ctx context.Context, env Env, args []string) error {
 		}
 		svc := workerServiceInstalled(ctx, env)
 		return out(map[string]any{"removed": res.Removed, "alreadyRemoved": res.AlreadyRemoved, "running": res.Running, "serviceInstalled": svc, "config": path}, func(w io.Writer) {
-			cli := env.cliName()
+			name := env.CLIName()
 			switch {
 			case res.Removed:
-				success(w, "Left %s: machine %d removed there", res.Config.URL, res.Config.MachineID)
-				kv(w, "deleted", "%s", path)
+				cli.Success(w, "Left %s: machine %d removed there", res.Config.URL, res.Config.MachineID)
+				cli.KV(w, "deleted", "%s", path)
 			case res.AlreadyRemoved:
-				success(w, "The server had already removed machine %d", res.Config.MachineID)
-				kv(w, "deleted", "%s", path)
+				cli.Success(w, "The server had already removed machine %d", res.Config.MachineID)
+				cli.KV(w, "deleted", "%s", path)
 			default:
-				warn(w, "Deleted %s, but the server still lists machine %d", path, res.Config.MachineID)
-				fixLine(w, fmt.Sprintf("remove it in Settings > Machines, or %s", cmdText(fmt.Sprintf("%s machine rm %d", cli, res.Config.MachineID))))
+				cli.Warn(w, "Deleted %s, but the server still lists machine %d", path, res.Config.MachineID)
+				cli.FixLine(w, fmt.Sprintf("remove machine %d in Settings > Connections on the server", res.Config.MachineID))
 			}
 			if res.Running {
-				warn(w, "A worker process still runs here; it stops at its next request (its token is revoked)")
+				cli.Warn(w, "A worker process still runs here; it stops at its next request (its token is revoked)")
 			}
 			if svc {
-				warn(w, "The worker service is still installed: %s", cmdText(cli+" worker service uninstall"))
+				cli.Warn(w, "The worker service is still installed: %s", cli.CmdText(name+" worker service uninstall"))
 			}
 		})
 	}
@@ -202,9 +210,9 @@ const (
 // [--id ID] [--label L] [--wait D]`: a pairing link, or a server URL
 // (STAGE_JOIN_URL) with an enrollment key read from a file
 // (STAGE_JOIN_KEY_FILE). The key never travels in argv.
-func joinOptions(env Env, pos []string, keyFile, id, label string, wait time.Duration) (worker.JoinOptions, error) {
+func joinOptions(env cli.Env, pos []string, keyFile, id, label string, wait time.Duration) (worker.JoinOptions, error) {
 	if len(pos) > 1 {
-		return worker.JoinOptions{}, usagef("worker join: want one pairing link or server URL")
+		return worker.JoinOptions{}, cli.Usagef("worker join: want one pairing link or server URL")
 	}
 	target := env.Getenv(joinURLEnv)
 	if len(pos) == 1 {
@@ -217,7 +225,7 @@ func joinOptions(env Env, pos []string, keyFile, id, label string, wait time.Dur
 		id = env.Getenv(workerIDEnv)
 	}
 	if target == "" {
-		return worker.JoinOptions{}, usagef("worker join: want a pairing link, or a server URL with --key-file (or %s and %s)", joinURLEnv, joinKeyFileEnv)
+		return worker.JoinOptions{}, cli.Usagef("worker join: want a pairing link, or a server URL with --key-file (or %s and %s)", joinURLEnv, joinKeyFileEnv)
 	}
 	o := worker.JoinOptions{Label: label, ID: strings.TrimSpace(id)}
 	if keyFile == "" {
@@ -225,7 +233,7 @@ func joinOptions(env Env, pos []string, keyFile, id, label string, wait time.Dur
 		return o, nil
 	}
 	if strings.Contains(target, "#") {
-		return worker.JoinOptions{}, usagef("worker join: --key-file joins a server URL, not a pairing link")
+		return worker.JoinOptions{}, cli.Usagef("worker join: --key-file joins a server URL, not a pairing link")
 	}
 	b, err := os.ReadFile(keyFile)
 	if err != nil {
@@ -240,8 +248,8 @@ func joinOptions(env Env, pos []string, keyFile, id, label string, wait time.Dur
 
 // workerServiceInstalled reports whether the worker service's definition
 // exists (best effort; false when the manager is unavailable).
-func workerServiceInstalled(ctx context.Context, env Env) bool {
-	st, _ := service.New(env.serviceDeps(service.RoleWorker)).Status(ctx)
+func workerServiceInstalled(ctx context.Context, env cli.Env) bool {
+	st, _ := service.New(env.ServiceDeps(service.RoleWorker)).Status(ctx)
 	return st.Definition.Present
 }
 
@@ -284,7 +292,7 @@ func workerHost(profile harness.Profile, harnessEnv, processEnv func(string) str
 // is invalid or the machine was removed, 1 otherwise. A managed
 // worker on macOS exits 0 instead of 75 and 78 (launchd cannot exclude exit
 // codes from KeepAlive).
-func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHarnesses bool, listenFlag string) error {
+func runWorkerRun(ctx context.Context, env cli.Env, cfgFlag string, managed, localHarnesses bool, listenFlag string) error {
 	goos := runtime.GOOS
 	logger := slog.New(slog.NewTextHandler(env.Stderr, nil))
 	opts := worker.RunOptions{Logger: logger, Managed: managed, Getenv: env.Getenv}
@@ -338,9 +346,9 @@ func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHa
 			onOff = "on"
 		}
 		opts.Logger.Info("machine profile", "profile", profile.Kind, "localHarnesses", onOff)
-		opts.ScopedHost = workerHost(profile, harnessEnv, env.Getenv, opts.ConfigPath, env.cliName(), opts.Logger)
+		opts.ScopedHost = workerHost(profile, harnessEnv, env.Getenv, opts.ConfigPath, env.CLIName(), opts.Logger)
 		opts.Updater = workerUpdater(env, opts.ConfigPath, managed)
-		opts.CLIName = env.cliName()
+		opts.CLIName = env.CLIName()
 		err = worker.Run(ctx, opts)
 	}
 	if err == nil {
@@ -360,7 +368,7 @@ func runWorkerRun(ctx context.Context, env Env, cfgFlag string, managed, localHa
 	if managed && goos == "darwin" && code != 1 {
 		code = 0
 	}
-	return exitError{code}
+	return cli.ExitError{Code: code}
 }
 
 // managedWorkerConfig is the worker service's config path and worker.env
@@ -406,33 +414,33 @@ func managedWorkerLog(getenv func(string) string, stderr io.Writer) *slog.Logger
 	return slog.New(slog.NewTextHandler(r, nil))
 }
 
-func printWorkerStatus(w io.Writer, st worker.Status, cli string) {
+func printWorkerStatus(w io.Writer, st worker.Status, name string) {
 	c := st.Config
 	if !c.Joined {
-		t := toneWarn
+		t := cli.ToneWarn
 		if c.Error != "" {
-			t = toneBad
+			t = cli.ToneBad
 		}
-		line(w, t, "Not joined (%s)", c.Path)
+		cli.Line(w, t, "Not joined (%s)", c.Path)
 		if c.Error != "" {
-			kv(w, "error", "%s", toneBad.paint(c.Error))
+			cli.KV(w, "error", "%s", cli.ToneBad.Paint(c.Error))
 		} else {
-			kv(w, "join with", "%s %s", cmdText(cli+" worker join <link>"), dim("(Settings > Machines > Add, or "+cli+" machine pair)"))
+			cli.KV(w, "join with", "%s %s", cli.CmdText(name+" worker join <link>"), cli.Dim("(from Settings > Connections on the server)"))
 		}
 	} else {
-		line(w, workerTone(st), "Machine %d (%s) of %s", c.MachineID, c.Label, c.URL)
-		kv(w, "config", "%s", c.Path)
+		cli.Line(w, workerTone(st), "Machine %d (%s) of %s", c.MachineID, c.Label, c.URL)
+		cli.KV(w, "config", "%s", c.Path)
 	}
 	if s := st.Server; s != nil {
 		switch {
 		case s.Status != "":
 			seen := ""
 			if s.LastSeenAt != nil {
-				seen = dim(" (last seen " + s.LastSeenAt.Local().Format(time.DateTime) + ")")
+				seen = cli.Dim(" (last seen " + s.LastSeenAt.Local().Format(time.DateTime) + ")")
 			}
-			kv(w, "server says", "%s%s", stateTone(s.Status).paint(s.Status), seen)
+			cli.KV(w, "server says", "%s%s", cli.StateTone(s.Status).Paint(s.Status), seen)
 		default:
-			kv(w, "server", "%s %s", toneBad.paint("unreachable:"), s.Error)
+			cli.KV(w, "server", "%s %s", cli.ToneBad.Paint("unreachable:"), s.Error)
 		}
 	}
 	if p := st.Process; p != nil {
@@ -440,40 +448,40 @@ func printWorkerStatus(w io.Writer, st worker.Status, cli string) {
 		if p.Managed {
 			mode = "worker service"
 		}
-		state := orNone(p.State)
-		kv(w, "process", "pid %d (%s, %s), channel %s", p.PID, mode, p.Version, stateTone(state).paint(state))
+		state := cli.OrNone(p.State)
+		cli.KV(w, "process", "pid %d (%s, %s), channel %s", p.PID, mode, p.Version, cli.StateTone(state).Paint(state))
 		if len(p.Gateway) > 0 {
-			kv(w, "gateway", "%s", strings.Join(p.Gateway, ", "))
+			cli.KV(w, "gateway", "%s", strings.Join(p.Gateway, ", "))
 		}
 		if p.LastError != "" {
-			kv(w, "last error", "%s", toneBad.paint(p.LastError))
+			cli.KV(w, "last error", "%s", cli.ToneBad.Paint(p.LastError))
 		}
 		if p.Observation != "" {
-			kv(w, "observation", "%s", strings.ReplaceAll(p.Observation, "_", " "))
+			cli.KV(w, "observation", "%s", strings.ReplaceAll(p.Observation, "_", " "))
 		}
 		if p.ObservationLost > 0 {
-			kv(w, "observations lost", "%d", p.ObservationLost)
+			cli.KV(w, "observations lost", "%d", p.ObservationLost)
 		}
 		if p.ObservationError != "" {
-			kv(w, "observation error", "%s", toneBad.paint(p.ObservationError))
+			cli.KV(w, "observation error", "%s", cli.ToneBad.Paint(p.ObservationError))
 		}
 	} else if c.Joined {
-		kv(w, "process", "%s %s", toneWarn.paint("not running"), dim("("+cli+" worker service start, or "+cli+" worker run)"))
+		cli.KV(w, "process", "%s %s", cli.ToneWarn.Paint("not running"), cli.Dim("("+name+" worker service start, or "+name+" worker run)"))
 	}
 }
 
 // workerTone is a joined worker's heading tone: ok when the server reports
 // it online, warn while connecting or not running, bad when unreachable,
 // offline or revoked.
-func workerTone(st worker.Status) tone {
+func workerTone(st worker.Status) cli.Tone {
 	if s := st.Server; s != nil {
 		if s.Status == "" {
-			return toneBad
+			return cli.ToneBad
 		}
-		return stateTone(s.Status)
+		return cli.StateTone(s.Status)
 	}
 	if st.Process == nil {
-		return toneWarn
+		return cli.ToneWarn
 	}
-	return stateTone(st.Process.State)
+	return cli.StateTone(st.Process.State)
 }

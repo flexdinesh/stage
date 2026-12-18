@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/filelock"
+	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
 func linuxOnly(t *testing.T) {
@@ -580,29 +582,96 @@ func TestDesktopEntryQuoting(t *testing.T) {
 	}
 }
 
+func TestWorkerProductBoundary(t *testing.T) {
+	e := newWorkerEnv(t)
+	from := makeRelease(t, rel{identity: "stage", version: "1.0.0"})
+	for _, mode := range []string{ModeDesktop, ModeHeadless} {
+		if r := e.install("1.0.0", from, Options{Mode: mode}); r.Code != CodeUnsupported || r.Changed {
+			t.Fatalf("worker installed full Stage: %+v", r)
+		}
+	}
+	r := e.install("1.0.0", from, Options{})
+	mustOK(t, r)
+	l := e.layout(ModeWorker)
+	rec := e.record()
+	if rec.Product != "worker" || rec.Mode != ModeWorker || r.Service != "" || r.WorkerService != "not-installed" || len(e.wsvc.starts) != 0 {
+		t.Fatalf("worker should wait for pairing: %+v %+v", rec, r)
+	}
+	if !strings.Contains(strings.Join(r.Notes, "\n"), "worker join") {
+		t.Fatalf("worker setup instructions: %v", r.Notes)
+	}
+	if got := tree(t, l.App); !slices.Equal(got, []string{"bin/", "bin/stage"}) {
+		t.Fatalf("unexpected worker files: %v", got)
+	}
+	full := e.d
+	full.Worker, full.Service = false, e.svc
+	if r := Install(t.Context(), full, Options{Mode: ModeHeadless, From: from}); r.Code != CodeUnsupported || r.Changed {
+		t.Fatalf("full install over worker: %+v", r)
+	}
+	if r := Uninstall(t.Context(), full); r.Code != CodeUnsupported || r.Changed {
+		t.Fatalf("full uninstall over worker: %+v", r)
+	}
+	if _, err := Installed(full, l.Link); CodeOf(err) != CodeUnsupported || Lookup(full, l.Link) != nil {
+		t.Fatalf("worker recognized as full: %v", err)
+	}
+	if got := cliVersion(t, l.Link); got != "1.0.0" {
+		t.Fatalf("worker CLI changed to %s", got)
+	}
+}
+
+func TestWorkerUpdateRequiresWorkerArtifact(t *testing.T) {
+	e := newWorkerEnv(t)
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{}))
+	for _, tc := range []struct {
+		rel  rel
+		code int
+	}{
+		{rel{identity: "stage", version: "1.1.0", noWorker: true}, CodeUnsupported},
+		{rel{identity: "stage", version: "1.1.0", wrongWorker: true}, CodeVerify},
+	} {
+		dir := makeRelease(t, tc.rel)
+		if _, err := Prepare(t.Context(), e.d, nil, e.record(), "1.1.0", UpdateOptions{From: dir}); CodeOf(err) != tc.code {
+			t.Fatalf("prepared missing or wrong binary: %v", err)
+		}
+		r := e.install("1.1.0", dir, Options{})
+		if r.Code != tc.code || r.Changed || e.record().Version != "1.0.0" {
+			t.Fatalf("accepted missing or wrong binary: %+v", r)
+		}
+	}
+	next := makeRelease(t, rel{identity: "stage", version: "1.1.0"})
+	prep, err := Prepare(t.Context(), e.d, nil, e.record(), "1.1.0", UpdateOptions{From: next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prep.Cleanup()
+	info, err := e.d.probe(t.Context(), prep.CLI)
+	if err != nil || info.Product != "worker" || prep.Mode != ModeWorker {
+		t.Fatalf("prepared update: %+v %v", info, err)
+	}
+}
+
 func TestUpdateRestartsWorkerService(t *testing.T) {
-	e := newEnv(t, "stage")
-	// A worker machine: installed without the server service.
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeHeadless, NoService: true}))
-	l := e.layout(ModeHeadless)
+	e := newWorkerEnv(t)
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeWorker}))
+	l := e.layout(ModeWorker)
 	e.wsvc.state, e.wsvc.exe, e.wsvc.version = "running", l.CLI, "1.0.0"
 	r := e.install("1.1.0", makeRelease(t, rel{identity: "stage", version: "1.1.0", schema: 4}), Options{})
 	mustOK(t, r)
-	if r.WorkerService != "restarted" || r.Service != "not-installed" || e.wsvc.version != "1.1.0" || !slices.Equal(e.wsvc.restarts, []string{"1.1.0"}) || len(e.svc.restarts) != 0 {
+	if r.WorkerService != "restarted" || r.Service != "" || e.wsvc.version != "1.1.0" || !slices.Equal(e.wsvc.restarts, []string{"1.1.0"}) || len(e.svc.restarts) != 0 {
 		t.Fatalf("worker %q server %q version %s restarts %v / %v", r.WorkerService, r.Service, e.wsvc.version, e.wsvc.restarts, e.svc.restarts)
 	}
 }
 
 func TestUpdateLeavesStoppedOrForeignWorkerService(t *testing.T) {
-	e := newEnv(t, "stage")
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless}))
+	e := newWorkerEnv(t)
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeWorker}))
 	e.wsvc.state, e.wsvc.exe, e.wsvc.version = "running", "/usr/bin/stage", "0.9.0"
 	r := e.install("1.1.0", makeRelease(t, rel{identity: "stage", version: "1.1.0"}), Options{})
 	mustOK(t, r)
 	if r.WorkerService != "foreign" || len(e.wsvc.restarts) != 0 {
 		t.Fatalf("foreign worker service: %q %v", r.WorkerService, e.wsvc.restarts)
 	}
-	e.wsvc.state, e.wsvc.exe = "stopped", e.layout(ModeHeadless).CLI
+	e.wsvc.state, e.wsvc.exe = "stopped", e.layout(ModeWorker).CLI
 	r = e.install("1.2.0", makeRelease(t, rel{identity: "stage", version: "1.2.0"}), Options{})
 	mustOK(t, r)
 	if r.WorkerService != "stopped" || len(e.wsvc.restarts) != 0 {
@@ -611,9 +680,9 @@ func TestUpdateLeavesStoppedOrForeignWorkerService(t *testing.T) {
 }
 
 func TestFailedWorkerRestartRollsBack(t *testing.T) {
-	e := newEnv(t, "stage")
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeHeadless}))
-	l := e.layout(ModeHeadless)
+	e := newWorkerEnv(t)
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", schema: 4}), Options{Mode: ModeWorker}))
+	l := e.layout(ModeWorker)
 	e.wsvc.state, e.wsvc.exe, e.wsvc.version = "running", l.CLI, "1.0.0"
 	e.wsvc.failVersion = "1.1.0"
 	// A worker has no database: a schema change does not block the rollback.
@@ -630,14 +699,14 @@ func TestFailedWorkerRestartRollsBack(t *testing.T) {
 }
 
 func TestUninstallRemovesWorkerService(t *testing.T) {
-	e := newEnv(t, "stage")
-	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless, NoService: true}))
-	e.wsvc.state, e.wsvc.exe = "running", e.layout(ModeHeadless).CLI
+	e := newWorkerEnv(t)
+	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeWorker}))
+	e.wsvc.state, e.wsvc.exe = "running", e.layout(ModeWorker).CLI
 	d := e.d
 	d.Version = "1.0.0"
 	r := Uninstall(context.Background(), d)
 	mustOK(t, r)
-	if !e.wsvc.uninstalled || r.WorkerService != "removed" || r.Service != "not-installed" {
+	if !e.wsvc.uninstalled || r.WorkerService != "removed" || r.Service != "" || e.svc.uninstalled {
 		t.Fatalf("worker service %q uninstalled %t", r.WorkerService, e.wsvc.uninstalled)
 	}
 }
@@ -724,15 +793,58 @@ func TestInstallNoServiceSkipsStart(t *testing.T) {
 	}
 }
 
-// A machine runs one role per identity: a worker service definition keeps
-// the server service from starting.
-func TestInstallSkipsStartWithWorkerService(t *testing.T) {
+func TestInstallRefusesWorkerDefinition(t *testing.T) {
 	e := newEnv(t, "stage")
 	e.wsvc.state, e.wsvc.exe = "stopped", "/elsewhere/stage"
 	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{Mode: ModeHeadless})
-	mustOK(t, r)
-	if r.Service != "not-installed" || len(e.svc.starts) != 0 || len(e.wsvc.starts) != 0 || !strings.Contains(strings.Join(r.Notes, "\n"), "worker service") {
+	if r.Code != CodeUnsupported || r.Changed || len(e.svc.starts) != 0 || len(e.wsvc.starts) != 0 || !strings.Contains(r.Fix, "install-worker.sh") {
 		t.Fatalf("service %q starts %v / %v notes %v", r.Service, e.svc.starts, e.wsvc.starts, r.Notes)
+	}
+}
+
+func TestLegacyWorkerMigration(t *testing.T) {
+	from := makeRelease(t, rel{identity: "stage", version: "1.0.0"})
+	next := makeRelease(t, rel{identity: "stage", version: "1.1.0"})
+	e := newEnv(t, "stage")
+	mustOK(t, e.install("1.0.0", from, Options{Mode: ModeHeadless, NoService: true}))
+	l := e.layout(ModeHeadless)
+	rec := e.record()
+	rec.Product = "" // combined installation, joined but not running
+	if err := writeRecord(l.Record, rec); err != nil {
+		t.Fatal(err)
+	}
+	path, err := workerstate.DefaultConfigPath(e.d.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"schema":1,"url":"https://stage.test","machineId":3,"token":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := e.install("1.1.0", next, Options{})
+	if r.Code != CodeUnsupported || r.Changed || !strings.Contains(r.Fix, "install-worker.sh") || cliVersion(t, l.Link) != "1.0.0" {
+		t.Fatalf("legacy worker replaced: %+v", r)
+	}
+	mustOK(t, Uninstall(t.Context(), e.d))
+	e.d.Worker, e.d.Service, e.d.CheckConflict = true, e.wsvc, nil
+	mustOK(t, e.install("1.1.0", next, Options{Mode: ModeWorker}))
+	if cfg, err := workerstate.LoadConfig(path); err != nil || cfg.MachineID != 3 || cfg.Token != "secret" {
+		t.Fatalf("pairing lost after switch: %v", err)
+	}
+}
+
+func TestLegacyWorkerCheck(t *testing.T) {
+	e := newEnv(t, "stage")
+	for _, w := range []*service.WorkerStatus{{Joined: true}, {Holder: &workerstate.Holder{PID: 42}}} {
+		st := service.Status{Worker: w}
+		if err := checkLegacyWorker(st, &Record{Mode: ModeDesktop}, e.d.Getenv); CodeOf(err) != CodeUnsupported {
+			t.Fatalf("legacy worker %+v: %v", w, err)
+		}
+		if err := checkLegacyWorker(st, &Record{Product: "stage"}, e.d.Getenv); (err != nil) != (w.Holder != nil) {
+			t.Fatalf("retained worker %+v: %v", w, err)
+		}
 	}
 }
 

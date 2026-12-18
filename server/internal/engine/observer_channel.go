@@ -10,6 +10,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -17,7 +18,7 @@ import (
 func (e *Engine) ServeWorkers(hub *workerchan.Hub) {
 	channel := observationChannel{hub: hub, observe: e.Observe}
 	e.Observe.SetWatchTransport(channel)
-	hub.Handle(observe.KindBatch, channel.receiveBatch)
+	hub.Handle(sampling.KindBatch, channel.receiveBatch)
 }
 
 type observationChannel struct {
@@ -26,7 +27,7 @@ type observationChannel struct {
 }
 
 func observationKinds(ready *workerchan.Ready) bool {
-	return ready != nil && slices.Contains(ready.ChannelKinds, observe.KindWatch) && slices.Contains(ready.UpKinds, observe.KindBatch)
+	return ready != nil && slices.Contains(ready.ChannelKinds, sampling.KindWatch) && slices.Contains(ready.UpKinds, sampling.KindBatch)
 }
 
 func (c observationChannel) Attachments() map[int64]observe.WatchAttachment {
@@ -79,21 +80,21 @@ func (c observationChannel) receiveBatch(ctx context.Context, machine int64, env
 	}
 }
 
-func decodeBatch(body json.RawMessage) (observe.Batch, error) {
+func decodeBatch(body json.RawMessage) (sampling.Batch, error) {
 	var wire struct {
 		Producer string            `json:"producer"`
 		Cursor   int64             `json:"cursor"`
 		Records  []json.RawMessage `json:"records"`
 	}
 	if err := db.DecodeStrict(body, &wire); err != nil {
-		return observe.Batch{}, err
+		return sampling.Batch{}, err
 	}
 	if n := len(wire.Records); n == 0 || n > 100 || n > 1 && len(body) > 256<<10 {
-		return observe.Batch{}, db.Invalid("observation batch exceeds the record or byte limit")
+		return sampling.Batch{}, db.Invalid("observation batch exceeds the record or byte limit")
 	}
-	batch := observe.Batch{Producer: wire.Producer, Cursor: wire.Cursor, Records: make([]observe.Record, 0, len(wire.Records))}
+	batch := sampling.Batch{Producer: wire.Producer, Cursor: wire.Cursor, Records: make([]sampling.Record, 0, len(wire.Records))}
 	for _, raw := range wire.Records {
-		var record observe.Record
+		var record sampling.Record
 		if err := db.DecodeStrict(raw, &record); err != nil {
 			// Preserve the cursor and machine scope of an invalid record.
 			// The sink will commit its rejection and continue through the batch.
@@ -102,26 +103,26 @@ func decodeBatch(body json.RawMessage) (observe.Batch, error) {
 				ConnectionID int64 `json:"connectionId"`
 			}
 			if err := json.Unmarshal(raw, &header); err != nil {
-				return observe.Batch{}, err
+				return sampling.Batch{}, err
 			}
-			record = observe.Record{Cursor: header.Cursor, ConnectionID: header.ConnectionID}
+			record = sampling.Record{Cursor: header.Cursor, ConnectionID: header.ConnectionID}
 		}
 		batch.Records = append(batch.Records, record)
 	}
 	return batch, nil
 }
 
-func (c observationChannel) ReplaceWatch(parent context.Context, machine int64, session string, w observe.Watch) error {
+func (c observationChannel) ReplaceWatch(parent context.Context, machine int64, session string, w sampling.Watch) error {
 	ctx, cancel, err := c.hub.SessionContext(parent, machine, session)
 	if err != nil {
 		return err
 	}
 	defer cancel()
-	raw, err := c.hub.Call(ctx, machine, observe.KindWatch, 0, w, 15*time.Second)
+	raw, err := c.hub.Call(ctx, machine, sampling.KindWatch, 0, w, 15*time.Second)
 	if err != nil {
 		return err
 	}
-	var ack observe.WatchAck
+	var ack sampling.WatchAck
 	if err := json.Unmarshal(raw, &ack); err != nil {
 		return errors.New("worker returned an invalid observation producer")
 	}

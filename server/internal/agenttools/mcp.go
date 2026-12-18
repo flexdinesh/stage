@@ -10,7 +10,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -227,9 +227,9 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 	}
 	// PATCH distinguishes an omitted selector from an explicit null.
 	input, err := jsonschema.For[In](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
-		reflect.TypeFor[db.Optional[string]]():      {Types: []string{"string", "null"}},
-		reflect.TypeFor[db.Optional[int64]]():       {Types: []string{"integer", "null"}},
-		reflect.TypeFor[db.Optional[ConfigInput]](): nullableConfigSchema,
+		reflect.TypeFor[contract.Optional[string]]():      {Types: []string{"string", "null"}},
+		reflect.TypeFor[contract.Optional[int64]]():       {Types: []string{"integer", "null"}},
+		reflect.TypeFor[contract.Optional[ConfigInput]](): nullableConfigSchema,
 	}})
 	if err != nil {
 		panic(fmt.Sprintf("MCP tool %s input schema: %v", name, err))
@@ -240,7 +240,7 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 			if err != nil {
 				return nil, nil, err
 			}
-			if header, _ := ctx.Value(headerKey{}).(*db.SessionRef); header != nil {
+			if header, _ := ctx.Value(headerKey{}).(*contract.SessionRef); header != nil {
 				if claim != nil && *claim != *header {
 					return nil, nil, fmt.Errorf("the %s header conflicts with the request's session metadata", agentctx.CallerHeader)
 				}
@@ -260,7 +260,7 @@ func add[In, Out any](s *mcp.Server, o *Ops, name, desc string, ann *mcp.ToolAnn
 // metaClaim is the caller a harness names in MCP request _meta: a key its
 // descriptor declares (harness.Attribution.MetaKeys), resolved to that
 // kind's active configured connection on the caller's machine.
-func (o *Ops) metaClaim(ctx context.Context, meta map[string]any) (*db.SessionRef, error) {
+func (o *Ops) metaClaim(ctx context.Context, meta map[string]any) (*contract.SessionRef, error) {
 	candidate := false
 	for k := range meta {
 		candidate = candidate || harnessMetaKey(k)
@@ -289,7 +289,7 @@ func (o *Ops) metaClaim(ctx context.Context, meta map[string]any) (*db.SessionRe
 			if err != nil {
 				return nil, err
 			}
-			return &db.SessionRef{ConnectionID: c.ID, ExternalSessionID: id}, nil
+			return &contract.SessionRef{ConnectionID: c.ID, ExternalSessionID: id}, nil
 		}
 	}
 	return nil, nil

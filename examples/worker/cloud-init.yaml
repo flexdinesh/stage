@@ -43,6 +43,6 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
-  - su - stage -c 'curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version <version>'
+  - su - stage -c 'curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh -s -- --version <version>'
   - systemctl daemon-reload
   - systemctl enable --now stage-worker.service

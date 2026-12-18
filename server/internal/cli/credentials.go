@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,7 +18,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/listen"
 )
 
@@ -50,7 +50,7 @@ func (c *cmd) parseTeam() error {
 	}
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
-		return usagef("%s: want one positive team ID, got %q", source, raw)
+		return Usagef("%s: want one positive team ID, got %q", source, raw)
 	}
 	c.teamID = id
 	return nil
@@ -96,7 +96,7 @@ func (c *cmd) apiClient() *client.Client {
 	// A team-bound credential names its own address: use it unless the
 	// caller chose one, and refuse a different private socket rather than
 	// silently acting as that machine in its team.
-	cred, readErr := readCredential(path, store.SessionAgent)
+	cred, readErr := readCredential(path, contract.SessionAgent)
 	bound := readErr == nil && cred.TeamID != 0
 	if bound && !c.explicitAddress() {
 		res.URL = cred.Target
@@ -153,7 +153,7 @@ func pinnedCredential(path string) func() (client.Credential, error) {
 	var mu sync.Mutex
 	var pinned *client.Identity
 	return func() (client.Credential, error) {
-		cred, err := readCredential(path, store.SessionAgent)
+		cred, err := readCredential(path, contract.SessionAgent)
 		if err != nil {
 			return cred, err
 		}
@@ -173,7 +173,7 @@ func requiredHuman(path string, pathErr error) (client.Credential, error) {
 	if pathErr != nil {
 		return client.Credential{}, pathErr
 	}
-	cred, err := readCredential(path, store.SessionCLI)
+	cred, err := readCredential(path, contract.SessionCLI)
 	if errors.Is(err, fs.ErrNotExist) {
 		return client.Credential{}, errors.New("no CLI session saved for this address. Run stage auth login with the same --url")
 	}
@@ -207,7 +207,7 @@ func credentialFileInfo(info fs.FileInfo, dir bool) bool {
 	return info.Mode().IsRegular()
 }
 
-func readCredential(path string, audience store.SessionAudience) (client.Credential, error) {
+func readCredential(path string, audience contract.SessionAudience) (client.Credential, error) {
 	var cred client.Credential
 	dir, err := os.Lstat(filepath.Dir(path))
 	if err != nil {
@@ -240,7 +240,7 @@ func readCredential(path string, audience store.SessionAudience) (client.Credent
 
 // prepareCredential checks the existing destination before any server-side
 // rotation. An existing file must contain the intended credential type.
-func prepareCredential(path string, audience store.SessionAudience) error {
+func prepareCredential(path string, audience contract.SessionAudience) error {
 	if err := listen.EnsurePrivateDir(filepath.Dir(path)); err != nil {
 		return err
 	}

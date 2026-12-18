@@ -63,8 +63,18 @@ func TestPackageVersions(t *testing.T) {
 // fakeCLI is a "binary" for a target: a shell script that prints
 // version --json and carries the build stamp in its text.
 func fakeCLI(b build, api int) []byte {
-	return fmt.Appendf(nil, "#!/bin/sh\n# %s\necho '{\"identity\":\"%s\",\"version\":\"%s\",\"commit\":\"%s\",\"apiVersion\":%d,\"build\":\"%s\"}'\n",
-		stampFor(b), b.Identity, b.Version, b.Commit, api, stampFor(b))
+	return fmt.Appendf(nil, "#!/bin/sh\n# %s\necho '{\"product\":\"stage\",\"identity\":\"%s\",\"version\":\"%s\",\"commit\":\"%s\",\"apiVersion\":%d,\"build\":\"%s\"}'\n",
+		stampFor(b, KindCLI), b.Identity, b.Version, b.Commit, api, stampFor(b, KindCLI))
+}
+
+func fakeWorker(b build, api int) []byte {
+	return fmt.Appendf(nil, `#!/bin/sh
+case "$*" in
+  "version --json") echo '{"product":"worker","identity":"%s","version":"%s","commit":"%s","apiVersion":%d,"build":"%s"}' ;;
+  "worker status --json") echo '{"config":{"joined":false}}'; exit 4 ;;
+  *) exit 2 ;;
+esac
+`, b.Identity, b.Version, b.Commit, api, stampFor(b, KindWorker))
 }
 
 type entry struct {
@@ -138,13 +148,14 @@ func newFixture(t *testing.T, mutate func(desktop string, f *fixture)) *fixture 
 	cli := fakeCLI(f.b, 1)
 	for _, tg := range targets {
 		write(t, filepath.Join(dir, "cli", tg, "stage"), cli)
+		write(t, filepath.Join(dir, "worker", tg, "stage"), fakeWorker(f.b, 1))
 	}
 	write(t, filepath.Join(dir, "LICENSE"), []byte("MIT"))
 	write(t, filepath.Join(dir, "README.md"), []byte("# Stage"))
 
 	desktop := filepath.Join(dir, "build", "linux-amd64")
 	slug := f.b.slug()
-	exe := []byte("ELF desktop " + stampFor(f.b))
+	exe := []byte("ELF desktop " + stampFor(f.b, KindDesktop))
 	write(t, filepath.Join(desktop, slug), exe)
 	write(t, filepath.Join(desktop, "bin", "stage"), cli)
 	tarName := slug + "-1.2.3-rc.1-linux-amd64.tar.gz"
@@ -163,7 +174,7 @@ func newFixture(t *testing.T, mutate func(desktop string, f *fixture)) *fixture 
 		mutate(desktop, f)
 	}
 	f.opts = assembleOpts{
-		out: f.out, cliDir: filepath.Join(dir, "cli"), desktopDir: filepath.Join(dir, "build"),
+		out: f.out, cliDir: filepath.Join(dir, "cli"), workerDir: filepath.Join(dir, "worker"), desktopDir: filepath.Join(dir, "build"),
 		license: filepath.Join(dir, "LICENSE"), readme: filepath.Join(dir, "README.md"),
 		b: f.b, mtime: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), cli: targets, desktop: []string{"linux-amd64"},
 		omit: []Omission{{Kind: KindDesktop, OS: "darwin", Arch: "universal", Reason: "test"}},
@@ -201,6 +212,7 @@ func TestAssembleThenVerify(t *testing.T) {
 	}
 	for _, want := range []string{
 		"stage-1.2.3-rc.1-linux-amd64.tar.gz",
+		"stage-worker-1.2.3-rc.1-linux-amd64.tar.gz",
 		"stage-desktop-1.2.3-rc.1-linux-amd64.tar.gz",
 		"stage-desktop_1.2.3~rc.1_amd64.deb",
 		"stage-desktop-1.2.3~rc.1-1.x86_64.rpm",
@@ -225,6 +237,42 @@ func TestAssembleThenVerify(t *testing.T) {
 	second, _, _ := fileSHA256(filepath.Join(f.opts.out, "stage-1.2.3-rc.1-linux-amd64.tar.gz"))
 	if first != second {
 		t.Error("headless archive is not reproducible")
+	}
+}
+
+func TestWorkerOnlyDist(t *testing.T) {
+	f := newFixture(t, nil)
+	o := f.opts
+	o.cliDir, o.desktop, o.omit = "", nil, nil
+	o.b.Identity, o.b.Channel = "stage-dev", "dev"
+	host := runtime.GOOS + "-" + runtime.GOARCH
+	o.cli = []string{host}
+	write(t, filepath.Join(o.workerDir, host, "stage"), fakeWorker(o.b, 1))
+	if _, err := assemble(o); err != nil {
+		t.Fatal(err)
+	}
+	m, err := verifyDir(o.out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Artifacts) != 1 || m.Artifacts[0].Kind != KindWorker || m.Artifacts[0].CLI.Path != "stage-dev-worker-1.2.3-rc.1-"+host+"/stage" {
+		t.Fatalf("unexpected worker manifest: %+v", m.Artifacts)
+	}
+	if linux := m.Compatibility.Linux; linux.Libc != "" || len(linux.DesktopDepends) > 0 {
+		t.Fatalf("worker-only build lists desktop requirements: %+v", linux)
+	}
+	if lines, err := smokeTest(o.out, m); err != nil || len(lines) != 1 || !strings.HasPrefix(lines[0], "smoke ok") {
+		t.Fatalf("smoke: %v, %v", lines, err)
+	}
+}
+
+func TestWorkerProductStamp(t *testing.T) {
+	b := build{Version: "1.2.3", Identity: "stage", Commit: testCommit}
+	if err := checkStamp(fakeCLI(b, 1), b, KindWorker); err == nil {
+		t.Fatal("server accepted in worker archive")
+	}
+	if err := checkStamp(fakeWorker(b, 1), b, KindCLI); err == nil {
+		t.Fatal("worker accepted in server archive")
 	}
 }
 
@@ -274,13 +322,23 @@ func TestVerifyCatchesTampering(t *testing.T) {
 
 func TestAssembleRefuses(t *testing.T) {
 	cases := map[string]func(desktop string, f *fixture){
+		"worker API differs": func(desktop string, f *fixture) {
+			write(t, filepath.Join(f.dir, "worker", runtime.GOOS+"-"+runtime.GOARCH, "stage"), fakeWorker(f.b, 2))
+		},
+		"worker includes storage": func(desktop string, f *fixture) {
+			worker := bytes.Replace(fakeWorker(f.b, 1), []byte(`"product"`), []byte(`"engines":["sqlite"],"product"`), 1)
+			write(t, filepath.Join(f.dir, "worker", runtime.GOOS+"-"+runtime.GOARCH, "stage"), worker)
+		},
+		"worker replaced by server": func(desktop string, f *fixture) {
+			write(t, filepath.Join(f.dir, "worker", "linux-amd64", "stage"), fakeCLI(f.b, 1))
+		},
 		"bundled CLI differs": func(desktop string, f *fixture) {
-			write(t, filepath.Join(desktop, "bin", "stage"), []byte("other "+stampFor(f.b)))
+			write(t, filepath.Join(desktop, "bin", "stage"), []byte("other "+stampFor(f.b, KindCLI)))
 		},
 		"desktop stamped with another version": func(desktop string, f *fixture) {
 			other := f.b
 			other.Version = "9.9.9"
-			write(t, filepath.Join(desktop, f.b.slug()), []byte("ELF "+stampFor(other)))
+			write(t, filepath.Join(desktop, f.b.slug()), []byte("ELF "+stampFor(other, KindDesktop)))
 		},
 		"desktop not stamped": func(desktop string, f *fixture) {
 			write(t, filepath.Join(desktop, f.b.slug()), []byte("ELF"))
@@ -404,10 +462,10 @@ func fat(slices ...[]byte) []byte {
 
 func TestStampsAndUniversalSlices(t *testing.T) {
 	b := build{Version: "1.0.0", Commit: testCommit, Identity: "stage"}
-	arm := machO(0x0100000c, "arm "+stampFor(b))
-	amd := machO(0x01000007, "amd "+stampFor(b))
+	arm := machO(0x0100000c, "arm "+stampFor(b, KindCLI))
+	amd := machO(0x01000007, "amd "+stampFor(b, KindCLI))
 	u := fat(arm, amd)
-	if err := checkStamp(u, b); err != nil {
+	if err := checkStamp(u, b, KindCLI); err != nil {
 		t.Fatalf("universal stamp: %v", err)
 	}
 	if err := checkUniversalCLI(u, map[string][]byte{"darwin-arm64": arm, "darwin-amd64": amd}); err != nil {
@@ -418,13 +476,13 @@ func TestStampsAndUniversalSlices(t *testing.T) {
 	}
 	other := b
 	other.Commit = strings.Repeat("f", 40)
-	if err := checkStamp(fat(arm, machO(0x01000007, stampFor(other))), b); err == nil {
+	if err := checkStamp(fat(arm, machO(0x01000007, stampFor(other, KindCLI))), b, KindCLI); err == nil {
 		t.Fatal("a slice with another commit was accepted")
 	}
-	if err := checkStamp([]byte("no stamp"), b); err == nil {
+	if err := checkStamp([]byte("no stamp"), b, KindCLI); err == nil {
 		t.Fatal("an unstamped binary was accepted")
 	}
-	if err := checkStamp([]byte(stampFor(b)+stampFor(other)), b); err == nil {
+	if err := checkStamp([]byte(stampFor(b, KindCLI)+stampFor(other, KindCLI)), b, KindCLI); err == nil {
 		t.Fatal("two stamps accepted")
 	}
 }

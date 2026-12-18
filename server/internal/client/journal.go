@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-func journalPath(owner db.JournalOwner) (string, error) {
+func journalPath(owner contract.JournalOwner) (string, error) {
 	if (owner.TaskID == nil) == (owner.TreeID == nil) {
 		return "", errors.New("exactly one taskId or treeId is required")
 	}
@@ -26,8 +26,8 @@ func journalPath(owner db.JournalOwner) (string, error) {
 }
 
 // ReadJournal reads previews; GetJournalEntry returns complete text.
-func (c *Client) ReadJournal(ctx context.Context, owner db.JournalOwner, query db.JournalQuery) (db.JournalPage, error) {
-	var out db.JournalPage
+func (c *Client) ReadJournal(ctx context.Context, owner contract.JournalOwner, query contract.JournalQuery) (contract.JournalPage, error) {
+	var out contract.JournalPage
 	path, err := journalPath(owner)
 	if err != nil {
 		return out, err
@@ -54,8 +54,8 @@ func (c *Client) ReadJournal(ctx context.Context, owner db.JournalOwner, query d
 	return out, err
 }
 
-func (c *Client) GetJournalEntry(ctx context.Context, id int64) (db.JournalEntry, error) {
-	var out db.JournalEntry
+func (c *Client) GetJournalEntry(ctx context.Context, id int64) (contract.JournalEntry, error) {
+	var out contract.JournalEntry
 	if id <= 0 {
 		return out, errors.New("journal entry id must be positive")
 	}
@@ -63,8 +63,8 @@ func (c *Client) GetJournalEntry(ctx context.Context, id int64) (db.JournalEntry
 	return out, err
 }
 
-func (c *Client) AppendNote(ctx context.Context, owner db.JournalOwner, in db.AppendNoteInput) (db.JournalEntry, error) {
-	var out db.JournalEntry
+func (c *Client) AppendNote(ctx context.Context, owner contract.JournalOwner, in contract.AppendNoteInput) (contract.JournalEntry, error) {
+	var out contract.JournalEntry
 	path, err := journalPath(owner)
 	if err != nil {
 		return out, err

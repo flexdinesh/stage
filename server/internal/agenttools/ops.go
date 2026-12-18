@@ -19,7 +19,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -58,8 +58,8 @@ func (o *Ops) cli() string {
 
 // CallerArgs override the environment's caller.
 type CallerArgs struct {
-	CallerSession *db.SessionRef `json:"callerSession,omitempty" jsonschema:"your session: the Stage connectionId of your harness and your externalSessionId there (your launch instructions say where to find them)"`
-	Cwd           string         `json:"cwd,omitempty" jsonschema:"your working directory for context only; never used to infer a project"`
+	CallerSession *contract.SessionRef `json:"callerSession,omitempty" jsonschema:"your session: the Stage connectionId of your harness and your externalSessionId there (your launch instructions say where to find them)"`
+	Cwd           string               `json:"cwd,omitempty" jsonschema:"your working directory for context only; never used to infer a project"`
 }
 
 // claimKey holds the per-call transport claim (harness request metadata or
@@ -69,7 +69,7 @@ type claimKey struct{}
 // CallerSession is the caller session this process resolves with no
 // per-call arguments (STAGE_CALLER_SESSION, then the harness variable), or
 // nil: the CLI names it to the server's own MCP endpoint.
-func (o *Ops) CallerSession(ctx context.Context) (*db.SessionRef, error) {
+func (o *Ops) CallerSession(ctx context.Context) (*contract.SessionRef, error) {
 	c, err := o.caller(ctx, CallerArgs{})
 	return c.Session, err
 }
@@ -88,7 +88,7 @@ func (o *Ops) detectCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, 
 // resolveCaller is the caller and, when the harness session variable
 // decided it (or failed to), what that variable told.
 func (o *Ops) resolveCaller(ctx context.Context, a CallerArgs) (agentctx.Caller, harnessCaller, error) {
-	claim, _ := ctx.Value(claimKey{}).(*db.SessionRef)
+	claim, _ := ctx.Value(claimKey{}).(*contract.SessionRef)
 	c, err := o.Caller.Resolve(a.CallerSession, a.Cwd, claim)
 	if err != nil || c.Session != nil {
 		return c, harnessCaller{}, err
@@ -107,13 +107,13 @@ func (o *Ops) resolveCaller(ctx context.Context, a CallerArgs) (agentctx.Caller,
 // else, when the harness session variable is set but its harness has no
 // Stage connection here, that harness's name and the session id (ADR 0016
 // "Reporters, sessions and evidence").
-func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *ReporterArg) (agentctx.Caller, *db.Reporter, error) {
+func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *ReporterArg) (agentctx.Caller, *contract.Reporter, error) {
 	c, h, err := o.resolveCaller(ctx, a)
 	if err != nil {
 		return c, nil, err
 	}
 	if given != nil {
-		r := db.Reporter(*given)
+		r := contract.Reporter(*given)
 		return c, &r, nil
 	}
 	if c.Session == nil {
@@ -125,13 +125,13 @@ func (o *Ops) reportingCaller(ctx context.Context, a CallerArgs, given *Reporter
 // harnessCaller is the caller derived from a harness's session variable,
 // or why none was (warning).
 type harnessCaller struct {
-	session  *db.SessionRef
+	session  *contract.SessionRef
 	source   string
 	warning  string
 	detected bool
 	// unconnected: the winning variable's harness has no connection on
 	// this machine; its name and the session id stand in as the reporter.
-	unconnected *db.Reporter
+	unconnected *contract.Reporter
 }
 
 // fromHarnessEnv derives the caller from the harness session variable set
@@ -197,12 +197,12 @@ func (o *Ops) fromHarnessEnv(ctx context.Context) (harnessCaller, error) {
 	var apiErr *client.Error
 	if errors.As(err, &apiErr) && apiErr.Status == 404 {
 		return harnessCaller{detected: true, warning: fmt.Sprintf("%s is set but there is %s", w.env, apiErr.Msg),
-			unconnected: &db.Reporter{Label: w.id, Harness: w.name}}, nil
+			unconnected: &contract.Reporter{Label: w.id, Harness: w.name}}, nil
 	}
 	if err != nil {
 		return harnessCaller{}, err
 	}
-	h := harnessCaller{session: &db.SessionRef{ConnectionID: c.ID, ExternalSessionID: w.id}, source: w.env, detected: true}
+	h := harnessCaller{session: &contract.SessionRef{ConnectionID: c.ID, ExternalSessionID: w.id}, source: w.env, detected: true}
 	o.harnessCaller = &h
 	return h, nil
 }
@@ -259,11 +259,11 @@ type IDArgs struct {
 
 // ContextOut is get_context.
 type ContextOut struct {
-	Session       *db.SessionRef `json:"session"`
-	Cwd           string         `json:"cwd"`
-	Project       *db.Project    `json:"project"`
-	ProjectSource string         `json:"projectSource"` // session | "" (unresolved)
-	ProjectError  string         `json:"projectError,omitempty"`
+	Session       *contract.SessionRef `json:"session"`
+	Cwd           string               `json:"cwd"`
+	Project       *contract.Project    `json:"project"`
+	ProjectSource string               `json:"projectSource"` // session | "" (unresolved)
+	ProjectError  string               `json:"projectError,omitempty"`
 	// CallerTaskID: the stage task that owns the caller's session.
 	CallerTaskID *int64  `json:"callerTaskId"`
 	BindingID    *int64  `json:"bindingId"`
@@ -323,7 +323,7 @@ func (o *Ops) Context(ctx context.Context, a CallerArgs) (ContextOut, error) {
 
 // ProjectsOut is list_projects.
 type ProjectsOut struct {
-	Connections []db.ConnectionSummary `json:"connections"`
+	Connections []contract.ConnectionSummary `json:"connections"`
 	client.ProjectSummaries
 }
 
@@ -341,9 +341,9 @@ func (o *Ops) ListProjects(ctx context.Context, a ListProjectsArgs) (ProjectsOut
 	if err != nil {
 		return ProjectsOut{}, err
 	}
-	connections := make([]db.ConnectionSummary, 0, len(cs))
+	connections := make([]contract.ConnectionSummary, 0, len(cs))
 	for _, c := range cs {
-		connections = append(connections, db.SummarizeConnection(c, ""))
+		connections = append(connections, contract.SummarizeConnection(c, ""))
 	}
 	return ProjectsOut{ProjectSummaries: ps, Connections: connections}, nil
 }
@@ -409,10 +409,10 @@ type ImageInput struct {
 
 // decode validates the image as POST /api/uploads would.
 func (in ImageInput) decode() (string, []byte, error) {
-	if !slices.Contains(db.AttachmentMimeTypes, in.MimeType) {
-		return "", nil, fmt.Errorf("unsupported image mimeType %q (want %s)", in.MimeType, strings.Join(db.AttachmentMimeTypes, ", "))
+	if !slices.Contains(contract.AttachmentMimeTypes, in.MimeType) {
+		return "", nil, fmt.Errorf("unsupported image mimeType %q (want %s)", in.MimeType, strings.Join(contract.AttachmentMimeTypes, ", "))
 	}
-	if len(in.Data) > base64.StdEncoding.EncodedLen(db.MaxAttachmentBytes) {
+	if len(in.Data) > base64.StdEncoding.EncodedLen(contract.MaxAttachmentBytes) {
 		return "", nil, errors.New("image is larger than 10 MB")
 	}
 	data, err := base64.StdEncoding.DecodeString(in.Data)
@@ -422,7 +422,7 @@ func (in ImageInput) decode() (string, []byte, error) {
 	if len(data) == 0 {
 		return "", nil, errors.New("image is empty")
 	}
-	if len(data) > db.MaxAttachmentBytes {
+	if len(data) > contract.MaxAttachmentBytes {
 		return "", nil, errors.New("image is larger than 10 MB")
 	}
 	if got := http.DetectContentType(data); got != in.MimeType {
@@ -453,8 +453,8 @@ func strPtr(s string) *string {
 }
 
 // runBy parses stage | agent ("" = omitted).
-func runBy(s string) (*db.RunBy, error) {
-	v := db.RunBy(strings.TrimSpace(s))
+func runBy(s string) (*contract.RunBy, error) {
+	v := contract.RunBy(strings.TrimSpace(s))
 	if v == "" {
 		return nil, nil
 	}
@@ -466,7 +466,7 @@ func runBy(s string) (*db.RunBy, error) {
 
 // parsedReview is a review argument: review nil = omitted (or inherit).
 type parsedReview struct {
-	review  *db.Review
+	review  *contract.Review
 	inherit bool
 }
 
@@ -478,7 +478,7 @@ func review(s string) (parsedReview, error) {
 	case "inherit":
 		return parsedReview{inherit: true}, nil
 	default:
-		r := db.Review(v)
+		r := contract.Review(v)
 		if !r.Valid() {
 			return parsedReview{}, fmt.Errorf("invalid review %q (want optional|required|inherit)", v)
 		}
@@ -493,8 +493,8 @@ func (o *Ops) uploadImages(ctx context.Context, paths []string, images []ImageIn
 	if len(paths) == 0 && len(images) == 0 {
 		return nil, nil
 	}
-	if kept+len(paths)+len(images) > db.MaxTaskAttachments {
-		return nil, fmt.Errorf("at most %d images", db.MaxTaskAttachments)
+	if kept+len(paths)+len(images) > contract.MaxTaskAttachments {
+		return nil, fmt.Errorf("at most %d images", contract.MaxTaskAttachments)
 	}
 	if len(paths) > 0 && !o.LocalFiles {
 		return nil, errors.New("imagePaths needs local file access: use images (inline base64), the stdio MCP server (`stage mcp`) or the CLI")
@@ -626,25 +626,25 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 
 // TaskRow is a compact task for lists.
 type TaskRow struct {
-	ConnectionID *int64       `json:"connectionId"` // null: no harness yet
-	WorkspaceID  string       `json:"workspaceId,omitempty"`
-	ID           int64        `json:"id"`
-	Title        string       `json:"title"`
-	State        db.TaskState `json:"state"`
+	ConnectionID *int64             `json:"connectionId"` // null: no harness yet
+	WorkspaceID  string             `json:"workspaceId,omitempty"`
+	ID           int64              `json:"id"`
+	Title        string             `json:"title"`
+	State        contract.TaskState `json:"state"`
 	// Status is the task's one status (ADR 0031): backlog, running,
 	// needs_input, to_review, failed, completed or closed.
-	Status            db.TaskStatus `json:"status"`
-	ProjectID         int64         `json:"projectId"`
-	Project           string        `json:"project"`
-	ExternalSessionID *string       `json:"externalSessionId,omitempty"`
-	TreeID            *int64        `json:"treeId,omitempty"`
-	Needs             []int64       `json:"needs,omitempty"`
+	Status            contract.TaskStatus `json:"status"`
+	ProjectID         int64               `json:"projectId"`
+	Project           string              `json:"project"`
+	ExternalSessionID *string             `json:"externalSessionId,omitempty"`
+	TreeID            *int64              `json:"treeId,omitempty"`
+	Needs             []int64             `json:"needs,omitempty"`
 	// Readiness: blocked | ready for a backlog tree member, ready for a
 	// standalone backlog task run by agent.
-	Readiness  *db.Readiness  `json:"readiness,omitempty"`
-	TreeStatus *db.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | completed | closed)
-	Archived   bool           `json:"archived,omitempty"`
-	ScheduleID *int64         `json:"scheduleId,omitempty"`
+	Readiness  *contract.Readiness  `json:"readiness,omitempty"`
+	TreeStatus *contract.TreeStatus `json:"treeStatus,omitempty"` // its tree's status (open | completed | closed)
+	Archived   bool                 `json:"archived,omitempty"`
+	ScheduleID *int64               `json:"scheduleId,omitempty"`
 	// LastWordPreview is the session's latest assistant reply, one plain
 	// line (get_task has the full finalReply).
 	LastWordPreview *string   `json:"lastWordPreview,omitempty"`
@@ -679,17 +679,17 @@ func taskRow(t client.Task) TaskRow {
 
 // ListTasksArgs is list_tasks.
 type ListTasksArgs struct {
-	OriginSession *db.SessionRef `json:"originSession,omitempty"`
-	Project       string         `json:"project,omitempty" jsonschema:"project id or title; omitted = all projects"`
-	States        []string       `json:"states,omitempty" jsonschema:"backlog|launching|running|needs_input|done|failed|interrupted|cancelled"`
-	Query         string         `json:"query,omitempty" jsonschema:"substring of title or prompt"`
-	ScheduleID    *int64         `json:"scheduleId,omitempty" jsonschema:"only tasks this schedule spawned"`
-	From          string         `json:"from,omitempty" jsonschema:"createdAt >= from: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	To            string         `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	CompletedFrom string         `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
-	Finished      string         `json:"finished,omitempty" jsonschema:"false (default: open tasks only) | true (archived, or in a completed, closed or archived tree) | all"`
-	Readiness     string         `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
-	Limit         int            `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
+	OriginSession *contract.SessionRef `json:"originSession,omitempty"`
+	Project       string               `json:"project,omitempty" jsonschema:"project id or title; omitted = all projects"`
+	States        []string             `json:"states,omitempty" jsonschema:"backlog|launching|running|needs_input|done|failed|interrupted|cancelled"`
+	Query         string               `json:"query,omitempty" jsonschema:"substring of title or prompt"`
+	ScheduleID    *int64               `json:"scheduleId,omitempty" jsonschema:"only tasks this schedule spawned"`
+	From          string               `json:"from,omitempty" jsonschema:"createdAt >= from: ISO date or RFC 3339 datetime (no zone = UTC)"`
+	To            string               `json:"to,omitempty" jsonschema:"createdAt < to: ISO date or RFC 3339 datetime (no zone = UTC)"`
+	CompletedFrom string               `json:"completedFrom,omitempty" jsonschema:"completedAt (user acceptance) >= completedFrom: ISO date or RFC 3339 datetime (no zone = UTC)"`
+	Finished      string               `json:"finished,omitempty" jsonschema:"false (default: open tasks only) | true (archived, or in a completed, closed or archived tree) | all"`
+	Readiness     string               `json:"readiness,omitempty" jsonschema:"ready | blocked: backlog tasks with this readiness (list_ready lists only work you may take)"`
+	Limit         int                  `json:"limit,omitempty" jsonschema:"max rows (default 50)"`
 }
 
 // TasksOut is list_tasks.
@@ -700,7 +700,7 @@ type TasksOut struct {
 
 func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) {
 	if slices.Contains(a.States, "settled") {
-		return TasksOut{}, db.Invalid("state settled was removed in API v9; use state done (completedAt marks acceptance)")
+		return TasksOut{}, contract.Invalid("state settled was removed in API v9; use state done (completedAt marks acceptance)")
 	}
 	var q client.TaskQuery
 	if a.Project != "" {
@@ -731,7 +731,7 @@ func (o *Ops) ListTasks(ctx context.Context, a ListTasksArgs) (TasksOut, error) 
 		return TasksOut{}, fmt.Errorf("invalid finished %q (want false|true|all)", a.Finished)
 	}
 	switch a.Readiness {
-	case "", string(db.ReadinessReady), string(db.ReadinessBlocked):
+	case "", string(contract.ReadinessReady), string(contract.ReadinessBlocked):
 		q.Readiness = a.Readiness
 	default:
 		return TasksOut{}, fmt.Errorf("invalid readiness %q (want ready|blocked)", a.Readiness)
@@ -814,10 +814,10 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 		return client.Task{}, errors.New("claim: use CreateClaimedTask")
 	}
 	if a.Exclusive != nil {
-		return client.Task{}, db.Invalid("exclusive applies to a claim: send it with claim: true")
+		return client.Task{}, contract.Invalid("exclusive applies to a claim: send it with claim: true")
 	}
 	if a.Reporter != nil {
-		return client.Task{}, db.Invalid("reporter applies to a claim: send it with claim: true")
+		return client.Task{}, contract.Invalid("reporter applies to a claim: send it with claim: true")
 	}
 	in, err := o.createTask(ctx, a, c)
 	if err != nil {
@@ -830,7 +830,7 @@ func (o *Ops) CreateTask(ctx context.Context, a CreateTaskArgs) (client.Task, er
 // claimed for the caller in one call (ADR 0022).
 func (o *Ops) CreateClaimedTask(ctx context.Context, a CreateTaskArgs) (client.TaskClaim, error) {
 	if a.Start {
-		return client.TaskClaim{}, db.Invalid("a claimed task cannot also start: the caller runs it")
+		return client.TaskClaim{}, contract.Invalid("a claimed task cannot also start: the caller runs it")
 	}
 	c, reporter, err := o.reportingCaller(ctx, a.CallerArgs, a.Reporter)
 	if err != nil {
@@ -878,13 +878,13 @@ func (o *Ops) createTask(ctx context.Context, a CreateTaskArgs, c agentctx.Calle
 // UpdateArgs are editable config fields (nil = unchanged). Outside backlog
 // only the title changes.
 type UpdateArgs struct {
-	ConnectionID    db.Optional[int64]       `json:"connectionId,omitzero" jsonschema:"destination connection from list_projects; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
-	WorkspaceID     db.Optional[string]      `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from list_projects; null clears the pin"`
-	ExecutionConfig db.Optional[ConfigInput] `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (list_models); null clears it (the harness defaults)"`
-	ID              int64                    `json:"id"`
-	Project         *string                  `json:"project,omitempty" jsonschema:"move to project (id or title)"`
-	Title           *string                  `json:"title,omitempty"`
-	Prompt          *string                  `json:"prompt,omitempty"`
+	ConnectionID    contract.Optional[int64]       `json:"connectionId,omitzero" jsonschema:"destination connection from list_projects; null removes the harness, its workspace and executionConfig (backlog any agent can claim; a schedule must be paused)"`
+	WorkspaceID     contract.Optional[string]      `json:"workspaceId,omitzero" jsonschema:"exact destination workspace from list_projects; null clears the pin"`
+	ExecutionConfig contract.Optional[ConfigInput] `json:"executionConfig,omitzero" jsonschema:"replaces the stored model, options, permission and mode (list_models); null clears it (the harness defaults)"`
+	ID              int64                          `json:"id"`
+	Project         *string                        `json:"project,omitempty" jsonschema:"move to project (id or title)"`
+	Title           *string                        `json:"title,omitempty"`
+	Prompt          *string                        `json:"prompt,omitempty"`
 	// Images: the result is attachmentIds (else the current images) then
 	// imagePaths then images, sent as the exact set (PATCH attachmentIds).
 	AttachmentIDs *[]int64     `json:"attachmentIds,omitempty" jsonschema:"the exact images to keep: ids from the current attachments (get_task or get_schedule) or staged uploads; current images not listed are deleted; [] removes all. Omitted keeps the current images"`
@@ -894,7 +894,7 @@ type UpdateArgs struct {
 
 // imagePatch is the attachmentIds a's image fields send (set=false: none);
 // current reads the stored images when attachmentIds is omitted.
-func (o *Ops) imagePatch(ctx context.Context, a UpdateArgs, current func() ([]db.Attachment, error)) ([]int64, bool, error) {
+func (o *Ops) imagePatch(ctx context.Context, a UpdateArgs, current func() ([]contract.Attachment, error)) ([]int64, bool, error) {
 	if a.AttachmentIDs == nil && len(a.ImagePaths) == 0 && len(a.Images) == 0 {
 		return nil, false, nil
 	}
@@ -914,7 +914,7 @@ func (o *Ops) imagePatch(ctx context.Context, a UpdateArgs, current func() ([]db
 	return append(ids, added...), true, err
 }
 
-func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]db.Attachment, error)) (client.Patch, error) {
+func (o *Ops) configPatch(ctx context.Context, a UpdateArgs, current func() ([]contract.Attachment, error)) (client.Patch, error) {
 	p := client.Patch{}
 	if a.ConnectionID.Set {
 		p["connectionId"] = a.ConnectionID.Ptr()
@@ -965,7 +965,7 @@ type UpdateTaskArgs struct {
 }
 
 func (o *Ops) UpdateTask(ctx context.Context, a UpdateTaskArgs) (client.Task, error) {
-	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]db.Attachment, error) {
+	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]contract.Attachment, error) {
 		t, err := o.Client.Task(ctx, a.ID)
 		return t.Attachments, err
 	})
@@ -1025,7 +1025,7 @@ type CloseTaskArgs struct {
 }
 
 func (o *Ops) CloseTask(ctx context.Context, a CloseTaskArgs) (client.TaskClose, error) {
-	return o.Client.CloseTask(ctx, a.ID, db.CloseRequest{RequestID: a.RequestID, Reason: a.Reason})
+	return o.Client.CloseTask(ctx, a.ID, contract.CloseRequest{RequestID: a.RequestID, Reason: a.Reason})
 }
 
 func (o *Ops) StartTask(ctx context.Context, a IDArgs) (client.Task, error) {
@@ -1055,9 +1055,9 @@ type WaitOut struct {
 	Reached  bool        `json:"reached"`
 	TimedOut bool        `json:"timedOut"`
 	// Question: the waited-for question as last read (answer set once answered).
-	Question *db.AgentQuestion `json:"question,omitempty"`
+	Question *contract.AgentQuestion `json:"question,omitempty"`
 	// Messages: the user's messages newer than messageAfter, oldest first.
-	Messages []db.AgentMessage `json:"messages,omitempty"`
+	Messages []contract.AgentMessage `json:"messages,omitempty"`
 }
 
 var (
@@ -1069,20 +1069,20 @@ var (
 
 // inboxReached reports whether d's inbox has what a wait asks for, with
 // the waited-for question and the newer messages.
-func (a WaitTaskArgs) inboxReached(d client.TaskDetail) (bool, *db.AgentQuestion, []db.AgentMessage) {
+func (a WaitTaskArgs) inboxReached(d client.TaskDetail) (bool, *contract.AgentQuestion, []contract.AgentMessage) {
 	if d.AgentInbox == nil {
 		// No claim any more (released, or a new launch): nothing will come.
 		return true, nil, nil
 	}
 	reached := false
-	var question *db.AgentQuestion
+	var question *contract.AgentQuestion
 	for i := range d.AgentInbox.Questions {
 		if q := d.AgentInbox.Questions[i]; q.ID == a.Question {
 			question = &q
 			reached = !q.Pending()
 		}
 	}
-	var messages []db.AgentMessage
+	var messages []contract.AgentMessage
 	if a.MessageAfter != nil {
 		for _, m := range d.AgentInbox.Messages {
 			if m.ID > *a.MessageAfter {
@@ -1104,15 +1104,15 @@ func (o *Ops) WaitTask(ctx context.Context, a WaitTaskArgs) (WaitOut, error) {
 		}
 	}
 	if slices.Contains(until, "settled") {
-		return WaitOut{}, db.Invalid("until: settled was removed in API v9; wait for done")
+		return WaitOut{}, contract.Invalid("until: settled was removed in API v9; wait for done")
 	}
 	for _, state := range until {
-		if !db.TaskState(state).Valid() {
-			want := make([]string, len(db.TaskStates))
-			for i, s := range db.TaskStates {
+		if !contract.TaskState(state).Valid() {
+			want := make([]string, len(contract.TaskStates))
+			for i, s := range contract.TaskStates {
 				want[i] = string(s)
 			}
-			return WaitOut{}, db.Invalid("until: invalid state %q (want one of %s)", state, strings.Join(want, ", "))
+			return WaitOut{}, contract.Invalid("until: invalid state %q (want one of %s)", state, strings.Join(want, ", "))
 		}
 	}
 	timeout := time.Duration(a.TimeoutSeconds) * time.Second
@@ -1130,12 +1130,12 @@ func (o *Ops) WaitTask(ctx context.Context, a WaitTaskArgs) (WaitOut, error) {
 		if err != nil {
 			return WaitOut{}, err
 		}
-		got, question, messages := false, (*db.AgentQuestion)(nil), []db.AgentMessage(nil)
+		got, question, messages := false, (*contract.AgentQuestion)(nil), []contract.AgentMessage(nil)
 		if inbox {
 			got, question, messages = a.inboxReached(d)
 		}
 		if a.Question != 0 && question == nil && d.AgentInbox != nil {
-			return WaitOut{}, db.Invalid("question %d is not under task %d's agent claim", a.Question, a.ID)
+			return WaitOut{}, contract.Invalid("question %d is not under task %d's agent claim", a.Question, a.ID)
 		}
 		out := WaitOut{Task: d.Task, Question: question, Messages: messages}
 		if got || slices.Contains(until, string(d.State)) {
@@ -1164,7 +1164,7 @@ type ProjectArgs struct {
 
 // SchedulesOut is list_schedules.
 type SchedulesOut struct {
-	Schedules []db.Schedule `json:"schedules"`
+	Schedules []contract.Schedule `json:"schedules"`
 }
 
 // ListSchedulesArgs is list_schedules.
@@ -1201,21 +1201,21 @@ type CreateScheduleArgs struct {
 	RunBy  string `json:"runBy,omitempty" jsonschema:"stage (default: each fire spawns and launches a task on connectionId and workspaceId) | agent (each fire spawns a task run by agent for an agent to claim and report; no connection needed)"`
 }
 
-func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (db.Schedule, error) {
+func (o *Ops) CreateSchedule(ctx context.Context, a CreateScheduleArgs) (contract.Schedule, error) {
 	c, err := o.caller(ctx, a.CallerArgs)
 	if err != nil {
-		return db.Schedule{}, err
+		return contract.Schedule{}, err
 	}
 	by, err := runBy(a.RunBy)
 	if err != nil {
-		return db.Schedule{}, err
+		return contract.Schedule{}, err
 	}
 	// A schedule names a connection and workspace, or neither: run by agent,
 	// or paused while run by Stage.
-	agent := by != nil && *by == db.RunByAgent
+	agent := by != nil && *by == contract.RunByAgent
 	rc, err := o.resolveConfig(ctx, a.ConfigArgs, c, !a.Paused && !agent || a.ConnectionID != 0)
 	if err != nil {
-		return db.Schedule{}, err
+		return contract.Schedule{}, err
 	}
 	return o.Client.CreateSchedule(ctx, client.CreateSchedule{
 		ConnectionID: rc.connectionID, WorkspaceID: rc.workspaceID, ExecutionConfig: rc.config, ProjectID: rc.projectID, Title: a.Title, Prompt: a.Prompt,
@@ -1234,13 +1234,13 @@ type UpdateScheduleArgs struct {
 	RunBy  *string `json:"runBy,omitempty" jsonschema:"stage | agent; spawned tasks keep theirs. Switching to stage needs a connection and workspace, or paused: true"`
 }
 
-func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (db.Schedule, error) {
-	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]db.Attachment, error) {
+func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (contract.Schedule, error) {
+	p, err := o.configPatch(ctx, a.UpdateArgs, func() ([]contract.Attachment, error) {
 		sc, err := o.Client.Schedule(ctx, a.ID)
 		return sc.Attachments, err
 	})
 	if err != nil {
-		return db.Schedule{}, err
+		return contract.Schedule{}, err
 	}
 	if a.Notes != nil {
 		p["notes"] = *a.Notes
@@ -1257,10 +1257,10 @@ func (o *Ops) UpdateSchedule(ctx context.Context, a UpdateScheduleArgs) (db.Sche
 	if a.RunBy != nil {
 		by, err := runBy(*a.RunBy)
 		if err != nil {
-			return db.Schedule{}, err
+			return contract.Schedule{}, err
 		}
 		if by == nil {
-			return db.Schedule{}, errors.New("runBy must be stage or agent")
+			return contract.Schedule{}, errors.New("runBy must be stage or agent")
 		}
 		p["runBy"] = *by
 	}
@@ -1296,8 +1296,8 @@ func (o *Ops) PreviewSchedule(ctx context.Context, a PreviewArgs) (PreviewOut, e
 
 // RefArgs accepts one pasted reference or a connection-scoped session.
 type RefArgs struct {
-	Session *db.SessionRef `json:"session,omitempty" jsonschema:"explicit scoped session instead of ref"`
-	Ref     string         `json:"ref,omitempty" jsonschema:"what the user pasted: a stage task, tree, schedule, project, journal entry or session link (any host; markdown link ok), a harness session link, #<task id> or a session id with connectionId in session"`
+	Session *contract.SessionRef `json:"session,omitempty" jsonschema:"explicit scoped session instead of ref"`
+	Ref     string               `json:"ref,omitempty" jsonschema:"what the user pasted: a stage task, tree, schedule, project, journal entry or session link (any host; markdown link ok), a harness session link, #<task id> or a session id with connectionId in session"`
 }
 
 // RefOut is read_ref: the task, tree, schedule, project, journal entry and/or
@@ -1305,7 +1305,7 @@ type RefArgs struct {
 // launched); a session reference includes the task that owns it (if any); a
 // tree, schedule, project or journal reference carries only what it names.
 type RefOut struct {
-	SessionRef   *db.SessionRef         `json:"sessionRef,omitempty"`
+	SessionRef   *contract.SessionRef   `json:"sessionRef,omitempty"`
 	Links        execution.Links        `json:"links"`
 	SessionTitle string                 `json:"sessionTitle,omitempty"`
 	Kind         string                 `json:"kind"` // task | tree | schedule | project | journal | session
@@ -1313,8 +1313,8 @@ type RefOut struct {
 	Attempt      *int                   `json:"attempt,omitempty"`
 	Tree         *client.TreeDetail     `json:"tree,omitempty"`
 	Schedule     *client.ScheduleDetail `json:"schedule,omitempty"`
-	Project      *db.Project            `json:"project,omitempty"`
-	Entry        *db.JournalEntry       `json:"entry,omitempty"`
+	Project      *contract.Project      `json:"project,omitempty"`
+	Entry        *contract.JournalEntry `json:"entry,omitempty"`
 	Session      *client.SessionContext `json:"session"`
 	// Next: how to read the full conversation.
 	Next string `json:"next,omitempty"`

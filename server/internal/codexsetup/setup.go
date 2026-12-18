@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/codex"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -141,13 +141,13 @@ func (s *Service) Connect(ctx context.Context) (harness.Result, error) {
 	if err != nil {
 		client.Close()
 		s.fail(err)
-		return harness.Result{}, &db.ConflictError{Code: conflictCode(err), Msg: codex.Problem(err)}
+		return harness.Result{}, &contract.ConflictError{Code: conflictCode(err), Msg: codex.Problem(err)}
 	}
 	s.observe(p)
 	if !p.SignedIn() {
 		client.Close()
 		s.state, s.reason, s.details.Fix = StateSignedOut, signedOutReason, "codex login"
-		return harness.Result{}, &db.ConflictError{Code: CodeSignedOut, Msg: signedOutReason}
+		return harness.Result{}, &contract.ConflictError{Code: CodeSignedOut, Msg: signedOutReason}
 	}
 	binary := s.saved.Binary
 	res, err := machine.Connect(ctx, s.opts.Identity, s.opts.Install, codex.Kind, p.CodexHome, p.Label(), func(conn int64) execution.Adapter {

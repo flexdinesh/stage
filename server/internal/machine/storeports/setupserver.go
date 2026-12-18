@@ -1,4 +1,4 @@
-package remote
+package storeports
 
 import (
 	"context"
@@ -8,24 +8,24 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
 // ServeSetup answers worker setup calls through the authenticated machine's
 // ports. The modules define the allowed public settings. switched runs when
 // a connection is created or replaced and may be nil.
-func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePorts, switched func(machineID int64, sw db.Switch), modules []harness.Module) {
+func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) Ports, switched func(machineID int64, sw db.Switch), modules []harness.Module) {
 	validators := make(map[string]func(json.RawMessage) error, len(modules))
 	for _, mod := range modules {
 		validators[mod.Descriptor.Kind] = mod.ValidateSettings
 	}
 	initializing := []string{
-		KindSetupSnapshot, KindSettingsGet, KindStatusError, KindIdentityActive, KindIdentityActiveIdentity,
-		KindIdentitySet, KindIdentitySwitch,
+		remote.KindSetupSnapshot, remote.KindSettingsGet, remote.KindStatusError, remote.KindIdentityActive, remote.KindIdentityActiveIdentity,
+		remote.KindIdentitySet, remote.KindIdentitySwitch,
 	}
-	writes := []string{KindSettingsSave, KindStatusError, KindIdentitySet, KindIdentitySwitch}
-	handle := func(kind string, fn func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error)) {
+	writes := []string{remote.KindSettingsSave, remote.KindStatusError, remote.KindIdentitySet, remote.KindIdentitySwitch}
+	handle := func(kind string, fn func(ctx context.Context, p Ports, body json.RawMessage) (any, error)) {
 		register := hub.Handle
 		if slices.Contains(initializing, kind) {
 			register = hub.HandleInitialization
@@ -39,12 +39,12 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 			}
 			out, err := fn(ctx, p, env.Body)
 			if err != nil {
-				return nil, EncodeSetupError(err)
+				return nil, remote.EncodeSetupError(err)
 			}
 			return out, nil
 		})
 	}
-	settings := func(ctx context.Context, p machine.StorePorts, kind string) (json.RawMessage, error) {
+	settings := func(ctx context.Context, p Ports, kind string) (json.RawMessage, error) {
 		validate := validators[kind]
 		if validate == nil {
 			return nil, db.Invalid("unregistered harness %q", kind)
@@ -58,12 +58,12 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		}
 		return public, nil
 	}
-	handle(KindSetupSnapshot, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r SetupSnapshotRequest
+	handle(remote.KindSetupSnapshot, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.SetupSnapshotRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
-		out := make(SetupSnapshot, len(validators))
+		out := make(remote.SetupSnapshot, len(validators))
 		for _, kind := range r.Kinds {
 			if _, visited := out[kind]; visited {
 				continue
@@ -76,19 +76,19 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 			if err != nil {
 				return nil, err
 			}
-			out[kind] = SetupInputs{Settings: public, Connection: ActiveIdentityResult{ID: id, Identity: identity}}
+			out[kind] = remote.SetupInputs{Settings: public, Connection: remote.ActiveIdentityResult{ID: id, Identity: identity}}
 		}
 		return out, nil
 	})
-	handle(KindSettingsGet, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r KindRequest
+	handle(remote.KindSettingsGet, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.KindRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
 		return settings(ctx, p, r.Kind)
 	})
-	handle(KindSettingsSave, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r SettingsRequest
+	handle(remote.KindSettingsSave, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.SettingsRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
@@ -99,36 +99,36 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		if err := validate(r.Patch); err != nil {
 			return nil, db.Invalid("invalid settings for %s: %s", r.Kind, err)
 		}
-		return Empty{}, p.Settings().Save(ctx, r.Kind, r.Patch)
+		return remote.Empty{}, p.Settings().Save(ctx, r.Kind, r.Patch)
 	})
-	handle(KindStatusError, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r StatusErrorRequest
+	handle(remote.KindStatusError, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.StatusErrorRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
 		if _, ok := validators[r.Kind]; !ok {
 			return nil, db.Invalid("unregistered harness %q", r.Kind)
 		}
-		return Empty{}, p.SetLastError(ctx, r.Kind, r.Message)
+		return remote.Empty{}, p.SetLastError(ctx, r.Kind, r.Message)
 	})
-	handle(KindIdentityActive, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r KindRequest
+	handle(remote.KindIdentityActive, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.KindRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
 		id, err := p.Active(ctx, r.Kind)
-		return IDResult{ID: id}, err
+		return remote.IDResult{ID: id}, err
 	})
-	handle(KindIdentityActiveIdentity, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r KindRequest
+	handle(remote.KindIdentityActiveIdentity, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.KindRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
 		id, identity, err := p.ActiveIdentity(ctx, r.Kind)
-		return ActiveIdentityResult{ID: id, Identity: identity}, err
+		return remote.ActiveIdentityResult{ID: id, Identity: identity}, err
 	})
-	handle(KindIdentitySwitch, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r SwitchRequest
+	handle(remote.KindIdentitySwitch, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.SwitchRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
@@ -144,25 +144,25 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		if switched != nil && sw.Old != sw.New {
 			switched(p.Machine(), sw)
 		}
-		return SwitchOf(sw), nil
+		return remote.SwitchOf(sw), nil
 	})
-	handle(KindIdentityExists, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r ConnectionRequest
+	handle(remote.KindIdentityExists, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.ConnectionRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
 		exists, err := p.ConnectionExists(ctx, r.ID)
-		return ConnectionExistsResult{Exists: exists}, err
+		return remote.ConnectionExistsResult{Exists: exists}, err
 	})
-	handle(KindIdentitySet, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r IdentityRequest
+	handle(remote.KindIdentitySet, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.IdentityRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
-		return Empty{}, p.SetConnectionIdentity(ctx, r.ID, r.Identity, r.Label)
+		return remote.Empty{}, p.SetConnectionIdentity(ctx, r.ID, r.Identity, r.Label)
 	})
-	handle(KindIdentityRetired, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r KindRequest
+	handle(remote.KindIdentityRetired, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.KindRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
@@ -170,10 +170,10 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		if ids == nil {
 			ids = []int64{}
 		}
-		return IDsResult{IDs: ids}, err
+		return remote.IDsResult{IDs: ids}, err
 	})
-	handle(KindIdentityEvidence, func(ctx context.Context, p machine.StorePorts, body json.RawMessage) (any, error) {
-		var r ConnectionRequest
+	handle(remote.KindIdentityEvidence, func(ctx context.Context, p Ports, body json.RawMessage) (any, error) {
+		var r remote.ConnectionRequest
 		if err := decodeBody(body, &r); err != nil {
 			return nil, err
 		}
@@ -181,11 +181,11 @@ func ServeSetup(hub *workerchan.Hub, ports func(machineID int64) machine.StorePo
 		if bindings == nil {
 			bindings = []harness.WorkspaceEvidence{}
 		}
-		return Evidence{Bindings: bindings, Observations: observations, Unknown: unknown}, err
+		return remote.Evidence{Bindings: bindings, Observations: observations, Unknown: unknown}, err
 	})
 }
 
-func own(ctx context.Context, p machine.StorePorts, id int64) error {
+func own(ctx context.Context, p Ports, id int64) error {
 	exists, err := p.ConnectionExists(ctx, id)
 	if err != nil {
 		return err

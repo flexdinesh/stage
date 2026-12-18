@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/flexdinesh/stage/server/internal/claudecode"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
 
@@ -28,11 +28,11 @@ func loadSettings(ctx context.Context, settings harness.Settings) (SetupSettings
 
 func decodeSettings(raw json.RawMessage) (SetupSettings, error) {
 	var settings *SetupSettings
-	if err := db.DecodeStrict(raw, &settings); err != nil {
+	if err := contract.DecodeStrict(raw, &settings); err != nil {
 		return SetupSettings{}, err
 	}
 	if settings == nil {
-		return SetupSettings{}, db.Invalid("settings must be a JSON object")
+		return SetupSettings{}, contract.Invalid("settings must be a JSON object")
 	}
 	return *settings, nil
 }

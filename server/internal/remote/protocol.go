@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -250,7 +250,7 @@ func decodeError(err error) error {
 	case CodeNotHosted:
 		return fmt.Errorf("%w: %s", execution.ErrUnavailable, re.Message)
 	case CodeUnsupported, workerchan.CodeOperationUnavailable, workerchan.CodeUnknownKind:
-		return &db.ConflictError{Code: workerchan.CodeOperationUnavailable, Msg: re.Message}
+		return &contract.ConflictError{Code: workerchan.CodeOperationUnavailable, Msg: re.Message}
 	}
 	return err
 }

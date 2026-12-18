@@ -1,4 +1,4 @@
-package observe
+package sampling
 
 import (
 	"context"
@@ -82,7 +82,8 @@ func (r *Runner) Run(ctx context.Context) {
 	r.mu.Unlock()
 }
 
-func sameWatchConnection(a, b WatchConnection) bool {
+// SameWatchConnection compares the complete set of sessions and attention flags to observe.
+func SameWatchConnection(a, b WatchConnection) bool {
 	return a.ID == b.ID && a.Attention == b.Attention && slices.Equal(a.Sessions, b.Sessions)
 }
 
@@ -94,7 +95,7 @@ func (r *Runner) Replace(watch Watch) bool {
 	newEpoch := r.watch == nil || r.watch.Epoch != watch.Epoch
 	if !newEpoch && watch.Generation <= r.watch.Generation {
 		return watch.Generation == r.watch.Generation && r.watch.Resample == watch.Resample &&
-			slices.EqualFunc(r.watch.Connections, watch.Connections, sameWatchConnection)
+			slices.EqualFunc(r.watch.Connections, watch.Connections, SameWatchConnection)
 	}
 	watch.Connections = slices.Clone(watch.Connections)
 	for i := range watch.Connections {
@@ -168,7 +169,7 @@ func (r *Runner) reconcile(entries []WatchConnection, newEpoch, resample bool) {
 	}
 	for id, worker := range r.workers {
 		entry, keep := desired[id]
-		if keep && !newEpoch && !resample && sameWatchConnection(worker.entry, entry) {
+		if keep && !newEpoch && !resample && SameWatchConnection(worker.entry, entry) {
 			delete(desired, id)
 			continue
 		}

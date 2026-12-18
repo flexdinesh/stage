@@ -1,4 +1,4 @@
-package cli
+package workercli
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -27,7 +28,7 @@ const (
 // devScript is the Stage Dev installer a dev update runs at its target.
 const devScript = "scripts/install-dev.sh"
 
-func (e Env) commits(ctx context.Context, d install.Deps) install.Commits {
+func commits(ctx context.Context, e cli.Env, d install.Deps) install.Commits {
 	if e.Commits != nil {
 		return e.Commits
 	}
@@ -36,10 +37,10 @@ func (e Env) commits(ctx context.Context, d install.Deps) install.Commits {
 
 // workerBuild is this worker's build and whether it can update itself
 // when the main server asks (worker.Updater.Build).
-func workerBuild(env Env, managed bool) workerchan.Build {
+func workerBuild(env cli.Env, managed bool) workerchan.Build {
 	b := workerchan.Build{Identity: buildinfo.Identity, Version: buildinfo.Version, Commit: buildinfo.Revision(), Channel: workerchan.ChannelOf(buildinfo.Version)}
-	rec := install.Lookup(env.installDeps(), env.Executable)
-	if rec == nil {
+	rec := install.Lookup(env.InstallDeps(), env.Executable)
+	if rec == nil || rec.Mode != install.ModeWorker {
 		b.Reason = "This worker's stage binary was not installed by the Stage installer: update it the way it was installed."
 		return b
 	}
@@ -62,7 +63,7 @@ func workerBuild(env Env, managed bool) workerchan.Build {
 
 // workerUpdater is what `stage worker run` serves for
 // workerchan.KindWorkerUpdate: it starts `stage worker update` detached.
-func workerUpdater(env Env, configPath string, managed bool) *worker.Updater {
+func workerUpdater(env cli.Env, configPath string, managed bool) *worker.Updater {
 	return &worker.Updater{
 		Build: func() workerchan.Build { return workerBuild(env, managed) },
 		Start: func(_ context.Context, req workerchan.UpdateRequest) error {
@@ -81,29 +82,29 @@ func workerUpdater(env Env, configPath string, managed bool) *worker.Updater {
 // record the run in the worker dir's update.json, which the worker
 // reports to the main server. detached: started by the worker for the
 // main server (its output is update.log).
-func runWorkerUpdate(ctx context.Context, env Env, configPath, to string, check, detached bool) error {
+func runWorkerUpdate(ctx context.Context, env cli.Env, configPath, to string, check, detached bool) error {
 	if _, err := worker.LoadConfig(configPath); err != nil {
 		return err
 	}
 	dir := worker.Dir(configPath)
-	d := env.installDeps()
+	d := env.InstallDeps()
 	rec := install.Lookup(d, env.Executable)
-	if rec == nil {
-		return printInstall(env, false, installErr(fmt.Errorf("this stage (%s) was not installed by the Stage installer: update it the way it was installed", env.Executable)))
+	if rec == nil || rec.Mode != install.ModeWorker {
+		return env.InstallFailure(fmt.Errorf("this stage (%s) was not installed by the Stage installer: update it the way it was installed", env.Executable))
 	}
 	if cur, err := worker.ReadUpdate(dir); err == nil && cur != nil && cur.State == workerchan.UpdateRunning && cur.PID != 0 && cur.PID != os.Getpid() {
 		fmt.Fprintf(env.Stderr, "an update to %s is already running (pid %d)\n", cur.Target, cur.PID)
-		return exitError{exitBusy}
+		return cli.ExitError{Code: exitBusy}
 	}
 	if to == "" {
 		var err error
 		if rec.Channel == workerchan.ChannelDev {
-			to, err = env.commits(ctx, d).Head(ctx, "main")
+			to, err = commits(ctx, env, d).Head(ctx, "main")
 		} else {
-			to, err = env.releases(ctx, d).Latest(ctx)
+			to, err = env.ReleaseSource(ctx, d).Latest(ctx)
 		}
 		if err != nil {
-			return printInstall(env, false, installErr(err))
+			return env.InstallFailure(err)
 		}
 	}
 	if !workerchan.ValidTarget(rec.Channel, to) {
@@ -111,7 +112,7 @@ func runWorkerUpdate(ctx context.Context, env Env, configPath, to string, check,
 		if rec.Channel == workerchan.ChannelDev {
 			want = "a full 40-hex commit of main"
 		}
-		return usagef("worker update: --to %q: this %s installation takes %s", to, rec.Channel, want)
+		return cli.Usagef("worker update: --to %q: this %s installation takes %s", to, rec.Channel, want)
 	}
 	r := workerchan.UpdateRecord{Target: to, Channel: rec.Channel, State: workerchan.UpdateRunning, Check: check, StartedAt: time.Now().UTC(), PID: os.Getpid()}
 	if err := worker.WriteUpdate(dir, r); err != nil {
@@ -122,7 +123,7 @@ func runWorkerUpdate(ctx context.Context, env Env, configPath, to string, check,
 		err = runDevUpdate(ctx, env, d, rec, to, check)
 	} else {
 		args := []string{"--version", to}
-		err = runUpdate(ctx, env, args)
+		err = cli.RunUpdate(ctx, env, args)
 	}
 	code := exitCodeOf(err)
 	done := time.Now().UTC()
@@ -149,20 +150,17 @@ func runWorkerUpdate(ctx context.Context, env Env, configPath, to string, check,
 
 // runDevUpdate runs install-dev.sh at sha (fetched from GitHub, outside
 // any checkout so it builds from its cache clone) for sha in rec's mode.
-func runDevUpdate(ctx context.Context, env Env, d install.Deps, rec *install.Record, sha string, check bool) error {
+func runDevUpdate(ctx context.Context, env cli.Env, d install.Deps, rec *install.Record, sha string, check bool) error {
 	tmp, err := os.MkdirTemp("", "stage-worker-update-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
 	script := filepath.Join(tmp, "install-dev.sh")
-	if err := env.commits(ctx, d).FetchFile(ctx, sha, devScript, script, 1<<20); err != nil {
-		return printInstall(env, false, installErr(err))
+	if err := commits(ctx, env, d).FetchFile(ctx, sha, devScript, script, 1<<20); err != nil {
+		return env.InstallFailure(err)
 	}
-	args := []string{script}
-	if rec.Mode == install.ModeHeadless {
-		args = append(args, "--headless")
-	}
+	args := []string{script, "--worker"}
 	if rec.CLIName != "" && rec.CLIName != rec.Identity {
 		args = append(args, "--cli-name", rec.CLIName)
 	}
@@ -178,13 +176,13 @@ func runDevUpdate(ctx context.Context, env Env, d install.Deps, rec *install.Rec
 
 // exitCodeOf is the process exit code err stands for.
 func exitCodeOf(err error) int {
-	var ee exitError
+	var ee cli.ExitError
 	var xe *exec.ExitError
 	switch {
 	case err == nil:
 		return 0
 	case errors.As(err, &ee):
-		return ee.code
+		return ee.Code
 	case errors.As(err, &xe):
 		return xe.ExitCode()
 	}
@@ -192,7 +190,7 @@ func exitCodeOf(err error) int {
 }
 
 func isExit(err error) bool {
-	var ee exitError
+	var ee cli.ExitError
 	var xe *exec.ExitError
 	return errors.As(err, &ee) || errors.As(err, &xe)
 }

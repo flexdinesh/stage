@@ -7,17 +7,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
-// MaxTaskAttachments is the per-task (and per-follow-up) image limit.
-const MaxTaskAttachments = 8
+const MaxTaskAttachments = contract.MaxTaskAttachments
 
-// MaxAttachmentBytes is the per-image size limit.
-const MaxAttachmentBytes = 10 << 20
+const MaxAttachmentBytes = contract.MaxAttachmentBytes
 
-// AttachmentMimeTypes are the accepted image types.
-var AttachmentMimeTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+var AttachmentMimeTypes = contract.AttachmentMimeTypes
 
 type (
 	Attachment       = store.Attachment

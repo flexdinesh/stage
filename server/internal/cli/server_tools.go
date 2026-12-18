@@ -149,7 +149,7 @@ func warnNewerServer(w io.Writer, cli string, url string, g toolGap, h client.He
 	if len(g.fields) > 0 {
 		lacks = append(lacks, "inputs "+listSome(g.fields))
 	}
-	warn(w, "This %s CLI (%s) is older than %s: the server has %s that this CLI lacks, so a newer command or flag may be missing here.",
+	Warn(w, "This %s CLI (%s) is older than %s: the server has %s that this CLI lacks, so a newer command or flag may be missing here.",
 		cli, buildinfo.Version, server, strings.Join(lacks, " and "))
 	fmt.Fprintf(w, "Ask the user to update the CLI (%s). Meanwhile, %s call TOOL JSON runs a tool this CLI lacks on the server, or use the HTTP API (/api).\n", updateHint(cli), cli)
 }

@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 )
 
 // WatchTransport connects the planner to machine-scoped observation workers.
 type WatchTransport interface {
 	Attachments() map[int64]WatchAttachment
-	ReplaceWatch(context.Context, int64, string, Watch) error
+	ReplaceWatch(context.Context, int64, string, sampling.Watch) error
 }
 
 type WatchAttachment struct {
@@ -36,7 +37,7 @@ func (s *Service) RequestResample(machine int64) {
 	s.Kick()
 }
 
-func (s *Service) BindWorkerProducer(ctx context.Context, machine int64, ack WatchAck) error {
+func (s *Service) BindWorkerProducer(ctx context.Context, machine int64, ack sampling.WatchAck) error {
 	if !validProducer(ack.Producer) {
 		return db.ErrObservationProducer
 	}
@@ -53,7 +54,7 @@ func (s *Service) BindWorkerProducer(ctx context.Context, machine int64, ack Wat
 // All periodic session reads and event subscriptions belong to the runner
 // on the adapter's machine.
 func (s *Service) Run(ctx context.Context) {
-	local := NewRunner(s.adapters.Adapter, s.emitLocal, RunnerOptions{
+	local := sampling.NewRunner(s.adapters.Adapter, s.emitLocal, sampling.RunnerOptions{
 		PollEvery: s.PollEvery, StalePollEvery: s.StalePollEvery, Log: s.log,
 	})
 	s.runner.Store(local)
@@ -65,7 +66,7 @@ func (s *Service) Run(ctx context.Context) {
 	epoch := rand.Text()
 	var generation int64
 	remotes := make(map[int64]*remoteWatch)
-	var lastLocal []WatchConnection
+	var lastLocal []sampling.WatchConnection
 	var reconciling sync.Map
 	ticker := time.NewTicker(s.PollEvery)
 	defer ticker.Stop()
@@ -81,8 +82,8 @@ func (s *Service) Run(ctx context.Context) {
 				s.log.Warn("build observation watch", "err", err)
 			}
 		} else {
-			if !slices.EqualFunc(lastLocal, here, sameWatchConnection) {
-				local.Replace(Watch{Epoch: epoch, Generation: generation, Connections: here})
+			if !slices.EqualFunc(lastLocal, here, sampling.SameWatchConnection) {
+				local.Replace(sampling.Watch{Epoch: epoch, Generation: generation, Connections: here})
 				lastLocal = here
 			}
 			s.updateRemoteWatches(ctx, &wg, remotes, attachments, there, epoch, generation)
@@ -111,7 +112,7 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) emitLocal(ctx context.Context, r Record) error {
+func (s *Service) emitLocal(ctx context.Context, r sampling.Record) error {
 	_, err := s.ingestLocal(ctx, r)
 	var invalid *db.InvalidError
 	var conflict *db.ConflictError
@@ -121,7 +122,7 @@ func (s *Service) emitLocal(ctx context.Context, r Record) error {
 	return err
 }
 
-func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttachment) ([]WatchConnection, map[int64][]WatchConnection, map[int64][]db.Task, error) {
+func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttachment) ([]sampling.WatchConnection, map[int64][]sampling.WatchConnection, map[int64][]db.Task, error) {
 	fast, err := s.store.PollableTasks(ctx, false)
 	if err != nil {
 		return nil, nil, nil, err
@@ -134,7 +135,7 @@ func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttach
 	for _, task := range fast {
 		fastIDs[task.ID] = true
 	}
-	sessions := make(map[int64]map[string]WatchSession)
+	sessions := make(map[int64]map[string]sampling.WatchSession)
 	launches := make(map[int64][]db.Task)
 	hosted := s.adapters.All()
 	for _, task := range all {
@@ -148,14 +149,14 @@ func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttach
 			}
 		} else if task.Session != nil {
 			if sessions[id] == nil {
-				sessions[id] = make(map[string]WatchSession)
+				sessions[id] = make(map[string]sampling.WatchSession)
 			}
 			ref := task.Session.ExternalSessionID
-			sessions[id][ref] = WatchSession{ID: ref, Stale: !fastIDs[task.ID]}
+			sessions[id][ref] = sampling.WatchSession{ID: ref, Stale: !fastIDs[task.ID]}
 		}
 	}
-	local := []WatchConnection{}
-	remote := make(map[int64][]WatchConnection)
+	local := []sampling.WatchConnection{}
+	remote := make(map[int64][]sampling.WatchConnection)
 	for _, c := range s.store.ActiveConnections() {
 		inProcess := s.adapters.InProcess(c.Machine)
 		if inProcess {
@@ -169,24 +170,24 @@ func (s *Service) desired(ctx context.Context, attachments map[int64]WatchAttach
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		w := WatchConnection{ID: c.ID, Attention: true, Sessions: make([]WatchSession, 0, len(sessions[c.ID])+len(retained))}
+		w := sampling.WatchConnection{ID: c.ID, Attention: true, Sessions: make([]sampling.WatchSession, 0, len(sessions[c.ID])+len(retained))}
 		for _, session := range sessions[c.ID] {
 			w.Sessions = append(w.Sessions, session)
 		}
 		for _, ref := range retained {
 			if _, ok := sessions[c.ID][ref.ExternalSessionID]; !ok {
-				w.Sessions = append(w.Sessions, WatchSession{ID: ref.ExternalSessionID, Attention: true})
+				w.Sessions = append(w.Sessions, sampling.WatchSession{ID: ref.ExternalSessionID, Attention: true})
 			}
 		}
-		slices.SortFunc(w.Sessions, func(a, b WatchSession) int { return cmp.Compare(a.ID, b.ID) })
+		slices.SortFunc(w.Sessions, func(a, b sampling.WatchSession) int { return cmp.Compare(a.ID, b.ID) })
 		if inProcess {
 			local = append(local, w)
 		} else {
 			remote[c.Machine] = append(remote[c.Machine], w)
 		}
 	}
-	sortConnections := func(w []WatchConnection) {
-		slices.SortFunc(w, func(a, b WatchConnection) int { return cmp.Compare(a.ID, b.ID) })
+	sortConnections := func(w []sampling.WatchConnection) {
+		slices.SortFunc(w, func(a, b sampling.WatchConnection) int { return cmp.Compare(a.ID, b.ID) })
 	}
 	sortConnections(local)
 	for _, w := range remote {
@@ -212,12 +213,12 @@ type remoteWatch struct {
 	mu       sync.Mutex
 	sending  bool
 	session  string
-	last     []WatchConnection
+	last     []sampling.WatchConnection
 	resample uint64
 }
 
 func (s *Service) updateRemoteWatches(ctx context.Context, wg *sync.WaitGroup, states map[int64]*remoteWatch,
-	attachments map[int64]WatchAttachment, desired map[int64][]WatchConnection, epoch string, generation int64) {
+	attachments map[int64]WatchAttachment, desired map[int64][]sampling.WatchConnection, epoch string, generation int64) {
 	for machine := range states {
 		if _, connected := attachments[machine]; !connected {
 			delete(states, machine)
@@ -234,7 +235,7 @@ func (s *Service) updateRemoteWatches(ctx context.Context, wg *sync.WaitGroup, s
 		}
 		connections := desired[machine]
 		if connections == nil {
-			connections = []WatchConnection{}
+			connections = []sampling.WatchConnection{}
 		}
 		var resample uint64
 		if v, ok := s.resamples.Load(machine); ok {
@@ -242,13 +243,13 @@ func (s *Service) updateRemoteWatches(ctx context.Context, wg *sync.WaitGroup, s
 		}
 		state.mu.Lock()
 		force := state.resample != resample
-		if state.sending || state.session == attachment.Session && !force && slices.EqualFunc(state.last, connections, sameWatchConnection) {
+		if state.sending || state.session == attachment.Session && !force && slices.EqualFunc(state.last, connections, sampling.SameWatchConnection) {
 			state.mu.Unlock()
 			continue
 		}
 		state.sending = true
 		state.mu.Unlock()
-		watch := Watch{Epoch: epoch, Generation: generation, Connections: connections, Resample: force}
+		watch := sampling.Watch{Epoch: epoch, Generation: generation, Connections: connections, Resample: force}
 		wg.Go(func() {
 			err := s.workers.ReplaceWatch(ctx, machine, attachment.Session, watch)
 			state.mu.Lock()

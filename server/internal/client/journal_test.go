@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 func TestJournalTransport(t *testing.T) {
@@ -40,12 +40,12 @@ func TestJournalTransport(t *testing.T) {
 			if r.Method != "POST" || r.URL.Path != "/api/trees/34/journal" {
 				t.Errorf("append: %s %s", r.Method, r.URL)
 			}
-			var in db.AppendNoteInput
+			var in contract.AppendNoteInput
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				t.Error(err)
 			}
 			if in.Text != "full note" || in.Category != "decision" || in.RequestID != "retry-1" ||
-				in.SourceTaskID == nil || *in.SourceTaskID != taskID || in.SourceSession == nil || *in.SourceSession != (db.SessionRef{ConnectionID: 3, ExternalSessionID: threadID}) {
+				in.SourceTaskID == nil || *in.SourceTaskID != taskID || in.SourceSession == nil || *in.SourceSession != (contract.SessionRef{ConnectionID: 3, ExternalSessionID: threadID}) {
 				t.Errorf("body: %+v", in)
 			}
 			w.WriteHeader(http.StatusCreated)
@@ -62,17 +62,17 @@ func TestJournalTransport(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(srv.URL)
-	if page, err := c.ReadJournal(ctx, db.JournalOwner{TaskID: &taskID}, db.JournalQuery{}); err != nil || page.Entries == nil || page.NextCursor != nil {
+	if page, err := c.ReadJournal(ctx, contract.JournalOwner{TaskID: &taskID}, contract.JournalQuery{}); err != nil || page.Entries == nil || page.NextCursor != nil {
 		t.Fatalf("empty page %+v: %v", page, err)
 	}
-	page, err := c.ReadJournal(ctx, db.JournalOwner{TreeID: &treeID}, db.JournalQuery{
+	page, err := c.ReadJournal(ctx, contract.JournalOwner{TreeID: &treeID}, contract.JournalQuery{
 		Kind: "all", Category: "decision & result", Q: "a + b?", TaskID: &taskID, Cursor: "opaque+/", Limit: 7,
 	})
 	if err != nil || len(page.Entries) != 1 || !page.Entries[0].Truncated || page.NextCursor == nil || *page.NextCursor != "next" {
 		t.Fatalf("page %+v: %v", page, err)
 	}
-	entry, err := c.AppendNote(ctx, db.JournalOwner{TreeID: &treeID}, db.AppendNoteInput{
-		Text: "full note", Category: "decision", RequestID: "retry-1", SourceTaskID: &taskID, SourceSession: &db.SessionRef{ConnectionID: 3, ExternalSessionID: threadID},
+	entry, err := c.AppendNote(ctx, contract.JournalOwner{TreeID: &treeID}, contract.AppendNoteInput{
+		Text: "full note", Category: "decision", RequestID: "retry-1", SourceTaskID: &taskID, SourceSession: &contract.SessionRef{ConnectionID: 3, ExternalSessionID: threadID},
 	})
 	if err != nil || entry.ID != 6 || entry.TaskID != nil || entry.TreeID == nil || entry.Truncated {
 		t.Fatalf("appended %+v: %v", entry, err)
@@ -81,18 +81,18 @@ func TestJournalTransport(t *testing.T) {
 	if err != nil || entry.Text != "full note" || entry.Truncated {
 		t.Fatalf("full entry %+v: %v", entry, err)
 	}
-	if _, err := c.ReadJournal(ctx, db.JournalOwner{TreeID: &treeID}, db.JournalQuery{Cursor: "stale"}); !IsStatus(err, http.StatusConflict) {
+	if _, err := c.ReadJournal(ctx, contract.JournalOwner{TreeID: &treeID}, contract.JournalQuery{Cursor: "stale"}); !IsStatus(err, http.StatusConflict) {
 		t.Fatalf("conflict: %v", err)
 	}
-	for _, owner := range []db.JournalOwner{{}, {TaskID: &taskID, TreeID: &treeID}} {
-		if _, err := c.ReadJournal(ctx, owner, db.JournalQuery{}); err == nil {
+	for _, owner := range []contract.JournalOwner{{}, {TaskID: &taskID, TreeID: &treeID}} {
+		if _, err := c.ReadJournal(ctx, owner, contract.JournalQuery{}); err == nil {
 			t.Fatal("invalid owner accepted")
 		}
-		if _, err := c.AppendNote(ctx, owner, db.AppendNoteInput{}); err == nil {
+		if _, err := c.AppendNote(ctx, owner, contract.AppendNoteInput{}); err == nil {
 			t.Fatal("invalid append owner accepted")
 		}
 	}
-	if _, err := c.ReadJournal(ctx, db.JournalOwner{TaskID: &taskID}, db.JournalQuery{TaskID: &taskID}); err == nil {
+	if _, err := c.ReadJournal(ctx, contract.JournalOwner{TaskID: &taskID}, contract.JournalQuery{TaskID: &taskID}); err == nil {
 		t.Fatal("task filter on task journal accepted")
 	}
 	if _, err := c.GetJournalEntry(ctx, 0); err == nil {

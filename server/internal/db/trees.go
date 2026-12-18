@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/flexdinesh/stage/server/internal/db/store"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
+	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
 // Tree mutations run inside one write unit of work (BEGIN IMMEDIATE on
@@ -58,11 +60,7 @@ type (
 	Tree = store.Tree
 )
 
-// TreeEdge: TaskID needs NeedID.
-type TreeEdge struct {
-	TaskID int64 `json:"taskId"`
-	NeedID int64 `json:"needId"`
-}
+type TreeEdge = contract.TreeEdge
 
 // treeEdges lists the needs of every member of trees.
 func treeEdges(ctx context.Context, tx store.Tx, trees []int64) ([]TreeEdge, error) {
@@ -89,13 +87,7 @@ type TreeDetail struct {
 	Events []TaskEvent `json:"events"`
 }
 
-// TreeTimes: StartedAt is the first member launch (nil before any);
-// LastActivityAt includes tree, member, session and journal activity.
-// ListTrees orders by it.
-type TreeTimes struct {
-	StartedAt      *time.Time `json:"startedAt"`
-	LastActivityAt time.Time  `json:"lastActivityAt"`
-}
+type TreeTimes = contract.TreeTimes
 
 // treeEventLimit caps TreeDetail.Events.
 const treeEventLimit = 50
@@ -120,49 +112,11 @@ func treeTimes(t Tree, members []Task) TreeTimes {
 	return tt
 }
 
-// TreeCounts counts a tree's members by status (ADR 0031); Blocked and
-// Ready split backlog by readiness.
-type TreeCounts struct {
-	Total      int `json:"total"`
-	Backlog    int `json:"backlog"`
-	Blocked    int `json:"blocked"`
-	Ready      int `json:"ready"`
-	Running    int `json:"running"`
-	NeedsInput int `json:"needsInput"`
-	ToReview   int `json:"toReview"`
-	Failed     int `json:"failed"`
-	Completed  int `json:"completed"`
-	Closed     int `json:"closed"`
-}
-
-// TreeSummary is a tree list row with its member roll-up.
-type TreeSummary struct {
-	Tree
-	TreeTimes
-	Counts   TreeCounts `json:"counts"`
-	Levels   int        `json:"levels"`
-	Projects []string   `json:"projects"` // member project titles, sorted
-	// ProjectRefs: member projects with their ids, sorted by title then id
-	// (the list row links each project).
-	ProjectRefs []ProjectRef `json:"projectRefs"`
-	// Harnesses: member tasks' harness kinds, sorted (the list row's harness marks).
-	Harnesses []string `json:"harnesses"`
-	// ConnectionIDs: member tasks' harness connections, ascending (the list
-	// row names their machines).
-	ConnectionIDs []int64 `json:"connectionIds"`
-	// RecentConnectionIDs: ConnectionIDs with the latest member or session
-	// activity first (the list row names that one's machine).
-	RecentConnectionIDs []int64 `json:"recentConnectionIds"`
-	// CompletedAt: the latest completion or close once every member is
-	// completed or closed (nil otherwise).
-	CompletedAt *time.Time `json:"completedAt"`
-}
-
-// ProjectRef names a member project in a tree summary.
-type ProjectRef struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-}
+type (
+	TreeCounts  = contract.TreeCounts
+	TreeSummary = contract.TreeSummary
+	ProjectRef  = contract.ProjectRef
+)
 
 // TreeView picks trees by lifecycle.
 type TreeView = store.TreeView
@@ -182,11 +136,7 @@ var TreeViews = store.TreeViews
 // TreeFilter selects trees.
 type TreeFilter = store.TreeFilter
 
-// TreeMember is a task joining a tree with its needs (nil = keep current).
-type TreeMember struct {
-	TaskID int64   `json:"taskId"`
-	Needs  []int64 `json:"needs"`
-}
+type TreeMember = contract.TreeMember
 
 // NewTree is a validated create input.
 type NewTree struct {

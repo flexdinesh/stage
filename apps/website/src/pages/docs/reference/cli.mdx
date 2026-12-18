@@ -8,6 +8,8 @@ showAskAi: false
 
 Run `stage help` for command syntax and flags, `stage guide` for agent instructions or `stage status` to check the server. Use `--json` for scripts. [Try your first task](/docs/guides/first-task#what-the-agent-calls).
 
+Stage and [Stage Worker](/docs/install#worker) share the agent CLI and MCP. Run server administration and `stage machine` commands on Stage. Run `stage worker` commands on Stage Worker. Check `stage version --json` for the installed product.
+
 ## Projects and workspaces
 
 | Command | Purpose |
@@ -170,7 +172,7 @@ Use `--url` to select a server, `--human` for a saved login and `--team ID` to c
 | Command | Purpose |
 |---|---|
 | `stage version` | Show the binary and installation details. |
-| `stage install --from DIR` | Install a verified release. Options include `--desktop`, `--headless`, `--no-service` and `--cli-name`. |
+| `stage install --from DIR` | Install a verified release. Stage supports `--desktop` or `--headless` with optional `--no-service`. Stage Worker uses `--worker`. Both support `--cli-name`. |
 | `stage update` | Check with `--check`, pin with `--version` or use an offline directory with `--from`. |
 | `stage uninstall` | Remove the installation while keeping data and logs. |
 

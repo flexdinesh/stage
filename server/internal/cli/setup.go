@@ -10,7 +10,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
 
@@ -26,7 +26,7 @@ func runSetup(ctx context.Context, env Env, args []string) error {
 	case "mcp":
 		return setupMCP(ctx, env, rest)
 	}
-	return usagef("setup: want no verb or mcp")
+	return Usagef("setup: want no verb or mcp")
 }
 
 // setupMCP registers the stdio server (or the HTTP endpoint with --http) in
@@ -46,13 +46,13 @@ func setupMCP(ctx context.Context, env Env, args []string) error {
 	}
 	p, err := agenttools.ParseProfile(profile)
 	if err != nil {
-		return usagef("setup mcp: %v", err)
+		return Usagef("setup mcp: %v", err)
 	}
 	if !claude && !codex {
 		claude, codex = true, true
 	}
 	if len(c.pos) != 0 {
-		return usagef("setup mcp: unexpected argument")
+		return Usagef("setup mcp: unexpected argument")
 	}
 	base := c.url
 	if base == "" {
@@ -70,14 +70,14 @@ func setupMCP(ctx context.Context, env Env, args []string) error {
 	}
 	if base == "" && http {
 		if r := client.Resolve("", env.Getenv); r.Source == "default socket" {
-			return usagef("setup mcp --http: the server is on a unix socket (%s); agents need an http(s) URL: pass --url, or use stdio", r.URL)
+			return Usagef("setup mcp --http: the server is on a unix socket (%s); agents need an http(s) URL: pass --url, or use stdio", r.URL)
 		}
 	}
 	if base == "" {
 		base = client.DefaultURL
 	}
 	if http && strings.HasPrefix(base, "unix:") {
-		return usagef("setup mcp --http: %s is a unix socket; agents need an http(s) URL (use stdio)", base)
+		return Usagef("setup mcp --http: %s is a unix socket; agents need an http(s) URL (use stdio)", base)
 	}
 	endpoint := strings.TrimRight(base, "/") + "/mcp"
 	stdio := []string{env.Executable, "mcp"}
@@ -140,7 +140,7 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 	var bound client.Credential
 	if file != "" && !directHTTP && raw == "" {
 		// A team-bound credential names its own address (#902).
-		if cred, err := readCredential(file, store.SessionAgent); err == nil && cred.TeamID != 0 {
+		if cred, err := readCredential(file, contract.SessionAgent); err == nil && cred.TeamID != 0 {
 			bound, res.URL = cred, cred.Target
 		}
 	}
@@ -150,22 +150,22 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 	status, _ := client.New(res.URL).AccessStatus(ctx)
 	if file != "" {
 		if directHTTP {
-			return "", "", usagef("setup mcp --http: configure the agent bearer in your HTTP MCP client's secret settings, or use stdio with --credential-file")
+			return "", "", Usagef("setup mcp --http: configure the agent bearer in your HTTP MCP client's secret settings, or use stdio with --credential-file")
 		}
 		target, err := client.CredentialTarget(res.URL)
 		if err != nil {
-			return "", "", usagef("setup mcp: select the credential file's address with --url")
+			return "", "", Usagef("setup mcp: select the credential file's address with --url")
 		}
 		file, err = filepath.Abs(file)
 		if err != nil {
 			return "", "", err
 		}
-		cred, err := readCredential(file, store.SessionAgent)
+		cred, err := readCredential(file, contract.SessionAgent)
 		if err != nil {
 			return "", "", err
 		}
 		if strings.HasPrefix(target, "unix:") && (cred.TeamID == 0 || !status.AgentOnly || !status.AgentCredentials) {
-			return "", "", usagef("setup mcp: a private agent socket takes only a team-bound agent credential on a Teams server. Select the credential's HTTPS or loopback HTTP address with --url, or rotate one for the socket with stage auth agent rotate --team ID --target unix:///path")
+			return "", "", Usagef("setup mcp: a private agent socket takes only a team-bound agent credential on a Teams server. Select the credential's HTTPS or loopback HTTP address with --url, or rotate one for the socket with stage auth agent rotate --team ID --target unix:///path")
 		}
 		if cred.Target != target || status.InstallationID != "" && status.InstallationID != cred.InstallationID {
 			return "", "", errors.New("Stage agent credential is for a different address or installation")
@@ -176,11 +176,11 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 		return target, file, nil
 	}
 	switch {
-	case directHTTP && (status.AgentOnly || status.Mode == string(store.AccessClaimed) || status.Mode == string(store.AccessPending)):
-		return "", "", usagef("setup mcp --http: shared Stage requires an agent bearer. Configure it in your HTTP MCP client's secret settings, or use stdio")
+	case directHTTP && (status.AgentOnly || status.Mode == string(contract.AccessClaimed) || status.Mode == string(contract.AccessPending)):
+		return "", "", Usagef("setup mcp --http: shared Stage requires an agent bearer. Configure it in your HTTP MCP client's secret settings, or use stdio")
 	case !directHTTP && status.AgentOnly:
 		return res.URL, "", nil
-	case status.Mode == string(store.AccessClaimed) || status.Mode == string(store.AccessPending):
+	case status.Mode == string(contract.AccessClaimed) || status.Mode == string(contract.AccessPending):
 		if local, ok := client.LocalAgent(env.Getenv); ok {
 			agentStatus, err := client.New(local.URL).AccessStatus(ctx)
 			if err == nil && agentStatus.AgentOnly && agentStatus.InstallationID == status.InstallationID {
@@ -195,13 +195,13 @@ func mcpAgentTarget(ctx context.Context, env Env, raw, file string, directHTTP b
 
 func register(env Env, tool string, args []string) error {
 	if err := env.LookPath(tool); err != nil {
-		warn(env.stdout(), "Skipped %s: not installed", tool)
+		Warn(env.Output(), "Skipped %s: not installed", tool)
 		return nil
 	}
 	if err := env.Exec(tool, args...); err != nil {
 		return fmt.Errorf("%s %s: %w", tool, strings.Join(args, " "), err)
 	}
-	success(env.stdout(), "Registered %s MCP server with %s", mcpName, tool)
+	Success(env.Output(), "Registered %s MCP server with %s", mcpName, tool)
 	return nil
 }
 

@@ -27,9 +27,10 @@ ENV HOME=/home/stage \
     STAGE_DATA_DIR=/var/lib/stage \
     STAGE_JOIN_KEY_FILE=/run/secrets/stage-enrollment-key
 
-# Headless, no service: the container runs the worker in the foreground.
-RUN curl -fsSL "https://raw.githubusercontent.com/flexdinesh/stage/v${STAGE_VERSION}/scripts/install.sh" \
-    | sh -s -- --headless --no-service --version "$STAGE_VERSION"
+# The container runs the worker in the foreground.
+RUN curl -fsSL "https://raw.githubusercontent.com/flexdinesh/stage/v${STAGE_VERSION}/scripts/install-worker.sh" -o /tmp/install-worker.sh \
+ && sh /tmp/install-worker.sh --version "$STAGE_VERSION" \
+ && rm /tmp/install-worker.sh
 
 VOLUME ["/var/lib/stage"]
 ENTRYPOINT ["/usr/local/bin/stage-worker-entrypoint"]

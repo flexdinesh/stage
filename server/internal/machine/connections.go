@@ -1,19 +1,26 @@
 package machine
 
 import (
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
 
+// ConnectionIndex supplies the server's active connection metadata.
+type ConnectionIndex interface {
+	Harness(id int64) string
+	ConnectionActive(id int64) bool
+	ConnectionMachine(id int64) int64
+}
+
 // Connections resolves active connections through their machine and harness policy.
 type Connections struct {
-	store     *db.Store
+	store     ConnectionIndex
 	set       *Set
 	harnesses *harness.Registry
 }
 
-func NewConnections(store *db.Store, set *Set, reg *harness.Registry) *Connections {
+func NewConnections(store ConnectionIndex, set *Set, reg *harness.Registry) *Connections {
 	return &Connections{store: store, set: set, harnesses: reg}
 }
 
@@ -57,7 +64,7 @@ func (c *Connections) Adapter(id int64) (execution.Adapter, error) {
 	kind := c.store.Harness(id)
 	// A replaced instance keeps its history but is never reached again.
 	if !ok && kind != "" && !c.store.ConnectionActive(id) {
-		return nil, db.ConnectionRetired()
+		return nil, contract.ConnectionRetired()
 	}
 	// Its machine does not allow the kind (a hosted harness on a profile
 	// without local processes): say why. Checked before an installed
@@ -66,12 +73,12 @@ func (c *Connections) Adapter(id int64) (execution.Adapter, error) {
 	if d, found := c.Descriptor(kind); found {
 		if m, found := c.set.Get(c.store.ConnectionMachine(id)); found {
 			if av := m.Allows(d); !av.Available {
-				return nil, &db.ConflictError{Code: "connection_unavailable", Msg: av.Reason}
+				return nil, &contract.ConflictError{Code: "connection_unavailable", Msg: av.Reason}
 			}
 		}
 	}
 	if !ok {
-		return nil, &db.ConflictError{Code: "connection_unavailable", Msg: "This harness is unavailable. Select a supported connection."}
+		return nil, &contract.ConflictError{Code: "connection_unavailable", Msg: "This harness is unavailable. Select a supported connection."}
 	}
 	return a, nil
 }

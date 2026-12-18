@@ -16,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
+	"github.com/flexdinesh/stage/server/internal/workercli"
 )
 
 // noManager is a Runner with no reachable service manager.
@@ -30,7 +31,7 @@ func runService(t *testing.T, r service.Runner, args ...string) (int, string, st
 	t.Helper()
 	home := t.TempDir()
 	var out, errb bytes.Buffer
-	env := cli.Env{
+	env := cli.Env{Schema: sqlite.MaxVersion(),
 		Stdout: &out, Stderr: &errb, Getenv: func(k string) string { return map[string]string{"HOME": home, "STAGE_URL": "http://remote:7380"}[k] },
 		Service: func() service.Deps {
 			return service.Deps{
@@ -40,7 +41,11 @@ func runService(t *testing.T, r service.Runner, args ...string) (int, string, st
 			}
 		},
 	}
-	code := cli.Run(context.Background(), args, env)
+	run := cli.Run
+	if len(args) > 0 && args[0] == "worker" {
+		run = workercli.Run
+	}
+	code := run(context.Background(), args, env)
 	return code, out.String(), errb.String()
 }
 
@@ -89,7 +94,7 @@ func TestVersionJSON(t *testing.T) {
 
 func TestServiceTraceUsesLocalFilesWithoutServiceManager(t *testing.T) {
 	var out, stderr bytes.Buffer
-	env := cli.Env{Stdout: &out, Stderr: &stderr, Home: t.TempDir(), Getenv: func(string) string { return "" }, Service: func() service.Deps {
+	env := cli.Env{Schema: sqlite.MaxVersion(), Stdout: &out, Stderr: &stderr, Home: t.TempDir(), Getenv: func(string) string { return "" }, Service: func() service.Deps {
 		t.Fatal("startup trace attempted to use the service manager")
 		return service.Deps{}
 	}}

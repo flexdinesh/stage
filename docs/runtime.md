@@ -282,7 +282,9 @@ and exits 0 for those two.
 
 Migrations are goose versions per engine (`server/internal/db/sqlite/migrations`,
 `server/internal/db/postgres/migrations`, same version numbers, tracked in
-`goose_db_version`). `stage version --json` `schema` is the highest this
+`goose_db_version`). In `stage version --json`, `product` identifies the
+binary as `stage` or `worker`. Stage Worker omits database metadata.
+On Stage, `schema` is the highest this
 binary knows and `engines` the engines built in (`["sqlite"]`, or
 `["sqlite","postgres"]` with the `postgres` tag); `/api/health` `schema` is
 the database's and `engine` the running engine. The backups below are
@@ -633,8 +635,10 @@ adapters and delivers batches to the main server.
 
 ## Worker process
 
-`stage worker` makes this machine a worker of a main server
-(`server/internal/worker`, `server/internal/cli/worker.go`).
+[Stage Worker](install.md#join-a-worker) (`server/cmd/stage-worker`) installs
+its own `stage` CLI. Use `stage worker` on the worker and `stage machine`
+on the main server. CLI and MCP agent commands on the worker reach the
+main server through its [agent gateway](#agent-gateway).
 
 | Command | Does |
 | --- | --- |
@@ -680,8 +684,9 @@ All take `--config PATH` and `--json`. Worker commands never use
   78 exit 0 (launchd cannot exclude exit codes). Managed, it sends
   `READY=1` once it holds the dir and `STOPPING=1` on shutdown; readiness
   does not wait for the channel.
-- One identity runs the main server or a worker service, not both (the
-  desktop switches roles on join and leave, [desktop.md](desktop.md#worker)).
+- Each account installs one product per identity. Switching products
+  requires an [uninstall](install.md#uninstall) first. Joining and leaving
+  change only the worker's registration.
 
 ### One device, several teams
 
@@ -738,6 +743,11 @@ every `ready` (`build`: `identity`, `version`, `commit`, `channel`,
 `worker.update`. Only an installer install run by the worker service is
 `updatable`; a Stage Dev one also needs `git` and `mise` on the service's
 `PATH`. `reason` names the fix otherwise.
+
+The main server suppresses the update capability of legacy workers that
+report `desktop` or `headless`. Their installers would fetch the full
+Stage build. They stay connected and report [manual migration
+instructions](install.md#move-an-existing-worker) until they run Stage Worker.
 
 - **`worker.update`** (`{to, check?}`, `to` X.Y.Z on stable, a 40-hex
   commit on dev) answers `{target}` once `stage worker update --to X
@@ -954,10 +964,9 @@ User guide: website `/docs/guides/self-hosting#multiple-machines` (Multiple mach
 - Request bodies of at least 32 MiB on `POST /api/worker/channel` (the
   largest up message).
 
-**Workers.** A remote machine joins with `stage worker join <link>` and runs
-the worker service ([service.md](service.md#worker-service)); its agents use
-the [agent gateway](#agent-gateway). One identity runs the main server or a
-worker, not both.
+**Workers.** On the remote machine [install Stage Worker](install.md#join-a-worker),
+join with `stage worker join <link>` and start the [worker service](service.md#worker-service).
+Its agents use the [agent gateway](#agent-gateway).
 
 ## OpenCode connection
 

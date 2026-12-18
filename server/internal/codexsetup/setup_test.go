@@ -18,12 +18,13 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
 
 type rig struct {
 	store  *db.Store
-	ports  machine.StorePorts
+	ports  storeports.Ports
 	srv    *codextest.Server
 	daemon *codextest.Daemon
 	local  *machine.Local
@@ -36,7 +37,7 @@ func newRig(t *testing.T) *rig {
 	var temp dbtest.DB
 	store := db.NewStore(temp.Reset(t))
 	srv := codextest.New(t)
-	r := &rig{store: store, ports: machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(codex.Descriptor)), srv: srv, daemon: &codextest.Daemon{Srv: srv, T: t}}
+	r := &rig{store: store, ports: storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(codex.Descriptor)), srv: srv, daemon: &codextest.Daemon{Srv: srv, T: t}}
 	r.local = machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileDesktop, LocalProcesses: true}, nil)
 	r.start(t)
 	return r

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -24,19 +24,19 @@ type WorkspaceAdd struct {
 // facts (ADR 0010 projection).
 type AddedWorkspace struct {
 	Workspace struct {
-		db.Destination
+		contract.Destination
 		Path string `json:"path,omitempty"`
 	} `json:"workspace"`
-	Group    db.MergeSource   `json:"group"`
-	Existing bool             `json:"existing"`
-	Message  string           `json:"message,omitempty"`
-	Facts    []execution.Fact `json:"facts,omitempty"`
+	Group    contract.MergeSource `json:"group"`
+	Existing bool                 `json:"existing"`
+	Message  string               `json:"message,omitempty"`
+	Facts    []execution.Fact     `json:"facts,omitempty"`
 }
 
 // AddWorkspace asks the connection's harness to add a workspace. The server
 // waits up to execution.WorkspaceAddTimeout for the harness, so this call
 // outlasts the client's default timeout.
-func (c *Client) AddWorkspace(ctx context.Context, connection int64, in WorkspaceAdd, caller *db.SessionRef) (AddedWorkspace, error) {
+func (c *Client) AddWorkspace(ctx context.Context, connection int64, in WorkspaceAdd, caller *contract.SessionRef) (AddedWorkspace, error) {
 	var out AddedWorkspace
 	long := *c
 	if c.HTTP != nil {

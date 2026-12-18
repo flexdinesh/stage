@@ -16,18 +16,77 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/service"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
-// OSDeps is the real environment; log receives progress lines.
+// OSDeps is the full Stage installer's environment.
 func OSDeps(log io.Writer, svc func() service.Deps) Deps {
+	d := baseDeps(log, osService{deps: svc})
+	d.Desktop = osDesktop{goos: d.GOOS, getenv: os.Getenv, home: d.Home}
+	d.CheckConflict = func(ctx context.Context, prior *Record) error {
+		worker := osService{deps: svc, role: service.RoleWorker}
+		deps := worker.d()
+		st, _ := service.New(deps).Status(ctx)
+		return checkLegacyWorker(st, prior, deps.Getenv)
+	}
+	return d
+}
+
+// WorkerOSDeps manages the worker service only. Even when the installer
+// owns no files, an existing server service may still own the identity.
+func WorkerOSDeps(log io.Writer, svc func() service.Deps) Deps {
+	worker := osService{deps: svc, role: service.RoleWorker}
+	d := baseDeps(log, worker)
+	d.Worker = true
+	d.CheckConflict = func(ctx context.Context, _ *Record) error {
+		if err := service.New(worker.d()).RoleConflict(ctx); err != nil {
+			return wrapErr(CodeUnsupported, err, "uninstall the Stage server service before installing Stage Worker", "worker install refused")
+		}
+		return nil
+	}
+	return d
+}
+
+// checkLegacyWorker protects upgrades from a combined release. There is
+// no recorded worker mode on those installs. Detect both the managed
+// worker and one joined using the caller's environment. A retained config
+// alone is harmless after an explicit uninstall and switch to Stage.
+func checkLegacyWorker(st service.Status, prior *Record, getenv func(string) string) error {
+	legacy := prior != nil && prior.Product == ""
+	conflict := st.Definition.Present
+	if w := st.Worker; w != nil {
+		conflict = conflict || w.Holder != nil || (legacy && w.Joined)
+	}
+	if path, err := workerstate.ResolveConfigPath("", getenv); err == nil {
+		held, _, _ := workerstate.ReadHolder(workerstate.Dir(path))
+		conflict = conflict || held
+		if legacy {
+			if _, err := workerstate.LoadConfig(path); err == nil {
+				conflict = true
+			}
+		}
+	}
+	if !conflict {
+		return nil
+	}
+	cli, installer := buildinfo.Identity, "scripts/install-worker.sh"
+	if prior != nil {
+		cli = prior.CLIName
+	}
+	if buildinfo.Identity == "stage-dev" {
+		installer = "scripts/install-dev.sh --worker"
+	}
+	return newErr(CodeUnsupported, fmt.Sprintf("stop any foreground worker, run `%s uninstall` with the old CLI (keeps pairing), install with %s, then run `%s worker service start` or `%s worker run`", cli, installer, cli, cli),
+		"this machine is a worker. Stage Worker now has its own installer")
+}
+
+func baseDeps(log io.Writer, svc osService) Deps {
 	home, _ := os.UserHomeDir()
 	return Deps{
 		Platform: Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Home: home, Getenv: os.Getenv},
 		Identity: buildinfo.Identity, Version: buildinfo.Version,
-		Service:       osService{deps: svc},
-		WorkerService: osService{deps: svc, role: service.RoleWorker},
-		Desktop:       osDesktop{goos: runtime.GOOS, getenv: os.Getenv, home: home},
-		Run:           runCmd, LookPath: exec.LookPath, FreeSpace: freeSpace,
+		Service: svc,
+		Run:     runCmd, LookPath: exec.LookPath, FreeSpace: freeSpace,
 		Log: log, Now: time.Now, PID: os.Getpid(),
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/engine"
 	stageharness "github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 )
 
 func TestCodexCommands(t *testing.T) {
@@ -22,7 +23,7 @@ func TestCodexCommands(t *testing.T) {
 		local := machine.NewLocal(db.LocalMachine, stageharness.Profile{Kind: stageharness.ProfileDesktop, LocalProcesses: true}, nil)
 		svc := engine.NewForMachines(d.Store, reg, machine.MustSet(local), nil)
 		local.OnChange(svc.ConnectionsChanged)
-		ports := machine.NewStorePorts(d.Store.OnMachine(db.LocalMachine), reg)
+		ports := storeports.New(d.Store.OnMachine(db.LocalMachine), reg)
 		setup, err := codexsetup.New(t.Context(), codexsetup.Options{
 			Ports:   stageharness.Ports{Settings: ports.Settings(), Identity: ports, Install: local.Install},
 			Version: "test", Daemon: func(string) codex.Daemon { return daemon },

@@ -18,7 +18,7 @@ file per test, and only `mise run up` / `mise run down` touch the compose stack.
 - `mise run build`: the browser bundle (`apps/web/dist`) embedded into `bin/stage` (static, pure Go SQLite; `./bin/stage serve` runs it, config from the environment only).
 - `mise run website:dev` (:5175), `website:build`, `website:check`, `website:preview` (:8787): the marketing and docs site in `apps/website` ([architecture.md](architecture.md#documentation-ownership)), deployed from `main` ([website.md](website.md)).
 - `mise run readme:cover`: records the README cover. The scene is `apps/website/src/components/demos/readme-cover/` (README only, not on the landing), served alone by the capture page in `apps/website/cover/`. `apps/website/scripts/record-readme-cover.ts` steps the kit's virtual clock one 60 fps frame at a time and captures one loop at 2x (1840 x 840, transparent). It writes `docs/assets/readme-cover-{light,dark}.webp` (lossless animated WebP; a theme over 8 MB falls back to lossy quality 92) and `readme-cover-{light,dark}.png` (the `poster` frame). It needs ffmpeg with `libwebp_anim`. `-- --keep` keeps the frames, and `-- light` or `-- dark` records one theme. Edit the scene and re-record; never edit the images.
-- `mise run desktop:dev`: the desktop app against a foreground dev server on a scratch socket (no OS service). `mise run dist [TARGETS=host|all]`: a developer build of the desktop app and the headless CLI/server (`stage-dev`), verified, in `.scratch/dist/<version>`. `mise run release`: the release build of a clean HEAD ([release.md](release.md)). `mise run desktop:e2e`: webview e2e (display and WebKitGTK 4.1, or macOS). See [desktop.md](desktop.md).
+- `mise run desktop:dev`: the desktop app against a foreground dev server on a scratch socket (no OS service). `mise run dist [TARGETS=host|all]`: a developer build of the desktop app, headless CLI/server and Stage Worker (`stage-dev`), verified, in `.scratch/dist/<version>`. Use `STAGE_DIST_WORKER_ONLY=1 mise run dist` for a worker build without the server, web or desktop builds. `mise run release`: the release build of a clean HEAD ([release.md](release.md)). `mise run desktop:e2e`: webview e2e (display and WebKitGTK 4.1, or macOS). See [desktop.md](desktop.md).
 - `mise run install-cli`: the CLI and stdio MCP binary (no web bundle) at `~/.local/bin/stage`. It is not an installer install: `stage update` refuses it and the installer will not overwrite it ([install.md](install.md#layout)).
 - `mise run install:smoke`: the installer against real binaries and systemd with the isolated `stage-svctest` identity ([install.md](install.md#verification)).
 - `mise run up` / `mise run down`: build and run, or stop, the compose stack (`compose.yaml`, data in the `stagedata` volume, kept on down).
@@ -63,8 +63,8 @@ needs no install at all ([below](#stage-dev-vs-stable-vs-dev-runs)).
 
 ## Requirements
 
-- [mise](https://mise.jdx.dev) and git. mise installs the pinned Go, Node and pnpm (`mise.toml`) for the commit being built.
-- Linux desktop: glibc, GTK 3 and WebKitGTK 4.1 at run time. Without them the install stops (exit 7) and prints the package command for your distribution; `--headless` needs none of them.
+- [mise](https://mise.jdx.dev) and git. mise installs the pinned Go, Node and pnpm (`mise.toml`) for the commit being built. Worker installs need only the Go toolchain unless you request `--check`.
+- Linux desktop: glibc, GTK 3 and WebKitGTK 4.1 at run time. Without them the install stops (exit 7) and prints the package command for your distribution. Headless and worker installs skip these requirements.
 - macOS 12 or later (Xcode Command Line Tools for git).
 - Not root. The script never uses `sudo` or installs packages.
 
@@ -74,6 +74,7 @@ needs no install at all ([below](#stage-dev-vs-stable-vs-dev-runs)).
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh                       # latest origin/main
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- <sha>            # that commit (full 40-hex SHA)
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- --headless       # stage-dev CLI/server only
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- --worker         # stage-dev worker only
 ```
 
 Piped, the script needs no checkout: it builds from a cached bare clone
@@ -96,7 +97,8 @@ scripts/install-dev.sh --working-tree  # this checkout's working tree
 | --- | --- |
 | `SHA` | full 40-character commit hash; any commit origin has (main, a branch, a pull request head) |
 | `--headless` | CLI/server only (no desktop app) |
-| `--no-service` | headless: a first install does not start the server service ([install.md](install.md#service)); for worker machines. A commit whose CLI predates it is refused (exit 7) |
+| `--no-service` | Headless server only. Skip the first [server service](install.md#service) start. A commit whose CLI predates it is refused (exit 7). |
+| `--worker` | Build and install Stage Worker from a commit that supports it. Follow the [worker setup](install.md#join-a-worker) using `stage-dev`. |
 | `--cli-name NAME` | the CLI's name in `~/.local/bin` (default `stage-dev`); agent instructions from Stage Dev name it ([install.md](install.md#layout)) |
 | `--check` | run `mise run check` on the commit before building (slow) |
 | `--force` | rebuild and reinstall even if that commit is already installed |
@@ -121,15 +123,17 @@ keeps running. A failure while installing is handled by the installer
 Nothing updates in the background; `stage-dev update` refuses (Stage Dev
 never installs releases, and a stable release never replaces it).
 
-**Workers.** A Stage Dev worker updates with `stage-dev worker update
+**Workers.** To switch a legacy worker to the dedicated product, follow
+[Move an existing worker](install.md#move-an-existing-worker). A Stage Dev worker updates with `stage-dev worker update
 [--to SHA]`, which runs this script at that commit of `main` (default the
 newest), and the main server can start it ([ADR 0015](adr/0015-worker-updates.md)):
 its target is the commit main runs. The worker service needs `git` and
 `mise` on its `PATH`; auto updates skip `--check`.
 
 **Version.** `stage-dev version` shows the version (`0.0.0-dev.g<sha12>`),
-the full commit and the install; `stage-dev service status` shows what the
-service runs. A `--working-tree` build is `0.0.0-dev.<branch>` with
+the full commit and the install. Inspect the service with `stage-dev service
+status` on Stage or `stage-dev worker service status` on Stage Worker.
+A `--working-tree` build is `0.0.0-dev.<branch>` with
 `-dirty` on the commit when the tree had changes.
 
 **macOS.** The build is a local `Stage Dev.app` signed ad hoc on your Mac
@@ -201,7 +205,7 @@ each Stage server is bound to the T3 environment it first paired with.
 - **`origin has no commit`** (exit 10): the SHA is mistyped, abbreviated, or not pushed. Push it, or pass the full hash.
 - **`predates the dev-install build interface`** (exit 7): the commit is older than `45792be`; pick a newer one.
 - **`build failed`** (exit 1): the commit's `mise install`, `check` or `dist` failed (its output is above). Stage Dev was not changed. Try `--working-tree` on a checkout of that commit to debug.
-- **`installed in desktop mode`** (exit 7): switching between desktop and `--headless` needs an uninstall first (the [curl command above](#uninstall) or `scripts/uninstall-dev.sh`).
+- **Mode conflict** (exit 7). Switching between desktop, `--headless` and `--worker` requires an [uninstall](#uninstall) first.
 - **A file it does not own** (exit 7), **another install running** (exit 3), **rolled back** (12) or **kept after migration** (13): see [install.md](install.md#exit-codes).
 - **Leftover temporary worktree** (the script was killed with SIGKILL): `git worktree prune` in your checkout (piped runs: `git -C ~/.cache/stage-install-dev/repo.git worktree prune`) and delete `~/.cache/stage-install-dev/build.*`.
 
@@ -231,6 +235,7 @@ failing `systemctl` stub first on `PATH`, so no real service is registered.
 
 ## For successors
 
+- `--worker` requires a commit supporting `STAGE_DIST_WORKER_ONLY=1` in `scripts/release.sh`. It selects `stage-dev-worker-<v>-<os>-<arch>.tar.gz` and runs its `stage install --from DIR --worker` with the requested CLI name.
 - The build interface between the script and a commit: the commit's `mise run dist` honors `STAGE_DIST_OUT`, writes `stage-release.json` with `version` and `commit`, and `stage-dev-<v>-<os>-<arch>.tar.gz` with `<base>/stage`, whose `install --from DIR --desktop|--headless [--cli-name NAME] [--no-service]` installs it (`--no-service` only when asked, after probing the commit's `server/internal/cli/install.go` for it). The gate in `scripts/install-dev.sh` probes for it; a change to that interface needs a new probe and must keep older supported commits building.
 - Piped mode is chosen when `$0` is not an `install-dev.sh` file inside a git checkout (under `curl | sh`, `$0` is the shell). `STAGE_DEV_REPO` is the seam the tests use to point the cache clone at a fixture origin.
 - Not verified: macOS (paths are covered by fixtures only) and a real run of the script into a home.

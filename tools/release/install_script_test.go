@@ -1,6 +1,6 @@
 package main
 
-// Tests of scripts/install.sh (docs/install.md): it runs under sh with
+// Tests of scripts/install.sh and scripts/install-worker.sh (docs/install.md) under sh with
 // stub uname/id/gh on PATH against a fixture release served over HTTP (or
 // through the gh stub). The release's "stage" is a stub that records its
 // arguments, so these tests cover only the bootstrap: platform and asset
@@ -59,7 +59,7 @@ func tgz(t *testing.T, path string, files map[string]string, extra ...string) {
 	}
 }
 
-// fixtureRelease writes headless and desktop archives for linux and
+// fixtureRelease writes worker, headless and desktop archives for linux and
 // darwin whose stage records "$@" and the asset dir listing to $STUB_LOG.
 func fixtureRelease(t *testing.T, version string, unsafe bool) scriptRelease {
 	t.Helper()
@@ -80,8 +80,10 @@ func fixtureRelease(t *testing.T, version string, unsafe bool) scriptRelease {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, os := range []string{"linux", "darwin"} {
-			base := fmt.Sprintf("stage-%s-%s-%s", version, os, arch)
-			add(base+".tar.gz", map[string]string{base + "/stage": stub, base + "/LICENSE": "MIT"})
+			for _, prefix := range []string{"stage", "stage-worker"} {
+				base := fmt.Sprintf("%s-%s-%s-%s", prefix, version, os, arch)
+				add(base+".tar.gz", map[string]string{base + "/stage": stub, base + "/LICENSE": "MIT"})
+			}
 		}
 		add(fmt.Sprintf("stage-desktop-%s-linux-%s.tar.gz", version, arch), map[string]string{"bin/stage": stub, "stage-desktop": "app"})
 	}
@@ -101,6 +103,16 @@ func serveReleases(t *testing.T, latest string, rels ...scriptRelease) *httptest
 		byVer[r.version] = r.dir
 	}
 	mux := http.NewServeMux()
+	bootstrap := func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "../../scripts/install.sh")
+	}
+	mux.HandleFunc("GET /o/r/main/scripts/install.sh", bootstrap)
+	mux.HandleFunc("GET /o/r/refs/tags/v0.9.0/scripts/install.sh", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, `echo server >"$STUB_LOG"`)
+	})
+	for version := range byVer {
+		mux.HandleFunc("GET /o/r/refs/tags/v"+version+"/scripts/install.sh", bootstrap)
+	}
 	mux.HandleFunc("GET /o/r/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/o/r/releases/tag/v"+latest, http.StatusFound)
 	})
@@ -132,6 +144,11 @@ func writeStub(t *testing.T, dir, name, body string) {
 
 func runInstallScript(t *testing.T, env map[string]string, stubs map[string]string, args ...string) scriptRun {
 	t.Helper()
+	return runBootstrap(t, "install.sh", env, stubs, args...)
+}
+
+func runBootstrap(t *testing.T, script string, env map[string]string, stubs map[string]string, args ...string) scriptRun {
+	t.Helper()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl not installed")
 	}
@@ -144,7 +161,12 @@ func runInstallScript(t *testing.T, env map[string]string, stubs map[string]stri
 		writeStub(t, bin, name, body)
 	}
 	log := filepath.Join(t.TempDir(), "stub.log")
-	cmd := exec.Command("sh", append([]string{filepath.Join(root, "scripts", "install.sh")}, args...)...)
+	body, err := os.ReadFile(filepath.Join(root, "scripts", script))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
+	cmd.Stdin = bytes.NewReader(body)
 	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "TMPDIR=" + t.TempDir(), "STUB_LOG=" + log,
 		"STAGE_INSTALL_REPO=o/r"}
 	for k, v := range env {
@@ -179,6 +201,52 @@ func TestInstallScriptHeadlessLatest(t *testing.T) {
 	got := strings.Join(lines[1:], ",")
 	if got != "checksums.txt,stage-1.2.0-linux-amd64.tar.gz,stage-release.json" {
 		t.Fatalf("asset dir %s", got)
+	}
+}
+
+func TestInstallWorkerScript(t *testing.T) {
+	stable := fixtureRelease(t, "1.2.0", false)
+	pinned := fixtureRelease(t, "1.1.0", false)
+	srv := serveReleases(t, stable.version, stable, pinned)
+	env := map[string]string{"STAGE_INSTALL_WEB": srv.URL, "STAGE_INSTALL_RAW": srv.URL, "STAGE_INSTALL_NO_GH": "1"}
+	stubs := map[string]string{"uname": uname("Linux", "x86_64")}
+	run := func(args ...string) scriptRun {
+		return runBootstrap(t, "install-worker.sh", env, stubs, args...)
+	}
+	if r := run(); r.code != 0 || !strings.HasSuffix(r.called, " --worker\nchecksums.txt\nstage-release.json\nstage-worker-1.2.0-linux-amd64.tar.gz\n") {
+		t.Fatalf("worker latest: exit %d: %s %q", r.code, r.out, r.called)
+	}
+	stubs["uname"] = uname("Darwin", "arm64")
+	r := run("--version", "v1.1.0", "--cli-name=worker-cli")
+	if r.code != 0 || !strings.HasSuffix(r.called, " --worker --cli-name worker-cli\nchecksums.txt\nstage-release.json\nstage-worker-1.1.0-darwin-arm64.tar.gz\n") {
+		t.Fatalf("pinned worker: exit %d: %s %q", r.code, r.out, r.called)
+	}
+	for _, args := range [][]string{{"--headless"}, {"--no-service"}, {"--version", "../main"}, {"--version="}} {
+		if r := run(args...); r.code != 2 || r.called != "" {
+			t.Fatalf("worker %v: exit %d: %s %q", args, r.code, r.out, r.called)
+		}
+	}
+	if r := run("--version=2.0.0"); r.code != 10 || r.called != "" || !strings.Contains(r.out, "/refs/tags/v2.0.0/scripts/install.sh") {
+		t.Fatalf("missing worker bootstrap: exit %d: %s %q", r.code, r.out, r.called)
+	}
+	if r := run("--version=0.9.0"); r.code != 7 || r.called != "" || !strings.Contains(r.out, "predates Stage Worker") {
+		t.Fatalf("legacy release: exit %d: %s %q", r.code, r.out, r.called)
+	}
+	// A release with a headless server but no worker must never install the server.
+	path := filepath.Join(stable.dir, "checksums.txt")
+	var keep []string
+	for _, line := range lines(path) {
+		if !strings.Contains(line, "stage-worker-") {
+			keep = append(keep, line)
+		}
+	}
+	writeFile(t, path, strings.Join(keep, "\n")+"\n")
+	if r := run(); r.code != 7 || r.called != "" || !strings.Contains(r.out, "no worker") {
+		t.Fatalf("missing worker: exit %d: %s %q", r.code, r.out, r.called)
+	}
+	writeFile(t, filepath.Join(pinned.dir, "stage-worker-1.1.0-darwin-arm64.tar.gz"), "corrupt")
+	if r := run("--version=1.1.0"); r.code != 11 || r.called != "" || !strings.Contains(r.out, "failed verification") {
+		t.Fatalf("corrupt worker: exit %d: %s %q", r.code, r.out, r.called)
 	}
 }
 
@@ -281,6 +349,7 @@ func TestInstallScriptUsesGh(t *testing.T) {
 	rel := fixtureRelease(t, "1.3.0", false)
 	gh := fmt.Sprintf(`case "$1 $2" in
 "auth status") exit 0 ;;
+"api repos/o/r/contents/scripts/install.sh?ref=refs/tags/v1.3.0") cat ../../scripts/install.sh ;;
 "release view") echo v1.3.0 ;;
 "release download")
   while [ $# -gt 0 ]; do
@@ -290,9 +359,14 @@ func TestInstallScriptUsesGh(t *testing.T) {
 *) exit 1 ;;
 esac
 `, rel.dir)
-	r := runInstallScript(t, map[string]string{"STAGE_INSTALL_WEB": "http://127.0.0.1:9"},
-		map[string]string{"uname": uname("Linux", "x86_64"), "gh": gh}, "--headless")
+	env := map[string]string{"STAGE_INSTALL_WEB": "http://127.0.0.1:9", "STAGE_INSTALL_RAW": "http://127.0.0.1:9"}
+	stubs := map[string]string{"uname": uname("Linux", "x86_64"), "gh": gh}
+	r := runInstallScript(t, env, stubs, "--headless")
 	if r.code != 0 || !strings.Contains(r.called, "stage-1.3.0-linux-amd64.tar.gz") {
 		t.Fatalf("exit %d: %s %s", r.code, r.out, r.called)
+	}
+	r = runBootstrap(t, "install-worker.sh", env, stubs, "--version", "1.3.0")
+	if r.code != 0 || !strings.Contains(r.called, "stage-worker-1.3.0-linux-amd64.tar.gz") {
+		t.Fatalf("worker exit %d: %s %s", r.code, r.out, r.called)
 	}
 }

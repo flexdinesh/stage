@@ -3,7 +3,6 @@ package machine
 import (
 	"context"
 
-	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -11,7 +10,7 @@ import (
 // Identity is the main server's record of a machine's harness connections
 // as connection setup reaches it. It is harness-neutral: a setup names its
 // harness by kind and the main server applies its own registry's policy.
-// StorePorts serves it in process; a worker serves it over its channel
+// storeports.Ports serves it in process; a worker serves it over its channel
 // (workersetup.Ports).
 type Identity interface {
 	// Active is the machine's active connection of kind (0: none yet).
@@ -19,15 +18,13 @@ type Identity interface {
 	// SwitchInstance makes the instance with identity the machine's active
 	// connection of kind; the first one creates the connection row
 	// (db.Store.SwitchInstance).
-	SwitchInstance(ctx context.Context, kind, identity, label string, revive int64) (db.Switch, error)
+	SwitchInstance(ctx context.Context, kind, identity, label string, revive int64) (harness.Switch, error)
 }
 
 // Install moves a harness's adapter from connection old to next (equal
 // unless its instance was replaced); a nil adapter disconnects next
 // (Local.Install, the install port).
 type Install func(old, next int64, a execution.Adapter)
-
-var _ Identity = StorePorts{}
 
 // Connect records instance identity as the machine's connection of kind
 // and installs the adapter newAdapter builds for it: the first connect

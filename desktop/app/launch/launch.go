@@ -49,9 +49,6 @@ type Timing struct {
 	// ReconnectWindow is how long the server may be unreachable before
 	// the launcher asks the service what happened (stopped or failed).
 	ReconnectWindow time.Duration
-	// WorkerEvery is how often the worker's state is read while this
-	// machine is a worker.
-	WorkerEvery time.Duration
 }
 
 // DefaultTiming is the production timing (docs/desktop.md).
@@ -64,7 +61,6 @@ func DefaultTiming() Timing {
 		HealthEvery: 5 * time.Second, HealthTimeout: 3 * time.Second,
 		BackoffMin: time.Second, BackoffMax: 5 * time.Second,
 		ReconnectWindow: 30 * time.Second,
-		WorkerEvery:     10 * time.Second,
 	}
 }
 
@@ -102,9 +98,6 @@ type Config struct {
 	// ready again (the active one, or this machine's while a remote is
 	// active), to reconnect its notification stream.
 	OnServer func(target.Target)
-	// OnWorker receives whether this machine is a worker each time that
-	// changes (its own server's notification stream follows it).
-	OnWorker func(joined bool)
 	// OpenAtLogin and SetOpenAtLogin are MyGo's login item.
 	OpenAtLogin    func() bool
 	SetOpenAtLogin func(bool) error
@@ -123,7 +116,6 @@ type Launcher struct {
 	target    target.Target // the active server
 	connected target.Target // the last ready target, zero before one
 	local     string        // this machine's socket, once known
-	noLogin   bool          // see pendingNoLogin
 	monStop   context.CancelFunc
 	life      context.Context
 	stop      context.CancelFunc
@@ -133,7 +125,6 @@ type Launcher struct {
 	opCancel   context.CancelFunc
 
 	op     sync.Mutex // one ensure at a time
-	w      workerState
 	cbMu   sync.Mutex // orders OnTarget calls with switches
 	notify chan struct{}
 }
@@ -161,7 +152,6 @@ func New(cfg Config) *Launcher {
 	}
 	life, stop := context.WithCancel(context.Background())
 	l := &Launcher{cfg: cfg, t: t, life: life, stop: stop, notify: make(chan struct{}, 1)}
-	l.w.kick = make(chan struct{}, 1)
 	l.target = target.Local("")
 	if cfg.Servers != nil {
 		l.target = cfg.Servers.Active()
@@ -235,21 +225,13 @@ func (l *Launcher) Start() {
 	if l.remote() {
 		go l.probeLocal()
 	}
-	if !l.devMode() {
-		go l.workerLoop()
-	}
 }
 
 // probeLocal learns this machine's socket without starting anything and
-// hands it to OnServer; not while this machine is a worker (the default
-// socket is then the worker's agent gateway, which forwards to its main
-// server).
+// hands it to OnServer.
 func (l *Launcher) probeLocal() {
 	sock := l.cfg.DevSocket
 	if !l.devMode() {
-		if l.refreshWorker(l.life) != nil {
-			return
-		}
 		st, _, _ := l.status(l.life)
 		if st == nil || st.Socket.Path == "" {
 			return
@@ -389,9 +371,6 @@ func (l *Launcher) action(restart bool) error {
 	defer l.op.Unlock()
 	l.update(func(s *State) { s.Busy = true })
 	defer l.update(func(s *State) { s.Busy = false })
-	if l.remote() {
-		l.kickWorker()
-	}
 	l.ensure(restart)
 	return nil
 }
@@ -531,27 +510,11 @@ func (l *Launcher) ensure(restart bool) {
 		l.settle(*o)
 		return
 	}
-	// A worker owns this identity's default socket: this machine's own
-	// server stays off until it leaves.
-	if w := l.refreshWorker(ctx); w != nil {
-		if ctx.Err() == nil {
-			l.settle(workerOutcome(w))
-		}
-		return
-	}
 	verb, bound := "start", l.t.Start
 	if restart {
 		verb, bound = "restart", l.t.Restart
 	}
-	args := []string{"service", verb, "--exe", cli, "--wait", "30s"}
-	noLogin := l.pendingNoLogin()
-	if noLogin {
-		args = append(args, "--no-login-startup")
-	}
-	res := l.run(ctx, bound, append(args, "--json")...)
-	if noLogin && res.Err == nil && (res.Code == codeOK || res.Code == codeTimeout) {
-		l.setPendingNoLogin(false) // registered
-	}
+	res := l.run(ctx, bound, "service", verb, "--exe", cli, "--wait", "30s", "--json")
 	l.handleReport(ctx, info, verb, bound, res)
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -145,11 +146,7 @@ func cleanReason(ctx context.Context, reason string) (*string, error) {
 	return &reason, nil
 }
 
-// CloseRequest closes a task.
-type CloseRequest struct {
-	RequestID string `json:"requestId"`
-	Reason    string `json:"reason"`
-}
+type CloseRequest = contract.CloseRequest
 
 // CloseResult is a closed task, or one whose close review required held for
 // a person.
@@ -281,11 +278,7 @@ func reopenForbidden(subject, outcome string) error {
 	return &ForbiddenError{Code: "reopen_forbidden", Msg: fmt.Sprintf("%s was %s by a person; only a person can reopen it.", subject, outcome)}
 }
 
-// FinishRequest completes or closes a tree.
-type FinishRequest struct {
-	RequestID string `json:"requestId"`
-	Reason    string `json:"reason"`
-}
+type FinishRequest = contract.FinishRequest
 
 // FinishTree completes or closes tree id (ADR 0031): every member neither
 // completed nor closed is closed with it. Refused while a member is

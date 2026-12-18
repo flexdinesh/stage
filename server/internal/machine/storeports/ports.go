@@ -1,4 +1,6 @@
-package machine
+// Package storeports adapts the main server's storage to harness setup on
+// local and remote machines. Workers reach these ports over the channel.
+package storeports
 
 import (
 	"context"
@@ -9,36 +11,38 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/machine"
 )
 
-// StorePorts are the store-backed setup ports of one machine: settings,
+// Ports are the store-backed setup ports of one machine: settings,
 // credentials and connection identity, for setup code running in the main
 // server's process (the local machine). A remote machine serves the same
 // ports over its worker channel and keeps credentials in a worker file.
-type StorePorts struct {
+type Ports struct {
 	db.MachineStore
 	// Harnesses resolves a kind's descriptor: a port call names its harness
 	// by kind, and the main server applies its own registry's policy.
 	Harnesses *harness.Registry
 }
 
-var _ harness.Identity = StorePorts{}
+var _ machine.Identity = Ports{}
+var _ harness.Identity = Ports{}
 
-// NewStorePorts binds store's machine view to reg.
-func NewStorePorts(store db.MachineStore, reg *harness.Registry) StorePorts {
-	return StorePorts{MachineStore: store, Harnesses: reg}
+// New binds store's machine view to reg.
+func New(store db.MachineStore, reg *harness.Registry) Ports {
+	return Ports{MachineStore: store, Harnesses: reg}
 }
 
 // Active is the machine's active connection of kind (0: none).
-func (p StorePorts) Active(_ context.Context, kind string) (int64, error) {
+func (p Ports) Active(_ context.Context, kind string) (int64, error) {
 	return p.ActiveID(kind), nil
 }
 
-func (p StorePorts) ActiveIdentity(ctx context.Context, kind string) (int64, string, error) {
+func (p Ports) ActiveIdentity(ctx context.Context, kind string) (int64, string, error) {
 	return p.Store.ActiveConnectionIdentity(ctx, p.Machine(), kind)
 }
 
-func (p StorePorts) ConnectionExists(ctx context.Context, id int64) (bool, error) {
+func (p Ports) ConnectionExists(ctx context.Context, id int64) (bool, error) {
 	c, err := p.Store.GetHarnessConnection(ctx, id)
 	if errors.Is(err, db.ErrNotFound) {
 		return false, nil
@@ -46,14 +50,14 @@ func (p StorePorts) ConnectionExists(ctx context.Context, id int64) (bool, error
 	return c.MachineID == p.Machine(), err
 }
 
-func (p StorePorts) SetConnectionIdentity(ctx context.Context, id int64, identity, label string) error {
+func (p Ports) SetConnectionIdentity(ctx context.Context, id int64, identity, label string) error {
 	if err := p.requireConnection(ctx, id); err != nil {
 		return err
 	}
 	return p.Store.SetConnectionIdentity(ctx, id, identity, label)
 }
 
-func (p StorePorts) ConnectionEvidence(ctx context.Context, id int64) ([]harness.WorkspaceEvidence, []execution.Observation, bool, error) {
+func (p Ports) ConnectionEvidence(ctx context.Context, id int64) ([]harness.WorkspaceEvidence, []execution.Observation, bool, error) {
 	if err := p.requireConnection(ctx, id); err != nil {
 		return nil, nil, false, err
 	}
@@ -68,7 +72,7 @@ func (p StorePorts) ConnectionEvidence(ctx context.Context, id int64) ([]harness
 	return evidence, observations, unknown, nil
 }
 
-func (p StorePorts) requireConnection(ctx context.Context, id int64) error {
+func (p Ports) requireConnection(ctx context.Context, id int64) error {
 	found, err := p.ConnectionExists(ctx, id)
 	if err == nil && !found {
 		return db.ErrNotFound
@@ -76,19 +80,19 @@ func (p StorePorts) requireConnection(ctx context.Context, id int64) error {
 	return err
 }
 
-func (p StorePorts) Settings() harness.Settings {
+func (p Ports) Settings() harness.Settings {
 	return storeSettings{p.MachineStore}
 }
 
-func (p StorePorts) Secrets() harness.Secrets {
+func (p Ports) Secrets() harness.Secrets {
 	return storeSecrets{p.MachineStore}
 }
 
-func (p StorePorts) SaveSettingsWithSecret(ctx context.Context, kind string, patch json.RawMessage, key string, value json.RawMessage) error {
+func (p Ports) SaveSettingsWithSecret(ctx context.Context, kind string, patch json.RawMessage, key string, value json.RawMessage) error {
 	return p.Store.SaveHarnessSettingsAndSecret(ctx, p.Machine(), kind, patch, key, value)
 }
 
-func (p StorePorts) SetLastError(ctx context.Context, kind, msg string) error {
+func (p Ports) SetLastError(ctx context.Context, kind, msg string) error {
 	return p.Store.SetHarnessLastError(ctx, p.Machine(), kind, msg)
 }
 
@@ -118,7 +122,7 @@ func (p storeSecrets) Delete(ctx context.Context, kind, key string) error {
 
 // SwitchInstance switches the machine's active connection of kind to the
 // instance identity (db.Store.SwitchInstance).
-func (p StorePorts) SwitchInstance(ctx context.Context, kind, identity, label string, revive int64) (db.Switch, error) {
+func (p Ports) SwitchInstance(ctx context.Context, kind, identity, label string, revive int64) (db.Switch, error) {
 	if p.Harnesses == nil {
 		return db.Switch{}, fmt.Errorf("switch %s instance: no harness registry", kind)
 	}

@@ -2,7 +2,8 @@ package store
 
 import (
 	"context"
-	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // Agent questions (ADR 0016 "Agent questions"): an agent working a claimed
@@ -15,32 +16,7 @@ const (
 	QuestionReleased = "released"
 )
 
-// AgentQuestion is an agent_questions row, and Task detail JSON's
-// agentInbox.questions entry.
-type AgentQuestion struct {
-	ID        int64     `json:"id"`
-	RequestID string    `json:"requestId"`
-	Question  string    `json:"question"`
-	Options   []string  `json:"options"`
-	AskedAt   time.Time `json:"askedAt"`
-	// AskedBy: agent, or user (a person reporting needs input).
-	AskedBy    string     `json:"askedBy"`
-	Answer     *string    `json:"answer"`
-	AnsweredAt *time.Time `json:"answeredAt"`
-	AnsweredBy *string    `json:"answeredBy"`
-	ClosedAt   *time.Time `json:"closedAt"`
-	// CloseReason: reported or released (nil while open or answered).
-	CloseReason *string `json:"closeReason"`
-
-	TaskID       int64  `json:"-"`
-	ClaimID      int64  `json:"-"`
-	Digest       string `json:"-"`
-	NoteID       *int64 `json:"-"`
-	AnswerNoteID *int64 `json:"-"`
-}
-
-// Pending: neither answered nor closed.
-func (q AgentQuestion) Pending() bool { return q.AnsweredAt == nil && q.ClosedAt == nil }
+type AgentQuestion = contract.AgentQuestion
 
 // NewAgentQuestion is an agent_questions insert.
 type NewAgentQuestion struct {

@@ -20,7 +20,7 @@ import (
 
 func cmdVerify(args []string, w io.Writer) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
-	smoke := fs.Bool("smoke", false, "also run this machine's CLI and desktop app from the artifacts")
+	smoke := fs.Bool("smoke", false, "also run this machine's CLI, worker and desktop app from the artifacts")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -115,8 +115,8 @@ func expectedName(a Artifact, b build) string {
 	slug := b.slug()
 	target := a.OS + "-" + a.Arch
 	switch {
-	case a.Kind == KindCLI && a.Format == FormatTarGz:
-		return b.cliName(target) + ".tar.gz"
+	case (a.Kind == KindCLI || a.Kind == KindWorker) && a.Format == FormatTarGz:
+		return b.cliName(a.Kind, target) + ".tar.gz"
 	case a.Kind == KindDesktop && a.Format == FormatTarGz:
 		return slug + "-" + b.Version + "-" + target + ".tar.gz"
 	case a.Kind == KindDesktop && a.Format == FormatDeb:
@@ -153,7 +153,7 @@ func verifyArtifact(dir string, a Artifact, b build, sums map[string]string, m *
 		return fmt.Errorf("%s says %q", ChecksumsName, sums[a.Name])
 	}
 	switch {
-	case a.Kind == KindCLI:
+	case a.Kind == KindCLI || a.Kind == KindWorker:
 		return verifyCLITar(p, a, b, cliBins)
 	case a.Format == FormatTarGz && a.OS == "linux":
 		return verifyLinuxDesktopTar(p, a, b, cliBins)
@@ -253,7 +253,7 @@ func checkBundled(a Artifact, cli []byte) error {
 }
 
 func verifyCLITar(p string, a Artifact, b build, cliBins map[string][]byte) error {
-	root := b.cliName(a.OS + "-" + a.Arch)
+	root := b.cliName(a.Kind, a.OS+"-"+a.Arch)
 	ar, err := openTar(p, func(string) bool { return true })
 	if err != nil {
 		return err
@@ -278,10 +278,12 @@ func verifyCLITar(p string, a Artifact, b build, cliBins map[string][]byte) erro
 	if err := checkBundled(a, cli); err != nil {
 		return err
 	}
-	if err := checkCLIStamp(cli, b); err != nil {
+	if err := checkStamp(cli, b, a.Kind); err != nil {
 		return err
 	}
-	cliBins[a.OS+"-"+a.Arch] = cli
+	if a.Kind == KindCLI {
+		cliBins[a.OS+"-"+a.Arch] = cli
+	}
 	return nil
 }
 
@@ -347,7 +349,7 @@ func verifyMacTar(p string, a Artifact, b build, cliBins map[string][]byte) erro
 	if err := checkBundled(a, cli); err != nil {
 		return err
 	}
-	if err := checkCLIStamp(cli, b); err != nil {
+	if err := checkStamp(cli, b, KindCLI); err != nil {
 		return err
 	}
 	if err := checkUniversalCLI(cli, cliBins); err != nil {

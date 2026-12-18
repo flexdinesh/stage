@@ -19,6 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/db/schema"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -45,7 +46,9 @@ func main() {
 	// No args (or `serve`): the server. Anything else: the agent CLI.
 	if len(os.Args) > 1 && os.Args[1] != "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := cli.Run(ctx, os.Args[1:], cli.OSEnv())
+		env := cli.OSEnv()
+		env.Schema = schema.MaxVersion()
+		code := cli.Run(ctx, os.Args[1:], env)
 		stop()
 		os.Exit(code)
 	}

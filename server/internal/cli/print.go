@@ -9,7 +9,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -133,7 +133,7 @@ func waitsOn(needs []int64) string {
 }
 
 // claimantText names who works a claim: the reporter, then the session.
-func claimantText(session *db.SessionRef, reporter *db.Reporter) string {
+func claimantText(session *contract.SessionRef, reporter *contract.Reporter) string {
 	parts := []string{}
 	if reporter != nil {
 		parts = append(parts, reporter.String())
@@ -201,7 +201,7 @@ func printTask(w io.Writer, t client.Task) {
 	} else {
 		fmt.Fprintf(w, "  run by   %s\n", t.RunBy)
 	}
-	if t.EffectiveReview == db.ReviewRequired {
+	if t.EffectiveReview == contract.ReviewRequired {
 		fmt.Fprintln(w, "  review   required: a done report waits for a person to complete it")
 	}
 	if s := waitsOn(t.Needs); s != "-" {
@@ -263,7 +263,7 @@ func printTaskDetail(w io.Writer, d client.TaskDetail) {
 }
 
 // printInbox: an agent-run task's questions and the user's messages.
-func printInbox(w io.Writer, in *db.AgentInbox) {
+func printInbox(w io.Writer, in *contract.AgentInbox) {
 	if in == nil {
 		return
 	}
@@ -274,7 +274,7 @@ func printInbox(w io.Writer, in *db.AgentInbox) {
 }
 
 // printQuestion: "question 3  answered  <question>" and its answer.
-func printQuestion(w io.Writer, q db.AgentQuestion) {
+func printQuestion(w io.Writer, q contract.AgentQuestion) {
 	status := "pending"
 	switch {
 	case q.Answer != nil:
@@ -292,7 +292,7 @@ func printQuestion(w io.Writer, q db.AgentQuestion) {
 }
 
 // printMessages: the user's messages for the agent, oldest first.
-func printMessages(w io.Writer, ms []db.AgentMessage) {
+func printMessages(w io.Writer, ms []contract.AgentMessage) {
 	for _, m := range ms {
 		fmt.Fprintf(w, "  message %d  %s  %s\n", m.ID, m.CreatedAt.Local().Format("2006-01-02 15:04:05"), m.Text)
 	}
@@ -306,7 +306,7 @@ func printHandoff(w io.Writer, d client.TaskDetail) {
 			from = fmt.Sprintf("#%d", *h.SourceTaskID)
 		}
 		switch h.Status {
-		case db.HandoffSent:
+		case contract.HandoffSent:
 			fmt.Fprintf(w, "  handoff  sent from %s (attempt %d, %d chars)\n", from, h.Attempt, len([]rune(h.Text)))
 		default:
 			reason := ""
@@ -370,7 +370,7 @@ func printAnyTree(w io.Writer, v any) {
 // title, needs and readiness.
 func printTree(w io.Writer, t client.TreeDetail) {
 	fmt.Fprintf(w, "tree %d  %s  (run by %s)  %d tasks, %d levels\n", t.ID, t.Title, t.RunBy, len(t.Tasks), len(t.Levels))
-	if t.Review == db.ReviewRequired {
+	if t.Review == contract.ReviewRequired {
 		fmt.Fprintln(w, "review required: members' done reports wait for a person to complete them")
 	}
 	byID := make(map[int64]client.Task, len(t.Tasks))
@@ -404,38 +404,38 @@ func printTree(w io.Writer, t client.TreeDetail) {
 		}
 	})
 	if len(t.Levels) > 1 {
-		fmt.Fprintln(w, dim("  Same LEVEL may run in parallel; a task starts once every NEED is completed."))
+		fmt.Fprintln(w, Dim("  Same LEVEL may run in parallel; a task starts once every NEED is completed."))
 	}
 }
 
 func printTreeStart(w io.Writer, res client.TreeStart) {
 	if len(res.Started) == 0 && len(res.Errors) == 0 {
-		warn(w, "No ready tasks")
+		Warn(w, "No ready tasks")
 	}
 	for _, t := range res.Started {
-		success(w, "Started #%d %s %s", t.ID, dim("["+string(t.State)+"]"), t.Title)
+		Success(w, "Started #%d %s %s", t.ID, Dim("["+string(t.State)+"]"), t.Title)
 	}
 	for _, e := range res.Errors {
-		line(w, toneBad, "Failed #%d: %s", e.TaskID, e.Error)
+		Line(w, ToneBad, "Failed #%d: %s", e.TaskID, e.Error)
 	}
 }
 
 func printTreeTarget(w io.Writer, res client.TreeTarget) {
 	if len(res.Updated) == 0 && len(res.Unchanged) == 0 && len(res.Skipped) == 0 {
-		warn(w, "No unstarted tasks")
+		Warn(w, "No unstarted tasks")
 	}
 	for _, id := range res.Updated {
-		success(w, "Updated #%d", id)
+		Success(w, "Updated #%d", id)
 	}
 	for _, id := range res.Unchanged {
-		fmt.Fprintf(w, "%s Unchanged #%d\n", dim("-"), id)
+		fmt.Fprintf(w, "%s Unchanged #%d\n", Dim("-"), id)
 	}
 	for _, s := range res.Skipped {
-		warn(w, "Skipped #%d (%s): %s", s.TaskID, s.Field, s.Reason)
+		Warn(w, "Skipped #%d (%s): %s", s.TaskID, s.Field, s.Reason)
 	}
 }
 
-func printSchedules(w io.Writer, ss []db.Schedule) {
+func printSchedules(w io.Writer, ss []contract.Schedule) {
 	table(w, "ID\tNEXT\tCRON\tTZ\tPAUSED\tRUN BY\tPROJECT\tTITLE", func(tw io.Writer) {
 		for _, s := range ss {
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%v\t%s\t%s\t%s\n", s.ID, ts(s.NextRunAt), s.Cron, s.Tz, s.Paused, s.RunBy, s.ProjectTitle, s.Title)
@@ -443,11 +443,11 @@ func printSchedules(w io.Writer, ss []db.Schedule) {
 	})
 }
 
-func printSchedule(w io.Writer, s db.Schedule) {
+func printSchedule(w io.Writer, s contract.Schedule) {
 	fmt.Fprintf(w, "schedule %d  %s  %s  (%s %s)  next %s\n", s.ID, s.Title, s.ProjectTitle, s.Cron, s.Tz, ts(s.NextRunAt))
 	fmt.Fprintf(w, "  run by %s\n", s.RunBy)
 	if s.ConnectionID == nil {
-		if s.RunBy != db.RunByAgent {
+		if s.RunBy != contract.RunByAgent {
 			fmt.Fprintln(w, "  no harness yet")
 		}
 	} else if s.WorkspaceID != "" {
@@ -459,7 +459,7 @@ func printSchedule(w io.Writer, s db.Schedule) {
 }
 
 func printAnySchedule(w io.Writer, v any) {
-	if s, ok := v.(db.Schedule); ok {
+	if s, ok := v.(contract.Schedule); ok {
 		printSchedule(w, s)
 		return
 	}

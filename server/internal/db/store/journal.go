@@ -3,38 +3,14 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// JournalOwner selects exactly one task or tree.
-type JournalOwner struct {
-	TaskID *int64
-	TreeID *int64
-}
-
-type JournalEntry struct {
-	Attribution
-	SourceSession *SessionRef `json:"sourceSession"`
-	ID            int64       `json:"id"`
-	Kind          string      `json:"kind"`
-	TaskID        *int64      `json:"taskId"`
-	TreeID        *int64      `json:"treeId"`
-	SourceTaskID  *int64      `json:"sourceTaskId"`
-	Attempt       *int        `json:"attempt"`
-	Category      string      `json:"category"`
-	Text          string      `json:"text"`
-	EventType     string      `json:"eventType"`
-	FromTreeID    *int64      `json:"fromTreeId"`
-	ToTreeID      *int64      `json:"toTreeId"`
-	CreatedAt     time.Time   `json:"createdAt"`
-	// CreatedBy: the user who wrote the note or caused the Go-written event;
-	// derived events (docs/storage.md "Journal events") carry the default
-	// user.
-	CreatedBy int64 `json:"createdBy"`
-	// SourceMachineID: the machine whose agent gateway forwarded the write
-	// (nil: not through a gateway).
-	SourceMachineID *int64 `json:"sourceMachineId"`
-	Truncated       bool   `json:"truncated"`
-}
+type (
+	JournalOwner = contract.JournalOwner
+	JournalEntry = contract.JournalEntry
+)
 
 type JournalQuery struct {
 	// Q is the Search capability (docs/storage.md "Search"): a
@@ -48,17 +24,11 @@ type JournalQuery struct {
 	// viewer cannot see is left out (a deleted task's entries stay).
 	Viewer *WorkViewer `json:"-"`
 }
-type JournalPage struct {
-	Entries    []JournalEntry `json:"entries"`
-	NextCursor *string        `json:"nextCursor"`
-}
-type AppendNoteInput struct {
-	SourceSession *SessionRef `json:"sourceSession,omitempty"`
-	Text          string      `json:"text"`
-	Category      string      `json:"category"`
-	RequestID     string      `json:"requestId"`
-	SourceTaskID  *int64      `json:"sourceTaskId"`
-}
+
+type (
+	JournalPage     = contract.JournalPage
+	AppendNoteInput = contract.AppendNoteInput
+)
 
 // JournalEvent is an event row db derives from a change in the same Write
 // (docs/storage.md "Journal events").

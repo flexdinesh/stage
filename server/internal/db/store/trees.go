@@ -3,34 +3,11 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// Tree is a DAG of tasks (docs/api.md "Trees").
-type Tree struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-	RunBy RunBy  `json:"runBy"`
-	// Review: the members' review policy unless a task sets its own.
-	Review Review     `json:"review"`
-	Status TreeStatus `json:"status"`
-	// FinishedAt: when it was completed or closed (nil while open);
-	// FinishedBy and FinishReason say who and why.
-	FinishedAt   *time.Time `json:"finishedAt"`
-	FinishedBy   *By        `json:"finishedBy"`
-	FinishReason *string    `json:"finishReason"`
-	// ArchivedAt: hidden from default lists (nil: not archived).
-	ArchivedAt *time.Time `json:"archivedAt"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	CreatedBy  int64      `json:"createdBy"` // user who created it
-	// SourceMachineID: the machine whose agent gateway forwarded the create
-	// (nil: not through a gateway).
-	SourceMachineID *int64    `json:"sourceMachineId"`
-	UpdatedAt       time.Time `json:"updatedAt"`
-	// Deletable: no recorded work, including from members that left.
-	Deletable         bool      `json:"deletable"`
-	JournalActivityAt time.Time `json:"-"`
-	WorkScopeFields
-}
+type Tree = contract.Tree
 
 // TreeFinish is a tree's outcome with who finished it, when and why, and
 // its archive flag.

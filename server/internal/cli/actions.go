@@ -31,7 +31,7 @@ func runAction(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&input, "input", "{}", "action input JSON object (- = stdin)")
 		c.fs.BoolVar(&confirm, "confirm", false, "confirm the action")
 	default:
-		return usagef("unknown action operation %q", v)
+		return Usagef("unknown action operation %q", v)
 	}
 	if err := c.parse(rest); err != nil {
 		return err
@@ -44,12 +44,12 @@ func runAction(ctx context.Context, env Env, args []string) error {
 		WorkspaceID:    workspace,
 	}
 	if err := scope.Validate(); err != nil {
-		return usagef("action %s: %v", v, err)
+		return Usagef("action %s: %v", v, err)
 	}
 	o := c.ops()
 	if v != "run" {
 		if len(c.pos) != 0 {
-			return usagef("action ls: unexpected positional arguments")
+			return Usagef("action ls: unexpected positional arguments")
 		}
 		caller, err := o.ActionCaller(ctx, agenttools.CallerArgs{})
 		if err != nil {
@@ -69,7 +69,7 @@ func runAction(ctx context.Context, env Env, args []string) error {
 		})
 	}
 	if len(c.pos) != 1 || strings.TrimSpace(c.pos[0]) == "" {
-		return usagef("action run: want one action ID")
+		return Usagef("action run: want one action ID")
 	}
 	if input == "-" {
 		body, err := io.ReadAll(env.Stdin)
@@ -79,7 +79,7 @@ func runAction(ctx context.Context, env Env, args []string) error {
 		input = string(body)
 	}
 	if !strings.HasPrefix(strings.TrimSpace(input), "{") || !json.Valid([]byte(input)) {
-		return usagef("action input must be a JSON object")
+		return Usagef("action input must be a JSON object")
 	}
 	caller, err := o.ActionCaller(ctx, agenttools.CallerArgs{})
 	if err != nil {
@@ -91,7 +91,7 @@ func runAction(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if result.JournalError != "" && !c.json {
-		warn(env.stderr(), "%s", result.JournalError)
+		Warn(env.stderr(), "%s", result.JournalError)
 	}
 	return c.out(result, func(w io.Writer) { printActionResult(w, result) })
 }

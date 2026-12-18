@@ -16,10 +16,10 @@ import (
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 )
 
-// exitError ends a command with code after it printed its own output.
-type exitError struct{ code int }
+// ExitError ends a command with code after it printed its own output.
+type ExitError struct{ Code int }
 
-func (e exitError) Error() string { return fmt.Sprintf("exit %d", e.code) }
+func (e ExitError) Error() string { return fmt.Sprintf("exit %d", e.Code) }
 
 // runVersion is `stage version [--json]`.
 func runVersion(env Env, args []string) error {
@@ -27,20 +27,25 @@ func runVersion(env Env, args []string) error {
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := fs.Parse(args); err != nil {
-		return usagef("version: %v", err)
+		return Usagef("version: %v", err)
 	}
 	if fs.NArg() > 0 {
-		return usagef("version: unexpected argument %q", fs.Arg(0))
+		return Usagef("version: unexpected argument %q", fs.Arg(0))
 	}
-	bi := service.ThisBuild()
+	role := env.product.role
+	bi := service.ThisBuild(role, env.Schema)
 	v := versionInfo{BuildInfo: bi}
 	if rec := installInfo(env); rec != nil {
 		v.Install = &installSummary{Mode: rec.Mode, Version: rec.Version, Channel: rec.Channel, App: rec.App, CLI: rec.CLI, Link: rec.Link}
 	}
 	if *asJSON {
-		return writeJSON(env.Stdout, v)
+		return WriteJSON(env.Stdout, v)
 	}
-	fmt.Fprintf(env.Stdout, "stage %s (identity %s, commit %s, api v%d, schema %d, engines %s)\n", bi.Version, bi.Identity, orNone(bi.Commit), bi.APIVersion, bi.Schema, strings.Join(bi.Engines, ","))
+	if role == service.RoleWorker {
+		fmt.Fprintf(env.Stdout, "stage worker %s (identity %s, commit %s, api v%d)\n", bi.Version, bi.Identity, OrNone(bi.Commit), bi.APIVersion)
+	} else {
+		fmt.Fprintf(env.Stdout, "stage %s (identity %s, commit %s, api v%d, schema %d, engines %s)\n", bi.Version, bi.Identity, OrNone(bi.Commit), bi.APIVersion, bi.Schema, strings.Join(bi.Engines, ","))
+	}
 	if v.Install != nil {
 		fmt.Fprintf(env.Stdout, "installed %s mode at %s (%s)\n", v.Install.Mode, v.Install.App, v.Install.Link)
 	}
@@ -63,20 +68,20 @@ type installSummary struct {
 	Link    string `json:"link"`
 }
 
-func orNone(s string) string {
+func OrNone(s string) string {
 	if s == "" {
 		return "unknown"
 	}
 	return s
 }
 
-func writeJSON(w io.Writer, v any) error {
+func WriteJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
 
-func (e Env) serviceDeps(role service.Role) service.Deps {
+func (e Env) ServiceDeps(role service.Role) service.Deps {
 	d := service.OSDeps()
 	if e.Service != nil {
 		d = e.Service()
@@ -98,7 +103,7 @@ func runService(ctx context.Context, env Env, args []string) error {
 
 func runStartupTrace(env Env, args []string) error {
 	if len(args) != 1 {
-		return usagef("service trace: want arm|cancel|show")
+		return Usagef("service trace: want arm|cancel|show")
 	}
 	s, err := startuptrace.ForHome(env.Home, runtime.GOOS)
 	if err != nil {
@@ -123,7 +128,7 @@ func runStartupTrace(env Env, args []string) error {
 	case "show":
 		return s.WriteReport(env.Stdout)
 	default:
-		return usagef("service trace: want arm|cancel|show")
+		return Usagef("service trace: want arm|cancel|show")
 	}
 	return err
 }
@@ -136,7 +141,7 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 		name = "worker service"
 	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return usagef("%s: want start|stop|restart|status|logs|enable|disable|linger|uninstall", name)
+		return Usagef("%s: want start|stop|restart|status|logs|enable|disable|linger|uninstall", name)
 	}
 	verb, rest := args[0], args[1:]
 	fs := flag.NewFlagSet(name+" "+verb, flag.ContinueOnError)
@@ -149,7 +154,7 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 	var lingerOn bool
 	if verb == "linger" {
 		if len(rest) == 0 || (rest[0] != "on" && rest[0] != "off") {
-			return usagef("%s linger: want on|off", name)
+			return Usagef("%s linger: want on|off", name)
 		}
 		lingerOn, rest = rest[0] == "on", rest[1:]
 	}
@@ -171,33 +176,33 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 		fs.BoolVar(&follow, "f", false, "follow")
 	case "status", "disable", "linger":
 	default:
-		return usagef("%s %s: unknown (want start|stop|restart|status|logs|enable|disable|linger|uninstall)", name, verb)
+		return Usagef("%s %s: unknown (want start|stop|restart|status|logs|enable|disable|linger|uninstall)", name, verb)
 	}
 	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(env.Stdout, usage)
+			fmt.Fprint(env.Stdout, env.Usage())
 			return err
 		}
-		return usagef("%s %s: %v (service commands target this installation; --url/STAGE_URL do not apply)", name, verb, err)
+		return Usagef("%s %s: %v (service commands target this installation; --url/STAGE_URL do not apply)", name, verb, err)
 	}
 	if fs.NArg() > 0 {
-		return usagef("%s %s: unexpected argument %q", name, verb, fs.Arg(0))
+		return Usagef("%s %s: unexpected argument %q", name, verb, fs.Arg(0))
 	}
-	c := service.New(env.serviceDeps(role))
+	c := service.New(env.ServiceDeps(role))
 	switch verb {
 	case "status":
 		st, code := c.Status(ctx)
 		if *asJSON {
-			if err := writeJSON(env.Stdout, st); err != nil {
+			if err := WriteJSON(env.Stdout, st); err != nil {
 				return err
 			}
 		} else {
-			printServiceStatus(env.stdout(), st, env.cliName())
+			printServiceStatus(env.Output(), st, env.CLIName())
 		}
-		return codeErr(code)
+		return CodeErr(code)
 	case "logs":
 		if *asJSON {
-			return usagef("%s logs: --json is not supported", name)
+			return Usagef("%s logs: --json is not supported", name)
 		}
 		if err := c.Logs(ctx, env.Stdout, n, follow); err != nil {
 			return err
@@ -222,31 +227,31 @@ func runRoleService(ctx context.Context, env Env, args []string, role service.Ro
 		rep = c.Uninstall(ctx, wait)
 	}
 	if *asJSON {
-		if err := writeJSON(env.Stdout, rep); err != nil {
+		if err := WriteJSON(env.Stdout, rep); err != nil {
 			return err
 		}
 	} else {
-		printReport(env.stdout(), env.stderr(), rep)
+		printReport(env.Output(), env.stderr(), rep)
 	}
-	return codeErr(rep.Code)
+	return CodeErr(rep.Code)
 }
 
 // printWorkerServiceStatus is the rest of `stage worker service status`.
 func printWorkerServiceStatus(w io.Writer, s service.Status, wk *service.WorkerStatus, cli string) {
 	if wk.Joined {
-		kv(w, "machine", "%d at %s", wk.MachineID, wk.URL)
+		KV(w, "machine", "%d at %s", wk.MachineID, wk.URL)
 	} else {
-		kv(w, "machine", "%s", toneWarn.paint("not joined"))
+		KV(w, "machine", "%s", ToneWarn.Paint("not joined"))
 	}
 	if wk.State != "" {
-		kv(w, "channel", "%s", stateTone(wk.State).paint(wk.State))
+		KV(w, "channel", "%s", StateTone(wk.State).Paint(wk.State))
 	}
 	printServiceDefinition(w, s)
-	kv(w, "worker", "%s", wk.Config)
-	kv(w, "config", "%s", s.ServiceEnv.Path)
+	KV(w, "worker", "%s", wk.Config)
+	KV(w, "config", "%s", s.ServiceEnv.Path)
 	printServiceLogs(w, s, cli+" worker service logs")
 	if h := wk.Holder; h != nil && !wk.OwnedByService {
-		kv(w, "held by", "pid %d (managed %t) holds the worker dir", h.PID, h.Managed)
+		KV(w, "held by", "pid %d (managed %t) holds the worker dir", h.PID, h.Managed)
 	}
 	printProblems(w, s.Problems)
 }
@@ -257,13 +262,13 @@ func printServiceDefinition(w io.Writer, s service.Status) {
 	if s.Definition.LoginStartup {
 		login = "on"
 	}
-	kv(w, "login start", "%s", login)
+	KV(w, "login start", "%s", login)
 	if s.Manager.Linger != nil {
-		kv(w, "linger", "%t", *s.Manager.Linger)
+		KV(w, "linger", "%t", *s.Manager.Linger)
 	}
 	if s.Definition.Present {
-		kv(w, "definition", "%s", s.Definition.Path)
-		kv(w, "exe", "%s", s.Definition.Exe)
+		KV(w, "definition", "%s", s.Definition.Path)
+		KV(w, "exe", "%s", s.Definition.Exe)
 	}
 }
 
@@ -274,23 +279,23 @@ func printServiceLogs(w io.Writer, s service.Status, logsCmd string) {
 	if s.Logs.Kind == "journald" {
 		where = "journalctl --user -u " + s.Logs.Unit
 	}
-	kv(w, "logs", "%s %s", where, dim("("+logsCmd+")"))
+	KV(w, "logs", "%s %s", where, Dim("("+logsCmd+")"))
 }
 
 func printProblems(w io.Writer, ps []service.Problem) {
 	for _, p := range ps {
-		line(w, toneBad, "%s", prose(p.Message))
+		Line(w, ToneBad, "%s", prose(p.Message))
 		if p.Fix != "" {
-			fixLine(w, inlineCmds(p.Fix))
+			FixLine(w, inlineCmds(p.Fix))
 		}
 	}
 }
 
-func codeErr(code int) error {
+func CodeErr(code int) error {
 	if code == 0 {
 		return nil
 	}
-	return exitError{code}
+	return ExitError{code}
 }
 
 func printReport(out, errw io.Writer, r service.Report) {
@@ -309,39 +314,39 @@ type outcome struct {
 // to out.
 func printOutcome(out, errw io.Writer, o outcome) {
 	for _, w := range o.warnings {
-		warn(errw, "%s", prose(w))
+		Warn(errw, "%s", prose(w))
 	}
 	if o.ok {
-		success(out, "%s", prose(o.message))
+		Success(out, "%s", prose(o.message))
 	} else {
 		fail(errw, "%s", inlineCmds(o.message))
 		if o.fix != "" {
-			fixLine(errw, inlineCmds(o.fix))
+			FixLine(errw, inlineCmds(o.fix))
 		}
 		if len(o.logTail) > 0 {
-			fmt.Fprintf(errw, "  %s\n", dim("recent log lines:"))
+			fmt.Fprintf(errw, "  %s\n", Dim("recent log lines:"))
 			for _, l := range o.logTail {
-				fmt.Fprintf(errw, "    %s\n", dim(l))
+				fmt.Fprintf(errw, "    %s\n", Dim(l))
 			}
 		}
 	}
 	for _, n := range o.notes {
-		fmt.Fprintf(out, "  %s %s\n", dim("note:"), inlineCmds(n))
+		fmt.Fprintf(out, "  %s %s\n", Dim("note:"), inlineCmds(n))
 	}
 }
 
 // serviceTone is a service's heading tone: ok when running (and ready, for
 // the server), bad when failed or unknown, warn otherwise.
-func serviceTone(s service.Status) tone {
+func serviceTone(s service.Status) Tone {
 	switch s.State {
 	case string(service.PhaseRunning):
 		if s.Ready || s.Worker != nil {
-			return toneOK
+			return ToneOK
 		}
 	case string(service.PhaseFailed), "unknown":
-		return toneBad
+		return ToneBad
 	}
-	return toneWarn
+	return ToneWarn
 }
 
 func printServiceStatus(w io.Writer, s service.Status, cli string) {
@@ -354,31 +359,31 @@ func printServiceStatus(w io.Writer, s service.Status, cli string) {
 		ready = ", ready"
 	}
 	t := serviceTone(s)
-	line(w, t, "%s %s %s: %s", s.Identity, kind, dim("("+s.Manager.Kind+" "+s.Definition.Name+")"), t.paint(s.State+ready))
+	Line(w, t, "%s %s %s: %s", s.Identity, kind, Dim("("+s.Manager.Kind+" "+s.Definition.Name+")"), t.Paint(s.State+ready))
 	if s.Process.PID != 0 {
-		kv(w, "pid", "%d (restarts %d)", s.Process.PID, s.Process.Restarts)
+		KV(w, "pid", "%d (restarts %d)", s.Process.PID, s.Process.Restarts)
 	}
 	if wk := s.Worker; wk != nil {
 		printWorkerServiceStatus(w, s, wk, cli)
 		return
 	}
 	if s.Stage.Reachable {
-		kv(w, "stage", "%s at %s %s", s.Stage.Version, s.Stage.URL, dim("(db "+s.Stage.DB+")"))
+		KV(w, "stage", "%s at %s %s", s.Stage.Version, s.Stage.URL, Dim("(db "+s.Stage.DB+")"))
 	} else {
-		kv(w, "stage", "%s at %s", toneBad.paint("not reachable"), s.Stage.URL)
+		KV(w, "stage", "%s at %s", ToneBad.Paint("not reachable"), s.Stage.URL)
 	}
 	if s.Harnesses == nil {
-		kv(w, "harnesses", "%s", dim("unknown (Stage not reachable)"))
+		KV(w, "harnesses", "%s", Dim("unknown (Stage not reachable)"))
 	}
 	for _, h := range s.Harnesses {
 		printHarnessState(w, h.Kind, h.Connected, h.Configured, h.LastError)
 	}
 	printServiceDefinition(w, s)
-	kv(w, "data dir", "%s", s.DataDir)
-	kv(w, "config", "%s", s.ServiceEnv.Path)
+	KV(w, "data dir", "%s", s.DataDir)
+	KV(w, "config", "%s", s.ServiceEnv.Path)
 	printServiceLogs(w, s, cli+" service logs")
 	if h := s.Lock.Holder; h != nil && !s.Lock.OwnedByService {
-		kv(w, "held by", "pid %d (managed %t) holds the data dir", h.PID, h.Managed)
+		KV(w, "held by", "pid %d (managed %t) holds the data dir", h.PID, h.Managed)
 	}
 	printProblems(w, s.Problems)
 }
@@ -387,12 +392,16 @@ func printServiceStatus(w io.Writer, s service.Status, cli string) {
 func printHarnessState(w io.Writer, kind string, connected, configured bool, lastError *string) {
 	switch {
 	case connected:
-		kv(w, kind, "%s", toneOK.paint("connected"))
+		KV(w, kind, "%s", ToneOK.Paint("connected"))
 	case !configured:
-		kv(w, kind, "%s", toneWarn.paint("not set up"))
+		KV(w, kind, "%s", ToneWarn.Paint("not set up"))
 	case lastError != nil:
-		kv(w, kind, "%s %s", toneBad.paint("offline:"), *lastError)
+		KV(w, kind, "%s %s", ToneBad.Paint("offline:"), *lastError)
 	default:
-		kv(w, kind, "%s", toneBad.paint("offline"))
+		KV(w, kind, "%s", ToneBad.Paint("offline"))
 	}
+}
+
+func (e Env) PrintFailure(msg, fix string) {
+	printOutcome(e.Output(), e.stderr(), outcome{message: msg, fix: fix})
 }

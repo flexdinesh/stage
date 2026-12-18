@@ -4,15 +4,13 @@ import (
 	"context"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// SessionRef names a harness session: its connection and external id.
-type SessionRef = execution.SessionRef
-
-// NotificationEvent is what an inbox entry reports (docs/api.md
-// "Notification rules"). Ids are stable on the wire and in storage.
-type NotificationEvent string
+type (
+	SessionRef        = contract.SessionRef
+	NotificationEvent = contract.NotificationEvent
+)
 
 const (
 	// EventNeedsInput: a task or untracked session waits on the user.

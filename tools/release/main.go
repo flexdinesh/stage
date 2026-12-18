@@ -1,6 +1,6 @@
 // Command release assembles and verifies Stage release assets
 // (docs/release.md): one version and commit for the desktop app, its
-// bundled CLI/server and the headless CLI/server, a manifest
+// bundled CLI/server, the headless CLI/server and the worker, a manifest
 // (stage-release.json) and checksums.txt. scripts/release.sh drives it.
 //
 //	release version -mode dev|release [-version X.Y.Z]

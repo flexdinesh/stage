@@ -12,7 +12,7 @@
 # service, socket and data dir, and never touches the stable install.
 # Rerun it to update.
 #
-#   scripts/install-dev.sh [--headless] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
+#   scripts/install-dev.sh [--headless | --worker] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
 #   curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- [options] [SHA]
 set -eu
 
@@ -20,11 +20,12 @@ usage() {
   cat <<'EOF'
 Installs Stage Dev built from an exact commit (docs/development.md).
 
-  scripts/install-dev.sh [--headless] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
+  scripts/install-dev.sh [--headless | --worker] [--no-service] [--cli-name NAME] [--check] [--force] [--working-tree | SHA]
   curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-dev.sh | sh -s -- [options] [SHA]
 
   SHA             full 40-character commit origin has (default: origin/main)
   --headless      CLI/server only (no desktop app)
+  --worker        worker and agent CLI only (no server or desktop app)
   --no-service    headless: a first install does not start the server service
   --cli-name NAME the CLI's name in ~/.local/bin (default stage-dev)
   --check         run mise run check before building
@@ -45,7 +46,10 @@ say() { printf 'install-dev: %s\n' "$1"; }
 MODE=desktop CLI_NAME='' CHECK=0 FORCE=0 WORKING_TREE=0 SHA='' NO_SERVICE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --headless) MODE=headless ;;
+    --headless | --worker)
+      [ "$MODE" = desktop ] || fail "choose one installation mode" 2
+      MODE=${1#--}
+      ;;
     --no-service) NO_SERVICE=1 ;;
     --cli-name)
       [ $# -ge 2 ] || fail "--cli-name needs a value" 2
@@ -68,6 +72,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$MODE" = worker ] && [ "$NO_SERVICE" = 1 ]; then
+  fail "--no-service applies only to a headless server" 2
+fi
 if [ "$WORKING_TREE" = 1 ] && [ -n "$SHA" ]; then
   fail "--working-tree builds this checkout and takes no SHA" 2
 fi
@@ -206,6 +213,9 @@ if [ "$WORKING_TREE" = 0 ]; then
   if [ "$NO_SERVICE" = 1 ] && ! git -C "$REPO" grep -q -F '"no-service"' "$SHA" -- server/internal/cli/install.go 2>/dev/null; then
     fail "commit $SHA predates --no-service (its install never starts the service); rerun without it" 7
   fi
+  if [ "$MODE" = worker ] && ! git -C "$REPO" grep -q -F STAGE_DIST_WORKER_ONLY "$SHA" -- scripts/release.sh 2>/dev/null; then
+    fail "commit $SHA predates the dedicated worker build; pick a newer commit" 7
+  fi
 fi
 
 OUT="$TMP/dist"
@@ -221,14 +231,22 @@ else
   SRC=$WT
 fi
 
+# A worker-only build needs Go. Only --check requests the full toolchain.
+PREFIX=stage-dev WORKER_ONLY=0
+if [ "$MODE" = worker ]; then PREFIX=stage-dev-worker WORKER_ONLY=1; fi
+
 # Pinned toolchain, optional checks, then the build. The temp worktree is
 # trusted for these commands only (no persistent mise trust). Chained with
 # && because set -e does not apply inside a subshell tested with ||.
 (
   cd "$SRC" && export MISE_TRUSTED_CONFIG_PATHS="$SRC" &&
-    mise install &&
-    { [ "$CHECK" = 0 ] || mise run check; } &&
-    STAGE_DIST_OUT="$OUT" mise run dist
+    if [ "$WORKER_ONLY" = 1 ] && [ "$CHECK" = 0 ]; then
+      mise install go && STAGE_DIST_OUT="$OUT" STAGE_DIST_WORKER_ONLY=1 mise run --skip-tools dist
+    else
+      mise install &&
+        { [ "$CHECK" = 0 ] || mise run check; } &&
+        STAGE_DIST_OUT="$OUT" STAGE_DIST_WORKER_ONLY="$WORKER_ONLY" mise run dist
+    fi
 ) || fail "build failed; Stage Dev was not changed"
 
 VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$OUT/stage-release.json" | head -n1)
@@ -237,13 +255,12 @@ COMMIT=$(sed -n 's/^  "commit": "\(.*\)",$/\1/p' "$OUT/stage-release.json" | hea
 if [ "$WORKING_TREE" = 0 ] && [ "$COMMIT" != "$SHA" ]; then
   fail "the build is of $COMMIT, not $SHA (did the build change tracked files?); Stage Dev was not changed"
 fi
-TARBALL="$OUT/stage-dev-$VERSION-$OS-$ARCH.tar.gz"
-MEMBER="stage-dev-$VERSION-$OS-$ARCH/stage"
+TARBALL="$OUT/$PREFIX-$VERSION-$OS-$ARCH.tar.gz"
+MEMBER="$PREFIX-$VERSION-$OS-$ARCH/stage"
 [ -f "$TARBALL" ] || fail "dist built no $TARBALL"
 tar -xzf "$TARBALL" -C "$TMP/cli" "$MEMBER" || fail "could not unpack $TARBALL"
 
-set -- install --from "$OUT"
-if [ "$MODE" = headless ]; then set -- "$@" --headless; else set -- "$@" --desktop; fi
+set -- install --from "$OUT" "--$MODE"
 if [ -n "$CLI_NAME" ]; then set -- "$@" --cli-name "$CLI_NAME"; fi
 if [ "$NO_SERVICE" = 1 ]; then set -- "$@" --no-service; fi
 rc=0

@@ -33,7 +33,7 @@ func runStatus(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) > 0 {
-		return usagef("status: unexpected argument %q", c.pos[0])
+		return Usagef("status: unexpected argument %q", c.pos[0])
 	}
 	res := c.resolution()
 	cl := c.apiClient()
@@ -75,38 +75,38 @@ func runStatus(ctx context.Context, env Env, args []string) error {
 func printStatus(w io.Writer, s statusOut) {
 	h := s.Health
 	if !s.Ready && h == nil {
-		line(w, toneBad, "stage not reachable at %s %s", s.URL, dim("("+s.Source+")"))
+		Line(w, ToneBad, "stage not reachable at %s %s", s.URL, Dim("("+s.Source+")"))
 		return
 	}
-	t, state := toneOK, "ready"
+	t, state := ToneOK, "ready"
 	if !s.Ready {
-		t, state = toneWarn, "not ready"
+		t, state = ToneWarn, "not ready"
 	}
-	line(w, t, "stage %s %s at %s %s", h.Version, t.paint(state), s.URL, dim("("+s.Source+")"))
+	Line(w, t, "stage %s %s at %s %s", h.Version, t.Paint(state), s.URL, Dim("("+s.Source+")"))
 	if h.Identity != "" {
-		kv(w, "identity", "%s", h.Identity)
+		KV(w, "identity", "%s", h.Identity)
 	}
 	if h.Commit != "" {
-		kv(w, "commit", "%s", h.Commit)
+		KV(w, "commit", "%s", h.Commit)
 	}
-	kv(w, "api", "v%d", h.APIVersion)
+	KV(w, "api", "v%d", h.APIVersion)
 	if h.InstanceID != "" && h.StartedAt != nil {
-		kv(w, "instance", "%s %s", h.InstanceID, dim("since "+h.StartedAt.Local().Format(time.RFC3339)))
+		KV(w, "instance", "%s %s", h.InstanceID, Dim("since "+h.StartedAt.Local().Format(time.RFC3339)))
 	}
 	if h.Engine != "" {
-		kv(w, "database", "%s %s", h.DB, dim("("+h.Engine+")"))
+		KV(w, "database", "%s %s", h.DB, Dim("("+h.Engine+")"))
 	} else {
-		kv(w, "database", "%s", h.DB)
+		KV(w, "database", "%s", h.DB)
 	}
 	for _, hh := range h.Harnesses {
 		printHarnessState(w, hh.Kind, hh.Connected, hh.Configured, hh.LastError)
 	}
 	if h.SetupPending {
-		kv(w, "access", "Waiting for the installation owner to finish setup.")
+		KV(w, "access", "Waiting for the installation owner to finish setup.")
 	} else if h.SharedAccess && h.Harnesses == nil {
-		kv(w, "access", "Sign in to view harness details.")
+		KV(w, "access", "Sign in to view harness details.")
 	}
 	if h.Version != s.ClientVersion {
-		warn(w, "Server version %s differs from this CLI (%s)", h.Version, s.ClientVersion)
+		Warn(w, "Server version %s differs from this CLI (%s)", h.Version, s.ClientVersion)
 	}
 }

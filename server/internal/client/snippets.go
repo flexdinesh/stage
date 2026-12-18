@@ -5,37 +5,37 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 func snippetPath(id int64) string { return fmt.Sprintf("/api/snippets/%d", id) }
 
 // Snippets lists saved prompt snippets (global first).
-func (c *Client) Snippets(ctx context.Context) ([]db.Snippet, error) {
+func (c *Client) Snippets(ctx context.Context) ([]contract.Snippet, error) {
 	var out struct {
-		Snippets []db.Snippet `json:"snippets"`
+		Snippets []contract.Snippet `json:"snippets"`
 	}
 	err := c.do(ctx, http.MethodGet, "/api/snippets", nil, &out)
 	return out.Snippets, err
 }
 
 // Snippet reads a snippet by id.
-func (c *Client) Snippet(ctx context.Context, id int64) (db.Snippet, error) {
-	var out db.Snippet
+func (c *Client) Snippet(ctx context.Context, id int64) (contract.Snippet, error) {
+	var out contract.Snippet
 	err := c.do(ctx, http.MethodGet, snippetPath(id), nil, &out)
 	return out, err
 }
 
 // CreateSnippet creates a snippet (name, body, projectId).
-func (c *Client) CreateSnippet(ctx context.Context, p Patch) (db.Snippet, error) {
-	var out db.Snippet
+func (c *Client) CreateSnippet(ctx context.Context, p Patch) (contract.Snippet, error) {
+	var out contract.Snippet
 	err := c.do(ctx, http.MethodPost, "/api/snippets", p, &out)
 	return out, err
 }
 
 // UpdateSnippet applies the set fields (projectId nil: global).
-func (c *Client) UpdateSnippet(ctx context.Context, id int64, p Patch) (db.Snippet, error) {
-	var out db.Snippet
+func (c *Client) UpdateSnippet(ctx context.Context, id int64, p Patch) (contract.Snippet, error) {
+	var out contract.Snippet
 	err := c.do(ctx, http.MethodPatch, snippetPath(id), p, &out)
 	return out, err
 }

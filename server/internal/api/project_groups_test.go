@@ -204,7 +204,7 @@ ORDER BY kind,id`, projectA.ID, projectB.ID, work.ID)
 
 	fresh := execution.WorkspaceInfo{ID: "fresh-native", Title: "/private/fresh", WorkspaceRoot: "/private/fresh"}
 	refresh(first, second, fresh)
-	var groupActor store.Attribution
+	var groupActor store.AttributionColumn
 	var creator int64
 	var source *int64
 	err = testDB.Pool.QueryRowContext(ctx, `

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Builds Stage's assets (docs/release.md): one version and commit for the
-# desktop app, its bundled CLI/server and the headless CLI/server.
+# desktop app, its bundled CLI/server, headless CLI/server and worker.
 #
 #   scripts/release.sh dist      developer build of the working tree:
 #                                identity stage-dev, version
 #                                0.0.0-dev.<branch>; TARGETS=host (default)
 #                                or all; out STAGE_DIST_OUT
-#                                (.scratch/dist/<version>)
+#                                (.scratch/dist/<version>). Set
+#                                STAGE_DIST_WORKER_ONLY=1 for just the worker.
 #   scripts/release.sh release   release build of HEAD from a clean export:
 #                                version from `next`, identity stage; out
 #                                STAGE_RELEASE_OUT (.scratch/release/v<version>)
@@ -79,24 +80,36 @@ build() {
   # The build stamp (docs/release.md#build-stamp) is how verification reads
   # binaries it cannot run.
   local stamp="stage-build/1 identity=$IDENTITY version=$VERSION commit=$COMMIT;"
+  local worker_stamp="${stamp%;} product=worker;"
+  local common="-s -w -X $BI.Identity=$IDENTITY -X $BI.Version=$VERSION -X $BI.Commit=$COMMIT"
+  local cli_dir=""
   echo "==> $name $VERSION ($IDENTITY, ${COMMIT}) from $src"
-  echo "    cli: ${CLI_TARGETS[*]}; desktop: ${DESKTOP_TARGETS[*]:-none}"
+  echo "    worker: ${CLI_TARGETS[*]}; desktop: ${DESKTOP_TARGETS[*]:-none}"
 
   # Web assets: built once, embedded in every CLI/server binary. Product
   # packages only (the browser host and the desktop UI MyGo builds below);
   # apps/website is never installed or built here.
-  (cd "$src" && pnpm install --frozen-lockfile --filter '@stage/web...' --filter '@stage/desktop...' && pnpm --filter @stage/web build)
-  find "$src/server/internal/webui/dist" -mindepth 1 ! -name .gitkeep -delete
-  cp -R "$src/apps/web/dist/." "$src/server/internal/webui/dist/"
+  if [ "$WORKER_ONLY" = 0 ]; then
+    cli_dir="$WORK/cli"
+    (cd "$src" && pnpm install --frozen-lockfile --filter '@stage/web...' --filter '@stage/desktop...' && pnpm --filter @stage/web build)
+    find "$src/server/internal/webui/dist" -mindepth 1 ! -name .gitkeep -delete
+    cp -R "$src/apps/web/dist/." "$src/server/internal/webui/dist/"
+  fi
 
   # One CLI/server per target: the headless artifact and the desktop's
   # bundled CLI are the same file.
   for t in "${CLI_TARGETS[@]}"; do
     os=${t%-*} arch=${t#*-}
-    mkdir -p "$WORK/cli/$t"
+    mkdir -p "$WORK/worker/$t"
     (cd "$src/server" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-      -ldflags "-s -w -X $BI.Identity=$IDENTITY -X $BI.Version=$VERSION -X $BI.Commit=$COMMIT -X '$BI.Stamp=$stamp'" \
-      -o "$WORK/cli/$t/stage" ./cmd/stage)
+      -ldflags "$common -X '$BI.Stamp=$worker_stamp'" \
+      -o "$WORK/worker/$t/stage" ./cmd/stage-worker)
+    if [ "$WORKER_ONLY" = 0 ]; then
+      mkdir -p "$cli_dir/$t"
+      (cd "$src/server" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+        -ldflags "$common -X '$BI.Stamp=$stamp'" \
+        -o "$cli_dir/$t/stage" ./cmd/stage)
+    fi
   done
 
   if [ "${#DESKTOP_TARGETS[@]}" -gt 0 ]; then
@@ -130,7 +143,7 @@ build() {
 
   local omit_args=()
   for o in ${OMIT[@]+"${OMIT[@]}"}; do omit_args+=(-omit "$o"); done
-  tool assemble -out "$out" -cli "$WORK/cli" -desktop "$src/desktop/app/build" \
+  tool assemble -out "$out" -cli "$cli_dir" -worker "$WORK/worker" -desktop "$src/desktop/app/build" \
     -license "$src/LICENSE" -readme "$src/README.md" \
     -version "$VERSION" -commit "$COMMIT" -identity "$IDENTITY" -channel "$CHANNEL" -date "$DATE" \
     -cli-targets "$(IFS=,; echo "${CLI_TARGETS[*]}")" \
@@ -143,6 +156,7 @@ cd "$ROOT"
 mode=${1:-}
 DESKTOP_FLAGS=()
 OMIT=()
+WORKER_ONLY=0
 
 case "$mode" in
   dist)
@@ -165,6 +179,11 @@ case "$mode" in
         ;;
       *) die "TARGETS must be host or all, not $TARGETS" ;;
     esac
+    if [ "${STAGE_DIST_WORKER_ONLY:-0}" = 1 ]; then
+      WORKER_ONLY=1
+      DESKTOP_TARGETS=()
+      if [ "${TARGETS:-host}" = host ]; then CLI_TARGETS=("$(host_os)-$(host_arch)"); fi
+    fi
     # Developer builds skip the DMG; on Linux a macOS app is cross-built and
     # unsigned (never native-validated here).
     DESKTOP_FLAGS=(-skip-dmg)

@@ -13,7 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -239,7 +239,7 @@ func TestTeamsSetupAuthority(t *testing.T) {
 	se := newSharingEnv(t)
 	ctx := t.Context()
 	conn := se.store.ActiveID(db.LocalMachine, "t3")
-	ports := machine.NewStorePorts(se.store.OnMachine(db.LocalMachine), testHarnesses)
+	ports := storeports.New(se.store.OnMachine(db.LocalMachine), testHarnesses)
 	if err := ports.SetConnectionIdentity(ctx, conn, "t3-local", "T3"); err != nil {
 		t.Fatal(err)
 	}

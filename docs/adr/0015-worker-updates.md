@@ -5,6 +5,8 @@ Accepted on 2026-11-29. Planned in Stage task #570. It amends the
 workers only: the main server can recommend and start a worker's update.
 The main server itself still updates only when someone runs it.
 
+Amended by [ADR 0035](0035-worker-installation.md) for separate worker builds and upgrades.
+
 ## Context
 
 Main and workers ship together: a channel protocol change needs both

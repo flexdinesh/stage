@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -72,7 +72,7 @@ func (s ActionScope) endpoint(action string) string {
 
 // ActionCaller carries transport context; the server makes authorization decisions.
 type ActionCaller struct {
-	Session   *db.SessionRef
+	Session   *contract.SessionRef
 	Agent     bool
 	Confirmed bool
 }

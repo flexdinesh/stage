@@ -25,7 +25,7 @@ unchanged. Code: `server/internal/service`, `server/internal/cli/service.go`,
 | `stage service enable` / `disable` | Login startup on/off. Neither starts nor stops it. |
 | `stage service linger on\|off` | Linux: systemd lingering for your user (`loginctl enable-linger\|disable-linger`), so user services with login startup on start at boot before login and keep running after logout. Opt-in; touches no service. Exit 6 on macOS. |
 | `stage service uninstall [--wait 2m]` | Stops it, turns login startup off and removes the definition. Keeps the data dir, `service.env` and logs. |
-| `stage version [--json]` | This binary's identity, version, commit, API version, unit, label, built-in engines and highest supported schema version. [Shared schema metadata](storage.md#layout-and-ownership) provides the version without opening a database. Stamped builds include the [release build stamp](release.md#build-stamp). |
+| `stage version [--json]` | The product (`stage` or `worker`), installation identity, version, commit, API version, unit and label. Stage also reports built-in engines and the highest supported schema version. [Shared schema metadata](storage.md#layout-and-ownership) provides the version without opening a database. Stamped builds include the [release build stamp](release.md#build-stamp). |
 
 Every command but `logs` and `trace` takes `--json`. Service commands always target this
 installation's local service: `--url` is refused and `STAGE_URL` is ignored.
@@ -261,7 +261,9 @@ when it runs another executable. On systemd a write is followed by
 when it is the same file as the running binary (so `/usr/bin/stage` or a
 Homebrew-style link is kept across upgrades; Linux's `os.Executable` is
 already resolved), else `os.Executable()`. `--exe` overrides it and must
-report the same identity through `<exe> version --json`. Relative paths,
+report the same product and identity through `<exe> version --json`. For
+rollback to a release before the split, a binary that reports a database
+schema and no product is accepted for the server only. Relative paths,
 temporary and build-cache locations (`go run`), macOS App Translocation and
 the Trash are refused. It never depends on the caller's cwd or `PATH`; the
 manager tools are found by absolute path (`/bin/launchctl`, `systemctl` via
@@ -353,6 +355,11 @@ Surviving a desktop Quit is not a promise to run while logged out.
 
 ## Worker service
 
+Only the [worker installation](install.md) provides this command. It
+shares the service manager code with Stage. Both read configuration and
+process records through `internal/workerstate` so the full installation can
+detect an older worker without embedding the worker runtime.
+
 `stage worker service start|stop|restart|status|logs|enable|disable|linger|uninstall`
 supervises the worker (`stage worker run --managed`, [runtime.md](runtime.md#worker-process))
 the same way: same flags, `--json`, command lock, pinned environment,
@@ -404,10 +411,10 @@ The unit adds `[X-Stage] Role=worker`. Golden copies:
   other role's generated definition exists; `status` reports
   `role_conflict`. Uninstall one first. `stage worker join` refuses the
   same way (exit 7) before it redeems the pairing code, so a machine never
-  joins without being able to run its worker. The desktop uninstalls the
-  server service before it joins this machine as a worker, and reverses it
-  on leave
-  ([desktop.md](desktop.md#worker)).
+  joins without being able to run its worker. Switching products requires
+  uninstalling the current product first. Its data and configuration stay
+  on disk, including the worker pairing. A worker can be restarted after
+  reinstalling it without joining again.
 - **Readiness:** the service is running and the holder record of
   `worker.lock` names its pid (the worker locked its dir and loaded its
   config, then sent `READY=1`). The channel being offline does not fail
@@ -492,8 +499,9 @@ The macOS privacy log can help correlate the prompt by time and PID.
   incl. no-op, polkit refusal, macOS and root refusal, `login_startup_off`),
   plus `serve --managed` exit codes and data-dir ownership in subprocesses.
 - `mise run service:smoke` drives the real systemd user manager with the
-  isolated identity `stage-svctest` (data and config under
-  `.scratch/svctest`, only its own marked unit in `$HOME`, removed after):
+  isolated identity `stage-svctest` for the separately built Stage and
+  worker binaries (data and config under `.scratch/svctest`, only its
+  own marked units in `$HOME`, removed after):
   concurrent starts give one pid, SIGKILL is restarted, foreground and
   managed cannot double-own, restart, stop twice, a foreground holder makes
   `start` exit 5 and a direct `systemctl start` fail with 75 and no restarts,

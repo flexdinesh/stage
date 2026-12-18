@@ -486,6 +486,35 @@ func TestReadySnapshotGatesCallsAndReplacesTraits(t *testing.T) {
 	}
 }
 
+func TestLegacyWorkerCannotUpdateAfterReconnect(t *testing.T) {
+	h, _ := newTestHub(t, Options{})
+	for _, tc := range []struct{ mode, channel, installer string }{
+		{"headless", ChannelStable, "install-worker.sh"},
+		{"desktop", ChannelDev, "install-dev.sh --worker"},
+	} {
+		s := h.attach(7, "legacy", nil)
+		body, err := json.Marshal(Ready{
+			Kinds: []string{}, ChannelKinds: []string{KindPing, KindWorkerUpdate}, Connections: []Connection{},
+			Build: &Build{Mode: tc.mode, Channel: tc.channel, Updatable: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Deliver(t.Context(), 7, s.ID, Envelope{Kind: KindReady, Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := h.Advertisement(7)
+		if got == nil || got.Build == nil || got.Build.Updatable || !strings.Contains(got.Build.Reason, tc.installer) || !reflect.DeepEqual(got.ChannelKinds, []string{KindPing}) {
+			t.Fatalf("%s ready = %+v", tc.mode, got)
+		}
+		_, err = h.CallRequiringKind(t.Context(), 7, KindWorkerUpdate, KindWorkerUpdate, UpdateRequest{}, time.Second)
+		var remote *RemoteError
+		if !errors.As(err, &remote) || remote.Code != CodeOperationUnavailable {
+			t.Fatalf("%s update error = %v", tc.mode, err)
+		}
+	}
+}
+
 // A ready snapshot keeps only the machine's own connections (#894): another
 // registration's or an unknown connection ID is dropped, never routed, and
 // Attached names only the live attachment.

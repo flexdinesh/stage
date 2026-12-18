@@ -149,11 +149,9 @@ export interface SessionLifecycle {
  * - `conflict`: another (terminal) server owns the data and cannot be used
  * - `incompatible`: the server speaks another API version
  * - `unreachable`: a remote server does not answer, or refuses this app (polling continues)
- * - `worker`: this machine is a worker of a main server (`HostState.worker`), so its own server is off until it leaves
  *
  * For a remote target (`HostState.target.kind === "remote"`) only `starting` (steps `server`, `api`),
- * `ready`, `reconnecting`, `unreachable` and `incompatible` occur: the host never manages a remote server. `worker`
- * occurs for this machine's target (`local`) only.
+ * `ready`, `reconnecting`, `unreachable` and `incompatible` occur. The host never manages a remote server.
  */
 export type HostPhase =
   | "starting"
@@ -165,8 +163,7 @@ export type HostPhase =
   | "misconfigured"
   | "conflict"
   | "incompatible"
-  | "unreachable"
-  | "worker";
+  | "unreachable";
 
 export interface HostProblem {
   code: string;
@@ -200,34 +197,6 @@ export interface HostTarget {
   kind: "local" | "remote";
   /** A remote's base URL (`http(s)://host[:port]`); "" for local. */
   url: string;
-}
-
-/**
- * Where this machine's worker stands.
- * - `starting`: the worker service is starting
- * - `online`: running and connected to its main server
- * - `offline`: joined but not connected (service stopped, or main server unreachable)
- * - `needs_update`: the main server and worker need compatible channel protocol versions
- * - `removed`: the main server removed this machine (its token is revoked)
- * - `failed`: the worker service failed
- */
-export type HostWorkerStatus = "starting" | "online" | "offline" | "needs_update" | "removed" | "failed";
-
-/** This machine as a worker of a main server: its harnesses run that server's tasks. */
-export interface HostWorker {
-  /** The main server's URL (from the worker config). */
-  url: string;
-  /** This machine's id on the main server. */
-  machineId: number;
-  /** The saved server that is this main server; null when none matches. */
-  serverId: string | null;
-  /** That server's name, else the URL's host. */
-  serverName: string;
-  status: HostWorkerStatus;
-  /** Detail sentence, or "". */
-  message: string;
-  /** What to do about it, or "". */
-  fix: string;
 }
 
 export interface HostState {
@@ -268,8 +237,6 @@ export interface HostState {
   busy: boolean;
   /** Development run against a foreground dev server. */
   dev: boolean;
-  /** This machine as a worker of a main server; null when it is not one. */
-  worker: HostWorker | null;
 }
 
 export interface HostConnection {
@@ -347,25 +314,6 @@ export interface HostServers {
   subscribe(listener: (servers: HostServerEntry[]) => void): () => void;
 }
 
-/**
- * This machine as a worker of a main server (one role per machine: its own server stays off while it is one).
- * Methods reject with the host's message.
- */
-export interface HostWorkerControl {
-  /**
-   * Joins the active remote with `link`, a pairing link created on it: this machine's own server stops (its data
-   * stays) and the worker starts, keeping the server's background-at-login setting.
-   */
-  join(link: string): Promise<void>;
-  /**
-   * Stops the worker and leaves its main server, which removes this machine there. `local`: only forget it here
-   * (the main server is unreachable or already removed it).
-   */
-  leave(options: { local: boolean }): Promise<void>;
-  /** Restarts the worker onto the app's bundled version. */
-  restart(): Promise<void>;
-}
-
 /** The page view a team call belongs to: the target and account generation it was mounted for (`HostState`). */
 export interface HostTeamExpect {
   targetId: string;
@@ -393,17 +341,15 @@ export interface HostTeams {
 export interface HostServices {
   connection: HostConnection;
   /**
-   * "Run Stage in the background at login": the login startup of this machine's Stage service (the worker service
-   * while this machine is a worker). Neither starts nor stops it, and leaves the app's login item alone. Rejects in a
-   * development run, and while a remote is active and this machine is not its worker.
+   * "Run Stage in the background at login" controls this machine's Stage service at login.
+   * It leaves the running state and the app's login item alone. Changes are unavailable in a
+   * development run and while a remote is active.
    */
   backgroundAtLogin: LoginStartup;
   /** "Open the app at login": the app's own login item only (a login launch opens it without a window). */
   openAppAtLogin: LoginStartup;
   /** Switching between Stage servers; absent when the host connects to one server only. */
   servers?: HostServers;
-  /** This machine as a worker of a remote server; absent when the host cannot run one. */
-  worker?: HostWorkerControl;
   /** Teams v1 selection the host enforces for a shared server's sign-in; absent where the page alone selects (browser). */
   teams?: HostTeams;
   /** Paths the host asks the app to show (deep links, menu items). Returns an unsubscribe. */

@@ -27,6 +27,8 @@
   from a removed machine's host (its fingerprint), or a re-pairing code,
   restores that machine instead of adding one; machines record their OS.
 
+Amended by [ADR 0035](0035-worker-installation.md) for separate worker builds and upgrades.
+
 ## Context
 
 Before worker support, one `stage serve` process owned SQLite, harness connections,

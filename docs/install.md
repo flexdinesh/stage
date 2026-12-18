@@ -1,12 +1,22 @@
 # Install, update and uninstall
 
-Stage installs per user, without root, from its GitHub releases: the
-desktop app with its CLI/server (Linux, macOS), or the headless
-CLI/server for remote machines. One authority,
-the release's own `stage install`, does every install, reinstall and update,
-so the desktop app, the CLI on `PATH` and the per-user service always run
-one version. Code: `scripts/install.sh`, `server/internal/install`,
-`server/internal/cli/install.go`. Releases: [release.md](release.md).
+Choose one product per OS user and installation identity on Linux or macOS.
+Both products install the `stage` CLI, including the agent commands and MCP.
+The release's own `stage install` handles installs, reinstalls and updates
+without root.
+
+| Product | Installer | Mode | What runs here |
+| --- | --- | --- | --- |
+| Stage | `scripts/install.sh` | `desktop` | Desktop app and server |
+| Stage | `scripts/install.sh --headless` | `headless` | Server with web UI |
+| Stage Worker | `scripts/install-worker.sh` | `worker` | Harnesses and agent gateway for another server |
+
+Stage hosts projects, tasks and schedules and manages remote machines.
+Only Stage Worker runs `stage worker` commands. It has no local Stage
+database, web UI or desktop app. [Move an existing worker](#move-an-existing-worker)
+if it was set up with an older Stage installer.
+
+See `server/internal/install` and [release.md](release.md).
 Developer (Stage Dev) installs: [development.md](development.md).
 
 ## Install
@@ -14,6 +24,7 @@ Developer (Stage Dev) installs: [development.md](development.md).
 ```sh
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh             # desktop
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh      # worker
 ```
 
 With an authenticated [`gh`](https://cli.github.com) the script downloads
@@ -22,14 +33,23 @@ through `gh` (the repository is public, so it is optional):
 ```sh
 gh api repos/flexdinesh/stage/contents/scripts/install.sh -H 'Accept: application/vnd.github.raw' | sh
 gh api repos/flexdinesh/stage/contents/scripts/install.sh -H 'Accept: application/vnd.github.raw' | sh -s -- --headless
+gh api repos/flexdinesh/stage/contents/scripts/install-worker.sh -H 'Accept: application/vnd.github.raw' | sh
 ```
 
 | Flag | Meaning |
 | --- | --- |
-| `--headless` | CLI/server only (no desktop app, no GTK/WebKit needed) |
-| `--no-service` | headless: do not start the server as a per-user service ([service](#service)); a release without it refuses the flag (exit 2) |
+| `--headless` | Stage only. Install the CLI/server without the desktop app. |
+| `--no-service` | Headless Stage only. Skip the first server [service](#service) start. |
 | `--version X.Y.Z` | install that version (the only way to get a pre-release) |
 | `--cli-name NAME` | the CLI's name in `~/.local/bin` (default `stage`) |
+
+Both products accept `--version` and `--cli-name`. Changing the CLI name
+leaves the install root and identity unchanged. To switch products or modes,
+run `stage uninstall` with the installed CLI first.
+
+The worker installer uses the shared download and verification path with
+`--worker`. It selects only the `stage-worker-<version>-<os>-<arch>.tar.gz`
+archive and fails if the release has no worker build.
 
 The script detects the OS (Linux, macOS) and CPU (amd64, arm64), finds the
 latest stable release (not a draft or pre-release: GitHub's
@@ -41,20 +61,52 @@ member paths, unpacks only the release's `stage`, and runs
 1. checks the manifest (schema, identity `stage`, channel `stable`, version, this platform), that `checksums.txt` lists exactly the manifest's artifacts with the same hashes, the archive's size and sha256, and that it is itself that release's CLI;
 2. takes the install lock, unpacks into a staging dir under the install root (beside the app when it is on another volume) (safe paths only: no absolute or `..` names, no links leaving the tree, no devices), checks the unpacked CLI against the manifest's `cli.sha256`, runs it (`version --json`) and, for the desktop, on macOS signs the staged app ad hoc unless it carries a Developer ID ([release.md](release.md#macos)), then runs the app's selfcheck (`STAGE_DESKTOP_SELFCHECK=1`);
 3. refuses files it does not own (below) and, if the running server's database is newer than the release knows, refuses the release;
-4. only then disrupts anything: quits the desktop app, swaps the app in, points the CLI link at it, registers the desktop entry, restarts the service if it was running this install (a fresh headless install starts it instead: [service](#service)), checks the server reports the new version, removes the previous version (on macOS first unregistering it from Launch Services, so launchers never list it), and reopens the desktop app.
+4. swaps in the new files, updates the CLI link, restarts this product's service if it was running this install, verifies its version and removes the previous files. Only desktop installs quit, register and reopen the app. A fresh headless Stage install starts the server [service](#service).
 5. after a successful install, without `--json`, prints how to set up agents on this machine: on a fresh install the Stage skill command (`npx skills add flexdinesh/stage -g`), the instructions snippet for `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` and `stage setup --mcp`. On update, it reminds you to run `stage setup` and paste the `## Stage (tasks for future sessions)` block into the global instructions file for your agent. The reminder also shows `npx skills update` to refresh the skill and `stage setup --mcp` for optional MCP. Stage installs no skill and writes no instruction file; skills it wrote before stay as they are. The text is `agenttools.NewAgentSetup`'s, the same `stage setup` prints and Settings shows.
 
 **Integrity.** Releases are not signed ([release.md](release.md#integrity-and-updates)). The checks above catch corrupt, truncated or substituted downloads and wrong-platform or wrong-identity releases; trust in the release itself rests on the GitHub account and HTTPS. Any failed check exits 11 with nothing written outside the staging dir.
 
 **Requirements.** Linux desktop: glibc, GTK 3 and WebKitGTK 4.1. When they are missing the install stops (exit 7) and prints the command for your distribution (`apt-get`, `dnf`, `pacman`, `zypper`); it never installs packages itself. The headless CLI/server needs nothing. macOS 12 or later. The Mac desktop ships unsigned and the installer signs it ad hoc, so install and update it only with the script or `stage update`; a browser-downloaded tarball is blocked by Gatekeeper ([release.md](release.md#macos)).
 
+## Join a worker
+
+On the main server, set [`STAGE_PUBLIC_URL`](runtime.md#remote-main-server-and-workers)
+and open **Settings > Connections > Add machine**. On the extra computer,
+run the install command pinned to that server's build, then the generated
+`stage worker join` command. A fresh worker installation starts no service.
+
+```sh
+stage worker service start
+stage worker status
+```
+
+For foreground operation, use `stage worker run` instead of the service.
+For automatic enrollment see [unattended workers](../examples/worker/README.md).
+
+## Move an existing worker
+
+For a worker previously installed with Stage (headless or desktop), first
+check that your server's [release](https://github.com/flexdinesh/stage/releases)
+includes a worker archive for your OS and CPU. An update cannot switch
+products. Plan a short worker outage.
+
+1. Use the same OS account. Note any custom CLI name, config path and login startup preference. Quit the desktop app and stop any foreground worker.
+2. Run `stage uninstall` with the old CLI. It removes the old service and keeps the worker directory and `worker.env`. **Do not run `stage worker leave`** because it removes the pairing.
+3. Run `scripts/install-worker.sh` as above, using `--version` for a pinned release and `--cli-name` for a custom name.
+4. Restore the original config path if needed. Run `stage worker service start` or resume your foreground command. Restore any custom login setting. Check `stage worker status` and the machine ID on the server. A valid pairing needs no new code.
+
+For Stage Dev, use `scripts/uninstall-dev.sh` without `--purge`, then
+[`scripts/install-dev.sh --worker`](development.md#install-or-update-from-a-commit)
+and the `stage-dev` CLI. For a container, rebuild the image with the worker
+installer and keep the same worker volume and identity.
+
 ## Layout
 
 | What | Linux | macOS |
 | --- | --- | --- |
-| Install root (record, lock, staging, previous version; the headless app) | `~/.local/lib/stage/` | same |
+| Install root (record, lock, staging, previous version and headless or worker files) | `~/.local/lib/stage/` | same |
 | Desktop app | `~/.local/lib/stage/app/` (`stage-desktop`, `bin/stage`, icon, `.desktop`) | `~/Applications/Stage.app` |
-| Headless app | `~/.local/lib/stage/app/bin/stage` | same |
+| Headless server or worker CLI | `~/.local/lib/stage/app/bin/stage` | same |
 | Previous version (only while an update activates, for rollback) | `~/.local/lib/stage/app.prev` | same (`~/Applications/.stage-prev/Stage.app`, with staging beside the app, when `~/Applications` is on another volume) |
 | CLI on `PATH` | `~/.local/bin/stage` -> the app's `bin/stage` | same |
 | Desktop entry (launcher, icon, `stage://` handler) | `$XDG_DATA_HOME/applications/stage-desktop.desktop` (`Exec` and `Icon` are absolute paths into the app) | the bundle's `Info.plist` (registered with Launch Services) |
@@ -66,7 +118,7 @@ the desktop's login item and the desktop entry keep working. Data, config,
 under the install root ([runtime.md](runtime.md#identity-and-paths),
 [service.md](service.md#paths-per-identity)) and nothing here removes them.
 
-`install.json` records the identity, channel, mode, version, commit, CLI
+`install.json` records the product, identity, channel, mode, version, commit, CLI
 name and the files outside the app the installer wrote (the CLI link and the
 desktop entry) with their fingerprints. **Ownership:** an existing file at
 one of those paths is replaced only when it is the recorded one, unchanged
@@ -84,8 +136,8 @@ server reads it at start; an install restarts the service, picking up a new
 ## Update
 
 ```sh
-stage update            # latest stable release, same mode (headless stays headless)
-stage update --check    # installed, latest and running server versions
+stage update            # latest stable release, same product and mode
+stage update --check    # installed, latest and (on Stage) running server versions
 stage update --version 1.4.0      # a specific version, also a pre-release or an older one
 stage update --from DIR           # a downloaded asset directory (offline)
 ```
@@ -150,11 +202,10 @@ install, update or uninstall, which reads the record's `activating` state.
 
 ## Diagnostics
 
-`stage version [--json]` shows the binary's identity, version, commit, API
-version and schema, and the installation it belongs to (`install`: mode,
-version, channel, app, CLI, link). `stage update --check` adds the latest
-release and the running server. `stage service status` shows the service's
-executable and server version (`version_differs`, `exe_differs`).
+`stage version --json` reports `product` (`stage` or `worker`), identity,
+version, commit, API version and installation details. Only Stage reports
+the database schema and engines. Use `stage service status` on Stage
+and `stage worker service status` on Stage Worker.
 
 ## Uninstall
 
@@ -162,8 +213,7 @@ executable and server version (`version_differs`, `exe_differs`).
 stage uninstall
 ```
 
-Quits the desktop app, removes the service definitions (`stage service
-uninstall`, `stage worker service uninstall`), the app and the previous version, the CLI link and desktop
+Removes the installed product's service, the app and the previous version, the CLI link and desktop
 entry (only if unchanged), MyGo's URL-handler and login entries that point
 into the app, and the install root. It keeps and lists the data dir (with a worker's
 config, `worker/`), config (`service.env`, `worker.env`), logs, database backups and desktop preferences; delete
@@ -180,10 +230,7 @@ when login startup runs it and, on Linux with lingering off, the hint to
 run `stage service linger on` so it starts at boot before login. It does
 not start it:
 
-- with `--no-service` (`install.sh`, `install-dev.sh` and `stage install`
-  take it), for example on a machine that only runs a worker;
-- when this machine has a worker service definition for the identity (a
-  machine runs one role per identity), with a note;
+- with `--no-service` (`install.sh`, `install-dev.sh` and `stage install` accept it).
 - on an update or reinstall (an install record already exists): a stopped
   or uninstalled service stays so. After `stage uninstall` (which removes
   the record) an install is fresh again.
@@ -206,7 +253,7 @@ authenticating proxy: [runtime.md](runtime.md#request-origin-policy)).
 
 ## Exit codes
 
-`stage install`, `update` and `uninstall` (and `install.sh`):
+`stage install`, `update` and `uninstall`, plus both installer scripts, use these codes.
 
 | Exit | Meaning |
 | --- | --- |
@@ -220,15 +267,16 @@ authenticating proxy: [runtime.md](runtime.md#request-origin-policy)).
 | 12 | the new version did not start; rolled back |
 | 13 | the new version did not start; kept (migrated), see [recovery](#recovery) |
 
-All three take `--json` and print one result document
+The three CLI commands accept `--json` and print one result document
 (`{ok, code, message, fix, version, previous, mode, changed, service, workerService, desktop, cli, link, app, backup, notes, warnings, logTail, retained}`).
 `service` is `restarted`, `started` or `start-failed` (fresh headless
 install), `stopped`, `not-installed`, `foreign`, `unavailable`,
 `rolled-back` or `failed` (uninstall: `removed`, `unavailable`, `foreign`,
-`not-installed`).
+`not-installed`). For Stage Worker, `workerService` reports the worker
+service outcome and `service` is omitted.
 
 ## Verification
 
-- `mise run check` runs `server/internal/install` tests (fixture releases with stub binaries, temp homes, a fake GitHub: install, desktop registration, reinstall, update with service and desktop restart, fresh headless service start (login startup notes, `--no-service`, worker definition skip, failed start as a warning, never on an update or reinstall, never for the desktop), headless kept, mode switch refused, tampered / truncated / missing assets, checksum and manifest disagreement, wrong identity, channel and platform, unsafe archives and link chains, collisions, the lock, concurrent updates, interrupted swap recovery, rollback vs keep by schema, older-than-database refusal, missing WebKit, disk full, desktop that does not quit, uninstall keeping data, GitHub redirect and API paths, rate limit, 404, offline) and `scripts/install.sh` tests (stub `uname`/`id`/`gh`, fixture server: platform and asset selection, `--no-service` passthrough, gh vs anonymous, tamper, unsafe members, pre-release latest, pins, root, usage).
-- `mise run install:smoke` (Linux with a systemd user manager): real binaries with the isolated `stage-svctest` identity in a scratch home: a fresh headless install starting the service (login startup on), `stage update --from` (version-coherent restart onto the app's CLI, new pid), reinstall no-op, a real failed restart rolled back, uninstall keeping data and removing the unit; then a real `mise run dist` Stage Dev build installed into a temp home with no service manager (desktop, or headless where WebKitGTK is missing), reinstalled and uninstalled.
+- `mise run check` runs installer and script tests with temporary homes, fixture releases and a fake GitHub. They cover all three install modes, service startup and restart, product conflicts, legacy worker detection, version pins, CLI ownership, safe extraction, integrity checks, lock contention, recovery and rollback, and data retention on uninstall.
+- `mise run install:smoke` (Linux with a systemd user manager) exercises the isolated `stage-svctest` identity in a scratch home, including a headless server restart and rollback. With a real `mise run dist` build and a temporary home without a service manager it also installs, reinstalls and removes Stage and Stage Worker.
 - Not verified: macOS (the `.app` swap, Launch Services, `ps` matching, launchd), linux-arm64 natively, a real GitHub download (no release published yet).

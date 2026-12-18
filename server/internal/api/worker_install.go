@@ -8,20 +8,15 @@ import (
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
-// workerInstall is the command that installs a worker on a new machine
-// pinned to main's build: headless, without its own server service (a
-// machine runs the server or a worker per identity; `stage worker join`
-// refuses while the server service is installed). Stable: install.sh at the
-// release; dev: install-dev.sh at the commit. "" when main's build cannot be
-// pinned (an unstamped version or a modified tree).
+// workerInstall pins Stage Worker to the server's release or source commit.
+// An unstamped build or modified tree has no reproducible install command.
 func workerInstall(main updates.Build) string {
 	const base = "curl -fsSL https://raw.githubusercontent.com/" + install.Repo + "/main/scripts/"
-	const flags = " | sh -s -- --headless --no-service "
 	switch channel := workerchan.ChannelOf(main.Version); {
 	case channel == workerchan.ChannelStable:
-		return base + "install.sh" + flags + "--version " + main.Version
+		return base + "install-worker.sh | sh -s -- --version " + main.Version
 	case workerchan.ValidTarget(workerchan.ChannelDev, main.Commit):
-		return base + "install-dev.sh" + flags + main.Commit
+		return base + "install-dev.sh | sh -s -- --worker " + main.Commit
 	}
 	return ""
 }

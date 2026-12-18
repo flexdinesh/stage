@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/codex"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
@@ -119,7 +119,7 @@ func (c *Connector) Configure(ctx context.Context, settings json.RawMessage) (ha
 	var in struct {
 		Binary *string `json:"binary"`
 	}
-	if err := db.DecodeStrict(settings, &in); err != nil {
+	if err := contract.DecodeStrict(settings, &in); err != nil {
 		return harness.Result{}, err
 	}
 	binary := ""
@@ -132,11 +132,11 @@ func (c *Connector) Configure(ctx context.Context, settings json.RawMessage) (ha
 // Run runs connect or check.
 func (c *Connector) Run(ctx context.Context, action string, input json.RawMessage) (harness.Result, error) {
 	if action != codex.ActionConnect && action != codex.ActionCheck {
-		return harness.Result{}, db.Invalid("%s", harness.UnknownAction(codex.Descriptor, action).Error())
+		return harness.Result{}, contract.Invalid("%s", harness.UnknownAction(codex.Descriptor, action).Error())
 	}
 	var in struct{}
 	if len(input) > 0 {
-		if err := db.DecodeStrict(input, &in); err != nil {
+		if err := contract.DecodeStrict(input, &in); err != nil {
 			return harness.Result{}, err
 		}
 	}

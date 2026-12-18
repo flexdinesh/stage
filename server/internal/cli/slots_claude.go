@@ -32,16 +32,16 @@ func init() {
 }
 
 func printClaudeStatus(w io.Writer, st client.HarnessStatus, d claudeDetails, cli string) {
-	t := stateTone(st.State)
+	t := StateTone(st.State)
 	if st.State == "disconnected" {
 		// Not set up, or disconnected: ready to connect, not a fault.
-		t = toneWarn
+		t = ToneWarn
 	}
 	version := ""
 	if d.Version != "" {
-		version = " " + dim("(Claude Code "+strings.TrimSuffix(d.Version, " (Claude Code)")+")")
+		version = " " + Dim("(Claude Code "+strings.TrimSuffix(d.Version, " (Claude Code)")+")")
 	}
-	line(w, t, "claude %s%s", t.paint(st.State), version)
+	Line(w, t, "claude %s%s", t.Paint(st.State), version)
 	saved := ""
 	for _, f := range st.Fields {
 		if f.ID == "binary" && f.Source == "saved" {
@@ -58,41 +58,41 @@ func printClaudeStatus(w io.Writer, st client.HarnessStatus, d claudeDetails, cl
 	if command == "" {
 		command = "claude"
 	}
-	kv(w, "command", "%s %s", command, dim("("+source+")"))
+	KV(w, "command", "%s %s", command, Dim("("+source+")"))
 	if d.ConfigDirectory != "" {
-		kv(w, "config", "%s", d.ConfigDirectory)
+		KV(w, "config", "%s", d.ConfigDirectory)
 	}
 	if d.Version != "" {
 		if d.LoggedIn {
-			kv(w, "login", "logged in")
+			KV(w, "login", "logged in")
 		} else {
-			kv(w, "login", "%s", toneWarn.paint("logged out"))
+			KV(w, "login", "%s", ToneWarn.Paint("logged out"))
 		}
 	}
 	if d.Scope {
-		kv(w, "scope", "own systemd scope %s", dim("(Claude's daemon outlives a Stage restart)"))
+		KV(w, "scope", "own systemd scope %s", Dim("(Claude's daemon outlives a Stage restart)"))
 	} else {
-		kv(w, "scope", "%s", dim("none (a Claude daemon Stage starts may stop when Stage restarts)"))
+		KV(w, "scope", "%s", Dim("none (a Claude daemon Stage starts may stop when Stage restarts)"))
 	}
 	// The setup status fact "Claude Desktop": "Available" or why not
 	// (absent where Claude Desktop can't exist).
 	for _, f := range st.Facts {
 		if f.ID == "desktop" {
-			kv(w, "desktop", "%s", f.Value)
+			KV(w, "desktop", "%s", f.Value)
 		}
 	}
 	if st.Reason != "" && !st.Connected {
-		kv(w, "error", "%s", toneBad.paint(inlineCmds(st.Reason)))
+		KV(w, "error", "%s", ToneBad.Paint(inlineCmds(st.Reason)))
 	}
-	connect := step{cli + " harness claude run connect", ""}
+	connect := Step{cli + " harness claude run connect", ""}
 	switch st.State {
 	case "not_found":
-		nextSteps(w, step{cli + " harness claude set binary=PATH", "or install Claude Code"})
+		NextSteps(w, Step{cli + " harness claude set binary=PATH", "or install Claude Code"})
 	case "logged_out":
-		nextSteps(w, step{"claude auth login", "in a terminal"}, connect)
+		NextSteps(w, Step{"claude auth login", "in a terminal"}, connect)
 	case "disconnected":
-		nextSteps(w, connect)
+		NextSteps(w, connect)
 	case "error":
-		nextSteps(w, step{cli + " harness claude run connect", "after checking the command"})
+		NextSteps(w, Step{cli + " harness claude run connect", "after checking the command"})
 	}
 }

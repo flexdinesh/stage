@@ -28,13 +28,14 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	stageharness "github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/listen"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/opencodesetup"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
+	"github.com/flexdinesh/stage/server/internal/workercli"
 )
 
 var testDB dbtest.DB
@@ -64,7 +65,7 @@ func newHarness(t *testing.T, opts ...func(*api.Deps)) *harness {
 	reg := stageharness.MustRegistry(t3.Descriptor, opencode.Descriptor)
 	h.engine = engine.NewWithAdapters(store, reg, map[int64]execution.Adapter{dbtest.T3Connection: t3.NewAdapter(h.fake)}, log)
 	local, _ := h.engine.Connections.Machines().Local(db.LocalMachine)
-	ports := machine.NewStorePorts(store.OnMachine(db.LocalMachine), reg)
+	ports := storeports.New(store.OnMachine(db.LocalMachine), reg)
 	openCode, err := opencodesetup.Module.Compose(t.Context(), stageharness.Ports{
 		Settings: ports.Settings(), Secrets: ports.Secrets(), Identity: ports, Install: local.Install,
 		SaveSettingsWithSecret: ports.SaveSettingsWithSecret, Logger: log,
@@ -135,7 +136,11 @@ func (h *harness) run(stdin string, args ...string) (int, string, string) {
 			return nil
 		},
 	}
-	code := cli.Run(context.Background(), args, env)
+	run := cli.Run
+	if len(args) > 0 && args[0] == "worker" {
+		run = workercli.Run
+	}
+	code := run(context.Background(), args, env)
 	return code, out.String(), errb.String()
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/t3"
@@ -211,7 +212,7 @@ func hostedEnv(t *testing.T, profile harness.Profile) (*env, *hostedConnector) {
 		set := machine.MustSet(local)
 		svc := engine.NewForMachines(d.Store, hostedHarnesses, set, nil)
 		local.OnChange(svc.ConnectionsChanged)
-		conn = &hostedConnector{identity: machine.NewStorePorts(d.Store.OnMachine(db.LocalMachine), hostedHarnesses), install: local.Install}
+		conn = &hostedConnector{identity: storeports.New(d.Store.OnMachine(db.LocalMachine), hostedHarnesses), install: local.Install}
 		local.SetConnector(hostedKit.Kind, conn)
 		d.Harnesses, d.Engine = hostedHarnesses, svc
 		d.LiveConnectors = func() harness.Connectors {
@@ -371,7 +372,7 @@ func TestHostedHarnessRefusedWhereTheProfileDisallowsIt(t *testing.T) {
 	}
 
 	// A connection a desktop run left: never hosted here, so it cannot start.
-	sw, err := machine.NewStorePorts(e.store.OnMachine(db.LocalMachine), hostedHarnesses).SwitchInstance(ctx, hostedKit.Kind, "/home/u/.kit", "u@kit", 0)
+	sw, err := storeports.New(e.store.OnMachine(db.LocalMachine), hostedHarnesses).SwitchInstance(ctx, hostedKit.Kind, "/home/u/.kit", "u@kit", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

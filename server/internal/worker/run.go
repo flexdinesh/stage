@@ -27,7 +27,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -161,7 +161,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var restore func(context.Context) (bool, error)
-	identity := cfg.cacheIdentity()
+	identity := cacheIdentity(cfg)
 	if o.ScopedHost != nil {
 		w.host, restore = o.ScopedHost(cfg.MachineID, identity, w.call)
 	} else if o.Host != nil {
@@ -169,7 +169,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 	if w.host != nil {
 		for kind, h := range w.host.Handlers() {
-			if kind != workerchan.KindPing && kind != observe.KindWatch && kind != workerchan.KindWorkerUpdate {
+			if kind != workerchan.KindPing && kind != sampling.KindWatch && kind != workerchan.KindWorkerUpdate {
 				w.handlers[kind] = h
 			}
 		}
@@ -702,7 +702,7 @@ func (c *channel) handle(env workerchan.Envelope) {
 	}()
 	res := workerchan.Envelope{ID: env.ID, Kind: workerchan.KindResult}
 	h, ok := c.w.handlers[env.Kind]
-	if env.Kind == observe.KindWatch && c.w.observer != nil && slices.Contains(c.serverKinds, observe.KindBatch) {
+	if env.Kind == sampling.KindWatch && c.w.observer != nil && slices.Contains(c.serverKinds, sampling.KindBatch) {
 		h, ok = func(ctx context.Context, env workerchan.Envelope, _ workerchan.Upcall) (any, error) {
 			return c.w.observer.accept(c, ctx, env)
 		}, true

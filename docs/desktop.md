@@ -7,9 +7,8 @@ or a saved remote server over HTTP(S) ([Servers](#servers)).
 Each server stays the sole owner of its SQLite, T3 connection, scheduling
 and business rules; this machine's per-user service supervises the local
 one ([service.md](service.md)). Use **Servers** in General settings to add
-and switch installations. A desktop can also run as a worker through the
-CLI so this machine's harnesses run a remote server's tasks.
-[Worker](#worker)
+and switch installations. To run work for another server, install
+[Stage Worker](#worker) separately under a different user or on another machine.
 
 The desktop owns windows, OS integration
 and transport. It never opens `stage.db`, holds no business logic and
@@ -24,7 +23,7 @@ Decisions: [ADR 0001](adr/0001-desktop-shell.md).
 | `bridge/` | Bridge B: the `mygo://localhost` scheme serves the embedded UI (`dist/`, with a CSP header) and reverse-proxies `/api/*` to the active server (socket or TCP). Request bodies without a `Content-Length` (macOS WKWebView sends none) are forwarded with unknown length. |
 | `target/` | The servers: the local target (implicit) and saved remotes (`servers.json`), each one's transport (no HTTP proxy), Host and base URL. No MyGo import. |
 | `session/` | Native session storage and HTTP authorization for a shared Stage server. No MyGo import. |
-| `launch/` | Launcher and monitor: ensures the local service through the bundled CLI, checks readiness and API version (socket or TCP), watches health, switches servers, tests a server URL, and runs this machine's worker (`worker.go`: join, leave, restart, state). No MyGo import. |
+| `launch/` | Launcher and monitor: ensures the local service through the bundled CLI, checks readiness and API version (socket or TCP), watches health, switches servers and tests a server URL. No MyGo import. |
 | `nav/` | URL policy: what the webview may load, what goes to the OS, deep links, notification click paths. |
 | `alerts/` | Native notifications: every saved server's notification stream, catch-up and foreground policy, device preferences (`notifications.json`), cleanup, badge, the OS settings opener. No MyGo import. |
 | `main.go`, `shell.go`, `service.go`, `servers.go` | Windows, menus, tray, single instance, close/Quit, login startup, notification clicks, the bound `Desktop` service (server list and switching in `servers.go`) and its events. |
@@ -41,12 +40,12 @@ Decisions: [ADR 0001](adr/0001-desktop-shell.md).
 1. **Single instance.** A second launch hands its arguments (and any deep link) to the running app, which shows and focuses its window, then exits.
 2. **Window.** The window opens at once with the connection screen (hidden when the OS started the app at login).
 3. **Service.** In `WhenReady`, the launcher runs the bundled CLI by absolute path (`App.Path(PathResources)/bin/stage`):
-   `stage version --json`, then `stage service start --exe <cli> --wait 30s --json` ([service.md](service.md#desktop-contract)); the start that first registers the service turns its login startup on, except after a [leave](#worker) whose worker had it off (`--no-login-startup`). Nothing runs under `MYGO_GENERATE`, so binding generation starts no service.
+   `stage version --json`, then `stage service start --exe <cli> --wait 30s --json` ([service.md](service.md#desktop-contract)). First registration enables login startup. Nothing runs under `MYGO_GENERATE`, so binding generation starts no service.
 4. **Readiness.** `GET /api/health` over the socket (Host `stage.invalid`), within 10 s: `service` must be `stage` and `apiVersion` must equal the bundled CLI's. A different build `version` is a non-blocking banner.
 5. **App.** The bridge points at the socket and the shared app mounts.
 6. **Monitor.** Health every 5 s. A failure is `reconnecting` (retries back off 1 s to 5 s); after 30 s without an answer the launcher reads `stage service status --json` and reports `stopped` or `failed`. Each return to ready increments `epoch`: the app refetches its data and reopens live transcripts.
 
-With a remote server active, steps 3 and 4 differ: no service command runs (only `stage version --json`, for the API version this app needs), readiness is `GET /api/health` over TCP with the remote's Host, and the monitor reports `unreachable` instead of asking a service ([Servers](#servers)).
+With a remote server active, the launcher reads the required API version from `stage version --json` and checks `GET /api/health` over TCP with the remote's Host. The monitor reports `unreachable` if the remote stops answering. On startup, a separate read-only `stage service status --json` locates the local socket for notifications ([Servers](#servers)).
 
 While the target is down, the bridge answers JSON requests 503 (`{code:"starting"|"unavailable"}`) and holds `text/event-stream` requests up to 25 s, then answers an empty `200 text/event-stream` with `retry: 1000`, so the webview's EventSource keeps reconnecting (a 5xx would close it for good, and MyGo turns an aborted handler into a 500).
 
@@ -68,7 +67,6 @@ The shell publishes one `HostState` (`packages/app/src/platform/index.ts`, mirro
 | `conflict` | exit 5 and the terminal server cannot be used | screen with fix and command | Retry |
 | `incompatible` | another API version | blocking screen, also after the app ran | Restart Stage server (remote: Retry once that machine is updated) |
 | `unreachable` | remote only: no answer at its URL, or its origin policy refused this app (403); polling continues | screen before the server's first ready (since the switch), banner after | Retry |
-| `worker` | this machine only: it is a worker of a main server, so its own server is off ([Worker](#worker)) | screen "This machine is a worker of Studio" with the worker's state | Leave and use this machine |
 
 "Before the first ready" counts per server: the page gates on `serverEpoch`, so after a switch the app stays unmounted until the new server answers. The screen and the banner offer no server switching.
 
@@ -123,7 +121,7 @@ Missing: local only. Corrupt or another version: logged, local only, replaced on
 
 `SwitchServer(id)` runs when the user switches in Settings or opens a
 notification from another saved server. When a different server is saved,
-the sign-in, connection and worker screens also offer a switch action:
+both the sign-in and connection screens also offer a switch action:
 
 1. The choice is saved as `active`.
 2. The bridge is unset at once: every open request and stream to the old server ends (in-flight JSON gets 503 `unavailable`, streams end and EventSource reconnects into the wait), so nothing of the old server reaches the page afterwards.
@@ -137,7 +135,7 @@ Switching to the active server only refreshes its name. Editing the active serve
 
 ### Remote differences
 
-- No service commands: Start/Restart server, "Run Stage in the background at login" and the server logs are this machine's only (`ErrRemote` from the shell; the page hides them for a remote). While this machine is a worker, "Run Stage in the background at login" stays available and acts on the worker service ([Worker](#worker)). "Open the app at login" is the app's own and always available. Diagnostics name the remote and skip `service status` and logs.
+- Only local targets offer Start/Restart server, "Run Stage in the background at login" and server logs. The shell returns `ErrRemote` for remote targets. "Open the app at login" is always available. Diagnostics name the remote and skip `service status` and logs.
 - Phases: `starting` (server, api), `ready`, `reconnecting`, `unreachable`, `incompatible`. Never `stopped`, `failed`, `unsupported`, `misconfigured` or `conflict`; no foreground banner and no version-skew banner.
 - For T3, the local target opens its native link and a remote target opens its web link. OpenCode uses its configured web client for both targets.
 - The bridge checks the page origin before forwarding; a cross-site request or an unsafe method from another origin gets 403. Personal requests use the target's Host and carry no `Cookie`, `Origin` or `Sec-Fetch-*`.
@@ -201,8 +199,7 @@ happens before it does.
 
 Server selection and team selection are separate. `SwitchServer` picks a
 saved target; the team is chosen inside the page (#904's chooser and
-switcher) for that target's sign-in. Neither pairs this machine, stops the
-personal service or touches the worker.
+switcher) for that target's sign-in. Both leave the local service running.
 
 - **Selection.** The page passes the target and account generation it was
   mounted for to `HostServices.teams` (`Desktop.TeamHint`,
@@ -237,67 +234,12 @@ personal service or touches the worker.
 
 ## Worker
 
-Joining is not offered in the UI today (see the introduction); an existing
-join still shows in Settings, General, Info with Restart and Leave. With a
-remote server active, the shell can make this machine a **worker** of it ([ADR 0002](adr/0002-machines-and-workers.md),
-[runtime.md](runtime.md#worker-process)): this machine's OpenCode and T3 run
-that server's tasks, its agents reach that server through the worker's
-agent gateway, and harness credentials stay here. "This machine" stays the
-default; nothing changes until you join.
-
-**One role per machine.** One identity runs the Stage server or a worker,
-not both ([service.md](service.md#worker-service)): the worker's agent
-gateway owns the identity's default socket, so agents' bare `stage` and
-`stage mcp` reach the main server. Joining therefore turns this machine's
-own server off (its data stays, dormant), and leaving brings it back.
-
-### Join, leave, restart
-
-`HostServices.worker` (`packages/app/src/platform/index.ts`), the bound
-`Desktop` methods `JoinWorker(link)`, `LeaveWorker(local)` and
-`RestartWorker()` (`launch/worker.go`). Every command runs the bundled CLI
-by absolute path.
-
-| Action | Steps |
-| --- | --- |
-| **Join as worker** (remote active, not joined; not offered in the UI) | The page creates a pairing on the active server (`POST /api/machines/pairings`, as Settings, Machines, Add), so the link uses that server's `STAGE_PUBLIC_URL`; without one its 409 message shows. The host then runs `stage service uninstall --wait 30s --json` (first: `worker join` refuses while the server service is installed), `stage worker join --json <link>` and `stage worker service start --exe <cli> --wait 30s --json`. When the server service cannot be uninstalled (a foreign definition) nothing is joined. When the join fails, or no service manager can run the worker (exit 6: the join is undone, `stage worker leave`, else `--local`), a server service that was installed is started again (`stage service start`, with its login startup). A failed worker start keeps the machine joined and shows `failed` with its fix. When the join fails the page revokes the code. The worker keeps the server service's login startup: read from `stage service status --json` (`definition.loginStartup`) before the uninstall, the worker start adds `--no-login-startup` when it was off (a fresh worker definition otherwise turns it on); no `enable` call. |
-| **Leave** (inline confirm, as removing a machine) | `stage worker service uninstall --wait 30s --json`, then `stage worker leave --json`, which removes the machine on the main server (its connections are retired). When that server cannot be told (unreachable), the error shows with "Forget it on this machine only" (`stage worker leave --local --json`; the server keeps the machine as offline until it is removed there). The server keeps the worker service's login startup: read from `stage worker service status --json` (`definition.loginStartup`) before the uninstall, the next `stage service start` (or `restart`) adds `--no-login-startup` when it was off, until one registers the service (in memory: a quit before that start loses it, and the fresh definition's default, on, applies); no `enable` call. With this machine's target active, its server starts; with a remote active, nothing local starts. |
-| **Restart worker** (offline, failed, needs update) | `stage worker service restart --exe <cli> --wait 30s --json`, e.g. after an app update changed the bundled version. |
-
-### State
-
-`HostState.worker` (null when not joined) comes from `stage worker service
-status --json` (local only, no call to the main server): at launch, on each
-switch and retry, after each action, and every 10 s while joined. Its
-`serverId` and `serverName` are the saved server at the worker's URL (or the
-active remote whose `publicUrl` it is); otherwise the URL's host.
-
-| Status | When | Marker |
-| --- | --- | --- |
-| `starting` | the worker service is starting | run |
-| `online` | running, channel to the main server ready | ok |
-| `offline` | running but not connected (main server unreachable; it reconnects by itself), or the service is stopped | idle |
-| `needs_update` | the worker and main server have disjoint channel protocol ranges; the message names the side to update | bad |
-| `removed` | the main server removed this machine (token revoked; the worker stopped) | bad |
-| `failed` | the service failed, or the service manager is unreachable | bad |
-
-- **Settings, General, Info.** Joined: "Worker of Studio" with the marker,
-  `online · machine 4 · <url>` and the message; Restart worker and Leave.
-  "Run Stage in the background at login" shows while joined, also with a
-  remote active, and acts on the worker service ("the worker"). Not joined:
-  no worker row.
-- **Banner.** Problems only, while the active remote is the worker's server
-  and ready: `offline` plain, `needs_update`, `removed` and `failed` bad,
-  with Restart worker (when it helps) and Settings. Online and starting stay
-  quiet.
-- **This machine's target** while joined: the `worker` phase. The launcher
-  never starts, probes or bridges this machine's socket then (it is the
-  gateway, which forwards to the main server), and this machine's
-  notification stream is dropped (its cursor forgotten); leaving restores
-  both. The server list names it `this machine · worker of Studio`.
-- **Diagnostics** add the worker line and `stage worker service status
-  --json` (secrets redacted).
-- A development run (`STAGE_DESKTOP_SOCKET`) has no worker.
+The desktop app manages remote machines through **Settings > Connections** on
+the selected server. Its bundled CLI starts only the local Stage server.
+[Stage Worker](install.md) is a separate installation for machines running
+harnesses on behalf of a server. Stage and Stage Worker share a CLI name
+and private socket, so each OS account can install one per identity.
+Switching saved servers in the desktop app never pairs a machine.
 
 ## Window, close and Quit
 
@@ -381,10 +323,10 @@ Settings, General, Info has two independent settings, each showing its real stat
 
 | Setting | Reads | Sets | Where |
 | --- | --- | --- | --- |
-| **Run Stage in the background at login** | `definition.loginStartup` of `stage service status --json` (while this machine is a worker, `stage worker service status --json`) | `stage service enable --exe <cli>` / `disable` (worker: `stage worker service enable` / `disable`); neither starts nor stops the service | this machine's target, or a remote while this machine is its worker; hidden otherwise (`ErrRemote` from the shell) and in a development run (reads false, a change is refused: no service is managed there) |
+| **Run Stage in the background at login** | `definition.loginStartup` of `stage service status --json` | `stage service enable --exe <cli>` / `disable` leaves the running state unchanged | Local target only. Hidden for remote targets (`ErrRemote`) and in development (reads false, rejects changes). |
 | **Open the app at login** | MyGo `OpenAtLogin` | MyGo `SetOpenAtLogin` (XDG autostart on Linux, a login item on macOS 13+, a launch agent on macOS 12) | always |
 
-The service's login startup is on by default: the `stage service start` that first registers it turns it on (see [Worker](#worker) for join and leave, which carry it over). A login launch of the app starts it resident without a window and ensures the service.
+The service's login startup is on by default: the `stage service start` that first registers it turns it on. A login launch of the app starts it resident without a window and ensures the service.
 
 ## Links
 
@@ -404,7 +346,7 @@ The service's login startup is on by default: the `stage service start` that fir
 
 ## Host differences (restrained)
 
-Kept identical: routes, task operations, needs-input priority, settings, theme, keyboard navigation and the browser/phone design. Desktop-only: native menus and window chrome, `Cmd/Ctrl` accelerators, window persistence, activation, the system clipboard, the connection screen and banner, the desktop lines of Settings, General, Info (with this machine as a worker, [Worker](#worker)), server switching ([Servers](#servers)), native OS notifications and the Dock/launcher badge (both from Go, [Notifications](#notifications)). Settings "This device" controls native notifications through `notifications.channel: "native"`. Go owns badge updates.
+Kept identical: routes, task operations, needs-input priority, settings, theme, keyboard navigation and the browser/phone design. Desktop-only: native menus and window chrome, `Cmd/Ctrl` accelerators, window persistence, activation, the system clipboard, the connection screen and banner, the desktop lines of Settings, General, Info, server switching ([Servers](#servers)), native OS notifications and the Dock/launcher badge (both from Go, [Notifications](#notifications)). Settings "This device" controls native notifications through `notifications.channel: "native"`. Go owns badge updates.
 
 ## Identities
 
@@ -423,7 +365,7 @@ App identifiers end in `.desktop` because `io.github.flexdinesh.<id>` is the ser
 ## Develop and package
 
 - `mise run desktop:dev`: builds a `stage-dev` CLI into `.scratch/dev/<branch>/bin`, runs a foreground `stage serve` on a short socket under `$XDG_RUNTIME_DIR/stage-desktopdev/` with data in `.scratch/dev/<branch>/desktop` (`.env.dev`, `T3_FAKE=1` to work without T3), and `go tool mygo dev` with the UI's Vite server on `localhost:5174`, which proxies `/api` to that socket. The dev-only `STAGE_DESKTOP_SOCKET` override skips the bundled CLI and the service (identity and API version come from the dev server's health) and is ignored by `mygo build` builds. No OS service is touched.
-- Preview of every connection state in a browser: `pnpm --filter @stage/desktop dev`, then `http://localhost:5174/preview.html?state=failed` (states: `starting-service`, `starting-api`, `failed`, `stopped`, `unsupported`, `misconfigured`, `location`, `conflict`, `incompatible`, `ready`, `ready-skew`, `ready-foreground`, `reconnecting`, `stopped-after`, and for a remote `remote-starting`, `unreachable`, `unreachable-refused`, `remote-ready`, `remote-reconnecting`, and for the worker `worker-join`, `worker-online`, `worker-offline`, `worker-failed`, `worker-removed`, `local-worker`; the fake shell saves this machine, "Studio" and "Lab": switching plays a short connect (Lab stays unreachable) and Test connection of a `.lan` URL answers like a refused hostname).
+- Preview of every connection state in a browser: `pnpm --filter @stage/desktop dev`, then `http://localhost:5174/preview.html?state=failed` (states: `starting-service`, `starting-api`, `failed`, `stopped`, `unsupported`, `misconfigured`, `location`, `conflict`, `incompatible`, `ready`, `ready-skew`, `ready-foreground`, `reconnecting`, `stopped-after`, and for a remote `remote-starting`, `unreachable`, `unreachable-refused`, `remote-ready`, `remote-reconnecting`, `shared-sign-in`, `shared-setup`; the fake shell saves this machine, "Studio" and "Lab": switching plays a short connect (Lab stays unreachable) and Test connection of a `.lan` URL answers like a refused hostname).
 - Preview the shared account gate with `state=shared-sign-in` and `state=shared-setup`. The Vite proxy is for the personal dev socket. Use the packaged `mygo://localhost` bridge to exercise real desktop sign-in.
 - `mise run dist [TARGETS=host|all]`: a `stage-dev` developer build ([release.md](release.md)). It builds the CLI/server (web UI embedded) per target, copies it to `desktop/app/resources/<os>-<arch>/bin/stage` with `LICENSE` (MyGo merges the darwin pair into a universal binary), runs `go tool mygo build` (the `desktop/app/build/` outputs: per Linux arch a tarball with `install.sh`, a `.deb`, an `.rpm`, a `PKGBUILD` and a `.desktop` file (scheme handler); `<Name>.app` with `CFBundleURLTypes` and `LSMinimumSystemVersion 12.0`), then assembles and verifies the assets in `.scratch/dist/<version>`. `mise run release` is the `stage` build of a clean HEAD. The `.dmg` needs macOS. The app icon ships (see [App icon](#app-icon)); the tray uses a generated ink square. Installing and updating: [install.md](install.md) (Stage Dev from a checkout: [development.md](development.md)).
 - `STAGE_DESKTOP_SELFCHECK=1 <app executable>` prints how the packaged app resolves its bundled CLI (`<resources>/bin/stage`, its `version --json`) and exits before the single-instance lock, windows or the service; release verification runs it.
@@ -444,7 +386,7 @@ At runtime the shell follows the active server's app icon ([DESIGN.md](../DESIGN
 
 ## Verification
 
-See the PR and the plan's execution notes for the latest run. Teams v1 (scripted upstreams: `itest/teams_test.go` still drives a scripted Teams server rather than the real one; `itest/shared_test.go` covers a real shared server): `itest/teams_test.go` (`TestDesktopTeamSessions`: this machine personal, saved server X on teams 1 and 2, saved server Y with the same task id; view and team checks, stale views, a page stream, a slow request with a late 401 and an attachment cut by a team change, native streams per team, colliding note IDs, click rechecks, badge sum, revoked membership as team loss, restart resume and its recheck, sign-out and removal leaving the other server), `alerts/teams_test.go`, `bridge/teams_test.go`, the nav deep link and attachment cases, `ui/tests/adapters.test.mjs`, and in `@stage/app` `shared-access.test.mjs`, `host.test.mjs` and `boundaries.test.mjs`. Covered without a webview: bridge policy and streaming (incl. a remote over TCP: Host, stripped `Cookie`/`Origin`/`Sec-Fetch-*`, the bridge's own page-origin check, switch cancels open streams, 503 mapping), the saved server list, launcher remote phases, switching and per-server epochs, launcher states against fake CLIs, URL policy (incl. notification click paths), the `alerts` unit tests against a scripted stream on a temp socket (preferences, first run, cursor and reset, reconnect and backoff, 404, catch-up, replace, foreground, off with badge, denial and recovery, cleanup, click targets, Linux settings command), a full local workflow through the bridge against a real `stage serve` with fake T3 and isolated data (create, start, read, stop, upload, attachment, notification stream, reconnect after a server restart, cancellation, deep link parsing by the CLI, zero TCP listeners), the notification stream integration test (`itest/notifications_test.go`: a real `stage serve`, the real `alerts` service and a recording sink; first run silent, live show and target, foreground, read elsewhere closes, global filter, reopen catch-up, 15 min window, server restart, database reset), multi-server notifications (two servers, badge sum, id collisions, version 1 migration), the app identity (`appidentity_test.go`: unchanged icon skipped, stale fetch after a switch dropped, failures only log, the icon fetch over a socket), and `itest/remote_test.go` (`TestDesktopRemote`: a real `stage serve --listen 127.0.0.1:<port>` on its own temp data dir next to a local one; switching both ways, unsafe methods over TCP through the bridge, a stream cut by a switch, notifications from both, Test connection incl. a refused hostname, remote down and back), the worker launcher against fake CLIs (`launch/worker_test.go`: the worker phase without any local socket or service call, no local probe with a remote active, public URL match, join and its undo paths, leave incl. `--local` and the local server starting again, login startup carried over by join and leave (`--no-login-startup`), restart, background at login, status mapping), and `itest/worker_test.go` (`TestDesktopWorker`: a real `stage serve --listen 127.0.0.1:<port>` with `STAGE_PUBLIC_URL` as the remote, a real pairing, `stage worker join`, a real foreground `stage worker run` standing in for the worker service (no systemd in the isolated environment), online, offline, restart, the main server's view of the machine, and `stage worker leave` removing it). Not verified here: the webview e2e, real systemd or launchd from the desktop, tray, Dock, Wayland vs X11, real OS notifications, and a real Mac.
+See the PR and the plan's execution notes for the latest run. Teams v1 (scripted upstreams: `itest/teams_test.go` still drives a scripted Teams server rather than the real one; `itest/shared_test.go` covers a real shared server): `itest/teams_test.go` (`TestDesktopTeamSessions`: this machine personal, saved server X on teams 1 and 2, saved server Y with the same task id; view and team checks, stale views, a page stream, a slow request with a late 401 and an attachment cut by a team change, native streams per team, colliding note IDs, click rechecks, badge sum, revoked membership as team loss, restart resume and its recheck, sign-out and removal leaving the other server), `alerts/teams_test.go`, `bridge/teams_test.go`, the nav deep link and attachment cases, `ui/tests/adapters.test.mjs`, and in `@stage/app` `shared-access.test.mjs`, `host.test.mjs` and `boundaries.test.mjs`. Covered without a webview: bridge policy and streaming (incl. a remote over TCP: Host, stripped `Cookie`/`Origin`/`Sec-Fetch-*`, the bridge's own page-origin check, switch cancels open streams, 503 mapping), the saved server list, launcher remote phases, switching and per-server epochs, launcher states against fake CLIs, URL policy (incl. notification click paths), the `alerts` unit tests against a scripted stream on a temp socket (preferences, first run, cursor and reset, reconnect and backoff, 404, catch-up, replace, foreground, off with badge, denial and recovery, cleanup, click targets, Linux settings command), a full local workflow through the bridge against a real `stage serve` with fake T3 and isolated data (create, start, read, stop, upload, attachment, notification stream, reconnect after a server restart, cancellation, deep link parsing by the CLI, zero TCP listeners), the notification stream integration test (`itest/notifications_test.go`: a real `stage serve`, the real `alerts` service and a recording sink; first run silent, live show and target, foreground, read elsewhere closes, global filter, reopen catch-up, 15 min window, server restart, database reset), multi-server notifications (two servers, badge sum, id collisions, version 1 migration), the app identity (`appidentity_test.go`: unchanged icon skipped, stale fetch after a switch dropped, failures only log, the icon fetch over a socket), and `itest/remote_test.go` (`TestDesktopRemote`: a real `stage serve --listen 127.0.0.1:<port>` on its own temp data dir next to a local one; switching both ways, unsafe methods over TCP through the bridge, a stream cut by a switch, notifications from both, Test connection incl. a refused hostname, remote down and back). Not verified here: the webview e2e, real systemd or launchd from the desktop, tray, Dock, Wayland vs X11, real OS notifications, and a real Mac.
 
 ### Manual notification checks
 

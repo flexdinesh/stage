@@ -399,7 +399,7 @@ type pairingJSON struct {
 	// CLI is the Stage CLI name a worker installed with Install has (this
 	// server's identity).
 	CLI string `json:"cli"`
-	// Install installs a headless worker pinned to this server's build on
+	// Install installs Stage Worker pinned to this server's build on
 	// the machine to add ("" when the build cannot be pinned).
 	Install string `json:"install"`
 }
@@ -573,7 +573,7 @@ type newEnrollmentKeyJSON struct {
 	// Command joins a machine with the key saved in a file.
 	Command string `json:"command"`
 	CLI     string `json:"cli"`
-	// Install installs a headless worker pinned to this server's build (""
+	// Install installs Stage Worker pinned to this server's build (""
 	// when the build cannot be pinned).
 	Install string `json:"install"`
 }

@@ -39,8 +39,12 @@ func (b build) appName() string {
 	return "Stage Dev"
 }
 
-func (b build) cliName(target string) string {
-	return b.Identity + "-" + b.Version + "-" + target
+func (b build) cliName(kind, target string) string {
+	name := b.Identity
+	if kind == KindWorker {
+		name += "-worker"
+	}
+	return name + "-" + b.Version + "-" + target
 }
 
 // debVersion, rpmVersion and archVersion are MyGo's package versions for
@@ -93,12 +97,12 @@ func splitList(s string) []string {
 }
 
 type assembleOpts struct {
-	out, cliDir, desktopDir, license, readme string
-	b                                        build
-	date                                     string
-	mtime                                    time.Time
-	cli, desktop                             []string
-	omit                                     []Omission
+	out, cliDir, workerDir, desktopDir, license, readme string
+	b                                                   build
+	date                                                string
+	mtime                                               time.Time
+	cli, desktop                                        []string
+	omit                                                []Omission
 }
 
 func cmdAssemble(args []string, w io.Writer) error {
@@ -106,7 +110,8 @@ func cmdAssemble(args []string, w io.Writer) error {
 	var o assembleOpts
 	var omit omitFlags
 	fs.StringVar(&o.out, "out", "", "asset directory to create (must not exist or be empty)")
-	fs.StringVar(&o.cliDir, "cli", "", "directory with <os>-<arch>/stage")
+	fs.StringVar(&o.cliDir, "cli", "", "server directory with <os>-<arch>/stage (omit for worker-only dist)")
+	fs.StringVar(&o.workerDir, "worker", "", "worker directory with <os>-<arch>/stage")
 	fs.StringVar(&o.desktopDir, "desktop", "", "mygo build output (desktop/app/build)")
 	fs.StringVar(&o.license, "license", "LICENSE", "license file")
 	fs.StringVar(&o.readme, "readme", "README.md", "readme file")
@@ -173,31 +178,50 @@ func assembleInto(o assembleOpts) (*Manifest, error) {
 		},
 		Omitted: o.omit,
 	}
-	api, err := hostAPIVersion(filepath.Join(o.cliDir, host, "stage"), o.b)
-	if err != nil {
-		return nil, err
+	if o.workerDir == "" {
+		return nil, errors.New("-worker is required")
 	}
-	m.Compatibility.APIVersion = api
-
+	if o.cliDir == "" && (o.b.Channel != "dev" || len(o.desktop) != 0) {
+		return nil, errors.New("-cli is required outside a worker-only developer build")
+	}
+	if o.cliDir == "" {
+		m.Compatibility.Linux = LinuxReq{}
+		m.Compatibility.Note = "Stage Worker requires a compatible server API and worker channel protocol."
+	}
 	cliBins := map[string][]byte{}
-	for _, t := range o.cli {
-		bin := filepath.Join(o.cliDir, t, "stage")
-		data, err := os.ReadFile(bin)
+	for _, product := range []struct{ kind, dir string }{{KindWorker, o.workerDir}, {KindCLI, o.cliDir}} {
+		if product.dir == "" {
+			continue
+		}
+		api, err := hostAPIVersion(filepath.Join(product.dir, host, "stage"), o.b, product.kind)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkCLIStamp(data, o.b); err != nil {
-			return nil, fmt.Errorf("%s: %w", bin, err)
+		if prev := m.Compatibility.APIVersion; prev != 0 && prev != api {
+			return nil, fmt.Errorf("worker API version %d differs from server API version %d", prev, api)
 		}
-		cliBins[t] = data
-		name := o.b.cliName(t) + ".tar.gz"
-		dir := o.b.cliName(t)
-		files := []tarFile{{Name: dir + "/stage", Mode: 0o755, Src: bin}, {Name: dir + "/LICENSE", Mode: 0o644, Src: o.license}, {Name: dir + "/README.md", Mode: 0o644, Src: o.readme}}
-		if err := writeTarGz(filepath.Join(o.out, name), []string{dir}, files, o.mtime); err != nil {
-			return nil, err
+		m.Compatibility.APIVersion = api
+		for _, t := range o.cli {
+			bin := filepath.Join(product.dir, t, "stage")
+			data, err := os.ReadFile(bin)
+			if err != nil {
+				return nil, err
+			}
+			if err := checkStamp(data, o.b, product.kind); err != nil {
+				return nil, fmt.Errorf("%s: %w", bin, err)
+			}
+			if product.kind == KindCLI {
+				cliBins[t] = data
+			}
+			dir := o.b.cliName(product.kind, t)
+			name := dir + ".tar.gz"
+			files := []tarFile{{Name: dir + "/stage", Mode: 0o755, Src: bin}, {Name: dir + "/LICENSE", Mode: 0o644, Src: o.license}, {Name: dir + "/README.md", Mode: 0o644, Src: o.readme}}
+			if err := writeTarGz(filepath.Join(o.out, name), []string{dir}, files, o.mtime); err != nil {
+				return nil, err
+			}
+			osName, arch, _ := strings.Cut(t, "-")
+			m.Artifacts = append(m.Artifacts, Artifact{Name: name, Kind: product.kind, Format: FormatTarGz, OS: osName, Arch: arch, CLI: &Binary{Path: dir + "/stage", SHA256: bytesSHA256(data)}})
 		}
-		osName, arch, _ := strings.Cut(t, "-")
-		m.Artifacts = append(m.Artifacts, Artifact{Name: name, Kind: KindCLI, Format: FormatTarGz, OS: osName, Arch: arch, CLI: &Binary{Path: dir + "/stage", SHA256: bytesSHA256(data)}})
 	}
 
 	var installer []byte
@@ -274,11 +298,14 @@ func prepareOut(dir string) error {
 
 // cliVersion is `stage version --json`.
 type cliVersion struct {
-	Identity   string `json:"identity"`
-	Version    string `json:"version"`
-	Commit     string `json:"commit"`
-	APIVersion int    `json:"apiVersion"`
-	Build      string `json:"build"`
+	Product    string   `json:"product"`
+	Schema     int64    `json:"schema"`
+	Engines    []string `json:"engines"`
+	Identity   string   `json:"identity"`
+	Version    string   `json:"version"`
+	Commit     string   `json:"commit"`
+	APIVersion int      `json:"apiVersion"`
+	Build      string   `json:"build"`
 }
 
 func runCLIVersion(bin string) (cliVersion, error) {
@@ -295,36 +322,39 @@ func runCLIVersion(bin string) (cliVersion, error) {
 	return v, nil
 }
 
-func (v cliVersion) check(b build) error {
+func (v cliVersion) check(b build, kind string) error {
 	if v.Identity != b.Identity || v.Version != b.Version || v.Commit != b.Commit {
 		return fmt.Errorf("reports %s %s %s, want %s %s %s", v.Identity, v.Version, v.Commit, b.Identity, b.Version, b.Commit)
 	}
 	if v.APIVersion < 1 {
 		return fmt.Errorf("reports apiVersion %d", v.APIVersion)
 	}
-	if v.Build != stampFor(b) {
-		return fmt.Errorf("reports build %q, want %q", v.Build, stampFor(b))
+	if kind == KindWorker {
+		if v.Product != KindWorker || v.Schema != 0 || len(v.Engines) != 0 {
+			return fmt.Errorf("expected worker without storage, got product %q schema %d engines %v", v.Product, v.Schema, v.Engines)
+		}
+	} else if v.Product != "" && v.Product != "stage" { // older servers omit product
+		return fmt.Errorf("reports product %q for %s", v.Product, kind)
+	}
+	if want := stampFor(b, kind); v.Build != want {
+		return fmt.Errorf("reports build %q, want %q", v.Build, want)
 	}
 	return nil
 }
 
-func hostAPIVersion(bin string, b build) (int, error) {
+func hostAPIVersion(bin string, b build, kind string) (int, error) {
 	v, err := runCLIVersion(bin)
 	if err != nil {
 		return 0, err
 	}
-	if err := v.check(b); err != nil {
+	if err := v.check(b, kind); err != nil {
 		return 0, fmt.Errorf("%s: %w", bin, err)
 	}
 	return v.APIVersion, nil
 }
 
-// checkCLIStamp checks the build stamp of a stage binary (every slice of
-// a universal one).
-func checkCLIStamp(data []byte, b build) error { return checkStamp(data, b) }
-
 // checkAppStamp checks the build stamp of the desktop executable.
-func checkAppStamp(data []byte, b build) error { return checkStamp(data, b) }
+func checkAppStamp(data []byte, b build) error { return checkStamp(data, b, KindDesktop) }
 
 func copyFile(dst, src string, mode os.FileMode) error {
 	data, err := os.ReadFile(src)

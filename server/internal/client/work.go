@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -20,8 +20,8 @@ import (
 
 // ReopenTask clears a task's acceptance, at in.Revision when set (409 when
 // it changed), else at the current revision.
-func (c *Client) ReopenTask(ctx context.Context, id int64, in db.AcceptanceRequest, caller *db.SessionRef) (db.AcceptanceResult, error) {
-	var out db.AcceptanceResult
+func (c *Client) ReopenTask(ctx context.Context, id int64, in contract.AcceptanceRequest, caller *contract.SessionRef) (contract.AcceptanceResult, error) {
+	var out contract.AcceptanceResult
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "reopen"), in, caller, &out)
 	return out, err
 }
@@ -65,7 +65,7 @@ func (c *Client) QueuedMessages(ctx context.Context, id int64) (SessionQueue, er
 }
 
 // doCaller is do naming the caller session (nil: none).
-func (c *Client) doCaller(ctx context.Context, method, path string, body any, caller *db.SessionRef, out any) error {
+func (c *Client) doCaller(ctx context.Context, method, path string, body any, caller *contract.SessionRef, out any) error {
 	var b []byte
 	if body != nil {
 		var err error

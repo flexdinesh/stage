@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
@@ -62,11 +62,11 @@ func validateSettings(raw json.RawMessage) error {
 
 func decodeSettings(raw json.RawMessage) (Settings, error) {
 	var settings *Settings
-	if err := db.DecodeStrict(raw, &settings); err != nil {
+	if err := contract.DecodeStrict(raw, &settings); err != nil {
 		return Settings{}, err
 	}
 	if settings == nil {
-		return Settings{}, db.Invalid("T3 settings must be a JSON object")
+		return Settings{}, contract.Invalid("T3 settings must be a JSON object")
 	}
 	return *settings, nil
 }
@@ -76,7 +76,7 @@ func validateURL(field string, value *string) error {
 		return nil
 	}
 	if _, err := NormalizeURL(*value); err != nil {
-		return db.Invalid("%s: %s", field, err)
+		return contract.Invalid("%s: %s", field, err)
 	}
 	return nil
 }

@@ -35,7 +35,7 @@ One engine per process, chosen at startup.
 | Built into | every build | only builds with `-tags postgres`: the `Dockerfile` ([below](#docker-image-and-compose-example)). Desktop, CLI, installer and release binaries never contain it (no pgx) |
 | Selected by | `STAGE_DATABASE_URL` unset | `STAGE_DATABASE_URL=postgres://...` or `postgresql://...` |
 | Database | `<data dir>/stage.db` | the database the URL names |
-| Used by | desktop, CLI, installs, the per-user service, dev, the default compose stack, tests | a main server run from the Docker image, such as `examples/postgres` |
+| Used by | desktop and headless servers, dev servers, the default compose stack, tests | a main server run from the Docker image, such as `examples/postgres` |
 
 - `config.ParseDatabase` reads it: the prefixes match exactly (lowercase;
   pgx reads anything else as a keyword/value string). Any other
@@ -83,12 +83,17 @@ One engine per process, chosen at startup.
 
 ## Layout and ownership
 
-`db.Store` stays the facade: the ~50 packages that import `internal/db` keep
-its API, and only `internal/serve` composes an engine.
+The server composes its engine in `internal/serve` and exposes `db.Store`
+as the storage facade. The worker, agent CLI and MCP share API types with
+the server through `internal/contract`. They can build without the database
+packages, migrations or drivers. The storage ports alias the shared types.
+Both adapters use `store.AttributionColumn` to encode and scan attribution
+while keeping the public type independent of SQL.
 
 | Path | Owns | Must not |
 | --- | --- | --- |
-| `internal/db` | `db.Store`, domain types, app errors (`ErrNotFound`, `ConflictError`, `InvalidError`), business rules (`SwitchInstance`, `ForgetConnection`, tree rules, acceptance, launch claims, journal events) | Import a driver or hold SQL |
+| `internal/contract` | Shared wire types, validation and errors (`ErrNotFound`, `ConflictError`, `InvalidError`) | Import storage, drivers or server implementation packages |
+| `internal/db` | `db.Store`, domain types and business rules (`SwitchInstance`, `ForgetConnection`, tree rules, acceptance, launch claims, journal events) | Import a driver or hold SQL |
 | `internal/db/backfill` | Shared Go backfills: the step list (`backfill.Steps`, version and name), each backfill's logic and the query port it declares | Hold SQL; import a driver or an adapter |
 | `internal/db/store` | Ports: the unit of work, repositories, capability ports, and the Go types they exchange | Import a driver, `internal/db/sqlite` or `internal/db/postgres` |
 | `internal/db/schema` | The highest schema version supported by the build, from the embedded SQL catalog and `backfill.Steps` | Open a database or import a driver or concrete adapter |
@@ -486,7 +491,7 @@ records through the released cursor. The main requests a resample.
 | Machine color assignment | `RedeemJoin` (new pairing or enrollment) | concurrent registrations use the least-used effective preset in their team | `Machines().ColorsForUpdate` locks the team row before reading colors | `ConcurrentMachineColors` |
 | Connection switch | `SwitchInstance`, `RetireConnection`, `ForgetConnection`, `RetireAndForget` | at most one active connection per machine and kind; identity unique per machine | the machine row lock; partial unique indexes | `ConcurrentConnectionSwitch` |
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
-| Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | expiry read, then one `UPDATE ... WHERE redeemed_at IS NULL`: the loser updates no row | `RedeemPairingConcurrentSingleWinner` |
+| Pairing redeem | `RedeemPairing` | a code redeems once, before expiry | `RedeemablePairing` locks the live code with `FOR NO KEY UPDATE` before checking host identity. Concurrent losers see a spent code. | `RedeemPairingConcurrentSingleWinner`, `TeamJoinConcurrentSingleWinner` |
 | Launch checkpoint | `SaveCheckpoint` | checkpoints of one attempt apply in order | one `UPDATE ... WHERE revision = $expected`: a stale writer updates no row (409) | none yet |
 | Teams reconciliation | migration 0088 (`backfill.Cutover`) | the default team and scope mappings run once; the marker commits with them | goose's Postgres session lock (one migrator), the installation row lock, then the marker read | `TestTeamsCutoverConcurrentStartups` (Postgres) |
 | Team accounts | `auth` claim, team invitations, acceptance, redemption, role changes, removal, disable | one claim; a team invitation used once; a team keeps an active admin; a first-admin invitation is useless after activation | `InstallationForUpdate` before every check | `auth` `TestTeams*` races (both engines) |

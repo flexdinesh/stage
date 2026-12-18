@@ -14,8 +14,8 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/observe"
 	"github.com/flexdinesh/stage/server/internal/observe/outbox"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -36,12 +36,12 @@ const (
 type observationWorker struct {
 	worker   *runner
 	identity string
-	work     *observe.Runner
+	work     *sampling.Runner
 	wake     chan struct{}
 
 	mu              sync.Mutex
 	queue           *outbox.Queue
-	watch           *observe.Watch
+	watch           *sampling.Watch
 	revision        uint64
 	canResume       bool
 	lost, recovered uint64
@@ -57,13 +57,13 @@ type observationAttachment struct {
 
 func newObservationWorker(w *runner, local *machine.Local, identity string) *observationWorker {
 	o := &observationWorker{worker: w, identity: identity, wake: make(chan struct{}, 1)}
-	o.work = observe.NewRunner(func(id int64) (execution.Adapter, error) {
+	o.work = sampling.NewRunner(func(id int64) (execution.Adapter, error) {
 		a, ok := local.Adapter(id)
 		if !ok {
 			return nil, fmt.Errorf("no local adapter for connection %d", id)
 		}
 		return a, nil
-	}, o.enqueue, observe.RunnerOptions{Log: w.log})
+	}, o.enqueue, sampling.RunnerOptions{Log: w.log})
 	o.work.Pause()
 	local.AddChange(func(old, next int64) {
 		if old != next {
@@ -169,7 +169,7 @@ func (o *observationWorker) attach(c *channel) {
 			o.report(observationRecovery, err)
 		}
 	}
-	if o.queue != nil && slices.Contains(c.serverKinds, observe.KindBatch) {
+	if o.queue != nil && slices.Contains(c.serverKinds, sampling.KindBatch) {
 		o.attached = &observationAttachment{channel: c}
 	}
 }
@@ -200,20 +200,20 @@ func (o *observationWorker) capabilities(c *channel, snapshot *workerchan.Ready)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.queue != nil {
-		snapshot.UpKinds = append(snapshot.UpKinds, observe.KindBatch)
+		snapshot.UpKinds = append(snapshot.UpKinds, sampling.KindBatch)
 	}
 	if o.attached != nil && o.attached.channel == c {
-		snapshot.ChannelKinds = append(snapshot.ChannelKinds, observe.KindWatch)
+		snapshot.ChannelKinds = append(snapshot.ChannelKinds, sampling.KindWatch)
 	}
 }
 
 type watchReceipt struct {
-	ack      observe.WatchAck
+	ack      sampling.WatchAck
 	revision uint64
 }
 
 func (o *observationWorker) accept(c *channel, ctx context.Context, env workerchan.Envelope) (watchReceipt, error) {
-	var watch observe.Watch
+	var watch sampling.Watch
 	if err := json.Unmarshal(env.Body, &watch); err != nil {
 		return watchReceipt{}, fmt.Errorf("decode observation watch: %w", err)
 	}
@@ -257,7 +257,7 @@ func (o *observationWorker) accept(c *channel, ctx context.Context, env workerch
 	o.canResume = true
 	a.installed = true
 	o.activate(a)
-	return watchReceipt{ack: observe.WatchAck{Producer: o.queue.Producer(), ReleasedCursor: released}, revision: o.revision}, nil
+	return watchReceipt{ack: sampling.WatchAck{Producer: o.queue.Producer(), ReleasedCursor: released}, revision: o.revision}, nil
 }
 
 func (o *observationWorker) ready(c *channel) {
@@ -298,7 +298,7 @@ func (o *observationWorker) resume() {
 	o.report(observationSampling, nil)
 }
 
-func (o *observationWorker) enqueue(ctx context.Context, record observe.Record) error {
+func (o *observationWorker) enqueue(ctx context.Context, record sampling.Record) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -375,11 +375,11 @@ func (o *observationWorker) sendObservations(c *channel, q *outbox.Queue) (bool,
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, workerchan.DefaultTimeout)
 	defer cancel()
-	raw, err := c.upcall(workerchan.Envelope{})(ctx, observe.KindBatch, batch)
+	raw, err := c.upcall(workerchan.Envelope{})(ctx, sampling.KindBatch, batch)
 	if err != nil {
 		return false, err
 	}
-	var ack observe.BatchAck
+	var ack sampling.BatchAck
 	if err := json.Unmarshal(raw, &ack); err != nil {
 		return false, fmt.Errorf("decode observation acknowledgement: %w", err)
 	}
@@ -405,40 +405,40 @@ func (o *observationWorker) sendObservations(c *channel, q *outbox.Queue) (bool,
 }
 
 type savedWatch struct {
-	Schema int           `json:"schema"`
-	Join   string        `json:"join"`
-	Watch  observe.Watch `json:"watch"`
+	Schema int            `json:"schema"`
+	Join   string         `json:"join"`
+	Watch  sampling.Watch `json:"watch"`
 }
 
-func (o *observationWorker) readWatch() (observe.Watch, error) {
+func (o *observationWorker) readWatch() (sampling.Watch, error) {
 	path := filepath.Join(o.worker.dir, watchFile)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return observe.Watch{}, err
+		return sampling.Watch{}, err
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > workerchan.MaxPostBytes {
-		return observe.Watch{}, errors.New("observation watch must be a private regular file within the channel size limit")
+		return sampling.Watch{}, errors.New("observation watch must be a private regular file within the channel size limit")
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return observe.Watch{}, err
+		return sampling.Watch{}, err
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, workerchan.MaxPostBytes+1))
 	if err != nil {
-		return observe.Watch{}, err
+		return sampling.Watch{}, err
 	}
 	var saved savedWatch
 	if len(raw) > workerchan.MaxPostBytes || json.Unmarshal(raw, &saved) != nil {
-		return observe.Watch{}, errors.New("malformed observation watch")
+		return sampling.Watch{}, errors.New("malformed observation watch")
 	}
 	if saved.Schema != watchSchema || saved.Join != o.identity {
-		return observe.Watch{}, errors.New("observation watch has an unsupported schema or belongs to another join")
+		return sampling.Watch{}, errors.New("observation watch has an unsupported schema or belongs to another join")
 	}
 	return saved.Watch, validateWatch(saved.Watch)
 }
 
-func (o *observationWorker) saveWatch(watch observe.Watch) error {
+func (o *observationWorker) saveWatch(watch sampling.Watch) error {
 	raw, err := json.Marshal(savedWatch{Schema: watchSchema, Join: o.identity, Watch: watch})
 	if err != nil {
 		return err
@@ -457,7 +457,7 @@ func (o *observationWorker) saveWatch(watch observe.Watch) error {
 	return dir.Sync()
 }
 
-func validateWatch(watch observe.Watch) error {
+func validateWatch(watch sampling.Watch) error {
 	if watch.Epoch == "" || watch.Generation <= 0 {
 		return errors.New("observation watch requires an epoch and positive generation")
 	}

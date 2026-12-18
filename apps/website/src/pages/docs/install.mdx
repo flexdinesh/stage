@@ -8,7 +8,7 @@ showAskAi: false
 
 Use the **desktop app** to run Stage on your computer. Choose a [server](#server) for browser access or a [worker](#worker) to add a machine to an existing server.
 
-Install as your regular user on Linux or macOS (amd64 or arm64). Each option includes the `stage` CLI in `~/.local/bin`. Make sure that directory is on your `PATH`.
+Choose one installation per user on Linux or macOS (amd64 or arm64). Stage and Stage Worker both install the `stage` CLI in `~/.local/bin`. Make sure that directory is on your `PATH`.
 
 ## Desktop app
 
@@ -34,13 +34,15 @@ A fresh install tries to start the service with systemd on Linux or launchd on m
 
 ## Worker
 
-On the extra machine, install without starting a second server.
+Stage Worker runs harnesses on the extra computer and connects to your Stage server. It includes the agent CLI and MCP. The database, web UI and scheduling stay on the server.
+
+First [configure a URL the worker can reach](/docs/guides/self-hosting#reach-it-from-another-device) on the server. In **Settings > Connections > Add machine**, copy the install command for your server’s version. To install the latest release, run this on the extra computer.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh
 ```
 
-First [configure a URL the worker can reach](/docs/guides/self-hosting#reach-it-from-another-device) on the main server. Then open **Settings > Connections > Add machine** there. Run the generated `stage worker join` command on the worker, then run these commands there.
+Run the generated `stage worker join` command on the worker, then start the service.
 
 ```sh
 stage worker service start
@@ -48,6 +50,14 @@ stage worker status
 ```
 
 Look for **Online** in **Connections**. To connect a harness on the worker, follow [Multiple machines](/docs/guides/self-hosting#multiple-machines).
+
+### Move an existing worker
+
+If you previously installed a worker with `install.sh --headless --no-service` or the desktop app, move it once to Stage Worker. First check that the [release](https://github.com/flexdinesh/stage/releases) matching your server includes a `stage-worker` archive for your OS and CPU. Use the same OS account and keep the same worker configuration.
+
+1. Quit the desktop app or stop any foreground worker. Run `stage uninstall` with the old CLI. It keeps your pairing and credentials. **Do not run `stage worker leave`**, which removes the pairing.
+2. Run the [worker installer](#worker) for a release that includes Stage Worker.
+3. Run `stage worker service start` or resume your foreground command. Check `stage worker status`. You can skip joining again.
 
 ## Set up your agent
 

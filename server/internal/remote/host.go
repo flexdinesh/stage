@@ -10,7 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -296,7 +296,7 @@ func (h *Host) connector(fn func(ctx context.Context, c harness.Connector, r Con
 				return nil, encodeError(&execution.Invalid{Reason: "Invalid setup action connection ID."})
 			}
 			if r.ConnectionID != 0 && c.Summary(ctx).ConnectionID != r.ConnectionID {
-				return nil, EncodeSetupError(db.ConnectionRetired())
+				return nil, EncodeSetupError(contract.ConnectionRetired())
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, encodeActionError(err)

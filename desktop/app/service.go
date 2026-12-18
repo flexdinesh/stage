@@ -54,36 +54,6 @@ func (d *Desktop) RestartServer() error {
 	return d.h.l.RestartServer()
 }
 
-// JoinWorker makes this machine a worker of the active remote server with
-// link, a pairing link the page created there: this machine's own Stage
-// server service is uninstalled (its data stays) and the worker service
-// started (docs/desktop.md, Worker).
-func (d *Desktop) JoinWorker(ctx context.Context, link string) error {
-	if d.h.l == nil {
-		return errNotRunning
-	}
-	return d.h.l.JoinWorker(ctx, link)
-}
-
-// LeaveWorker stops this machine's worker and leaves its main server,
-// which removes the machine there; local only deletes the local worker
-// config (the main server is unreachable or already removed it).
-func (d *Desktop) LeaveWorker(ctx context.Context, local bool) error {
-	if d.h.l == nil {
-		return errNotRunning
-	}
-	return d.h.l.LeaveWorker(ctx, local)
-}
-
-// RestartWorker restarts the worker service onto the stage CLI bundled
-// with this app.
-func (d *Desktop) RestartWorker(ctx context.Context) error {
-	if d.h.l == nil {
-		return errNotRunning
-	}
-	return d.h.l.RestartWorker(ctx)
-}
-
 // Diagnostics is a plain-text report for support: versions, identity,
 // service status (without secrets) and the last server log lines.
 func (d *Desktop) Diagnostics(ctx context.Context) string {
@@ -123,9 +93,7 @@ func (d *Desktop) OpenApp(url string) error {
 }
 
 // BackgroundAtLogin reports whether this machine's Stage service starts
-// at login (the worker service while it is a worker); false in a
-// development run; an error while a remote is active and this machine is
-// not its worker.
+// at login. It returns false in development and an error for a remote.
 func (d *Desktop) BackgroundAtLogin(ctx context.Context) (bool, error) {
 	if d.h.l == nil {
 		return false, errNotRunning
@@ -133,10 +101,8 @@ func (d *Desktop) BackgroundAtLogin(ctx context.Context) (bool, error) {
 	return d.h.l.BackgroundAtLogin(ctx)
 }
 
-// SetBackgroundAtLogin turns "Run Stage in the background at login" on or
-// off: the login startup of this machine's service (the worker service
-// while it is a worker), not the app's; an error in a development run, and
-// while a remote is active and this machine is not its worker.
+// SetBackgroundAtLogin changes login startup for this machine's Stage
+// service. It returns an error in development or for a remote.
 func (d *Desktop) SetBackgroundAtLogin(ctx context.Context, on bool) error {
 	if d.h.l == nil {
 		return errNotRunning

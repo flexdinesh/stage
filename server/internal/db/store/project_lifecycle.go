@@ -3,24 +3,14 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-type ProjectAlias struct {
-	ID       int64     `json:"id"`
-	Title    string    `json:"title"`
-	MergedAt time.Time `json:"mergedAt"`
-}
-
-type ProjectEvent struct {
-	// Attribution is the admitted actor and cause; historical when NULL.
-	Attribution
-	ID        int64     `json:"id"`
-	ProjectID int64     `json:"-"`
-	Type      string    `json:"type"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"createdAt"`
-	CreatedBy int64     `json:"createdBy"`
-}
+type (
+	ProjectAlias = contract.ProjectAlias
+	ProjectEvent = contract.ProjectEvent
+)
 
 // ProjectMergeRows contains the stable, ordered inputs to a merge preview.
 type ProjectMergeRows struct {

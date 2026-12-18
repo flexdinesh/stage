@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 func runProjects(ctx context.Context, env Env, args []string) error {
@@ -58,11 +58,11 @@ func runProjects(ctx context.Context, env Env, args []string) error {
 		if err := c.parse(rest); err != nil {
 			return err
 		}
-		var res db.ProjectSummary
+		var res contract.ProjectSummary
 		var err error
 		if v == "add" {
 			if len(c.pos) != 0 {
-				return usagef("projects add: takes --title, not an id")
+				return Usagef("projects add: takes --title, not an id")
 			}
 			res, err = c.ops().CreateProject(ctx, agenttools.CreateProjectArgs{Title: title})
 		} else {
@@ -77,7 +77,7 @@ func runProjects(ctx context.Context, env Env, args []string) error {
 			if c.set("archived") {
 				on, parseErr := strconv.ParseBool(archived)
 				if parseErr != nil {
-					return usagef("--archived: want true or false")
+					return Usagef("--archived: want true or false")
 				}
 				a.Archived = &on
 			}
@@ -94,9 +94,9 @@ func runProjects(ctx context.Context, env Env, args []string) error {
 			fmt.Fprintf(w, "#%d  %s%s\n", res.ID, res.Title, state)
 		})
 	case "workspaces":
-		return usagef("projects workspaces was retired. Use projects ls for exact destinations or open Projects for workspace history.")
+		return Usagef("projects workspaces was retired. Use projects ls for exact destinations or open Projects for workspace history.")
 	case "merge", "split":
-		return usagef("projects %s was retired. Use Projects to move or separate an exact workspace.", v)
+		return Usagef("projects %s was retired. Use Projects to move or separate an exact workspace.", v)
 	default:
 		return missingf("projects %s: unknown", v)
 	}

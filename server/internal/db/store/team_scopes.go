@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // Team scope storage (docs/storage.md "Team scopes", ADR 0033). It holds no
 // policy: services (#893 onward) decide who may call what, inside the
 // transaction that acts. Until cutover (#911) no production path reads it.
 
-// Visibility of a tree, task, schedule or notification.
-type Visibility string
+type Visibility = contract.Visibility
 
 const (
-	VisibilityTeam    Visibility = "team"
-	VisibilityPrivate Visibility = "private"
+	VisibilityTeam    = contract.VisibilityTeam
+	VisibilityPrivate = contract.VisibilityPrivate
 )
 
 // WorkKind names a work scope root.
@@ -101,17 +102,7 @@ type WorkScope struct {
 	Automation *Automation
 }
 
-// WorkScopeFields are a task's, tree's or schedule's stored scope, read with
-// the row (nil when unscoped). Visibility and OwnerID are additive response
-// fields on Teams servers only: the API clears them on legacy servers.
-type WorkScopeFields struct {
-	TeamID     *int64      `json:"-"`
-	Visibility *Visibility `json:"visibility,omitempty"`
-	OwnerID    *int64      `json:"ownerId,omitempty"`
-}
-
-// ClearScope drops the scope fields (legacy responses).
-func (f *WorkScopeFields) ClearScope() { *f = WorkScopeFields{} }
+type WorkScopeFields = contract.WorkScopeFields
 
 // WorkViewer restricts work reads to what one viewer may see (ADR 0033
 // "Visibility", #896): Team work of TeamID, and private work of TeamID

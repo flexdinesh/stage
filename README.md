@@ -50,14 +50,15 @@ Full behavior: [docs/features.md](docs/features.md).
 
 ## Install
 
-Linux and macOS, per user, no root. The desktop app includes the CLI/server; `--headless` installs the CLI/server only, for remote machines.
+On Linux or macOS, choose one install per user. **Stage** hosts your projects and tasks, with an optional desktop app. **Stage Worker** runs harnesses for an existing Stage server. Both include the `stage` CLI and MCP.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh                  # desktop
 curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless  # CLI/server only
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh           # worker only
 ```
 
-Then open Settings > Connections and connect the harnesses you use: Claude Code and Codex where Stage or a worker runs, an OpenCode V2 service, a paired T3 Code. Setup per harness: [Machines and connections](https://stage.hoplabs.dev/docs/concepts/connections). `stage update` installs the latest release, `stage update --check` compares versions, and `stage uninstall` removes stage and keeps your data. A fresh headless install starts the per-user service unless you pass `--no-service`. Guide: [Install and update](https://stage.hoplabs.dev/docs/install).
+Open **Settings > Connections** on the server to [connect your harnesses](https://stage.hoplabs.dev/docs/concepts/connections). To [add a worker](https://stage.hoplabs.dev/docs/install#worker), choose **Add machine** and follow the install, join and start steps on the other computer. A fresh headless server starts its service unless you pass `--no-service`. [Install and update](https://stage.hoplabs.dev/docs/install)
 
 ## Share a Stage server
 

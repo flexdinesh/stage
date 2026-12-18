@@ -197,7 +197,7 @@ wait
 # Release assets (docs/release.md): scripts/release.sh builds, assembles
 # (tools/release) and verifies. Nothing uploads, tags or installs.
 [tasks.dist]
-description = "Developer build of the working tree (stage-dev, 0.0.0-dev.<branch>): CLI/server + desktop for this machine (TARGETS=all: every target), manifest, checksums, verify; out STAGE_DIST_OUT (.scratch/dist/<version>)"
+description = "Developer build of the working tree (stage-dev, 0.0.0-dev.<branch>): CLI/server + desktop + worker for this machine (STAGE_DIST_WORKER_ONLY=1 for just the worker) (TARGETS=all: every target), manifest, checksums, verify; out STAGE_DIST_OUT (.scratch/dist/<version>)"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/release.sh dist"
 
@@ -216,7 +216,7 @@ run = 'scripts/release.sh verify "${DIR:?set DIR to an asset directory}"'
 [tasks."check:release"]
 description = "Release tool (tools/release) go vet + go test (incl. scripts/bounded.sh, scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh, bounded.sh)"
 shell = "scripts/bounded.sh sh -c -o errexit"
-run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
+run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-worker.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
 
 [tasks."install:smoke"]
 description = "Installer smoke check: real binaries + systemd --user with the isolated stage-svctest identity (install, stage update, rollback, uninstall), then a real dist build installed into a temp home with no service manager"
