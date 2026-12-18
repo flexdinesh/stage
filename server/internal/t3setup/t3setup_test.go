@@ -18,7 +18,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
 )
@@ -77,7 +77,7 @@ func reachable(env string) t3.Probe {
 type env struct {
 	t      *testing.T
 	store  *db.Store
-	ports  machine.StorePorts
+	ports  storeports.Ports
 	client *client
 	svc    *t3setup.Service
 	// candidates: what ProbeURL answers per URL (absent: refused).
@@ -97,7 +97,7 @@ func newEnv(t *testing.T, bin string, fake bool) *env {
 		candidates: map[string]t3.Probe{}, paths: map[string]bool{},
 	}
 	e.client.SetProbe(reachable("env-a"))
-	e.ports = machine.NewStorePorts(e.store.OnMachine(db.LocalMachine), harness.MustRegistry(t3.Descriptor))
+	e.ports = storeports.New(e.store.OnMachine(db.LocalMachine), harness.MustRegistry(t3.Descriptor))
 	e.svc = t3setup.New(t3setup.Options{
 		Settings: e.ports.Settings(), Secrets: e.ports.Secrets(), Identity: e.ports,
 		Client: e.client, ClientName: "stage", Fake: fake,

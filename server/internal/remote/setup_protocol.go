@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -44,9 +44,9 @@ const (
 
 // Setup result error codes beyond the adapter calls'.
 const (
-	CodeInvalid  = "invalid"  // db.InvalidError (400)
-	CodeConflict = "conflict" // db.ConflictError (409); "conflict:<code>" keeps its code
-	CodeHarness  = "harness"  // db.HarnessError (502)
+	CodeInvalid  = "invalid"  // contract.InvalidError (400)
+	CodeConflict = "conflict" // contract.ConflictError (409); "conflict:<code>" keeps its code
+	CodeHarness  = "harness"  // contract.HarnessError (502)
 	// CodeSetupNotReady: the worker has not composed its connectors yet.
 	CodeSetupNotReady = "setup_not_ready"
 
@@ -151,7 +151,7 @@ type SwitchRequest struct {
 	Revive   int64  `json:"revive"`
 }
 
-// SwitchResult is db.Switch on the wire.
+// SwitchResult is harness.Switch on the wire.
 type SwitchResult struct {
 	Old     int64 `json:"old"`
 	New     int64 `json:"new"`
@@ -160,13 +160,13 @@ type SwitchResult struct {
 }
 
 // SwitchOf is sw on the wire.
-func SwitchOf(sw db.Switch) SwitchResult {
+func SwitchOf(sw harness.Switch) SwitchResult {
 	return SwitchResult{Old: sw.Old, New: sw.New, Changed: sw.Changed, Revived: sw.Revived}
 }
 
-// Switch is r as the store's type.
-func (r SwitchResult) Switch() db.Switch {
-	return db.Switch{Old: r.Old, New: r.New, Changed: r.Changed, Revived: r.Revived}
+// Switch converts the wire result to the harness setup type.
+func (r SwitchResult) Switch() harness.Switch {
+	return harness.Switch{Old: r.Old, New: r.New, Changed: r.Changed, Revived: r.Revived}
 }
 
 // IdentityRequest is setup.identity.set.
@@ -189,9 +189,9 @@ type Evidence struct {
 func EncodeSetupError(err error) error {
 	var (
 		re       *workerchan.RemoteError
-		invalid  *db.InvalidError
-		conflict *db.ConflictError
-		harnErr  *db.HarnessError
+		invalid  *contract.InvalidError
+		conflict *contract.ConflictError
+		harnErr  *contract.HarnessError
 	)
 	switch {
 	case err == nil:
@@ -208,7 +208,7 @@ func EncodeSetupError(err error) error {
 		return &workerchan.RemoteError{Code: code, Message: conflict.Msg}
 	case errors.As(err, &harnErr):
 		return &workerchan.RemoteError{Code: CodeHarness, Message: harnErr.Error()}
-	case errors.Is(err, db.ErrNotFound):
+	case errors.Is(err, contract.ErrNotFound):
 		return &workerchan.RemoteError{Code: CodeNotFound, Message: err.Error()}
 	}
 	return encodeError(err)
@@ -222,15 +222,15 @@ func DecodeSetupError(err error) error {
 	}
 	switch {
 	case re.Code == CodeInvalid:
-		return db.Invalid("%s", re.Message)
+		return contract.Invalid("%s", re.Message)
 	case re.Code == CodeConflict:
-		return db.Conflict("%s", re.Message)
+		return contract.Conflict("%s", re.Message)
 	case strings.HasPrefix(re.Code, conflictPrefix):
-		return &db.ConflictError{Code: strings.TrimPrefix(re.Code, conflictPrefix), Msg: re.Message}
+		return &contract.ConflictError{Code: strings.TrimPrefix(re.Code, conflictPrefix), Msg: re.Message}
 	case re.Code == CodeHarness:
-		return &db.HarnessError{Err: errors.New(re.Message)}
+		return &contract.HarnessError{Err: errors.New(re.Message)}
 	case re.Code == CodeNotFound:
-		return fmt.Errorf("%w: %s", db.ErrNotFound, re.Message)
+		return fmt.Errorf("%w: %s", contract.ErrNotFound, re.Message)
 	case re.Code == CodeSetupNotReady:
 		return fmt.Errorf("%w: %s", execution.ErrUnavailable, re.Message)
 	}

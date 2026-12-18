@@ -13,8 +13,8 @@ func TestWorkerInstallPinsMainBuild(t *testing.T) {
 		main updates.Build
 		want string
 	}{
-		"stable release":    {updates.Build{Version: "0.1.15", Commit: sha}, base + "install.sh | sh -s -- --headless --no-service --version 0.1.15"},
-		"dev at a commit":   {updates.Build{Version: "0.0.0-dev.gc0410f5f07a5", Commit: sha}, base + "install-dev.sh | sh -s -- --headless --no-service " + sha},
+		"stable release":    {updates.Build{Version: "1.4.0", Commit: sha}, base + "install-worker.sh | sh -s -- --version 1.4.0"},
+		"dev at a commit":   {updates.Build{Version: "0.0.0-dev.gc0410f5f07a5", Commit: sha}, base + "install-dev.sh | sh -s -- --worker " + sha},
 		"dev, dirty tree":   {updates.Build{Version: "0.0.0-dev.gc0410f5f07a5", Commit: sha + "-dirty"}, ""},
 		"unstamped, no sha": {updates.Build{Version: "dev", Commit: ""}, ""},
 	} {

@@ -6,7 +6,8 @@ can render: the browser (PWA) and the MyGo desktop app
 
 Execution contracts and adapter responsibilities: [execution.md](execution.md).
 Machines, the worker process and the main/worker split:
-[ADR 0002](adr/0002-machines-and-workers.md).
+[ADR 0002](adr/0002-machines-and-workers.md) and
+[ADR 0035](adr/0035-worker-installation.md) (separate installations).
 Storage engines, ports and adapters: [ADR 0003](adr/0003-storage-adapters.md),
 [storage.md](storage.md).
 Claude Code harness (background sessions, spike evidence):
@@ -37,7 +38,7 @@ destinations and logical project membership.
 | `examples/kubernetes/` | A minimal Kubernetes example for a remote main server (Deployment, Service, PVC, README), per [runtime.md](runtime.md#remote-main-server-and-workers). Documentation only: no build, check or release uses it | Become a supported chart; run more than one replica |
 | `examples/worker/` | Unattended worker examples (a worker image and entrypoint, a Kubernetes StatefulSet, cloud-init, README) that join with an enrollment key on every boot, per [ADR 0034](adr/0034-unattended-workers.md). Documentation only: no build, check or release uses it | Become a published image |
 | `examples/postgres/` | A compose example for a main server on Postgres (Stage image + Postgres on `STAGE_PG_IMAGE`, README), per [storage.md](storage.md#docker-image-and-compose-example). Only `check:storage` reads it (the image pin) | Replace the production `compose.yaml`; pin a Postgres tag other than `STAGE_PG_IMAGE` |
-| `tools/release/`, `scripts/release.sh` | Release builds ([release.md](release.md)): one version and commit for the desktop, its bundled CLI and the headless CLI; the manifest, checksums and verification. `tools/release` is its own Go module (standard library only) | Upload, tag, install or hold product logic |
+| `tools/release/`, `scripts/release.sh` | Release builds ([release.md](release.md)): one version and commit for the desktop, its bundled CLI, the headless CLI and Stage Worker; the manifest, checksums and verification. `tools/release` is its own Go module (standard library only) | Upload, tag, install or hold product logic |
 
 One pnpm workspace (`pnpm-workspace.yaml`: `apps/web`, `apps/website`, `packages/app`, `desktop/app/ui`) with one lockfile at
 the root; it also holds the install-script policy (`allowBuilds`). `@stage/app` ships TypeScript source; the host's Vite build compiles
@@ -151,7 +152,7 @@ Not part of the contract: plain DOM and layout (`document` visibility,
 - The theme key `stage-theme` is read before first paint in
   `web/index.html` and `desktop/app/ui/public/theme.js`; keep both in step with `app/src/lib/theme.ts`.
 
-`internal/engine` composes the execution services on the main server. `coordinator` owns launch, handoff and applying observations to tasks. `observe` runs the streams and attention watcher and ingests pushed observations. `discovery` owns the workspace reader and full sync. `machine.Connections` resolves adapters and their roles for local and worker connections. The `workevent` package owns shared task and session transition events, and `notify` delivers them. Retired and legacy-only database columns were dropped in #417 (migrations 0027 and 0028). A historical row keeps its meaning through its session identity or `execution_config`, with its original journal text and accepted snapshot evidence. The list is in [storage.md](storage.md#legacy-columns-and-compatibility-triggers).
+`internal/engine` composes the execution services on the main server. `coordinator` owns launch, handoff and applying observations to tasks. `observe` plans watches and ingests observations. Both products use `sampling` to poll and subscribe beside adapters. Workers queue samples in `observe/outbox` and send them to the server. `discovery` owns the workspace reader and full sync. `machine.Connections` resolves adapters and their roles for local and worker connections. The server adapts storage to harness setup in `machine/storeports`, so workers can reuse the same connectors without a storage dependency. The `workevent` package owns shared task and session transition events, and `notify` delivers them. Retired and legacy-only database columns were dropped in #417 (migrations 0027 and 0028). A historical row keeps its meaning through its session identity or `execution_config`, with its original journal text and accepted snapshot evidence. The list is in [storage.md](storage.md#legacy-columns-and-compatibility-triggers).
 
 Stage owns task acceptance separately from observed execution. Both storage engines persist immutable accepted evidence and idempotent acceptance requests. A launch claim atomically checks current acceptance and pins its inputs. The release runner consumes these claims, and handoff reads only Stage snapshots. See [task acceptance](api.md#user-acceptance-api-v4).
 

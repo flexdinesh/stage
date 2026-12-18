@@ -285,11 +285,6 @@ func requireConnection(ctx context.Context, tx store.Tx, id int64) error {
 	return nil
 }
 
-// ConnectionRetired: the connection's instance was replaced. Its history
-// stays; new work goes to the harness's current connection.
-func ConnectionRetired() error {
-	return &ConflictError{Code: "connection_retired", Msg: "This harness connection was replaced. Its history stays here; start new work on the current connection."}
-}
 func (s *Store) EnsureSession(ctx context.Context, ref SessionRef) (int64, error) {
 	return write(ctx, s, func(tx store.Tx) (int64, error) { return ensureSession(ctx, tx, ref) })
 }

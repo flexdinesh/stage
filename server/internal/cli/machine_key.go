@@ -28,7 +28,7 @@ func runMachineKey(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&policy, "update-policy", "", "update policy of the machines it adds: off, notify or auto (default notify)")
 		c.fs.StringVar(&out, "out", "", "write the key to this new file (0600) instead of printing it")
 	default:
-		return usagef("machine key %s: unknown (want add, ls or rm)", v)
+		return Usagef("machine key %s: unknown (want add, ls or rm)", v)
 	}
 	if err := c.parse(rest); err != nil {
 		return err
@@ -37,7 +37,7 @@ func runMachineKey(ctx context.Context, env Env, args []string) error {
 	switch v {
 	case "ls", "list":
 		if len(c.pos) > 0 {
-			return usagef("machine key ls: unexpected argument %q", c.pos[0])
+			return Usagef("machine key ls: unexpected argument %q", c.pos[0])
 		}
 		ks, err := cl.EnrollmentKeys(ctx)
 		if err != nil {
@@ -53,22 +53,22 @@ func runMachineKey(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(map[string]any{"id": id, "revoked": true}, func(w io.Writer) {
-			success(w, "Revoked enrollment key %d %s", id, dim("(machines it joined keep their own tokens)"))
+			Success(w, "Revoked enrollment key %d %s", id, Dim("(machines it joined keep their own tokens)"))
 		})
 	}
 	if len(c.pos) > 0 {
-		return usagef("machine key add: unexpected argument %q (name it with --label)", c.pos[0])
+		return Usagef("machine key add: unexpected argument %q (name it with --label)", c.pos[0])
 	}
 	in := client.EnrollmentKeyInput{Label: label, UpdatePolicy: policy}
 	if expires != "" {
 		t, err := parseExpiry(expires, time.Now())
 		if err != nil {
-			return usagef("machine key add: %v", err)
+			return Usagef("machine key add: %v", err)
 		}
 		in.ExpiresAt = &t
 	}
 	if maxUses < 0 {
-		return usagef("machine key add: --max-uses must be at least 1")
+		return Usagef("machine key add: --max-uses must be at least 1")
 	}
 	if maxUses > 0 {
 		in.MaxUses = &maxUses
@@ -124,18 +124,18 @@ func parseExpiry(v string, now time.Time) (time.Time, error) {
 }
 
 func printNewEnrollmentKey(w io.Writer, k client.NewEnrollmentKey, file string) {
-	success(w, "Enrollment key %d ready %s", k.ID, dim("("+keyLimits(k.EnrollmentKey)+")"))
+	Success(w, "Enrollment key %d ready %s", k.ID, Dim("("+keyLimits(k.EnrollmentKey)+")"))
 	if file != "" {
-		kv(w, "saved", "%s", file)
+		KV(w, "saved", "%s", file)
 	} else {
-		kv(w, "key", "%s", k.Key)
-		fmt.Fprintln(w, dim("  Shown once. Store it as a secret file on the machines to join."))
+		KV(w, "key", "%s", k.Key)
+		fmt.Fprintln(w, Dim("  Shown once. Store it as a secret file on the machines to join."))
 	}
 	if k.Install != "" {
-		nextStepsOn(w, "on each machine (an init script or a container's start command)", step{k.Install, "install a headless worker"}, step{k.Command + " && " + k.CLI + " worker run", "join (again on every boot) and run"})
+		nextStepsOn(w, "on each machine (an init script or a container's start command)", Step{k.Install, "install Stage Worker"}, Step{k.Command + " && " + k.CLI + " worker run", "join (again on every boot) and run"})
 		return
 	}
-	nextStepsOn(w, "on each machine (an init script or a container's start command)", step{k.Command + " && " + k.CLI + " worker run", "join (again on every boot) and run"})
+	nextStepsOn(w, "on each machine (an init script or a container's start command)", Step{k.Command + " && " + k.CLI + " worker run", "join (again on every boot) and run"})
 }
 
 // keyLimits is a key's expiry and use limit in words.
@@ -153,7 +153,7 @@ func keyLimits(k client.EnrollmentKey) string {
 
 func printEnrollmentKeys(w io.Writer, ks []client.EnrollmentKey) {
 	if len(ks) == 0 {
-		fmt.Fprintln(w, dim("No enrollment keys."))
+		fmt.Fprintln(w, Dim("No enrollment keys."))
 		return
 	}
 	table(w, "ID\tLABEL\tUSES\tEXPIRES\tUPDATE\tLAST USED", func(tw io.Writer) {

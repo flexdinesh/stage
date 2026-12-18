@@ -67,14 +67,27 @@ type Build struct {
 	Commit string `json:"commit"`
 	// Channel is stable or dev: the install record's, else ChannelOf.
 	Channel string `json:"channel"`
-	// Mode is the installation's mode (headless or desktop; "" when the
-	// installer did not install this binary).
+	// Mode is worker for dedicated installs, headless or desktop for
+	// legacy installs, and empty for unmanaged binaries.
 	Mode string `json:"mode"`
 	// Updatable: the worker accepts KindWorkerUpdate. Reason says why not.
 	Updatable bool   `json:"updatable"`
 	Reason    string `json:"reason,omitempty"`
 	// LastUpdate is the latest update this worker ran (nil: none).
 	LastUpdate *UpdateRecord `json:"lastUpdate,omitempty"`
+}
+
+// MigrationReason explains why an older combined install cannot self-update.
+// Its updater would fetch the server or desktop build and lose the worker.
+func (b Build) MigrationReason() string {
+	if b.Mode != "desktop" && b.Mode != "headless" {
+		return ""
+	}
+	installer := "install-worker.sh"
+	if b.Channel == ChannelDev {
+		installer = "install-dev.sh --worker"
+	}
+	return "On the worker, uninstall the old Stage without leaving, install Stage Worker with " + installer + " and restart the worker. Your pairing is kept."
 }
 
 // Update states.

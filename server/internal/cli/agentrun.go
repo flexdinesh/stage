@@ -12,7 +12,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // Agent-run tasks (ADR 0016): claim, attach, ask, done, fail and release.
@@ -44,7 +44,7 @@ func parseLinks(values []string) ([]agenttools.LinkArg, error) {
 	for _, v := range values {
 		label, url, ok := strings.Cut(v, "=")
 		if !ok || strings.TrimSpace(label) == "" || strings.TrimSpace(url) == "" {
-			return nil, usagef("task complete: --link takes LABEL=URL, got %q", v)
+			return nil, Usagef("task complete: --link takes LABEL=URL, got %q", v)
 		}
 		out = append(out, agenttools.LinkArg{Label: label, URL: url})
 	}
@@ -80,9 +80,9 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		}
 		return c.out(res, func(w io.Writer) {
 			if res.Created {
-				success(w, "Claimed task %d", id)
+				Success(w, "Claimed task %d", id)
 			} else {
-				warn(w, "Task %d was already claimed", id)
+				Warn(w, "Task %d was already claimed", id)
 			}
 			fmt.Fprintln(w, res.Brief)
 		})
@@ -104,7 +104,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Listed on task %d's claim", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Listed on task %d's claim", id) })
 	case "close":
 		return runTaskClose(ctx, c, rest, callerArgs)
 	case "complete", "fail":
@@ -152,7 +152,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				summary = string(b)
 			}
 			if strings.TrimSpace(summary) == "" {
-				return usagef("task complete: --summary (or --summary-file) is required")
+				return Usagef("task complete: --summary (or --summary-file) is required")
 			}
 			a.Summary = summary
 			if c.set("branch") {
@@ -184,7 +184,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				a.Reason = string(b)
 			}
 			if strings.TrimSpace(a.Reason) == "" {
-				return usagef("task fail: --reason is required")
+				return Usagef("task fail: --reason is required")
 			}
 		}
 		a.Reporter = rf.arg(c)
@@ -203,21 +203,21 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		return c.out(res, func(w io.Writer) {
 			switch {
 			case res.Replayed:
-				warn(w, "Report already recorded for task %d", id)
+				Warn(w, "Report already recorded for task %d", id)
 			case res.Superseded:
-				warn(w, "%s", res.Message)
+				Warn(w, "%s", res.Message)
 			case res.Replaced:
-				success(w, "Reported task %d completed; it was already completed, so this replaced its accepted result", id)
+				Success(w, "Reported task %d completed; it was already completed, so this replaced its accepted result", id)
 			case res.AcceptanceID != nil:
-				success(w, "Reported task %d completed", id)
+				Success(w, "Reported task %d completed", id)
 			case v == "complete" && res.Task.AcceptanceID != nil:
-				warn(w, "Task %d already completed and its review is required; summary recorded as a note", id)
+				Warn(w, "Task %d already completed and its review is required; summary recorded as a note", id)
 			case res.ReviewRequired:
-				success(w, "Reported task %d completed. Review required: it stays done until a person completes it in Stage", id)
+				Success(w, "Reported task %d completed. Review required: it stays done until a person completes it in Stage", id)
 			case v == "complete":
-				success(w, "Reported task %d completed; it waits for review", id)
+				Success(w, "Reported task %d completed; it waits for review", id)
 			default:
-				success(w, "Reported task %d failed", id)
+				Success(w, "Reported task %d failed", id)
 			}
 		})
 	case "ask":
@@ -250,7 +250,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 				prompt = string(b)
 			}
 			if strings.TrimSpace(prompt) == "" {
-				return usagef("task discard-run: --prompt must not be empty")
+				return Usagef("task discard-run: --prompt must not be empty")
 			}
 			a.Prompt = &prompt
 		}
@@ -260,10 +260,10 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		}
 		return c.out(res, func(w io.Writer) {
 			if res.Replayed {
-				warn(w, "Task %d's run was already discarded", id)
+				Warn(w, "Task %d's run was already discarded", id)
 				return
 			}
-			success(w, "Discarded task %d's run; back to backlog. Start it to run attempt %d", id, res.Task.LaunchAttempt+1)
+			Success(w, "Discarded task %d's run; back to backlog. Start it to run attempt %d", id, res.Task.LaunchAttempt+1)
 		})
 	case "release":
 		if err := c.parse(rest); err != nil {
@@ -281,7 +281,7 @@ func runTaskAgentRun(ctx context.Context, c *cmd, v string, rest []string) error
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Released task %d", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Released task %d", id) })
 	}
 	return missingf("task %s: unknown", v)
 }
@@ -316,7 +316,7 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 		a.Question = string(b)
 	}
 	if strings.TrimSpace(a.Question) == "" {
-		return usagef("task ask: --question is required")
+		return Usagef("task ask: --question is required")
 	}
 	a.TaskID, a.State, a.Options, a.Reporter = id, "needs_input", options, rf.arg(c)
 	if a.RequestID == "" {
@@ -339,9 +339,9 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 	if !wait {
 		return c.out(res, func(w io.Writer) {
 			if res.Replayed {
-				warn(w, "Question %d was already asked on task %d", q.ID, id)
+				Warn(w, "Question %d was already asked on task %d", q.ID, id)
 			} else {
-				success(w, "Asked question %d on task %d; it needs input until the user answers", q.ID, id)
+				Success(w, "Asked question %d on task %d; it needs input until the user answers", q.ID, id)
 			}
 			printQuestion(w, q)
 		})
@@ -358,9 +358,9 @@ func runTaskAsk(ctx context.Context, c *cmd, rest []string, callerArgs func() (a
 		case q.Answer != nil:
 			fmt.Fprintln(w, *q.Answer)
 		case out.TimedOut:
-			warn(w, "Timed out waiting for the answer to question %d", q.ID)
+			Warn(w, "Timed out waiting for the answer to question %d", q.ID)
 		default:
-			warn(w, "Question %d was withdrawn; task %d is %s", q.ID, id, out.Task.State)
+			Warn(w, "Question %d was withdrawn; task %d is %s", q.ID, id, out.Task.State)
 		}
 	}); err != nil {
 		return err
@@ -396,20 +396,20 @@ func runNext(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) > 0 {
-		return usagef("next takes no arguments")
+		return Usagef("next takes no arguments")
 	}
 	if all {
 		if scope.Project != "" {
-			return usagef("next: --project and --all exclude each other")
+			return Usagef("next: --project and --all exclude each other")
 		}
 		scope.Project = "all"
 	}
 	scope.TreeID = int64Flag(c, "tree", tree)
 	if shared && !claim {
-		return usagef("next: --shared applies with --claim")
+		return Usagef("next: --shared applies with --claim")
 	}
 	if rf.arg(c) != nil && !claim {
-		return usagef("next: --as, --harness and --session-url apply with --claim")
+		return Usagef("next: --as, --harness and --session-url apply with --claim")
 	}
 	ref, err := caller()
 	if err != nil {
@@ -418,7 +418,7 @@ func runNext(ctx context.Context, env Env, args []string) error {
 	ca := agenttools.CallerArgs{CallerSession: ref}
 	if claim {
 		if c.set("limit") {
-			return usagef("next: --limit does not apply with --claim")
+			return Usagef("next: --limit does not apply with --claim")
 		}
 		res, err := c.ops().ClaimNext(ctx, agenttools.ClaimNextArgs{CallerArgs: ca, ReadyScopeArgs: scope, ReporterArgs: agenttools.ReporterArgs{Reporter: rf.arg(c)}, Exclusive: new(!shared)})
 		if err != nil {
@@ -426,10 +426,10 @@ func runNext(ctx context.Context, env Env, args []string) error {
 		}
 		return c.out(res, func(w io.Writer) {
 			if res.Task == nil {
-				warn(w, "%s", res.Message)
+				Warn(w, "%s", res.Message)
 				return
 			}
-			success(w, "Claimed task %d", res.Task.ID)
+			Success(w, "Claimed task %d", res.Task.ID)
 			fmt.Fprintln(w, res.Brief)
 		})
 	}
@@ -465,7 +465,7 @@ func runTreeNext(ctx context.Context, c *cmd, rest []string) error {
 // printReady prints ready work: a row per task, then each brief.
 func printReady(w io.Writer, res agenttools.ReadyOut, briefs bool) {
 	if len(res.Tasks) == 0 {
-		warn(w, "No ready task in scope (%s).", readyScopeLabel(res.Scope))
+		Warn(w, "No ready task in scope (%s).", readyScopeLabel(res.Scope))
 		return
 	}
 	table(w, "ID\tPROJECT\tTREE\tTITLE\tREADY SINCE", func(tw io.Writer) {
@@ -477,7 +477,7 @@ func printReady(w io.Writer, res agenttools.ReadyOut, briefs bool) {
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Project, tree, t.Title, t.ReadySince.Local().Format("2006-01-02 15:04"))
 		}
 	})
-	fmt.Fprintln(w, dim("  Scope: "+readyScopeLabel(res.Scope)+". Claim one to work it (task claim ID), or take the next: next --claim."))
+	fmt.Fprintln(w, Dim("  Scope: "+readyScopeLabel(res.Scope)+". Claim one to work it (task claim ID), or take the next: next --claim."))
 	if !briefs {
 		return
 	}
@@ -536,7 +536,7 @@ func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() 
 		reason = string(b)
 	}
 	if strings.TrimSpace(reason) == "" {
-		return usagef("task close: --reason is required")
+		return Usagef("task close: --reason is required")
 	}
 	if requestID == "" {
 		sum := sha256.Sum256([]byte(reason))
@@ -546,17 +546,17 @@ func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() 
 	if err != nil {
 		return err
 	}
-	if t.State == db.StateBacklog && (t.AgentRun == nil || !t.AgentRun.Active) {
+	if t.State == contract.StateBacklog && (t.AgentRun == nil || !t.AgentRun.Active) {
 		res, err := c.ops().CloseTask(ctx, agenttools.CloseTaskArgs{ID: id, Reason: reason, RequestID: requestID})
 		if err != nil {
 			return err
 		}
 		return c.out(res, func(w io.Writer) {
 			if res.Held {
-				success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
+				Success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
 				return
 			}
-			success(w, "Closed task %d", id)
+			Success(w, "Closed task %d", id)
 		})
 	}
 	a := agenttools.ReportTaskArgs{TaskID: id, State: "closed", Summary: reason, RequestID: requestID}
@@ -571,13 +571,13 @@ func runTaskClose(ctx context.Context, c *cmd, rest []string, callerArgs func() 
 	return c.out(res, func(w io.Writer) {
 		switch {
 		case res.Replayed:
-			warn(w, "Report already recorded for task %d", id)
+			Warn(w, "Report already recorded for task %d", id)
 		case res.Superseded:
-			warn(w, "%s", res.Message)
+			Warn(w, "%s", res.Message)
 		case res.ReviewRequired:
-			success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
+			Success(w, "Proposed closing task %d. Review required: a person closes it in Stage", id)
 		default:
-			success(w, "Closed task %d", id)
+			Success(w, "Closed task %d", id)
 		}
 	})
 }

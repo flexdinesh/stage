@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -197,31 +197,10 @@ func (s *Store) PendingQuestion(ctx context.Context, id int64) (AgentQuestion, e
 	})
 }
 
-// AgentInbox is Task detail JSON's agentInbox: what passed between the
-// agent and the user under the task's agent claim (the one agentRun
-// shows).
-type AgentInbox struct {
-	// Questions the agent asked, oldest first.
-	Questions []AgentQuestion `json:"questions"`
-	// Messages are notes a person added to the task since the claim
-	// opened (question and answer notes excluded), oldest first; at most inboxMessages, the
-	// newest.
-	Messages []AgentMessage `json:"messages"`
-	// Notes are the other notes since the claim opened: the agent's
-	// progress, findings and reported outcome (question notes excluded),
-	// oldest first; at most inboxMessages, the newest. The app's Agent view
-	// lists them beside the questions and messages.
-	Notes []AgentMessage `json:"notes"`
-}
-
-// AgentMessage is a note under the claim: a person's message, or the
-// agent's own note (Category set when it has one).
-type AgentMessage struct {
-	ID        int64     `json:"id"`
-	Text      string    `json:"text"`
-	Category  string    `json:"category,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-}
+type (
+	AgentInbox   = contract.AgentInbox
+	AgentMessage = contract.AgentMessage
+)
 
 // inboxMessages caps an inbox's messages, and its notes.
 const inboxMessages = 100

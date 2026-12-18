@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -14,28 +13,7 @@ import (
 // backlog (no run), launching (link or reconcile it) or a completed task.
 var discardFrom = []TaskState{StateDone, StateFailed, StateInterrupted, StateCancelled, StateRunning, StateNeedsInput}
 
-// DiscardRunInput is POST /api/tasks/{id}/discard-run's body.
-type DiscardRunInput struct {
-	// Attempt is the attempt the caller saw and discards (the task's
-	// launchAttempt; 0 for work only ever claimed): a repeat for an attempt
-	// already discarded replays, another attempt is a Conflict.
-	Attempt int `json:"attempt"`
-	// Stop asks the harness to stop an active run first.
-	Stop bool `json:"stop"`
-	// Prompt optionally replaces the prompt for the next run.
-	Prompt *string `json:"prompt,omitempty"`
-}
-
-// Validate checks the input's shape.
-func (in DiscardRunInput) Validate() error {
-	if in.Attempt < 0 {
-		return Invalid("attempt must be 0 or more")
-	}
-	if in.Prompt != nil && (strings.TrimSpace(*in.Prompt) == "" || !utf8.ValidString(*in.Prompt)) {
-		return Invalid("prompt must be a non-empty UTF-8 string")
-	}
-	return nil
-}
+type DiscardRunInput = contract.DiscardRunInput
 
 // DiscardRunResult is a discard: the task, its transition (nil on a replay)
 // and whether this call replayed one already made.

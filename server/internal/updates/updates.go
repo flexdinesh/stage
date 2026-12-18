@@ -131,6 +131,9 @@ func (s *Service) Assess(ctx context.Context, b *workerchan.Build) Assessment {
 	if b == nil {
 		return Assessment{Status: StatusUnsupported, Reason: "This worker does not report its build: update Stage on it by hand once."}
 	}
+	if reason := b.MigrationReason(); reason != "" {
+		return Assessment{Status: StatusUnsupported, Reason: reason}
+	}
 	ctx, cancel := context.WithTimeout(ctx, githubTimeout)
 	defer cancel()
 	switch b.Channel {

@@ -3,6 +3,8 @@ package observe
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/sampling"
 )
 
 // WatchAttention polls sessions that need attention across active connections.
@@ -42,7 +44,7 @@ func (s *Service) watchAttention(ctx context.Context, connection int64) error {
 		if e != nil || ref.ConnectionID != connection || o.Child || o.Session != ref {
 			continue
 		}
-		if err := s.emitLocal(ctx, Record{ConnectionID: connection, ExternalSessionID: ref.ExternalSessionID,
+		if err := s.emitLocal(ctx, sampling.Record{ConnectionID: connection, ExternalSessionID: ref.ExternalSessionID,
 			ObservedAt: time.Now().UTC(), Observation: &o, Attention: true, Quiet: !seeded}); err != nil {
 			return err
 		}

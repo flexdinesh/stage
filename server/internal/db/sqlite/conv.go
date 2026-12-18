@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/google/uuid"
 	"modernc.org/sqlite"
 )
@@ -161,6 +162,9 @@ func convertArgs(args []any) []any {
 }
 
 func convertArg(a any) any {
+	if at, ok := a.(store.Attribution); ok {
+		return store.AttributionColumn(at)
+	}
 	if a == nil {
 		return nil
 	}
@@ -217,6 +221,8 @@ func convertDests(dest []any) []any {
 
 func convertDest(d any) any {
 	switch d := d.(type) {
+	case *store.Attribution:
+		return (*store.AttributionColumn)(d)
 	case *time.Time:
 		return timeDest{d}
 	case **time.Time:

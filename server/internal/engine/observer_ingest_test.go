@@ -14,6 +14,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -65,12 +66,12 @@ func TestObservationBatchRollbackReplayAndBridgeOrdering(t *testing.T) {
 			after()
 		}, nil
 	}
-	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, observe.WatchAck{Producer: "producer"}); err != nil {
+	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, sampling.WatchAck{Producer: "producer"}); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
 	running, waiting := sample(ref, db.StateRunning, at), sample(ref, db.StateNeedsInput, at.Add(time.Second))
-	batch := observe.Batch{Producer: "producer", Cursor: 2, Records: []observe.Record{
+	batch := sampling.Batch{Producer: "producer", Cursor: 2, Records: []sampling.Record{
 		{Cursor: 1, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: at, Observation: &running},
 		{Cursor: 2, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: waiting.UpdatedAt, Observation: &waiting},
 	}}
@@ -100,7 +101,7 @@ func TestObservationBatchRollbackReplayAndBridgeOrdering(t *testing.T) {
 	}
 	older := sample(ref, db.StateRunning, at.Add(2*time.Second))
 	batch.Cursor = 4
-	batch.Records = []observe.Record{
+	batch.Records = []sampling.Record{
 		{Cursor: 3, ConnectionID: ref.ConnectionID, ObservedAt: at}, // invalid, permanently consumed
 		{Cursor: 4, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: older.UpdatedAt, Observation: &older},
 	}
@@ -110,7 +111,7 @@ func TestObservationBatchRollbackReplayAndBridgeOrdering(t *testing.T) {
 	foreign := store.ActiveID(db.LocalMachine, "t3")
 	waitAgain := sample(ref, db.StateNeedsInput, at.Add(4*time.Second))
 	batch.Cursor = 6
-	batch.Records = []observe.Record{
+	batch.Records = []sampling.Record{
 		{Cursor: 5, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: waitAgain.UpdatedAt, Observation: &waitAgain},
 		{Cursor: 6, ConnectionID: foreign, ObservedAt: at},
 	}
@@ -132,7 +133,7 @@ func TestObservationBatchOrdersEqualHarnessUpdatesByCapture(t *testing.T) {
 	store, task, ref := observationTask(t, remotePlacement)
 	svc := engine.NewWithAdapters(store, documentHarnesses, nil, nil)
 	const producer = "producer"
-	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, observe.WatchAck{Producer: producer}); err != nil {
+	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, sampling.WatchAck{Producer: producer}); err != nil {
 		t.Fatal(err)
 	}
 	updated := time.Now().UTC().Add(-time.Minute)
@@ -142,7 +143,7 @@ func TestObservationBatchOrdersEqualHarnessUpdatesByCapture(t *testing.T) {
 	done := sample(ref, db.StateDone, updated)
 	commit := func(cursor int64, at time.Time, o execution.Observation) {
 		t.Helper()
-		batch := observe.Batch{Producer: producer, Cursor: cursor, Records: []observe.Record{
+		batch := sampling.Batch{Producer: producer, Cursor: cursor, Records: []sampling.Record{
 			{Cursor: cursor, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: at, Observation: &o},
 		}}
 		if ack, err := svc.Observe.CommitBatch(ctx, remoteMachine, batch); err != nil || ack.Cursor != cursor {
@@ -328,12 +329,12 @@ func TestObservationBatchStaysInItsRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := execution.SessionRef{ConnectionID: sw.New, ExternalSessionID: ref.ExternalSessionID}
-	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, observe.WatchAck{Producer: "producer"}); err != nil {
+	if err := svc.Observe.BindWorkerProducer(ctx, remoteMachine, sampling.WatchAck{Producer: "producer"}); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
 	theirs := sample(foreign, db.StateRunning, at)
-	batch := observe.Batch{Producer: "producer", Cursor: 1, Records: []observe.Record{
+	batch := sampling.Batch{Producer: "producer", Cursor: 1, Records: []sampling.Record{
 		{Cursor: 1, ConnectionID: foreign.ConnectionID, ExternalSessionID: foreign.ExternalSessionID, ObservedAt: at, Observation: &theirs},
 	}}
 	if ack, err := svc.Observe.CommitBatch(ctx, remoteMachine, batch); !errors.Is(err, observe.ErrWrongMachine) || ack.Cursor != 0 {
@@ -343,7 +344,7 @@ func TestObservationBatchStaysInItsRegistration(t *testing.T) {
 		t.Fatalf("foreign evidence changed: %v", err)
 	}
 	mine := sample(ref, db.StateRunning, at)
-	batch.Records = []observe.Record{{Cursor: 1, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: at, Observation: &mine}}
+	batch.Records = []sampling.Record{{Cursor: 1, ConnectionID: ref.ConnectionID, ExternalSessionID: ref.ExternalSessionID, ObservedAt: at, Observation: &mine}}
 	if ack, err := svc.Observe.CommitBatch(ctx, remoteMachine, batch); err != nil || ack.Cursor != 1 {
 		t.Fatalf("own batch after refusal = %+v, %v", ack, err)
 	}

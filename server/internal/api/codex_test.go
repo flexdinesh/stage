@@ -11,6 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/engine"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
@@ -28,7 +29,7 @@ func codexEnv(t *testing.T) (*env, *codextest.Server) {
 		set := machine.MustSet(local)
 		svc := engine.NewForMachines(d.Store, codexHarnesses, set, nil)
 		local.OnChange(svc.ConnectionsChanged)
-		ports := machine.NewStorePorts(d.Store.OnMachine(db.LocalMachine), codexHarnesses)
+		ports := storeports.New(d.Store.OnMachine(db.LocalMachine), codexHarnesses)
 		setup, err := codexsetup.New(t.Context(), codexsetup.Options{
 			Ports:   harness.Ports{Settings: ports.Settings(), Identity: ports, Install: local.Install},
 			Version: "test", Daemon: func(string) codex.Daemon { return daemon },

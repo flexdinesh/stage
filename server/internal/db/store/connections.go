@@ -4,29 +4,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-// HarnessConnection is one harness instance. At most one per harness is
-// active; a replaced instance is retired and keeps its tasks and bindings.
-type HarnessConnection struct {
-	Configured   bool   `json:"configured"`
-	ID           int64  `json:"id"`
-	MachineID    int64  `json:"machineId"`
-	Harness      string `json:"harness"`
-	AutoComplete bool   `json:"autoComplete"`
-	Active       bool   `json:"active"`
-	// Label is the display name of the instance.
-	Label       string  `json:"label"`
-	RetiredAt   *string `json:"retiredAt"`
-	ForgottenAt *string `json:"forgottenAt"`
-	// Tasks and Bindings count what stays on the connection.
-	Tasks    int `json:"tasks"`
-	Bindings int `json:"bindings"`
-	// NewTaskConfig is the model and options pinned for new tasks here
-	// (permission and mode empty; nil = the harness default).
-	NewTaskConfig *execution.Config `json:"newTaskConfig"`
-}
+type HarnessConnection = contract.HarnessConnection
 
 // ConnectionRow is a connection's identity row (the db.Store cache).
 type ConnectionRow struct {
@@ -132,28 +114,4 @@ type Connections interface {
 	Evidence(ctx context.Context, id int64) ([]ProjectBinding, []*execution.Observation, bool, error)
 }
 
-// ProjectBinding binds a Stage project to a harness project and workspace.
-type ProjectBinding struct {
-	ID                int64   `json:"id"`
-	ProjectID         int64   `json:"projectId"`
-	ConnectionID      int64   `json:"connectionId"`
-	Harness           string  `json:"harness"`
-	ExternalProjectID string  `json:"externalProjectId"`
-	Workspace         string  `json:"workspace"`
-	Revision          int64   `json:"revision"`
-	Status            string  `json:"status"`
-	ObservedWorkspace *string `json:"observedWorkspace"`
-	// ConnectionActive is false for a binding on a replaced instance.
-	ConnectionActive bool             `json:"connectionActive"`
-	ConnectionLabel  string           `json:"connectionLabel"`
-	Primary          bool             `json:"primary"`
-	Rule             string           `json:"rule"`
-	MachineID        int64            `json:"machineId"`
-	Title            string           `json:"title"`
-	Remote           string           `json:"remote"`
-	Subpath          string           `json:"subpath"`
-	FileHost         *int64           `json:"fileHost"`
-	EvidenceAt       *time.Time       `json:"evidenceAt"`
-	Facts            []execution.Fact `json:"facts"`
-	Replaces         int64            `json:"-"`
-}
+type ProjectBinding = contract.ProjectBinding

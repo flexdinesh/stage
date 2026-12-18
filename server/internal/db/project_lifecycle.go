@@ -11,16 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
 type ProjectEvent = store.ProjectEvent
 type ProjectAlias = store.ProjectAlias
 
-type MergeSource struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-}
+type MergeSource = contract.MergeSource
 
 type MergeMoves struct {
 	Tasks      int `json:"tasks"`
@@ -29,10 +27,7 @@ type MergeMoves struct {
 	Workspaces int `json:"workspaces"`
 }
 
-type MergeBlock struct {
-	Code   string `json:"code"`
-	Reason string `json:"reason"`
-}
+type MergeBlock = contract.MergeBlock
 
 type MergeResult struct {
 	Preview      bool        `json:"preview"`

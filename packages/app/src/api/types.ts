@@ -757,7 +757,7 @@ export interface MachineBuild {
   version: string;
   commit: string;
   channel: "stable" | "dev";
-  /** headless or desktop; "" when unknown. */
+  /** worker, or headless or desktop for older workers. "" when unknown. */
   mode: string;
   /** The worker can update itself when asked; `reason` names the fix otherwise. */
   updatable: boolean;
@@ -799,7 +799,7 @@ export interface MachinePairing {
   command: string;
   /** The Stage CLI name the installed worker has (this server's identity). */
   cli: string;
-  /** Installs a headless worker pinned to this server's build; "" when the build cannot be pinned. */
+  /** Installs Stage Worker pinned to this server's build; "" when the build cannot be pinned. */
   install: string;
 }
 /** GET /api/machines/enrollment-keys: a reusable key that joins unattended workers (never its secret; ADR 0034). */
@@ -828,7 +828,7 @@ export interface NewEnrollmentKey extends EnrollmentKey {
   /** `<cli> worker join <url> --key-file <file>`, run on every boot. */
   command: string;
   cli: string;
-  /** Installs a headless worker pinned to this server's build; "" when the build cannot be pinned. */
+  /** Installs Stage Worker pinned to this server's build; "" when the build cannot be pinned. */
   install: string;
 }
 /** POST /api/machines/enrollment-keys body; omitted fields keep their defaults. */

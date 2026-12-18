@@ -35,7 +35,7 @@ type Prepared struct {
 // Lookup is the installation whose CLI is exe, or nil.
 func Lookup(d Deps, exe string) *Record {
 	rec, err := readRecord(filepath.Join(RootFor(d.Platform, d.Identity), "install.json"))
-	if err != nil || rec == nil || !sameFile(exe, rec.CLI) {
+	if err != nil || rec == nil || d.checkRecord(rec) != nil || !sameFile(exe, rec.CLI) {
 		return nil
 	}
 	return rec
@@ -49,22 +49,33 @@ func Installed(d Deps, exe string) (*Record, error) {
 	}
 	rec, err := readRecord(filepath.Join(RootFor(d.Platform, d.Identity), "install.json"))
 	if err != nil {
-		return nil, wrapErr(CodeFailed, err, "reinstall with scripts/install.sh (docs/install.md)", "unreadable install record")
+		return nil, wrapErr(CodeFailed, err, "reinstall with "+d.installerScript()+" (docs/install.md)", "unreadable install record")
 	}
 	if rec == nil || !sameFile(exe, rec.CLI) {
-		return nil, newErr(CodeUnsupported, notInstalledFix(exe), "this stage (%s) was not installed by the Stage installer", exe)
+		return nil, newErr(CodeUnsupported, d.notInstalledFix(exe), "this stage (%s) was not installed by the Stage installer", exe)
+	}
+	if err := d.checkRecord(rec); err != nil {
+		return nil, err
 	}
 	return rec, nil
 }
 
-func notInstalledFix(exe string) string {
+func (d Deps) installerScript() string {
+	if d.Worker {
+		return "scripts/install-worker.sh"
+	}
+	return "scripts/install.sh"
+}
+
+func (d Deps) notInstalledFix(exe string) string {
+	script := d.installerScript()
 	switch {
 	case strings.HasPrefix(exe, "/opt/") || strings.HasPrefix(exe, "/usr/"):
 		return "it belongs to a system package: update it with your package manager"
 	case strings.Contains(exe, "/go-build") || strings.Contains(exe, "/.scratch/"):
-		return "it is a development build: rebuild it, or install Stage with scripts/install.sh (docs/install.md)"
+		return "it is a development build: rebuild it, or install Stage with " + script + " (docs/install.md)"
 	}
-	return "install Stage with scripts/install.sh (docs/install.md); it then updates with `stage update`"
+	return "install Stage with " + script + " (docs/install.md); it then updates with `stage update`"
 }
 
 func sameFile(a, b string) bool {
@@ -107,6 +118,9 @@ func Target(ctx context.Context, src Source, rec *Record, o UpdateOptions) (stri
 // Prepare downloads (unless o.From) and verifies version for rec's mode,
 // and unpacks the release's CLI next to it.
 func Prepare(ctx context.Context, d Deps, src Source, rec *Record, version string, o UpdateOptions) (*Prepared, error) {
+	if err := d.checkRecord(rec); err != nil {
+		return nil, err
+	}
 	l, err := LayoutFor(d.Platform, d.Identity, rec.Mode, rec.CLIName)
 	if err != nil {
 		return nil, err
@@ -157,6 +171,17 @@ func Prepare(ctx context.Context, d Deps, src Source, rec *Record, version strin
 	}
 	if err := os.Chmod(cli, 0o755); err != nil {
 		return fail(permErr(err, cli))
+	}
+	// The update runs the downloaded CLI as its installer. Verify the
+	// worker boundary before handing control to another release.
+	if d.Worker {
+		info, err := d.probe(ctx, cli)
+		if err != nil {
+			return fail(wrapErr(CodeVerify, err, verifyFix, "the worker CLI does not run here"))
+		}
+		if info.Product != d.product() || info.Identity != d.Identity || info.Version != version {
+			return fail(newErr(CodeVerify, verifyFix, "expected %s worker %s, got %s %s %s", d.Identity, version, info.Identity, info.Product, info.Version))
+		}
 	}
 	return &Prepared{CLI: cli, Dir: dir, Mode: rec.Mode, Cleanup: cleanup}, nil
 }

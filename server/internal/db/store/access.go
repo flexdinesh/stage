@@ -6,15 +6,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"golang.org/x/text/cases"
 )
 
-type AccessMode string
+type AccessMode = contract.AccessMode
 
 const (
-	AccessPersonal AccessMode = "personal"
-	AccessPending  AccessMode = "setup_pending"
-	AccessClaimed  AccessMode = "claimed"
+	AccessPersonal = contract.AccessPersonal
+	AccessPending  = contract.AccessPending
+	AccessClaimed  = contract.AccessClaimed
 )
 
 type InstallationAccess struct {
@@ -23,18 +24,18 @@ type InstallationAccess struct {
 	ClaimedAt *time.Time
 }
 
-type AccountRole string
+type AccountRole = contract.AccountRole
 
 const (
-	RoleAdmin  AccountRole = "admin"
-	RoleMember AccountRole = "member"
+	RoleAdmin  = contract.RoleAdmin
+	RoleMember = contract.RoleMember
 )
 
-type AccountStatus string
+type AccountStatus = contract.AccountStatus
 
 const (
-	AccountActive   AccountStatus = "active"
-	AccountDisabled AccountStatus = "disabled"
+	AccountActive   = contract.AccountActive
+	AccountDisabled = contract.AccountDisabled
 )
 
 // Account is the sign-in record. Operational user lookups use User, which
@@ -58,12 +59,12 @@ func EmailKey(email string) string {
 	return cases.Fold().String(strings.TrimSpace(email))
 }
 
-type SessionAudience string
+type SessionAudience = contract.SessionAudience
 
 const (
-	SessionBrowser SessionAudience = "browser"
-	SessionCLI     SessionAudience = "cli"
-	SessionAgent   SessionAudience = "agent"
+	SessionBrowser = contract.SessionBrowser
+	SessionCLI     = contract.SessionCLI
+	SessionAgent   = contract.SessionAgent
 )
 
 // TokenDigest is the SHA-256 digest of an opaque credential. The repository

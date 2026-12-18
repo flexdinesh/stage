@@ -8,16 +8,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/projectmatch"
 )
 
-type ProjectGroupSummary struct {
-	ID         int64          `json:"id"`
-	Title      string         `json:"title"`
-	ArchivedAt *time.Time     `json:"archivedAt"`
-	Aliases    []ProjectAlias `json:"aliases"`
-}
+type ProjectGroupSummary = contract.ProjectGroupSummary
 
 func SummarizeProjectGroup(p Project) ProjectGroupSummary {
 	return ProjectGroupSummary{ID: p.ID, Title: p.Title, ArchivedAt: p.ArchivedAt, Aliases: p.Aliases}
@@ -34,17 +30,7 @@ type ProjectGroup struct {
 	RecentMachineIDs []int64 `json:"recentMachineIds"`
 }
 
-type GroupWorkspace struct {
-	ConnectionID int64  `json:"connectionId"`
-	WorkspaceID  string `json:"workspaceId"`
-	MachineID    int64  `json:"machineId"`
-	Title        string `json:"title"`
-	Path         string `json:"path"`
-	CatalogState string `json:"catalogState"`
-	// BlockedReason: why the harness will not start a session in a listed
-	// workspace ("" when nothing known stops it).
-	BlockedReason string `json:"blockedReason"`
-}
+type GroupWorkspace = contract.GroupWorkspace
 
 func groupWorkspace(row store.StoredWorkspace) GroupWorkspace {
 	state := "listed"
@@ -345,22 +331,10 @@ func groupActivity(ctx context.Context, tx store.Tx, groups []ProjectGroup) erro
 	return nil
 }
 
-type GroupEditInput struct {
-	ConnectionID    int64  `json:"connectionId"`
-	WorkspaceID     string `json:"workspaceId"`
-	TargetProjectID *int64 `json:"targetProjectId"`
-	PreviewToken    string `json:"previewToken"`
-}
-
-type GroupEdit struct {
-	Applied      bool           `json:"applied"`
-	Workspace    GroupWorkspace `json:"workspace"`
-	Source       MergeSource    `json:"source"`
-	Target       *MergeSource   `json:"target"`
-	NewTitle     string         `json:"newTitle,omitempty"`
-	Blocked      *MergeBlock    `json:"blocked"`
-	PreviewToken string         `json:"previewToken"`
-}
+type (
+	GroupEditInput = contract.GroupEditInput
+	GroupEdit      = contract.GroupEdit
+)
 
 // EditProjectGroup moves one exact catalog row into an existing group, or
 // separates it into a new group when TargetProjectID is nil.

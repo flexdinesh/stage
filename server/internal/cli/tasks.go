@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/agenttools"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // list is a repeatable string flag.
@@ -131,16 +131,16 @@ func (f *configFlags) create(c *cmd) (agenttools.ConfigArgs, error) {
 		return agenttools.ConfigArgs{}, err
 	}
 	if strings.TrimSpace(f.title) == "" {
-		return agenttools.ConfigArgs{}, usagef("--title is required")
+		return agenttools.ConfigArgs{}, Usagef("--title is required")
 	}
 	if f.noConnection {
-		return agenttools.ConfigArgs{}, usagef("--no-connection removes a harness on edit; omit --connection here to plan with no harness")
+		return agenttools.ConfigArgs{}, Usagef("--no-connection removes a harness on edit; omit --connection here to plan with no harness")
 	}
 	if f.clearConfig {
-		return agenttools.ConfigArgs{}, usagef("--execution-config null clears a configuration on edit; omit it here for the defaults")
+		return agenttools.ConfigArgs{}, Usagef("--execution-config null clears a configuration on edit; omit it here for the defaults")
 	}
 	if c.set("workspace-id") && f.workspace == "" {
-		return agenttools.ConfigArgs{}, usagef("--workspace-id requires a workspace ID from projects ls")
+		return agenttools.ConfigArgs{}, Usagef("--workspace-id requires a workspace ID from projects ls")
 	}
 	return agenttools.ConfigArgs{
 		ConnectionID: f.connection, WorkspaceID: strFlag(c, "workspace-id", f.workspace), ExecutionConfig: f.executionConfig, Project: f.project, Title: f.title, Prompt: prompt,
@@ -161,7 +161,7 @@ func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 		return agenttools.UpdateArgs{}, err
 	}
 	if f.noConnection && c.set("connection") {
-		return agenttools.UpdateArgs{}, usagef("choose --connection or --no-connection")
+		return agenttools.UpdateArgs{}, Usagef("choose --connection or --no-connection")
 	}
 	a := agenttools.UpdateArgs{
 		ID: id, Project: strFlag(c, "project", f.project), Title: strFlag(c, "title", f.title),
@@ -169,17 +169,17 @@ func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 	}
 	switch {
 	case f.noConnection:
-		a.ConnectionID = db.Optional[int64]{Set: true, Null: true}
+		a.ConnectionID = contract.Optional[int64]{Set: true, Null: true}
 	case c.set("connection"):
-		a.ConnectionID = db.Optional[int64]{Set: true, V: f.connection}
+		a.ConnectionID = contract.Optional[int64]{Set: true, V: f.connection}
 	}
 	if f.clearConfig {
-		a.ExecutionConfig = db.Optional[agenttools.ConfigInput]{Set: true, Null: true}
+		a.ExecutionConfig = contract.Optional[agenttools.ConfigInput]{Set: true, Null: true}
 	} else if f.executionConfig != nil {
-		a.ExecutionConfig = db.Optional[agenttools.ConfigInput]{Set: true, V: *f.executionConfig}
+		a.ExecutionConfig = contract.Optional[agenttools.ConfigInput]{Set: true, V: *f.executionConfig}
 	}
 	if c.set("workspace-id") {
-		a.WorkspaceID = db.Optional[string]{Set: true, Null: f.workspace == "", V: f.workspace}
+		a.WorkspaceID = contract.Optional[string]{Set: true, Null: f.workspace == "", V: f.workspace}
 	}
 	if promptSet {
 		a.Prompt = &prompt
@@ -190,7 +190,7 @@ func (f *configFlags) update(c *cmd, id int64) (agenttools.UpdateArgs, error) {
 func parseID(s string) (int64, error) {
 	id, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, usagef("invalid id %q", s)
+		return 0, Usagef("invalid id %q", s)
 	}
 	return id, nil
 }
@@ -198,7 +198,7 @@ func parseID(s string) (int64, error) {
 // oneID parses exactly one positional id.
 func (c *cmd) oneID() (int64, error) {
 	if len(c.pos) != 1 {
-		return 0, usagef("%s: want one id", c.fs.Name())
+		return 0, Usagef("%s: want one id", c.fs.Name())
 	}
 	return parseID(c.pos[0])
 }
@@ -340,10 +340,10 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			},
 		}
 		if shared && !claim {
-			return usagef("task add: --shared applies with --claim")
+			return Usagef("task add: --shared applies with --claim")
 		}
 		if rf.arg(c) != nil && !claim {
-			return usagef("task add: --as, --harness and --session-url apply with --claim")
+			return Usagef("task add: --as, --harness and --session-url apply with --claim")
 		}
 		if claim {
 			args.Exclusive = new(!shared)
@@ -353,7 +353,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 				return err
 			}
 			return c.out(res, func(w io.Writer) {
-				success(w, "Created and claimed task %d", res.Task.ID)
+				Success(w, "Created and claimed task %d", res.Task.ID)
 				fmt.Fprintln(w, res.Brief)
 			})
 		}
@@ -396,7 +396,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		if len(c.pos) == 0 {
-			return usagef("task needs: want a task id, then the ids it needs (none clears them)")
+			return Usagef("task needs: want a task id, then the ids it needs (none clears them)")
 		}
 		id, err := parseID(c.pos[0])
 		if err != nil {
@@ -427,7 +427,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Deleted task %d", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Deleted task %d", id) })
 	case "archive":
 		var undo bool
 		c.fs.BoolVar(&undo, "undo", false, "unarchive")
@@ -494,7 +494,7 @@ func runTask(ctx context.Context, env Env, args []string) error {
 			}
 			printMessages(w, res.Messages)
 			if res.TimedOut {
-				warn(w, "Timed out")
+				Warn(w, "Timed out")
 			}
 		}); err != nil {
 			return err
@@ -504,9 +504,9 @@ func runTask(ctx context.Context, env Env, args []string) error {
 		}
 		return nil
 	case "preview", "done":
-		return usagef("task %s was removed: report your work with `task complete ID --summary TEXT`, which completes it; people complete tasks in the app", v)
+		return Usagef("task %s was removed: report your work with `task complete ID --summary TEXT`, which completes it; people complete tasks in the app", v)
 	case "respond", "send":
-		return usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
+		return Usagef("task %s was removed: the user answers and messages sessions in Stage or the harness; read them with `task requests|activity|queue ID`", v)
 	case "reopen", "requests", "activity", "queue":
 		return runTaskWork(ctx, c, v, rest)
 	case "claim", "attach", "complete", "close", "fail", "release", "ask", "discard-run":
@@ -627,7 +627,7 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Deleted schedule %d", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Deleted schedule %d", id) })
 	case "run":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -641,8 +641,8 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(res, func(w io.Writer) {
-			if res.RunBy == db.RunByAgent && res.State == db.StateBacklog {
-				success(w, "Task #%d is ready for an agent to claim (task claim %d)", res.ID, res.ID)
+			if res.RunBy == contract.RunByAgent && res.State == contract.StateBacklog {
+				Success(w, "Task #%d is ready for an agent to claim (task claim %d)", res.ID, res.ID)
 			}
 			printAnyTask(w, res)
 		})

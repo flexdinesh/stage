@@ -12,11 +12,11 @@ import (
 	"github.com/flexdinesh/stage/server/internal/service"
 )
 
-func (e Env) installDeps() install.Deps {
+func (e Env) InstallDeps() install.Deps {
 	if e.Install != nil {
 		return e.Install()
 	}
-	d := install.OSDeps(e.Stderr, func() service.Deps { return e.serviceDeps(service.RoleServer) })
+	d := e.product.installer(e.Stderr, func() service.Deps { return e.ServiceDeps(e.product.role) })
 	if e.Getenv != nil {
 		d.Getenv = e.Getenv
 		if h := e.Getenv("HOME"); h != "" {
@@ -29,7 +29,7 @@ func (e Env) installDeps() install.Deps {
 	return d
 }
 
-func (e Env) releases(ctx context.Context, d install.Deps) install.Source {
+func (e Env) ReleaseSource(ctx context.Context, d install.Deps) install.Source {
 	if e.Releases != nil {
 		return e.Releases
 	}
@@ -45,13 +45,13 @@ func installFlags(name string) (*flag.FlagSet, *bool) {
 func parseFlags(env Env, fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(env.Stdout, usage)
+			fmt.Fprint(env.Stdout, env.Usage())
 			return err
 		}
-		return usagef("%s: %v", fs.Name(), err)
+		return Usagef("%s: %v", fs.Name(), err)
 	}
 	if fs.NArg() > 0 {
-		return usagef("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
+		return Usagef("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
 	}
 	return nil
 }
@@ -63,27 +63,35 @@ func parseFlags(env Env, fs *flag.FlagSet, args []string) error {
 func runInstall(ctx context.Context, env Env, args []string) error {
 	fs, asJSON := installFlags("install")
 	var o install.Options
-	var headless, desktop bool
 	fs.StringVar(&o.From, "from", "", "verified asset directory of the release")
-	fs.BoolVar(&headless, "headless", false, "CLI/server only")
-	fs.BoolVar(&desktop, "desktop", false, "desktop app with its CLI/server (default)")
+	var headless, desktop, worker bool
+	if env.product.role == service.RoleWorker {
+		fs.BoolVar(&worker, "worker", true, "install Stage Worker")
+	} else {
+		fs.BoolVar(&headless, "headless", false, "CLI/server only")
+		fs.BoolVar(&desktop, "desktop", false, "desktop app with its CLI/server (default)")
+		fs.BoolVar(&o.NoService, "no-service", false, "headless: do not start the server service on a fresh install")
+	}
 	fs.StringVar(&o.CLIName, "cli-name", "", "name of the CLI on PATH (default the identity)")
-	fs.BoolVar(&o.NoService, "no-service", false, "headless: do not start the server service on a fresh install")
 	if err := parseFlags(env, fs, args); err != nil {
 		return err
 	}
 	switch {
+	case env.product.role == service.RoleWorker && !worker:
+		return Usagef("install: this binary installs Stage Worker only")
+	case worker:
+		o.Mode = install.ModeWorker
 	case headless && desktop:
-		return usagef("install: --headless and --desktop are exclusive")
+		return Usagef("install: --headless and --desktop are exclusive")
 	case headless:
 		o.Mode = install.ModeHeadless
 	case desktop:
 		o.Mode = install.ModeDesktop
 	}
 	if o.From == "" {
-		return usagef("install: --from DIR is required (use scripts/install.sh to install a release)")
+		return Usagef("install: --from DIR is required")
 	}
-	return finishInstall(env, *asJSON, install.Install(ctx, env.installDeps(), o))
+	return finishInstall(env, *asJSON, install.Install(ctx, env.InstallDeps(), o))
 }
 
 // finishInstall prints an install's result, then, after a successful one
@@ -96,14 +104,14 @@ func finishInstall(env Env, asJSON bool, r *install.Result) error {
 		if r.Previous != "" {
 			kind = guideUpdate
 		}
-		printAgentGuide(env.stdout(), env.cliName(), kind)
+		printAgentGuide(env.Output(), env.CLIName(), kind)
 	}
 	return err
 }
 
-// runUpdate is `stage update`: installs the latest stable release (or
+// RunUpdate is `stage update`: installs the latest stable release (or
 // --version) in this installation's mode through the release's own CLI.
-func runUpdate(ctx context.Context, env Env, args []string) error {
+func RunUpdate(ctx context.Context, env Env, args []string) error {
 	fs, asJSON := installFlags("update")
 	var o install.UpdateOptions
 	fs.BoolVar(&o.Check, "check", false, "report installed and latest versions only")
@@ -112,45 +120,46 @@ func runUpdate(ctx context.Context, env Env, args []string) error {
 	if err := parseFlags(env, fs, args); err != nil {
 		return err
 	}
-	d := env.installDeps()
+	d := env.InstallDeps()
 	rec, err := install.Installed(d, env.Executable)
 	if err != nil {
 		return printInstall(env, *asJSON, installErr(err))
 	}
-	src := env.releases(ctx, d)
+	src := env.ReleaseSource(ctx, d)
 	version, newer, err := install.Target(ctx, src, rec, o)
 	if err != nil {
 		return printInstall(env, *asJSON, installErr(err))
 	}
 	if o.Check {
 		c := install.Check{Installed: rec.Version, Latest: version, Mode: rec.Mode, UpdateAvailable: newer}
-		st := d.Service.Status(ctx)
-		if st.Stage.Reachable {
-			c.Server = st.Stage.Version
+		if env.product.role == service.RoleServer {
+			if st := d.Service.Status(ctx); st.Stage.Reachable {
+				c.Server = st.Stage.Version
+			}
 		}
 		if *asJSON {
-			return writeJSON(env.Stdout, c)
+			return WriteJSON(env.Stdout, c)
 		}
-		w := env.stdout()
+		w := env.Output()
 		if newer {
-			warn(w, "Update available: %s", c.Latest)
+			Warn(w, "Update available: %s", c.Latest)
 		} else {
-			success(w, "Up to date")
+			Success(w, "Up to date")
 		}
-		kv(w, "installed", "%s %s", c.Installed, dim("("+c.Mode+" mode)"))
-		kv(w, "latest", "%s", c.Latest)
+		KV(w, "installed", "%s %s", c.Installed, Dim("("+c.Mode+" mode)"))
+		KV(w, "latest", "%s", c.Latest)
 		if c.Server != "" {
-			kv(w, "server", "%s", c.Server)
+			KV(w, "server", "%s", c.Server)
 		}
 		if newer {
-			nextSteps(w, step{rec.CLIName + " update", "install " + c.Latest})
+			NextSteps(w, Step{rec.CLIName + " update", "install " + c.Latest})
 		}
 		return nil
 	}
 	if !newer && o.Version == "" && o.From == "" {
 		err := printInstall(env, *asJSON, install.UpToDate(rec, version))
 		if !*asJSON {
-			printAgentGuide(env.stdout(), rec.CLIName, guideUpdate)
+			printAgentGuide(env.Output(), rec.CLIName, guideUpdate)
 		}
 		return err
 	}
@@ -168,7 +177,7 @@ func runUpdate(ctx context.Context, env Env, args []string) error {
 	if err := cmd.Run(); err != nil {
 		var xe *exec.ExitError
 		if errors.As(err, &xe) {
-			return exitError{xe.ExitCode()}
+			return ExitError{xe.ExitCode()}
 		}
 		return printInstall(env, *asJSON, installErr(fmt.Errorf("running the new CLI: %w", err)))
 	}
@@ -181,7 +190,7 @@ func runUninstall(ctx context.Context, env Env, args []string) error {
 	if err := parseFlags(env, fs, args); err != nil {
 		return err
 	}
-	res := install.Uninstall(ctx, env.installDeps())
+	res := install.Uninstall(ctx, env.InstallDeps())
 	return printInstall(env, *asJSON, res)
 }
 
@@ -191,23 +200,25 @@ func installErr(err error) *install.Result {
 
 func printInstall(env Env, asJSON bool, r *install.Result) error {
 	if asJSON {
-		if err := writeJSON(env.Stdout, r); err != nil {
+		if err := WriteJSON(env.Stdout, r); err != nil {
 			return err
 		}
-		return codeErr(r.Code)
+		return CodeErr(r.Code)
 	}
-	out := env.stdout()
+	out := env.Output()
 	printOutcome(out, env.stderr(), outcome{ok: r.OK, message: r.Message, fix: r.Fix, logTail: r.LogTail, notes: r.Notes, warnings: r.Warnings})
 	if len(r.Retained) > 0 {
-		fmt.Fprintf(out, "  %s\n", dim("kept:"))
+		fmt.Fprintf(out, "  %s\n", Dim("kept:"))
 		for _, p := range r.Retained {
 			fmt.Fprintf(out, "    %s\n", p)
 		}
 	}
-	return codeErr(r.Code)
+	return CodeErr(r.Code)
 }
 
 // installInfo is the installation this binary belongs to (stage version).
 func installInfo(env Env) *install.Record {
-	return install.Lookup(env.installDeps(), env.Executable)
+	return install.Lookup(env.InstallDeps(), env.Executable)
 }
+
+func (e Env) InstallFailure(err error) error { return printInstall(e, false, installErr(err)) }

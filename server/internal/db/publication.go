@@ -8,9 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -38,20 +38,7 @@ type Shareable struct {
 	Commit  string
 }
 
-// PublishedResult is the one result projection every audience of a task
-// reads (#901; #902, #903 and #908 consume it): what the work produced,
-// never live session content. Absent fields are omitted, never invented.
-// Source is report or observation for a publication, snapshot for an
-// accepted result captured before publications (its verified report
-// fields only).
-type PublishedResult struct {
-	Summary     *string      `json:"summary,omitempty"`
-	Links       []ReportLink `json:"links,omitempty"`
-	PRURL       *string      `json:"prUrl,omitempty"`
-	Commit      *string      `json:"commit,omitempty"`
-	Source      string       `json:"source"`
-	PublishedAt time.Time    `json:"publishedAt"`
-}
+type PublishedResult = contract.PublishedResult
 
 // ResultSnapshot is PublishedResult's source for an accepted result that
 // pinned no publication.

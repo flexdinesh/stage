@@ -31,6 +31,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/release"
@@ -266,7 +267,7 @@ func insertWorker(t *testing.T, ctx context.Context, id int64, label string) {
 // withT3Setup installs a T3 connector backed by the local machine, keeping
 // an OpenCode connector already set.
 func withT3Setup(d *api.Deps, opts t3setup.Options) {
-	ports := machine.NewStorePorts(d.Store.OnMachine(db.LocalMachine), harness.MustRegistry(t3.Descriptor))
+	ports := storeports.New(d.Store.OnMachine(db.LocalMachine), harness.MustRegistry(t3.Descriptor))
 	opts.Settings, opts.Secrets, opts.Identity = ports.Settings(), ports.Secrets(), ports
 	opts.Logger = d.Logger
 	connectors := map[string]harness.Connector{t3.Kind: t3setup.NewConnector(t3setup.New(opts))}

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -343,7 +344,6 @@ func (s *Store) claimTx(ctx context.Context, tx store.Tx, t Task, caller *Sessio
 	return &res, nil
 }
 
-// ReportInput is an agent's (or a person's) report on an agent-run task.
 // ReportClosed is the report state that closes the task (ADR 0031): the
 // summary is the reason. It is not a task state.
 const ReportClosed TaskState = "closed"
@@ -352,30 +352,8 @@ const ReportClosed TaskState = "closed"
 // maps it to StateDone.
 const ReportCompleted TaskState = "completed"
 
-type ReportInput struct {
-	// State: done (on the wire "completed"), closed (ReportClosed), failed,
-	// or needs_input (a question for the user).
-	State    TaskState `json:"state"`
-	Summary  string    `json:"summary"`
-	Reason   string    `json:"reason"`
-	Branch   *string   `json:"branch"`
-	Worktree *string   `json:"worktree"`
-	PRURL    *string   `json:"prUrl"`
-	// Complete (done only, default true): also complete the task.
-	Complete  *bool  `json:"complete"`
-	RequestID string `json:"requestId"`
-	// Question and Options (needs_input only): what the agent asks and the
-	// answers it offers (free text is always accepted). omitempty keeps
-	// the digest of done and failed reports unchanged.
-	Question string   `json:"question,omitempty"`
-	Options  []string `json:"options,omitempty"`
-	// Reporter (any state), Commit and Links (done; ADR 0016 "Reporters,
-	// sessions and evidence"): who reports, and more evidence for the
-	// accepted result. Unverified. omitempty keeps older digests unchanged.
-	Reporter *Reporter    `json:"reporter,omitempty"`
-	Commit   *string      `json:"commit,omitempty"`
-	Links    []ReportLink `json:"links,omitempty"`
-}
+// ReportInput adds server validation and normalization to the wire format.
+type ReportInput contract.ReportInput
 
 // ReportResult is a report's outcome.
 type ReportResult struct {

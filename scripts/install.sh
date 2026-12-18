@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the latest stable Stage release for this user (docs/install.md):
-# the desktop app with its CLI/server, or with --headless the CLI/server
-# only. It finds the release, downloads the manifest, checksums.txt and
+# the desktop app with its CLI/server, the headless CLI/server, or the
+# worker CLI via install-worker.sh. Downloads the manifest, checksums.txt and
 # the one archive this machine needs into a temp dir, verifies its sha256,
 # then runs that release's own CLI, `stage install --from DIR`, which
 # verifies everything again and installs (locking, swap, links, desktop
@@ -32,6 +32,7 @@ usage() {
 Install Stage (https://github.com/flexdinesh/stage) for this user.
 
   sh install.sh [--headless] [--no-service] [--version X.Y.Z] [--cli-name NAME]
+  sh install-worker.sh [--version X.Y.Z] [--cli-name NAME]
 
   --headless       CLI/server only (remote machines; no desktop app)
   --no-service     headless: do not start the server as a per-user service
@@ -45,7 +46,10 @@ EOF
 MODE=desktop VERSION='' CLI_NAME='' NO_SERVICE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --headless) MODE=headless ;;
+    --headless | --worker)
+      [ "$MODE" = desktop ] || fail "choose one installation mode" "" 2
+      MODE=${1#--}
+      ;;
     --no-service) NO_SERVICE=1 ;;
     --version)
       [ $# -ge 2 ] || fail "--version needs a value" "" 2
@@ -67,6 +71,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$MODE" = worker ] && [ "$NO_SERVICE" = 1 ]; then
+  fail "--no-service applies only to a headless server" "" 2
+fi
 
 [ "$(id -u)" != 0 ] || fail "do not run the installer as root" "run it as the user who uses Stage; it installs into your home directory" 7
 [ -n "${HOME:-}" ] || fail "HOME is not set" "" 7
@@ -158,9 +165,11 @@ case "$VERSION" in
   *[!0-9a-z.-]* | '') fail "invalid version '$VERSION'" "use X.Y.Z" 2 ;;
 esac
 
-if [ "$MODE" = headless ]; then
-  ASSET="$ID-$VERSION-$OS-$ARCH.tar.gz"
-  MEMBER="$ID-$VERSION-$OS-$ARCH/stage"
+if [ "$MODE" != desktop ]; then
+  PREFIX=$ID
+  if [ "$MODE" = worker ]; then PREFIX=$ID-worker; fi
+  ASSET="$PREFIX-$VERSION-$OS-$ARCH.tar.gz"
+  MEMBER="$PREFIX-$VERSION-$OS-$ARCH/stage"
 elif [ "$OS" = linux ]; then
   ASSET="$ID-desktop-$VERSION-linux-$ARCH.tar.gz"
   MEMBER="bin/stage"
@@ -177,6 +186,8 @@ SUM=$(awk -v n="$ASSET" '$2 == n || $2 == "*" n { print $1 }' "$TMP/assets/check
 if [ -z "$SUM" ]; then
   if [ "$MODE" = desktop ]; then
     fail "Stage $VERSION has no desktop app for $OS-$ARCH" "install the CLI/server only: sh install.sh --headless" 7
+  elif [ "$MODE" = worker ]; then
+    fail "Stage $VERSION has no worker for $OS-$ARCH" "choose a release that includes Stage Worker" 7
   fi
   fail "Stage $VERSION has no build for $OS-$ARCH" "" 7
 fi
@@ -199,8 +210,7 @@ CLI="$TMP/cli/$MEMBER"
 [ -f "$CLI" ] && [ ! -L "$CLI" ] || fail "$MEMBER is not a regular file" "report it" 11
 chmod 755 "$CLI"
 
-set -- install --from "$TMP/assets"
-if [ "$MODE" = headless ]; then set -- "$@" --headless; else set -- "$@" --desktop; fi
+set -- install --from "$TMP/assets" "--$MODE"
 if [ -n "$CLI_NAME" ]; then set -- "$@" --cli-name "$CLI_NAME"; fi
 if [ "$NO_SERVICE" = 1 ]; then set -- "$@" --no-service; fi
 "$CLI" "$@"

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -141,6 +142,8 @@ func convertArg(a any) any {
 		return nil
 	}
 	switch a := a.(type) {
+	case store.Attribution:
+		return store.AttributionColumn(a)
 	case time.Time:
 		return pgTime(a)
 	case json.RawMessage:
@@ -186,6 +189,8 @@ func convertDests(dest []any) []any {
 
 func convertDest(d any) any {
 	switch d := d.(type) {
+	case *store.Attribution:
+		return (*store.AttributionColumn)(d)
 	case *time.Time:
 		return timeDest{d}
 	case **time.Time:

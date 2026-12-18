@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -43,12 +44,12 @@ type stubUpdater struct {
 	started []workerchan.UpdateRequest
 }
 
-func (u *stubUpdater) updater() *worker.Updater {
+func (u *stubUpdater) updater(mode string) *worker.Updater {
 	return &worker.Updater{
 		Build: func() workerchan.Build {
 			u.mu.Lock()
 			defer u.mu.Unlock()
-			return workerchan.Build{Identity: "stage-dev", Version: "0.0.0-dev.g" + u.commit[:12], Commit: u.commit, Channel: workerchan.ChannelDev, Mode: install.ModeHeadless, Updatable: true}
+			return workerchan.Build{Identity: "stage-dev", Version: "0.0.0-dev.g" + u.commit[:12], Commit: u.commit, Channel: workerchan.ChannelDev, Mode: mode, Updatable: true}
 		},
 		Start: func(_ context.Context, req workerchan.UpdateRequest) error {
 			u.mu.Lock()
@@ -65,11 +66,8 @@ func (u *stubUpdater) starts() []workerchan.UpdateRequest {
 	return append([]workerchan.UpdateRequest(nil), u.started...)
 }
 
-// TestWorkerUpdate: a dev worker behind main is recommended main's commit,
-// auto sends it once, a manual request may name an older commit of main
-// but not a branch commit, and the recorded result reaches the main
-// server.
-func TestWorkerUpdate(t *testing.T) {
+func startUpdateWorker(t *testing.T, mode string) (*mainServer, worker.Config, string, *stubUpdater) {
+	t.Helper()
 	short := isolate(t)
 	m := newMainWith(t, short, func(o *serve.Options) {
 		o.UpdateMain = updates.Build{Version: "0.0.0-dev.g111111111111", Commit: mainCommit}
@@ -90,12 +88,42 @@ func TestWorkerUpdate(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- worker.Run(runCtx, worker.RunOptions{ConfigPath: cfgPath, Logger: quiet(), MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, Updater: u.updater()})
+		done <- worker.Run(runCtx, worker.RunOptions{ConfigPath: cfgPath, Logger: quiet(), MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, Updater: u.updater(mode)})
 	}()
-	defer func() {
+	t.Cleanup(func() {
 		stop()
 		<-done
-	}()
+	})
+	return m, c, cfgPath, u
+}
+
+func TestCombinedWorkerRequiresManualMigration(t *testing.T) {
+	m, c, _, u := startUpdateWorker(t, install.ModeHeadless)
+	eventually(t, "legacy worker online", func() bool { return m.machine(c.MachineID).Online })
+	got := m.machine(c.MachineID)
+	if got.Build == nil || got.Build.Updatable || got.Update == nil || got.Update.Status != updates.StatusUnsupported || !strings.Contains(got.Update.Reason, "install-dev.sh --worker") {
+		t.Fatalf("build %+v update %+v", got.Build, got.Update)
+	}
+	for _, target := range []string{"", oldCommit} {
+		_, err := m.client().UpdateMachine(t.Context(), c.MachineID, target, false)
+		var apiErr *client.Error
+		if !errors.As(err, &apiErr) || apiErr.Status != 409 || apiErr.Code != workerchan.CodeUpdateUnavailable || apiErr.Msg != got.Update.Reason {
+			t.Fatalf("target %q: %v", target, err)
+		}
+	}
+	if len(u.starts()) != 0 {
+		t.Fatal("manual update reached the legacy worker")
+	}
+}
+
+// TestWorkerUpdate: a dev worker behind main is recommended main's commit,
+// auto sends it once, a manual request may name an older commit of main
+// but not a branch commit, and the recorded result reaches the main
+// server.
+func TestWorkerUpdate(t *testing.T) {
+	m, c, cfgPath, u := startUpdateWorker(t, install.ModeWorker)
+	ctx := context.Background()
+	cl := m.client()
 
 	var got client.Machine
 	eventually(t, "behind, notify", func() bool {

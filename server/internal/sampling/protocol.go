@@ -1,4 +1,6 @@
-package observe
+// Package sampling runs observation watches beside harness adapters on both
+// products. Only the Stage server plans watches and commits their records.
+package sampling
 
 import (
 	"time"
@@ -51,14 +53,14 @@ type Record struct {
 
 	// A bridge preserves its harness event time in ObservedAt. Stage knows
 	// when it received the push and uses that time for ordering snapshots.
-	capturedAt time.Time
+	CapturedAt time.Time `json:"-"`
 }
 
-func (r Record) captureTime() time.Time {
-	if r.capturedAt.IsZero() {
+func (r Record) CaptureTime() time.Time {
+	if r.CapturedAt.IsZero() {
 		return r.ObservedAt
 	}
-	return r.capturedAt
+	return r.CapturedAt
 }
 
 type Gap struct {

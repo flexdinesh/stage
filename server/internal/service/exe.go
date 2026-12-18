@@ -12,11 +12,11 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
-	"github.com/flexdinesh/stage/server/internal/db/schema"
 )
 
 // BuildInfo is `stage version --json`.
 type BuildInfo struct {
+	Product      string `json:"product"`
 	Identity     string `json:"identity"`
 	Version      string `json:"version"`
 	Commit       string `json:"commit"`
@@ -24,22 +24,35 @@ type BuildInfo struct {
 	ServiceLabel string `json:"serviceLabel"`
 	ServiceUnit  string `json:"serviceUnit"`
 	// Schema is the highest database schema this binary knows.
-	Schema int64 `json:"schema"`
+	Schema int64 `json:"schema,omitempty"`
 	// Engines are the storage engines built in: sqlite, plus postgres
 	// with the postgres build tag (the Docker image).
-	Engines []string `json:"engines"`
+	Engines []string `json:"engines,omitempty"`
 	// Build is the release build stamp (buildinfo.Stamp), absent when
 	// unstamped.
 	Build string `json:"build,omitempty"`
 }
 
-// ThisBuild describes this binary.
-func ThisBuild() BuildInfo {
-	return BuildInfo{
-		Identity: buildinfo.Identity, Version: buildinfo.Version, Commit: buildinfo.Revision(),
-		APIVersion: buildinfo.APIVersion, ServiceLabel: buildinfo.Label(), ServiceUnit: UnitName(),
-		Schema: schema.MaxVersion(), Engines: config.Engines(), Build: buildinfo.Stamp,
+// Product identifies the binary that can run this role's service.
+func (r Role) Product() string {
+	if r == RoleWorker {
+		return "worker"
 	}
+	return "stage"
+}
+
+// ThisBuild describes the executable. The Stage entry point supplies its
+// schema version so the worker never links the database migration catalog.
+func ThisBuild(role Role, schema int64) BuildInfo {
+	b := BuildInfo{
+		Product: role.Product(), Identity: buildinfo.Identity, Version: buildinfo.Version, Commit: buildinfo.Revision(),
+		APIVersion: buildinfo.APIVersion, ServiceLabel: LabelFor(role), ServiceUnit: UnitNameFor(role),
+		Build: buildinfo.Stamp,
+	}
+	if role == RoleServer {
+		b.Schema, b.Engines = schema, config.Engines()
+	}
+	return b
 }
 
 // SelfPath is this binary's path to record in a definition: the absolute

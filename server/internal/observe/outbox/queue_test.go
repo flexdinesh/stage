@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
-	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -28,9 +28,9 @@ func openQueue(t *testing.T, dir, identity string, limits Limits) *Queue {
 	return q
 }
 
-func sample(session, state string, second int) observe.Record {
+func sample(session, state string, second int) sampling.Record {
 	at := time.Date(2026, 11, 26, 9, 0, second, 0, time.UTC)
-	return observe.Record{
+	return sampling.Record{
 		ConnectionID: 1, ExternalSessionID: session, ObservedAt: at,
 		Observation: &execution.Observation{
 			Session: execution.SessionRef{ConnectionID: 1, ExternalSessionID: session},
@@ -40,7 +40,7 @@ func sample(session, state string, second int) observe.Record {
 	}
 }
 
-func enqueue(t *testing.T, q *Queue, records ...observe.Record) {
+func enqueue(t *testing.T, q *Queue, records ...sampling.Record) {
 	t.Helper()
 	for _, record := range records {
 		if err := q.Enqueue(record); err != nil {
@@ -49,7 +49,7 @@ func enqueue(t *testing.T, q *Queue, records ...observe.Record) {
 	}
 }
 
-func seal(t *testing.T, q *Queue) observe.Batch {
+func seal(t *testing.T, q *Queue) sampling.Batch {
 	t.Helper()
 	b, err := q.Seal()
 	if err != nil {
@@ -65,7 +65,7 @@ func ack(t *testing.T, q *Queue, cursor int64) {
 	}
 }
 
-func checkSamples(t *testing.T, batch observe.Batch, first int64, want ...observe.Record) {
+func checkSamples(t *testing.T, batch sampling.Batch, first int64, want ...sampling.Record) {
 	t.Helper()
 	if len(batch.Records) != len(want) {
 		t.Fatalf("sealed %d records, want %d", len(batch.Records), len(want))
@@ -219,7 +219,7 @@ func TestOverflowPreservesProtectedRecordsAndReportsDurableGap(t *testing.T) {
 	first := seal(t, q)
 	checkSamples(t, first, 1, need, resumed)
 	ack(t, q, first.Cursor)
-	gap := gapRecord(&observe.Gap{From: droppedA.ObservedAt, To: droppedB.ObservedAt, Count: 2})
+	gap := gapRecord(&sampling.Gap{From: droppedA.ObservedAt, To: droppedB.ObservedAt, Count: 2})
 	second := seal(t, q)
 	checkSamples(t, second, 3, gap, done)
 	q = openQueue(t, dir, joined, limits)
@@ -238,7 +238,7 @@ func TestOverflowReclaimsSnapshotsBeforeProtectedTransitions(t *testing.T) {
 	enqueue(t, q, a, b, need, done)
 	checkSamples(t, seal(t, q), 1, b, need, done)
 	ack(t, q, 3)
-	gap := gapRecord(&observe.Gap{From: a.ObservedAt, To: a.ObservedAt, Count: 1})
+	gap := gapRecord(&sampling.Gap{From: a.ObservedAt, To: a.ObservedAt, Count: 1})
 	checkSamples(t, seal(t, q), 4, gap)
 }
 
@@ -252,13 +252,13 @@ func TestNewLossCannotMutateSealedGap(t *testing.T) {
 	enqueue(t, q, first, second)
 	checkSamples(t, seal(t, q), 1, first)
 	ack(t, q, 1)
-	firstGap := gapRecord(&observe.Gap{From: second.ObservedAt, To: second.ObservedAt, Count: 1})
+	firstGap := gapRecord(&sampling.Gap{From: second.ObservedAt, To: second.ObservedAt, Count: 1})
 	checkSamples(t, seal(t, q), 2, firstGap)
 	enqueue(t, q, third)
 	q = openQueue(t, dir, joined, limits)
 	checkSamples(t, seal(t, q), 2, firstGap)
 	ack(t, q, 2)
-	checkSamples(t, seal(t, q), 3, gapRecord(&observe.Gap{From: third.ObservedAt, To: third.ObservedAt, Count: 1}))
+	checkSamples(t, seal(t, q), 3, gapRecord(&sampling.Gap{From: third.ObservedAt, To: third.ObservedAt, Count: 1}))
 }
 
 func TestBatchAndHardByteLimits(t *testing.T) {
@@ -273,7 +273,7 @@ func TestBatchAndHardByteLimits(t *testing.T) {
 		checkSize(t, dir, limits.MaxBytes)
 		batch := seal(t, q)
 		checkSamples(t, batch, 1, long)
-		wire := encode(t, workerchan.Envelope{ID: "w1", Kind: observe.KindBatch, Body: encode(t, batch)})
+		wire := encode(t, workerchan.Envelope{ID: "w1", Kind: sampling.KindBatch, Body: encode(t, batch)})
 		if len(wire) <= limits.BatchBytes || len(wire) > workerchan.MaxPostBytes {
 			t.Fatalf("oversized record envelope = %d bytes", len(wire))
 		}
@@ -303,7 +303,7 @@ func TestBatchAndHardByteLimits(t *testing.T) {
 		enqueue(t, q, good, long)
 		checkSize(t, dir, limits.MaxBytes)
 		q = openQueue(t, dir, joined, limits)
-		gap := gapRecord(&observe.Gap{From: long.ObservedAt, To: long.ObservedAt, Count: 1})
+		gap := gapRecord(&sampling.Gap{From: long.ObservedAt, To: long.ObservedAt, Count: 1})
 		checkSamples(t, seal(t, q), 1, gap, good)
 		checkSize(t, dir, limits.MaxBytes)
 	})
@@ -312,7 +312,7 @@ func TestBatchAndHardByteLimits(t *testing.T) {
 		long := sample("a", "done", 1)
 		long.Observation.Title = strings.Repeat("\x01", workerchan.MaxPostBytes/6+1)
 		enqueue(t, q, long)
-		gap := gapRecord(&observe.Gap{From: long.ObservedAt, To: long.ObservedAt, Count: 1})
+		gap := gapRecord(&sampling.Gap{From: long.ObservedAt, To: long.ObservedAt, Count: 1})
 		checkSamples(t, seal(t, q), 1, gap)
 	})
 }

@@ -1,31 +1,13 @@
 // Host-managed connection UI (desktop): the connection screen shown until the
 // active Stage server first answers, the banner for later trouble, and the
-// desktop app's lines and controls in Settings > General > Info (background
-// and app login startup, this machine as a worker of another server: state,
-// leave). A host
-// without `platform.host` (the browser) renders none of it.
+// desktop app's login startup settings in Settings > General > Info.
+// Hosts without `platform.host` (the browser) render none of it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
 import { keys } from "../api/queries.ts";
-import {
-  ACTION_LABEL,
-  activeWorker,
-  canRestartWorker,
-  gateView,
-  leavePrompt,
-  primaryAction,
-  stepNote,
-  stepStatus,
-  visibleSteps,
-  workerBanner,
-  workerHeadline,
-  workerLine,
-  workerTone,
-  type HostAction,
-} from "../lib/host.ts";
+import { ACTION_LABEL, gateView, primaryAction, stepNote, stepStatus, visibleSteps, type HostAction } from "../lib/host.ts";
 import { useHostState } from "../lib/hostState.ts";
-import type { HostServices, HostState, HostWorker, HostWorkerControl, LoginStartup } from "../platform/index.ts";
+import type { HostServices, HostState, LoginStartup } from "../platform/index.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { Step, Steps } from "./Steps.tsx";
 import { DesktopAccessGate } from "./DesktopAccess.tsx";
@@ -35,16 +17,12 @@ import {
   Button,
   Checkbox,
   ChoiceRow,
-  ConfirmInline,
   ErrorText,
   Hint,
-  Marker,
   PageHeader,
   Panel,
   Row,
   RowList,
-  buttonClass,
-  cx,
   CommandBox,
   CopyButton,
 } from "./ui.tsx";
@@ -93,7 +71,6 @@ export function HostGate({ children }: { children: ReactNode }) {
     return children;
   }
   if (view === "blank") return <div className="min-h-dvh bg-bg" aria-busy="true" />;
-  if (state.phase === "worker" && state.worker !== null) return <WorkerScreen state={state} worker={state.worker} host={host} />;
   return <ConnectionScreen state={state} host={host} />;
 }
 
@@ -232,159 +209,6 @@ export function ConnectionScreen({ state, host }: { state: HostState; host: Host
   );
 }
 
-/**
- * This machine's target while it is a worker of a remote: its own server is off. Offers Leave, which brings this
- * machine's server back. Saved servers can be opened without leaving the worker.
- */
-function WorkerScreen({ state, worker, host }: { state: HostState; worker: HostWorker; host: HostServices }) {
-  const [leaving, setLeaving] = useState(false);
-  const control = host.worker;
-  return (
-    <main className="min-h-dvh bg-bg text-fg">
-      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-3.5 px-4 pt-[max(2.5rem,14vh)] pb-12">
-        <BrandMark />
-        <div className="mt-6" aria-live="polite">
-          <PageHeader title={state.title} meta={state.message} />
-        </div>
-        <Panel title="This machine" meta={state.app.identity} flush>
-          <WorkerRow worker={worker} className="px-3 py-2.5" />
-        </Panel>
-        {control === undefined ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="danger" disabled={leaving} onClick={() => setLeaving(true)}>
-              Leave and use this machine
-            </Button>
-          </div>
-        )}
-        {leaving && control !== undefined ? <LeaveConfirm worker={worker} control={control} onThisMachine onCancel={() => setLeaving(false)} /> : null}
-        <ServerSwitchButton />
-      </div>
-    </main>
-  );
-}
-
-// ---- Worker ----
-
-/** The worker's marker, server and status line, its main server's URL and message; actions on their own row. */
-function WorkerRow({ worker, actions, className }: { worker: HostWorker; actions?: ReactNode; className?: string }) {
-  return (
-    <div className={cx("flex flex-col gap-2", className)}>
-      <div className="flex items-start gap-3">
-        <span className="flex h-6 items-center">
-          <Marker tone={workerTone(worker.status)} />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="min-w-0 truncate text-body font-medium text-fg">Worker of {worker.serverName}</span>
-          <p className="font-mono text-meta text-muted">
-            <span className="tabular">{workerLine(worker)}</span>
-          </p>
-          <p className="font-mono text-meta text-muted [overflow-wrap:anywhere]">{worker.url}</p>
-          {worker.message === "" ? null : <p className="mt-1 text-small text-muted [overflow-wrap:anywhere]">{worker.message}</p>}
-        </div>
-      </div>
-      {actions === undefined ? null : <div className="flex flex-wrap items-center gap-1.5 pl-[18px]">{actions}</div>}
-    </div>
-  );
-}
-
-/**
- * The inline confirm before leaving (as removing a machine). After a failed leave (the server is unreachable) it
- * offers to forget the worker on this machine only.
- */
-function LeaveConfirm({
-  worker,
-  control,
-  onCancel,
-  onThisMachine = false,
-}: {
-  worker: HostWorker;
-  control: HostWorkerControl;
-  onCancel: () => void;
-  onThisMachine?: boolean;
-}) {
-  const [busy, setBusy] = useState<"server" | "local" | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const leave = (local: boolean) => {
-    setBusy(local ? "local" : "server");
-    setError(null);
-    control
-      .leave({ local })
-      .catch((err: unknown) => setError(err))
-      .finally(() => setBusy(null));
-  };
-  const [question, detail] = leavePrompt(worker, onThisMachine);
-  return (
-    <ConfirmInline
-      danger
-      confirmLabel={`Leave ${worker.serverName}`}
-      busy={busy === "server"}
-      disabled={busy !== null}
-      onConfirm={() => leave(false)}
-      onCancel={onCancel}
-      error={error}
-      alternative={
-        error === null ? null : (
-          <Button small busy={busy === "local"} disabled={busy !== null} onClick={() => leave(true)}>
-            Forget it on this machine only
-          </Button>
-        )
-      }
-    >
-      <p className="font-medium">{question}</p>
-      <p className="mt-1">{detail}</p>
-    </ConfirmInline>
-  );
-}
-
-/** Restart worker as a small button with its own busy state and error. */
-function useRestartWorker(control: HostWorkerControl | undefined) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const restart = () => {
-    if (control === undefined) return;
-    setBusy(true);
-    setError(null);
-    control
-      .restart()
-      .catch((err: unknown) => setError(err))
-      .finally(() => setBusy(false));
-  };
-  return { busy, error, restart };
-}
-
-/**
- * Info: this machine as a worker of another server (desktop apps are expected to be the main machine; joining is not
- * offered in the UI), with Restart and Leave.
- */
-function JoinedWorker({ worker, control }: { worker: HostWorker; control: HostWorkerControl }) {
-  const [leaving, setLeaving] = useState(false);
-  const restart = useRestartWorker(control);
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="border-y border-line">
-        <WorkerRow
-          worker={worker}
-          className="py-2.5"
-          actions={
-            <>
-              {canRestartWorker(worker) ? (
-                <Button small busy={restart.busy} onClick={restart.restart}>
-                  Restart worker
-                </Button>
-              ) : null}
-              <Button small variant="danger" disabled={leaving} onClick={() => setLeaving(true)}>
-                Leave
-              </Button>
-            </>
-          }
-        />
-      </div>
-      <ErrorText error={restart.error} />
-      {leaving ? <LeaveConfirm worker={worker} control={control} onCancel={() => setLeaving(false)} /> : null}
-    </div>
-  );
-}
-
 // ---- Banner (after the app first ran) ----
 
 /** Connection trouble and server notes above the page while the app stays usable. */
@@ -448,12 +272,6 @@ export function HostBanner() {
     );
   }
 
-  const worker = activeWorker(state);
-  const bannerTone = workerBanner(worker);
-  if (state.phase === "ready" && worker !== null && bannerTone !== null) {
-    items.push(<WorkerAlert key="worker" worker={worker} tone={bannerTone} control={host.worker} />);
-  }
-
   const skewKey = `skew:${state.server?.version ?? ""}`;
   if (state.phase === "ready" && !remote && state.versionSkew && !state.foreground && !dismissed.has(skewKey)) {
     items.push(
@@ -482,35 +300,6 @@ export function HostBanner() {
       {items}
       <ErrorText error={actionError} />
     </div>
-  );
-}
-
-/** The active server's worker in trouble: what happened, its fix, and Restart worker when that helps. */
-function WorkerAlert({ worker, tone, control }: { worker: HostWorker; tone: "plain" | "bad"; control: HostWorkerControl | undefined }) {
-  const restart = useRestartWorker(control);
-  return (
-    <>
-      <Alert
-        tone={tone}
-        actions={
-          <>
-            {control !== undefined && canRestartWorker(worker) ? (
-              <Button small busy={restart.busy} onClick={restart.restart}>
-                Restart worker
-              </Button>
-            ) : null}
-            <Link to="/settings" className={buttonClass("ghost", true)}>
-              Settings
-            </Link>
-          </>
-        }
-      >
-        <span className="font-medium">{workerHeadline(worker)}</span>
-        {worker.message === "" ? null : <span> {worker.message}</span>}
-        {worker.fix === "" ? null : <span className="block text-meta">{worker.fix}</span>}
-      </Alert>
-      <ErrorText error={restart.error} />
-    </>
   );
 }
 
@@ -551,36 +340,22 @@ export function useDesktopInfo(): DesktopInfo | null {
   };
 }
 
-/**
- * The desktop app's controls in Info: Run Stage in the background at login (this machine's service, the worker's
- * while it is one; not for a remote, nor in a development run), Open the app at login, and this machine's worker when
- * it joined another server.
- */
+/** Login settings for the desktop app and, when local, the server service. */
 export function DesktopControls() {
   const { host } = usePlatform();
   const state = useHostState();
   if (host === undefined || state === null) return null;
   const remote = state.target.kind === "remote";
-  const worker = state.worker;
   return (
     <>
-      {state.dev || (remote && worker === null) ? null : (
-        <LoginStartupRow
-          setting={host.backgroundAtLogin}
-          // Per role, so joining or leaving reads the other service's setting.
-          queryKey={[...keys.host.backgroundAtLogin, worker === null ? "server" : "worker"]}
-          detail={worker === null ? "this machine's server" : "the worker"}
-        >
+      {state.dev || remote ? null : (
+        <LoginStartupRow setting={host.backgroundAtLogin} queryKey={keys.host.backgroundAtLogin} detail="this machine's server">
           Run Stage in the background at login
         </LoginStartupRow>
       )}
       <LoginStartupRow setting={host.openAppAtLogin} queryKey={keys.host.openAppAtLogin} detail="opens hidden">
         Open the app at login
       </LoginStartupRow>
-      {host.worker === undefined || worker === null ? null : (
-        // Keyed by the join, so a confirm left open never carries over to a later join.
-        <JoinedWorker key={`${worker.url} ${worker.machineId}`} worker={worker} control={host.worker} />
-      )}
     </>
   );
 }

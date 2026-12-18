@@ -27,7 +27,7 @@ func runWorkspaces(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		if len(c.pos) != 0 || connection <= 0 {
-			return usagef("workspaces sources: want --connection ID")
+			return Usagef("workspaces sources: want --connection ID")
 		}
 		res, err := c.ops().ListWorkspaceSources(ctx, agenttools.WorkspaceSourcesArgs{ConnectionID: connection})
 		if err != nil {
@@ -71,7 +71,7 @@ func runWorkspaces(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		if len(c.pos) != 0 || connection <= 0 || strings.TrimSpace(source) == "" {
-			return usagef("workspaces add: want --connection ID --source S")
+			return Usagef("workspaces add: want --connection ID --source S")
 		}
 		if input == "-" {
 			body, err := io.ReadAll(env.Stdin)
@@ -82,7 +82,7 @@ func runWorkspaces(ctx context.Context, env Env, args []string) error {
 		}
 		var fields map[string]any
 		if !strings.HasPrefix(strings.TrimSpace(input), "{") || json.Unmarshal([]byte(input), &fields) != nil {
-			return usagef("workspaces add: --input must be a JSON object")
+			return Usagef("workspaces add: --input must be a JSON object")
 		}
 		projectID := int64Flag(c, "project", project)
 		if requestID == "" {

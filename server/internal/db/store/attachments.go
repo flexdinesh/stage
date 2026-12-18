@@ -3,15 +3,11 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// Attachment is an image's metadata (bytes via AttachmentData).
-type Attachment struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	MimeType  string `json:"mimeType"`
-	SizeBytes int    `json:"sizeBytes"`
-}
+type Attachment = contract.Attachment
 
 // AttachmentData is an image with its bytes.
 type AttachmentData struct {

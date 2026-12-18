@@ -19,19 +19,12 @@ export interface DesktopNative {
   copyText(text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   openApp(url: string): Promise<void>;
-  /** This machine's service's login startup (the worker service while it is a worker). */
+  /** This machine's Stage service login startup. */
   backgroundAtLogin(): Promise<boolean>;
   setBackgroundAtLogin(enabled: boolean): Promise<void>;
   /** The app's login item. */
   appAtLogin(): Promise<boolean>;
   setAppAtLogin(enabled: boolean): Promise<void>;
-}
-
-/** The Go side's worker calls (desktop/app/launch/worker.go), as the host adapter uses them. */
-export interface NativeWorker {
-  joinWorker(link: string): Promise<void>;
-  leaveWorker(local: boolean): Promise<void>;
-  restartWorker(): Promise<void>;
 }
 
 /** The Go side's server list and switching (desktop/app/servers.go), as the host adapter uses it. */
@@ -93,5 +86,4 @@ export const INITIAL_STATE: HostState = {
   serverEpoch: 0,
   busy: false,
   dev: false,
-  worker: null,
 };

@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // ---- projects, groups, connections, machines, harnesses, preferences ----
@@ -27,7 +27,7 @@ type ProjectIDArgs struct {
 	ID int64 `json:"id" jsonschema:"Stage project id (a merged id resolves)"`
 }
 
-func (o *Ops) GetProject(ctx context.Context, a ProjectIDArgs) (db.ProjectSummary, error) {
+func (o *Ops) GetProject(ctx context.Context, a ProjectIDArgs) (contract.ProjectSummary, error) {
 	return o.Client.ProjectSummary(ctx, a.ID)
 }
 
@@ -38,13 +38,13 @@ type ListProjectGroupsArgs struct {
 
 // ProjectGroupsOut is list_project_groups.
 type ProjectGroupsOut struct {
-	Groups []db.ProjectGroupSummary `json:"groups"`
+	Groups []contract.ProjectGroupSummary `json:"groups"`
 }
 
 func (o *Ops) ListProjectGroups(ctx context.Context, a ListProjectGroupsArgs) (ProjectGroupsOut, error) {
 	gs, err := o.Client.ProjectGroups(ctx, a.Archived)
 	if gs == nil {
-		gs = []db.ProjectGroupSummary{}
+		gs = []contract.ProjectGroupSummary{}
 	}
 	return ProjectGroupsOut{Groups: gs}, err
 }
@@ -54,19 +54,19 @@ type ProjectGroupIDArgs struct {
 	ID int64 `json:"id" jsonschema:"project group id (a project id or legacy alias)"`
 }
 
-func (o *Ops) GetProjectGroup(ctx context.Context, a ProjectGroupIDArgs) (db.ProjectGroupSummary, error) {
+func (o *Ops) GetProjectGroup(ctx context.Context, a ProjectGroupIDArgs) (contract.ProjectGroupSummary, error) {
 	return o.Client.ProjectGroup(ctx, a.ID)
 }
 
 // ConnectionsOut is list_connections.
 type ConnectionsOut struct {
-	Connections []db.HarnessConnection `json:"connections"`
+	Connections []contract.HarnessConnection `json:"connections"`
 }
 
 func (o *Ops) ListConnections(ctx context.Context, _ struct{}) (ConnectionsOut, error) {
 	cs, err := o.Client.Connections(ctx)
 	if cs == nil {
-		cs = []db.HarnessConnection{}
+		cs = []contract.HarnessConnection{}
 	}
 	return ConnectionsOut{Connections: cs}, err
 }

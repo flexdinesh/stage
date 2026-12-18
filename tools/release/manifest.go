@@ -57,13 +57,14 @@ type MacOSReq struct {
 }
 
 type LinuxReq struct {
-	Libc           string   `json:"libc"`
-	DesktopDepends []string `json:"desktopDepends"`
+	Libc           string   `json:"libc,omitempty"`
+	DesktopDepends []string `json:"desktopDepends,omitempty"`
 }
 
 // Artifact kinds and formats.
 const (
 	KindCLI       = "cli"
+	KindWorker    = "worker"
 	KindDesktop   = "desktop"
 	KindInstaller = "installer"
 
@@ -88,7 +89,7 @@ type Artifact struct {
 	Arch   string `json:"arch,omitempty"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
-	// CLI is the stage CLI/server inside the artifact: its path in the
+	// CLI is the stage CLI/server or worker inside the artifact: its path in the
 	// archive, or its installed path for a system package.
 	CLI *Binary `json:"cli,omitempty"`
 }

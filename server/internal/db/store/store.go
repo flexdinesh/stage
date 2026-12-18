@@ -8,10 +8,12 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // ErrNotFound: the row does not exist. db.ErrNotFound is this value.
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = contract.ErrNotFound
 
 // Engine is one storage engine (SQLite today; Postgres in Docker builds).
 type Engine interface {

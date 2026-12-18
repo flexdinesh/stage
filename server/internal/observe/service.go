@@ -11,6 +11,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -50,7 +51,7 @@ type Service struct {
 	watchSeeded   sync.Map // connection IDs with a successful first observation pass
 	started       time.Time
 	kick          chan struct{}
-	runner        atomic.Pointer[Runner]
+	runner        atomic.Pointer[sampling.Runner]
 	workers       WatchTransport
 	resamples     sync.Map // machine ID to a resample request counter
 

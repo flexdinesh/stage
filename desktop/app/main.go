@@ -196,14 +196,7 @@ func setup(h *host) bool {
 		},
 		// Every ready (first start, recovery, a new server) reconnects
 		// that server's notification stream too.
-		OnServer: func(t target.Target) {
-			if t.Remote() || h.l.Worker() == nil {
-				h.alerts.Connect(t)
-			}
-		},
-		// Joining or leaving as a worker drops or restores this machine's
-		// own notification stream.
-		OnWorker: func(bool) { h.listChanged() },
+		OnServer: h.alerts.Connect,
 		CheckSession: func(ctx context.Context, t target.Target) error {
 			if sessions == nil {
 				return nil

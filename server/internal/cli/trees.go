@@ -72,7 +72,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		if strings.TrimSpace(a.Title) == "" || len(c.pos) == 0 {
-			return usagef("tree new: want --title and task ids (ID or ID:NEED,NEED)")
+			return Usagef("tree new: want --title and task ids (ID or ID:NEED,NEED)")
 		}
 		for _, p := range c.pos {
 			m, err := treeMember(p)
@@ -93,7 +93,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		if len(c.pos) != 2 {
-			return usagef("tree add: want TREE_ID TASK_ID")
+			return Usagef("tree add: want TREE_ID TASK_ID")
 		}
 		tree, err := parseID(c.pos[0])
 		if err != nil {
@@ -128,7 +128,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Removed task %d from tree %d", res.TaskID, res.TreeID) })
+		return c.out(res, func(w io.Writer) { Success(w, "Removed task %d from tree %d", res.TaskID, res.TreeID) })
 	case "edit", "update":
 		var title, runBy, review string
 		c.fs.StringVar(&title, "title", "", "tree title")
@@ -182,7 +182,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 			a.MachineID = &m
 		}
 		if a.MachineID == nil && a.Harness == nil && a.Model == nil && a.Effort == nil {
-			return usagef("tree target: want --machine, --harness, --model or --effort")
+			return Usagef("tree target: want --machine, --harness, --model or --effort")
 		}
 		res, err := c.ops().SetTreeTarget(ctx, a)
 		if err != nil {
@@ -241,7 +241,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		}
 		return printTreeOut(res)
 	case "done":
-		return usagef("tree done was removed: finish a tree with `tree complete ID` or `tree close ID --reason TEXT`")
+		return Usagef("tree done was removed: finish a tree with `tree complete ID` or `tree close ID --reason TEXT`")
 	case "rm-tree":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -254,7 +254,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Deleted tree %d and its tasks", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Deleted tree %d and its tasks", id) })
 	case "dissolve":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -267,7 +267,7 @@ func runTree(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Dissolved tree %d: its tasks are standalone, the tree is archived", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Dissolved tree %d: its tasks are standalone, the tree is archived", id) })
 	}
 	return missingf("tree %s: unknown", v)
 }
@@ -292,7 +292,7 @@ func treeTargetMachine(ctx context.Context, c *cmd, v string) (int64, error) {
 	case 1:
 		return found[0], nil
 	case 0:
-		return 0, usagef("tree target: no machine %q (stage machine ls)", v)
+		return 0, Usagef("tree target: no machine %q (stage machine ls)", v)
 	}
-	return 0, usagef("tree target: %d machines are labeled %q: pass its id", len(found), v)
+	return 0, Usagef("tree target: %d machines are labeled %q: pass its id", len(found), v)
 }

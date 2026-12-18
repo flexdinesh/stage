@@ -20,6 +20,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 )
 
 var testDB dbtest.DB
@@ -27,7 +28,7 @@ var testDB dbtest.DB
 type env struct {
 	f     *claudetest.Fake
 	store *db.Store
-	ports machine.StorePorts
+	ports storeports.Ports
 	local *machine.Local
 	opts  claudecodesetup.Options
 }
@@ -38,7 +39,7 @@ func newEnv(t *testing.T) *env {
 	store := db.NewStore(testDB.Reset(t))
 	reg := harness.MustRegistry(claudecode.Descriptor)
 	e := &env{
-		f: f, store: store, ports: machine.NewStorePorts(store.OnMachine(db.LocalMachine), reg),
+		f: f, store: store, ports: storeports.New(store.OnMachine(db.LocalMachine), reg),
 		local: machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileDesktop, LocalProcesses: true}, nil),
 		// The fake is found by its path; nothing on PATH is named claude.
 		opts: claudecodesetup.Options{Home: f.Home, Environ: f.Environ(), LookPath: func(p string) (string, error) {

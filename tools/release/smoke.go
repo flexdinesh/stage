@@ -18,7 +18,7 @@ import (
 
 // smokeTest runs what this machine can run natively: the headless CLI
 // (version, then `serve` on a temp socket with isolated dirs: health and
-// the embedded web UI) and the desktop app's selfcheck, which resolves its
+// the embedded web UI), the unjoined worker and the desktop selfcheck, which resolves its
 // bundled CLI the way the launcher does. Other targets are cross-built
 // and reported as not run.
 func smokeTest(dir string, m *Manifest) ([]string, error) {
@@ -37,7 +37,7 @@ func smokeTest(dir string, m *Manifest) ([]string, error) {
 		}
 		var err error
 		switch a.Kind {
-		case KindCLI:
+		case KindCLI, KindWorker:
 			err = smokeCLI(filepath.Join(dir, a.Name), a, b, m.Compatibility.APIVersion)
 		case KindDesktop:
 			err = smokeDesktop(filepath.Join(dir, a.Name), a, b)
@@ -54,7 +54,7 @@ func smokeTest(dir string, m *Manifest) ([]string, error) {
 	}
 	for _, a := range m.Artifacts {
 		switch {
-		case ran[a.Name] || (a.Kind != KindCLI && a.Kind != KindDesktop) || a.Format == FormatPNG:
+		case ran[a.Name] || (a.Kind != KindCLI && a.Kind != KindWorker && a.Kind != KindDesktop) || a.Format == FormatPNG:
 		case a.Format == FormatTarGz:
 			lines = append(lines, "not run    "+a.Name+" (cross-built: not native to this machine)")
 		default:
@@ -120,7 +120,7 @@ func smokeCLI(archivePath string, a Artifact, b build, api int) error {
 	if err != nil {
 		return err
 	}
-	if err := v.check(b); err != nil {
+	if err := v.check(b, a.Kind); err != nil {
 		return err
 	}
 	if v.APIVersion != api {
@@ -132,6 +132,9 @@ func smokeCLI(archivePath string, a Artifact, b build, api int) error {
 		return err
 	}
 	defer os.RemoveAll(run)
+	if a.Kind == KindWorker {
+		return smokeWorker(bin, isolatedEnv(root, run))
+	}
 	sock := filepath.Join(run, "s.sock")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -200,6 +203,32 @@ func smokeCLI(archivePath string, a Artifact, b build, api int) error {
 	return nil
 }
 
+// An unpaired worker in an empty home has no config, contacts no server
+// and reports exit 4. Exercise its own CLI without joining a real machine.
+func smokeWorker(bin string, env []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "worker", "status", "--json")
+	cmd.Env = env
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 4 {
+		return fmt.Errorf("worker status: want exit 4, got %v", err)
+	}
+	var report struct {
+		Config struct {
+			Joined *bool `json:"joined"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(out, &report); err != nil {
+		return fmt.Errorf("worker status: %w", err)
+	}
+	if report.Config.Joined == nil || *report.Config.Joined {
+		return errors.New("worker status: expected an unjoined worker")
+	}
+	return nil
+}
+
 // selfcheck is the desktop app's STAGE_DESKTOP_SELFCHECK report.
 type selfcheck struct {
 	Identity   string     `json:"identity"`
@@ -249,8 +278,8 @@ func smokeDesktop(archivePath string, a Artifact, b build) error {
 	if gotCLI != wantCLI {
 		return fmt.Errorf("the app resolves its CLI at %s, want %s", r.CLI, wantCLI)
 	}
-	if r.Identity != b.Identity || r.Version != b.Version || r.Build != stampFor(b) {
+	if r.Identity != b.Identity || r.Version != b.Version || r.Build != stampFor(b, KindDesktop) {
 		return fmt.Errorf("the app reports %s %s %q", r.Identity, r.Version, r.Build)
 	}
-	return r.CLIVersion.check(b)
+	return r.CLIVersion.check(b, KindCLI)
 }

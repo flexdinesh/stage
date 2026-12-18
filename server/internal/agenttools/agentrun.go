@@ -9,7 +9,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agentctx"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // Agent-run tasks and trees (ADR 0016): an agent claims work, runs it
@@ -17,7 +17,7 @@ import (
 // every write and is recorded on the claim.
 
 // ReporterArg is who you are, free-form (ADR 0016 "Reporters, sessions and
-// evidence"). Field order matches db.Reporter.
+// evidence"). Field order matches contract.Reporter.
 type ReporterArg struct {
 	Label   string `json:"label,omitempty" jsonschema:"what to call you, e.g. your session or chat title (up to 200 bytes)"`
 	Harness string `json:"harness,omitempty" jsonschema:"your harness or app by name (up to 100 bytes)"`
@@ -190,11 +190,11 @@ func (o *Ops) ReportTask(ctx context.Context, a ReportTaskArgs) (client.TaskRepo
 	if err != nil {
 		return client.TaskReport{}, err
 	}
-	var links []db.ReportLink
+	var links []contract.ReportLink
 	for _, l := range a.Links {
-		links = append(links, db.ReportLink(l))
+		links = append(links, contract.ReportLink(l))
 	}
-	return o.Client.ReportTask(ctx, a.TaskID, db.ReportInput{State: db.TaskState(a.State), Summary: a.Summary, Reason: a.Reason,
+	return o.Client.ReportTask(ctx, a.TaskID, contract.ReportInput{State: contract.TaskState(a.State), Summary: a.Summary, Reason: a.Reason,
 		Branch: a.Branch, Worktree: a.Worktree, PRURL: a.PRURL, Commit: a.Commit, Links: links, Reporter: reporter,
 		Complete: a.Complete, RequestID: a.RequestID, Question: a.Question, Options: a.Options}, c.Session)
 }
@@ -236,5 +236,5 @@ func (o *Ops) DiscardRun(ctx context.Context, a DiscardRunArgs) (client.TaskDisc
 		attempt = t.LaunchAttempt
 	}
 	stop := a.Stop == nil || *a.Stop
-	return o.Client.DiscardRun(ctx, a.TaskID, db.DiscardRunInput{Attempt: attempt, Stop: stop, Prompt: a.Prompt}, c.Session)
+	return o.Client.DiscardRun(ctx, a.TaskID, contract.DiscardRunInput{Attempt: attempt, Stop: stop, Prompt: a.Prompt}, c.Session)
 }

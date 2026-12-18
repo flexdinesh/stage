@@ -27,7 +27,6 @@ import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Detai
 export function MachinePanels() {
   const machines = useMachines();
   const team = useActiveTeam()?.team.name ?? null;
-  const cli = machines.machines.find((m) => m.kind === "local")?.cli || "stage";
   return (
     <>
       <QueryState isPending={machines.isPending} error={machines.error} hasData={machines.data !== undefined}>
@@ -48,9 +47,7 @@ export function MachinePanels() {
           </ul>
         )}
       </QueryState>
-      <Hint>
-        Workers run <code className="font-mono text-fg">{cli} worker</code> and connect out to the main machine. Harness credentials stay on each machine.
-      </Hint>
+      <Hint>Stage Worker connects out to the main machine. Harness credentials stay on each machine.</Hint>
     </>
   );
 }
@@ -650,18 +647,13 @@ function PairingForm({ id, onCreated }: { id: string; onCreated: (p: MachinePair
 function InstallStep({ install, target }: { install: string | null; target: ReactNode }) {
   return (
     <section className="flex flex-col gap-2" aria-label="Install">
-      <SubHeading title={<>1. Install Stage on {target}</>} />
+      <SubHeading title={<>1. Install Stage Worker on {target}</>} />
       {install === null ? (
-        <Hint>
-          Install Stage on it headless, without its own server (<code className="font-mono text-detail">--headless --no-service</code>). A machine runs the
-          Stage server or a worker, not both.
-        </Hint>
+        <Hint>Use a Stage Worker build compatible with this server. This server has no exact install command.</Hint>
       ) : (
-        <>
-          <CommandBox command={install} />
-          <Hint>Skip if Stage is already installed there. Headless, without its own server: a machine runs the Stage server or a worker, not both.</Hint>
-        </>
+        <CommandBox command={install} />
       )}
+      <Hint>Skip if Stage Worker is already installed. Use an account without a Stage desktop or server installation.</Hint>
     </section>
   );
 }

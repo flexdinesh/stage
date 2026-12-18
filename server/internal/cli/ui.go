@@ -51,86 +51,86 @@ func styled(w io.Writer, getenv func(string) string) io.Writer {
 }
 
 // stdout and stderr are the env's streams wrapped for styled human output.
-func (e Env) stdout() io.Writer { return styled(e.Stdout, e.Getenv) }
+func (e Env) Output() io.Writer { return styled(e.Stdout, e.Getenv) }
 func (e Env) stderr() io.Writer { return styled(e.Stderr, e.Getenv) }
 
-// tone is a state's color: ok, warn or bad.
-type tone int
+// Tone is a state's color: ok, warn or bad.
+type Tone int
 
 const (
-	toneOK tone = iota
-	toneWarn
-	toneBad
+	ToneOK Tone = iota
+	ToneWarn
+	ToneBad
 )
 
-func (t tone) style() lipgloss.Style {
+func (t Tone) style() lipgloss.Style {
 	switch t {
-	case toneWarn:
+	case ToneWarn:
 		return warnStyle
-	case toneBad:
+	case ToneBad:
 		return badStyle
 	}
 	return okStyle
 }
 
 // glyph is the tone's colored mark: ✓, ! or ✗.
-func (t tone) glyph() string {
+func (t Tone) glyph() string {
 	switch t {
-	case toneWarn:
+	case ToneWarn:
 		return t.style().Render("!")
-	case toneBad:
+	case ToneBad:
 		return t.style().Render("✗")
 	}
 	return t.style().Render("✓")
 }
 
-// paint colors s in the tone.
-func (t tone) paint(s string) string { return t.style().Render(s) }
+// Paint colors s in the tone.
+func (t Tone) Paint(s string) string { return t.style().Render(s) }
 
-// line prints "<glyph> msg".
-func line(w io.Writer, t tone, format string, a ...any) {
+// Line prints "<glyph> msg".
+func Line(w io.Writer, t Tone, format string, a ...any) {
 	fmt.Fprintf(w, "%s %s\n", t.glyph(), fmt.Sprintf(format, a...))
 }
 
-// success prints "✓ msg".
-func success(w io.Writer, format string, a ...any) { line(w, toneOK, format, a...) }
+// Success prints "✓ msg".
+func Success(w io.Writer, format string, a ...any) { Line(w, ToneOK, format, a...) }
 
-// warn prints "! msg" (a warning or a note that needs attention).
-func warn(w io.Writer, format string, a ...any) { line(w, toneWarn, format, a...) }
+// Warn prints "! msg" (a warning or a note that needs attention).
+func Warn(w io.Writer, format string, a ...any) { Line(w, ToneWarn, format, a...) }
 
 // fail prints "✗ error: msg".
 func fail(w io.Writer, format string, a ...any) {
-	line(w, toneBad, "error: %s", fmt.Sprintf(format, a...))
+	Line(w, ToneBad, "error: %s", fmt.Sprintf(format, a...))
 }
 
-// fixLine prints the recovery under a failure or problem: "  fix: cmd".
-func fixLine(w io.Writer, s string) {
-	fmt.Fprintf(w, "  %s %s\n", dim("fix:"), s)
+// FixLine prints the recovery under a failure or problem: "  fix: cmd".
+func FixLine(w io.Writer, s string) {
+	fmt.Fprintf(w, "  %s %s\n", Dim("fix:"), s)
 }
 
 // kvWidth is the label column of a status block.
 const kvWidth = 11
 
-// kv prints an indented status row: a dim label padded to kvWidth, then value.
-func kv(w io.Writer, label, format string, a ...any) { kvPad(w, kvWidth, label, format, a...) }
+// KV prints an indented status row: a dim label padded to kvWidth, then value.
+func KV(w io.Writer, label, format string, a ...any) { kvPad(w, kvWidth, label, format, a...) }
 
 // kvPad is kv with a label column of width.
 func kvPad(w io.Writer, width int, label, format string, a ...any) {
 	pad := max(width-len(label), 0)
-	fmt.Fprintf(w, "  %s%s %s\n", dim(label), strings.Repeat(" ", pad), fmt.Sprintf(format, a...))
+	fmt.Fprintf(w, "  %s%s %s\n", Dim(label), strings.Repeat(" ", pad), fmt.Sprintf(format, a...))
 }
 
-// step is one next-step command and why to run it.
-type step struct{ cmd, why string }
+// Step is one next-step command and why to run it.
+type Step struct{ Cmd, Why string }
 
-// nextSteps prints a blank line, "Next:" and the steps with aligned commands.
-func nextSteps(w io.Writer, steps ...step) { nextStepsOn(w, "", steps...) }
+// NextSteps prints a blank line, "Next:" and the steps with aligned commands.
+func NextSteps(w io.Writer, steps ...Step) { nextStepsOn(w, "", steps...) }
 
 // nextStepsOn is nextSteps with where to run them: "Next: on the machine to add".
-func nextStepsOn(w io.Writer, where string, steps ...step) {
+func nextStepsOn(w io.Writer, where string, steps ...Step) {
 	width := 0
 	for _, s := range steps {
-		width = max(width, len(s.cmd))
+		width = max(width, len(s.Cmd))
 	}
 	head := boldStyle.Render("Next:")
 	if where != "" {
@@ -138,30 +138,30 @@ func nextStepsOn(w io.Writer, where string, steps ...step) {
 	}
 	fmt.Fprintf(w, "\n%s\n", head)
 	for _, s := range steps {
-		if s.why == "" {
-			fmt.Fprintf(w, "  %s\n", cmdText(s.cmd))
+		if s.Why == "" {
+			fmt.Fprintf(w, "  %s\n", CmdText(s.Cmd))
 			continue
 		}
-		fmt.Fprintf(w, "  %s%s   %s\n", cmdText(s.cmd), strings.Repeat(" ", width-len(s.cmd)), dim(s.why))
+		fmt.Fprintf(w, "  %s%s   %s\n", CmdText(s.Cmd), strings.Repeat(" ", width-len(s.Cmd)), Dim(s.Why))
 	}
 }
 
-// cmdText is a command to run, in bold.
-func cmdText(s string) string { return boldStyle.Render(s) }
+// CmdText is a command to run, in bold.
+func CmdText(s string) string { return boldStyle.Render(s) }
 
-// dim is secondary text.
-func dim(s string) string { return dimStyle.Render(s) }
+// Dim is secondary text.
+func Dim(s string) string { return dimStyle.Render(s) }
 
-// stateTone is a state word's tone: live states are ok, transitional or
+// StateTone is a state word's tone: live states are ok, transitional or
 // unset ones warn, broken ones bad.
-func stateTone(state string) tone {
+func StateTone(state string) Tone {
 	switch state {
 	case "online", "connected", "ready", "running", "active", "paired", "ok":
-		return toneOK
+		return ToneOK
 	case "offline", "revoked", "failed", "error", "unreachable", "unavailable", "rejected", "disconnected":
-		return toneBad
+		return ToneBad
 	}
-	return toneWarn
+	return ToneWarn
 }
 
 // inlineCmds bolds `backticked` commands and drops the backticks; an
@@ -172,7 +172,7 @@ func inlineCmds(s string) string {
 		return s
 	}
 	for i := 1; i < len(parts); i += 2 {
-		parts[i] = cmdText(parts[i])
+		parts[i] = CmdText(parts[i])
 	}
 	return strings.Join(parts, "")
 }
@@ -191,5 +191,5 @@ func prose(s string) string {
 
 // unchanged prints "✓ Unchanged path", all dim: nothing to do.
 func unchanged(w io.Writer, path string) {
-	fmt.Fprintf(w, "%s\n", dim("✓ Unchanged "+path))
+	fmt.Fprintf(w, "%s\n", Dim("✓ Unchanged "+path))
 }

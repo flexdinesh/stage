@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/db"
@@ -22,6 +23,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
+	"github.com/flexdinesh/stage/server/internal/workercli"
 )
 
 // helperArgs runs main() with these args (tab-separated) in a subprocess.
@@ -183,8 +185,19 @@ func TestStartupTraceBeforeManagedConfig(t *testing.T) {
 	if err := os.WriteFile(workerEnv, []byte("UNRECOGNIZED=worker-test-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, stderr := runMain(t, environ, "worker", "run", "--managed"); !strings.Contains(stderr, "UNRECOGNIZED") {
-		t.Fatalf("expected worker configuration error: %s", stderr)
+	if code, stderr := runMain(t, environ, "worker", "run", "--managed"); code != 2 || !strings.Contains(stderr, "install-worker.sh") {
+		t.Fatalf("full Stage accepted worker command: %d %s", code, stderr)
+	}
+	var stderr bytes.Buffer
+	worker := cli.Env{Home: home, Stderr: &stderr, Stdout: &bytes.Buffer{}, Getenv: func(k string) string {
+		if k == "HOME" {
+			return home
+		}
+		return ""
+	}}
+	workercli.Run(t.Context(), []string{"worker", "run", "--managed"}, worker)
+	if !strings.Contains(stderr.String(), "UNRECOGNIZED") {
+		t.Fatalf("expected worker configuration error: %s", &stderr)
 	}
 	if err := s.WriteReport(&bytes.Buffer{}); !errors.Is(err, startuptrace.ErrNoReport) {
 		t.Fatalf("managed worker consumed server request: %v", err)

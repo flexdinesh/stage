@@ -29,6 +29,7 @@ case "$1" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --headless) mode=headless ;;
+        --worker) mode=worker ;;
         --cli-name) name=$2; shift ;;
       esac
       shift
@@ -48,6 +49,7 @@ esac
 // tree it runs in (fails when the tree has BREAK).
 const stubMise = `#!/bin/sh
 printf '%s %s\n' "$PWD" "$*" >>"$MISE_LOG"
+if [ "$1" = run ] && [ "$2" = --skip-tools ]; then shift 2; set -- run "$@"; fi
 [ "$1" = run ] && [ "$2" = dist ] || exit 0
 [ ! -f BREAK ] || { echo 'stub: build failed' >&2; exit 1; }
 sha=$(git rev-parse HEAD)
@@ -56,6 +58,7 @@ v=0.0.0-dev.g$(printf '%s' "$sha" | cut -c1-12)
 case "$(uname -s)" in Darwin) os=darwin ;; *) os=linux ;; esac
 case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
 base="stage-dev-$v-$os-$arch"
+if [ "$STAGE_DIST_WORKER_ONLY" = 1 ]; then base="stage-dev-worker-$v-$os-$arch"; fi
 mkdir -p "$STAGE_DIST_OUT/$base"
 cp "$STUB_CLI" "$STAGE_DIST_OUT/$base/stage"
 (cd "$STAGE_DIST_OUT" && tar -czf "$base.tar.gz" "$base" && rm -rf "$base")
@@ -132,6 +135,7 @@ func newDevFixture(t *testing.T) *devFixture {
 	writeFile(t, filepath.Join(src, "server", "internal", "install", "install.go"), "package install\n")
 	f.base = commitAll(t, src, "build interface")
 	writeFile(t, filepath.Join(src, "main.txt"), "main\n")
+	writeFile(t, filepath.Join(src, "scripts", "release.sh"), "OUT=${STAGE_DIST_OUT:-x}\nWORKER=${STAGE_DIST_WORKER_ONLY:-0}\n")
 	// main's CLI knows --no-service; base and its branches predate it.
 	writeFile(t, filepath.Join(src, "server", "internal", "cli", "install.go"), "package cli\n\n// fs.BoolVar(&o.NoService, \"no-service\", false, \"\")\n")
 	f.main = commitAll(t, src, "main head")
@@ -704,4 +708,37 @@ func TestInstallDevNoService(t *testing.T) {
 	if r := f.run("install-dev.sh", nil, "--help"); r.code != 0 || !strings.Contains(r.out, "--no-service") {
 		t.Fatalf("--help: exit %d:\n%s", r.code, r.out)
 	}
+}
+
+func TestInstallDevWorker(t *testing.T) {
+	f := newDevFixture(t)
+	before := f.state()
+	for _, bad := range [][]string{{"--worker", "--headless"}, {"--headless", "--worker"}, {"--worker", "--no-service"}} {
+		if r := f.run("install-dev.sh", nil, bad...); r.code != 2 || len(r.mise) != 0 || len(r.cli) != 0 {
+			t.Fatalf("%v: exit %d, mise %v, cli %v: %s", bad, r.code, r.mise, r.cli, r.out)
+		}
+	}
+	r := f.run("install-dev.sh", nil, "--worker", f.feature)
+	if r.code != 7 || len(r.mise) != 0 || len(r.cli) != 0 {
+		t.Fatalf("older commit: exit %d, mise %v, cli %v: %s", r.code, r.mise, r.cli, r.out)
+	}
+	mustContain(t, r, "predates the dedicated worker build")
+	r = f.runPiped("install-dev.sh", "", nil, "--worker", "--cli-name", "sd", f.main)
+	if r.code != 0 || len(r.cli) != 1 || !strings.HasSuffix(r.cli[0], " --worker --cli-name sd") || r.recorded != f.main {
+		t.Fatalf("worker: exit %d, cli %v, installed %q: %s", r.code, r.cli, r.recorded, r.out)
+	}
+	if len(r.mise) != 2 || !strings.HasSuffix(r.mise[0], " install go") || !strings.HasSuffix(r.mise[1], " run --skip-tools dist") {
+		t.Fatalf("default worker build needs Go only: %v", r.mise)
+	}
+	f.cleanPiped(before)
+	r = f.run("install-dev.sh", nil, "--worker", "--check", "--force", f.main)
+	if r.code != 0 || len(r.mise) != 3 || !strings.HasSuffix(r.mise[1], " run check") || len(r.cli) != 1 || !strings.HasSuffix(r.cli[0], " --worker") {
+		t.Fatalf("worker --check: exit %d, mise %v, cli %v: %s", r.code, r.mise, r.cli, r.out)
+	}
+	r = f.run("install-dev.sh", nil, "--headless")
+	if r.code != 7 || len(r.mise) != 0 || len(r.cli) != 0 {
+		t.Fatalf("worker to server: exit %d, mise %v, cli %v: %s", r.code, r.mise, r.cli, r.out)
+	}
+	mustContain(t, r, "installed in worker mode")
+	f.cleanPiped(before)
 }

@@ -1175,8 +1175,10 @@ OS (`macos`, `linux` or `other`), stored as the machine's `os`.
   The worker calls back for images and checkpoint saves.
 - **Observation.** A worker with both negotiated observation kinds accepts
   `observe.watch` and sends `observe.batch` independently of command calls.
-  Its runner polls and subscribes beside the adapters. Stream errors are
-  visible in status and logs.
+  The shared `sampling` runner polls and subscribes beside the
+  adapters. The worker queues records in `observe/outbox`. Only the main
+  server imports `observe` to plan watches and ingest records. Stream
+  errors are visible in status and logs.
 - **Setup.** `remote.Connector` proxies `connector.*` status and mutations.
   The worker composes only kinds the server advertises that its profile
   allows. `setup.snapshot` supplies public settings and active connection
@@ -1184,8 +1186,8 @@ OS (`macos`, `linux` or `other`), stored as the machine's `os`.
   `setup.settings.save` (`{kind, patch}`), `setup.identity.*` and
   `setup.status.error` use the authenticated machine. Active identity reads use
   `setup.identity.activeIdentity` and connection checks use
-  `setup.identity.exists`. The main server stores public settings,
-  identity and sync status. Credentials stay in the worker's
+  `setup.identity.exists`. The main server uses `machine/storeports` to store
+  public settings, identity and sync status. Credentials stay in the worker's
   `credentials.json` (mode `0600`, deleted on join and leave). A secret
   entered during setup can reach the worker through the intended configure
   or run call. The worker restores adapters from its local public settings

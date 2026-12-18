@@ -1,42 +1,18 @@
 package store
 
-import "slices"
+import "github.com/flexdinesh/stage/server/internal/contract"
 
-// TaskState values (docs/api.md TaskState).
-type TaskState string
+type TaskState = contract.TaskState
 
 const (
-	StateBacklog     TaskState = "backlog"
-	StateLaunching   TaskState = "launching"
-	StateRunning     TaskState = "running"
-	StateNeedsInput  TaskState = "needs_input"
-	StateDone        TaskState = "done"
-	StateFailed      TaskState = "failed"
-	StateInterrupted TaskState = "interrupted"
-	StateCancelled   TaskState = "cancelled"
+	StateBacklog     = contract.StateBacklog
+	StateLaunching   = contract.StateLaunching
+	StateRunning     = contract.StateRunning
+	StateNeedsInput  = contract.StateNeedsInput
+	StateDone        = contract.StateDone
+	StateFailed      = contract.StateFailed
+	StateInterrupted = contract.StateInterrupted
+	StateCancelled   = contract.StateCancelled
 )
 
-var TaskStates = []TaskState{
-	StateBacklog, StateLaunching, StateRunning, StateNeedsInput, StateDone,
-	StateFailed, StateInterrupted, StateCancelled,
-}
-
-func (s TaskState) Valid() bool { return slices.Contains(TaskStates, s) }
-
-// Finished: entering one of these sets finishedAt (first entry per attempt).
-func (s TaskState) Finished() bool {
-	switch s {
-	case StateDone, StateFailed, StateInterrupted, StateCancelled:
-		return true
-	}
-	return false
-}
-
-// Active: a session is working or about to start; delete/edit restricted.
-func (s TaskState) Active() bool {
-	switch s {
-	case StateLaunching, StateRunning, StateNeedsInput:
-		return true
-	}
-	return false
-}
+var TaskStates = contract.TaskStates

@@ -1,5 +1,5 @@
-import type { HostServers, HostServices, HostState, HostTeamExpect, HostTeams, HostWorkerControl } from "@stage/app/platform";
-import { INITIAL_STATE, type DesktopNative, type NativeServers, type NativeTeams, type NativeWorker } from "./native.ts";
+import type { HostServers, HostServices, HostState, HostTeamExpect, HostTeams } from "@stage/app/platform";
+import { INITIAL_STATE, type DesktopNative, type NativeServers, type NativeTeams } from "./native.ts";
 
 /** Server switching over the shell's server calls and its servers:changed event. */
 export function desktopServers(native: NativeServers): HostServers {
@@ -11,15 +11,6 @@ export function desktopServers(native: NativeServers): HostServers {
     switch: (id) => native.switchServer(id),
     test: (url) => native.testServer(url),
     subscribe: (listener) => native.onServers(listener),
-  };
-}
-
-/** This machine as a worker over the shell's worker calls. */
-export function desktopWorker(native: NativeWorker): HostWorkerControl {
-  return {
-    join: (link) => native.joinWorker(link),
-    leave: ({ local }) => native.leaveWorker(local),
-    restart: () => native.restartWorker(),
   };
 }
 
@@ -52,13 +43,12 @@ export function desktopTeams(native: NativeTeams, current: () => HostState): Hos
 }
 
 /**
- * The connection state store over the shell's state events, plus the two login startup settings, navigation and (when the shell
- * has them) server switching and the worker.
+ * The connection state store over the shell's state events, login startup settings, navigation,
+ * optional server switching and team selection.
  */
 export function desktopHost(
   native: DesktopNative,
   servers?: NativeServers,
-  worker?: NativeWorker,
   teams?: NativeTeams,
 ): HostServices & { current(): HostState; view(): number } {
   let state = INITIAL_STATE;
@@ -101,7 +91,6 @@ export function desktopHost(
       set: (enabled) => native.setAppAtLogin(enabled),
     },
     ...(servers === undefined ? {} : { servers: desktopServers(servers) }),
-    ...(worker === undefined ? {} : { worker: desktopWorker(worker) }),
     ...(selection === undefined ? {} : { teams: { hint: selection.hint, select: selection.select } }),
     onNavigate(listener) {
       const off = native.onNavigate(listener);

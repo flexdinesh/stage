@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// Uninstall removes this identity's installation: the service definition,
+// Uninstall removes this product's installation: the service definition,
 // the app, and the links and entries it owns. Data, configuration, logs,
 // database backups and desktop preferences are kept.
 func Uninstall(ctx context.Context, d Deps) *Result {
@@ -26,6 +26,9 @@ func uninstall(ctx context.Context, d Deps, res *Result) error {
 	if rec == nil {
 		return newErr(CodeUnsupported, "nothing to do; remove a Stage installed another way with its own tool", "no Stage installed by the installer here (%s)", filepath.Join(root, "install.json"))
 	}
+	if err := d.checkRecord(rec); err != nil {
+		return err
+	}
 	l, err := LayoutFor(d.Platform, d.Identity, rec.Mode, rec.CLIName)
 	if err != nil {
 		return err
@@ -35,8 +38,11 @@ func uninstall(ctx context.Context, d Deps, res *Result) error {
 		return err
 	}
 	defer lk.Release()
-	if rec, err = readRecord(l.Record); err != nil || rec == nil {
+	if rec, err = readRecord(l.Record); err != nil || rec == nil || rec.Mode != l.Mode || rec.Link != l.Link {
 		return wrapErr(CodeFailed, err, "", "install record changed")
+	}
+	if err := d.checkRecord(rec); err != nil {
+		return err
 	}
 	res.Version, res.Mode, res.App = rec.Version, rec.Mode, rec.App
 
@@ -50,42 +56,23 @@ func uninstall(ctx context.Context, d Deps, res *Result) error {
 	}
 
 	st := d.Service.Status(ctx)
+	outcome := res.serviceOutcome()
 	switch {
 	case serviceOurs(st, l):
 		rep := d.Service.Uninstall(ctx)
 		switch rep.Code {
 		case 0:
-			res.Service = "removed"
+			*outcome = "removed"
 		case 6:
-			res.Service = "unavailable"
+			*outcome = "unavailable"
 		default:
 			return newErr(CodeFailed, rep.Fix, "could not remove the %s service: %s; nothing else was removed", d.Identity, rep.Message)
 		}
 	case st.Definition.Present:
-		res.Service = "foreign"
+		*outcome = "foreign"
 		res.note("the %s service runs %s, not this install; it was left in place", d.Identity, st.Definition.Exe)
 	default:
-		res.Service = "not-installed"
-	}
-	if d.WorkerService != nil {
-		wst := d.WorkerService.Status(ctx)
-		switch {
-		case serviceOurs(wst, l):
-			rep := d.WorkerService.Uninstall(ctx)
-			switch rep.Code {
-			case 0:
-				res.WorkerService = "removed"
-			case 6:
-				res.WorkerService = "unavailable"
-			default:
-				return newErr(CodeFailed, rep.Fix, "could not remove the %s worker service: %s; nothing else was removed", d.Identity, rep.Message)
-			}
-		case wst.Definition.Present:
-			res.WorkerService = "foreign"
-			res.note("the %s worker service runs %s, not this install; it was left in place", d.Identity, wst.Definition.Exe)
-		default:
-			res.WorkerService = "not-installed"
-		}
+		*outcome = "not-installed"
 	}
 
 	for _, path := range []string{l.Link, l.Entry} {
@@ -151,6 +138,12 @@ func retained(d Deps, l Layout, dataDir, serviceEnv string) []string {
 	}
 	if serviceEnv != "" {
 		out = append(out, filepath.Dir(serviceEnv))
+	}
+	if l.Mode == ModeWorker {
+		if d.GOOS == "darwin" {
+			out = append(out, filepath.Join(d.Home, "Library", "Logs", d.Identity))
+		}
+		return out
 	}
 	switch d.GOOS {
 	case "darwin":

@@ -10,6 +10,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
@@ -21,7 +22,7 @@ type localMachine struct {
 }
 
 func (m *localMachine) compose(ctx context.Context, store *db.Store, cfg config.Config, reg *harness.Registry, overrides map[string]any, changed func(), cli string, logger *slog.Logger) error {
-	p := machine.NewStorePorts(store.OnMachine(m.ID()), reg)
+	p := storeports.New(store.OnMachine(m.ID()), reg)
 	ports := harness.Ports{
 		Settings: p.Settings(), Secrets: p.Secrets(), Identity: p, Install: m.Install,
 		SaveSettingsWithSecret: p.SaveSettingsWithSecret, SetLastError: p.SetLastError,

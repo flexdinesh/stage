@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
-	"github.com/flexdinesh/stage/server/internal/observe"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -92,7 +92,7 @@ type entry struct {
 	bytes       int
 }
 
-func (e *entry) index(r observe.Record) {
+func (e *entry) index(r sampling.Record) {
 	e.observedAt = r.ObservedAt
 	e.key.connection = r.ConnectionID
 	e.key.session = r.ExternalSessionID
@@ -224,7 +224,7 @@ func (q *Queue) ActiveAttention() []execution.SessionRef {
 
 // Enqueue durably records a sample. If the queue cannot fit it, Enqueue
 // durably accounts for the loss instead. Cursors are assigned by Seal.
-func (q *Queue) Enqueue(r observe.Record) error {
+func (q *Queue) Enqueue(r sampling.Record) error {
 	if r.Gap != nil {
 		return errors.New("outbox produces its own gaps")
 	}
@@ -328,7 +328,7 @@ func saturatingIncrement(n uint64) uint64 {
 
 func (s *diskState) drop(at time.Time) {
 	s.Lost = saturatingIncrement(s.Lost)
-	gap := observe.Gap{From: at, To: at}
+	gap := sampling.Gap{From: at, To: at}
 	if s.Gap != nil {
 		gap = *s.Gap
 		if at.Before(gap.From) {
@@ -344,11 +344,11 @@ func (s *diskState) drop(at time.Time) {
 
 // Seal returns the current immutable batch or seals the next pending prefix.
 // Replays include the whole sealed batch, even after a partial acknowledgement.
-func (q *Queue) Seal() (observe.Batch, error) {
+func (q *Queue) Seal() (sampling.Batch, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if err := q.ensureSynced(); err != nil {
-		return observe.Batch{}, err
+		return sampling.Batch{}, err
 	}
 	if q.state.sealedCount() > 0 || (len(q.state.Pending) == 0 && q.state.Gap == nil) {
 		return q.state.batch()
@@ -359,7 +359,7 @@ func (q *Queue) Seal() (observe.Batch, error) {
 	if next.Gap != nil && len(next.Pending) < q.limits.MaxRecords {
 		gap, err := json.Marshal(gapRecord(next.Gap))
 		if err != nil {
-			return observe.Batch{}, err
+			return sampling.Batch{}, err
 		}
 		next.SealedGap, next.Gap = next.Gap, nil
 		size = recordBytes(len(gap), next.Cursor+1)
@@ -373,7 +373,7 @@ func (q *Queue) Seal() (observe.Batch, error) {
 			break
 		}
 		if next.Cursor >= math.MaxInt64-int64(count) {
-			return observe.Batch{}, errors.New("outbox cursor exhausted")
+			return sampling.Batch{}, errors.New("outbox cursor exhausted")
 		}
 		cursor := next.Cursor + int64(count) + 1
 		length := size + recordBytes(len(e.Data), cursor)
@@ -388,15 +388,15 @@ func (q *Queue) Seal() (observe.Batch, error) {
 	}
 	next.Sealed, next.Pending = next.Pending[:n], next.Pending[n:]
 	if next.Cursor > math.MaxInt64-int64(next.sealedCount()) {
-		return observe.Batch{}, errors.New("outbox cursor exhausted")
+		return sampling.Batch{}, errors.New("outbox cursor exhausted")
 	}
 	next.Cursor += int64(next.sealedCount())
 	batch, err := next.batch()
 	if err != nil {
-		return observe.Batch{}, err
+		return sampling.Batch{}, err
 	}
 	if err := q.save(next); err != nil {
-		return observe.Batch{}, err
+		return sampling.Batch{}, err
 	}
 	return batch, nil
 }
@@ -407,8 +407,8 @@ func recordBytes(size int, cursor int64) int {
 
 func decimalBytes(cursor int64) int { return len(strconv.FormatInt(cursor, 10)) }
 
-func gapRecord(gap *observe.Gap) observe.Record {
-	return observe.Record{ObservedAt: gap.To, Gap: gap}
+func gapRecord(gap *sampling.Gap) sampling.Record {
+	return sampling.Record{ObservedAt: gap.To, Gap: gap}
 }
 
 func (s diskState) sealedCount() int {
@@ -418,20 +418,20 @@ func (s diskState) sealedCount() int {
 	return len(s.Sealed)
 }
 
-func (s diskState) batch() (observe.Batch, error) {
-	b := observe.Batch{Producer: s.Producer, Cursor: s.Cursor}
+func (s diskState) batch() (sampling.Batch, error) {
+	b := sampling.Batch{Producer: s.Producer, Cursor: s.Cursor}
 	if s.sealedCount() == 0 {
 		return b, nil
 	}
-	b.Records = make([]observe.Record, 0, s.sealedCount())
+	b.Records = make([]sampling.Record, 0, s.sealedCount())
 	if s.SealedGap != nil {
 		gap := *s.SealedGap
 		b.Records = append(b.Records, gapRecord(&gap))
 	}
 	for _, e := range s.Sealed {
-		var r observe.Record
+		var r sampling.Record
 		if err := json.Unmarshal(e.Data, &r); err != nil {
-			return observe.Batch{}, err
+			return sampling.Batch{}, err
 		}
 		b.Records = append(b.Records, r)
 	}

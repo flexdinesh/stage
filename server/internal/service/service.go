@@ -1,8 +1,7 @@
-// Package service manages the per-user OS service that supervises the
-// Stage server: a systemd user unit on Linux, a launchd LaunchAgent on
-// macOS (docs/service.md). The server stays a foreground process
-// (`stage serve --managed`); this package only writes the definition and
-// drives the manager. It never signals a process by pid.
+// Package service drives the per-user OS service for Stage or Stage
+// Worker. It writes a systemd user unit on Linux or a launchd LaunchAgent
+// on macOS (docs/service.md). The manager runs the installed product
+// in the foreground. This package never signals a process by pid.
 package service
 
 import (
@@ -25,7 +24,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
-	"github.com/flexdinesh/stage/server/internal/worker"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
 // Default bounded waits.
@@ -276,6 +275,12 @@ func (c *Controller) resolveExe(ctx context.Context, explicit string, rep *Repor
 	if bi.Identity != buildinfo.Identity {
 		return "", &Error{Code: CodeInvalid, Msg: fmt.Sprintf("%s is installation %q, not %q: each installation manages only its own service", exe, bi.Identity, buildinfo.Identity)}
 	}
+	// A failed server update can restore a pre-split binary. Those
+	// reported their database schema but had no product field.
+	legacyServer := c.d.Role == RoleServer && bi.Product == "" && bi.Schema > 0
+	if !legacyServer && bi.Product != c.d.Role.Product() {
+		return "", &Error{Code: CodeInvalid, Msg: fmt.Sprintf("%s reports product %q, need %q for the %s service", exe, bi.Product, c.d.Role.Product(), roleNoun(c.d.Role))}
+	}
 	if bi.Version != buildinfo.Version {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("%s is version %s; this CLI is %s", exe, bi.Version, buildinfo.Version))
 	}
@@ -297,7 +302,7 @@ type owner struct {
 
 func (c *Controller) owner() owner {
 	if c.d.Role == RoleWorker {
-		held, h, _ := worker.ReadHolder(c.workerDir())
+		held, h, _ := workerstate.ReadHolder(c.workerDir())
 		o := owner{held: held}
 		if h != nil {
 			o.known, o.pid, o.managed, o.key, o.version = true, h.PID, h.Managed, h.StartedAt.String(), h.Version
@@ -316,8 +321,8 @@ func (c *Controller) owner() owner {
 func (c *Controller) lockedMsg() (string, string) {
 	if c.d.Role == RoleWorker {
 		dir := c.workerDir()
-		_, h, _ := worker.ReadHolder(dir)
-		return (&worker.LockedError{Dir: dir, Holder: h}).Error(), "stop that worker first: the worker service and a foreground `stage worker run` cannot share a worker dir"
+		_, h, _ := workerstate.ReadHolder(dir)
+		return (&workerstate.LockedError{Dir: dir, Holder: h}).Error(), "stop that worker first: the worker service and a foreground `stage worker run` cannot share a worker dir"
 	}
 	_, holder, _ := instance.ReadHolder(c.p.DataDir)
 	return (&instance.LockedError{DataDir: c.p.DataDir, Holder: holder}).Error(), "stop that server first: the service and a foreground `stage serve` cannot share a data dir"
@@ -351,7 +356,7 @@ func (c *Controller) roleConflict() error {
 	}
 	other := c.d.Role.Other()
 	return &Error{Code: CodeInvalid, Msg: fmt.Sprintf("the %s service is installed (%s): a machine runs the Stage server or a worker under one identity, not both", roleNoun(other), c.p.OtherDefinition),
-		Fix: "`" + other.Command() + " uninstall` first"}
+		Fix: "`" + other.Command() + " uninstall` first, using the existing " + roleNoun(other) + " installation"}
 }
 
 // RoleConflict is roleConflict for callers outside a service command:
@@ -382,7 +387,7 @@ func (c *Controller) workerEnv() map[string]string {
 
 // workerConfig is the worker config path the worker service uses.
 func (c *Controller) workerConfig() string {
-	p, err := worker.ManagedConfigPath(c.svcEnv, c.d.GOOS, c.workerEnv())
+	p, err := workerstate.ManagedConfigPath(c.svcEnv, c.d.GOOS, c.workerEnv())
 	if err != nil {
 		return ""
 	}
@@ -390,7 +395,7 @@ func (c *Controller) workerConfig() string {
 }
 
 // workerDir is the worker service's directory (lock, state).
-func (c *Controller) workerDir() string { return worker.Dir(c.workerConfig()) }
+func (c *Controller) workerDir() string { return workerstate.Dir(c.workerConfig()) }
 
 // ensureServiceEnv creates the service.env template (never overwriting)
 // and validates the file the server will read.
@@ -450,13 +455,13 @@ func (c *Controller) ensureWorkerEnv(rep *Report) error {
 	if err != nil {
 		return &Error{Code: CodeInvalid, Msg: err.Error(), Fix: "fix " + c.p.ServiceEnv}
 	}
-	path, err := worker.ManagedConfigPath(c.svcEnv, c.d.GOOS, vals)
+	path, err := workerstate.ManagedConfigPath(c.svcEnv, c.d.GOOS, vals)
 	if err == nil {
-		_, err = worker.LoadConfig(path)
+		_, err = workerstate.LoadConfig(path)
 	}
 	if err != nil {
 		fix := "fix " + path
-		if errors.Is(err, worker.ErrNotJoined) {
+		if errors.Is(err, workerstate.ErrNotJoined) {
 			fix = "run `stage worker join <link>` first (the service reads " + path + ")"
 		}
 		return &Error{Code: CodeInvalid, Msg: err.Error(), Fix: fix}
@@ -705,7 +710,7 @@ func (c *Controller) workerNotes(o owner) []string {
 	if o.version != buildinfo.Version {
 		notes = append(notes, fmt.Sprintf("the worker is version %s; this CLI is %s", o.version, buildinfo.Version))
 	}
-	if st, _ := worker.ReadState(c.workerDir()); st != nil && st.PID == o.pid && st.State != worker.StateOnline {
+	if st, _ := workerstate.ReadState(c.workerDir()); st != nil && st.PID == o.pid && st.State != workerstate.StateOnline {
 		msg := "the worker is running but its channel is " + st.State
 		if st.LastError != "" {
 			msg += ": " + st.LastError
@@ -1273,32 +1278,32 @@ func (c *Controller) workerStatus(st *Status, rs RunState, add func(code, msg, f
 	path := c.workerConfig()
 	w := &WorkerStatus{Config: path}
 	st.Worker = w
-	cfg, err := worker.LoadConfig(path)
+	cfg, err := workerstate.LoadConfig(path)
 	switch {
 	case err == nil:
 		w.Joined, w.URL, w.MachineID = true, cfg.URL, cfg.MachineID
-	case errors.Is(err, worker.ErrNotJoined):
+	case errors.Is(err, workerstate.ErrNotJoined):
 		add("worker_not_joined", "no worker config at "+path, "`stage worker join <link>`, then `stage worker service start`")
 	default:
 		w.Error = err.Error()
 		add("worker_config_invalid", err.Error(), "fix "+path+" or join again")
 	}
-	dir := worker.Dir(path)
-	held, h, _ := worker.ReadHolder(dir)
+	dir := workerstate.Dir(path)
+	held, h, _ := workerstate.ReadHolder(dir)
 	w.Holder = h
 	w.OwnedByService = h != nil && rs.PID != 0 && h.PID == rs.PID
 	if held && h != nil && !w.OwnedByService && !h.Managed {
 		add("foreground_holder", fmt.Sprintf("a foreground stage worker (pid %d) holds the worker dir", h.PID), "stop it before starting the service")
 	}
-	if ws, _ := worker.ReadState(dir); ws != nil && (h == nil || ws.PID == h.PID) {
+	if ws, _ := workerstate.ReadState(dir); ws != nil && (h == nil || ws.PID == h.PID) {
 		w.State, w.LastError = ws.State, ws.LastError
 	}
 	switch w.State {
-	case worker.StateRevoked:
+	case workerstate.StateRevoked:
 		add("worker_revoked", "the Stage server refused this machine's token: the machine was removed", "join again with a new pairing link (`stage worker leave --local`, then `stage worker join <link>`)")
-	case worker.StateNeedsUpdate:
+	case workerstate.StateNeedsUpdate:
 		add("api_mismatch", "the Stage server speaks another API version than this worker", "install the same Stage version on both machines")
-	case worker.StateConnecting:
+	case workerstate.StateConnecting:
 		if w.OwnedByService {
 			msg := "the worker is running but not connected to " + w.URL
 			if w.LastError != "" {

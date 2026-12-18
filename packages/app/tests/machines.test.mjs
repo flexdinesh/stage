@@ -158,7 +158,7 @@ test("harness query keys: the local machine keeps its keys, a remote machine's a
 });
 
 const SHA = "1111111111111111111111111111111111111111";
-const devBuild = { identity: "stage-dev", version: "0.0.0-dev.g222222222222", commit: "2".repeat(40), channel: "dev", mode: "headless", updatable: true };
+const devBuild = { identity: "stage-dev", version: "0.0.0-dev.g222222222222", commit: "2".repeat(40), channel: "dev", mode: "worker", updatable: true };
 const upd = (over) => ({ policy: "notify", status: "behind", target: SHA, last: null, ...over });
 
 test("update view: none for the local machine", () => {
@@ -295,7 +295,7 @@ test("only an offline worker has an offline guide", () => {
 });
 
 test("pairing steps install the pinned worker when the server gives one, then start it", () => {
-  const install = "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15";
+  const install = "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh -s -- --version 1.4.0";
   assert.deepEqual(pairingSteps({ cli: "stage", install }), {
     install,
     start: "stage worker service start",

@@ -30,8 +30,8 @@ type appTree struct {
 func treeFor(a Artifact, p Platform, mode string) (appTree, error) {
 	cli := a.CLI.Path
 	switch {
-	case mode == ModeHeadless:
-		// stage-<v>-<os>-<arch>/{stage,LICENSE,README.md}
+	case mode == ModeHeadless || mode == ModeWorker:
+		// <id>[-worker]-<v>-<os>-<arch>/{stage,LICENSE,README.md}
 		dir := path.Dir(cli)
 		if dir == "." || path.Base(cli) != "stage" {
 			return appTree{}, newErr(CodeVerify, verifyFix, "unexpected CLI path %s in %s", cli, a.Name)

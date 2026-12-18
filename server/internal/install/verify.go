@@ -98,7 +98,10 @@ func pick(m *Manifest, p Platform, mode string) (Artifact, error) {
 		return Artifact{}, err
 	}
 	kind, arch := "cli", p.GOARCH
-	if mode == ModeDesktop {
+	switch mode {
+	case ModeWorker:
+		kind = "worker"
+	case ModeDesktop:
 		kind = "desktop"
 		if p.GOOS == "darwin" {
 			arch = "universal"
@@ -113,6 +116,9 @@ func pick(m *Manifest, p Platform, mode string) (Artifact, error) {
 		}
 	}
 	fix := ""
+	if mode == ModeWorker {
+		fix = "choose a release that includes Stage Worker"
+	}
 	if mode == ModeDesktop {
 		fix = "install the CLI/server only with --headless"
 		for _, o := range m.Omitted {

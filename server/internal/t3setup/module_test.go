@@ -16,7 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/t3setup"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
@@ -25,7 +25,7 @@ import (
 func TestModuleInstallsOnFirstPairing(t *testing.T) {
 	ctx := t.Context()
 	store := db.NewStore(testDB.Fresh(t))
-	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
+	p := storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
 	fake := &client{Fake: t3.NewFake()}
 	fake.SetProbe(reachable("env-a"))
 	var oldID, newID int64
@@ -58,7 +58,7 @@ func TestModuleInstallsOnFirstPairing(t *testing.T) {
 func TestModuleAutoPairFindsCLIAndRuntimeAfterInstall(t *testing.T) {
 	ctx := t.Context()
 	store := db.NewStore(testDB.Fresh(t))
-	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
+	p := storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
 	cliDir, runtimeDir := t.TempDir(), t.TempDir()
 	tools := &toolpath.Resolver{
 		Getenv: func(string) string { return "" },
@@ -113,7 +113,7 @@ func TestModuleAutoPairFindsCLIAndRuntimeAfterInstall(t *testing.T) {
 func TestModuleRestoresAndClearsSettingsAndSecrets(t *testing.T) {
 	ctx := t.Context()
 	store := db.NewStore(testDB.Reset(t))
-	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
+	p := storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
 	upstream := httptest.NewServer(http.NotFoundHandler())
 	defer upstream.Close()
 	settings, err := json.Marshal(t3setup.Settings{URL: &upstream.URL, PublicURL: ptr("https://browser.example")})
@@ -221,7 +221,7 @@ func TestModuleValidatesPublicSettingsAndLegacySecrets(t *testing.T) {
 func TestModuleReportsAuthError(t *testing.T) {
 	ctx := t.Context()
 	store := db.NewStore(testDB.Reset(t))
-	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
+	p := storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(t3setup.Module.Descriptor))
 	upstream := httptest.NewServer(http.NotFoundHandler())
 	defer upstream.Close()
 	raw, err := json.Marshal(t3setup.Settings{URL: &upstream.URL})

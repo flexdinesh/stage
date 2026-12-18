@@ -5,12 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	"net/netip"
-	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
 
@@ -62,64 +59,11 @@ func grantPath(purpose store.GrantPurpose) string {
 	return ""
 }
 
-// ParsePublicOrigin validates the operator-controlled browser origin. HTTPS
-// may terminate at the proxy. Loopback HTTP is for local testing.
+// ParsePublicOrigin validates the origin and exposes a public account error.
 func ParsePublicOrigin(raw string) (string, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" ||
-		(u.EscapedPath() != "" && u.EscapedPath() != "/") || u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") {
+	origin, err := contract.ParsePublicOrigin(raw)
+	if err != nil {
 		return "", ErrPublicOrigin
 	}
-	host := strings.ToLower(u.Hostname())
-	ip, ipErr := netip.ParseAddr(host)
-	if ipErr == nil && ip.Zone() != "" {
-		return "", ErrPublicOrigin
-	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !(host == "localhost" || ip.IsLoopback())) {
-		return "", ErrPublicOrigin
-	}
-	if ipErr != nil && (strings.HasPrefix(u.Host, "[") || !dnsName(host)) {
-		return "", ErrPublicOrigin
-	}
-	if ipErr == nil {
-		host = ip.String()
-		if ip.Is6() {
-			host = "[" + host + "]"
-		}
-	}
-	if port := u.Port(); port != "" {
-		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 {
-			return "", ErrPublicOrigin
-		}
-		if !(u.Scheme == "https" && n == 443 || u.Scheme == "http" && n == 80) {
-			host += ":" + strconv.Itoa(n)
-		}
-	} else if strings.HasSuffix(u.Host, ":") {
-		return "", ErrPublicOrigin
-	}
-	return u.Scheme + "://" + host, nil
-}
-
-func dnsName(host string) bool {
-	if len(host) > 253 {
-		return false
-	}
-	for label := range strings.SplitSeq(host, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-				return false
-			}
-		}
-	}
-	// Browsers interpret a numeric final label as an IPv4 address, even
-	// when netip rejects its noncanonical spelling.
-	last := host[strings.LastIndexByte(host, '.')+1:]
-	if digits, hex := strings.CutPrefix(last, "0x"); hex {
-		return strings.Trim(digits, "0123456789abcdef") != ""
-	}
-	return strings.Trim(last, "0123456789") != ""
+	return origin, nil
 }

@@ -2,9 +2,8 @@ package service
 
 import (
 	"github.com/flexdinesh/stage/server/internal/client"
-
 	"github.com/flexdinesh/stage/server/internal/instance"
-	"github.com/flexdinesh/stage/server/internal/worker"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
 // ReportSchema versions the JSON of Status and Report (docs/service.md).
@@ -67,7 +66,7 @@ type WorkerStatus struct {
 	URL       string `json:"url,omitempty"`
 	MachineID int64  `json:"machineId,omitempty"`
 	// Holder is the worker process holding the worker dir.
-	Holder *worker.Holder `json:"holder"`
+	Holder *workerstate.Holder `json:"holder"`
 	// OwnedByService: the holder is the service's own process.
 	OwnedByService bool `json:"ownedByService"`
 	// State is the holder's channel state (connecting, online,

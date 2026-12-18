@@ -36,33 +36,33 @@ func init() {
 }
 
 func printCodexStatus(w io.Writer, state, reason string, s codexStatus, cli string) {
-	t := stateTone(state)
-	line(w, t, "codex %s", t.paint(codexState(state)))
+	t := StateTone(state)
+	Line(w, t, "codex %s", t.Paint(codexState(state)))
 	binary := s.Binary
 	if binary == "" {
-		binary = "codex " + dim("(on PATH)")
+		binary = "codex " + Dim("(on PATH)")
 	}
-	kv(w, "binary", "%s", binary)
+	KV(w, "binary", "%s", binary)
 	if s.CLIVersion != "" {
-		kv(w, "version", "%s %s", s.CLIVersion, dim("(app-server "+s.AppServerVersion+")"))
+		KV(w, "version", "%s %s", s.CLIVersion, Dim("(app-server "+s.AppServerVersion+")"))
 	}
-	kv(w, "daemon", "%s", s.Daemon)
+	KV(w, "daemon", "%s", s.Daemon)
 	if s.Account != nil && s.Account.Email != "" {
-		kv(w, "account", "%s %s", s.Account.Email, dim("("+s.Account.Type+")"))
+		KV(w, "account", "%s %s", s.Account.Email, Dim("("+s.Account.Type+")"))
 	}
 	if s.CodexHome != "" {
-		kv(w, "home", "%s", s.CodexHome)
+		KV(w, "home", "%s", s.CodexHome)
 	}
 	if reason != "" && state != "connected" {
-		kv(w, "error", "%s", toneBad.paint(reason))
+		KV(w, "error", "%s", ToneBad.Paint(reason))
 	}
 	switch {
 	case s.Fix != "":
-		nextSteps(w, step{s.Fix, ""}, step{cli + " harness codex run connect", "then connect"})
+		NextSteps(w, Step{s.Fix, ""}, Step{cli + " harness codex run connect", "then connect"})
 	case state == "not_installed":
-		nextSteps(w, step{cli + " harness codex set binary=PATH", "point Stage at the Codex CLI"})
+		NextSteps(w, Step{cli + " harness codex set binary=PATH", "point Stage at the Codex CLI"})
 	case state != "connected":
-		nextSteps(w, step{cli + " harness codex run connect", ""})
+		NextSteps(w, Step{cli + " harness codex run connect", ""})
 	}
 }
 

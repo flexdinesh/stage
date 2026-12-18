@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
-	"time"
 )
 
 // Diagnostics is a plain-text report for support: app, CLI and server
@@ -59,21 +57,7 @@ func (l *Launcher) Diagnostics(ctx context.Context) string {
 	for _, p := range st.Problems {
 		fmt.Fprintf(&b, "problem    %s: %s (%s)\n", p.Code, p.Message, p.Fix)
 	}
-	if w := st.Worker; w != nil {
-		fmt.Fprintf(&b, "worker     machine %d of %s (%s), %s\n", w.MachineID, w.ServerName, w.URL, w.Status)
-		if w.Message != "" {
-			fmt.Fprintf(&b, "           %s\n", w.Message)
-		}
-		b.WriteString("\n--- stage worker service status --json ---\n")
-		res := l.run(ctx, l.t.Status, "worker", "service", "status", "--json")
-		if res.Err != nil {
-			fmt.Fprintf(&b, "(failed: %v)\n", res.Err)
-		} else {
-			b.WriteString(redact(res.Stdout))
-			b.WriteString("\n")
-		}
-	}
-	if l.devMode() || st.Target.Remote() || st.Worker != nil {
+	if l.devMode() || st.Target.Remote() {
 		return b.String()
 	}
 	b.WriteString("\n--- stage service status --json ---\n")
@@ -198,80 +182,40 @@ func (l *Launcher) SetAppAtLogin(on bool) error {
 	return l.cfg.SetOpenAtLogin(on)
 }
 
-// loginService is the CLI command prefix of the service whose login
-// startup "Run Stage in the background at login" is: `worker service`
-// while this machine is a worker, else `service`. ErrServiceDev in a
-// development run; ErrRemote while a remote is active and this machine is
-// not a worker (it concerns this machine's server).
-func (l *Launcher) loginService() ([]string, error) {
-	if l.devMode() {
-		return nil, ErrServiceDev
-	}
-	worker := l.joined()
-	if l.remote() && !worker {
-		return nil, ErrRemote
-	}
-	if worker {
-		return []string{"worker", "service"}, nil
-	}
-	return []string{"service"}, nil
-}
-
-// runLogin runs one command of loginService, holding the worker CLI lock
-// for a worker command.
-func (l *Launcher) runLogin(ctx context.Context, bound time.Duration, args ...string) Result {
-	if args[0] == "worker" {
-		l.w.cli.Lock()
-		defer l.w.cli.Unlock()
-	}
-	return l.run(ctx, bound, args...)
-}
-
-// BackgroundAtLogin reports whether this machine's service starts at login
-// (`[worker] service status --json` definition.loginStartup; the worker
-// service while this machine is a worker). A development run reports
-// false; ErrRemote as for SetBackgroundAtLogin.
+// BackgroundAtLogin reports whether this machine's Stage service starts at
+// login. A development run reports false. A remote target returns ErrRemote.
 func (l *Launcher) BackgroundAtLogin(ctx context.Context) (bool, error) {
 	if l.devMode() {
 		return false, nil
 	}
-	prefix, err := l.loginService()
-	if err != nil {
-		return false, err
+	if l.remote() {
+		return false, ErrRemote
 	}
-	cmd := "stage " + strings.Join(prefix, " ") + " status"
-	res := l.runLogin(ctx, l.t.Status, append(slices.Clone(prefix), "status", "--json")...)
+	st, code, res := l.status(ctx)
 	if res.Err != nil {
-		return false, fmt.Errorf("%s: %w", cmd, res.Err)
+		return false, fmt.Errorf("stage service status: %w", res.Err)
 	}
-	var s struct {
-		Definition struct {
-			LoginStartup bool `json:"loginStartup"`
-		} `json:"definition"`
+	if st == nil {
+		return false, fmt.Errorf("stage service status exited %d without a report", code)
 	}
-	if parseJSON(res.Stdout, &s) != nil {
-		return false, fmt.Errorf("%s exited %d without a report", cmd, res.Code)
-	}
-	return s.Definition.LoginStartup, nil
+	return st.Definition.LoginStartup, nil
 }
 
-// SetBackgroundAtLogin turns "Run Stage in the background at login" on or
-// off: the login startup of this machine's service (`service
-// enable|disable`; while this machine is a worker, `worker service
-// enable|disable`). It neither starts nor stops the service, and leaves
-// the app's login item alone. ErrServiceDev in a development run;
-// ErrRemote while a remote is active and this machine is not a worker.
+// SetBackgroundAtLogin changes login startup for this machine's service.
+// It leaves the running state and the app's login item alone.
 func (l *Launcher) SetBackgroundAtLogin(ctx context.Context, on bool) error {
-	prefix, err := l.loginService()
-	if err != nil {
-		return err
+	if l.devMode() {
+		return ErrServiceDev
 	}
-	args := append(slices.Clone(prefix), "disable", "--json")
+	if l.remote() {
+		return ErrRemote
+	}
+	args := []string{"service", "disable", "--json"}
 	if on {
-		args = append(slices.Clone(prefix), "enable", "--exe", l.cfg.CLI, "--json")
+		args = []string{"service", "enable", "--exe", l.cfg.CLI, "--json"}
 	}
-	cmd := "stage " + strings.Join(prefix, " ") + " " + args[len(prefix)]
-	res := l.runLogin(ctx, l.t.Command, args...)
+	cmd := "stage service " + args[1]
+	res := l.run(ctx, l.t.Command, args...)
 	switch {
 	case res.Err != nil:
 		return fmt.Errorf("%s: %w", cmd, res.Err)

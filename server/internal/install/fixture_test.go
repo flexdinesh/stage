@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/service"
-	"github.com/flexdinesh/stage/server/internal/worker"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
 const testCommit = "0123456789abcdef0123456789abcdef01234567"
@@ -32,6 +32,8 @@ type rel struct {
 	cliBroken                  bool // the CLI exits 1 on version
 	desktopBroken              bool // the desktop selfcheck fails
 	omitArch                   bool // no artifacts for this machine
+	noWorker                   bool // pre-split release
+	wrongWorker                bool // full Stage packaged as worker
 	extraMember                *tar.Header
 }
 
@@ -43,12 +45,12 @@ type member struct {
 	link string
 }
 
-func cliScript(r rel) []byte {
+func cliScript(r rel, product string) []byte {
 	if r.cliBroken {
 		return []byte("#!/bin/sh\necho broken >&2\nexit 1\n")
 	}
-	return []byte(fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = version ]; then\n  printf '%%s\\n' '{\"identity\":\"%s\",\"version\":\"%s\",\"commit\":\"%s\",\"schema\":%d}'\n  exit 0\nfi\nexit 0\n",
-		r.identity, r.version, testCommit, r.schema))
+	return []byte(fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = version ]; then\n  printf '%%s\\n' '{\"identity\":\"%s\",\"version\":\"%s\",\"commit\":\"%s\",\"schema\":%d,\"product\":\"%s\"}'\n  exit 0\nfi\nexit 0\n",
+		r.identity, r.version, testCommit, r.schema, product))
 }
 
 func desktopScript(r rel) []byte {
@@ -108,16 +110,16 @@ func makeRelease(t *testing.T, r rel) string {
 	if r.omitArch {
 		arch = "mips"
 	}
-	cli := cliScript(r)
+	cli := cliScript(r, "stage")
 	slug := r.identity + "-desktop"
 	m := Manifest{Schema: 1, Name: "stage", Version: r.version, Commit: testCommit, Identity: r.identity, Channel: r.channel}
-	add := func(name, kind, a, cliPath string) {
+	add := func(name, kind, a, cliPath string, bin []byte) {
 		sum, size, err := fileSHA256(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		m.Artifacts = append(m.Artifacts, Artifact{Name: name, Kind: kind, Format: "tar.gz", OS: goos, Arch: a, Size: size, SHA256: sum,
-			CLI: &Binary{Path: cliPath, SHA256: bytesSHA256(cli)}})
+			CLI: &Binary{Path: cliPath, SHA256: bytesSHA256(bin)}})
 	}
 	base := fmt.Sprintf("%s-%s-%s-%s", r.identity, r.version, goos, arch)
 	hm := []member{{name: base + "/", typ: tar.TypeDir, mode: 0o755}, {name: base + "/stage", body: cli, mode: 0o755},
@@ -126,14 +128,23 @@ func makeRelease(t *testing.T, r rel) string {
 		hm = append(hm, member{name: r.extraMember.Name, typ: r.extraMember.Typeflag, link: r.extraMember.Linkname, body: []byte("x")})
 	}
 	writeTarGz(t, filepath.Join(dir, base+".tar.gz"), hm)
-	add(base+".tar.gz", "cli", arch, base+"/stage")
+	add(base+".tar.gz", "cli", arch, base+"/stage", cli)
 	dname := fmt.Sprintf("%s-%s-%s-%s.tar.gz", slug, r.version, goos, arch)
 	entry := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=Stage\nExec=%s %%U\nIcon=%s\nTerminal=false\nMimeType=x-scheme-handler/%s;\n", slug, slug, r.identity)
 	dm := []member{{name: slug, body: desktopScript(r), mode: 0o755}, {name: "bin/", typ: tar.TypeDir, mode: 0o755},
 		{name: "bin/stage", body: cli, mode: 0o755}, {name: slug + ".desktop", body: []byte(entry)},
 		{name: slug + ".png", body: []byte("png")}, {name: "LICENSE", body: []byte("MIT")}}
 	writeTarGz(t, filepath.Join(dir, dname), dm)
-	add(dname, "desktop", arch, "bin/stage")
+	add(dname, "desktop", arch, "bin/stage", cli)
+	if !r.noWorker {
+		base := fmt.Sprintf("%s-worker-%s-%s-%s", r.identity, r.version, goos, arch)
+		bin := cliScript(r, "worker")
+		if r.wrongWorker {
+			bin = cli
+		}
+		writeTarGz(t, filepath.Join(dir, base+".tar.gz"), []member{{name: base + "/stage", body: bin, mode: 0o755}})
+		add(base+".tar.gz", "worker", arch, base+"/stage", bin)
+	}
 	// System packages name their installed CLI path (absolute), as real
 	// releases do; they are listed but not downloaded.
 	m.Artifacts = append(m.Artifacts, Artifact{Name: fmt.Sprintf("%s_%s_%s.deb", slug, r.version, arch), Kind: "desktop", Format: "deb", OS: "linux", Arch: arch,
@@ -185,7 +196,7 @@ func (f *fakeService) status() service.Status {
 		st.Definition = service.DefinitionStatus{Present: true, Exe: f.exe}
 	}
 	if f.state == "running" && f.worker {
-		st.Worker = &service.WorkerStatus{Joined: true, Holder: &worker.Holder{PID: 1, Version: f.version, Managed: true}, OwnedByService: true}
+		st.Worker = &service.WorkerStatus{Joined: true, Holder: &workerstate.Holder{PID: 1, Version: f.version, Managed: true}, OwnedByService: true}
 	} else if f.state == "running" {
 		st.Stage = service.StageStatus{Reachable: true, Version: f.version, URL: "unix:///fake.sock"}
 	}
@@ -285,19 +296,29 @@ type env struct {
 func newEnv(t *testing.T, identity string) *env {
 	t.Helper()
 	home := t.TempDir()
-	vars := map[string]string{"PATH": filepath.Join(home, ".local", "bin"), "SHELL": "/bin/bash"}
+	vars := map[string]string{"HOME": home, "PATH": filepath.Join(home, ".local", "bin"), "SHELL": "/bin/bash"}
 	svc := &fakeService{state: "not-installed", dataDir: filepath.Join(home, "data")}
 	desk := &fakeDesktop{}
 	wsvc := &fakeService{state: "not-installed", dataDir: filepath.Join(home, "data"), worker: true}
 	d := Deps{
 		Platform: Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Home: home, Getenv: func(k string) string { return vars[k] }},
-		Identity: identity, Service: svc, WorkerService: wsvc, Desktop: desk, Run: runCmd,
+		Identity: identity, Service: svc, Desktop: desk, Run: runCmd,
 		// No host helpers (xdg-mime, update-desktop-database, gh, ldconfig).
 		LookPath:  func(string) (string, error) { return "", exec.ErrNotFound },
 		FreeSpace: func(string) (uint64, error) { return 1 << 40, nil },
 		Now:       func() time.Time { return time.Unix(1700000000, 0) },
 	}
+	d.CheckConflict = func(ctx context.Context, prior *Record) error {
+		return checkLegacyWorker(wsvc.Status(ctx), prior, d.Getenv)
+	}
 	return &env{t: t, home: home, d: d, svc: svc, wsvc: wsvc, desk: desk}
+}
+
+func newWorkerEnv(t *testing.T) *env {
+	e := newEnv(t, "stage")
+	e.d.Service, e.d.Worker = e.wsvc, true
+	e.d.Desktop, e.d.CheckConflict = nil, nil
+	return e
 }
 
 // install runs Install as the CLI of version.

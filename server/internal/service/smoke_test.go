@@ -1,11 +1,10 @@
 //go:build smoke
 
-// The real user-service smoke check (`mise run service:smoke`): builds a
-// binary with the isolated test identity stage-svctest and drives the real
+// The real user-service smoke check (`mise run service:smoke`): builds the
+// server and worker with the isolated identity stage-svctest and drives the real
 // systemd user manager with it. It never touches the stable identity's
 // unit, socket or data: its data and config live under .scratch/svctest
-// (pinned into the test unit); the only file it writes in $HOME is the
-// marked unit ~/.config/systemd/user/stage-svctest.service, removed after.
+// (pinned into the test units). Both generated units are removed after.
 package service_test
 
 import (
@@ -35,14 +34,15 @@ import (
 const smokeID = "stage-svctest"
 
 type smoke struct {
-	t       *testing.T
-	bin     string
-	dir     string // .scratch/svctest
-	env     []string
-	unit    string // the unit file in the user's unit dir
-	wunit   string // the worker unit file
-	short   string // short temp dir for foreground sockets
-	dataDir string
+	t         *testing.T
+	bin       string
+	workerBin string
+	dir       string // .scratch/svctest
+	env       []string
+	unit      string // the unit file in the user's unit dir
+	wunit     string // the worker unit file
+	short     string // short temp dir for foreground sockets
+	dataDir   string
 }
 
 func TestSmoke(t *testing.T) {
@@ -268,7 +268,7 @@ func TestSmoke(t *testing.T) {
 
 	t.Log("worker service: crash restart")
 	wpid := r.Status.Process.PID
-	if exe, _ := os.Readlink("/proc/" + itoa(wpid) + "/exe"); exe != s.bin {
+	if exe, _ := os.Readlink("/proc/" + itoa(wpid) + "/exe"); exe != s.workerBin {
 		t.Fatalf("pid %d is %q, not our test binary", wpid, exe)
 	}
 	if err := syscall.Kill(wpid, syscall.SIGKILL); err != nil {
@@ -378,7 +378,7 @@ func (s *smoke) workerReport(args ...string) service.Report {
 
 func (s *smoke) workerStatus() service.Status {
 	s.t.Helper()
-	cmd := exec.Command(s.bin, "worker", "service", "status", "--json")
+	cmd := exec.Command(s.workerBin, "worker", "service", "status", "--json")
 	cmd.Env = s.env
 	out, _ := cmd.Output()
 	var st service.Status
@@ -410,10 +410,16 @@ func newSmoke(t *testing.T) *smoke {
 	}
 	dir := filepath.Join(root, ".scratch", "svctest")
 	s := &smoke{t: t, dir: dir, bin: filepath.Join(dir, "bin", smokeID)}
-	build := exec.Command("go", "build", "-ldflags", "-X github.com/flexdinesh/stage/server/internal/buildinfo.Identity="+smokeID, "-o", s.bin, "./cmd/stage")
-	build.Dir = filepath.Join(root, "server")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
+	s.workerBin = s.bin + "-worker"
+	for _, product := range []struct{ target, bin string }{
+		{"./cmd/stage", s.bin},
+		{"./cmd/stage-worker", s.workerBin},
+	} {
+		build := exec.Command("go", "build", "-ldflags", "-X github.com/flexdinesh/stage/server/internal/buildinfo.Identity="+smokeID, "-o", product.bin, product.target)
+		build.Dir = filepath.Join(root, "server")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v %s", product.target, err, out)
+		}
 	}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
@@ -431,8 +437,12 @@ func newSmoke(t *testing.T) *smoke {
 
 	var bi service.BuildInfo
 	code, out := s.run("version", "--json")
-	if code != 0 || json.Unmarshal([]byte(out), &bi) != nil || bi.Identity != smokeID || bi.ServiceUnit != smokeID+".service" {
+	if code != 0 || json.Unmarshal([]byte(out), &bi) != nil || bi.Product != "stage" || bi.Identity != smokeID || bi.ServiceUnit != smokeID+".service" {
 		t.Fatalf("test binary identity: %d %s", code, out)
+	}
+	wb, err := service.ProbeExe(t.Context(), s.workerBin)
+	if err != nil || wb.Product != "worker" || wb.Identity != smokeID || wb.ServiceUnit != smokeID+"-worker.service" {
+		t.Fatalf("worker test binary identity: %+v %v", wb, err)
 	}
 	home, _ := os.UserHomeDir()
 	cfgHome := filepath.Join(home, ".config")
@@ -475,7 +485,11 @@ func (s *smoke) run(args ...string) (int, string) { return s.runEnv(nil, args...
 func (s *smoke) runEnv(extra []string, args ...string) (int, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.bin, args...)
+	bin := s.bin
+	if len(args) > 0 && args[0] == "worker" {
+		bin = s.workerBin
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = append(slices.Clone(s.env), extra...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -494,11 +508,11 @@ func (s *smoke) report(args ...string) service.Report {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	prefix := []string{"service"}
+	bin, prefix := s.bin, []string{"service"}
 	if len(args) > 0 && args[0] == "--worker" {
-		prefix, args = []string{"worker", "service"}, args[1:]
+		bin, prefix, args = s.workerBin, []string{"worker", "service"}, args[1:]
 	}
-	cmd := exec.CommandContext(ctx, s.bin, append(prefix, args...)...)
+	cmd := exec.CommandContext(ctx, bin, append(prefix, args...)...)
 	cmd.Env = s.env
 	out, _ := cmd.Output()
 	var r service.Report

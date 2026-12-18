@@ -19,7 +19,7 @@ export type Kind = "local" | "remote";
  * Phase is where the connection to the Stage server stands (the TS
  * HostPhase of app/src/platform/index.ts).
  */
-export type Phase = "starting" | "ready" | "reconnecting" | "stopped" | "failed" | "unsupported" | "misconfigured" | "conflict" | "incompatible" | "unreachable" | "worker";
+export type Phase = "starting" | "ready" | "reconnecting" | "stopped" | "failed" | "unsupported" | "misconfigured" | "conflict" | "incompatible" | "unreachable";
 
 /** Problem is one diagnostic of `stage service status`. */
 export interface Problem {
@@ -154,11 +154,6 @@ export interface State {
   busy: boolean;
   /** Dev: development run against a foreground dev server. */
   dev: boolean;
-  /**
-   * Worker is this machine as a worker of a main server, null when it
-   * is not one.
-   */
-  worker: Worker | null;
 }
 
 /** Step is the progress while starting. */
@@ -194,34 +189,6 @@ export interface TeamSelection {
   team: number;
 }
 
-/**
- * Worker is this machine as a worker of a main server (`stage worker
- * service`), the TS HostWorker field for field.
- */
-export interface Worker {
-  /** URL is the main server's URL from the worker config. */
-  url: string;
-  machineId: number;
-  /**
-   * ServerID is the saved server that is this main server, null when
-   * none matches its URL.
-   */
-  serverId: string | null;
-  /** ServerName is that server's name, else the URL's host. */
-  serverName: string;
-  status: WorkerStatus;
-  /** Message is a detail sentence, or "". */
-  message: string;
-  /** Fix says what to do about it, or "". */
-  fix: string;
-}
-
-/**
- * WorkerStatus is where this machine's worker stands (the TS
- * HostWorkerStatus of app/src/platform/index.ts).
- */
-export type WorkerStatus = "starting" | "online" | "offline" | "needs_update" | "removed" | "failed";
-
 // ---- Services ----
 
 /**
@@ -240,9 +207,7 @@ export const Desktop = {
   },
   /**
    * BackgroundAtLogin reports whether this machine's Stage service starts
-   * at login (the worker service while it is a worker); false in a
-   * development run; an error while a remote is active and this machine is
-   * not its worker.
+   * at login. It returns false in development and an error for a remote.
    */
   backgroundAtLogin(): Promise<boolean> {
     return call("Desktop.BackgroundAtLogin");
@@ -278,23 +243,6 @@ export const Desktop = {
    */
   enableNotifications(): Promise<void> {
     return call("Desktop.EnableNotifications");
-  },
-  /**
-   * JoinWorker makes this machine a worker of the active remote server with
-   * link, a pairing link the page created there: this machine's own Stage
-   * server service is uninstalled (its data stays) and the worker service
-   * started (docs/desktop.md, Worker).
-   */
-  joinWorker(link: string): Promise<void> {
-    return call("Desktop.JoinWorker", link);
-  },
-  /**
-   * LeaveWorker stops this machine's worker and leaves its main server,
-   * which removes the machine there; local only deletes the local worker
-   * config (the main server is unreachable or already removed it).
-   */
-  leaveWorker(local: boolean): Promise<void> {
-    return call("Desktop.LeaveWorker", local);
   },
   /**
    * NotificationState is this device's native notification state:
@@ -336,13 +284,6 @@ export const Desktop = {
   restartServer(): Promise<void> {
     return call("Desktop.RestartServer");
   },
-  /**
-   * RestartWorker restarts the worker service onto the stage CLI bundled
-   * with this app.
-   */
-  restartWorker(): Promise<void> {
-    return call("Desktop.RestartWorker");
-  },
   /** Retry runs the start sequence again; it resolves once it settled. */
   retry(): Promise<void> {
     return call("Desktop.Retry");
@@ -381,10 +322,8 @@ export const Desktop = {
     return call("Desktop.SetAppIdentity", iconVersion, name);
   },
   /**
-   * SetBackgroundAtLogin turns "Run Stage in the background at login" on or
-   * off: the login startup of this machine's service (the worker service
-   * while it is a worker), not the app's; an error in a development run, and
-   * while a remote is active and this machine is not its worker.
+   * SetBackgroundAtLogin changes login startup for this machine's Stage
+   * service. It returns an error in development or for a remote.
    */
   setBackgroundAtLogin(on: boolean): Promise<void> {
     return call("Desktop.SetBackgroundAtLogin", on);

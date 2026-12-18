@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
@@ -138,7 +138,7 @@ func (s *Service) SetURL(ctx context.Context, raw *string) error {
 	if raw != nil {
 		u, err := NormalizeURL(*raw)
 		if err != nil {
-			return db.Invalid("%s", err.Error())
+			return contract.Invalid("%s", err.Error())
 		}
 		target, saved, source = u, &u, SourceSettings
 	}
@@ -170,7 +170,7 @@ func (s *Service) SetPublicURL(ctx context.Context, raw *string) error {
 	if raw != nil {
 		u, err := NormalizeURL(*raw)
 		if err != nil {
-			return db.Invalid("publicUrl: %s", err.Error())
+			return contract.Invalid("publicUrl: %s", err.Error())
 		}
 		saved = &u
 	}
@@ -209,7 +209,7 @@ func (s *Service) SetAdminToken(ctx context.Context, tok string) error {
 	s.admin = tok != ""
 	s.mu.Unlock()
 	if err := s.o.Client.SetAdminToken(ctx, tok); err != nil {
-		return &db.HarnessError{Err: errors.New("the admin token did not work: " + err.Error())}
+		return &contract.HarnessError{Err: errors.New("the admin token did not work: " + err.Error())}
 	}
 	if tok != "" {
 		if _, err := s.afterToken(ctx); err != nil {
@@ -236,7 +236,7 @@ func (s *Service) Pair(ctx context.Context, code string) (Paired, error) {
 	defer s.opMu.Unlock()
 	if err := s.o.Client.Pair(ctx, code); err != nil {
 		// Always 502 "pairing failed" (drop the chain so ErrNotConnected can't map to 503).
-		return Paired{}, &db.HarnessError{Err: errors.New("pairing failed: " + err.Error())}
+		return Paired{}, &contract.HarnessError{Err: errors.New("pairing failed: " + err.Error())}
 	}
 	return s.afterToken(ctx)
 }
@@ -370,17 +370,17 @@ func (s *Service) checkBinding(ctx context.Context, target string) error {
 		p = s.o.ProbeURL(ctx, target)
 	}
 	if !p.Reachable || p.Identity == nil {
-		return db.Conflict("This stage server is paired with T3 '%s'. No T3 answered at %s (%s), so it cannot be checked; start it and try again, or disconnect first.", label, target, orNoAnswer(p.Err))
+		return contract.Conflict("This stage server is paired with T3 '%s'. No T3 answered at %s (%s), so it cannot be checked; start it and try again, or disconnect first.", label, target, orNoAnswer(p.Err))
 	}
 	if p.Identity.EnvironmentID != bound {
-		return db.Conflict("This stage server is paired with T3 '%s'. Disconnect it first, then change the URL and pair the other T3; its tasks stay here, read-only.", label)
+		return contract.Conflict("This stage server is paired with T3 '%s'. Disconnect it first, then change the URL and pair the other T3; its tasks stay here, read-only.", label)
 	}
 	return nil
 }
 
 // pairErr wraps a CLI failure as a 502.
 func pairErr(format string, a ...any) error {
-	return &db.HarnessError{Err: fmt.Errorf(format, a...)}
+	return &contract.HarnessError{Err: fmt.Errorf(format, a...)}
 }
 
 // IsFake reports whether c is the in-memory fake (or wraps it).

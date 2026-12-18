@@ -21,7 +21,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/config"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/listen"
@@ -218,16 +218,16 @@ func IsStatus(err error, status int) bool {
 type Task struct {
 	// Links are from the session's latest stored observation.
 	Links execution.Links `json:"links"`
-	db.Task
+	contract.Task
 	// Result: the newest published result (Teams v1, #901); omitted when
 	// none.
-	Result *db.PublishedResult `json:"result,omitempty"`
+	Result *contract.PublishedResult `json:"result,omitempty"`
 }
 
 // Acceptance is an accepted result with its shared result (Teams v1, #901).
 type Acceptance struct {
-	db.Acceptance
-	Result *db.PublishedResult `json:"result,omitempty"`
+	contract.Acceptance
+	Result *contract.PublishedResult `json:"result,omitempty"`
 }
 
 // TaskDetail is GET /api/tasks/:id.
@@ -238,43 +238,43 @@ type TaskDetail struct {
 	Sessions    []TaskSession    `json:"sessions"`
 	Acceptances []Acceptance     `json:"acceptances"`
 	Task
-	Events []db.TaskEvent `json:"events"`
-	Tree   *TreeDetail    `json:"tree"` // the task's tree (null outside one)
+	Events []contract.TaskEvent `json:"events"`
+	Tree   *TreeDetail          `json:"tree"` // the task's tree (null outside one)
 	// CurrentHandoffs: what the current launch attempt appended, one per need.
-	CurrentHandoffs []db.Handoff `json:"currentHandoffs"`
+	CurrentHandoffs []contract.Handoff `json:"currentHandoffs"`
 	// AgentInbox: the agent's questions and the user's messages under its
 	// claim (null when not agent-run).
-	AgentInbox *db.AgentInbox `json:"agentInbox"`
+	AgentInbox *contract.AgentInbox `json:"agentInbox"`
 	// Brief: the pickup brief, only from TaskWithBrief.
 	Brief string `json:"brief,omitempty"`
 }
 
 // TaskSession summarizes a recorded attempt for task detail.
 type TaskSession struct {
-	Attempt     int              `json:"attempt"`
-	Session     db.SessionRef    `json:"session"`
-	Current     bool             `json:"current"`
-	RecordedAt  time.Time        `json:"recordedAt"`
-	Title       string           `json:"title,omitempty"`
-	State       string           `json:"state"`
-	StateReason string           `json:"stateReason"`
-	ObservedAt  *time.Time       `json:"observedAt"`
-	Links       *execution.Links `json:"links,omitempty"`
-	CreatedAt   *time.Time       `json:"createdAt,omitempty"`
-	ActiveAt    *time.Time       `json:"activeAt,omitempty"`
+	Attempt     int                 `json:"attempt"`
+	Session     contract.SessionRef `json:"session"`
+	Current     bool                `json:"current"`
+	RecordedAt  time.Time           `json:"recordedAt"`
+	Title       string              `json:"title,omitempty"`
+	State       string              `json:"state"`
+	StateReason string              `json:"stateReason"`
+	ObservedAt  *time.Time          `json:"observedAt"`
+	Links       *execution.Links    `json:"links,omitempty"`
+	CreatedAt   *time.Time          `json:"createdAt,omitempty"`
+	ActiveAt    *time.Time          `json:"activeAt,omitempty"`
 }
 
 // TreeDetail is a tree with its members, edges and levels.
 type TreeDetail struct {
-	db.Tree
-	Tasks  []Task        `json:"tasks"`
-	Edges  []db.TreeEdge `json:"edges"`
-	Levels [][]int64     `json:"levels"`
+	contract.Tree
+	Tasks  []Task              `json:"tasks"`
+	Edges  []contract.TreeEdge `json:"edges"`
+	Levels [][]int64           `json:"levels"`
 }
 
 // ScheduleRun is one fire of a schedule (detail reads include the task).
 type ScheduleRun struct {
-	db.Attribution
+	contract.Attribution
 	ID         int64     `json:"id"`
 	ScheduleID int64     `json:"scheduleId"`
 	FireAt     time.Time `json:"fireAt"`
@@ -294,50 +294,50 @@ func (c *Client) AsToolTransport() *Client {
 
 // ScheduleDetail is GET /api/schedules/:id.
 type ScheduleDetail struct {
-	db.Schedule
+	contract.Schedule
 	Runs []ScheduleRun `json:"runs"`
 }
 
 // CreateTask is the POST /api/tasks body (nil = omitted).
 type CreateTask struct {
-	ConnectionID    int64             `json:"connectionId,omitempty"`
-	WorkspaceID     string            `json:"workspaceId,omitempty"`
-	OriginSession   *db.SessionRef    `json:"originSession,omitempty"`
-	ExecutionConfig *execution.Config `json:"executionConfig,omitempty"`
-	ProjectID       int64             `json:"projectId,omitempty"`
-	Title           string            `json:"title"`
-	Prompt          string            `json:"prompt"`
-	InitialNote     *string           `json:"initialNote,omitempty"`
-	TreeID          *int64            `json:"treeId,omitempty"`
-	Needs           []int64           `json:"needs,omitempty"`
-	RunBy           *db.RunBy         `json:"runBy,omitempty"`
-	Review          *db.Review        `json:"review,omitempty"`
-	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
+	ConnectionID    int64                `json:"connectionId,omitempty"`
+	WorkspaceID     string               `json:"workspaceId,omitempty"`
+	OriginSession   *contract.SessionRef `json:"originSession,omitempty"`
+	ExecutionConfig *execution.Config    `json:"executionConfig,omitempty"`
+	ProjectID       int64                `json:"projectId,omitempty"`
+	Title           string               `json:"title"`
+	Prompt          string               `json:"prompt"`
+	InitialNote     *string              `json:"initialNote,omitempty"`
+	TreeID          *int64               `json:"treeId,omitempty"`
+	Needs           []int64              `json:"needs,omitempty"`
+	RunBy           *contract.RunBy      `json:"runBy,omitempty"`
+	Review          *contract.Review     `json:"review,omitempty"`
+	AttachmentIDs   []int64              `json:"attachmentIds,omitempty"`
 	// Claim: create and claim it for the caller (CreateClaimedTask).
 	Claim bool `json:"claim,omitempty"`
 	// Exclusive (with Claim; nil = true): the claim holds the task for the
 	// caller's session (ADR 0025).
 	Exclusive *bool `json:"exclusive,omitempty"`
 	// Reporter (with Claim): who the claimant says it is.
-	Reporter *db.Reporter `json:"reporter,omitempty"`
-	Start    bool         `json:"start,omitempty"`
+	Reporter *contract.Reporter `json:"reporter,omitempty"`
+	Start    bool               `json:"start,omitempty"`
 }
 
 // CreateSchedule is the POST /api/schedules body.
 type CreateSchedule struct {
-	ConnectionID    int64             `json:"connectionId,omitempty"`
-	WorkspaceID     string            `json:"workspaceId,omitempty"`
-	OriginSession   *db.SessionRef    `json:"originSession,omitempty"`
-	ExecutionConfig *execution.Config `json:"executionConfig,omitempty"`
-	ProjectID       int64             `json:"projectId,omitempty"`
-	Title           string            `json:"title"`
-	Prompt          string            `json:"prompt"`
-	Notes           *string           `json:"notes,omitempty"`
-	AttachmentIDs   []int64           `json:"attachmentIds,omitempty"`
-	Cron            string            `json:"cron"`
-	Tz              string            `json:"tz"`
-	Paused          bool              `json:"paused,omitempty"`
-	RunBy           *db.RunBy         `json:"runBy,omitempty"`
+	ConnectionID    int64                `json:"connectionId,omitempty"`
+	WorkspaceID     string               `json:"workspaceId,omitempty"`
+	OriginSession   *contract.SessionRef `json:"originSession,omitempty"`
+	ExecutionConfig *execution.Config    `json:"executionConfig,omitempty"`
+	ProjectID       int64                `json:"projectId,omitempty"`
+	Title           string               `json:"title"`
+	Prompt          string               `json:"prompt"`
+	Notes           *string              `json:"notes,omitempty"`
+	AttachmentIDs   []int64              `json:"attachmentIds,omitempty"`
+	Cron            string               `json:"cron"`
+	Tz              string               `json:"tz"`
+	Paused          bool                 `json:"paused,omitempty"`
+	RunBy           *contract.RunBy      `json:"runBy,omitempty"`
 }
 
 // Patch is a partial update body: absent keys are unchanged, nil values
@@ -346,7 +346,7 @@ type Patch map[string]any
 
 // Followup is the POST /api/tasks/:id/followup body.
 type TaskQuery struct {
-	OriginSession *db.SessionRef
+	OriginSession *contract.SessionRef
 	ProjectID     *int64
 	ScheduleID    *int64
 	States        []string
@@ -541,7 +541,7 @@ func withQuery(path string, q url.Values) string {
 }
 
 // Projects lists active projects.
-func (c *Client) Projects(ctx context.Context) ([]db.Project, error) {
+func (c *Client) Projects(ctx context.Context) ([]contract.Project, error) {
 	out, err := c.ListProjects(ctx)
 	return out.Projects, err
 }
@@ -611,7 +611,7 @@ func (c *Client) CreateTask(ctx context.Context, in CreateTask) (Task, error) {
 
 // CreateClaimedTask creates a task and claims it for caller (ADR 0022):
 // the claim response with the brief.
-func (c *Client) CreateClaimedTask(ctx context.Context, in CreateTask, caller *db.SessionRef) (TaskClaim, error) {
+func (c *Client) CreateClaimedTask(ctx context.Context, in CreateTask, caller *contract.SessionRef) (TaskClaim, error) {
 	in.Claim = true
 	var out TaskClaim
 	err := c.doCaller(ctx, http.MethodPost, "/api/tasks", in, caller, &out)
@@ -685,10 +685,10 @@ type TreeQuery struct {
 
 // NewTree is the POST /api/trees body.
 type NewTree struct {
-	Title  string          `json:"title"`
-	RunBy  *db.RunBy       `json:"runBy,omitempty"`
-	Review *db.Review      `json:"review,omitempty"`
-	Tasks  []db.TreeMember `json:"tasks"`
+	Title  string                `json:"title"`
+	RunBy  *contract.RunBy       `json:"runBy,omitempty"`
+	Review *contract.Review      `json:"review,omitempty"`
+	Tasks  []contract.TreeMember `json:"tasks"`
 }
 
 // TreeStart is POST /api/trees/:id/start: the members started and the ones
@@ -710,7 +710,7 @@ func treePath(id int64, action string) string {
 }
 
 // Trees lists trees with their member roll-up.
-func (c *Client) Trees(ctx context.Context, f TreeQuery) ([]db.TreeSummary, error) {
+func (c *Client) Trees(ctx context.Context, f TreeQuery) ([]contract.TreeSummary, error) {
 	q := url.Values{}
 	if f.All {
 		q.Set("all", "1")
@@ -723,7 +723,7 @@ func (c *Client) Trees(ctx context.Context, f TreeQuery) ([]db.TreeSummary, erro
 		q.Set("completedFrom", f.CompletedFrom.UTC().Format(time.RFC3339))
 	}
 	var out struct {
-		Trees []db.TreeSummary `json:"trees"`
+		Trees []contract.TreeSummary `json:"trees"`
 	}
 	err := c.do(ctx, http.MethodGet, withQuery("/api/trees", q), nil, &out)
 	return out.Trees, err
@@ -739,7 +739,7 @@ func (c *Client) Tree(ctx context.Context, id int64) (TreeDetail, error) {
 // CreateTree creates a tree from existing tasks.
 func (c *Client) CreateTree(ctx context.Context, in NewTree) (TreeDetail, error) {
 	if in.Tasks == nil {
-		in.Tasks = []db.TreeMember{}
+		in.Tasks = []contract.TreeMember{}
 	}
 	var out TreeDetail
 	err := c.do(ctx, http.MethodPost, "/api/trees", in, &out)
@@ -755,7 +755,7 @@ func (c *Client) UpdateTree(ctx context.Context, id int64, p Patch) (TreeDetail,
 
 // CloseTask closes a task (ADR 0031); held: review required kept an
 // agent's close for a person.
-func (c *Client) CloseTask(ctx context.Context, id int64, in db.CloseRequest) (TaskClose, error) {
+func (c *Client) CloseTask(ctx context.Context, id int64, in contract.CloseRequest) (TaskClose, error) {
 	var out TaskClose
 	err := c.do(ctx, http.MethodPost, taskPath(id, "close"), in, &out)
 	return out, err
@@ -769,9 +769,9 @@ type TaskClose struct {
 
 // FinishTree completes (status completed) or closes a tree; members neither
 // completed nor closed are closed with it.
-func (c *Client) FinishTree(ctx context.Context, id int64, status db.TreeStatus, in db.FinishRequest) (TreeDetail, error) {
+func (c *Client) FinishTree(ctx context.Context, id int64, status contract.TreeStatus, in contract.FinishRequest) (TreeDetail, error) {
 	action := "close"
-	if status == db.TreeCompleted {
+	if status == contract.TreeCompleted {
 		action = "complete"
 	}
 	var out TreeDetail
@@ -875,7 +875,7 @@ func (c *Client) SetTreeTarget(ctx context.Context, id int64, in TreeTargetReque
 	return out, err
 }
 
-func sessionPath(ref db.SessionRef) string {
+func sessionPath(ref contract.SessionRef) string {
 	return "/api/connections/" + strconv.FormatInt(ref.ConnectionID, 10) + "/sessions/" + url.PathEscape(ref.ExternalSessionID)
 }
 func schedulePath(id int64, action string) string {
@@ -888,14 +888,14 @@ func schedulePath(id int64, action string) string {
 
 // Schedules lists schedules (next fire first); dueWithin (a Go duration,
 // "" = any) keeps unpaused schedules firing within it.
-func (c *Client) Schedules(ctx context.Context, projectID *int64, dueWithin string) ([]db.Schedule, error) {
+func (c *Client) Schedules(ctx context.Context, projectID *int64, dueWithin string) ([]contract.Schedule, error) {
 	q := url.Values{}
 	setID(q, "project", projectID)
 	if dueWithin != "" {
 		q.Set("dueWithin", dueWithin)
 	}
 	var out struct {
-		Schedules []db.Schedule `json:"schedules"`
+		Schedules []contract.Schedule `json:"schedules"`
 	}
 	err := c.do(ctx, http.MethodGet, withQuery("/api/schedules", q), nil, &out)
 	return out.Schedules, err
@@ -909,15 +909,15 @@ func (c *Client) Schedule(ctx context.Context, id int64) (ScheduleDetail, error)
 }
 
 // CreateSchedule creates a recurring schedule.
-func (c *Client) CreateSchedule(ctx context.Context, in CreateSchedule) (db.Schedule, error) {
-	var out db.Schedule
+func (c *Client) CreateSchedule(ctx context.Context, in CreateSchedule) (contract.Schedule, error) {
+	var out contract.Schedule
 	err := c.do(ctx, http.MethodPost, "/api/schedules", in, &out)
 	return out, err
 }
 
 // UpdateSchedule patches a schedule (incl. paused).
-func (c *Client) UpdateSchedule(ctx context.Context, id int64, p Patch) (db.Schedule, error) {
-	var out db.Schedule
+func (c *Client) UpdateSchedule(ctx context.Context, id int64, p Patch) (contract.Schedule, error) {
+	var out contract.Schedule
 	err := c.do(ctx, http.MethodPatch, schedulePath(id, ""), p, &out)
 	return out, err
 }
@@ -944,21 +944,21 @@ func (c *Client) PreviewSchedule(ctx context.Context, cron, tz string) ([]time.T
 }
 
 type SessionContext struct {
-	Session db.SessionRef   `json:"session"`
-	Task    *Task           `json:"task"`
-	Project *db.Project     `json:"project"`
-	Links   execution.Links `json:"links"`
-	Title   string          `json:"title"`
+	Session contract.SessionRef `json:"session"`
+	Task    *Task               `json:"task"`
+	Project *contract.Project   `json:"project"`
+	Links   execution.Links     `json:"links"`
+	Title   string              `json:"title"`
 }
 
-func (c *Client) SessionContext(ctx context.Context, ref db.SessionRef) (SessionContext, error) {
+func (c *Client) SessionContext(ctx context.Context, ref contract.SessionRef) (SessionContext, error) {
 	var out SessionContext
 	err := c.do(ctx, http.MethodGet, sessionPath(ref)+"/context", nil, &out)
 	return out, err
 }
-func (c *Client) Connections(ctx context.Context) ([]db.HarnessConnection, error) {
+func (c *Client) Connections(ctx context.Context) ([]contract.HarnessConnection, error) {
 	var out struct {
-		Connections []db.HarnessConnection `json:"connections"`
+		Connections []contract.HarnessConnection `json:"connections"`
 	}
 	err := c.do(ctx, http.MethodGet, "/api/connections", nil, &out)
 	return out.Connections, err
@@ -967,16 +967,16 @@ func (c *Client) Connections(ctx context.Context) ([]db.HarnessConnection, error
 // ResolveConnection is GET /api/connections/resolve: the active configured
 // connection of harness kind on this caller's machine (through a worker's
 // agent gateway, that machine; else the server's).
-func (c *Client) ResolveConnection(ctx context.Context, kind string) (db.HarnessConnection, error) {
-	var out db.HarnessConnection
+func (c *Client) ResolveConnection(ctx context.Context, kind string) (contract.HarnessConnection, error) {
+	var out contract.HarnessConnection
 	err := c.do(ctx, http.MethodGet, "/api/connections/resolve?harness="+url.QueryEscape(kind), nil, &out)
 	return out, err
 }
 
 // SetAutoComplete is PUT /api/connections/{id}/auto-complete.
-func (c *Client) SetAutoComplete(ctx context.Context, id int64, on bool) (db.HarnessConnection, error) {
+func (c *Client) SetAutoComplete(ctx context.Context, id int64, on bool) (contract.HarnessConnection, error) {
 	var out struct {
-		Connection db.HarnessConnection `json:"connection"`
+		Connection contract.HarnessConnection `json:"connection"`
 	}
 	err := c.do(ctx, http.MethodPut, fmt.Sprintf("/api/connections/%d/auto-complete", id), map[string]bool{"autoComplete": on}, &out)
 	return out.Connection, err
@@ -999,16 +999,16 @@ func (c *Client) capabilities(ctx context.Context, id int64, q url.Values) (exec
 
 // Ref is GET /api/refs/resolve: what a pasted reference names.
 type Ref struct {
-	Links        execution.Links `json:"links"`
-	SessionTitle string          `json:"sessionTitle,omitempty"`
-	Session      *db.SessionRef  `json:"session"`
-	Kind         string          `json:"kind"` // task | tree | schedule | project | journal | session
-	TaskID       *int64          `json:"taskId"`
-	Attempt      *int            `json:"attempt,omitempty"`
-	TreeID       *int64          `json:"treeId,omitempty"`
-	ScheduleID   *int64          `json:"scheduleId,omitempty"`
-	ProjectID    *int64          `json:"projectId,omitempty"`
-	EntryID      *int64          `json:"entryId,omitempty"`
+	Links        execution.Links      `json:"links"`
+	SessionTitle string               `json:"sessionTitle,omitempty"`
+	Session      *contract.SessionRef `json:"session"`
+	Kind         string               `json:"kind"` // task | tree | schedule | project | journal | session
+	TaskID       *int64               `json:"taskId"`
+	Attempt      *int                 `json:"attempt,omitempty"`
+	TreeID       *int64               `json:"treeId,omitempty"`
+	ScheduleID   *int64               `json:"scheduleId,omitempty"`
+	ProjectID    *int64               `json:"projectId,omitempty"`
+	EntryID      *int64               `json:"entryId,omitempty"`
 }
 
 // ResolveRef reads a stage task, tree, schedule, project, journal entry or
@@ -1020,25 +1020,25 @@ func (c *Client) ResolveRef(ctx context.Context, ref string) (Ref, error) {
 }
 
 // Upload stores an image attachment.
-func (c *Client) Upload(ctx context.Context, name string, data []byte) (db.Attachment, error) {
+func (c *Client) Upload(ctx context.Context, name string, data []byte) (contract.Attachment, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, err := mw.CreateFormFile("file", name)
 	if err != nil {
-		return db.Attachment{}, err
+		return contract.Attachment{}, err
 	}
 	if _, err := fw.Write(data); err != nil {
-		return db.Attachment{}, err
+		return contract.Attachment{}, err
 	}
 	if err := mw.Close(); err != nil {
-		return db.Attachment{}, err
+		return contract.Attachment{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/uploads", &buf)
 	if err != nil {
-		return db.Attachment{}, err
+		return contract.Attachment{}, err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	var out db.Attachment
+	var out contract.Attachment
 	_, err = c.send(req, &out)
 	return out, err
 }
@@ -1047,7 +1047,7 @@ func (c *Client) Upload(ctx context.Context, name string, data []byte) (db.Attac
 type Preferences struct {
 	DefaultConnectionID *int64 `json:"defaultConnectionId"`
 	// NotifyEvents is empty for agents on a shared server.
-	NotifyEvents []db.NotificationEvent `json:"notifyEvents"`
+	NotifyEvents []contract.NotificationEvent `json:"notifyEvents"`
 }
 
 // Preferences reads the default connection for new tasks and notify events.

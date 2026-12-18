@@ -1020,7 +1020,7 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
   // the build it runs: the server's own for local (mode "", updatable false);
   // what a connected worker reports in ready; null while offline or for a worker that does not report it
   "build": { "identity": "stage-dev", "version": "0.0.0-dev.g1a2b3c4d5e6f", "commit": "<40 hex>", "channel": "dev",  // stable | dev
-             "mode": "headless", "updatable": true },   // reason, when not updatable, names the fix
+             "mode": "worker", "updatable": true },   // earlier workers can report headless or desktop
   // worker updates (ADR 0015); null for the local machine
   "update": {
     "policy": "notify",          // off | notify (default) | auto
@@ -1033,6 +1033,8 @@ A machine runs harnesses ([ADR 0002](adr/0002-machines-and-workers.md)). Machine
 ```
 
 Statuses are computed when read and when a worker becomes ready; nothing polls. Dev commits compare through GitHub's compare API (anonymous, cached per commit pair; `GH_TOKEN`/`GITHUB_TOKEN` when set). Under `auto`, a `behind`, updatable worker is sent its target when it becomes ready or its policy changes: once per target per server process, never a target whose last run failed or rolled back, never backward ([ADR 0015](adr/0015-worker-updates.md)).
+
+Legacy workers with `build.mode` set to `desktop` or `headless` remain online but report `build.updatable: false` and `update.status: "unsupported"`. The reason explains how to [move the installation to Stage Worker](install.md#move-an-existing-worker). Manual updates return 409 `update_unavailable`.
 
 ### `GET /api/machines`
 200 `{ "machines": [Machine] }`, machines not removed, by id (local first).
@@ -1073,11 +1075,11 @@ Create a one-time pairing code that adds a machine, or re-pairs a removed one. B
   "link": "https://stage.example.com/join#stage_pc_12_kq3...",
   "command": "stage worker join https://stage.example.com/join#stage_pc_12_kq3...",
   "cli": "stage",
-  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15"
+  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh -s -- --version 1.4.0"
 }
 ```
 - `cli` is this server's identity (`stage`, or `stage-dev` for Stage Dev): the CLI name a worker installed with `install` has. `command` is `<cli> worker join <link>`.
-- `install` installs a headless worker pinned to this server's build, without its own server service (`stage worker join` refuses while that is installed, [install.md](install.md#service)): `install.sh … --version X.Y.Z` on a stable server, `install-dev.sh … <commit>` on a dev one. `""` when the build cannot be pinned (an unstamped version or a modified tree).
+- `install` installs [Stage Worker](install.md#join-a-worker) pinned to this server's build. Stable servers return `install-worker.sh … --version X.Y.Z`, dev servers return `install-dev.sh … --worker <commit>`. An unstamped version or modified tree returns `""`.
 - The code works once, for 10 minutes. Only its SHA-256 is stored; this response is the only place it appears. The creating user (`GET /api/me`) becomes the machine's `createdBy`.
 - `link` is `STAGE_PUBLIC_URL` + `/join#` + code: the server address and the code in one value. The code is in the fragment, which browsers and HTTP clients never send, so it stays out of proxy logs.
 - 409 `public_url_required` when `STAGE_PUBLIC_URL` is unset: a worker needs an address it can reach. No code is created.
@@ -1126,7 +1128,7 @@ Body (strict, may be empty) `{ "label"?: string, "expiresAt"?: RFC 3339, "maxUse
   "url": "https://stage.example.com",
   "command": "stage worker join https://stage.example.com --key-file /run/secrets/stage-enrollment-key",
   "cli": "stage",
-  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless --no-service --version 0.1.15"
+  "install": "curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install-worker.sh | sh -s -- --version 1.4.0"
 }
 ```
 - `key` (`stage_ek_<id>_<secret>`, 256 random bits) appears only here; only its SHA-256 is stored. `url` is `STAGE_PUBLIC_URL`; `command` is `<cli> worker join <url> --key-file <file>`; `cli` and `install` as for [pairing codes](#post-apimachinespairings).

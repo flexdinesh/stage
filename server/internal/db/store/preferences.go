@@ -2,7 +2,8 @@ package store
 
 import (
 	"context"
-	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // PreferencesRow holds the active default connection and the user's stored
@@ -37,13 +38,7 @@ type Preferences interface {
 	SetAppNameSuffix(ctx context.Context, suffix string) error
 }
 
-// User is a person who creates work. Sign-in identities (identities table)
-// map to a user later; machine tokens are machine principals, never users.
-type User struct {
-	ID          int64     `json:"id"`
-	DisplayName string    `json:"displayName"`
-	CreatedAt   time.Time `json:"createdAt"`
-}
+type User = contract.User
 
 // Users is the users repository.
 type Users interface {

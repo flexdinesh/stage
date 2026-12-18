@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
@@ -131,17 +132,7 @@ func (s *Store) CompletionPreview(ctx context.Context, id int64) (CompletionPrev
 	return p, err
 }
 
-type AcceptanceRequest struct {
-	RequestID string `json:"requestId"`
-	// Revision is the acceptance revision the caller saw. Complete requires
-	// it; reopen without it (0) acts on the current revision.
-	Revision        int64  `json:"revision"`
-	EvidenceVersion string `json:"evidenceVersion"`
-	Note            string `json:"note"`
-	// CallerSession is the agent session that reopens (attribution only; not
-	// part of the request body or its requestId replay check).
-	CallerSession *SessionRef `json:"-"`
-}
+type AcceptanceRequest = contract.AcceptanceRequest
 
 func (s *Store) ChangeAcceptance(ctx context.Context, id int64, in AcceptanceRequest, reopen bool) (AcceptanceResult, error) {
 	var result AcceptanceResult

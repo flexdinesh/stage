@@ -17,8 +17,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
-	"github.com/flexdinesh/stage/server/internal/observe"
 	"github.com/flexdinesh/stage/server/internal/observe/outbox"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
 
@@ -42,8 +42,8 @@ func TestObservationRestoresAndReconcilesWatch(t *testing.T) {
 	first := &samplingAdapter{reads: make(chan execution.SessionRef, 1)}
 	local.Install(4, 4, first)
 	o := newObservationWorker(w, local, "join")
-	watch := observe.Watch{Epoch: "main", Generation: 4, Connections: []observe.WatchConnection{{
-		ID: 4, Sessions: []observe.WatchSession{{ID: "offline"}},
+	watch := sampling.Watch{Epoch: "main", Generation: 4, Connections: []sampling.WatchConnection{{
+		ID: 4, Sessions: []sampling.WatchSession{{ID: "offline"}},
 	}}}
 	if err := o.saveWatch(watch); err != nil {
 		t.Fatal(err)
@@ -80,9 +80,9 @@ func TestObservationRestoresAndReconcilesWatch(t *testing.T) {
 	o.reconcile()
 	second := &samplingAdapter{reads: make(chan execution.SessionRef, 1)}
 	local.Install(4, 4, second)
-	c := &channel{ctx: ctx, serverKinds: []string{observe.KindBatch}}
+	c := &channel{ctx: ctx, serverKinds: []string{sampling.KindBatch}}
 	o.attach(c)
-	accept := func(watch observe.Watch) (watchReceipt, error) {
+	accept := func(watch sampling.Watch) (watchReceipt, error) {
 		t.Helper()
 		body, err := json.Marshal(watch)
 		if err != nil {
@@ -121,18 +121,18 @@ func TestObservationReplaysUnacknowledgedBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := observe.Record{
+	record := sampling.Record{
 		ConnectionID: 4, ExternalSessionID: "session", ObservedAt: time.Now().UTC(), Unavailable: true,
 	}
 	if err := q.Enqueue(record); err != nil {
 		t.Fatal(err)
 	}
-	requests := make(chan observe.Batch, 3)
+	requests := make(chan sampling.Batch, 3)
 	observer := &observationWorker{queue: q}
-	replacement := &channel{ctx: t.Context(), id: "after", serverKinds: []string{observe.KindBatch}}
+	replacement := &channel{ctx: t.Context(), id: "after", serverKinds: []string{sampling.KindBatch}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env workerchan.Envelope
-		var batch observe.Batch
+		var batch sampling.Batch
 		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
 			t.Error(err)
 			w.WriteHeader(http.StatusBadRequest)
@@ -151,7 +151,7 @@ func TestObservationReplaysUnacknowledgedBatch(t *testing.T) {
 		if r.Header.Get(workerchan.SessionHeader) == "replaced" {
 			observer.attach(replacement)
 		}
-		ack, err := json.Marshal(observe.BatchAck{Cursor: batch.Cursor})
+		ack, err := json.Marshal(sampling.BatchAck{Cursor: batch.Cursor})
 		if err != nil {
 			t.Error(err)
 			return
@@ -162,7 +162,7 @@ func TestObservationReplaysUnacknowledgedBatch(t *testing.T) {
 	}))
 	defer srv.Close()
 	w := &runner{api: newAPI(srv.URL, "token", srv.Client())}
-	c := &channel{w: w, ctx: t.Context(), id: "before", serverKinds: []string{observe.KindBatch}}
+	c := &channel{w: w, ctx: t.Context(), id: "before", serverKinds: []string{sampling.KindBatch}}
 	replacement.w = w
 	observer.attach(c)
 	if sent, err := observer.sendObservations(c, q); err == nil || sent {
@@ -236,7 +236,7 @@ func testObservationResample(t *testing.T, restart bool) {
 	w := &runner{dir: t.TempDir(), log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	local := machine.NewLocal(2, harness.Profile{}, nil)
 	o := newObservationWorker(w, local, "join")
-	watch := observe.Watch{Epoch: "main", Generation: 1}
+	watch := sampling.Watch{Epoch: "main", Generation: 1}
 	if err := o.saveWatch(watch); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func testObservationResample(t *testing.T, restart bool) {
 	}
 	o.queue = q
 	o.resume()
-	record := observe.Record{
+	record := sampling.Record{
 		ConnectionID: 4, ExternalSessionID: strings.Repeat("x", 1024), ObservedAt: time.Now().UTC(), Unavailable: true,
 	}
 	if err := o.enqueue(t.Context(), record); err != nil {
@@ -265,7 +265,7 @@ func testObservationResample(t *testing.T, restart bool) {
 	o.restore(true, nil, previous)
 	requireState(observationDegraded)
 
-	c := &channel{ctx: t.Context(), serverKinds: []string{observe.KindBatch}}
+	c := &channel{ctx: t.Context(), serverKinds: []string{sampling.KindBatch}}
 	o.reconcile()
 	o.attach(c)
 	o.ready(c)

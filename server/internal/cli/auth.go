@@ -17,7 +17,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 )
 
@@ -27,17 +27,17 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 	case "agent":
 		action, args = verb(args, "")
 		if action != "rotate" && action != "revoke" {
-			return usagef("auth agent: use rotate or revoke")
+			return Usagef("auth agent: use rotate or revoke")
 		}
 	case "teams":
 		if sub, rest := verb(args, ""); sub == "accept" {
 			action, args = "accept", rest
 		} else if sub != "" {
-			return usagef("auth teams: use accept or no verb")
+			return Usagef("auth teams: use accept or no verb")
 		}
 	case "login", "logout", "whoami":
 	default:
-		return usagef("auth: use login, logout, whoami, teams, or agent")
+		return Usagef("auth: use login, logout, whoami, teams, or agent")
 	}
 	c := newCmd(env, "auth "+action)
 	var email, output, networkTarget string
@@ -55,7 +55,7 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) != 0 {
-		return usagef("auth %s: unexpected argument", action)
+		return Usagef("auth %s: unexpected argument", action)
 	}
 	raw := client.Resolve(c.url, env.Getenv).URL
 	target, err := client.CredentialTarget(raw)
@@ -69,7 +69,7 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 	cl := client.New(target)
 	if action == "login" {
 		if strings.TrimSpace(email) == "" {
-			return usagef("auth login: pass --email EMAIL")
+			return Usagef("auth login: pass --email EMAIL")
 		}
 		return login(ctx, env, cl, path, strings.TrimSpace(email))
 	}
@@ -144,7 +144,7 @@ func runAuth(ctx context.Context, env Env, args []string) error {
 		return nil
 	default:
 		if output == "" {
-			return usagef("auth agent rotate: pass --out FILE in a private directory")
+			return Usagef("auth agent rotate: pass --out FILE in a private directory")
 		}
 		if networkTarget == "" {
 			networkTarget = target
@@ -186,7 +186,7 @@ func inviteToken(env Env) (string, error) {
 	}
 	line = strings.TrimPrefix(line, "token=")
 	if line == "" || strings.ContainsAny(line, " /?#&=") {
-		return "", usagef("auth teams accept: paste the invitation link on stdin")
+		return "", Usagef("auth teams accept: paste the invitation link on stdin")
 	}
 	return line, nil
 }
@@ -199,9 +199,9 @@ func login(ctx context.Context, env Env, c *client.Client, path, email string) e
 	switch {
 	case status.AgentOnly:
 		return errors.New("use the Stage product address to sign in. The selected socket is for agents")
-	case status.Mode == string(store.AccessPending):
+	case status.Mode == string(contract.AccessPending):
 		return errors.New("the Stage installation owner must finish setup before you can sign in")
-	case status.Mode != string(store.AccessClaimed) || status.InstallationID == "":
+	case status.Mode != string(contract.AccessClaimed) || status.InstallationID == "":
 		return errors.New("this Stage server has no active shared accounts")
 	}
 	password, err := hiddenPassword(env)
@@ -209,7 +209,7 @@ func login(ctx context.Context, env Env, c *client.Client, path, email string) e
 		return err
 	}
 	defer clear(password)
-	if err := prepareCredential(path, store.SessionCLI); err != nil {
+	if err := prepareCredential(path, contract.SessionCLI); err != nil {
 		return err
 	}
 	lock, err := filelock.Acquire(path+".lock", 0o600)
@@ -217,7 +217,7 @@ func login(ctx context.Context, env Env, c *client.Client, path, email string) e
 		return err
 	}
 	defer lock.Release()
-	previous, err := readCredential(path, store.SessionCLI)
+	previous, err := readCredential(path, contract.SessionCLI)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -253,7 +253,7 @@ func hiddenPassword(env Env) ([]byte, error) {
 }
 
 func logout(ctx context.Context, env Env, c *client.Client, path string) error {
-	if _, err := readCredential(path, store.SessionCLI); errors.Is(err, fs.ErrNotExist) {
+	if _, err := readCredential(path, contract.SessionCLI); errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(env.Stdout, "No CLI session saved for %s.\n", c.BaseURL)
 		return nil
 	} else if err != nil {
@@ -264,7 +264,7 @@ func logout(ctx context.Context, env Env, c *client.Client, path string) error {
 		return err
 	}
 	defer lock.Release()
-	cred, err := readCredential(path, store.SessionCLI)
+	cred, err := readCredential(path, contract.SessionCLI)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -298,7 +298,7 @@ func rotateAgent(ctx context.Context, env Env, human *client.Client, session cli
 	if err != nil {
 		return fmt.Errorf("check the agent target: %w", err)
 	}
-	if status.Mode != string(store.AccessClaimed) || status.InstallationID != session.InstallationID {
+	if status.Mode != string(contract.AccessClaimed) || status.InstallationID != session.InstallationID {
 		return errors.New("the agent target must reach the same shared Stage installation as your CLI session")
 	}
 	switch {
@@ -312,7 +312,7 @@ func rotateAgent(ctx context.Context, env Env, human *client.Client, session cli
 	if err != nil {
 		return err
 	}
-	if err := prepareCredential(path, store.SessionAgent); err != nil {
+	if err := prepareCredential(path, contract.SessionAgent); err != nil {
 		return err
 	}
 	lock, err := filelock.Acquire(path+".lock", 0o600)

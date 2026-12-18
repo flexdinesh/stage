@@ -22,12 +22,8 @@ import (
 // fakeCLI is a shell script standing in for the bundled stage CLI. Each
 // `service <verb>` prints <verb>.out (or <verb>.<n>.out for its n-th call),
 // <verb>.err to stderr, sleeps <verb>.sleep seconds and exits with
-// <verb>.code; `worker service <verb>` and `worker <verb>` do the same
-// with worker-<verb>; `service trace <action>` uses trace-<action>.
-// `version --json` prints version.json. Once a call
-// starting with the line in <verb>.after was made, <verb>.post.* answers
-// instead (state that changes with an action). Every call is appended to
-// calls.
+// <verb>.code. `service trace <action>` uses trace-<action>.
+// `version --json` prints version.json. Every call is appended to calls.
 type fakeCLI struct {
 	t   *testing.T
 	dir string
@@ -40,13 +36,11 @@ echo "$*" >> "$d/calls"
 case "$1" in
 version) cat "$d/version.json"; exit "$(cat "$d/version.code" 2>/dev/null || echo 0)";;
 service) if [ "$2" = trace ]; then v="trace-$3"; k="service trace $3"; else v=$2; k="service $v"; fi;;
-worker) if [ "$2" = service ]; then v="worker-$3"; k="worker service $3"; else v="worker-$2"; k="worker $2"; fi;;
 *) exit 2;;
 esac
 n=$(grep -c "^$k" "$d/calls")
 p="$d/$v"
 [ -f "$d/$v.$n.code" ] && p="$d/$v.$n"
-[ -f "$d/$v.after" ] && grep -q "^$(cat "$d/$v.after")" "$d/calls" && p="$d/$v.post"
 [ -f "$p.sleep" ] && sleep "$(cat "$p.sleep")"
 [ -f "$p.out" ] && cat "$p.out"
 [ -f "$p.err" ] && cat "$p.err" >&2
@@ -80,14 +74,6 @@ func (f *fakeCLI) verb(verb string, n, code int, out string) {
 	}
 	f.write(name+".code", fmt.Sprint(code))
 	f.write(name+".out", out)
-}
-
-// after makes `<verb>` answer code and out once a call starting with
-// trigger was made.
-func (f *fakeCLI) after(verb, trigger string, code int, out string) {
-	f.write(verb+".after", trigger)
-	f.write(verb+".post.code", fmt.Sprint(code))
-	f.write(verb+".post.out", out)
 }
 
 func (f *fakeCLI) calls() []string {
@@ -176,7 +162,6 @@ func fastTiming() Timing {
 		HealthEvery: 50 * time.Millisecond, HealthTimeout: 500 * time.Millisecond,
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 50 * time.Millisecond,
 		ReconnectWindow: 300 * time.Millisecond,
-		WorkerEvery:     50 * time.Millisecond,
 	}
 }
 
@@ -273,7 +258,7 @@ func TestReady(t *testing.T) {
 	if s.Target.ID != target.LocalID || s.ServerEpoch != 1 || s.Server.ID != target.LocalID {
 		t.Fatalf("target %+v serverEpoch %d server %+v", s.Target, s.ServerEpoch, s.Server)
 	}
-	if !cli.called("service start --exe " + cli.exe + " --wait 30s --json") {
+	if !slices.Equal(cli.calls(), []string{"version --json", "service start --exe " + cli.exe + " --wait 30s --json"}) {
 		t.Fatalf("calls %v", cli.calls())
 	}
 	if u, err := h.l.T3PublicURL(context.Background()); err != nil || u != "http://t3.example:3773" {
@@ -291,7 +276,7 @@ func TestStateJSON(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"phase", "step", "title", "message", "fix", "command", "problems", "logTail", "app", "server", "foreground", "versionSkew", "target", "epoch", "serverEpoch", "accountEpoch", "viewGeneration", "busy", "dev", "worker"}
+	want := []string{"phase", "step", "title", "message", "fix", "command", "problems", "logTail", "app", "server", "foreground", "versionSkew", "target", "epoch", "serverEpoch", "accountEpoch", "viewGeneration", "busy", "dev"}
 	if len(m) != len(want) {
 		t.Fatalf("fields %v, want %v", m, want)
 	}
@@ -769,7 +754,7 @@ func TestBackgroundAtLogin(t *testing.T) {
 	if err == nil || err.Error() != "stage service disable: definition is shadowed" {
 		t.Fatalf("disable: %v", err)
 	}
-	if item.Load() || cli.called("worker service enable") {
+	if item.Load() || cli.called("worker") {
 		t.Fatalf("login item %v, calls %v", item.Load(), cli.calls())
 	}
 	cli.verb("status", 0, 0, statusJSON("/run/s.sock", 0, `"definition":{"present":true,"loginStartup":false}`))

@@ -168,29 +168,13 @@ test("host: servers go to the shell; subscribe follows servers:changed until uns
   assert.equal(s.listeners.size, 0);
 });
 
-test("host: no worker without the shell's worker calls; worker calls go to the shell", async () => {
-  assert.equal(desktopHost(fakeNative().native).worker, undefined);
-  const calls = [];
-  const native = {
-    joinWorker: async (link) => void calls.push(["join", link]),
-    leaveWorker: async (local) => void calls.push(["leave", local]),
-    restartWorker: async () => void calls.push(["restart"]),
-  };
-  const { worker } = desktopHost(fakeNative().native, undefined, native);
-  assert.ok(worker);
-  await worker.join("https://stage.example.com/join#stage_pc_1_x");
-  await worker.leave({ local: false });
-  await worker.leave({ local: true });
-  await worker.restart();
-  assert.deepEqual(calls, [["join", "https://stage.example.com/join#stage_pc_1_x"], ["leave", false], ["leave", true], ["restart"]]);
-});
-
 test("host: the initial state targets this machine, before any ready", () => {
   const host = desktopHost(fakeNative({ state: () => new Promise(() => {}) }).native);
   const s = host.connection.current();
   assert.deepEqual(s.target, { id: "local", name: "This machine", kind: "local", url: "" });
   assert.equal(s.serverEpoch, 0);
-  assert.equal(s.worker, null);
+  assert.equal("worker" in s, false);
+  assert.equal("worker" in host, false);
 });
 
 test("links: public URL when the server has one, else the app's deep link, never mygo://", () => {
@@ -346,7 +330,7 @@ test("teams: hints and selections go to the shell for the expected view; the new
     teamHint: async (expect) => (calls.push(["hint", expect]), 0),
     selectTeam: async (selection) => (calls.push(["select", selection]), selection.team === 0 ? 11 : 10),
   };
-  const host = desktopHost(native, undefined, undefined, teams);
+  const host = desktopHost(native, undefined, teams);
   assert.equal(host.view(), 0);
   const x = { ...INITIAL_STATE, target: { id: "s-x", kind: "remote", name: "X", url: "https://x.example" }, accountEpoch: 2 };
   emit(x);
@@ -362,7 +346,7 @@ test("teams: hints and selections go to the shell for the expected view; the new
   assert.equal(host.view(), 0, "another server's page starts without a view");
   emit({ ...x, accountEpoch: 3, viewGeneration: 0 });
   assert.equal(host.view(), 0, "another sign-in starts without a view");
-  const refused = desktopHost(native, undefined, undefined, { teamHint: async () => 0, selectTeam: async () => { throw new Error("stale"); } });
+  const refused = desktopHost(native, undefined, { teamHint: async () => 0, selectTeam: async () => { throw new Error("stale"); } });
   await assert.rejects(refused.teams.select({ ...expect, team: 4 }), /stale/);
   assert.equal(desktopHost(native).teams, undefined, "no team selection without the shell's team calls");
 });

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -69,7 +69,7 @@ func (s *Setup) readCache() (remote.SetupSnapshot, error) {
 		return nil, err
 	}
 	var record cacheRecord
-	if err := db.DecodeStrict(raw, &record); err != nil {
+	if err := contract.DecodeStrict(raw, &record); err != nil {
 		return nil, errors.New("malformed harness setup cache")
 	}
 	if record.Schema != cacheSchema {

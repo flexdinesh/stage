@@ -10,6 +10,7 @@ import (
 const (
 	ModeDesktop  = "desktop"
 	ModeHeadless = "headless"
+	ModeWorker   = "worker"
 )
 
 // Platform is the machine an installation runs on (injectable for tests).
@@ -103,7 +104,10 @@ func LayoutFor(p Platform, identity, mode, cliName string) (Layout, error) {
 		Link:    filepath.Join(p.Home, ".local", "bin", cliName),
 	}
 	switch {
-	case mode == ModeHeadless:
+	case mode == ModeHeadless || mode == ModeWorker:
+		if mode == ModeWorker {
+			l.AppName += " Worker"
+		}
 		l.App = filepath.Join(root, "app")
 		l.CLI = filepath.Join(l.App, "bin", "stage")
 	case mode == ModeDesktop && p.GOOS == "linux":

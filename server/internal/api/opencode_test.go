@@ -12,7 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/opencode/opencodetest"
 	"github.com/flexdinesh/stage/server/internal/opencodesetup"
@@ -21,7 +21,7 @@ import (
 func withOpenCode(t *testing.T) func(*api.Deps) {
 	return func(d *api.Deps) {
 		local, _ := d.Engine.Connections.Machines().Local(db.LocalMachine)
-		ports := machine.NewStorePorts(d.Store.OnMachine(db.LocalMachine), harness.MustRegistry(opencode.Descriptor))
+		ports := storeports.New(d.Store.OnMachine(db.LocalMachine), harness.MustRegistry(opencode.Descriptor))
 		composed, err := opencodesetup.Module.Compose(t.Context(), harness.Ports{
 			Settings: ports.Settings(), Secrets: ports.Secrets(), Identity: ports, Install: local.Install,
 			SaveSettingsWithSecret: ports.SaveSettingsWithSecret, Logger: d.Logger,

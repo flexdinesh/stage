@@ -46,7 +46,7 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(res, func(w io.Writer) { success(w, "Reopened task %d", id) })
+		return c.out(res, func(w io.Writer) { Success(w, "Reopened task %d", id) })
 	case "requests":
 		if err := c.parse(rest); err != nil {
 			return err
@@ -64,18 +64,18 @@ func runTaskWork(ctx context.Context, c *cmd, v string, rest []string) error {
 				fmt.Fprintln(w, "No pending requests")
 			}
 			for _, r := range res.Requests {
-				kv(w, r.ID, "%s: %s", r.Kind, r.Title)
+				KV(w, r.ID, "%s: %s", r.Kind, r.Title)
 				for _, o := range r.Options {
-					kv(w, "", "option %s (%s)", o.ID, o.Label)
+					KV(w, "", "option %s (%s)", o.ID, o.Label)
 				}
 				for _, q := range r.Questions {
 					labels := make([]string, len(q.Options))
 					for i, o := range q.Options {
 						labels[i] = o.Label
 					}
-					kv(w, "", "question %s: %s", q.ID, q.Prompt)
+					KV(w, "", "question %s: %s", q.ID, q.Prompt)
 					if len(labels) > 0 {
-						kv(w, "", "  options: %s", strings.Join(labels, " | "))
+						KV(w, "", "  options: %s", strings.Join(labels, " | "))
 					}
 				}
 			}

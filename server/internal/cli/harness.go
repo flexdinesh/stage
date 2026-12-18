@@ -14,14 +14,14 @@ import (
 	"github.com/flexdinesh/stage/server/internal/client"
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/worker"
+	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
 
-// listFlag is a repeatable string flag.
-type listFlag []string
+// ListFlag is a repeatable string flag.
+type ListFlag []string
 
-func (l *listFlag) String() string     { return strings.Join(*l, ",") }
-func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+func (l *ListFlag) String() string     { return strings.Join(*l, ",") }
+func (l *ListFlag) Set(v string) error { *l = append(*l, v); return nil }
 
 // runHarness is `stage harness [list]` and `stage harness KIND
 // status|set|run|disconnect`: the server's harnesses and their connection
@@ -58,7 +58,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 		cmdName = name + " list"
 	}
 	c := newCmd(env, cmdName)
-	var reset listFlag
+	var reset ListFlag
 	var confirm, ifDisconnected bool
 	var cfgFlag string
 	var wait time.Duration
@@ -76,18 +76,18 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 	case "set":
 		c.fs.Var(&reset, "reset", "reset FIELD to its default (repeatable)")
 	default:
-		return usagef("%s %s %s: unknown (want status, set, run or disconnect)", name, kind, v)
+		return Usagef("%s %s %s: unknown (want status, set, run or disconnect)", name, kind, v)
 	}
 	if err := c.parse(rest); err != nil {
 		return err
 	}
 	var cl *client.Client
 	if onWorker {
-		path, err := worker.ResolveConfigPath(cfgFlag, env.Getenv)
+		path, err := workerstate.ResolveConfigPath(cfgFlag, env.Getenv)
 		if err != nil {
 			return err
 		}
-		cfg, err := worker.LoadConfig(path)
+		cfg, err := workerstate.LoadConfig(path)
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 	}
 	if v == "list" {
 		if len(c.pos) > 0 {
-			return usagef("%s list: unexpected argument %q", name, c.pos[0])
+			return Usagef("%s list: unexpected argument %q", name, c.pos[0])
 		}
 		var hs client.Harnesses
 		err := retryHarness(ctx, wait, func() (err error) {
@@ -107,7 +107,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 		if err != nil {
 			return err
 		}
-		return c.out(hs, func(w io.Writer) { printHarnesses(w, hs, env.cliName()) })
+		return c.out(hs, func(w io.Writer) { printHarnesses(w, hs, env.CLIName()) })
 	}
 	var d client.HarnessDescriptor
 	var st client.HarnessStatus
@@ -121,7 +121,7 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 		switch v {
 		case "status", "disconnect":
 			if len(c.pos) > 0 {
-				return usagef("%s %s %s: unexpected argument %q", name, kind, v, c.pos[0])
+				return Usagef("%s %s %s: unexpected argument %q", name, kind, v, c.pos[0])
 			}
 			if v == "disconnect" {
 				st, err = cl.DisconnectHarness(ctx, kind)
@@ -130,22 +130,22 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 			}
 		case "set":
 			if len(c.pos) == 0 && len(reset) == 0 {
-				return usagef("%s %s set: want FIELD=VALUE or --reset FIELD (fields: %s)", name, kind, fieldIDs(d.Setup.Fields))
+				return Usagef("%s %s set: want FIELD=VALUE or --reset FIELD (fields: %s)", name, kind, fieldIDs(d.Setup.Fields))
 			}
 			settings, perr := assignments(d.Setup.Fields, c.pos)
 			if perr != nil {
-				return usagef("%s %s set: %v", name, kind, perr)
+				return Usagef("%s %s set: %v", name, kind, perr)
 			}
 			for _, f := range reset {
 				if _, ok := field(d.Setup.Fields, f); !ok {
-					return usagef("%s %s set: unknown field %q (want %s)", name, kind, f, fieldIDs(d.Setup.Fields))
+					return Usagef("%s %s set: unknown field %q (want %s)", name, kind, f, fieldIDs(d.Setup.Fields))
 				}
 				settings[f] = nil
 			}
 			st, err = cl.ConfigureHarness(ctx, kind, settings)
 		case "run":
 			if len(c.pos) == 0 {
-				return usagef("%s %s run: want an action (%s)", name, kind, actionIDs(d.Setup.Actions))
+				return Usagef("%s %s run: want an action (%s)", name, kind, actionIDs(d.Setup.Actions))
 			}
 			var a client.SetupAction
 			for _, x := range d.Setup.Actions {
@@ -154,11 +154,11 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 				}
 			}
 			if a.ID == "" {
-				return usagef("%s %s run: unknown action %q (want %s)", name, kind, c.pos[0], actionIDs(d.Setup.Actions))
+				return Usagef("%s %s run: unknown action %q (want %s)", name, kind, c.pos[0], actionIDs(d.Setup.Actions))
 			}
 			input, perr := assignments(a.Input, c.pos[1:])
 			if perr != nil {
-				return usagef("%s %s run %s: %v", name, kind, a.ID, perr)
+				return Usagef("%s %s run %s: %v", name, kind, a.ID, perr)
 			}
 			if ifDisconnected {
 				if st, err = cl.HarnessStatus(ctx, kind); err != nil {
@@ -188,11 +188,11 @@ func harnessCommand(ctx context.Context, env Env, args []string, onWorker bool) 
 	}
 	if skipped {
 		return c.out(map[string]any{"skipped": true, "status": st}, func(w io.Writer) {
-			success(w, "%s is already connected %s", d.Name, dim("(--if-disconnected: nothing run)"))
-			printHarnessStatus(w, d, st, env.cliName())
+			Success(w, "%s is already connected %s", d.Name, Dim("(--if-disconnected: nothing run)"))
+			printHarnessStatus(w, d, st, env.CLIName())
 		})
 	}
-	return c.out(st, func(w io.Writer) { printHarnessStatus(w, d, st, env.cliName()) })
+	return c.out(st, func(w io.Writer) { printHarnessStatus(w, d, st, env.CLIName()) })
 }
 
 // harnessDescriptor is kind's setup schema on the client's machine.
@@ -204,12 +204,12 @@ func harnessDescriptor(ctx context.Context, cl *client.Client, name, kind string
 	d, ok := hs.Lookup(kind)
 	switch {
 	case !ok:
-		return d, usagef("%s %s: unknown harness (want one of %s)", name, kind, strings.Join(kinds(hs), ", "))
+		return d, Usagef("%s %s: unknown harness (want one of %s)", name, kind, strings.Join(kinds(hs), ", "))
 	case !d.Available:
 		// This machine does not allow the kind: the server's reason.
 		return d, fmt.Errorf("%s %s: %s", name, kind, d.Reason)
 	case !d.Connectable:
-		return d, usagef("%s %s: %s has no connection setup on this machine", name, kind, d.Name)
+		return d, Usagef("%s %s: %s has no connection setup on this machine", name, kind, d.Name)
 	}
 	return d, nil
 }
@@ -316,21 +316,21 @@ func printHarnesses(w io.Writer, hs client.Harnesses, cli string) {
 	if p.LocalProcesses {
 		local = "local harness processes allowed"
 	}
-	fmt.Fprintf(w, "machine %s %s\n", hs.Machine.Label, dim("("+p.Kind+"; "+local+")"))
+	fmt.Fprintf(w, "machine %s %s\n", hs.Machine.Label, Dim("("+p.Kind+"; "+local+")"))
 	for _, d := range hs.Harnesses {
-		state := toneOK.paint("available")
+		state := ToneOK.Paint("available")
 		if !d.Available {
-			state = toneBad.paint("unavailable:") + " " + d.Reason
+			state = ToneBad.Paint("unavailable:") + " " + d.Reason
 		}
 		setup := ""
 		if d.Connectable {
-			setup = dim("; " + cli + " harness " + d.Kind + " status")
+			setup = Dim("; " + cli + " harness " + d.Kind + " status")
 		}
 		placement := string(d.Sessions) + " sessions"
 		if d.LocalProcesses {
 			placement += ", requires local processes"
 		}
-		kv(w, d.Kind, "%s, %s, %s%s", d.Name, placement, state, setup)
+		KV(w, d.Kind, "%s, %s, %s%s", d.Name, placement, state, setup)
 	}
 }
 
@@ -342,8 +342,8 @@ func printHarnessStatus(w io.Writer, d client.HarnessDescriptor, st client.Harne
 			return
 		}
 	}
-	t := stateTone(st.State)
-	line(w, t, "%s %s", d.Kind, t.paint(st.State))
+	t := StateTone(st.State)
+	Line(w, t, "%s %s", d.Kind, t.Paint(st.State))
 	const width = 20
 	for _, f := range st.Fields {
 		label := f.ID
@@ -352,17 +352,17 @@ func printHarnessStatus(w io.Writer, d client.HarnessDescriptor, st client.Harne
 		}
 		val := f.Value
 		if val == "" && f.Set {
-			val = dim("(set)")
+			val = Dim("(set)")
 		}
 		kvPad(w, width, label, "%s", val)
 	}
 	for _, a := range st.Actions {
 		if !a.Available && a.Reason != "" {
-			kvPad(w, width, a.ID, "%s %s", toneWarn.paint("unavailable"), dim("("+a.Reason+")"))
+			kvPad(w, width, a.ID, "%s %s", ToneWarn.Paint("unavailable"), Dim("("+a.Reason+")"))
 		}
 	}
 	if st.Reason != "" && !st.Connected {
-		kvPad(w, width, "error", "%s", toneBad.paint(st.Reason))
+		kvPad(w, width, "error", "%s", ToneBad.Paint(st.Reason))
 	}
 }
 

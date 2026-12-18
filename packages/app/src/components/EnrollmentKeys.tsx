@@ -183,15 +183,13 @@ function CreatedKey({ created: k }: { created: NewEnrollmentKey }) {
           <code className="font-mono text-detail">{/--key-file (\S+)/.exec(k.command)?.[1] ?? "the key file"}</code>.
         </Hint>
       </section>
-      {k.install === "" ? null : (
-        <section className="flex flex-col gap-2" aria-label="Install">
-          <SubHeading title="2. Install Stage in the image or machine" />
-          <CommandBox command={k.install} />
-          <Hint>Headless, without its own server: a machine runs the Stage server or a worker, not both.</Hint>
-        </section>
-      )}
+      <section className="flex flex-col gap-2" aria-label="Install">
+        <SubHeading title="2. Install Stage Worker in the image or on the machine" />
+        {k.install === "" ? <Hint>Use a Stage Worker build compatible with this server.</Hint> : <CommandBox command={k.install} />}
+        <Hint>Use an account without a Stage desktop or server installation.</Hint>
+      </section>
       <section className="flex flex-col gap-2" aria-label="Boot command">
-        <SubHeading title={`${k.install === "" ? "2" : "3"}. Join and run on every boot`} />
+        <SubHeading title="3. Join and run on every boot" />
         <CommandBox command={keyBootCommand(k)} />
         <Hint>
           Add <code className="font-mono text-detail">--id</code> with a stable name (a pod name, a cloud instance id) when the machine has no persistent{" "}

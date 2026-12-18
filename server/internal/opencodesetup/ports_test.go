@@ -10,12 +10,12 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
-	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 )
 
 func storePorts(store *db.Store, install func(old, next int64, a execution.Adapter)) harness.Ports {
-	p := machine.NewStorePorts(store.OnMachine(db.LocalMachine), harness.MustRegistry(opencode.Descriptor))
+	p := storeports.New(store.OnMachine(db.LocalMachine), harness.MustRegistry(opencode.Descriptor))
 	return harness.Ports{Settings: p.Settings(), Secrets: p.Secrets(), Identity: p, Install: install, SaveSettingsWithSecret: p.SaveSettingsWithSecret}
 }
 

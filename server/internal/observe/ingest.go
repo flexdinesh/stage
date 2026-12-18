@@ -9,6 +9,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/workevent"
 )
 
@@ -30,7 +31,7 @@ func reject(code string, err error) recordResult {
 	return recordResult{disposition: db.ObservationDisposition{Code: code}, rejection: err}
 }
 
-func (s *Service) ingestLocal(ctx context.Context, r Record) (Ingested, error) {
+func (s *Service) ingestLocal(ctx context.Context, r sampling.Record) (Ingested, error) {
 	var result recordResult
 	err := s.store.WriteObservation(ctx, func(tx *db.Store) error {
 		var err error
@@ -47,7 +48,7 @@ func (s *Service) ingestLocal(ctx context.Context, r Record) (Ingested, error) {
 	return result.ingested, nil
 }
 
-func (s *Service) publishRecord(ctx context.Context, r Record, result recordResult) {
+func (s *Service) publishRecord(ctx context.Context, r sampling.Record, result recordResult) {
 	ctx = context.WithoutCancel(ctx)
 	if result.afterCommit != nil {
 		result.afterCommit()
@@ -67,7 +68,7 @@ func (s *Service) publishRecord(ctx context.Context, r Record, result recordResu
 	v.(*atomic.Pointer[string]).Store(r.StreamError)
 }
 
-func (s *Service) applyRecord(ctx context.Context, tx *db.Store, machine int64, r Record) (recordResult, error) {
+func (s *Service) applyRecord(ctx context.Context, tx *db.Store, machine int64, r sampling.Record) (recordResult, error) {
 	if r.Gap != nil {
 		g := r.Gap
 		if r.ConnectionID != 0 || r.ExternalSessionID != "" || r.Observation != nil || r.Unavailable || r.StreamError != nil ||
@@ -145,7 +146,7 @@ func (s *Service) applyRecord(ctx context.Context, tx *db.Store, machine int64, 
 	default:
 		result.ingested = Applied
 		var inferred bool
-		result.task, inferred, err = s.coord.ApplyObservation(ctx, tx, task, o, r.ObservedAt, r.captureTime())
+		result.task, inferred, err = s.coord.ApplyObservation(ctx, tx, task, o, r.ObservedAt, r.CaptureTime())
 		if inferred {
 			result.inferred = task.ID
 		}
@@ -187,8 +188,8 @@ func (s *Service) applyAttention(ctx context.Context, tx *db.Store, kind string,
 
 // CommitBatch validates the envelope before mutation, then commits one
 // contiguous prefix. Permanent per-record dispositions advance the cursor.
-func (s *Service) CommitBatch(ctx context.Context, machine int64, batch Batch) (BatchAck, error) {
-	var ack BatchAck
+func (s *Service) CommitBatch(ctx context.Context, machine int64, batch sampling.Batch) (sampling.BatchAck, error) {
+	var ack sampling.BatchAck
 	if machine <= 0 || len(batch.Records) == 0 || len(batch.Records) > 100 ||
 		batch.Cursor < int64(len(batch.Records)) || !validProducer(batch.Producer) {
 		return ack, db.Invalid("invalid observation batch")

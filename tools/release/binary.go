@@ -15,9 +15,14 @@ import (
 // how verification reads binaries it cannot run.
 const stampPrefix = "stage-build/1 "
 
-// stampFor is the stamp of a build.
-func stampFor(b build) string {
-	return stampPrefix + "identity=" + b.Identity + " version=" + b.Version + " commit=" + b.Commit + ";"
+// The full CLI and desktop keep the original stamp. A distinct worker
+// stamp catches a server binary in a worker tarball even across targets.
+func stampFor(b build, kind string) string {
+	stamp := stampPrefix + "identity=" + b.Identity + " version=" + b.Version + " commit=" + b.Commit
+	if kind == KindWorker {
+		stamp += " product=worker"
+	}
+	return stamp + ";"
 }
 
 // binaryStamps returns the stamp of each architecture slice of a binary
@@ -55,12 +60,12 @@ func binaryStamps(b []byte) ([]string, error) {
 }
 
 // checkStamp requires every slice of a binary to carry b's stamp.
-func checkStamp(data []byte, b build) error {
+func checkStamp(data []byte, b build, kind string) error {
 	stamps, err := binaryStamps(data)
 	if err != nil {
 		return err
 	}
-	want := stampFor(b)
+	want := stampFor(b, kind)
 	for _, s := range stamps {
 		if s != want {
 			return fmt.Errorf("stamped %q, want %q", strings.TrimSuffix(s, ";"), strings.TrimSuffix(want, ";"))

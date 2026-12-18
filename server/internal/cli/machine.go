@@ -32,7 +32,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		c.fs.StringVar(&to, "to", "", "release version (stable worker) or 40-hex commit of main (Stage Dev worker); default the main server's build")
 		c.fs.BoolVar(&check, "check", false, "Stage Dev: run mise run check before building")
 	default:
-		return usagef("machine %s: unknown (want ls, rename, rm, ping, pair, update, policy or key)", v)
+		return Usagef("machine %s: unknown (want ls, rename, rm, ping, pair, update, policy or key)", v)
 	}
 	if err := c.parse(rest); err != nil {
 		return err
@@ -41,7 +41,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 	switch v {
 	case "ls", "list":
 		if len(c.pos) > 0 {
-			return usagef("machine ls: unexpected argument %q", c.pos[0])
+			return Usagef("machine ls: unexpected argument %q", c.pos[0])
 		}
 		if removed {
 			rs, err := cl.RemovedMachines(ctx)
@@ -57,7 +57,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		return c.out(ms, func(w io.Writer) { printMachines(w, ms) })
 	case "rename":
 		if len(c.pos) < 2 {
-			return usagef("machine rename: want ID LABEL")
+			return Usagef("machine rename: want ID LABEL")
 		}
 		id, err := parseID(c.pos[0])
 		if err != nil {
@@ -67,7 +67,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(m, func(w io.Writer) { success(w, "Renamed machine %d to %s", m.ID, m.Label) })
+		return c.out(m, func(w io.Writer) { Success(w, "Renamed machine %d to %s", m.ID, m.Label) })
 	case "rm":
 		id, err := c.oneID()
 		if err != nil {
@@ -77,7 +77,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(map[string]any{"id": id, "removed": true}, func(w io.Writer) {
-			success(w, "Removed machine %d %s", id, dim("(its token is revoked; its connections retire as history)"))
+			Success(w, "Removed machine %d %s", id, Dim("(its token is revoked; its connections retire as history)"))
 		})
 	case "ping":
 		id, err := c.oneID()
@@ -89,7 +89,7 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(p, func(w io.Writer) {
-			success(w, "Machine %d answered in %d ms %s", p.MachineID, p.LatencyMs, dim("(stage "+p.Version+")"))
+			Success(w, "Machine %d answered in %d ms %s", p.MachineID, p.LatencyMs, Dim("(stage "+p.Version+")"))
 		})
 	case "update":
 		id, err := c.oneID()
@@ -101,11 +101,11 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		return c.out(map[string]any{"id": id, "target": target}, func(w io.Writer) {
-			success(w, "Machine %d is updating to %s %s", id, target, dim("(the worker restarts; see stage machine ls)"))
+			Success(w, "Machine %d is updating to %s %s", id, target, Dim("(the worker restarts; see stage machine ls)"))
 		})
 	case "policy":
 		if len(c.pos) != 2 {
-			return usagef("machine policy: want ID off|notify|auto")
+			return Usagef("machine policy: want ID off|notify|auto")
 		}
 		id, err := parseID(c.pos[0])
 		if err != nil {
@@ -115,10 +115,10 @@ func runMachine(ctx context.Context, env Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.out(m, func(w io.Writer) { success(w, "Machine %d update policy: %s", m.ID, c.pos[1]) })
+		return c.out(m, func(w io.Writer) { Success(w, "Machine %d update policy: %s", m.ID, c.pos[1]) })
 	default: // pair
 		if len(c.pos) > 0 {
-			return usagef("machine pair: unexpected argument %q (name it with --label)", c.pos[0])
+			return Usagef("machine pair: unexpected argument %q (name it with --label)", c.pos[0])
 		}
 		var p client.Pairing
 		var err error
@@ -188,7 +188,7 @@ func sinceShort(d time.Duration) string {
 
 func printRemovedMachines(w io.Writer, rs []client.RemovedMachine) {
 	if len(rs) == 0 {
-		fmt.Fprintln(w, dim("No removed machines."))
+		fmt.Fprintln(w, Dim("No removed machines."))
 		return
 	}
 	table(w, "ID\tLABEL\tOS\tLAST SEEN\tREMOVED", func(tw io.Writer) {
@@ -203,12 +203,12 @@ func printRemovedMachines(w io.Writer, rs []client.RemovedMachine) {
 }
 
 func printPairing(w io.Writer, p client.Pairing) {
-	success(w, "Pairing link ready %s", dim("(expires "+p.ExpiresAt.Local().Format(time.Kitchen)+", works once)"))
-	kv(w, "link", "%s", p.Link)
+	Success(w, "Pairing link ready %s", Dim("(expires "+p.ExpiresAt.Local().Format(time.Kitchen)+", works once)"))
+	KV(w, "link", "%s", p.Link)
 	if p.Label != "" {
-		kv(w, "name", "%s", p.Label)
+		KV(w, "name", "%s", p.Label)
 	}
-	nextStepsOn(w, "on the machine to add", step{p.Command, ""})
+	nextStepsOn(w, "on the machine to add", Step{p.Command, ""})
 }
 
 // updateCell is a machine's update column: status and policy, the target

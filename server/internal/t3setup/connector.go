@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/t3"
@@ -216,15 +216,15 @@ func publicValue(ep Endpoint) string {
 // stops.
 func (c *Connector) Configure(ctx context.Context, settings json.RawMessage) (harness.Result, error) {
 	var body struct {
-		URL        db.Optional[string] `json:"url"`
-		PublicURL  db.Optional[string] `json:"publicUrl"`
-		AdminToken db.Optional[string] `json:"adminToken"`
+		URL        contract.Optional[string] `json:"url"`
+		PublicURL  contract.Optional[string] `json:"publicUrl"`
+		AdminToken contract.Optional[string] `json:"adminToken"`
 	}
-	if err := db.DecodeStrict(settings, &body); err != nil {
+	if err := contract.DecodeStrict(settings, &body); err != nil {
 		return harness.Result{}, err
 	}
 	if !body.URL.Set && !body.PublicURL.Set && !body.AdminToken.Set {
-		return harness.Result{}, db.Invalid("set url, publicUrl or adminToken (null clears it)")
+		return harness.Result{}, contract.Invalid("set url, publicUrl or adminToken (null clears it)")
 	}
 	if body.URL.Set {
 		if err := c.svc.SetURL(ctx, body.URL.Ptr()); err != nil {
@@ -257,21 +257,21 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 		var body struct {
 			Code string `json:"code"`
 		}
-		if err = db.DecodeStrict(input, &body); err != nil {
+		if err = contract.DecodeStrict(input, &body); err != nil {
 			return harness.Result{}, err
 		}
 		code := strings.TrimSpace(body.Code)
 		if code == "" {
-			return harness.Result{}, db.Invalid("code is required")
+			return harness.Result{}, contract.Invalid("code is required")
 		}
 		paired, err = c.svc.Pair(ctx, code)
 	case t3.ActionAutoPair:
-		if err = db.DecodeStrict(input, &struct{}{}); err != nil {
+		if err = contract.DecodeStrict(input, &struct{}{}); err != nil {
 			return harness.Result{}, err
 		}
 		paired, err = c.svc.AutoPair(ctx)
 	default:
-		return harness.Result{}, db.Invalid("%s", harness.UnknownAction(t3.Descriptor, action).Error())
+		return harness.Result{}, contract.Invalid("%s", harness.UnknownAction(t3.Descriptor, action).Error())
 	}
 	if err != nil {
 		return harness.Result{}, err

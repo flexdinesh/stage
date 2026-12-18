@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/store"
 )
@@ -30,7 +31,7 @@ type userError string
 func (e userError) Error() string { return string(e) }
 
 const (
-	ErrPublicOrigin       = userError("Set STAGE_PUBLIC_URL to the browser origin. Use HTTPS, or HTTP on loopback for local testing.")
+	ErrPublicOrigin       = userError(contract.PublicOriginMessage)
 	ErrEmail              = userError("Enter one email address.")
 	ErrName               = userError("Enter a display name of up to 128 characters.")
 	ErrPasswordLength     = userError("Use a passphrase of 15 to 128 characters.")

@@ -25,6 +25,7 @@ type Record struct {
 	Identity    string  `json:"identity"`
 	Channel     string  `json:"channel"`
 	Mode        string  `json:"mode"`
+	Product     string  `json:"product,omitempty"` // absent on pre-split installs
 	Version     string  `json:"version"`
 	Commit      string  `json:"commit"`
 	CLIName     string  `json:"cliName"`

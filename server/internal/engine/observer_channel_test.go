@@ -30,8 +30,8 @@ import (
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
 	"github.com/flexdinesh/stage/server/internal/notify"
-	"github.com/flexdinesh/stage/server/internal/observe"
 	"github.com/flexdinesh/stage/server/internal/remote"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
 )
@@ -50,7 +50,7 @@ func TestWorkerObservationChannelReplaysAfterOfflineRestartAndLostAck(t *testing
 	done := r.push(stream, db.StateDone, 3*time.Second)
 	r.taskIn(db.StateRunning)
 	disk := r.outbox()
-	var queued []observe.Record
+	var queued []sampling.Record
 	for _, entry := range disk.Pending {
 		o := entry.Record.Observation
 		if o != nil && o.UpdatedAt.After(r.adapter.baseline.UpdatedAt) {
@@ -127,7 +127,7 @@ func TestWorkerObservationChannelAcknowledgesRetiredSamples(t *testing.T) {
 	}
 	r.assertEffects(r.effects(), nil, nil)
 	r.assertObservation(r.adapter.baseline)
-	var saved struct{ Watch observe.Watch }
+	var saved struct{ Watch sampling.Watch }
 	readObserverJSON(t, filepath.Join(worker.Dir(r.config), "watch.json"), &saved)
 	if len(saved.Watch.Connections) != 0 {
 		t.Fatalf("retired connection remains watched: %+v", saved.Watch)
@@ -176,7 +176,7 @@ func TestWorkerObservationChannelRecoversReleasedCursor(t *testing.T) {
 		t.Fatalf("durable rollback disposition lost %q records: %v", lost, err)
 	}
 	waitObserver(t, "worker to receive a resample watch", func() bool {
-		var saved struct{ Watch observe.Watch }
+		var saved struct{ Watch sampling.Watch }
 		readObserverJSON(t, filepath.Join(worker.Dir(r.config), "watch.json"), &saved)
 		return saved.Watch.Resample
 	})
@@ -320,8 +320,8 @@ func (h observerHost) Handlers() map[string]workerchan.WorkerHandler {
 
 type observerBatch struct {
 	body  []byte
-	batch observe.Batch
-	ack   observe.BatchAck
+	batch sampling.Batch
+	ack   sampling.BatchAck
 }
 
 type observerChannel struct {
@@ -492,7 +492,7 @@ func (r *observerChannel) serve(w http.ResponseWriter, req *http.Request, routes
 	req.Body = io.NopCloser(bytes.NewReader(raw))
 	var env workerchan.Envelope
 	var post observerBatch
-	if json.Unmarshal(raw, &env) != nil || env.Kind != observe.KindBatch || json.Unmarshal(env.Body, &post.batch) != nil {
+	if json.Unmarshal(raw, &env) != nil || env.Kind != sampling.KindBatch || json.Unmarshal(env.Body, &post.batch) != nil {
 		routes.ServeHTTP(w, req)
 		return
 	}
@@ -576,7 +576,7 @@ func (r *observerChannel) push(stream observerSubscription, state db.TaskState, 
 	return sample
 }
 
-func sampleIn(batch observe.Batch, updatedAt time.Time) *observe.Record {
+func sampleIn(batch sampling.Batch, updatedAt time.Time) *sampling.Record {
 	for i, record := range batch.Records {
 		if record.Observation != nil && record.Observation.UpdatedAt.Equal(updatedAt) {
 			return &batch.Records[i]
@@ -604,8 +604,8 @@ func (r *observerChannel) delivered(updatedAt time.Time) observerBatch {
 type observerOutbox struct {
 	Acked, Cursor   int64
 	Lost            uint64
-	Gap, SealedGap  *observe.Gap
-	Sealed, Pending []struct{ Record observe.Record }
+	Gap, SealedGap  *sampling.Gap
+	Sealed, Pending []struct{ Record sampling.Record }
 }
 
 func (r *observerChannel) outbox() observerOutbox {

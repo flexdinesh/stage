@@ -3,80 +3,16 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// Project is a Stage project with its active bindings.
-type Project struct {
-	ID         int64            `json:"id"`
-	Bindings   []ProjectBinding `json:"bindings"`
-	Title      string           `json:"title"`
-	ArchivedAt *time.Time       `json:"archivedAt"`
-	CreatedAt  time.Time        `json:"createdAt"`
-	CreatedBy  int64            `json:"createdBy"` // user who created it
-	// SourceMachineID: the machine whose agent gateway forwarded the create
-	// (nil: not through a gateway).
-	SourceMachineID *int64    `json:"sourceMachineId"`
-	UpdatedAt       time.Time `json:"updatedAt"`
-	// LastActivityAt: latest task or journal activity (nil when none).
-	LastActivityAt *time.Time `json:"lastActivityAt"`
-	// Origin is "discovered" for a project discovery imported, else nil.
-	Origin     *string    `json:"origin"`
-	ImportedAt *time.Time `json:"importedAt"`
-	// Repos: distinct normalized origin remotes of the active bindings'
-	// workspaces. Search metadata only; titles and paths stay authoritative.
-	Repos   []string       `json:"repos"`
-	Aliases []ProjectAlias `json:"aliases"`
-	// TeamID is the project's team (0: unscoped). Internal, never serialized.
-	TeamID int64 `json:"-"`
-	// CatalogGroup: discovery or a membership edit created the project.
-	CatalogGroup bool `json:"-"`
-	// Referenced: tasks, schedules or snippets name the project.
-	Referenced bool `json:"-"`
-}
-
-// ImportSummary counts the projects one connection's discovery created in
-// the recent window (ImportNoticeWindow), with the latest import time.
-type ImportSummary struct {
-	ConnectionID int64     `json:"connectionId"`
-	Harness      string    `json:"harness"`
-	Count        int       `json:"count"`
-	At           time.Time `json:"at"`
-}
-
-// Workspace is the persisted inventory and its current resolution.
-type Workspace struct {
-	ConnectionID    int64               `json:"connectionId"`
-	WorkspaceID     string              `json:"workspaceId"`
-	ExternalID      string              `json:"externalId"`
-	Title           string              `json:"title"`
-	Workspace       string              `json:"workspace"`
-	Available       bool                `json:"available"`
-	Importable      bool                `json:"importable"`
-	HarnessArchived bool                `json:"harnessArchived"`
-	BlockedReason   string              `json:"blockedReason"` // why the harness will not start a session here; "" when nothing stops it
-	ActiveAt        *time.Time          `json:"activeAt"`
-	LastTaskAt      *time.Time          `json:"lastTaskAt"` // newest pinned task's creation, scheduled runs excluded (catalog reads only)
-	ProjectID       *int64              `json:"projectId"`
-	GroupProjectID  *int64              `json:"groupProjectId"`
-	BindingID       *int64              `json:"bindingId"`
-	Primary         bool                `json:"primary"`
-	FileHost        *int64              `json:"fileHost"`
-	CanonicalPath   string              `json:"canonicalPath"`
-	Remote          string              `json:"remote"`
-	Subpath         string              `json:"subpath"`
-	IdentityKey     string              `json:"identityKey"`
-	EvidenceAt      *time.Time          `json:"evidenceAt"`
-	EvidenceSource  string              `json:"evidenceSource"`
-	Declined        bool                `json:"declined"`
-	Resolution      WorkspaceResolution `json:"resolution"`
-}
-
-type WorkspaceResolution struct {
-	Outcome    string  `json:"outcome"`
-	Reason     string  `json:"reason"`
-	Rule       string  `json:"rule"`
-	Candidates []int64 `json:"candidates"`
-}
+type (
+	Project             = contract.Project
+	ImportSummary       = contract.ImportSummary
+	Workspace           = contract.Workspace
+	WorkspaceResolution = contract.WorkspaceResolution
+)
 
 type StoredWorkspace struct {
 	Workspace

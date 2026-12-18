@@ -225,7 +225,10 @@ func TestReconcileSkips(t *testing.T) {
 	failed.LastUpdate = &workerchan.UpdateRecord{Target: mainSHA, State: workerchan.UpdateRolledBack}
 	notUpdatable := dev(oldSHA)
 	notUpdatable.Updatable = false
+	legacy := dev(oldSHA)
+	legacy.Mode = install.ModeHeadless
 	for name, b := range map[string]*workerchan.Build{
+		"legacy worker":   legacy,
 		"failed target":   failed,
 		"not updatable":   notUpdatable,
 		"ahead of main":   dev(newSHA),

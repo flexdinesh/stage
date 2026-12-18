@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/t3"
 	"github.com/flexdinesh/stage/server/internal/toolpath"
 )
@@ -140,7 +140,7 @@ func PairingArgs(clientName string) []string {
 func (s *Service) AutoPair(ctx context.Context) (Paired, error) {
 	ap := s.autoPair(true)
 	if !ap.Available {
-		return Paired{}, db.Conflict("%s", unavailableMessage(ap.Reason, s.Endpoint().URL))
+		return Paired{}, contract.Conflict("%s", unavailableMessage(ap.Reason, s.Endpoint().URL))
 	}
 	// A code minted for a T3 that is not answering could not be redeemed.
 	if p := s.o.Client.Probe(ctx); !p.Reachable {

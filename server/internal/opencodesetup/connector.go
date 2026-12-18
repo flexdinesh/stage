@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/opencode"
@@ -134,7 +134,7 @@ func statusFacts(st Status) []execution.Fact {
 // Configure takes Edit.
 func (c *Connector) Configure(ctx context.Context, settings json.RawMessage) (harness.Result, error) {
 	var in Edit
-	if err := db.DecodeStrict(settings, &in); err != nil {
+	if err := contract.DecodeStrict(settings, &in); err != nil {
 		return harness.Result{}, err
 	}
 	old := c.svc.ID()
@@ -156,7 +156,7 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 		var in struct {
 			NewInstance bool `json:"newInstance"`
 		}
-		if err := db.DecodeStrict(input, &in); err != nil {
+		if err := contract.DecodeStrict(input, &in); err != nil {
 			return harness.Result{}, err
 		}
 		if err := c.svc.ConnectLocal(ctx, in.NewInstance); err != nil {
@@ -168,7 +168,7 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 			Link        string `json:"link"`
 			NewInstance bool   `json:"newInstance"`
 		}
-		if err := db.DecodeStrict(input, &in); err != nil {
+		if err := contract.DecodeStrict(input, &in); err != nil {
 			return harness.Result{}, err
 		}
 		if err := c.svc.Pair(ctx, in.Link, in.NewInstance); err != nil {
@@ -176,14 +176,14 @@ func (c *Connector) Run(ctx context.Context, action string, input json.RawMessag
 		}
 		result.Message = "Paired with OpenCode."
 	case opencode.ActionCheck:
-		if err := db.DecodeStrict(input, &struct{}{}); err != nil {
+		if err := contract.DecodeStrict(input, &struct{}{}); err != nil {
 			return harness.Result{}, err
 		}
 		c.svc.probed.Forget() // an explicit check probes the facts again
 		status, err := c.Status(ctx, true)
 		return status.CheckResult(), err
 	default:
-		return harness.Result{}, db.Invalid("%s", harness.UnknownAction(opencode.Descriptor, action).Error())
+		return harness.Result{}, contract.Invalid("%s", harness.UnknownAction(opencode.Descriptor, action).Error())
 	}
 	if c.svc.ID() != old {
 		result.Replaced = old

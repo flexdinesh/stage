@@ -35,6 +35,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/notify"
 	"github.com/flexdinesh/stage/server/internal/ownercontrol"
 	"github.com/flexdinesh/stage/server/internal/principal"
@@ -418,8 +419,8 @@ func Run(ctx context.Context, o Options) error {
 	// the main server proxies them and answers their setup ports from its
 	// record (never storing harness credentials).
 	hosts.SetSetup(remoteSetupHooks(store, registry, eng.Kick))
-	remote.ServeSetup(channels, func(machineID int64) machine.StorePorts {
-		return machine.NewStorePorts(store.OnMachine(machineID), registry)
+	storeports.ServeSetup(channels, func(machineID int64) storeports.Ports {
+		return storeports.New(store.OnMachine(machineID), registry)
 	}, func(machineID int64, sw db.Switch) {
 		if !channels.Presence(machineID).Online {
 			return // the ready snapshot will wake sync and scheduling

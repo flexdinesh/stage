@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/harnesses"
@@ -247,7 +247,7 @@ func (a *installed) uninstall(local *machine.Local) {
 }
 
 func operationUnavailable(err error) bool {
-	var unavailable *db.ConflictError
+	var unavailable *contract.ConflictError
 	return errors.As(err, &unavailable) && unavailable.Code == workerchan.CodeOperationUnavailable
 }
 

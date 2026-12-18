@@ -15,7 +15,7 @@ func styledOut(env map[string]string, print func(w *bytes.Buffer)) string {
 }
 
 func TestStyledColor(t *testing.T) {
-	print := func(w *bytes.Buffer) { success(w, "Joined %s", "x") }
+	print := func(w *bytes.Buffer) { Success(w, "Joined %s", "x") }
 	for name, tc := range map[string]struct {
 		env  map[string]string
 		ansi bool
@@ -40,10 +40,10 @@ func stripped(s string) string { return styledOut(nil, func(w *bytes.Buffer) { w
 
 func TestOutcomeLines(t *testing.T) {
 	got := styledOut(nil, func(w *bytes.Buffer) {
-		success(w, "Done")
-		warn(w, "Careful")
+		Success(w, "Done")
+		Warn(w, "Careful")
 		fail(w, "broke")
-		fixLine(w, inlineCmds("run `stage-dev fix` now"))
+		FixLine(w, inlineCmds("run `stage-dev fix` now"))
 		unchanged(w, "/p")
 	})
 	want := "✓ Done\n! Careful\n✗ error: broke\n  fix: run stage-dev fix now\n✓ Unchanged /p\n"
@@ -54,11 +54,11 @@ func TestOutcomeLines(t *testing.T) {
 
 func TestKVAndNextSteps(t *testing.T) {
 	got := styledOut(nil, func(w *bytes.Buffer) {
-		kv(w, "config", "%s", "/c")
-		kv(w, "login start", "on")
-		kv(w, "a-very-long-label", "v")
-		nextSteps(w, step{"stage-dev worker service start", "background"}, step{"stage-dev worker run", "foreground"}, step{"bare", ""})
-		nextStepsOn(w, "on the machine to add", step{"stage worker join L", ""})
+		KV(w, "config", "%s", "/c")
+		KV(w, "login start", "on")
+		KV(w, "a-very-long-label", "v")
+		NextSteps(w, Step{"stage-dev worker service start", "background"}, Step{"stage-dev worker run", "foreground"}, Step{"bare", ""})
+		nextStepsOn(w, "on the machine to add", Step{"stage worker join L", ""})
 	})
 	want := "  config      /c\n  login start on\n  a-very-long-label v\n" +
 		"\nNext:\n  stage-dev worker service start   background\n  stage-dev worker run             foreground\n  bare\n" +
@@ -83,12 +83,12 @@ func TestProse(t *testing.T) {
 }
 
 func TestStateTone(t *testing.T) {
-	for s, want := range map[string]tone{
-		"online": toneOK, "connected": toneOK, "connecting": toneWarn, "unpaired": toneWarn,
-		"needs_update": toneWarn, "offline": toneBad, "revoked": toneBad, "unreachable": toneBad, "rejected": toneBad,
+	for s, want := range map[string]Tone{
+		"online": ToneOK, "connected": ToneOK, "connecting": ToneWarn, "unpaired": ToneWarn,
+		"needs_update": ToneWarn, "offline": ToneBad, "revoked": ToneBad, "unreachable": ToneBad, "rejected": ToneBad,
 	} {
-		if got := stateTone(s); got != want {
-			t.Errorf("stateTone(%q) = %d, want %d", s, got, want)
+		if got := StateTone(s); got != want {
+			t.Errorf("StateTone(%q) = %d, want %d", s, got, want)
 		}
 	}
 }

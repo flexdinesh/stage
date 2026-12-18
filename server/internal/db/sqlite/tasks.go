@@ -104,12 +104,12 @@ func scanTask(row rowScanner) (store.Task, error) {
 	if err != nil {
 		return store.Task{}, notFound(err)
 	}
-	t.Derive()
+	store.DeriveTask(&t)
 	if t.Session != nil {
 		t.ExternalSessionID = &t.Session.ExternalSessionID
 	}
 	t.LastWordPreview = store.Preview(t.LastWordPreview)
-	t.AgentRun.FlattenLastNote()
+	store.FlattenLastNote(t.AgentRun)
 	t.Needs = nonNilIDs(t.Needs)
 	t.ClosedNeeds = nonNilIDs(t.ClosedNeeds)
 	t.Dependents = nonNilIDs(t.Dependents)

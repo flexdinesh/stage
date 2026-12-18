@@ -9,6 +9,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 )
 
 var (
@@ -61,7 +62,7 @@ func TestConnectCreatesTheConnectionRowAndInstallsItsAdapter(t *testing.T) {
 	var testDB dbtest.DB
 	store := db.NewStore(testDB.Reset(t))
 	reg := harness.MustRegistry(hostedKind)
-	ports := machine.NewStorePorts(store.OnMachine(db.LocalMachine), reg)
+	ports := storeports.New(store.OnMachine(db.LocalMachine), reg)
 	local := machine.NewLocal(db.LocalMachine, harness.Profile{Kind: harness.ProfileDesktop, LocalProcesses: true}, nil)
 	var moves [][2]int64
 	local.OnChange(func(old, next int64) { moves = append(moves, [2]int64{old, next}) })

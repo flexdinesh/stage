@@ -274,7 +274,7 @@ func (s *ismoke) cleanup() {
 }
 
 // TestInstallSmokeDist installs a real `mise run dist` Stage Dev build
-// (desktop, else headless without WebKit) into a temp home with no
+// (desktop, else headless without WebKit, then worker) into a temp home with no
 // service manager, reinstalls it and uninstalls it.
 func TestInstallSmokeDist(t *testing.T) {
 	dist := os.Getenv("STAGE_INSTALL_SMOKE_DIST")
@@ -352,5 +352,24 @@ func TestInstallSmokeDist(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(home, ".local", "lib", m.Identity)); err == nil {
 		t.Fatal("install root kept")
+	}
+	t.Log("install and uninstall the independent worker artifact")
+	base = fmt.Sprintf("%s-worker-%s-%s-%s", m.Identity, m.Version, runtime.GOOS, runtime.GOARCH)
+	workerBoot := filepath.Join(t.TempDir(), "stage")
+	if err := extractFile(filepath.Join(dist, base+".tar.gz"), base+"/stage", workerBoot); err != nil {
+		t.Fatal(err)
+	}
+	code, r = run(workerBoot, "install", "--from", dist, "--worker")
+	if code != 0 || !r.OK || r.Mode != ModeWorker || r.WorkerService != "unavailable" || r.Service != "" {
+		t.Fatalf("worker install: %d %+v", code, r)
+	}
+	if code, r := run(boot, "install", "--from", dist, "--headless"); code != CodeUnsupported || r.Changed {
+		t.Fatalf("full install replaced worker: %d %+v", code, r)
+	}
+	if code, r := run(link, "install", "--from", dist); code != 0 || r.Changed || r.Mode != ModeWorker {
+		t.Fatalf("worker reinstall: %d %+v", code, r)
+	}
+	if code, r := run(link, "uninstall"); code != 0 || !r.OK || r.Mode != ModeWorker {
+		t.Fatalf("worker uninstall: %d %+v", code, r)
 	}
 }

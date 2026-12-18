@@ -19,7 +19,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/agenttools"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -30,6 +30,9 @@ const URLEnv = "STAGE_URL"
 
 // Env is the process environment (injectable for tests).
 type Env struct {
+	// The entry point selects the product. Only Stage supplies a schema.
+	product        product
+	Schema         int64
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
@@ -56,8 +59,8 @@ type Env struct {
 	ReadPassword func() ([]byte, error)
 }
 
-// cliName is this identity's installed CLI name, which agent guidance names.
-func (e Env) cliName() string { return install.CLIName(e.Home, buildinfo.Identity) }
+// CLIName is this identity's installed CLI name, which agent guidance names.
+func (e Env) CLIName() string { return install.CLIName(e.Home, buildinfo.Identity) }
 
 // OSEnv is the real process environment.
 func OSEnv() Env {
@@ -79,35 +82,89 @@ func OSEnv() Env {
 	}
 }
 
-// errUsage prints usage and exits 2. missing: the command, verb, flag or
+// UsageError prints usage and exits 2. missing: the command, verb, flag or
 // tool is unknown to this CLI, which a newer server may have (ADR 0028).
-type errUsage struct {
+type UsageError struct {
 	msg     string
 	missing bool
 }
 
-func (e errUsage) Error() string { return e.msg }
+func (e UsageError) Error() string { return e.msg }
 
-func usagef(format string, a ...any) error { return errUsage{msg: fmt.Sprintf(format, a...)} }
+// Usagef reports an invalid command or flag and requests product-specific help.
+func Usagef(format string, a ...any) error { return UsageError{msg: fmt.Sprintf(format, a...)} }
 
 // missingf is usagef for a command, verb, flag or tool this CLI lacks.
 func missingf(format string, a ...any) error {
-	return errUsage{msg: fmt.Sprintf(format, a...), missing: true}
+	return UsageError{msg: fmt.Sprintf(format, a...), missing: true}
 }
 
 // errTimeout: task wait timed out (exit 3).
 var errTimeout = errors.New("timed out")
 
-// Run executes args (without the program name) and returns the exit code.
+// Each entry point registers only its own commands and OS dependencies.
+// The linker can drop the other product's handlers and help text.
+type product struct {
+	role      service.Role
+	usage     string
+	commands  func(context.Context, Env, []string) error
+	installer func(io.Writer, func() service.Deps) install.Deps
+}
+
+// Run executes the Stage CLI without the program name.
 func Run(ctx context.Context, args []string, env Env) int {
+	env.product = product{service.RoleServer, serverUsage, runServerCommand, install.OSDeps}
+	return execute(ctx, args, env)
+}
+
+// RunWorker executes the worker and shared agent CLI.
+func RunWorker(ctx context.Context, args []string, env Env, worker func(context.Context, Env, []string) error) int {
+	env.product = product{service.RoleWorker, workerUsage, func(ctx context.Context, env Env, args []string) error {
+		if args[0] != "worker" {
+			return Usagef("%s requires a full Stage installation (scripts/install.sh)", args[0])
+		}
+		sub := args[1:]
+		if len(sub) > 0 {
+			switch sub[0] {
+			case "service":
+				return runRoleService(ctx, env, sub[1:], service.RoleWorker)
+			case "harness":
+				return runWorkerHarness(ctx, env, sub[1:])
+			case "-h", "--help", "help":
+				fmt.Fprint(env.Stdout, env.Usage())
+				return nil
+			}
+		}
+		return worker(ctx, env, sub)
+	}, install.WorkerOSDeps}
+	env.Schema = 0
+	return execute(ctx, args, env)
+}
+
+func runServerCommand(ctx context.Context, env Env, args []string) error {
+	switch args[0] {
+	case "worker":
+		return Usagef("worker commands require Stage Worker (scripts/install-worker.sh)")
+	case "harness":
+		return runHarness(ctx, env, args[1:])
+	case "service":
+		return runService(ctx, env, args[1:])
+	case "machine", "machines":
+		return runMachine(ctx, env, args[1:])
+	default:
+		return Usagef("%s is handled by the Stage server entry point", args[0])
+	}
+}
+
+func execute(ctx context.Context, args []string, env Env) int {
 	err := run(ctx, args, env)
-	var u errUsage
-	var x exitError
+	var u UsageError
+	var x ExitError
 	switch {
 	case err == nil:
 		return 0
 	case errors.As(err, &x):
-		return x.code
+		return x.Code
 	case errors.Is(err, flag.ErrHelp):
 		return 0
 	case errors.As(err, &u):
@@ -117,11 +174,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 			c.url = urlFlag(args)
 			ops := c.ops()
 			if g, h := newerServerGap(ctx, ops); !g.empty() {
-				warnNewerServer(env.stderr(), env.cliName(), ops.Client.BaseURL, g, h)
+				warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, g, h)
 				return 2
 			}
 		}
-		fmt.Fprintf(env.Stderr, "\n%s", usage)
+		fmt.Fprintf(env.Stderr, "\n%s", env.Usage())
 		return 2
 	case errors.Is(err, errTimeout):
 		return 3
@@ -140,7 +197,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 	}
 }
 
-const usage = `stage: stage server and agent CLI
+func (e Env) Usage() string {
+	return e.product.usage + agentUsage
+}
+
+const serverUsage = `stage: stage server and agent CLI
 
 Usage:
   stage serve [--listen ADDR]...      run the server (also: stage with no args); ADDR host:port,
@@ -153,16 +214,6 @@ Usage:
                                       database and verify it (Docker image only; stage db help)
   stage db invalidate-access         clear restored sessions and account links before startup
                                       (set STAGE_DATA_DIR explicitly; see stage db help)
-  stage status [--wait DUR]          the server this CLI reaches: version, readiness, harness states
-                                      (exit 1 unreachable or API mismatch, 3 --wait timeout)
-  stage auth login --email EMAIL     sign in to the selected shared Stage server
-  stage auth whoami | logout         show or revoke the saved CLI session for this address
-  stage auth teams [accept]          list your teams, or accept a team invitation (link on stdin)
-  stage auth agent rotate --out FILE [--target URL] [--team ID]
-                                      write a new 30-day agent credential to a private file; on a
-                                      Teams server it is bound to one team (--team, else your sole
-                                      team); --target may be a private agent socket (unix:///path)
-  stage auth agent revoke [--team ID] revoke your agent credential (for that team)
   stage harness [list]                the harnesses this server knows, its machine profile, and which
                                       ones can run here
   stage harness KIND [status]         KIND's connection setup on the server: state, settings, actions
@@ -189,6 +240,38 @@ Usage:
   stage machine policy ID off|notify|auto
                                       a remote machine's update policy: auto updates a worker that is
                                       behind the main server when it connects (default notify)
+  stage version [--json]              this binary: version, identity, commit, API version, schema, engines,
+                                      and its installation (mode, location) when installed
+  stage update [--check] [--version X] [--from DIR]
+                                      install the latest stable release (or X) in this installation's
+                                      mode; restarts the service and desktop as needed (docs/install.md)
+  stage uninstall                     remove this installation; keeps data, config, logs and backups
+  stage install --from DIR [--headless|--desktop] [--cli-name NAME] [--no-service]
+                                      install a downloaded, verified release (run by scripts/install.sh
+                                      and stage update with the release's own CLI)
+                                      install commands take --json; exit 0 ok, 1 failed, 3 another
+                                      install running, 7 unsupported/collision, 10 network, 11 failed
+                                      verification, 12 rolled back, 13 failed and kept (see docs)
+  stage service start [--exe PATH] [--wait 30s] [--no-login-startup]
+                                      register/update the per-user service (systemd --user, launchd)
+                                      and start it; waits for readiness; never restarts a running one;
+                                      the first registration turns login startup on
+  stage service restart [--exe PATH] [--wait 150s] [--no-login-startup]
+  stage service stop|uninstall [--wait 2m]   uninstall keeps data and service.env
+  stage service status                service, definition, data dir holder, Stage health, harnesses, problems
+  stage service logs [-f] [-n 100]
+  stage service trace arm|cancel|show  capture one managed server startup, or print the latest trace
+  stage service enable|disable        login startup on/off (does not start or stop it)
+  stage service linger on|off         Linux: systemd lingering for your user (loginctl), so user
+                                      services start at boot before login and survive logout
+                                      service commands take --json; exit 0 ok, 1 failed, 3 wait
+                                      expired, 4 not running, 5 data dir in use, 6 no service
+                                      manager, 7 invalid config; --url/STAGE_URL do not apply
+`
+
+const workerUsage = `stage: worker and agent CLI
+
+Usage:
   stage worker join LINK [--label L]  join this machine to the server in LINK (from stage machine pair)
                                       as a remote worker; writes the worker config and token (0600);
                                       refused (exit 7) while this identity's server service is installed
@@ -225,33 +308,24 @@ Usage:
                                       the per-user worker service (stage worker run --managed), same
                                       flags and exit codes as stage service; a machine runs the server
                                       service or the worker service under one identity, not both
-  stage version [--json]              this binary: version, identity, commit, API version, schema, engines,
-                                      and its installation (mode, location) when installed
+  stage version [--json]              worker build and installation
   stage update [--check] [--version X] [--from DIR]
-                                      install the latest stable release (or X) in this installation's
-                                      mode; restarts the service and desktop as needed (docs/install.md)
-  stage uninstall                     remove this installation; keeps data, config, logs and backups
-  stage install --from DIR [--headless|--desktop] [--cli-name NAME] [--no-service]
-                                      install a downloaded, verified release (run by scripts/install.sh
-                                      and stage update with the release's own CLI)
-                                      install commands take --json; exit 0 ok, 1 failed, 3 another
-                                      install running, 7 unsupported/collision, 10 network, 11 failed
-                                      verification, 12 rolled back, 13 failed and kept (see docs)
-  stage service start [--exe PATH] [--wait 30s] [--no-login-startup]
-                                      register/update the per-user service (systemd --user, launchd)
-                                      and start it; waits for readiness; never restarts a running one;
-                                      the first registration turns login startup on
-  stage service restart [--exe PATH] [--wait 150s] [--no-login-startup]
-  stage service stop|uninstall [--wait 2m]   uninstall keeps data and service.env
-  stage service status                service, definition, data dir holder, Stage health, harnesses, problems
-  stage service logs [-f] [-n 100]
-  stage service trace arm|cancel|show  capture one managed server startup, or print the latest trace
-  stage service enable|disable        login startup on/off (does not start or stop it)
-  stage service linger on|off         Linux: systemd lingering for your user (loginctl), so user
-                                      services start at boot before login and survive logout
-                                      service commands take --json; exit 0 ok, 1 failed, 3 wait
-                                      expired, 4 not running, 5 data dir in use, 6 no service
-                                      manager, 7 invalid config; --url/STAGE_URL do not apply
+                                      update this worker installation
+  stage install --from DIR [--worker] [--cli-name NAME]
+                                      install a verified worker release
+  stage uninstall                     remove the worker, keeping data and configuration
+`
+
+const agentUsage = `  stage status [--wait DUR]          the server this CLI reaches: version, readiness, harness states
+                                      (exit 1 unreachable or API mismatch, 3 --wait timeout)
+  stage auth login --email EMAIL     sign in to the selected shared Stage server
+  stage auth whoami | logout         show or revoke the saved CLI session for this address
+  stage auth teams [accept]          list your teams, or accept a team invitation (link on stdin)
+  stage auth agent rotate --out FILE [--target URL] [--team ID]
+                                      write a new 30-day agent credential to a private file; on a
+                                      Teams server it is bound to one team (--team, else your sole
+                                      team); --target may be a private agent socket (unix:///path)
+  stage auth agent revoke [--team ID] revoke your agent credential (for that team)
   stage context                       your session, cwd and resolved project
   stage show REF                      the task, tree, schedule, project, journal entry or session
                                       a stage link, harness session link or #TASK_ID names
@@ -417,16 +491,16 @@ func newCmd(env Env, name string) *cmd {
 }
 
 // sessionFlags keeps the external ID and its connection together.
-func (c *cmd) sessionFlags(prefix string) func() (*db.SessionRef, error) {
-	var ref db.SessionRef
+func (c *cmd) sessionFlags(prefix string) func() (*contract.SessionRef, error) {
+	var ref contract.SessionRef
 	c.fs.Int64Var(&ref.ConnectionID, prefix+"-connection", 0, "Stage harness connection ID")
 	c.fs.StringVar(&ref.ExternalSessionID, prefix+"-session", "", "external session ID")
-	return func() (*db.SessionRef, error) {
+	return func() (*contract.SessionRef, error) {
 		if !c.set(prefix+"-connection") && !c.set(prefix+"-session") {
 			return nil, nil
 		}
 		if ref.ConnectionID <= 0 || strings.TrimSpace(ref.ExternalSessionID) == "" {
-			return nil, usagef("supply --%s-connection and --%s-session together", prefix, prefix)
+			return nil, Usagef("supply --%s-connection and --%s-session together", prefix, prefix)
 		}
 		return &ref, nil
 	}
@@ -437,13 +511,13 @@ func (c *cmd) parse(args []string) error {
 	for {
 		if err := c.fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprint(c.env.Stdout, usage)
+				fmt.Fprint(c.env.Stdout, c.env.Usage())
 				return err
 			}
 			if strings.HasPrefix(err.Error(), "flag provided but not defined") {
 				return missingf("%s: %v", c.fs.Name(), err)
 			}
-			return usagef("%s: %v", c.fs.Name(), err)
+			return Usagef("%s: %v", c.fs.Name(), err)
 		}
 		rest := c.fs.Args()
 		if len(rest) == 0 {
@@ -465,7 +539,7 @@ func (c *cmd) set(name string) bool {
 }
 
 func (c *cmd) ops() *agenttools.Ops {
-	return &agenttools.Ops{Client: c.apiClient(), Caller: c.env.Caller, HarnessEnv: c.env.Getenv, LocalFiles: true, CLI: c.env.cliName()}
+	return &agenttools.Ops{Client: c.apiClient(), Caller: c.env.Caller, HarnessEnv: c.env.Getenv, LocalFiles: true, CLI: c.env.CLIName()}
 }
 
 // out prints v as JSON (--json) or with human.
@@ -475,22 +549,22 @@ func (c *cmd) out(v any, human func(io.Writer)) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(v)
 	}
-	human(c.env.stdout())
+	human(c.env.Output())
 	return nil
 }
 
 func run(ctx context.Context, args []string, env Env) error {
 	if len(args) == 0 {
-		fmt.Fprint(env.Stdout, usage)
+		fmt.Fprint(env.Stdout, env.Usage())
 		return nil
 	}
 	sub := args[1:]
 	switch args[0] {
 	case "help", "-h", "--help":
-		fmt.Fprint(env.Stdout, usage)
+		fmt.Fprint(env.Stdout, env.Usage())
 		return nil
 	case "guide":
-		fmt.Fprintln(env.Stdout, agenttools.Guide(env.cliName()))
+		fmt.Fprintln(env.Stdout, agenttools.Guide(env.CLIName()))
 		return nil
 	case "context":
 		return runContext(ctx, env, sub)
@@ -498,20 +572,14 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runStatus(ctx, env, sub)
 	case "auth":
 		return runAuth(ctx, env, sub)
-	case "harness":
-		return runHarness(ctx, env, sub)
-	case "machine", "machines":
-		return runMachine(ctx, env, sub)
-	case "worker":
-		return runWorker(ctx, env, sub)
+	case "worker", "service", "machine", "machines", "harness", "serve", "db", "owner":
+		return env.product.commands(ctx, env, args)
 	case "version":
 		return runVersion(env, sub)
-	case "service":
-		return runService(ctx, env, sub)
 	case "install":
 		return runInstall(ctx, env, sub)
 	case "update":
-		return runUpdate(ctx, env, sub)
+		return RunUpdate(ctx, env, sub)
 	case "uninstall":
 		return runUninstall(ctx, env, sub)
 	case "show":
@@ -587,7 +655,7 @@ func runShow(ctx context.Context, env Env, args []string) error {
 		a.Ref = c.pos[0]
 	case len(c.pos) == 0 && ref != nil:
 	default:
-		return usagef("show: pass one reference or --target-connection and --target-session")
+		return Usagef("show: pass one reference or --target-connection and --target-session")
 	}
 	res, err := c.ops().ReadRef(ctx, a)
 	if err != nil {
@@ -632,7 +700,7 @@ func runMCP(ctx context.Context, env Env, args []string) error {
 	}
 	p, err := agenttools.ParseProfile(profile)
 	if err != nil {
-		return usagef("mcp: %v", err)
+		return Usagef("mcp: %v", err)
 	}
 	// A stdio MCP process may serve several sessions: callers come per call
 	// (harness metadata or callerSession), never from STAGE_CALLER_SESSION.

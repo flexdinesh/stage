@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/flexdinesh/stage/server/internal/claudecode"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
 
@@ -31,10 +31,10 @@ func (c *Connector) Configure(ctx context.Context, settings json.RawMessage) (ha
 // Run runs connect or check.
 func (c *Connector) Run(ctx context.Context, action string, input json.RawMessage) (harness.Result, error) {
 	if action != claudecode.ActionConnect && action != claudecode.ActionCheck {
-		return harness.Result{}, db.Invalid("%s", harness.UnknownAction(claudecode.Descriptor, action).Error())
+		return harness.Result{}, contract.Invalid("%s", harness.UnknownAction(claudecode.Descriptor, action).Error())
 	}
 	var in struct{}
-	if err := db.DecodeStrict(input, &in); err != nil {
+	if err := contract.DecodeStrict(input, &in); err != nil {
 		return harness.Result{}, err
 	}
 	if action == claudecode.ActionCheck {

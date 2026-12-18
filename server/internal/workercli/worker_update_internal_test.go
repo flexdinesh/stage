@@ -1,4 +1,4 @@
-package cli
+package workercli
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
+	"github.com/flexdinesh/stage/server/internal/cli"
 	"github.com/flexdinesh/stage/server/internal/install"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -42,7 +43,7 @@ func (f fakeReleases) Fetch(context.Context, string, string, string, int64) erro
 }
 
 // updateEnv is an installer install of channel in mode, joined as a worker.
-func updateEnv(t *testing.T, channel, mode string) (Env, string, *[][]string) {
+func updateEnv(t *testing.T, channel, mode string) (cli.Env, string, *[][]string) {
 	t.Helper()
 	home := t.TempDir()
 	exe := filepath.Join(home, "app", "bin", "stage")
@@ -69,11 +70,11 @@ func updateEnv(t *testing.T, channel, mode string) (Env, string, *[][]string) {
 		t.Fatal(err)
 	}
 	var calls [][]string
-	env := Env{
+	env := cli.Env{
 		Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Getenv: func(string) string { return "" },
 		Home: home, Executable: exe,
 		Install: func() install.Deps {
-			return install.Deps{Platform: install.Platform{Home: home, GOOS: "linux", GOARCH: "amd64", Getenv: func(string) string { return "" }}, Identity: buildinfo.Identity}
+			return install.Deps{Worker: true, Platform: install.Platform{Home: home, GOOS: "linux", GOARCH: "amd64", Getenv: func(string) string { return "" }}, Identity: buildinfo.Identity}
 		},
 		Exec: func(name string, args ...string) error {
 			calls = append(calls, append([]string{name}, args...))
@@ -85,7 +86,7 @@ func updateEnv(t *testing.T, channel, mode string) (Env, string, *[][]string) {
 }
 
 func TestWorkerUpdateDevBuildsMainHead(t *testing.T) {
-	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeHeadless)
+	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
 	fc := &fakeCommits{head: mainSHA, script: "echo dev"}
 	env.Commits = fc
 	if err := runWorkerUpdate(context.Background(), env, cfg, "", false, false); err != nil {
@@ -98,8 +99,8 @@ func TestWorkerUpdateDevBuildsMainHead(t *testing.T) {
 		t.Fatalf("calls %v", *calls)
 	}
 	c := (*calls)[0]
-	// sh <script> --headless <sha>; no --check unless asked (auto updates skip it).
-	if c[0] != "sh" || !strings.HasSuffix(c[1], "install-dev.sh") || !slices.Equal(c[2:], []string{"--headless", mainSHA}) {
+	// sh <script> --worker <sha>; no --check unless asked (auto updates skip it).
+	if c[0] != "sh" || !strings.HasSuffix(c[1], "install-dev.sh") || !slices.Equal(c[2:], []string{"--worker", mainSHA}) {
 		t.Fatalf("call %v", c)
 	}
 	r, err := worker.ReadUpdate(worker.Dir(cfg))
@@ -109,7 +110,7 @@ func TestWorkerUpdateDevBuildsMainHead(t *testing.T) {
 }
 
 func TestWorkerUpdateDevCheckAndRollback(t *testing.T) {
-	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeDesktop)
+	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
 	env.Commits = &fakeCommits{script: "x"}
 	env.Exec = func(name string, args ...string) error {
 		*calls = append(*calls, append([]string{name}, args...))
@@ -119,7 +120,7 @@ func TestWorkerUpdateDevCheckAndRollback(t *testing.T) {
 	if exitCodeOf(err) != exitRolledBack {
 		t.Fatalf("err %v", err)
 	}
-	if c := (*calls)[0]; !slices.Equal(c[2:], []string{"--check", mainSHA}) {
+	if c := (*calls)[0]; !slices.Equal(c[2:], []string{"--worker", "--check", mainSHA}) {
 		t.Fatalf("call %v", c)
 	}
 	r, _ := worker.ReadUpdate(worker.Dir(cfg))
@@ -129,12 +130,12 @@ func TestWorkerUpdateDevCheckAndRollback(t *testing.T) {
 }
 
 func TestWorkerUpdateRejectsWrongTarget(t *testing.T) {
-	env, cfg, _ := updateEnv(t, workerchan.ChannelDev, install.ModeHeadless)
-	var ue errUsage
+	env, cfg, _ := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
+	var ue cli.UsageError
 	if err := runWorkerUpdate(context.Background(), env, cfg, "1.2.3", false, false); !errors.As(err, &ue) {
 		t.Fatalf("dev with a version: %v", err)
 	}
-	env, cfg, _ = updateEnv(t, workerchan.ChannelStable, install.ModeHeadless)
+	env, cfg, _ = updateEnv(t, workerchan.ChannelStable, install.ModeWorker)
 	if err := runWorkerUpdate(context.Background(), env, cfg, mainSHA, false, false); !errors.As(err, &ue) {
 		t.Fatalf("stable with a commit: %v", err)
 	}
@@ -145,7 +146,7 @@ func TestWorkerUpdateRejectsWrongTarget(t *testing.T) {
 
 // A stable update runs `stage update --version` and records its exit.
 func TestWorkerUpdateStableRecordsFailure(t *testing.T) {
-	env, cfg, _ := updateEnv(t, workerchan.ChannelStable, install.ModeHeadless)
+	env, cfg, _ := updateEnv(t, workerchan.ChannelStable, install.ModeWorker)
 	env.Releases = fakeReleases{latest: "0.2.0"}
 	err := runWorkerUpdate(context.Background(), env, cfg, "", false, false)
 	code := exitCodeOf(err)
@@ -159,7 +160,7 @@ func TestWorkerUpdateStableRecordsFailure(t *testing.T) {
 }
 
 func TestWorkerUpdateRefusesConcurrentRun(t *testing.T) {
-	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeHeadless)
+	env, cfg, calls := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
 	env.Commits = &fakeCommits{script: "x"}
 	// The parent test process stands in for a running updater.
 	if err := worker.WriteUpdate(worker.Dir(cfg), workerchan.UpdateRecord{Target: mainSHA, State: workerchan.UpdateRunning, PID: os.Getppid(), StartedAt: time.Now()}); err != nil {
@@ -174,9 +175,9 @@ func TestWorkerUpdateRefusesConcurrentRun(t *testing.T) {
 }
 
 func TestWorkerBuild(t *testing.T) {
-	env, _, _ := updateEnv(t, workerchan.ChannelDev, install.ModeHeadless)
+	env, _, _ := updateEnv(t, workerchan.ChannelDev, install.ModeWorker)
 	b := workerBuild(env, true)
-	if !b.Updatable || b.Channel != workerchan.ChannelDev || b.Mode != install.ModeHeadless || b.Identity != buildinfo.Identity {
+	if !b.Updatable || b.Channel != workerchan.ChannelDev || b.Mode != install.ModeWorker || b.Identity != buildinfo.Identity {
 		t.Fatalf("managed dev: %+v", b)
 	}
 	if b := workerBuild(env, false); b.Updatable || !strings.Contains(b.Reason, "foreground") {

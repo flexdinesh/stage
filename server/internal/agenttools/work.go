@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/flexdinesh/stage/server/internal/client"
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -30,12 +30,12 @@ type ReopenTaskArgs struct {
 	RequestID string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
 }
 
-func (o *Ops) ReopenTask(ctx context.Context, a ReopenTaskArgs) (db.AcceptanceResult, error) {
+func (o *Ops) ReopenTask(ctx context.Context, a ReopenTaskArgs) (contract.AcceptanceResult, error) {
 	c, err := o.caller(ctx, a.CallerArgs)
 	if err != nil {
-		return db.AcceptanceResult{}, err
+		return contract.AcceptanceResult{}, err
 	}
-	return o.Client.ReopenTask(ctx, a.TaskID, db.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision}, c.Session)
+	return o.Client.ReopenTask(ctx, a.TaskID, contract.AcceptanceRequest{RequestID: a.RequestID, Revision: a.Revision}, c.Session)
 }
 
 // RequestsOut is list_requests.

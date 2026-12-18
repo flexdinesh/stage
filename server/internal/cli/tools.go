@@ -55,11 +55,11 @@ func runTools(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) > 1 {
-		return usagef("tools: at most one tool name")
+		return Usagef("tools: at most one tool name")
 	}
 	p, err := agenttools.ParseProfile(profile)
 	if err != nil {
-		return usagef("tools: %v", err)
+		return Usagef("tools: %v", err)
 	}
 	ops := c.ops()
 	ops.Profile = p
@@ -79,7 +79,7 @@ func runTools(ctx context.Context, env Env, args []string) error {
 				fmt.Fprintf(tw, "%s\t%s\n", t.Name, firstSentence(t.Description))
 			}
 			tw.Flush()
-			fmt.Fprintf(w, "\n%s tools NAME: description and input schema; %s call NAME [JSON|-]: run it\n", env.cliName(), env.cliName())
+			fmt.Fprintf(w, "\n%s tools NAME: description and input schema; %s call NAME [JSON|-]: run it\n", env.CLIName(), env.CLIName())
 		})
 	}
 	t, err := findTool(tools, c.pos[0])
@@ -102,7 +102,7 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if len(c.pos) == 0 || len(c.pos) > 2 {
-		return usagef("call: want TOOL [JSON|-]")
+		return Usagef("call: want TOOL [JSON|-]")
 	}
 	input := "{}"
 	if len(c.pos) == 2 {
@@ -117,7 +117,7 @@ func runCall(ctx context.Context, env Env, args []string) error {
 	}
 	var arguments map[string]any
 	if err := json.Unmarshal([]byte(input), &arguments); err != nil || arguments == nil {
-		return usagef("call: arguments must be a JSON object: %s", strings.TrimSpace(input))
+		return Usagef("call: arguments must be a JSON object: %s", strings.TrimSpace(input))
 	}
 	ops := c.ops()
 	cs, err := toolSession(ctx, ops)
@@ -136,7 +136,7 @@ func runCall(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 		defer ss.Close()
-		warnNewerServer(env.stderr(), env.cliName(), ops.Client.BaseURL, gap, client.Health{})
+		warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, gap, client.Health{})
 		cs = ss
 	}
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.pos[0], Arguments: arguments})

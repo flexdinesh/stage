@@ -535,6 +535,14 @@ func (h *Hub) publish(s *Session, body json.RawMessage) error {
 	if err := json.Unmarshal(body, &next); err != nil || next.Kinds == nil || next.ChannelKinds == nil || next.Connections == nil {
 		return &RemoteError{Code: "invalid_ready", Message: "ready requires kinds, channelKinds and connections arrays"}
 	}
+	// Strip legacy update support from this session so even an update
+	// approved just before a reconnect cannot target the wrong product.
+	if b := next.Build; b != nil {
+		if reason := b.MigrationReason(); reason != "" {
+			b.Updatable, b.Reason = false, reason
+			next.ChannelKinds = slices.DeleteFunc(next.ChannelKinds, func(k string) bool { return k == KindWorkerUpdate })
+		}
+	}
 	ids := make(map[int64]bool, len(next.Connections))
 	for _, c := range next.Connections {
 		if c.ConnectionID <= 0 || ids[c.ConnectionID] {

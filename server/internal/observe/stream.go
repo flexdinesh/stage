@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/sampling"
 )
 
 // Stream ingests connection id's pushed observations while its adapter
@@ -83,8 +84,8 @@ func (s *Service) Ingest(ctx context.Context, o execution.Observation) (Ingested
 	if at.IsZero() {
 		at = capturedAt
 	}
-	return s.ingestLocal(ctx, Record{
+	return s.ingestLocal(ctx, sampling.Record{
 		ConnectionID: o.Session.ConnectionID, ExternalSessionID: o.Session.ExternalSessionID,
-		ObservedAt: at, Observation: &o, capturedAt: capturedAt,
+		ObservedAt: at, Observation: &o, CapturedAt: capturedAt,
 	})
 }

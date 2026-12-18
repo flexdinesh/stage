@@ -25,6 +25,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/harnesses"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/opencode/opencodetest"
 	"github.com/flexdinesh/stage/server/internal/opencodesetup"
@@ -113,7 +114,7 @@ func newRigWith(t *testing.T, env map[string]string, o rigOptions) *rig {
 		Kinds: kinds, Active: store.ActiveID,
 		Changed: func(int64, string, string) { r.changes++ },
 	})
-	remote.ServeSetup(r.hub, func(id int64) machine.StorePorts { return machine.NewStorePorts(store.OnMachine(id), reg) }, nil, harnesses.Modules())
+	storeports.ServeSetup(r.hub, func(id int64) storeports.Ports { return storeports.New(store.OnMachine(id), reg) }, nil, harnesses.Modules())
 	r.hosts.Join(r.id)
 	handler := api.NewRouter(api.Deps{Store: store, Harnesses: reg, Channels: r.hub, Logger: quiet()})
 	r.hub.SetHarnessKinds(slices.DeleteFunc(slices.Clone(kinds), func(kind string) bool { return slices.Contains(o.omittedKinds, kind) }))
@@ -512,10 +513,10 @@ func TestReplacedAttachmentSetupWritesNothing(t *testing.T) {
 	ctx := t.Context()
 	session := sessionOf(t, r)
 	reg := harness.MustRegistry(t3.Descriptor, opencode.Descriptor, claudecode.Descriptor, codex.Descriptor)
-	remote.ServeSetup(r.hub, func(id int64) machine.StorePorts {
+	storeports.ServeSetup(r.hub, func(id int64) storeports.Ports {
 		// The worker reattaches while this call is being handled.
 		r.hub.Close(id)
-		return machine.NewStorePorts(r.store.OnMachine(id), reg)
+		return storeports.New(r.store.OnMachine(id), reg)
 	}, nil, harnesses.Modules())
 	env, err := r.hub.Deliver(ctx, r.id, session, workerchan.Envelope{ID: "w1", Kind: remote.KindSettingsSave,
 		Body: json.RawMessage(`{"kind":"t3","patch":{"url":"http://replaced:3773"}}`)})

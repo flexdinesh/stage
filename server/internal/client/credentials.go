@@ -15,19 +15,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/auth"
-	"github.com/flexdinesh/stage/server/internal/db/store"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/principal"
 )
 
 // Credential is the record stored in an OS-private session or agent file.
 type Credential struct {
-	Target         string                `json:"target"`
-	InstallationID string                `json:"installationId"`
-	Audience       store.SessionAudience `json:"audience"`
-	ExpiresAt      time.Time             `json:"expiresAt"`
-	Token          string                `json:"token"`
+	Target         string                   `json:"target"`
+	InstallationID string                   `json:"installationId"`
+	Audience       contract.SessionAudience `json:"audience"`
+	ExpiresAt      time.Time                `json:"expiresAt"`
+	Token          string                   `json:"token"`
 	// UserID and TeamID bind a Teams v1 agent credential to one account
 	// and team (#892, #902). Both zero: an unbound (pre-Teams) credential.
 	UserID int64 `json:"userId,omitempty"`
@@ -47,15 +46,15 @@ func (c Credential) Identity() Identity {
 
 func (Credential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("[redacted credential]")) }
 
-func (c Credential) Validate(audience store.SessionAudience) error {
-	if audience != store.SessionCLI && audience != store.SessionAgent ||
+func (c Credential) Validate(audience contract.SessionAudience) error {
+	if audience != contract.SessionCLI && audience != contract.SessionAgent ||
 		c.Audience != audience || c.InstallationID == "" || c.ExpiresAt.IsZero() ||
 		c.UserID < 0 || c.TeamID < 0 || (c.UserID == 0) != (c.TeamID == 0) ||
-		c.TeamID != 0 && audience != store.SessionAgent {
+		c.TeamID != 0 && audience != contract.SessionAgent {
 		return errors.New("invalid Stage credential metadata")
 	}
 	raw := c.Token
-	if audience == store.SessionAgent {
+	if audience == contract.SessionAgent {
 		var scoped bool
 		raw, scoped = strings.CutPrefix(raw, principal.AgentTokenPrefix)
 		if !scoped {
@@ -79,7 +78,7 @@ func CredentialTarget(raw string) (string, error) {
 		}
 		return addr.URL(), nil
 	}
-	return auth.ParsePublicOrigin(raw)
+	return contract.ParsePublicOrigin(raw)
 }
 
 // Failing is a client for baseURL whose every request fails with err: a
@@ -141,7 +140,7 @@ func (c *Client) roundTrip(req *http.Request) (*http.Response, error) {
 	if err := cred.Validate(cred.Audience); err != nil {
 		return nil, err
 	}
-	if cred.Audience == store.SessionAgent && !time.Now().Before(cred.ExpiresAt) {
+	if cred.Audience == contract.SessionAgent && !time.Now().Before(cred.ExpiresAt) {
 		return nil, errors.New("Stage agent credential expired. Rotate it and update the credential file")
 	}
 	target, err := CredentialTarget(c.BaseURL)
@@ -151,7 +150,7 @@ func (c *Client) roundTrip(req *http.Request) (*http.Response, error) {
 	if cred.TeamID != 0 && c.team != 0 && c.team != cred.TeamID {
 		return nil, fmt.Errorf("Stage agent credential is bound to team %d, not team %d. Use that team's credential", cred.TeamID, c.team)
 	}
-	if strings.HasPrefix(target, "unix:") && cred.Audience == store.SessionAgent {
+	if strings.HasPrefix(target, "unix:") && cred.Audience == contract.SessionAgent {
 		return c.sendAgentSocket(req, target, cred)
 	}
 	return c.sendBound(req, target, cred.InstallationID, cred.Token)
@@ -242,7 +241,7 @@ func (c *Client) sendVerified(req *http.Request, target, installationID string, 
 		return nil, err
 	}
 	switch {
-	case status.Mode != string(store.AccessClaimed):
+	case status.Mode != string(contract.AccessClaimed):
 		return nil, errors.New("this Stage server has no active shared accounts")
 	case status.InstallationID == "" || status.InstallationID != installationID:
 		return nil, errors.New("Stage installation changed at this address. Verify the address before signing in or configuring a credential")
@@ -273,7 +272,7 @@ func (c *Client) Login(ctx context.Context, installationID, email, password stri
 	if err != nil {
 		return Credential{}, err
 	}
-	cred := Credential{Target: target, Audience: store.SessionCLI}
+	cred := Credential{Target: target, Audience: contract.SessionCLI}
 	_, err = c.readResponse(res, &cred)
 	if err != nil {
 		return Credential{}, err
@@ -281,7 +280,7 @@ func (c *Client) Login(ctx context.Context, installationID, email, password stri
 	if cred.InstallationID != installationID {
 		return Credential{}, errors.New("Stage installation changed during sign-in")
 	}
-	return cred, cred.Validate(store.SessionCLI)
+	return cred, cred.Validate(contract.SessionCLI)
 }
 
 func (c *Client) Logout(ctx context.Context) error {
@@ -289,10 +288,10 @@ func (c *Client) Logout(ctx context.Context) error {
 }
 
 type Account struct {
-	store.User
-	Email  *string             `json:"email"`
-	Role   store.AccountRole   `json:"role"`
-	Status store.AccountStatus `json:"status"`
+	contract.User
+	Email  *string                `json:"email"`
+	Role   contract.AccountRole   `json:"role"`
+	Status contract.AccountStatus `json:"status"`
 }
 
 func (c *Client) Me(ctx context.Context) (Account, error) {
@@ -308,14 +307,14 @@ func (c *Client) RotateAgent(ctx context.Context, team int64) (Credential, error
 	if err != nil {
 		return Credential{}, err
 	}
-	cred := Credential{Target: target, Audience: store.SessionAgent}
+	cred := Credential{Target: target, Audience: contract.SessionAgent}
 	if err := c.do(ctx, http.MethodPost, "/api/account/agent-credential", agentTeamBody(team), &cred); err != nil {
 		return Credential{}, err
 	}
 	if team != 0 && cred.TeamID != team {
 		return Credential{}, fmt.Errorf("Stage issued an agent credential for team %d, not team %d", cred.TeamID, team)
 	}
-	return cred, cred.Validate(store.SessionAgent)
+	return cred, cred.Validate(contract.SessionAgent)
 }
 
 // RevokeAgent revokes the account's agent credential for team (zero: the

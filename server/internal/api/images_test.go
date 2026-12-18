@@ -13,6 +13,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/machine"
+	"github.com/flexdinesh/stage/server/internal/machine/storeports"
 	"github.com/flexdinesh/stage/server/internal/opencode"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
@@ -54,7 +55,7 @@ func imagesEnv(t *testing.T) (e *env, local *machine.Local, imageConn, textConn,
 		local.OnChange(svc.ConnectionsChanged)
 		d.Harnesses, d.Engine = imageHarnesses, svc
 	})
-	ports := machine.NewStorePorts(e.store.OnMachine(db.LocalMachine), imageHarnesses)
+	ports := storeports.New(e.store.OnMachine(db.LocalMachine), imageHarnesses)
 	connect := func(kind string, a execution.Adapter) int64 {
 		if _, err := machine.Connect(t.Context(), ports, local.Install, kind, "/home/u/."+kind, "u@"+kind, func(int64) execution.Adapter { return a }); err != nil {
 			t.Fatal(err)

@@ -123,7 +123,7 @@ func (w *world) deps() Deps {
 		Role: w.role, GOOS: w.goos, UID: 1000, Getenv: func(k string) string { return w.env[k] },
 		Runner: w, Health: w.health,
 		Probe: func(_ context.Context, exe string) (BuildInfo, error) {
-			return BuildInfo{Identity: buildinfo.Identity, Version: buildinfo.Version}, nil
+			return ThisBuild(w.role, 1), nil
 		},
 		Self: func() string { return w.exe }, Poll: time.Millisecond,
 	}

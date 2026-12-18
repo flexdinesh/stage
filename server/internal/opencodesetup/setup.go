@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/harness"
 	"github.com/flexdinesh/stage/server/internal/opencode"
@@ -427,7 +427,7 @@ func (s *Service) Save(ctx context.Context, in Edit) error {
 	}
 	if in.Password != nil || in.Username != nil {
 		if in.Username == nil || in.Password == nil {
-			return db.Invalid("Supply both username and password to replace or clear credentials.")
+			return contract.Invalid("Supply both username and password to replace or clear credentials.")
 		}
 		next.Username, next.Password = *in.Username, *in.Password
 		next.Auth, next.TokenIssuedAt = AuthBasic, nil
@@ -460,7 +460,7 @@ func (s *Service) Pair(ctx context.Context, link string, newInstance bool) error
 	link = strings.TrimSpace(link)
 	endpoint, code, err := opencode.ParsePairLink(link)
 	if err != nil {
-		return db.Invalid("%s", err)
+		return contract.Invalid("%s", err)
 	}
 	token := ""
 	if r := s.redeemed; r.link == link && r.endpoint == endpoint && s.now().Sub(r.at) < 10*time.Minute {
@@ -471,9 +471,9 @@ func (s *Service) Pair(ctx context.Context, link string, newInstance bool) error
 		token, err = opencode.Redeem(call, endpoint, code)
 		switch {
 		case errors.Is(err, opencode.ErrPairingExpired):
-			return &db.ConflictError{Code: CodePairingExpired, Msg: err.Error()}
+			return &contract.ConflictError{Code: CodePairingExpired, Msg: err.Error()}
 		case err != nil:
-			return &db.HarnessError{Err: err}
+			return &contract.HarnessError{Err: err}
 		}
 	}
 	s.redeemed = pairing{}
@@ -515,7 +515,7 @@ func (s *Service) commit(ctx context.Context, next settings, failCode string, ne
 	if cfg.Auth == AuthLocal {
 		reg, err := s.local.Registration()
 		if err != nil {
-			return &db.ConflictError{Code: CodeLocalUnavailable, Msg: err.Error()}
+			return &contract.ConflictError{Code: CodeLocalUnavailable, Msg: err.Error()}
 		}
 		next.Endpoint, cfg.Endpoint = reg.URL, reg.URL
 		cfg.Username, cfg.Password = localCredentials(reg)
@@ -523,18 +523,18 @@ func (s *Service) commit(ctx context.Context, next settings, failCode string, ne
 	}
 	a, err := opencode.New(checking(s.id), cfg.transport())
 	if err != nil {
-		return db.Invalid("%s", err)
+		return contract.Invalid("%s", err)
 	}
 	call, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if h := a.Health(call); !h.Available {
 		switch {
 		case opencode.Rejected(h):
-			return &db.ConflictError{Code: CodeAuthRequired, Msg: h.Reason}
+			return &contract.ConflictError{Code: CodeAuthRequired, Msg: h.Reason}
 		case failCode != "":
-			return &db.ConflictError{Code: failCode, Msg: fmt.Sprintf("The OpenCode service at %s is not answering: %s", cfg.Endpoint, h.Reason)}
+			return &contract.ConflictError{Code: failCode, Msg: fmt.Sprintf("The OpenCode service at %s is not answering: %s", cfg.Endpoint, h.Reason)}
 		}
-		return db.Conflict("%s", h.Reason)
+		return contract.Conflict("%s", h.Reason)
 	}
 	id := s.id
 	var replace bool
@@ -601,13 +601,13 @@ func (s *Service) replacement(ctx context.Context, a *opencode.Adapter, confirm 
 		return true, revive, nil
 	}
 	if revive != 0 {
-		return false, 0, &db.ConflictError{Code: "instance_returned", Msg: "This address serves the OpenCode service Stage used before. Connect it again: its tasks and bindings come back, and the current connection becomes read-only."}
+		return false, 0, &contract.ConflictError{Code: "instance_returned", Msg: "This address serves the OpenCode service Stage used before. Connect it again: its tasks and bindings come back, and the current connection becomes read-only."}
 	}
 	msg := "This address serves a different OpenCode service. Connect it as a new service: the current connection becomes read-only and keeps its tasks."
 	if continuity != nil {
 		msg = "This address serves a different OpenCode service (" + continuity.Error() + "). Connect it as a new service: the current connection becomes read-only and keeps its tasks."
 	}
-	return false, 0, &db.ConflictError{Code: "instance_changed", Msg: msg}
+	return false, 0, &contract.ConflictError{Code: "instance_changed", Msg: msg}
 }
 
 // holds reports whether a connection stores anything a service must prove
@@ -645,11 +645,11 @@ func (s *Service) verifyContinuity(ctx context.Context, a execution.Adapter, id 
 		return err
 	}
 	if unknown || (len(bindings) > 0 && len(sessions) == 0) {
-		return db.Conflict("a stored workspace or launch lacks a verifiable session identity")
+		return contract.Conflict("a stored workspace or launch lacks a verifiable session identity")
 	}
 	projects, err := a.Workspaces(ctx)
 	if err != nil {
-		return &db.HarnessError{Err: err}
+		return &contract.HarnessError{Err: err}
 	}
 	for _, b := range bindings {
 		matched := false
@@ -660,7 +660,7 @@ func (s *Service) verifyContinuity(ctx context.Context, a execution.Adapter, id 
 			}
 		}
 		if !matched {
-			return db.Conflict("it does not serve stored workspace %s", b.Workspace)
+			return contract.Conflict("it does not serve stored workspace %s", b.Workspace)
 		}
 	}
 	return s.verifySessionContinuity(ctx, a, sessions)
@@ -674,7 +674,7 @@ func (s *Service) verifySessionContinuity(ctx context.Context, a execution.Sessi
 		ref.ConnectionID = s.id
 		o, err := a.Observe(ctx, ref)
 		if err != nil || old.CreatedAt.IsZero() || !o.CreatedAt.Equal(old.CreatedAt) || o.Project != old.Project || o.Directory != old.Directory {
-			return db.Conflict("it could not verify stored session %s", old.Session.ExternalSessionID)
+			return contract.Conflict("it could not verify stored session %s", old.Session.ExternalSessionID)
 		}
 	}
 	return nil

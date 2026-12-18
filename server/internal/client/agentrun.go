@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/flexdinesh/stage/server/internal/db"
+	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
 // Agent-run tasks (ADR 0016). Every write names the caller
@@ -27,7 +27,7 @@ type TaskReport struct {
 	AcceptanceID *int64 `json:"acceptanceId"`
 	Replayed     bool   `json:"replayed"`
 	// Question: what a needs_input report asked (nil otherwise).
-	Question *db.AgentQuestion `json:"question"`
+	Question *contract.AgentQuestion `json:"question"`
 	// ReviewRequired: the done report left the task complete for a person to
 	// review (ADR 0026); Message says so.
 	ReviewRequired bool `json:"reviewRequired"`
@@ -49,12 +49,12 @@ type TreeBrief struct {
 // ClaimInput is POST /api/tasks/:id/claim's body. Exclusive holds the task
 // for the caller's session (ADR 0025); Reporter says who the caller is.
 type ClaimInput struct {
-	Exclusive bool         `json:"exclusive"`
-	Reporter  *db.Reporter `json:"reporter,omitempty"`
+	Exclusive bool               `json:"exclusive"`
+	Reporter  *contract.Reporter `json:"reporter,omitempty"`
 }
 
 // ClaimTask claims a task for the caller and returns its brief.
-func (c *Client) ClaimTask(ctx context.Context, id int64, in ClaimInput, caller *db.SessionRef) (TaskClaim, error) {
+func (c *Client) ClaimTask(ctx context.Context, id int64, in ClaimInput, caller *contract.SessionRef) (TaskClaim, error) {
 	var out TaskClaim
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "claim"), in, caller, &out)
 	return out, err
@@ -62,7 +62,7 @@ func (c *Client) ClaimTask(ctx context.Context, id int64, in ClaimInput, caller 
 
 // AttachSession lists the caller (session, reporter or both) on a task's
 // open claim.
-func (c *Client) AttachSession(ctx context.Context, id int64, reporter *db.Reporter, caller *db.SessionRef) (Task, error) {
+func (c *Client) AttachSession(ctx context.Context, id int64, reporter *contract.Reporter, caller *contract.SessionRef) (Task, error) {
 	var out Task
 	body := map[string]any{}
 	if reporter != nil {
@@ -102,7 +102,7 @@ type ReadyTasks struct {
 }
 
 // ReadyTasks lists the work the caller may take, oldest ready first.
-func (c *Client) ReadyTasks(ctx context.Context, f ReadyQuery, caller *db.SessionRef) (ReadyTasks, error) {
+func (c *Client) ReadyTasks(ctx context.Context, f ReadyQuery, caller *contract.SessionRef) (ReadyTasks, error) {
 	q := url.Values{}
 	if f.Project != "" {
 		q.Set("project", f.Project)
@@ -125,7 +125,7 @@ type ClaimNextInput struct {
 	Project   string
 	TreeID    *int64
 	Exclusive bool
-	Reporter  *db.Reporter
+	Reporter  *contract.Reporter
 }
 
 // ClaimNext is claim_next's result: Task nil when nothing is ready.
@@ -137,7 +137,7 @@ type ClaimNext struct {
 }
 
 // ClaimNext claims the first ready task in scope for the caller.
-func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *db.SessionRef) (ClaimNext, error) {
+func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *contract.SessionRef) (ClaimNext, error) {
 	body := map[string]any{"exclusive": in.Exclusive}
 	if in.Reporter != nil {
 		body["reporter"] = in.Reporter
@@ -160,14 +160,14 @@ func (c *Client) ClaimNext(ctx context.Context, in ClaimNextInput, caller *db.Se
 }
 
 // ReportTask reports a claimed (or running) task complete or failed.
-func (c *Client) ReportTask(ctx context.Context, id int64, in db.ReportInput, caller *db.SessionRef) (TaskReport, error) {
+func (c *Client) ReportTask(ctx context.Context, id int64, in contract.ReportInput, caller *contract.SessionRef) (TaskReport, error) {
 	var out TaskReport
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "report"), in, caller, &out)
 	return out, err
 }
 
 // ReleaseTask ends a task's claim (back to backlog).
-func (c *Client) ReleaseTask(ctx context.Context, id int64, caller *db.SessionRef) (Task, error) {
+func (c *Client) ReleaseTask(ctx context.Context, id int64, caller *contract.SessionRef) (Task, error) {
 	var out Task
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "release"), struct{}{}, caller, &out)
 	return out, err
@@ -180,7 +180,7 @@ type TaskDiscard struct {
 }
 
 // DiscardRun discards a task's run and moves it back to backlog.
-func (c *Client) DiscardRun(ctx context.Context, id int64, in db.DiscardRunInput, caller *db.SessionRef) (TaskDiscard, error) {
+func (c *Client) DiscardRun(ctx context.Context, id int64, in contract.DiscardRunInput, caller *contract.SessionRef) (TaskDiscard, error) {
 	var out TaskDiscard
 	err := c.doCaller(ctx, http.MethodPost, taskPath(id, "discard-run"), in, caller, &out)
 	return out, err
