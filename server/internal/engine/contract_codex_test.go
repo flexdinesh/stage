@@ -249,9 +249,9 @@ func TestContractCodexLostTurnReplyReconcilesOnce(t *testing.T) {
 		store, srv, svc, task := codexSetup(t, p, t.TempDir())
 		ctx := t.Context()
 		srv.DropReply("turn/start", 1)
-		short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		got, err := svc.Coordinator.StartTask(short, task.ID)
-		cancel()
+		// The lost reply is waited for until the attempt times out.
+		svc.Coordinator.LaunchAttemptTimeout = 2 * time.Second
+		got, err := svc.Coordinator.StartTask(ctx, task.ID)
 		if err == nil {
 			t.Fatal("lost reply confirmed", got)
 		}

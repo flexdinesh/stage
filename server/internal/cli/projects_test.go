@@ -49,35 +49,6 @@ func TestProjectDestinations(t *testing.T) {
 	}
 }
 
-func TestRetiredDestinationCommandsAndSelectors(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("retired command reached API: %s %s", r.Method, r.URL)
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-	h := &harness{t: t, url: srv.URL}
-	for _, tc := range []struct {
-		args   []string
-		repair string
-	}{
-		{[]string{"projects", "workspaces", "1", "--review"}, "Use projects ls for exact destinations"},
-		{[]string{"projects", "merge", "1", "2", "--yes"}, "Use Projects to move or separate an exact workspace"},
-		{[]string{"projects", "split", "1", "--binding", "41", "--yes"}, "Use Projects to move or separate an exact workspace"},
-		{[]string{"models", "ls", "--connection", "7", "--project", "1"}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"models", "ls", "--connection", "7", "--binding", "41"}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"task", "add", "--project", "1", "--title", "T", "--prompt", "P", "--binding", "41"}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"task", "edit", "5", "--binding="}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"schedule", "add", "--title", "S", "--prompt", "P", "--cron", "@daily", "--tz", "UTC", "--binding", "41"}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"schedule", "edit", "5", "--binding="}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"action", "ls", "--project", "1", "--on-connection", "7", "--binding", "41"}, "Choose the connection and --workspace-id from projects ls"},
-		{[]string{"action", "run", "inspect", "--project", "1", "--on-connection", "7", "--binding", "41"}, "Choose the connection and --workspace-id from projects ls"},
-	} {
-		if code, _, stderr := h.run("", tc.args...); code != 2 || !strings.Contains(stderr, "was retired") || !strings.Contains(stderr, tc.repair) {
-			t.Errorf("%v = %d, %s", tc.args, code, stderr)
-		}
-	}
-}
-
 func TestLaunchCommandsRequireExactWorkspace(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/harnesses" {

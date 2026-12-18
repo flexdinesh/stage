@@ -120,8 +120,7 @@ sets).
 - On phones the task row's meta line is cut at its end, and the `private`
   mark came after the project name, so a private task looked like team
   work at 375px. The mark now comes before the project
-  (`packages/app/tests/private-mark.test.mjs`; DESIGN.md "Phone task
-  row").
+  (DESIGN.md "Phone task row").
 
 No isolation case failed.
 
@@ -154,8 +153,7 @@ Closed or accepted at #911:
   decided). The app tests have no renderer, so drafts are proven through
   per-view storage and caches.
 - Closed: tree rows in lists carry the `private` mark on laptop and phone
-  (`packages/app/tests/private-mark.test.mjs`, `trees.test.mjs`; DESIGN.md
-  "Tree row").
+  (DESIGN.md "Tree row").
 - Corrected: the app never limited Teams to instance admins. It enters a
   team whenever `GET /api/me` returns a boolean `instanceAdmin`, which
   every account on a shared server gets (true or false), so members switch

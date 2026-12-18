@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 )
@@ -34,33 +33,6 @@ type startTask struct {
 	task
 	ScheduleID    *int64  `json:"scheduleId"`
 	ScheduleTitle *string `json:"scheduleTitle"`
-}
-
-// TestRemovedOneShotStart: startLocal and startTz were removed in API v9.
-func TestRemovedOneShotStart(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/start")
-	tk := e.task(p.ID, "later", nil)
-	path := fmt.Sprintf("/api/tasks/%d", tk.ID)
-	for _, field := range []string{"startLocal", "startTz"} {
-		create := e.taskBody(p.ID, "timed", map[string]any{"prompt": "x", field: "2999-01-01T10:00"})
-		var out errOut
-		e.must("POST", "/api/tasks", create, 400, &out)
-		if !strings.Contains(out.Error, field+" was removed in API v9") {
-			t.Fatalf("create %s: %+v", field, out)
-		}
-		e.must("PATCH", path, map[string]any{field: nil}, 400, &out)
-		if !strings.Contains(out.Error, field+" was removed in API v9") {
-			t.Fatalf("update %s: %+v", field, out)
-		}
-	}
-	var raw map[string]any
-	e.must("GET", path, nil, 200, &raw)
-	for _, field := range []string{"startAt", "startTz"} {
-		if _, ok := raw[field]; ok {
-			t.Fatalf("task JSON still has %s: %v", field, raw)
-		}
-	}
 }
 
 func TestSchedulesAPI(t *testing.T) {

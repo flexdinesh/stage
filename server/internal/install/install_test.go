@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,13 +15,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/workerstate"
 )
-
-func linuxOnly(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("the desktop fixtures are Linux archives")
-	}
-}
 
 func TestInstallHeadlessFresh(t *testing.T) {
 	e := newEnv(t, "stage")
@@ -66,7 +58,6 @@ func TestInstallHeadlessFresh(t *testing.T) {
 }
 
 func TestInstallDesktopRegisters(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	from := makeRelease(t, rel{identity: "stage", version: "1.0.0"})
 	mustOK(t, e.install("1.0.0", from, Options{}))
@@ -118,7 +109,6 @@ func TestReinstallIsIdempotentAndRepairs(t *testing.T) {
 }
 
 func TestUpdateRestartsServiceAndDesktop(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{}))
 	l := e.layout(ModeDesktop)
@@ -308,7 +298,6 @@ func TestCollisionRefusedWithoutWrites(t *testing.T) {
 }
 
 func TestDesktopEntryCollision(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	l := e.layout(ModeDesktop)
 	if err := os.MkdirAll(filepath.Dir(l.Entry), 0o755); err != nil {
@@ -454,7 +443,6 @@ func TestRefusesVersionOlderThanDatabase(t *testing.T) {
 }
 
 func TestDesktopNeedsWebKit(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0", desktopBroken: true}), Options{})
 	if r.Code != CodeUnsupported || !strings.Contains(r.Message, "WebKitGTK") || !strings.Contains(r.Fix, "--headless") {
@@ -475,7 +463,6 @@ func TestDiskFull(t *testing.T) {
 }
 
 func TestDesktopQuitFailureChangesNothing(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{}))
 	e.desk.running = []int{7}
@@ -490,7 +477,6 @@ func TestDesktopQuitFailureChangesNothing(t *testing.T) {
 }
 
 func TestUninstallKeepsData(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	mustOK(t, e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{}))
 	l := e.layout(ModeDesktop)
@@ -756,7 +742,8 @@ func TestDiscardPrevRemovesEverySpot(t *testing.T) {
 	for _, p := range spots {
 		mkApp(t, p)
 	}
-	d := Deps{Platform: Platform{GOOS: "darwin", Home: filepath.Dir(filepath.Dir(l.App))}}
+	d := Deps{Platform: Platform{GOOS: "darwin", Home: filepath.Dir(filepath.Dir(l.App))},
+		Run: func(context.Context, []string, string, ...string) ([]byte, error) { return nil, nil }}
 	res := &Result{}
 	discardPrev(context.Background(), d, l, res)
 	for _, p := range append(spots, filepath.Dir(fallbackPrev(l))) {
@@ -901,7 +888,6 @@ func TestUpdateAndReinstallNeverStartService(t *testing.T) {
 
 // The desktop app starts the service itself: a desktop install never does.
 func TestDesktopInstallDoesNotStartService(t *testing.T) {
-	linuxOnly(t)
 	e := newEnv(t, "stage")
 	r := e.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{})
 	mustOK(t, r)

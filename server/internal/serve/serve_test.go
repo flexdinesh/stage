@@ -29,6 +29,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/listen"
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/t3"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 	"github.com/flexdinesh/stage/server/internal/testport"
 )
 
@@ -49,11 +50,7 @@ func newT3() *countingT3 { return &countingT3{Fake: t3.NewFake()} }
 // data dir or runtime dir) and returns a short dir for socket paths.
 func isolate(t *testing.T) string {
 	t.Helper()
-	short, err := os.MkdirTemp("/tmp", "srv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	short := testdir.Short(t)
 	home := filepath.Join(short, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -264,7 +261,11 @@ func TestListenerModes(t *testing.T) {
 			t.Fatalf("listeners %+v", i.ready.Listeners)
 		}
 		a := i.ready.Listeners[0]
-		if !a.Private || !strings.HasPrefix(a.Address, os.Getenv("XDG_RUNTIME_DIR")+"/stage/stage-") {
+		want, err := config.DefaultSocket(os.Getenv, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !a.Private || a.Address != want {
 			t.Fatalf("default socket %+v", a)
 		}
 		st, err := os.Lstat(a.Address)

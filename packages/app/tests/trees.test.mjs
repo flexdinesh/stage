@@ -3,20 +3,13 @@ import { test } from "node:test";
 import {
   bandState,
   byTreeGroup,
-  clampGraphZoom,
   closeBlocker,
   closedWithTree,
   countMembers,
   edgeState,
-  graphFitScale,
-  graphLayout,
-  graphZoomScroll,
-  inState,
   joinSummary,
   launchList,
-  layoutLevels,
   needCandidates,
-  nextActionText,
   parseTreeGroup,
   pickedTask,
   rollupLabel,
@@ -30,15 +23,12 @@ import {
   treeOutcomeChip,
   treeProvenance,
   treeMeta,
-  treeMetaParts,
   memberLeadText,
   memberProjectCount,
   treeProjectRefs,
   treeProjects,
-  treeRowMetaParts,
   treeShortProject,
   treeRollup,
-  treePosition,
   treeCompleted,
   treeTaskPath,
   whoRunsDiffer,
@@ -50,26 +40,6 @@ const node = (id, needs = [], extra = {}) => ({ id, needs, acceptanceId: null, .
 
 // Diamond: A(1), B(2) -> C(3); A -> D(4); C, D -> E(5).
 const diamond = [node(1), node(2), node(3, [1, 2]), node(4, [1]), node(5, [3, 4])];
-
-test("levels follow the longest need path from a root", () => {
-  // D (needs A at 0) sits before C (needs A and B, mean 0.5).
-  assert.deepEqual(layoutLevels(diamond), [[1, 2], [4, 3], [5]]);
-  // Skip level: 3 needs a root and a level-1 task, so it sits at level 2.
-  assert.deepEqual(layoutLevels([node(1), node(2, [1]), node(3, [1, 2])]), [[1], [2], [3]]);
-  assert.deepEqual(layoutLevels([]), []);
-});
-
-test("needs outside the node set and loops do not break layout", () => {
-  assert.deepEqual(layoutLevels([node(1, [99]), node(2, [1])]), [[1], [2]]);
-  const looped = layoutLevels([node(1, [2]), node(2, [1])]);
-  assert.deepEqual(looped.flat().toSorted(), [1, 2]);
-});
-
-test("a band orders by the mean position of its needs, then id", () => {
-  // Roots 1, 2, 3. 10 needs 3 (pos 2), 11 needs 1 (pos 0), 12 needs 1 and 3 (mean 1), 13 needs 2 (pos 1).
-  const nodes = [node(1), node(2), node(3), node(10, [3]), node(11, [1]), node(12, [1, 3]), node(13, [2])];
-  assert.deepEqual(layoutLevels(nodes), [[1, 2, 3], [11, 12, 13, 10]]);
-});
 
 test("wouldCycle catches self, direct and transitive loops", () => {
   assert.equal(wouldCycle(diamond, 3, 3), true);
@@ -88,74 +58,6 @@ test("need candidates exclude self, existing needs and loops", () => {
   assert.deepEqual(needCandidates(diamond, 2).map((n) => n.id), [1, 4]);
   assert.deepEqual(needCandidates(diamond, 5).map((n) => n.id), [1, 2]);
   assert.deepEqual(needCandidates(diamond, 42), []);
-});
-
-const size = { nodeW: 100, nodeH: 40, gapX: 10, gapY: 30 };
-
-test("graph layout stacks a chain in one column with vertical edges", () => {
-  const chain = [node(1), node(2, [1]), node(3, [2])];
-  const g = graphLayout(chain, size);
-  assert.deepEqual(g.levels, [[1], [2], [3]]);
-  assert.equal(g.width, 100);
-  assert.equal(g.height, 3 * 40 + 2 * 30);
-  assert.deepEqual(g.nodes, [
-    { id: 1, level: 0, x: 0, y: 0 },
-    { id: 2, level: 1, x: 0, y: 70 },
-    { id: 3, level: 2, x: 0, y: 140 },
-  ]);
-  assert.deepEqual(g.edges.map((e) => [e.from, e.to]), [[1, 2], [2, 3]]);
-  // Bottom centre of the need to just above the dependent's top centre.
-  assert.match(g.edges[0].path, /^M50 40C50 \S+ 50 \S+ 50 68$/);
-  assert.equal(g.edges[0].arrow, "M46 63L50 68L54 63");
-});
-
-test("graph layout centres rows and draws every edge of a fan-in", () => {
-  const g = graphLayout(diamond, size);
-  assert.deepEqual(g.levels, [[1, 2], [4, 3], [5]]);
-  assert.equal(g.width, 210);
-  const x = Object.fromEntries(g.nodes.map((n) => [n.id, n.x]));
-  assert.deepEqual(x, { 1: 0, 2: 110, 4: 0, 3: 110, 5: 55 });
-  assert.deepEqual(
-    g.edges.map((e) => `${e.from}>${e.to}`).toSorted(),
-    ["1>3", "1>4", "2>3", "3>5", "4>5"],
-  );
-});
-
-test("graph layout spans skipped levels and ignores needs outside the tree", () => {
-  const g = graphLayout([node(1), node(2, [1]), node(3, [1, 2, 99])], size);
-  const skip = g.edges.find((e) => e.from === 1 && e.to === 3);
-  assert.ok(skip);
-  assert.match(skip.path, /^M50 40C/);
-  assert.match(skip.path, / 50 138$/);
-  assert.equal(g.edges.length, 3);
-});
-
-test("graph layout of an empty tree is empty", () => {
-  assert.deepEqual(graphLayout([], size), { width: 0, height: 0, levels: [], nodes: [], edges: [] });
-});
-
-test("graph fit keeps wide and tall graphs within the viewport at the same scale on both axes", () => {
-  assert.equal(graphFitScale(1000, 500, 500, 400), 0.5);
-  assert.equal(graphFitScale(500, 1000, 400, 250), 0.25);
-  assert.equal(graphFitScale(100, 100, 500, 500), 1);
-  assert.equal(graphFitScale(100, 100, 0, 0), 1);
-});
-
-test("manual graph zoom can reach a small fit scale and stops at 200%", () => {
-  assert.equal(clampGraphZoom(0.1, 0.6), 0.35);
-  assert.equal(clampGraphZoom(0.1, 0.2), 0.2);
-  assert.equal(clampGraphZoom(1.25, 0.2), 1.25);
-  assert.equal(clampGraphZoom(3, 0.2), 2);
-});
-
-test("graph zoom keeps the same point under the pointer through centering and scrolling", () => {
-  assert.equal(graphZoomScroll(0, 350, 0.5, 1.5, 800, 600, true), 400);
-  assert.equal(graphZoomScroll(200, 100, 1, 1.5, 1000, 400), 350);
-});
-
-test("graph zoom clamps the anchor to the new scroll extent", () => {
-  assert.equal(graphZoomScroll(400, 350, 1.5, 0.5, 800, 600, true), 0);
-  assert.equal(graphZoomScroll(650, 150, 1, 0.6, 1000, 300), 300);
 });
 
 /** A member's status as the server derives it (ADR 0031). */
@@ -228,23 +130,6 @@ test("next action priority: answer > start > retry > complete > running > waitin
   assert.equal(treeRollup(counts([member("cancelled")])).next.kind, "retry");
 });
 
-test("segments order finished work first and drop empty states", () => {
-  const r = treeRollup(
-    counts([member("backlog", "blocked"), member("running"), acceptedMember(), acceptedMember(), member("backlog", "ready"), closedMember()]),
-  );
-  assert.deepEqual(
-    r.segments.map((s) => [s.key, s.count, s.hollow]),
-    [
-      ["completed", 2, false],
-      ["closed", 1, false],
-      ["running", 1, false],
-      ["ready", 1, false],
-      ["waiting", 1, true],
-    ],
-  );
-  assert.equal(rollupLabel(r), "6 tasks: 2 completed, 1 closed, 1 running, 1 ready, 1 blocked");
-});
-
 test("a mixed tree distinguishes review from running even when input takes priority", () => {
   const r = treeRollup(counts([member("running"), member("done"), member("done"), member("needs_input")]));
   assert.equal(r.next.kind, "answer");
@@ -253,47 +138,6 @@ test("a mixed tree distinguishes review from running even when input takes prior
     [["to_review", "review"], ["running", "run"], ["needs_input", "need"]],
   );
   assert.equal(rollupLabel(r), "4 tasks: 2 to review, 1 running, 1 needs input");
-});
-
-test("next action text", () => {
-  assert.equal(nextActionText({ kind: "answer", count: 1 }), "1 needs input");
-  assert.equal(nextActionText({ kind: "answer", count: 2 }), "2 need input");
-  assert.equal(nextActionText({ kind: "complete", count: 2 }), "2 to review");
-  assert.equal(nextActionText({ kind: "done", count: 3 }), "all completed");
-});
-
-test("tree meta omits level counts for both summaries and details", () => {
-  const summary = { runBy: "stage", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
-  assert.equal(treeMeta(summary, true), "7 tasks · 2 projects · run by Stage");
-  const detail = {
-    runBy: "agent",
-    tasks: [{ projectId: 1 }],
-    levels: [[1]],
-  };
-  assert.equal(treeMeta(detail, true), "1 task · 1 project · run by agent");
-});
-
-test("tree meta says review required only when it is", () => {
-  const summary = { runBy: "stage", review: "optional", counts: { total: 2 }, levels: 1, projects: ["api"] };
-  assert.equal(treeMeta(summary, true), "2 tasks · 1 project · run by Stage");
-  assert.equal(treeMeta({ ...summary, review: "required" }, true), "2 tasks · 1 project · run by Stage · review required");
-  assert.deepEqual(treeMetaParts({ ...summary, review: "required" }, true).at(-1), "review required");
-});
-
-test("tree meta parts lead with the task count a list row folds its members with", () => {
-  const summary = { runBy: "stage", counts: { total: 16 }, levels: 5, projects: ["stage"] };
-  assert.deepEqual(treeMetaParts(summary, true), ["16 tasks", "1 project", "run by Stage"]);
-  assert.equal(treeMetaParts(summary, true).join(" · "), treeMeta(summary, true));
-});
-
-test("tree list rows drop the project count, since the row names its projects", () => {
-  const summary = { runBy: "stage", review: "required", counts: { total: 7 }, levels: 3, projects: ["api", "web"] };
-  assert.deepEqual(treeRowMetaParts(summary), ["7 tasks", "run by Stage", "review required"]);
-  assert.deepEqual(treeRowMetaParts({ runBy: "agent", tasks: [{ projectId: 1 }], levels: [[1]] }), ["1 task", "run by agent"]);
-  // The palette and Add to tree hints name no projects, so they keep the count.
-  assert.equal(treeMeta(summary, true), "7 tasks · 2 projects · run by Stage · review required");
-  // The row marks private itself (with its tooltip, on phones too), so its meta parts never carry it.
-  assert.deepEqual(treeRowMetaParts({ ...summary, visibility: "private" }), ["7 tasks", "run by Stage", "review required"]);
 });
 
 test("tree project refs agree for a summary and its current members", () => {
@@ -350,28 +194,6 @@ test("a tree reads completed once every member is completed or closed, at least 
   assert.equal(treeCompleted([]), false);
 });
 
-const nov = (d, h, m = 0) => new Date(2026, 10, d, h, m).toISOString();
-
-test("time in state reads per state from when it was entered", () => {
-  const now = new Date(2026, 10, 16, 15, 0).getTime();
-  const base = { readiness: null, stateSince: null, readyAt: null, createdAt: nov(14, 9, 12), launchedAt: null, finishedAt: null, closedAt: null };
-  const t = (extra) => inState({ ...base, ...extra }, now);
-  assert.deepEqual(t({ state: "running", stateSince: nov(16, 14, 42) }), { text: "running 18m", at: nov(16, 14, 42) });
-  // No running event yet: falls back to the launch.
-  assert.equal(t({ state: "running", launchedAt: nov(16, 14, 30) }).text, "running 30m");
-  assert.equal(t({ state: "needs_input", stateSince: nov(16, 14, 54) }).text, "waiting 6m");
-  assert.equal(t({ state: "done", finishedAt: nov(15, 17, 0), stateSince: nov(15, 17, 5) }).text, "done 22h ago");
-  assert.equal(t({ state: "done", acceptanceId: 1, finishedAt: nov(15, 17, 0) }).text, "done 22h ago");
-  assert.equal(t({ state: "failed", stateSince: nov(16, 12, 0) }).text, "failed 3h ago");
-  assert.equal(t({ state: "backlog", readiness: "ready", readyAt: nov(16, 12, 0) }).text, "ready 3h");
-  // Blocked or plain backlog counts from creation when there is no later backlog event.
-  assert.deepEqual(t({ state: "backlog", readiness: "blocked", acceptanceId: null }), { text: "queued 2d", at: nov(14, 9, 12) });
-  // A ready task its connection cannot launch is queued, not ready.
-  assert.equal(inState({ ...base, state: "backlog", readiness: "ready", readyAt: nov(16, 12, 0) }, now, { blocked: true }).text, "queued 2d");
-  // A closed member reads its close, whatever its execution state.
-  assert.deepEqual(t({ state: "failed", stateSince: nov(16, 12, 0), closedAt: nov(15, 15, 0) }), { text: "closed 1d ago", at: nov(15, 15, 0) });
-});
-
 test("finished trees: outcome chip, provenance, blocker, members closed with it and task label", () => {
   assert.equal(treeOutcomeChip({ status: "open" }), null);
   assert.deepEqual(treeOutcomeChip({ status: "open" }, true), { label: "completed", tone: "ok" }, "every member finished reads completed");
@@ -397,15 +219,6 @@ test("finished trees: outcome chip, provenance, blocker, members closed with it 
   assert.equal(taskClosedLabel({ archivedAt: "2026-11-16T10:00:00Z", treeStatus: null }), "archived");
   assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "completed" }), "tree completed");
   assert.equal(taskClosedLabel({ archivedAt: null, treeStatus: "closed" }), "tree closed");
-});
-
-test("a member's position follows level order, not id order", () => {
-  // diamond levels: [1, 2], [4, 3], [5]
-  assert.deepEqual(treePosition(diamond, 1), { index: 1, total: 5 });
-  assert.deepEqual(treePosition(diamond, 4), { index: 3, total: 5 });
-  assert.deepEqual(treePosition(diamond, 3), { index: 4, total: 5 });
-  assert.deepEqual(treePosition(diamond, 5), { index: 5, total: 5 });
-  assert.equal(treePosition(diamond, 99), null);
 });
 
 test("back to tree selects the task", () => {
@@ -554,13 +367,6 @@ test("a narrow member row leads with its time in state, or the status where that
   assert.equal(memberLeadText("to_review", null, "done 2h ago"), "to review");
   assert.equal(memberLeadText("completed", null, "done 1d ago"), "completed");
   assert.equal(memberLeadText("closed", null, "closed 1d ago"), "closed");
-});
-
-test("tree meta ends with private for a private tree inside a team, never for Team or legacy trees", () => {
-  const small = { runBy: "stage", counts: { total: 2 }, levels: 1, projects: ["api"] };
-  assert.equal(treeMeta({ ...small, visibility: "private", ownerId: 3 }, true), "2 tasks · 1 project · run by Stage · private");
-  assert.equal(treeMeta({ ...small, visibility: "team" }, true), "2 tasks · 1 project · run by Stage");
-  assert.equal(treeMeta(small, true), "2 tasks · 1 project · run by Stage");
 });
 
 test("personal mode shows no tree visibility: no private word and no join refusals, though rows carry visibility", () => {

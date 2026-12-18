@@ -13,6 +13,7 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/db/store"
 	"github.com/flexdinesh/stage/server/internal/principal"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 )
 
 func agentToken() string {
@@ -49,7 +50,7 @@ func TestCredentialTeamBindingValidation(t *testing.T) {
 // credentials product requests carried.
 func socketServer(t *testing.T, status string) (string, *atomic.Int32, *atomic.Value) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "agent.sock")
+	path := filepath.Join(testdir.Short(t), "agent.sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

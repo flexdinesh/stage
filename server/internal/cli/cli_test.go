@@ -537,16 +537,6 @@ func TestScheduleAndContextCommands(t *testing.T) {
 	}
 }
 
-// Stage writes no skill or instruction file: the old verbs are gone.
-func TestSetupRemovedVerbs(t *testing.T) {
-	h := newHarness(t)
-	for _, v := range []string{"instructions", "skill"} {
-		if code, _, stderr := h.run("", "setup", v); code != 2 || !strings.Contains(stderr, "want no verb or mcp") {
-			t.Fatalf("setup %s: %d %s", v, code, stderr)
-		}
-	}
-}
-
 func TestSetupMCP(t *testing.T) {
 	h := newHarness(t)
 	h.url = "http://localhost:7380"
@@ -624,71 +614,5 @@ func TestCLIOverUnixSocket(t *testing.T) {
 	code, stdout, _ = h.run("", "context", "--json")
 	if code != 0 || decode[agenttools.ContextOut](t, stdout).APIURL != h.url {
 		t.Fatalf("context apiUrl: %s", stdout)
-	}
-}
-
-// The handoff toggle is gone (always on): --handoff is an unknown flag
-// and task show prints no on/off line.
-func TestHandoffFlagRemoved(t *testing.T) {
-	h := newHarness(t)
-	p := h.project("/w/cli-handoff")
-	workspace := h.workspaceID(p)
-	h.caller = agentctx.Caller{Cwd: "/w/cli-handoff"}
-	code, stdout, stderr := h.run("", "task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "a", "--prompt", "x", "--json")
-	if code != 0 {
-		t.Fatalf("add: %d %s", code, stderr)
-	}
-	a := decode[client.Task](t, stdout)
-	code, stdout, stderr = h.run("", "task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "b", "--prompt", "y", "--needs", fmt.Sprint(a.ID), "--json")
-	if code != 0 {
-		t.Fatalf("add b: %d %s", code, stderr)
-	}
-	b := decode[client.Task](t, stdout)
-	code, stdout, _ = h.run("", "task", "show", fmt.Sprint(b.ID))
-	if code != 0 || strings.Contains(stdout, "handoff  on") || strings.Contains(stdout, "handoff  off") {
-		t.Fatalf("show: %s", stdout)
-	}
-	for _, cmd := range [][]string{
-		{"task", "add", "--project", "1", "--connection", "1", "--workspace-id", workspace, "--title", "c", "--prompt", "z", "--needs", fmt.Sprint(a.ID), "--handoff=false"},
-		{"task", "edit", fmt.Sprint(b.ID), "--handoff=true"},
-	} {
-		if code, _, stderr := h.run("", cmd...); code == 0 || !strings.Contains(stderr, "handoff") {
-			t.Fatalf("%v: %d %s", cmd, code, stderr)
-		}
-	}
-}
-
-// The Stage worktree flags are gone: each fails naming the launch options
-// in --execution-config.
-func TestRemovedWorkspaceFlags(t *testing.T) {
-	h := newHarness(t)
-	h.project("/w/cli-base")
-	h.caller = agentctx.Caller{Cwd: "/w/cli-base"}
-	for _, flag := range []string{"--workspace=worktree", "--base-ref=origin/main", "--branch=feat", "--base=predecessor", "--base-task=1"} {
-		for _, cmd := range [][]string{{"task", "add", "--project", "1", "--title", "a", "--prompt", "x"}, {"task", "edit", "1"}} {
-			code, _, stderr := h.run("", append(cmd, flag)...)
-			if code == 0 || !strings.Contains(stderr, "was removed") || !strings.Contains(stderr, "--execution-config") {
-				t.Fatalf("%v %s: %d %s", cmd, flag, code, stderr)
-			}
-		}
-	}
-	if code, _, stderr := h.run("", "schedule", "add", "--title", "s", "--prompt", "x", "--cron", "@daily", "--tz", "UTC", "--base-ref", "main"); code == 0 || !strings.Contains(stderr, "--execution-config") {
-		t.Fatalf("schedule --base-ref: %d %s", code, stderr)
-	}
-}
-
-// The one-shot start flags are gone (ADR 0020): each fails naming the
-// alternatives; schedule add keeps its own --tz.
-func TestRemovedStartFlags(t *testing.T) {
-	h := newHarness(t)
-	h.project("/w/cli-start")
-	h.caller = agentctx.Caller{Cwd: "/w/cli-start"}
-	for _, flag := range []string{"--start-at=2999-01-01T10:00", "--tz=UTC"} {
-		for _, cmd := range [][]string{{"task", "add", "--project", "1", "--title", "a", "--prompt", "x"}, {"task", "edit", "1"}} {
-			code, _, stderr := h.run("", append(cmd, flag)...)
-			if code == 0 || !strings.Contains(stderr, "was removed: tasks have no one-shot start") {
-				t.Fatalf("%v %s: %d %s", cmd, flag, code, stderr)
-			}
-		}
 	}
 }

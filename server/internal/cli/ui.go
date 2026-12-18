@@ -188,8 +188,3 @@ func prose(s string) string {
 	}
 	return inlineCmds(s)
 }
-
-// unchanged prints "✓ Unchanged path", all dim: nothing to do.
-func unchanged(w io.Writer, path string) {
-	fmt.Fprintf(w, "%s\n", Dim("✓ Unchanged "+path))
-}

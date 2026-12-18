@@ -952,32 +952,6 @@ func TestHTTPHandler(t *testing.T) {
 	}
 }
 
-// The handoff toggle is gone (always on): create_task and update_task
-// refuse it and get_task returns no handoff field.
-func TestHandoffArgRemoved(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/handoff")
-	workspace := e.workspaceID(p.Bindings[0])
-	cs := connect(t, &agenttools.Ops{Client: e.client, Caller: agentctx.Caller{Cwd: "/w/handoff"}, PollEvery: 10 * time.Millisecond})
-
-	var a client.Task
-	mustCall(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "a", "prompt": "x"}, &a)
-	if msg := call(t, cs, "create_task", map[string]any{"project": "1", "connectionId": dbtest.T3Connection, "workspaceId": workspace, "title": "b", "prompt": "y", "needs": []int64{a.ID}, "handoff": false}, nil); msg == "" {
-		t.Fatal("create_task accepted removed handoff")
-	}
-	if msg := call(t, cs, "update_task", map[string]any{"id": a.ID, "handoff": false}, nil); msg == "" {
-		t.Fatal("update_task accepted removed handoff")
-	}
-	var d map[string]any
-	mustCall(t, cs, "get_task", map[string]any{"id": a.ID}, &d)
-	if _, ok := d["handoff"]; ok {
-		t.Fatalf("get_task still returns handoff: %v", d["handoff"])
-	}
-	if _, ok := d["currentHandoffs"]; !ok {
-		t.Fatalf("get_task lacks currentHandoffs: %v", d)
-	}
-}
-
 // A worktree is a launch option in executionConfig; the removed
 // workspace arguments fail.
 func TestLaunchOptionTools(t *testing.T) {

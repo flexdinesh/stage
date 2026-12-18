@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"runtime"
 )
 
 func TestParseLink(t *testing.T) {
@@ -68,7 +70,11 @@ func TestConfigRoundTripAndPermissions(t *testing.T) {
 func TestConfigPaths(t *testing.T) {
 	env := map[string]string{"HOME": "/h"}
 	get := func(k string) string { return env[k] }
-	if p, _ := DefaultConfigPath(get); p != "/h/.local/share/stage/worker/worker.json" {
+	def := "/h/.local/share/stage/worker/worker.json"
+	if runtime.GOOS == "darwin" {
+		def = "/h/Library/Application Support/stage/worker/worker.json"
+	}
+	if p, _ := DefaultConfigPath(get); p != def {
 		t.Fatalf("default %s", p)
 	}
 	env["STAGE_DATA_DIR"] = "/d"

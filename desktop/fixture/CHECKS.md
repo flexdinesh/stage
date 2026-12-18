@@ -15,9 +15,9 @@ It uses MyGo v0.9.0, which is pinned.
 
 ## Automated
 
-### `mise run check` (any machine)
+### `mise run check:fixture` (any machine)
 
-`check:fixture` runs the fixture's Go tests. No webview needed. It covers:
+Runs the fixture's Go tests. No webview needed. It covers:
 - the request policy;
 - the Unix client: JSON, multipart, proxy env ignored, redirects refused, host ignored;
 - the scheme proxy: routing, upload and attachment headers, SSE flushed per event, reconnect with `Last-Event-ID`, reset, cancellation reaching the server;

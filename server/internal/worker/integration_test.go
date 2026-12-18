@@ -30,6 +30,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/remote"
 	"github.com/flexdinesh/stage/server/internal/serve"
 	"github.com/flexdinesh/stage/server/internal/t3"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 	"github.com/flexdinesh/stage/server/internal/testport"
 	"github.com/flexdinesh/stage/server/internal/worker"
 	"github.com/flexdinesh/stage/server/internal/workerchan"
@@ -41,12 +42,8 @@ import (
 // data dir or runtime dir) and returns a short dir for socket paths.
 func isolate(t *testing.T) string {
 	t.Helper()
-	short, err := os.MkdirTemp("", "wk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	t.Setenv("HOME", t.TempDir())
+	short := testdir.Short(t)
+	t.Setenv("HOME", filepath.Join(short, "h"))
 	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -477,6 +474,7 @@ func TestAgentThroughGateway(t *testing.T) {
 	runCtx, stopWorker := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
+		defer close(done)
 		done <- worker.Run(runCtx, worker.RunOptions{ConfigPath: cfgPath, Logger: quiet(), Listen: addrs, MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond,
 			// The laptop's own T3 connection: its gateway may name only
 			// sessions of its own connections.

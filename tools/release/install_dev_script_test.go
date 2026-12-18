@@ -73,7 +73,7 @@ type devFixture struct {
 	pr, localOnly                       string
 }
 
-var gitEnv = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
+var gitEnv = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
 	"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -155,7 +155,12 @@ func newDevFixture(t *testing.T) *devFixture {
 	// Like a GitHub pull request: on origin, but on no branch.
 	git(t, f.origin, "update-ref", "refs/pull/1/head", f.pr)
 	git(t, f.origin, "update-ref", "-d", "refs/heads/pr")
-	f.checkout = filepath.Join(t.TempDir(), "checkout")
+	// Canonical, as git prints it (macOS temp dirs are behind a symlink).
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.checkout = filepath.Join(parent, "checkout")
 	git(t, src, "clone", "-q", f.origin, f.checkout)
 	// Local main behind origin, uncommitted and untracked work, and a
 	// commit origin has never seen.
@@ -170,6 +175,10 @@ func newDevFixture(t *testing.T) *devFixture {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(f.logs, "stage"), []byte(devCLI), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Linux paths on every host; the macOS ones have their own test.
+	if err := os.WriteFile(filepath.Join(f.bin, "uname"), []byte("#!/bin/sh\ncase \"$1\" in -m) echo x86_64 ;; *) echo Linux ;; esac\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// Never the developer's real gh login: not logged in here.

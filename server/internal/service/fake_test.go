@@ -17,6 +17,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/instance"
 	"github.com/flexdinesh/stage/server/internal/listen"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 	"github.com/flexdinesh/stage/server/internal/worker"
 )
 
@@ -87,11 +88,7 @@ type world struct {
 
 func newWorld(t *testing.T, goos string) *world {
 	t.Helper()
-	short, err := os.MkdirTemp("", "svc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	short := testdir.Short(t)
 	w := &world{t: t, goos: goos, home: filepath.Join(short, "h"), rt: filepath.Join(short, "rt"), nextPID: 4000, t3Online: true, linger: "yes"}
 	for _, d := range []string{w.home, w.rt} {
 		if err := os.MkdirAll(d, 0o700); err != nil {

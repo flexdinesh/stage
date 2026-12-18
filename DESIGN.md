@@ -402,7 +402,7 @@ Icons are Lucide (`lucide-react`), sharpened: square caps, miter joins, a consta
 ## Components
 
 ### Primitives
-Feature code composes the primitives in `packages/app/src/components/ui/` (re-exported from `packages/app/src/components/ui.tsx`); it never hand-rolls a raw control or a visual recipe. `packages/app/tests/primitives.test.mjs` fails on a raw `<button>`, native input, checkbox or radio, popover attribute, `confirm()`, portal, hand-rolled panel header, row, needs-input edge, disclosure chevron, inline error, muted paragraph, elevation shadow or rounded corner outside `packages/app/src/components/ui/`, naming the primitive to use; its short allowlist names each exception and why. Every primitive renders on `/dev/ui` (a hidden, lazy route; not linked).
+Feature code composes the primitives in `packages/app/src/components/ui/` (re-exported from `packages/app/src/components/ui.tsx`); it never hand-rolls a raw control or a visual recipe: no raw `<button>`, native input, checkbox or radio, popover attribute, `confirm()`, portal, hand-rolled panel header, row, needs-input edge, disclosure chevron, inline error, muted paragraph, elevation shadow or rounded corner outside `packages/app/src/components/ui/`. Every primitive renders on `/dev/ui` (a hidden, lazy route; not linked).
 
 **Size tokens.** Control and row sizes are CSS variables in `index.css`, swapped at the 768px phone breakpoint, so no feature writes a `h-10 md:h-8` pair:
 - `--control-h` 32px (phone 40px; default controls grow an invisible 44px hit area, `hit-y`/`hit-xy`), Tailwind `h-control`/`size-control`: buttons, inputs, pickers, segmented, icon buttons.

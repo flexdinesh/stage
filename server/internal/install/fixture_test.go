@@ -97,6 +97,9 @@ func writeTarGz(t *testing.T, path string, ms []member) {
 }
 
 // makeRelease writes a fixture asset directory and returns it.
+// fixtureOS: the fixture archives are Linux ones on every host.
+const fixtureOS = "linux"
+
 func makeRelease(t *testing.T, r rel) string {
 	t.Helper()
 	if r.channel == "" {
@@ -106,7 +109,7 @@ func makeRelease(t *testing.T, r rel) string {
 		r.schema = 4
 	}
 	dir := t.TempDir()
-	goos, arch := runtime.GOOS, runtime.GOARCH
+	goos, arch := fixtureOS, runtime.GOARCH
 	if r.omitArch {
 		arch = "mips"
 	}
@@ -301,7 +304,7 @@ func newEnv(t *testing.T, identity string) *env {
 	desk := &fakeDesktop{}
 	wsvc := &fakeService{state: "not-installed", dataDir: filepath.Join(home, "data"), worker: true}
 	d := Deps{
-		Platform: Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Home: home, Getenv: func(k string) string { return vars[k] }},
+		Platform: Platform{GOOS: fixtureOS, GOARCH: runtime.GOARCH, Home: home, Getenv: func(k string) string { return vars[k] }},
 		Identity: identity, Service: svc, Desktop: desk, Run: runCmd,
 		// No host helpers (xdg-mime, update-desktop-database, gh, ldconfig).
 		LookPath:  func(string) (string, error) { return "", exec.ErrNotFound },

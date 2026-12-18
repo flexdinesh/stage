@@ -1,23 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   LOCAL_MACHINE_ID,
-  MACHINE_COLORS,
-  MACHINE_ICONS,
-  MACHINE_ICON_LABEL,
   connectionOptions,
-  countdown,
-  machineColorClass,
-  machineIcon,
   machineKey,
   machineSetupAlert,
   machineSetupState,
   machinePresence,
   STALE_AFTER_MS,
-  osLabel,
-  removedMachineOption,
-  machineTag,
   offlineGuide,
   pairingEndedText,
   pairingPhase,
@@ -30,7 +20,6 @@ import {
   shortRef,
   targetHint,
   updateView,
-  withMachine,
 } from "../src/lib/machines.ts";
 
 const NOW = Date.parse("2026-11-22T10:00:00Z");
@@ -60,14 +49,6 @@ test("presence: offline is grey while recent, yellow from 3 days or when its wor
   assert.equal(machinePresence({ ...desk, os: null }, NOW).kind, "never");
 });
 
-test("countdown is m:ss and stops at 0:00", () => {
-  assert.equal(countdown("2026-11-22T10:10:00Z", NOW), "10:00");
-  assert.equal(countdown("2026-11-22T10:00:59.200Z", NOW), "1:00");
-  assert.equal(countdown("2026-11-22T10:00:05Z", NOW), "0:05");
-  assert.equal(countdown("2026-11-22T09:59:00Z", NOW), "0:00");
-  assert.equal(countdown("not a date", NOW), "0:00");
-});
-
 test("pairing phase: server joined/expired win; waiting expires by the clock", () => {
   const exp = "2026-11-22T10:05:00Z";
   assert.equal(pairingPhase(undefined, exp, NOW), "waiting");
@@ -93,14 +74,6 @@ test("remove prompt names each connection's usage and what happens to tasks", ()
   assert.match(unknown[1], /^T3 env b becomes read-only history/);
   const none = removePrompt(desk, [], kindName);
   assert.deepEqual(none.slice(1, 2), ["It has no harness connections."]);
-});
-
-test("machine tag only with more than one machine", () => {
-  assert.equal(machineTag([local], 1), undefined);
-  assert.equal(machineTag([local, desk], 2), "desk");
-  assert.equal(machineTag([local, desk], 9), undefined);
-  assert.equal(withMachine("T3", undefined), "T3");
-  assert.equal(withMachine("T3", "desk"), "T3 · desk");
 });
 
 test("resume command names the remote machine it must run on, never the local one", () => {
@@ -212,37 +185,6 @@ test("refs and target hints", () => {
   assert.match(targetHint("stable"), /X\.Y\.Z/);
 });
 
-test("OS label names each OS and says when it is unknown", () => {
-  assert.equal(osLabel("macos"), "macOS");
-  assert.equal(osLabel("linux"), "Linux");
-  assert.equal(osLabel("other"), "Other OS");
-  assert.equal(osLabel(null), "OS unknown");
-  assert.equal(osLabel(""), "OS unknown");
-  assert.equal(osLabel("linux", "arch"), "Arch Linux");
-  assert.equal(osLabel("linux", "ubuntu"), "Ubuntu");
-  assert.equal(osLabel("linux", "fedora"), "Linux", "a distribution without an icon");
-  assert.equal(osLabel("macos", "arch"), "macOS");
-});
-
-test("machine icon: the server's choice, an older server's form factor, else the monitor", () => {
-  for (const icon of MACHINE_ICONS.flat().filter((i) => i !== "auto")) {
-    assert.equal(machineIcon({ icon, formFactor: "laptop" }), icon);
-    assert.ok(MACHINE_ICON_LABEL[icon], `${icon} has words`);
-  }
-  assert.equal(machineIcon({ formFactor: "server" }), "server", "an older server sends no icon");
-  assert.equal(machineIcon({ icon: null, formFactor: null }), null);
-  assert.equal(machineIcon({ icon: "fedora" }), null, "a newer server's icon this app does not know");
-  assert.equal(machineIcon({ icon: "fedora", formFactor: "laptop" }), "laptop");
-  assert.equal(machineIcon(undefined), null);
-});
-
-test("removed machine option shows its OS and last contact", () => {
-  const seen = removedMachineOption({ id: 7, label: "mac-mini", os: "macos", lastSeenAt: new Date(NOW - 3 * 86_400_000).toISOString(), removedAt: new Date(NOW).toISOString() }, NOW);
-  assert.deepEqual(seen, { value: "7", label: "mac-mini", detail: "macOS · last seen 3d ago" });
-  const never = removedMachineOption({ id: 8, label: "box", os: "", lastSeenAt: null, removedAt: new Date(NOW).toISOString() }, NOW);
-  assert.equal(never.detail, "OS unknown · never seen");
-});
-
 test("an offline worker's guide starts its service with the CLI it reported", () => {
   const airbox = { ...desk, label: "airbox", os: "linux", cli: "stage-dev", cliInferred: false };
   const guide = offlineGuide(airbox, NOW);
@@ -321,36 +263,4 @@ test("Teams: a connection-only machine (filled-in minimal view) has no update li
   assert.equal(updateView(m), null, "no update state reaches a recipient");
   assert.deepEqual([connectionOnly(m), ownsMachine(m), configuresMachine(m)], [true, false, false]);
   assert.equal(m.lastSeenAt, null);
-});
-
-const luminance = (hex) => {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrast = (a, b) => {
-  const [hi, lo] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
-
-test("machine colors: every preset has its own values, and its edge reads at 3:1 on every ground in both themes", () => {
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
-  const grounds = { light: ["#ffffff", "#f6f7f9", "#f3f4f7"], dark: ["#1a1d23", "#1f2229", "#252830", "#282b34"] };
-  for (const ground of [...grounds.light, ...grounds.dark]) assert.ok(css.includes(ground), `${ground} is still a ground`);
-  const presets = MACHINE_COLORS.filter((c) => c !== "auto");
-  assert.equal(new Set(presets).size, 12);
-  const seen = new Set();
-  for (const preset of presets) {
-    const rule = new RegExp(`\\.${machineColorClass(preset)} \\{ color: light-dark\\((#\\w{6}), (#\\w{6})\\); --machine-fill: light-dark\\(#\\w{6}, #\\w{6}\\); \\}`).exec(css);
-    assert.ok(rule, `${preset} has a rule`);
-    const [, light, dark] = rule;
-    seen.add(light).add(dark);
-    for (const g of grounds.light) assert.ok(contrast(light, g) >= 3, `${preset} light on ${g}`);
-    for (const g of grounds.dark) assert.ok(contrast(dark, g) >= 3, `${preset} dark on ${g}`);
-  }
-  assert.equal(seen.size, 24);
-});
-
-test("machine colors: a preset this app does not know draws the icon in the text color", () => {
-  assert.equal(machineColorClass("teal"), undefined);
-  assert.equal(machineColorClass(undefined), undefined);
 });

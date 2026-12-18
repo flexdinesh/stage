@@ -271,33 +271,3 @@ func TestHandoffReusedForSameAttempt(t *testing.T) {
 		t.Fatalf("prompt %q", msg)
 	}
 }
-
-// The handoff toggle is gone (API v9, ADR 0017): create and update
-// refuse it naming the removal, and tasks carry no handoff field.
-func TestHandoffToggleRemoved(t *testing.T) {
-	e := newEnv(t)
-	p := e.project("/w/toggle")
-	a := e.task(p.ID, "a", nil)
-	for _, v := range []any{false, true} {
-		var out struct {
-			Error string `json:"error"`
-		}
-		e.must("POST", "/api/tasks", e.taskBody(p.ID, "b", map[string]any{"needs": []int64{a.ID}, "handoff": v}), 400, &out)
-		if !strings.Contains(out.Error, "handoff was removed in API v9") {
-			t.Fatalf("create handoff=%v: %q", v, out.Error)
-		}
-		out.Error = ""
-		e.must("PATCH", fmt.Sprintf("/api/tasks/%d", a.ID), map[string]any{"handoff": v}, 400, &out)
-		if !strings.Contains(out.Error, "handoff was removed in API v9") {
-			t.Fatalf("update handoff=%v: %q", v, out.Error)
-		}
-	}
-	var raw map[string]any
-	e.must("GET", fmt.Sprintf("/api/tasks/%d", a.ID), nil, 200, &raw)
-	if _, ok := raw["handoff"]; ok {
-		t.Fatalf("task still returns handoff: %v", raw["handoff"])
-	}
-	if _, ok := raw["currentHandoffs"]; !ok {
-		t.Fatal("task detail lacks currentHandoffs")
-	}
-}

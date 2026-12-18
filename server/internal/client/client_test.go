@@ -15,6 +15,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/config"
 	"github.com/flexdinesh/stage/server/internal/filelock"
 	"github.com/flexdinesh/stage/server/internal/listen"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 )
 
 // STAGE_URL takes the same unix syntax as STAGE_LISTEN: a relative socket
@@ -36,12 +37,8 @@ func TestNewUnixURL(t *testing.T) {
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestResolve(t *testing.T) {
-	short, err := os.MkdirTemp("", "res")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(short)
-	env := map[string]string{"HOME": t.TempDir(), "XDG_RUNTIME_DIR": short, "STAGE_DATA_DIR": t.TempDir()}
+	short := testdir.Short(t)
+	env := map[string]string{"HOME": short, "XDG_RUNTIME_DIR": short, "STAGE_DATA_DIR": t.TempDir()}
 	getenv := envOf(env)
 	if r := Resolve("", getenv); r.URL != DefaultURL || r.Source != "default" {
 		t.Fatalf("no server: %+v", r)
