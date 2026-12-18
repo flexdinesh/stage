@@ -281,6 +281,9 @@ type Capabilities struct {
 	Models     []Model             `json:"models"`
 	Modes      []Choice            `json:"modes"`
 	Actions    []Action            `json:"actions,omitempty"`
+	// ModelListEmptyReason explains an empty catalog when the harness
+	// supports model selection but has no choices to offer.
+	ModelListEmptyReason string `json:"modelListEmptyReason,omitempty"`
 	// WorkspaceSources are the ways OpWorkspaceAdd adds a workspace
 	// (ValidateWorkspaceSources).
 	WorkspaceSources []WorkspaceSource `json:"workspaceSources,omitempty"`

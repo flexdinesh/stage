@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from "../api/types.ts";
 import {
+  choiceField,
   hasOverrides,
   optionAccepts,
   optionApplies,
@@ -34,6 +35,7 @@ export function HarnessFields({
   modelOnly = false,
   title,
   loading = false,
+  refreshing = false,
   error,
   onRetry,
   allowReset = false,
@@ -47,6 +49,7 @@ export function HarnessFields({
   /** Wraps the fields and load state in a ruled group under this label ("Harness · T3"). */
   title?: ReactNode;
   loading?: boolean;
+  refreshing?: boolean;
   error?: unknown;
   onRetry?: () => void;
   /** Offers to clear all overrides in the task or schedule form. */
@@ -54,38 +57,40 @@ export function HarnessFields({
 }) {
   const model = caps?.models?.find((m) => m.id === config.model);
   const options = optionsFor(caps, model);
+  const emptyReason = caps?.models?.length ? undefined : caps?.modelListEmptyReason;
   const choices = (
     label: string,
     field: "model" | "permission" | "mode",
     list: HarnessChoice[],
   ) => {
     const current = config[field];
-    if (!list.length && !current) return null;
-    const unavailable = list.find((c) => c.id === current && !c.available);
+    const choice = choiceField(list, current, field === "model" ? emptyReason : undefined);
+    if (!choice) return null;
+    const hint = choice.retryable ? <span role="status">{refreshing ? "Checking for models…" : choice.hint}</span> : choice.hint;
     return (
-      <Field key={`choice:${field}`} label={label} {...(unavailable?.reason ? { hint: unavailable.reason } : {})}>
-        {(id) => (
-          <Combobox
-            id={id}
-            disabled={disabled}
-            value={current}
-            onChange={(next) => onChange({ ...config, [field]: next })}
-            listLabel={label}
-            options={[
-              { value: "", label: "Harness default" },
-              ...(current && !list.some((c) => c.id === current && c.available)
-                ? [{ value: current, label: `${current} (unavailable)`, disabled: true }]
-                : []),
-              ...list
-                .filter((c) => c.available)
-                .map((c) => ({
-                  value: c.id,
-                  label: c.label || c.id,
-                  ...("group" in c && typeof c.group === "string" ? { tag: c.group } : {}),
-                })),
-            ]}
-          />
-        )}
+      <Field key={`choice:${field}`} label={label} hint={hint}>
+        {(id) => {
+          const picker = (
+            <Combobox
+              id={id}
+              className={choice.retryable ? "flex-1" : undefined}
+              disabled={disabled}
+              value={current}
+              onChange={(next) => onChange({ ...config, [field]: next })}
+              listLabel={label}
+              options={choice.options}
+            />
+          );
+          if (!choice.retryable) return picker;
+          return (
+            <div className="flex min-w-0 gap-2">
+              {current ? picker : <Input id={id} className="min-w-0 flex-1" value="Harness default" readOnly />}
+              {onRetry === undefined ? null : (
+                <Button aria-label="Retry loading models" busy={refreshing} disabled={disabled} onClick={onRetry}>Retry</Button>
+              )}
+            </div>
+          );
+        }}
       </Field>
     );
   };
@@ -118,7 +123,7 @@ export function HarnessFields({
     <section className="border-t border-line pt-3">
       <FieldGroup label={title}>
         {failure === null ? null : (
-          <Alert tone="bad" actions={onRetry === undefined ? undefined : <Button small onClick={onRetry}>Retry</Button>}>
+          <Alert tone="bad" actions={onRetry === undefined || emptyReason ? undefined : <Button small onClick={onRetry}>Retry</Button>}>
             <span className="break-words">Could not load harness settings. {failure}</span>
           </Alert>
         )}
@@ -169,7 +174,7 @@ function OptionField({
     case "boolean": {
       const selected = shown === undefined ? "default" : shown === true ? "on" : shown === false ? "off" : "unavailable";
       return (
-        <FieldGroup label={label} start>
+        <FieldGroup label={label} start className="[&>legend]:text-label">
           <Segmented
             label={label}
             value={selected}

@@ -1,7 +1,10 @@
 package opencode
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -12,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/machine"
@@ -22,6 +27,107 @@ import (
 func TestOperationsDeclared(t *testing.T) {
 	if err := (execution.Capabilities{Operations: operations()}).DeclaresOperations(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceModelDiscovery(t *testing.T) {
+	const (
+		empty    = `{"location":{"directory":"/repo"},"data":[]}`
+		disabled = `{"location":{"directory":"/repo"},"data":[{"providerID":"p","id":"m","enabled":false}]}`
+		ready    = `{"location":{"directory":"/repo"},"data":[{"providerID":"p","id":"m","enabled":true,"variants":[{"id":"fast"}]}]}`
+	)
+	for _, tc := range []struct {
+		name     string
+		replies  []string
+		attempts int
+		wantErr  string
+	}{
+		{"ready", []string{ready}, 1, ""},
+		{"plugins loading", []string{empty, disabled, ready}, 3, ""},
+		{"no enabled models", []string{disabled}, 5, ""},
+		{"missing list", []string{`{"location":{"directory":"/repo"}}`}, 1, "incomplete catalog"},
+		{"wrong retry location", []string{empty, `{"location":{"directory":"/other"},"data":[]}`}, 2, "different location"},
+		{"invalid model", []string{`{"location":{"directory":"/repo"},"data":[{"enabled":true}]}`}, 1, "invalid OpenCode model identity"},
+		{"request failed", []string{"error"}, 1, "HTTP 503"},
+		{"removed during wait", []string{empty}, 1, "no longer lists"},
+		{"canceled", []string{empty}, 1, "context canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := opencodetest.New(t, "")
+			service.AddProject("repo", "/repo", false)
+			// Dispatch in memory so synctest controls the retry clock.
+			synctest.Test(t, func(t *testing.T) {
+				a, err := New(2, Settings{Endpoint: service.URL})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				calls, agents := 0, 0
+				a.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+					w := httptest.NewRecorder()
+					switch r.URL.Path {
+					case "/api/model":
+						if r.URL.Query().Get("location[directory]") != "/repo" {
+							t.Fatalf("wrong model scope: %s", r.URL)
+						}
+						body := tc.replies[min(calls, len(tc.replies)-1)]
+						calls++
+						if body == "error" {
+							w.WriteHeader(http.StatusServiceUnavailable)
+						} else {
+							fmt.Fprint(w, body)
+						}
+					case "/api/agent":
+						agents++
+						fmt.Fprint(w, `{"location":{"directory":"/repo"},"data":[{"id":"build","mode":"primary"}]}`)
+					default:
+						if r.URL.Path == "/api/project" && tc.name == "removed during wait" && calls > 0 {
+							fmt.Fprint(w, "[]")
+						} else {
+							service.Config.Handler.ServeHTTP(w, r)
+						}
+					}
+					return w.Result(), nil
+				})
+				if tc.name == "canceled" {
+					time.AfterFunc(10*time.Millisecond, cancel)
+				}
+				start := time.Now()
+				c, err := a.FeaturesForWorkspace(ctx, "repo", "/repo")
+				if calls != tc.attempts || time.Since(start) > 1500*time.Millisecond {
+					t.Fatalf("%d requests after %s, want %d in at most 1.5s", calls, time.Since(start), tc.attempts)
+				}
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) || c.ModelListEmptyReason != "" {
+						t.Fatalf("want %q, got %+v, %v", tc.wantErr, c, err)
+					}
+					if tc.name == "canceled" && (!errors.Is(err, context.Canceled) || time.Since(start) != 10*time.Millisecond) {
+						t.Fatalf("canceled after %s: %v", time.Since(start), err)
+					}
+					return
+				}
+				if err != nil || agents != 1 || len(c.Modes) != 1 || c.Modes[0].ID != "build" {
+					t.Fatalf("agent requests %d, catalog %+v, %v", agents, c, err)
+				}
+				in := execution.Intent{Config: execution.Config{Mode: "build"}}
+				if m, err := selection(c, in); err != nil || m != nil {
+					t.Fatalf("harness default: %+v, %v", m, err)
+				}
+				in.Config.Model = "p/m"
+				if tc.name == "no enabled models" {
+					if _, err := selection(c, in); err == nil || c.Models != nil || c.ModelListEmptyReason == "" {
+						t.Fatalf("empty catalog accepted an explicit model or lost its reason: %+v, %v", c, err)
+					}
+					return
+				}
+				in.Config.Options = []execution.ModelOption{{ID: "variant", Value: execution.StringValue("fast")}}
+				m, err := selection(c, in)
+				if err != nil || c.ModelListEmptyReason != "" || m == nil || m.ProviderID != "p" || m.ID != "m" || m.Variant != "fast" {
+					t.Fatalf("explicit model: %+v, %+v, %v", c, m, err)
+				}
+			})
+		})
 	}
 }
 

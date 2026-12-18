@@ -1922,6 +1922,11 @@ Pass `workspaceId` to scope capabilities to a catalog workspace on that
 connection. With no selector the route returns connection-wide capabilities.
 The `projectId` and `bindingId` queries are rejected with 400.
 
+The optional string `modelListEmptyReason` explains why a harness that
+supports model selection currently offers no models. Clients can show the
+reason and retry the same scoped request. An empty model ID still requests
+the harness default. Keep explicit selections until the user changes them.
+
 `actions`, when present, advertises session and project action declarations
 allowed to the caller. To check availability and run an action, select its
 actual target through the routes below.

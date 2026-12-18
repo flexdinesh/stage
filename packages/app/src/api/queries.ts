@@ -869,7 +869,8 @@ export function connectionCapabilityOptions(api: Pick<ReturnType<typeof useApi>,
   return queryOptions({
     queryKey: ["capabilities", connectionId, ...key],
     queryFn: ({ signal }) => api.capabilities(connectionId, scope, signal),
-    staleTime: 60_000,
+    // Reopening a form should recheck an empty workspace catalog immediately.
+    staleTime: (query) => query.state.data?.modelListEmptyReason ? 0 : 60_000,
     retry: false,
   });
 }
