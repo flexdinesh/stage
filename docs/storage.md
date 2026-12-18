@@ -104,7 +104,7 @@ while keeping the public type independent of SQL.
 
 Code outside the Postgres adapter compiles without the tag.
 `TestDriverImportBoundary` (`internal/db/boundary_test.go`, run by
-`check:storage`) scans every Go file of the server module: a driver import
+`check:go`) scans every Go file of the server module: a driver import
 (`modernc.org/sqlite`, pgx, `lib/pq`) outside its adapter fails, tests
 included; a `database/sql` import or a SQL statement in a string literal
 outside the adapters fails in non-test files. Tests may still query a
@@ -1119,12 +1119,12 @@ and paging. (Thread search was removed with API v3.)
 
 ### Tests
 
-- `TestMigrationVersionParity` (`internal/db`, `check:storage`): reads both
+- `TestMigrationVersionParity` (`internal/db`, `check:go`): reads both
   engine dirs and `backfill.Steps`; versions and names match from the
   Postgres baseline (its lowest version) up. An empty Postgres dir passes.
 - `TestStepwiseMigrations`: for every version `v`, `UpTo(v-1)`, seed
   representative rows, `Up(v)`, assert the data. SQLite from version 1
-  (`internal/db/stepwise_migration_test.go`, `check:storage`); Postgres from
+  (`internal/db/stepwise_migration_test.go`, `check:go`); Postgres from
   the baseline (`internal/db/postgres/stepwise_test.go`, `check:postgres`).
   Each engine's `stepwiseMigrations` registry
   holds one or more scenarios per version, a seed and a check; a version
@@ -1192,17 +1192,16 @@ All gates run in `mise run check`; there is no CI.
 
 | Task | Runs | Covers |
 | --- | --- | --- |
-| `check:go` | always | `go vet` (plain, `smoke`, `postgres` tags), `CGO_ENABLED=0 go build -tags postgres` of the server, `go test ./...` (SQLite) |
-| `check:storage` (`scripts/check-storage.sh`) | always | the gate tests by name under `server/internal/db` (`TestMigrationVersionParity`, `TestStepwiseMigrations`, `TestDriverImportBoundary`) and the `internal/db/{store,sqlite,postgres,storetest}` packages; a gate or package not written yet prints `not present yet` and passes; the Postgres pin (the image in `examples/postgres/compose.yaml` is `STAGE_PG_IMAGE`) |
+| `check:go` | always | `go vet` (plain, and with the `smoke` and `postgres` tags), `go test ./...` on SQLite, including `TestMigrationVersionParity`, `TestStepwiseMigrations`, `TestDriverImportBoundary` and the contract suite |
+| `check:storage` (`scripts/check-storage.sh`) | always | the Postgres pin: the image in `examples/postgres/compose.yaml` is `STAGE_PG_IMAGE` |
 | `check:postgres` (`scripts/check-postgres.sh`) | from `check` only when the branch changes `server/internal/db/**`, `server/internal/auth/**`, `server/internal/serve/engine*.go`, `server/internal/config/database*.go`, `server/cmd/stage/db*.go`, `docs/storage.md`, `server/go.mod` or `Dockerfile` vs the merge-base with `origin/main` (committed, uncommitted or untracked); always when run directly | a throwaway `stage-pgtest-<random>` container (`STAGE_PG_IMAGE`, random `127.0.0.1` port, tmpfs, always removed), `go test -tags postgres ./internal/db/... ./internal/auth/... ./internal/api/... ./internal/serve/... ./internal/config/... ./cmd/stage/...` with `STAGE_TEST_DATABASE_URL`: migrate up, schema parity, step-wise from the baseline, `storetest`, db, auth and api suites, `serve` on Postgres (engine reported, single owner across data dirs, newer schema refused, unreachable database), and the [data copy](#data-copy-and-cutover) round trip and command. Without Docker it fails, never skips |
 
-- New gate tests use the names above; `check:storage` finds them by name.
 - `STAGE_PG_IMAGE` in `mise.toml` is the one Postgres pin (latest major, one
   exact tag), shared with the compose example (`examples/postgres`);
   `check:storage` fails when they differ.
 - Postgres tests use only the `stage-pgtest-*` containers; never another
   database, the prod stack or the default data dir.
-- `storetest` runs on SQLite in `check:storage` and on Postgres in
+- `storetest` runs on SQLite in `check:go` and on Postgres in
   `check:postgres` ([Contract suite](#contract-suite)).
 
 ### Contract suite
@@ -1246,7 +1245,7 @@ Adding a case:
    `Search*` cases are the exception: Unicode case-insensitivity is part of
    the [search](#search) contract), and give ordering a documented
    tiebreak.
-5. Run `mise run check` (`check:storage`; `check:postgres` runs because db
+5. Run `mise run check` (`check:go`; `check:postgres` runs because db
    code changed).
 
 ## Teams

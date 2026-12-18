@@ -4,6 +4,7 @@ package dbtest
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -34,15 +35,19 @@ func (d *DB) Reset(t testing.TB) *sqlite.DB {
 // install has it, stores it in Pool and returns it.
 func (d *DB) Fresh(t testing.TB) *sqlite.DB {
 	t.Helper()
-	ctx := context.Background()
-	pool, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), sqlite.DBFile))
+	tmpl, err := sqlitetest.Template()
+	if err != nil {
+		t.Fatalf("migrate test db: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), sqlite.DBFile)
+	if err := os.WriteFile(path, tmpl, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := sqlite.Open(context.Background(), path)
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
 	t.Cleanup(func() { pool.Close() })
-	if err := sqlite.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migrate test db: %v", err)
-	}
 	d.Pool = pool
 	return pool
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flexdinesh/stage/server/internal/harness"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 )
 
 var testEnv = harness.EnvOptions{
@@ -267,10 +268,10 @@ func getenvMap(m map[string]string) func(string) string {
 }
 
 func TestDefaultSocket(t *testing.T) {
-	home, run := t.TempDir(), t.TempDir()
+	home, run := testdir.Short(t), testdir.Short(t)
 	env := map[string]string{"HOME": home, "XDG_RUNTIME_DIR": run}
 	def := filepath.Join(home, ".local", "share", "stage")
-	other := filepath.Join(t.TempDir(), "dev")
+	other := filepath.Join(testdir.Short(t), "dev")
 	for _, c := range []struct {
 		name, goos, dataDir, want string
 		env                       map[string]string

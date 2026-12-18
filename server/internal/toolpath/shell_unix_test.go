@@ -93,6 +93,10 @@ func TestProbeDeadlineKillsChildren(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer pipe.Close()
+			// macOS FIFOs take no read deadline: block and time out below.
+			if err := syscall.SetNonblock(int(pipe.Fd()), false); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("TOOLPATH_TEST_FIFO", fifo)
 			helper := writeTool(t, filepath.Join(dir, "hanging"), `#!/bin/sh
 exec 4>"$TOOLPATH_TEST_FIFO"
@@ -116,12 +120,22 @@ wait
 				t.Fatalf("probe exceeded deadline by %s", elapsed-500*time.Millisecond)
 			}
 			// The child inherited fd 4. EOF proves it released that fd.
-			if err := pipe.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
-				t.Fatal(err)
+			type read struct {
+				got []byte
+				err error
 			}
-			got, err := io.ReadAll(pipe)
-			if err != nil || string(got) != "started\n" {
-				t.Fatalf("child pipe = %q, %v; expected startup then EOF", got, err)
+			done := make(chan read, 1)
+			go func() {
+				got, err := io.ReadAll(pipe)
+				done <- read{got, err}
+			}()
+			select {
+			case r := <-done:
+				if r.err != nil || string(r.got) != "started\n" {
+					t.Fatalf("child pipe = %q, %v; expected startup then EOF", r.got, r.err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("a child still holds the pipe")
 			}
 		})
 	}

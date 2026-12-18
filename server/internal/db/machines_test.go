@@ -2,7 +2,6 @@ package db
 
 import (
 	"errors"
-	"slices"
 	"testing"
 
 	"github.com/flexdinesh/stage/server/internal/db/dbtest/migrationfixture"
@@ -10,24 +9,6 @@ import (
 
 	"github.com/flexdinesh/stage/server/internal/harness"
 )
-
-func TestNextMachineColor(t *testing.T) {
-	for _, tc := range []struct {
-		used []string
-		want string
-	}{
-		{nil, "violet"},
-		{[]string{"violet"}, "lime"},
-		{[]string{"violet", "lime"}, "coral"},
-		{[]string{"berry"}, "fern"},
-		{[]string{"copper", "berry"}, "denim"},
-		{append(slices.Clone(machineColors), "violet"), "copper"},
-	} {
-		if got := nextMachineColor(tc.used); got != tc.want {
-			t.Errorf("after %v got %s, want %s", tc.used, got, tc.want)
-		}
-	}
-}
 
 // Migration 0015: every connection moves to the local machine (seeded as
 // "This computer"); T3 identities are stable; harness kinds are open text;

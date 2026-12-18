@@ -16,6 +16,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db/sqlite"
 	"github.com/flexdinesh/stage/server/internal/service"
 	"github.com/flexdinesh/stage/server/internal/startuptrace"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 	"github.com/flexdinesh/stage/server/internal/workercli"
 )
 
@@ -29,7 +30,7 @@ func (n *noManager) Run(context.Context, service.Cmd) (service.Result, error) {
 
 func runService(t *testing.T, r service.Runner, args ...string) (int, string, string) {
 	t.Helper()
-	home := t.TempDir()
+	home := testdir.Short(t)
 	var out, errb bytes.Buffer
 	env := cli.Env{Schema: sqlite.MaxVersion(),
 		Stdout: &out, Stderr: &errb, Getenv: func(k string) string { return map[string]string{"HOME": home, "STAGE_URL": "http://remote:7380"}[k] },

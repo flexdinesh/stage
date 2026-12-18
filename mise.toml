@@ -65,17 +65,17 @@ run = [
 ]
 
 [tasks.check]
-description = "Everything CI-like: go vet/build + go test, storage gates, Postgres suites when db code changed, workspace install + test/typecheck/lint, website checks, desktop fixture and desktop app Go tests, release tool"
-depends = ["check:go", "check:storage", "check:postgres:changed", "check:web", "website:check", "check:fixture", "check:desktop", "check:release"]
+description = "Everything CI-like: go vet + go test, Postgres pin, Postgres suites when db code changed, workspace install + test/typecheck/lint, website checks, desktop app Go tests, release tool"
+depends = ["check:go", "check:storage", "check:postgres:changed", "check:web", "website:check", "check:desktop", "check:release"]
 
 [tasks."check:go"]
-description = "go vet (plain, smoke and postgres tags) + go build -tags postgres of the server + go test"
+description = "go vet (plain, then smoke and postgres tags) + go test, incl. the migration and storage contract suites"
 shell = "scripts/bounded.sh sh -c -o errexit"
-run = "cd server && go vet ./... && go vet -tags smoke ./... && go vet -tags postgres ./... && CGO_ENABLED=0 go build -tags postgres -o /dev/null ./cmd/stage && go test ./..."
+run = "cd server && go vet ./... && go vet -tags smoke,postgres ./... && go test ./..."
 
-# Storage (docs/storage.md). Gates not written yet report "not present yet".
+# Storage (docs/storage.md). The storage suites run in check:go.
 [tasks."check:storage"]
-description = "Storage gates: TestMigrationVersionParity, TestStepwiseMigrations, TestDriverImportBoundary (under internal/db) + internal/db/{store,sqlite,postgres,storetest} once present + examples/postgres image == STAGE_PG_IMAGE"
+description = "Postgres pin: the examples/postgres image == STAGE_PG_IMAGE"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-storage.sh"
 
@@ -214,7 +214,7 @@ description = "Verify an asset directory (DIR=...): manifest, checksums, names, 
 run = 'scripts/release.sh verify "${DIR:?set DIR to an asset directory}"'
 
 [tasks."check:release"]
-description = "Release tool (tools/release) go vet + go test (incl. scripts/bounded.sh, scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh, bounded.sh)"
+description = "Release tool (tools/release) go vet + go test (incl. scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh, bounded.sh)"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-worker.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
 

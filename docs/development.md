@@ -34,6 +34,17 @@ To change dev settings, copy `.env.dev.example` to `.env.dev`:
 Code layout and ownership: [architecture.md](architecture.md). API:
 [api.md](api.md).
 
+### What to test
+
+Every test and check must pass on Linux and macOS. Add one only when it catches
+a critical failure: lost or corrupt data, a broken migration, install or update,
+work started twice or in the wrong place, broken sign-in or team isolation, or a
+broken server, worker or harness contract. Do not test wording, styling, layout
+or removed features.
+
+- Unix sockets: use `testdir.Short(t)`, because macOS limits socket paths to 103 bytes.
+- Databases: use `dbtest`, which copies one migrated template.
+
 ### Bounded checks
 
 Test and check tasks run through [`scripts/bounded.sh`](../scripts/bounded.sh)

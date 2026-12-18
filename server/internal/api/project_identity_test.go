@@ -29,17 +29,6 @@ var retiredProjectRoutes = []struct{ method, path, replacement string }{
 	{"POST", "/api/connections/1/workspaces/undecline", "POST /api/project-groups/membership"},
 }
 
-func TestRemovedProjectRoutes(t *testing.T) {
-	e := newEnv(t)
-	for _, route := range retiredProjectRoutes {
-		var out errOut
-		e.must(route.method, route.path, nil, http.StatusGone, &out)
-		if out.Code != "removed" || !strings.Contains(out.Error, route.replacement) {
-			t.Fatalf("%s %s: %+v", route.method, route.path, out)
-		}
-	}
-}
-
 func TestCreateProjectRejectsBindings(t *testing.T) {
 	e := newEnv(t)
 	for _, legacy := range []any{nil, []any{}, []any{map[string]any{"connectionId": 1, "externalProjectId": "old", "workspace": "/w/old"}}} {

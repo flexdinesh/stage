@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -11,37 +10,6 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 	"github.com/flexdinesh/stage/server/internal/t3"
 )
-
-func TestRetiredEndpointsAreNotAvailable(t *testing.T) {
-	e := newEnv(t)
-	for _, path := range []string{"/api/threads", "/api/connections/1/sessions/search?q=work", "/api/stats", "/api/connections/1/sessions/x/transcript", "/api/connections/1/sessions/x/transcript/stream", "/api/connections/1/sessions/x/transcript/opening", "/api/connections/1/sessions/x/transcript/items/y", "/api/connections/1/sessions/x/questions"} {
-		e.must("GET", path, nil, 404, nil)
-	}
-	e.must("POST", "/api/connections/1/sessions/x/questions/y/answer", map[string]any{}, 404, nil)
-	p := e.project("/w/retirement")
-	task := e.task(p.ID, "Retained task", map[string]any{"start": true})
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/followup", task.ID), map[string]any{"message": "retired"}, 404, nil)
-	// ADR 0022: session adoption and the opening-prompt read are gone.
-	e.must("GET", fmt.Sprintf("/api/tasks/%d/opening-prompt", task.ID), nil, 404, nil)
-	e.must("POST", "/api/connections/1/sessions/"+*task.ExternalSessionID+"/adopt", map[string]any{}, 404, nil)
-	// API v8: the T3 thread read is gone; the session context remains.
-	e.must("GET", "/api/connections/1/sessions/"+*task.ExternalSessionID, nil, 404, nil)
-	var metadata map[string]any
-	e.must("GET", "/api/connections/1/sessions/"+*task.ExternalSessionID+"/context", nil, 200, &metadata)
-	for _, field := range []string{"children", "createdTasks"} {
-		if _, exists := metadata[field]; exists {
-			t.Fatalf("retired field %s", field)
-		}
-	}
-	var detail map[string]any
-	e.must("GET", fmt.Sprintf("/api/tasks/%d", task.ID), nil, 200, &detail)
-	for _, field := range []string{"pullRequests", "pendingQuestionCount"} {
-		if _, exists := detail[field]; exists {
-			t.Fatalf("retired field %s", field)
-		}
-	}
-	e.must("POST", fmt.Sprintf("/api/tasks/%d/stop", task.ID), nil, 200, nil)
-}
 
 // observeState records session id's observed state (a later observation).
 func observeState(t *testing.T, e *env, id string, st db.TaskState) {

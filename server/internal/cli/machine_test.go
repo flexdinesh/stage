@@ -12,6 +12,7 @@ import (
 	"github.com/flexdinesh/stage/server/internal/api"
 	"github.com/flexdinesh/stage/server/internal/buildinfo"
 	"github.com/flexdinesh/stage/server/internal/client"
+	"github.com/flexdinesh/stage/server/internal/testdir"
 )
 
 func TestMachineCommands(t *testing.T) {
@@ -119,7 +120,7 @@ func TestWorkerCommandsWithoutJoin(t *testing.T) {
 // next steps under this install's CLI name.
 func TestWorkerJoinOutput(t *testing.T) {
 	h := newHarness(t, func(d *api.Deps) { d.Config.PublicURL = "https://stage.example.test" })
-	h.home = t.TempDir()
+	h.home = testdir.Short(t)
 	rec := filepath.Join(h.home, ".local", "lib", buildinfo.Identity, "install.json")
 	if err := os.MkdirAll(filepath.Dir(rec), 0o700); err != nil {
 		t.Fatal(err)
@@ -149,7 +150,7 @@ func TestWorkerJoinOutput(t *testing.T) {
 // spending the pairing code; once it is uninstalled the same code joins.
 func TestWorkerJoinRefusesServerService(t *testing.T) {
 	h := newHarness(t, func(d *api.Deps) { d.Config.PublicURL = "https://stage.example.test" })
-	h.home = t.TempDir()
+	h.home = testdir.Short(t)
 	unit := filepath.Join(h.home, ".config", "systemd", "user", "stage.service")
 	def, err := os.ReadFile(filepath.Join("..", "service", "testdata", "stage.service"))
 	if err != nil {

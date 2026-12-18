@@ -128,7 +128,6 @@ func snapshot(t *testing.T, l Layout) map[string]string {
 // Installing, updating and uninstalling Stage Dev next to Stage leaves
 // every stable file byte for byte as it was.
 func TestDevInstallLeavesStableUntouched(t *testing.T) {
-	linuxOnly(t)
 	st := newEnv(t, "stage")
 	mustOK(t, st.install("1.0.0", makeRelease(t, rel{identity: "stage", version: "1.0.0"}), Options{}))
 	sl := st.layout(ModeDesktop)
