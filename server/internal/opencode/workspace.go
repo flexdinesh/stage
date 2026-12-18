@@ -248,37 +248,73 @@ func (a *Adapter) FeaturesForWorkspace(ctx context.Context, project, dir string)
 	if err != nil {
 		return c, err
 	}
-	// Verify with pure reads first. Location-scoped reads persist the
-	// project, so they run only once it is listed and unarchived: they can
-	// then neither create nor unarchive it.
-	if e := a.verifyLocation(ctx, project, dir); e != nil {
-		return c, e
+	c.Models, err = a.workspaceModels(ctx, project, dir)
+	if err != nil {
+		return c, err
 	}
 	c.Actions = projectActionStates(c.Actions, project)
-	var models envelope[[]struct {
-		ID, ProviderID, Name string
-		Enabled              bool
-		Variants             []struct{ ID string }
-	}]
 	var agents envelope[[]struct {
 		ID, Name, Mode string
 		Hidden         bool
 	}]
-	if e := a.get(ctx, "/api/model"+queryDirectory(dir), &models); e != nil {
-		return c, e
-	}
 	if e := a.get(ctx, "/api/agent"+queryDirectory(dir), &agents); e != nil {
 		return c, e
 	}
-	if models.Location.Directory != dir || agents.Location.Directory != dir || models.Data == nil || agents.Data == nil {
+	if agents.Location.Directory != dir || agents.Data == nil {
 		return c, errors.New("OpenCode returned an incomplete catalog or different location")
 	}
-	for _, m := range models.Data {
+	for _, ag := range agents.Data {
+		if !ag.Hidden && (ag.Mode == "primary" || ag.Mode == "all") {
+			c.Modes = append(c.Modes, choice(ag.ID, ag.Name))
+		}
+	}
+	// OpenCode can serve a snapshot before its plugins finish loading.
+	// Retry only valid snapshots with no enabled models, keeping the agent
+	// list and the harness default available even if the catalog stays empty.
+	for _, delay := range []time.Duration{100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, 650 * time.Millisecond} {
+		if len(c.Models) > 0 {
+			return c, nil
+		}
+		select {
+		case <-ctx.Done():
+			return c, ctx.Err()
+		case <-time.After(delay):
+		}
+		c.Models, err = a.workspaceModels(ctx, project, dir)
+		if err != nil {
+			return c, err
+		}
+	}
+	if len(c.Models) == 0 {
+		c.ModelListEmptyReason = "No enabled models in this workspace."
+	}
+	return c, nil
+}
+
+func (a *Adapter) workspaceModels(ctx context.Context, project, dir string) ([]execution.Model, error) {
+	// Location-scoped reads persist the project. Verify before each attempt
+	// in case it was archived or removed during the wait.
+	if err := a.verifyLocation(ctx, project, dir); err != nil {
+		return nil, err
+	}
+	var snapshot envelope[[]struct {
+		ID, ProviderID, Name string
+		Enabled              bool
+		Variants             []struct{ ID string }
+	}]
+	if err := a.get(ctx, "/api/model"+queryDirectory(dir), &snapshot); err != nil {
+		return nil, err
+	}
+	if snapshot.Location.Directory != dir || snapshot.Data == nil {
+		return nil, errors.New("OpenCode returned an incomplete catalog or different location")
+	}
+	var models []execution.Model
+	for _, m := range snapshot.Data {
 		if !m.Enabled {
 			continue
 		}
 		if m.ID == "" || m.ProviderID == "" {
-			return c, errors.New("invalid OpenCode model identity")
+			return nil, errors.New("invalid OpenCode model identity")
 		}
 		model := execution.Model{Choice: choice(m.ProviderID+"/"+m.ID, m.Name), Group: m.ProviderID}
 		if len(m.Variants) > 0 {
@@ -288,15 +324,11 @@ func (a *Adapter) FeaturesForWorkspace(ctx context.Context, project, dir string)
 			}
 			model.Options = []execution.Option{opt}
 		}
-		c.Models = append(c.Models, model)
+		models = append(models, model)
 	}
-	for _, ag := range agents.Data {
-		if !ag.Hidden && (ag.Mode == "primary" || ag.Mode == "all") {
-			c.Modes = append(c.Modes, choice(ag.ID, ag.Name))
-		}
-	}
-	return c, nil
+	return models, nil
 }
+
 func selection(c execution.Capabilities, in execution.Intent) (*wireModel, error) {
 	reject := func(s string) error { return &execution.Rejected{Reason: s} }
 	var launch, modelOpts []execution.ModelOption

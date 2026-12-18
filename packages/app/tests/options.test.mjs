@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  choiceField,
   incompatibleSettings,
   optionAccepts,
   optionApplies,
@@ -23,6 +24,28 @@ const branch = { id: "branch", kind: "text", label: "Branch", values: [], depend
 const effort = { id: "effort", kind: "choice", label: "Effort", values: ["low", "high"] };
 const all = [worktree, baseRef, branch, effort];
 const config = (options, model = "m") => ({ model, options, permission: "", mode: "" });
+
+test("only an explicitly empty model catalog offers recovery with the harness default", () => {
+  const reason = "No enabled models.";
+  assert.equal(choiceField([], ""), null);
+  const field = choiceField([], "", reason);
+  assert.equal(field.hint, reason);
+  assert.equal(field.retryable, true);
+  assert.deepEqual(field.options, [{ value: "", label: "Harness default" }]);
+  assert.deepEqual(incompatibleSettings(config([], ""), { models: null, modelListEmptyReason: reason }), []);
+});
+
+test("an empty catalog keeps the saved model and variant until they can be checked again", () => {
+  const saved = config([{ id: "variant", value: "high" }], "provider/m");
+  const missing = choiceField([], saved.model, "No enabled models.");
+  assert.deepEqual(missing.options[1], { value: saved.model, label: "provider/m (unavailable)", disabled: true });
+  assert.deepEqual(incompatibleSettings(saved, { models: null }), ["model", "variant"]);
+  const models = [{ id: saved.model, label: "Model", group: "provider", available: true, options: [{ ...effort, id: "variant" }] }];
+  const ready = choiceField(models, saved.model);
+  assert.equal(ready.retryable, false);
+  assert.deepEqual(ready.options[1], { value: saved.model, label: "Model", tag: "provider" });
+  assert.deepEqual(incompatibleSettings(saved, { models }), []);
+});
 
 test("kind: declared, else boolean when every value is boolean, else choice", () => {
   assert.equal(optionKind(baseRef), "text");

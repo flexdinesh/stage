@@ -1408,7 +1408,17 @@ binary and should run again when a release changes behavior Stage relies on.
 OpenCode owns project inventory, workspace strategy, model selection and agent policy.
 An empty execution config uses its defaults. An exact workspace provides the model
 catalog, variants and visible primary agents. Pass `workspaceId` to scope the
-capabilities endpoint on that connection. Its launch option `worktree`
+capabilities endpoint on that connection.
+
+OpenCode can return a model snapshot before plugins finish loading. When a
+valid snapshot lists no enabled models, Stage rechecks the workspace and
+reads `/api/model` again after waits of 100, 250, 500 and 650 ms, stopping
+on the first enabled model, error or cancellation. If the list stays empty,
+the workspace capabilities include `modelListEmptyReason`. The agent list
+and harness default remain available. An explicit model still has to match
+an enabled model at launch.
+
+Its launch option `worktree`
 (boolean, default off) asks OpenCode to create the worktree using its
 default base. Stage verifies the resulting inventory entry, project and
 directory. Permission overrides and image delivery report a reason when

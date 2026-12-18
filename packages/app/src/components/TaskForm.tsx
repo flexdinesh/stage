@@ -621,6 +621,7 @@ function TaskFormDrawer({
             disabled={!full}
             allowReset={full}
             loading={caps.live && caps.data === undefined && (caps.isPending || caps.isFetching)}
+            refreshing={caps.isFetching}
             error={caps.isFetching ? null : caps.error}
             onRetry={() => void caps.refetch()}
           />

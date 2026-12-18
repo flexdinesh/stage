@@ -1,4 +1,25 @@
-import type { Capabilities, ExecutionConfig, HarnessModel, HarnessOption, HarnessOptionKind, ModelOption } from "../api/types.ts";
+import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessModel, HarnessOption, HarnessOptionKind, ModelOption } from "../api/types.ts";
+import type { ComboboxOption } from "./combobox.ts";
+
+/** Undeclared choices stay hidden. An empty catalog can still explain itself and offer a retry. */
+export function choiceField(list: HarnessChoice[], current: string, emptyReason?: string) {
+  const empty = list.length === 0 ? emptyReason : undefined;
+  if (!list.length && !current && !empty) return null;
+  const selected = list.find((c) => c.id === current);
+  const options: ComboboxOption[] = [{ value: "", label: "Harness default" }];
+  if (current && !selected?.available) {
+    options.push({ value: current, label: `${current} (unavailable)`, disabled: true });
+  }
+  for (const c of list) {
+    if (!c.available) continue;
+    options.push({
+      value: c.id,
+      label: c.label || c.id,
+      ...("group" in c && typeof c.group === "string" ? { tag: c.group } : {}),
+    });
+  }
+  return { options, retryable: Boolean(empty), hint: empty ?? (selected?.available ? undefined : selected?.reason) };
+}
 
 /** What a config may set: the harness-wide options, then the model's own. */
 export function optionsFor(caps: Pick<Capabilities, "options"> | undefined, model: Pick<HarnessModel, "options"> | undefined): HarnessOption[] {

@@ -929,6 +929,8 @@ export interface Capabilities {
   modeLabel?: string;
   operations: Partial<Record<OperationId, {available: boolean; reason?: string}>>;
   models: HarnessModel[] | null;
+  /** The harness checked for models but has none to offer at this scope. */
+  modelListEmptyReason?: string;
   modes: HarnessChoice[] | null;
   actions?: HarnessAction[];
   /** How `workspaceAdd` adds a workspace, in the harness's words (ADR 0012). */

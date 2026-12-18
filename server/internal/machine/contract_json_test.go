@@ -80,7 +80,8 @@ func TestSeamTypesRoundTripJSON(t *testing.T) {
 			Local: true, ImportIf: execution.ImportInCheckout, BlockedReason: "Not trusted.", Trust: &execution.TrustRule{Records: []string{"/w"}, Reason: "Not trusted."}, Evidence: &evidence,
 		},
 		"Capabilities": execution.Capabilities{
-			Permissions: []execution.Choice{choice}, Options: []execution.Option{option}, ModeLabel: "Agent",
+			ModelListEmptyReason: "No enabled models in this workspace.",
+			Permissions:          []execution.Choice{choice}, Options: []execution.Option{option}, ModeLabel: "Agent",
 			Operations: map[execution.Op]execution.Availability{execution.OpLaunch: avail}, Models: []execution.Model{{Choice: choice, Group: "g", Options: []execution.Option{option}, Permissions: []execution.Choice{choice}}},
 			Modes: []execution.Choice{choice}, Actions: []execution.Action{action}, WorkspaceSources: []execution.WorkspaceSource{source},
 		},
