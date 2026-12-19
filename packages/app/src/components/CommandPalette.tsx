@@ -17,7 +17,7 @@ import { useActiveTeam, useSharedAccount } from "./access/SessionContext.ts";
 import { canReadLive } from "../lib/liveAccess.ts";
 import { subjectLinks, type LinkSubject } from "./StageLinks.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
-import { Button, Chip, EmptyState, Highlight, KeyHints, ModalLayer, activeRowClass, cx, rovingIndex, useCopy } from "./ui.tsx";
+import { Button, Chip, EmptyState, Highlight, KeyHints, ModalLayer, SheetGrip, activeRowClass, bottomSheetClass, cx, rovingIndex, sheetHandle, useCopy } from "./ui.tsx";
 
 /** A finished item's plain chip (archived, tree completed, tree closed, paused) beside its other badge. */
 function ClosedBadge({ label, children }: { label: string | null; children?: ReactNode }) {
@@ -217,10 +217,14 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
     <ModalLayer
       label="Command palette"
       onClose={onClose}
-      className="inset-0 flex flex-col bg-surface pt-[var(--inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:inset-auto md:p-0 md:top-[72px] md:left-1/2 md:max-h-[70vh] md:w-[660px] md:-translate-x-1/2 md:overflow-clip md:rounded-panel md:border md:border-line-strong md:shadow-[0_16px_48px_rgba(0,0,0,0.28)]"
+      className={cx(
+        "flex flex-col bg-surface max-lg:top-[calc(var(--inset-top)+0.5rem)] max-lg:pb-[env(safe-area-inset-bottom)] lg:top-[72px] lg:left-1/2 lg:max-h-[70vh] lg:w-[660px] lg:-translate-x-1/2 lg:overflow-clip lg:rounded-panel lg:border lg:border-line-strong lg:shadow-[0_16px_48px_rgba(0,0,0,0.28)]",
+        bottomSheetClass,
+      )}
     >
       <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
-        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
+        <div {...sheetHandle} className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 max-lg:pt-2 lg:h-12">
+          <SheetGrip />
           <span className="text-muted">
             <IconSearch size={14} />
           </span>
@@ -240,7 +244,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
             aria-activedescendant={items[active]?.key}
             className="min-w-0 flex-1 bg-transparent text-input outline-none"
           />
-          <Button variant="ghost" onClick={onClose} className="-mr-2 md:hidden">
+          <Button variant="ghost" onClick={onClose} className="-mr-2 lg:hidden">
             Cancel
           </Button>
         </div>

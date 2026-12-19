@@ -32,7 +32,7 @@ function TeamDrawer({ active, onClose }: { active: ActiveTeam; onClose: () => vo
 
 const triggerLabel = (active: ActiveTeam) => `Team: ${active.team.name}, ${TEAM_ROLE_LABEL[active.team.role]}. Switch team`;
 
-/** Sidebar and phone menu row under the mark: the current team and role; opens the switcher. */
+/** Row under the sidebar mark and atop the phone Projects sheet: the current team and role; opens the switcher. */
 export function SidebarTeamTrigger({ active }: { active: ActiveTeam }) {
   const [open, setOpen] = useState(false);
   return (

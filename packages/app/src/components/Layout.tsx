@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
+import { Link, Outlet, useLocation, useSearchParams } from "react-router";
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
@@ -7,43 +7,22 @@ import { isScopedPath } from "../lib/scope.ts";
 import { useAccountOnly, useActiveTeam } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconBack, IconClose, IconCog, IconDashboard, IconFilter, IconMenu, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
-import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
+import { BackForward, NavHistoryProvider } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
-import { PhoneMenu } from "./PhoneMenu.tsx";
+import { PhoneProjectRow, PhoneSheetFrame, PhoneStrip, PhoneTabs } from "./PhoneShell.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import { useBootRecord } from "./boot/useBootRecord.ts";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
 import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
-import { SettingsMenu } from "./SettingsMenu.tsx";
-import { useStatusAlert } from "./StatusRow.tsx";
+import { MoreSheet, SettingsMenu } from "./SettingsMenu.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
-import { Button, Drawer, IconButton, Kbd, PickerButton, SkeletonBar, SkeletonReveal, cx, rowButtonClass, toneClass } from "./ui.tsx";
-
-/** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
-const TAB_ICON = 24;
-
-const TABS = [
-  { to: "/", label: "Dashboard", icon: <IconDashboard size={TAB_ICON} /> },
-  { to: "/tasks", label: "Tasks", icon: <IconTaskKind size={TAB_ICON} /> },
-  { to: "/trees", label: "Trees", icon: <IconTree size={TAB_ICON} /> },
-  { to: "/schedules", label: "Schedules", icon: <IconSchedules size={TAB_ICON} /> },
-] as const;
-
-/** Phone tab roots: the top bar keeps the burger there instead of Back. */
-const TAB_ROOTS: readonly string[] = TABS.map((t) => t.to);
-
-function tabClass(active: boolean) {
-  return cx(
-    "relative flex flex-col items-center justify-center gap-1 rounded-control text-tab font-medium",
-    active ? "bg-panel text-fg shadow-[inset_0_0_0_1px_var(--line)]" : "text-muted",
-  );
-}
+import { Drawer, IconButton, Kbd, SkeletonBar, SkeletonReveal, cx, rowButtonClass } from "./ui.tsx";
 
 /** Stepped-bars glyph + wordmark; the top step turns Waiting Yellow while anything needs input. */
 function Mark({ needsInput }: { needsInput: number }) {
@@ -170,19 +149,14 @@ function Shell() {
     return () => document.removeEventListener("keydown", onKey);
   }, [booting, newTask]);
 
-  // The phone menu belongs to the history entry it opened on, so any navigation closes it.
-  const [menuAt, setMenuAt] = useState<string | null>(null);
-  const closeMenu = useCallback(() => setMenuAt(null), []);
+  // A sheet on the tabs belongs to the history entry it opened on, so any navigation closes it.
+  const [tabSheet, setTabSheet] = useState<{ kind: "more" | "projects"; at: string } | null>(null);
+  const openSheet = tabSheet?.at === location.key ? tabSheet.kind : null;
+  const closeSheet = useCallback(() => setTabSheet(null), []);
   const dashboardLoad = useDashboardLoad();
+  const tabPage = isScopedPath(location.pathname);
   const scope = useScope();
   useBootRecord("app", teamSwitcher !== null, scope.projectId !== null);
-  const filteredProject = isScopedPath(location.pathname) ? scope.project : null;
-  // The filter is known before its project's name.
-  const scopeLoading = scope.projectId !== null && scope.project === null;
-  const [scopeSheet, setScopeSheet] = useState(false);
-  const canGoBack = useCanGoBack();
-  const showBack = canGoBack && !TAB_ROOTS.includes(location.pathname);
-  const statusAlert = useStatusAlert();
   const { hostHistoryControls } = usePlatform();
   const sidebarId = useId();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -256,71 +230,15 @@ function Shell() {
         <div className="absolute inset-y-0 left-[calc(var(--sidebar-width)-1px)] w-px bg-line" />
       </div>
 
-      <div className="min-w-0 pt-[calc(3.25rem+var(--inset-top))] lg:pt-[var(--edge-band)]">
-      {/* Phone top bar: fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur. */}
-      <header className="fixed inset-x-0 top-0 z-40 flex h-[calc(3.25rem+var(--inset-top))] items-center gap-2 border-b border-line bg-bg pt-[var(--inset-top)] pr-[max(0.875rem,env(safe-area-inset-right))] pl-[max(0.875rem,env(safe-area-inset-left))] lg:hidden">
-        {/* Fixed slot: Back and the burger swap without moving the rest of the bar. Pulled out so the glyph, not its box, meets the page edge. */}
-        <div className="-ml-2.5 flex w-10 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
-          {showBack ? <PhoneBack /> : (
-            <span className="relative flex">
-              <IconButton
-                icon={IconMenu}
-                label={statusAlert === null ? "Menu" : "Menu, a connection needs attention"}
-                aria-haspopup="dialog"
-                onClick={() => setMenuAt(location.key)}
-                className="enabled:text-fg"
-              />
-              {statusAlert === null ? null : (
-                <span aria-hidden className={cx("pointer-events-none absolute top-1 right-1 size-2 bg-(--c)", toneClass(statusAlert))} />
-              )}
-            </span>
-          )}
-        </div>
-        {filteredProject === null ? (
-          <PickerButton
-            mono
-            onClick={() => setScopeSheet(true)}
-            aria-label={`Project: ${scope.project?.title ?? (scopeLoading ? "loading" : "All projects")}`}
-            className="min-w-0"
-          >
-            {scopeLoading || boot?.prerender === true ? (
-              <span {...bootVariant(boot, "scoped")}><SkeletonReveal><SkeletonBar className="h-3 w-24" /></SkeletonReveal></span>
-            ) : null}
-            {scopeLoading ? null : <span {...bootVariant(boot, "all")} className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>}
-          </PickerButton>
-        ) : (
-          <div className="flex min-w-0 items-center rounded-control bg-accent">
-            <Button
-              variant="primary"
-              className="min-w-0 px-2! font-mono focus-visible:-outline-offset-2 focus-visible:outline-on-accent"
-              aria-label={`Project: ${filteredProject.title} only`}
-              onClick={() => setScopeSheet(true)}
-            >
-              <span className="max-[360px]:hidden"><IconFilter /></span>
-              <span className="truncate">{filteredProject.title}</span>
-              <span className="max-[375px]:hidden">only</span>
-            </Button>
-            <Button
-              variant="primary"
-              className="w-control shrink-0 px-0! focus-visible:-outline-offset-2 focus-visible:outline-on-accent"
-              aria-label="Show all projects"
-              onClick={() => scope.setProjectId(null)}
-            >
-              <IconClose />
-            </Button>
-          </div>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-2 [&_button:not(:last-child)]:text-fg max-md:[&_button>svg]:size-[18px]">
-          <NotificationsBell variant="ghost" onOpen={openInbox} />
-          <IconButton onClick={() => setPalette(true)} label="Search" icon={IconSearch} />
-          <IconButton variant="primary" onClick={() => newTask()} label="New task" icon={IconPlus} />
-        </div>
-      </header>
+      <div className="min-w-0 pt-(--phone-strip) lg:pt-[var(--edge-band)]">
+      <PhoneStrip onSearch={() => setPalette(true)} onOpenInbox={openInbox} />
+      <PhoneSheetFrame />
 
       <PullToReload key={location.key} contentRef={contentRef} />
 
       {/* Relative positioning keeps fixed task actions anchored to the viewport during a pull. */}
-      <main ref={contentRef} className="relative top-[var(--pull-offset,0px)] mx-auto w-full max-w-[1240px] px-3 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] transition-[top] duration-180 ease-out data-pulling:transition-none motion-reduce:transition-none md:px-6 md:pt-6 lg:pb-10">
+      <main ref={contentRef} data-sheet className="relative top-[var(--pull-offset,0px)] mx-auto w-full max-w-[1240px] px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] transition-[top] duration-180 ease-out data-pulling:transition-none motion-reduce:transition-none md:px-6 md:pt-6 lg:pb-10">
+        {tabPage ? <PhoneProjectRow onOpen={() => setTabSheet({ kind: "projects", at: location.key })} /> : null}
         <HostBanner />
         <Outlet />
       </main>
@@ -328,43 +246,30 @@ function Shell() {
       {/* A slow start's note where the page title cannot carry it: on phones, and on pages outside the tabs. */}
       {boot === null || boot.note === null ? null : (
         <p className={cx(
-          "fixed bottom-[calc(3.75rem+env(safe-area-inset-bottom))] left-0 z-40 px-3 py-2 font-mono text-detail text-muted md:px-6 lg:bottom-2 lg:left-[var(--sidebar-width)]",
-          TAB_ROOTS.includes(location.pathname) && "lg:hidden",
+          "fixed bottom-(--phone-tabs) left-0 z-40 px-4 py-2 font-mono text-detail text-muted md:px-6 lg:bottom-2 lg:left-[var(--sidebar-width)]",
+          tabPage && "lg:hidden",
         )}>
           <span className="font-bold text-fg">{"//"}</span> {boot.note}
         </p>
       )}
 
-      {/* Phone bottom tabs */}
-      <nav
-        aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(3.75rem+env(safe-area-inset-bottom))] grid-cols-4 gap-0.5 border-t border-line bg-bg pt-1 pr-[calc(0.25rem+env(safe-area-inset-right))] pb-[calc(0.25rem+env(safe-area-inset-bottom))] pl-[calc(0.25rem+env(safe-area-inset-left))] lg:hidden"
-      >
-        {TABS.map((t) => (
-          <NavLink
-            key={t.to}
-            to={t.to}
-            end={t.to === "/"}
-            className={({ isActive }) => tabClass(isActive)}
-          >
-            {t.icon}
-            {t.label}
-            {t.to === "/" && needsInput > 0 ? (
-              <span className="absolute top-1.5 left-[calc(50%+9px)] size-2 bg-need" aria-label={`${needsInput} need input`} />
-            ) : null}
-          </NavLink>
-        ))}
-      </nav>
+      <PhoneTabs
+        needsInput={needsInput}
+        more={openSheet === "more"}
+        onMore={() => setTabSheet(openSheet === "more" ? null : { kind: "more", at: location.key })}
+        raised={openSheet !== null}
+      />
 
       </div>
 
-      {scopeSheet ? (
-        <Drawer title="Projects" onClose={() => setScopeSheet(false)}>
+      {openSheet === "projects" ? (
+        <Drawer title="Projects" aboveTabs onClose={closeSheet}>
+          {teamSwitcher === null ? null : <div className="mb-3"><SidebarTeamTrigger active={teamSwitcher} /></div>}
           {/* Tab pages hide their header below 1024px, so the scoped project's settings link lives here. */}
           {scope.project === null ? null : (
             <Link
               to={`/projects/${scope.project.id}`}
-              onClick={() => setScopeSheet(false)}
+              onClick={closeSheet}
               className={cx(rowButtonClass(), "mb-3 gap-3 rounded-control border border-line text-body")}
             >
               <IconCog size={16} />
@@ -372,20 +277,11 @@ function Shell() {
               <span className="text-muted"><IconStep /></span>
             </Link>
           )}
-          <ProjectNav touch onPick={() => setScopeSheet(false)} />
+          <ProjectNav touch onPick={closeSheet} />
         </Drawer>
       ) : null}
 
-      {menuAt === location.key ? (
-        <PhoneMenu
-          mark={<Mark needsInput={needsInput} />}
-          onClose={closeMenu}
-          onOpenInbox={() => {
-            closeMenu();
-            openInbox();
-          }}
-        />
-      ) : null}
+      {openSheet === "more" ? <MoreSheet onClose={closeSheet} /> : null}
 
       {inbox ? (
         <NotificationsDrawer onClose={() => setInbox(false)} />

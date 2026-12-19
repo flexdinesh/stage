@@ -118,7 +118,7 @@ export function ServerPicker({ onClose }: { onClose: () => void }) {
 
 const UNKNOWN: { tone: ServerTone; note: string } = { tone: "idle", note: "" };
 
-/** Server menu button (sidebar bottom row, its panel above the row; phone top bar) naming the active server (only with more than one saved): pick a server or manage them. */
+/** Server menu button (sidebar bottom row, its panel above the row) naming the active server (only with more than one saved): pick a server or manage them. */
 export function ServerMenu({ className }: { className?: string }) {
   const state = useHostState();
   const switchable = useSwitchable();

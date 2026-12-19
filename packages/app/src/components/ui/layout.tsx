@@ -33,7 +33,7 @@ export function Panel({
 }) {
   const hasHeader = title !== undefined || actions !== undefined || meta !== undefined;
   return (
-    <section className={cx("min-w-0 overflow-clip rounded-panel border border-line bg-surface", (fill || scroll) && "flex flex-col", className)}>
+    <section className={cx("page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface", (fill || scroll) && "flex flex-col", className)}>
       {hasHeader ? <PanelHeader title={title} meta={meta} actions={actions} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
       {collapsed ? null : (
         <div className={cx(!flush && "p-3", fill && "flex flex-1 flex-col", scroll && "min-h-0 overflow-y-auto overscroll-contain")}>{children}</div>
@@ -220,8 +220,8 @@ export function PageHeader({
 }: {
   title: ReactNode;
   /**
-   * A bottom-tab page (Dashboard, Tasks, Trees, Schedules, More): below 1024px the active tab names it and the top bar
-   * picker names the project, so the header takes no space there. The H1 and meta stay for screen readers; actions hide.
+   * A bottom-tab page (Dashboard, Tasks, Trees, Schedules): below 1024px the top strip names it and the sheet's first row
+   * names the project, so the header takes no space there. The H1 and meta stay for screen readers; actions hide.
    */
   tabRoot?: boolean;
   /** Active filter on a list page. Keep the heading fixed and name the project in its summary and history. */

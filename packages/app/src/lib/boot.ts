@@ -1,6 +1,7 @@
 // What the startup screen stands in for before anything about the server or the account is known. Pure, so the
 // pre-React script (packages/app/boot/start.ts) and BootScreen decide alike.
 import { LOGIN_PATH, grantKind } from "./accessPaths.ts";
+import { isScopedPath } from "./scope.ts";
 
 /** Device preference: how the last start settled. Holds layout facts only, never who signed in or to what. */
 export const BOOT_KEY = "stage-boot";
@@ -60,6 +61,13 @@ export function bootPage(pathname: string): BootPage | null {
     case "/projects": return "projects";
     default: return null;
   }
+}
+
+/** The phone top strip a path shows: its own on the tab pages, one shared by the rest. */
+export type BootStrip = `strip:${string}`;
+
+export function bootStrip(pathname: string): BootStrip {
+  return isScopedPath(pathname) ? `strip:${bootNav(pathname) ?? "/"}` : "strip:other";
 }
 
 /** The navigation entry a path belongs to; null for a page without one. */

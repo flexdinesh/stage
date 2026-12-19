@@ -87,9 +87,9 @@ export const IconTool = sharp(WrenchIcon);
 export const IconSchedules = sharp(CalendarClockIcon);
 export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
-/** Phone top bar: opens the menu drawer (the sidebar below 1024px). */
+/** The phone More tab. */
 export const IconMenu = sharp(MenuIcon);
-/** Settings menu trigger (the sidebar's and phone menu's bottom row): a cog. */
+/** Settings menu trigger (the sidebar's bottom row): a cog. */
 export const IconCog = sharp(SettingsIcon);
 export const IconAdmin = sharp(UsersIcon);
 /** Teams v1 instance administration (teams, accounts), distinct from a team's people. */

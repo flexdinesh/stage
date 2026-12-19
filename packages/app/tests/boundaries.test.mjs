@@ -29,14 +29,14 @@ function files(dir) {
   );
 }
 
-/** The design's corners (DESIGN.md, the Three Radii Rule): `rounded` utilities in `text` off the mark, control and panel scale. */
+/** The design's corners (DESIGN.md, the Four Radii Rule): `rounded` utilities in `text` off the mark, control, panel and sheet scale. */
 function offScaleRadii(text) {
   return (text.match(/(?<![\w-])rounded(?:-[\w[\]().%-]+)?/g) ?? []).filter(
-    (name) => !/^rounded-(?:[trblse]{1,2}-)?(?:mark|control|panel|(?:control|panel)-inner|none)$/.test(name),
+    (name) => !/^rounded-(?:[trblse]{1,2}-)?(?:mark|control|panel|sheet|(?:control|panel)-inner|none)$/.test(name),
   );
 }
 
-test("corners take one of the three radii", () => {
+test("corners take one of the four radii", () => {
   assert.deepEqual(offScaleRadii('"md:rounded-panel rounded-l-control-inner rounded-l-none"'), []);
   assert.deepEqual(offScaleRadii('"rounded md:rounded-lg rounded-[5px] rounded-t-full"'), ["rounded", "rounded-lg", "rounded-[5px]", "rounded-t-full"]);
   const found = files(src).flatMap((file) =>

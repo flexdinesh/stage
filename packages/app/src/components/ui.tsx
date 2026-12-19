@@ -11,5 +11,6 @@ export * from "./ui/layout.tsx";
 export * from "./ui/list.tsx";
 export * from "./ui/loading.tsx";
 export * from "./ui/overlay.tsx";
+export * from "./ui/sheet.tsx";
 export * from "./ui/text.tsx";
 export * from "./ui/tone.tsx";

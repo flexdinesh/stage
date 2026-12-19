@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { IconCheck, IconClose } from "../icons.tsx";
 import { IconButton } from "./button.tsx";
 import { cx } from "./cx.ts";
+import { SheetGrip, bottomSheetClass, sheetHandle, useSheetDrag } from "./sheet.tsx";
 import { Kbd } from "./tone.tsx";
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -159,24 +160,36 @@ export function useModal(panel: RefObject<HTMLElement | null>, onClose: () => vo
 
 // ---- Modal layer ----
 
-/** A modal dialog over a scrim (portal to body). Style and place the panel with `className`. */
+/**
+ * A modal dialog over a scrim (portal to body). Style and place the panel with `className`. `aboveTabs` leaves the
+ * phone's bottom tabs usable: Layout raises them over the scrim while it is open.
+ */
 export function ModalLayer({
   label,
   onClose,
+  aboveTabs = false,
   className,
   children,
 }: {
   label: string;
   onClose: () => void;
+  aboveTabs?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useModal(panel, onClose);
+  useSheetDrag(panel, onClose);
   return createPortal(
-    <div className="fixed inset-0 z-50">
+    <div className={cx("fixed inset-0", aboveTabs ? "z-[46]" : "z-50")}>
       <div className="absolute inset-0 bg-scrim" onClick={onClose} />
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={label} className={cx("absolute", className)}>
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className={cx("absolute max-lg:transition-[translate] max-lg:duration-180 max-lg:ease-out data-dragging:transition-none motion-reduce:transition-none", className)}
+      >
         {children}
       </div>
     </div>,
@@ -184,13 +197,17 @@ export function ModalLayer({
   );
 }
 
-/** Side drawer (laptop) / full-screen sheet (phone). Esc closes, focus is trapped and restored. */
+/**
+ * Side drawer (laptop) / bottom sheet (below 1024px), which a drag down also closes. `wide` forms take the sheet's full
+ * height; `aboveTabs` stands the sheet on the bottom tabs. Esc closes, focus is trapped and restored.
+ */
 export function Drawer({
   title,
   heading,
   headerActions,
   onClose,
   wide = false,
+  aboveTabs = false,
   footer,
   children,
 }: {
@@ -201,6 +218,7 @@ export function Drawer({
   headerActions?: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  aboveTabs?: boolean;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -208,29 +226,33 @@ export function Drawer({
     <ModalLayer
       label={title}
       onClose={onClose}
+      aboveTabs={aboveTabs}
       className={cx(
-        "inset-0 flex flex-col bg-bg md:inset-y-0 md:right-0 md:left-auto md:w-full md:border-l md:border-line-strong",
-        wide ? "md:max-w-[680px]" : "md:max-w-[580px]",
+        "flex flex-col bg-bg lg:inset-y-0 lg:right-0 lg:w-full lg:border-l lg:border-line-strong",
+        bottomSheetClass,
+        wide ? "max-lg:top-[calc(var(--inset-top)+0.5rem)] lg:max-w-[680px]" : "lg:max-w-[580px]",
+        aboveTabs && "max-lg:bottom-(--phone-tabs)! max-lg:max-h-[calc(100dvh-var(--phone-strip)-var(--phone-tabs))]! max-lg:rounded-b-sheet max-lg:border-b!",
       )}
     >
-      <div className="flex h-[calc(3.25rem+var(--inset-top))] shrink-0 items-center gap-3 border-b border-line pt-[var(--inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] md:h-12 md:pt-0 md:pr-4 md:pl-4">
-        <h2 className={cx("text-title font-semibold", headerActions != null && "shrink-0")}>{heading ?? title}</h2>
+      <div {...sheetHandle} className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 max-lg:pt-2 lg:h-12">
+        <SheetGrip />
+        <h2 className={cx("text-title font-semibold", headerActions == null ? "min-w-0 truncate" : "shrink-0")}>{heading ?? title}</h2>
         {headerActions}
         <div className="ml-auto flex items-center gap-3">
-          <Kbd className="max-md:hidden">Esc</Kbd>
+          <Kbd className="max-lg:hidden">Esc</Kbd>
           <IconButton label="Close" icon={IconClose} small onClick={onClose} title="" />
         </div>
       </div>
       <div
         className={cx(
-          "min-h-0 flex-1 overflow-y-auto p-4 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pl-[max(1rem,env(safe-area-inset-left))]",
-          footer === undefined && "pb-[calc(1rem+env(safe-area-inset-bottom))]",
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4",
+          footer === undefined && !aboveTabs && "pb-[calc(1rem+env(safe-area-inset-bottom))]",
         )}
       >
         {children}
       </div>
       {footer === undefined ? null : (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pl-[max(1rem,env(safe-area-inset-left))]">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           {footer}
         </div>
       )}
