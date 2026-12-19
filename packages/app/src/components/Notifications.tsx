@@ -258,14 +258,14 @@ export function useMarkNotificationGroupsRead() {
 
 // ---- Bell ----
 
-export function NotificationsBell({ onOpen }: { onOpen: () => void }) {
+export function NotificationsBell({ onOpen, variant = "secondary" }: { onOpen: () => void; variant?: "secondary" | "ghost" }) {
   const data = useNotifications().data;
   const unread = data?.unread ?? 0;
   const urgent = data?.notifications.some((n) => n.readAt === null && stillWaiting(n)) ?? false;
   const label = unread === 0 ? "Notifications" : `Notifications, ${unread} ${unread === 1 ? "task" : "tasks"} with updates`;
   return (
     <Button
-      variant="secondary"
+      variant={variant}
       onClick={onOpen}
       title={label}
       aria-label={label}
@@ -345,7 +345,7 @@ export function NotificationToasts({ onOpenInbox }: { onOpenInbox: () => void })
             setToasts([]);
             onOpenInbox();
           }}
-          className="toast-in pointer-events-auto border border-line-strong bg-surface px-3 py-2 text-left font-mono text-meta text-muted transition-colors duration-150 hover:bg-panel hover:text-fg"
+          className="toast-in pointer-events-auto rounded-control border border-line-strong bg-surface px-3 py-2 text-left font-mono text-meta text-muted transition-colors duration-150 hover:bg-panel hover:text-fg"
         >
           +{hidden} more · open notifications
         </button>
@@ -422,7 +422,7 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
       className={cx(
-        "toast-in pointer-events-auto flex flex-col gap-1 border border-line-strong bg-surface py-2 pr-3",
+        "toast-in pointer-events-auto flex flex-col gap-1 rounded-panel border border-line-strong bg-surface py-2 pr-3",
         sticky ? cx(needEdgeClass(true), "pl-[11px]") : "pl-3",
       )}
     >
@@ -610,7 +610,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="flex flex-col gap-2">
             {groupByDay(rows).map((g) => (
-              <section key={g.label} className="border border-line">
+              <section key={g.label} className="overflow-clip rounded-panel border border-line">
                 <PanelHeader as="h3" title={g.label} meta={<span className="tabular">{g.items.length}</span>} />
                 <RowList>
                   {g.items.map(({ group: n, unread }) => (
@@ -855,7 +855,7 @@ function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
   const [only] = names;
   const title = names.size === 1 && only !== undefined ? `Waiting in ${only}` : "Waiting outside Stage";
   return (
-    <section className="border border-line">
+    <section className="overflow-clip rounded-panel border border-line">
       <PanelHeader
         as="h3"
         ruled={open}

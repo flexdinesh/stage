@@ -67,7 +67,7 @@ export function CopyButton({
 /** A remedy command in a Bench Gray mono box with Copy. */
 export function CommandBox({ command }: { command: string }) {
   return (
-    <div className="flex items-start gap-2 border border-line bg-panel px-3 py-2">
+    <div className="flex items-start gap-2 rounded-control border border-line bg-panel px-3 py-2">
       <code className="min-w-0 flex-1 font-mono text-detail wrap-anywhere text-fg">{command}</code>
       <CopyButton text={command} label="Copy" />
     </div>
@@ -96,7 +96,7 @@ export function CommandTabs({ label, tabs }: { label: string; tabs: readonly { i
     list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
   };
   return (
-    <div className="min-w-0 border border-line bg-panel">
+    <div className="min-w-0 overflow-clip rounded-control border border-line bg-panel">
       <div className="flex items-center border-b border-line bg-surface">
         <div ref={list} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 self-stretch overflow-x-auto [scrollbar-width:none]">
           {tabs.map((t, i) => {

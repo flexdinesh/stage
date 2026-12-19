@@ -494,7 +494,7 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
   const targetId = useTargetConnection();
   if (previous.length === 0) return null;
   return (
-    <details className="border border-line bg-surface" open={previous.some((c) => c.id === targetId) || undefined}>
+    <details className="overflow-clip rounded-panel border border-line bg-surface" open={previous.some((c) => c.id === targetId) || undefined}>
       <summary className="cursor-pointer bg-panel px-3 py-2 text-ui font-medium">Previous connections ({previous.length})</summary>
       <RowList label="Previous connections" className="border-t border-line">
         {previous.map((connection) => {

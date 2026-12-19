@@ -73,7 +73,7 @@ export function AddExistingTaskDrawer({ tree, after, onClose }: { tree: TreeDeta
           )}
         </Field>
         <QueryState isPending={tasks.isPending} error={tasks.error} hasData={tasks.data !== undefined}>
-          <div role="radiogroup" aria-label="Task" className="border border-line">
+          <div role="radiogroup" aria-label="Task" className="overflow-clip rounded-panel border border-line">
             {results.length === 0 ? (
               <EmptyState inset>No task matches. Tasks already in this tree are not listed.</EmptyState>
             ) : (

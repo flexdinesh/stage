@@ -109,7 +109,7 @@ export function PathBrowser({ id, connectionId, value, onPick, onClose }: {
 
   return (
     <div id={id} role="group" aria-labelledby={headingId} onKeyDown={onKeyDown}
-      className="flex min-w-0 flex-col border border-line-strong bg-surface">
+      className="flex min-w-0 flex-col overflow-clip rounded-control border border-line-strong bg-surface">
       <div className="flex min-w-0 items-center gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
         <h3 id={headingId} className="sr-only">Browse folders</h3>
         <span className="min-w-0 flex-1 font-mono text-meta wrap-anywhere" title={current}>

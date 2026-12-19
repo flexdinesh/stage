@@ -170,5 +170,5 @@ export function BackForward() {
 
 /** Phone top bar Back; long-press lists the pages behind. */
 export function PhoneBack() {
-  return <NavArrow dir="back" variant="secondary" />;
+  return <NavArrow dir="back" variant="ghost" className="enabled:text-fg" />;
 }

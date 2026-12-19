@@ -67,11 +67,11 @@ function FullBriefDrawer({ heading, brief, onClose, children }: { heading: strin
             {text.data === undefined ? <Button disabled>Copy full brief</Button> : <CopyButton text={text.data} label="Copy full brief" icon={IconCopy} small={false} />}
           </div>
           {text.data !== undefined ? (
-            <pre className="max-h-[60vh] overflow-auto border border-line bg-panel px-3 py-2 font-mono text-detail whitespace-pre-wrap break-words text-fg">{text.data}</pre>
+            <pre className="max-h-[60vh] overflow-auto rounded-control border border-line bg-panel px-3 py-2 font-mono text-detail whitespace-pre-wrap break-words text-fg">{text.data}</pre>
           ) : text.error !== null ? (
             <ErrorText error={text.error} />
           ) : (
-            <div aria-busy="true" aria-label="Loading brief" className="flex flex-col gap-2 border border-line bg-panel px-3 py-2.5">
+            <div aria-busy="true" aria-label="Loading brief" className="flex flex-col gap-2 rounded-control border border-line bg-panel px-3 py-2.5">
               <SkeletonBar className="h-3 w-3/4" />
               <SkeletonBar className="h-3 w-full" />
               <SkeletonBar className="h-3 w-2/3" />

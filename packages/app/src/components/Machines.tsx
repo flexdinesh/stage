@@ -32,7 +32,7 @@ export function MachinePanels() {
       <QueryState isPending={machines.isPending} error={machines.error} hasData={machines.data !== undefined}>
         {machines.machines.length === 0 ? (
           // Teams v1 only: a personal or pre-Teams server always lists its own machine.
-          <EmptyState className="border border-line bg-surface px-3 py-3">
+          <EmptyState className="rounded-panel border border-line bg-surface px-3 py-3">
             No machines you can use{team === null ? "" : ` in ${team}`}. Add one, or ask a teammate to share theirs.
           </EmptyState>
         ) : (
@@ -66,7 +66,7 @@ function MachineAccessLine({ machine }: { machine: Machine }) {
  */
 function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
   return (
-    <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
+    <section aria-label={m.label} className="min-w-0 overflow-clip rounded-panel border border-line bg-surface">
       <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} look={m} /></h2>
@@ -199,7 +199,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
     setMode("remove");
   };
   return (
-    <section aria-label={m.label} className="min-w-0 border border-line bg-surface">
+    <section aria-label={m.label} className="min-w-0 overflow-clip rounded-panel border border-line bg-surface">
       <div className="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
         {mode === "rename" ? (
           <RenameForm machine={m} onDone={() => setMode("view")} />
@@ -711,7 +711,7 @@ function PairingView({
   const [showLink, setShowLink] = useState(false);
   return (
     <div className="flex flex-col gap-4">
-      <div className="border border-line">
+      <div className="overflow-clip rounded-control border border-line">
         <Steps label="Pairing">
           <Step
             label="link"

@@ -15,7 +15,7 @@ test("project filtering stays on list pages and excludes individual items and se
   for (const path of ["/", "/tasks", "/trees", "/schedules", "/tasks/"]) {
     assert.equal(isScopedPath(path), true, path);
   }
-  for (const path of ["/tasks/1", "/trees/2", "/schedules/3", "/projects/4", "/settings", "/more"]) {
+  for (const path of ["/tasks/1", "/trees/2", "/schedules/3", "/projects/4", "/settings"]) {
     assert.equal(isScopedPath(path), false, path);
   }
 });

@@ -37,8 +37,8 @@ test("a page marks the navigation entry it belongs to", () => {
   assert.equal(bootNav("/"), "/");
   assert.equal(bootNav("/tasks/12"), "/tasks");
   assert.equal(bootNav("/trees"), "/trees");
-  assert.equal(bootNav("/settings/connections"), "/more");
-  assert.equal(bootNav("/projects"), "/more");
+  assert.equal(bootNav("/settings/connections"), null);
+  assert.equal(bootNav("/projects"), null);
 });
 
 test("only a view still being read keeps the startup skeleton: a person's own choice never hides behind it", () => {

@@ -41,8 +41,15 @@ export const rowLiftClass = "relative z-[2]";
  */
 export const rowTipClass = "pointer-fine:relative pointer-fine:z-[2]";
 
-/** A ruled row's box: hairline under every row but the last, 12px sides, the row-padding token top and bottom. */
-export const rowClass = "border-b border-line px-3 py-row last:border-b-0";
+/**
+ * The hairline under every row but the last, stopping 12px short of the panel's edges. It is drawn over a transparent
+ * border, so a row's own fill (hover, selection) never covers it.
+ */
+export const rowRuleClass =
+  "relative border-b border-transparent last:border-b-0 not-last:before:pointer-events-none not-last:before:absolute not-last:before:inset-x-3 not-last:before:-bottom-px not-last:before:h-px not-last:before:bg-line";
+
+/** A ruled row's box: the row rule, 12px sides, the row-padding token top and bottom. */
+export const rowClass = `${rowRuleClass} px-3 py-row`;
 
 /** A ruled list inside a flush Panel (or a bordered box). Children are `Row`s or `<li>`s holding a row component. */
 export function RowList({ label, className, children }: { label?: string; className?: string; children: ReactNode }) {
@@ -62,7 +69,7 @@ export function Row({
   ...rest
 }: Omit<ComponentProps<"li">, "className"> & { need?: boolean; bare?: boolean; className?: string }) {
   return (
-    <li className={cx(bare ? "border-b border-line last:border-b-0" : rowClass, need && needEdgeClass(true), className)} {...rest}>
+    <li className={cx(bare ? rowRuleClass : rowClass, need && needEdgeClass(true), className)} {...rest}>
       {children}
     </li>
   );
@@ -74,7 +81,7 @@ export function Row({
  */
 export function rowButtonClass(selected = false): string {
   return cx(
-    "flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 hover:bg-panel disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent md:min-h-control",
+    "flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 hover:bg-panel focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent md:min-h-control",
     selected && activeRowClass,
   );
 }

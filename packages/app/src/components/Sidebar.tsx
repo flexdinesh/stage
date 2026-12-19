@@ -13,7 +13,7 @@ import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import {
-  DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, activeRowClass, cx, iconButtonClass, useMenu,
+  DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, cx, iconButtonClass, useMenu,
 } from "./ui.tsx";
 
 /** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
@@ -35,14 +35,14 @@ export function useDashboardLoad(): ProjectLoad {
   return dashboardLoad(dashboardGroups(tasks.data.tasks, trees.data.trees, since, NO_LINGER));
 }
 
-/** Sidebar nav row style: the active row box when current (`fill` false: the row's parent paints it). */
+/** Sidebar nav row style: a Bench Gray fill when current (`fill` false: the row's parent paints it). */
 export function navRowClass(active: boolean, touch = false, fill = true): string {
   return cx(
-    "flex w-full min-w-0 items-center gap-2.5 px-2.5 text-left text-ui",
+    "flex w-full min-w-0 items-center gap-2.5 rounded-control px-2.5 text-left text-ui",
     fill && "transition-colors duration-150",
     touch ? "min-h-11" : "min-h-8",
     active ? "font-medium text-fg" : "text-muted hover:text-fg",
-    fill && (active ? activeRowClass : "hover:bg-panel"),
+    fill && (active ? "bg-panel" : "hover:bg-panel"),
   );
 }
 
@@ -74,13 +74,6 @@ export function LoadCount({ load }: { load: ProjectLoad }) {
     </Meta>
   );
 }
-
-/**
- * The active row box drawn on an overlay above the row's children, so a filled control at the edge (the `…` menu's
- * hover, rename's Save and Cancel) never paints over the box.
- */
-const activeProjectRowClass =
-  "bg-panel after:pointer-events-none after:absolute after:inset-0 after:shadow-[inset_0_0_0_1px_var(--line-strong)]";
 
 /** Where a project row's meta line puts it: its machines and duplicate hint; null while they load. */
 type ProjectPlace = { machines: MachineNames; hint: DuplicateHint | undefined } | null;
@@ -123,9 +116,9 @@ function ProjectItem({
   return (
     <li
       className={cx(
-        "group/project relative flex items-stretch",
+        "group/project relative flex items-stretch rounded-control",
         touch ? "min-h-14" : "min-h-12",
-        selected ? (editing === undefined ? "bg-accent" : activeProjectRowClass) : "hover:bg-panel",
+        selected ? (editing === undefined ? "bg-accent" : "bg-panel") : "hover:bg-panel",
       )}
     >
       {editing ?? (
@@ -304,7 +297,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
       onClick={() => pick(null)}
       className={cx(
         navRowClass(true, touch, false),
-        scoped ? "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-panel" : activeRowClass,
+        scoped ? "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-panel" : "bg-panel",
       )}
     >
       {scoped ? <><IconUndo /> Show all projects</> : <>All projects <LoadCount load={totalLoad(loads.values())} /></>}
@@ -367,9 +360,9 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
 }
 
 /** A main view in the sidebar: icon, label and an optional count, its right edge on the project rows' counts. */
-export function SideLink({ to, icon, label, count }: { to: string; icon: ReactNode; label: string; count?: ReactNode }) {
+export function SideLink({ to, icon, label, count, touch = false }: { to: string; icon: ReactNode; label: string; count?: ReactNode; touch?: boolean }) {
   return (
-    <NavLink to={to} end={to === "/"} className={({ isActive }) => navRowClass(isActive)}>
+    <NavLink to={to} end={to === "/"} className={({ isActive }) => navRowClass(isActive, touch)}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count === undefined ? null : <span className="flex shrink-0">{count}</span>}

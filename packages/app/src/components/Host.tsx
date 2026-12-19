@@ -81,7 +81,7 @@ function Remedy({ state }: { state: HostState }) {
     <div className="flex flex-col gap-3">
       {state.fix === "" ? null : <Alert tone="bad">{state.fix}</Alert>}
       {hasProblems ? (
-        <RowList className="border border-line">
+        <RowList className="overflow-clip rounded-panel border border-line">
           {state.problems.map((p) => (
             <Row key={p.code} className="flex flex-col gap-0.5">
               <span className="text-small text-fg">{p.message}</span>
@@ -122,7 +122,7 @@ function Diagnostics({ host, logTail }: { host: HostServices; logTail: string[] 
             </Panel>
           ) : null}
           {logTail.length === 0 && report.data !== undefined ? (
-            <pre className="max-h-72 overflow-auto border border-line bg-panel px-3 py-2 font-mono text-meta leading-relaxed whitespace-pre-wrap text-fg">
+            <pre className="max-h-72 overflow-auto rounded-control border border-line bg-panel px-3 py-2 font-mono text-meta leading-relaxed whitespace-pre-wrap text-fg">
               {report.data}
             </pre>
           ) : null}

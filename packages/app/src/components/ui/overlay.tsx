@@ -17,7 +17,7 @@ import { Kbd } from "./tone.tsx";
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** A floating surface's box (menus, popovers, listboxes): flat Paper with a Strong Hairline, never a shadow. */
-export const surfaceClass = "border border-line-strong bg-surface text-fg";
+export const surfaceClass = "rounded-panel border border-line-strong bg-surface text-fg";
 
 // ---- Focus and dismissal ----
 
@@ -291,7 +291,7 @@ export function PopoverPanel({
 }) {
   if (!popover.open) return null;
   return (
-    <div id={popover.panelId} aria-label={label} className={cx("z-50", surfaceClass, className)}>
+    <div id={popover.panelId} aria-label={label} className={cx("z-50 overflow-clip", surfaceClass, className)}>
       {children}
     </div>
   );

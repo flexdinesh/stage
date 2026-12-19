@@ -106,7 +106,7 @@ export function ServerPicker({ onClose }: { onClose: () => void }) {
     <Drawer title="Switch server" onClose={onClose}>
       <div className="flex flex-col gap-3">
         {servers === null ? null : (
-          <div className="border border-line">
+          <div className="overflow-clip rounded-panel border border-line">
             <ServerChoices servers={servers} state={state} onPick={pick} />
           </div>
         )}

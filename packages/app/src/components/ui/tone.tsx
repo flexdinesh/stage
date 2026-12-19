@@ -19,7 +19,7 @@ const TONE_CLASS: Record<ChipTone, string> = {
 
 export const toneClass = (t: ChipTone) => TONE_CLASS[t];
 
-/** Tinted-border chip; `dot` adds the square state marker, `live` makes it breathe (work running now, see `isLive`). */
+/** Tinted chip; `dot` adds the square state marker, `live` makes it breathe (work running now, see `isLive`). */
 export function Chip({
   tone = "plain",
   dot = false,
@@ -60,7 +60,7 @@ export function CornerBadge({ count, tone = "plain" }: { count: number; tone?: "
 
 export function Kbd({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <kbd className={cx("border border-line bg-panel px-1 font-mono text-label leading-4 text-muted", className)}>
+    <kbd className={cx("rounded-mark border border-line bg-panel px-1 font-mono text-label leading-4 text-muted", className)}>
       {children}
     </kbd>
   );

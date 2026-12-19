@@ -3,7 +3,7 @@ import { IconCheck } from "../icons.tsx";
 import { cx } from "./cx.ts";
 
 const inputBase =
-  "border border-line-strong bg-surface px-2.5 text-input text-fg transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_1px_var(--accent)] focus:outline-none disabled:opacity-55";
+  "rounded-control border border-line-strong bg-surface px-2.5 text-input text-fg transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_1px_var(--accent)] focus:outline-none disabled:opacity-55";
 export const inputClass = `h-control ${inputBase}`;
 
 /** `small` takes the small control height (an inline edit in a row). */
@@ -25,13 +25,13 @@ export function controlClass(small: boolean): string {
   return small ? `h-control-sm py-0 text-input-sm ${inputBase}` : inputClass;
 }
 
-/** Square checkbox: native input (keyboard, forms, a11y) with an Ink fill and authored check. */
+/** Checkbox: native input (keyboard, forms, a11y) with an Ink fill and authored check. */
 export function Checkbox({ className, ...rest }: Omit<ComponentProps<"input">, "type">) {
   return (
     <span className={cx("relative inline-flex size-4 shrink-0", className)}>
       <input
         type="checkbox"
-        className="peer size-4 cursor-pointer appearance-none border border-line-strong bg-surface transition-colors duration-150 checked:border-accent checked:bg-accent focus-visible:shadow-[0_0_0_1px_var(--surface),0_0_0_2px_var(--accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
+        className="peer size-4 cursor-pointer appearance-none rounded-mark border border-line-strong bg-surface transition-colors duration-150 checked:border-accent checked:bg-accent focus-visible:shadow-[0_0_0_1px_var(--surface),0_0_0_2px_var(--accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
         {...rest}
       />
       <span className="pointer-events-none absolute inset-0 hidden items-center justify-center text-on-accent peer-checked:flex">
@@ -41,13 +41,13 @@ export function Checkbox({ className, ...rest }: Omit<ComponentProps<"input">, "
   );
 }
 
-/** Square radio (Zero Radius Rule: never a circle): native input with an Ink square when checked. */
+/** Radio, squared like the checkbox (never a circle): native input with an Ink square when checked. */
 export function Radio({ className, ...rest }: Omit<ComponentProps<"input">, "type">) {
   return (
     <span className={cx("relative inline-flex size-4 shrink-0", className)}>
       <input
         type="radio"
-        className="peer size-4 cursor-pointer appearance-none border border-line-strong bg-surface transition-colors duration-150 checked:border-accent focus-visible:shadow-[0_0_0_1px_var(--surface),0_0_0_2px_var(--accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
+        className="peer size-4 cursor-pointer appearance-none rounded-mark border border-line-strong bg-surface transition-colors duration-150 checked:border-accent focus-visible:shadow-[0_0_0_1px_var(--surface),0_0_0_2px_var(--accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55"
         {...rest}
       />
       <span className="pointer-events-none absolute inset-[4px] hidden bg-accent peer-checked:block" />
@@ -140,7 +140,7 @@ export function ChoiceRow({
     <label
       className={cx(
         "flex min-h-11 cursor-pointer items-center gap-2.5 py-1 transition-colors duration-150 hover:bg-panel md:min-h-8",
-        inset ? "px-3" : "-mx-1.5 px-1.5",
+        inset ? "px-3" : "-mx-1.5 rounded-control px-1.5",
         className,
       )}
     >
@@ -168,7 +168,7 @@ export function ChoiceList<T extends string>({
 }) {
   const name = useId();
   return (
-    <fieldset className="min-w-0 border border-line">
+    <fieldset className="min-w-0 overflow-clip rounded-control border border-line">
       <legend className="sr-only">{label}</legend>
       {options.map((o, i) => (
         <div key={o.value} className={cx(i > 0 && "border-t border-line")}>
@@ -218,7 +218,7 @@ export function Segmented<T extends string>({
       role="group"
       aria-label={label}
       className={cx(
-        "max-w-full border border-line-strong bg-surface",
+        "max-w-full rounded-control border border-line-strong bg-surface",
         fill ? "flex w-full md:inline-flex md:w-auto" : "inline-flex flex-wrap",
       )}
     >
@@ -239,7 +239,7 @@ export function Segmented<T extends string>({
           onFocus={onPreview === undefined ? undefined : () => preview(o.value)}
           onBlur={onPreview === undefined ? undefined : unpreview}
           className={cx(
-            "border-r border-line-strong font-mono whitespace-nowrap transition-colors duration-150 last:border-r-0",
+            "border-r border-line-strong font-mono whitespace-nowrap transition-colors duration-150 first:rounded-l-control-inner last:rounded-r-control-inner last:border-r-0",
             // The group's 1px border on each side brings it to control height.
             small ? "h-control-sm px-2.5 text-meta-sm md:px-2" : "hit-y h-[calc(var(--control-h)-2px)] px-3 text-detail md:px-2.5",
             fill && "min-w-0 flex-1 max-md:px-1 md:flex-none",
@@ -265,7 +265,7 @@ export function Segmented<T extends string>({
 }
 
 /**
- * Square color swatches, one pick (an app icon's tile color). Each swatch fills with its color and shows a check in
+ * Color swatches, one pick (an app icon's tile color). Each swatch fills with its color and shows a check in
  * its own foreground when picked, so the choice never rests on color alone; `name` is its accessible name and title.
  */
 export function SwatchPicker({
@@ -295,12 +295,12 @@ export function SwatchPicker({
             disabled={disabled || o.disabled === true}
             onClick={() => onChange(o.value)}
             className={cx(
-              "hit-xy flex size-control items-center justify-center border p-[3px] transition-colors duration-150",
+              "hit-xy flex size-control items-center justify-center rounded-control border p-[3px] transition-colors duration-150",
               "disabled:cursor-not-allowed disabled:opacity-35",
               picked ? "border-accent" : "border-line-strong enabled:hover:border-fg",
             )}
           >
-            <span className="flex size-full items-center justify-center shadow-[inset_0_0_0_1px_var(--line)]" style={{ background: o.fill, color: o.fg }}>
+            <span className="flex size-full items-center justify-center rounded-mark shadow-[inset_0_0_0_1px_var(--line)]" style={{ background: o.fill, color: o.fg }}>
               {picked ? <IconCheck size={14} /> : null}
             </span>
           </button>

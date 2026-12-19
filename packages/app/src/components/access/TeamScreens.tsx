@@ -9,7 +9,7 @@ import { BOOT_KEY, formatBoot } from "../../lib/boot.ts";
 import { useApi, usePlatform } from "../../platform/context.tsx";
 import { IconArrowRight } from "../icons.tsx";
 import { useBootRecord } from "../boot/useBootRecord.ts";
-import { Alert, Button, Muted, RowButton } from "../ui.tsx";
+import { Alert, Button, Muted, RowButton, rowRuleClass } from "../ui.tsx";
 import { AccessFrame, FormProblem } from "./AccessScreens.tsx";
 
 /** One ruled list of memberships: name, role, and the current team marked in words. */
@@ -20,11 +20,11 @@ export function TeamList({ teams, current, onPick, label = "Teams" }: {
   label?: string;
 }) {
   return (
-    <ul aria-label={label} className="flex flex-col border border-line bg-surface">
+    <ul aria-label={label} className="flex flex-col overflow-clip rounded-panel border border-line bg-surface">
       {teams.map((team) => {
         const selected = team.id === current;
         return (
-          <li key={team.id} className="border-b border-line last:border-b-0">
+          <li key={team.id} className={rowRuleClass}>
             <RowButton
               selected={selected}
               aria-current={selected ? "true" : undefined}

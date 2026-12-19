@@ -66,7 +66,7 @@ export function NotifyAskCard() {
   if (variant === null) return null;
   const error = errorText(enable.error);
   return (
-    <div role="group" aria-label="Notifications for this device" className="toast-in pointer-events-auto flex flex-col gap-1 border border-line-strong bg-surface px-3 py-2">
+    <div role="group" aria-label="Notifications for this device" className="toast-in pointer-events-auto flex flex-col gap-1 rounded-panel border border-line-strong bg-surface px-3 py-2">
       <p className="text-body font-medium">{variant === "enable" ? "Get notified when a task needs input" : "Add Stage to your Home Screen to get notified"}</p>
       <Meta>
         {variant === "enable"

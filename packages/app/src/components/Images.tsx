@@ -189,7 +189,7 @@ export function ImageDropzone({
       >
         {children}
         {dragging ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center border border-dashed border-accent bg-surface/90 font-mono text-detail text-fg">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-control border border-dashed border-accent bg-surface/90 font-mono text-detail text-fg">
             {full ? `${MAX_IMAGES} images max` : "Drop images to attach"}
           </div>
         ) : null}
@@ -203,7 +203,7 @@ export function ImageDropzone({
                 alt={it.name}
                 title={it.error ?? it.name}
                 className={cx(
-                  "size-14 border bg-panel object-cover",
+                  "size-14 rounded-mark border bg-panel object-cover",
                   it.error === null ? "border-line-strong" : "border-bad",
                   it.attachment === null && "opacity-60",
                 )}
@@ -268,7 +268,7 @@ export function ImageStrip({ attachments, label = "Images" }: { attachments: rea
       {attachments.map((a) => (
         <li key={a.id}>
           <a href={api.attachmentUrl(a.id)} target="_blank" rel="noreferrer" title={a.name} className="block hover:opacity-85">
-            <img src={api.attachmentUrl(a.id)} alt={a.name} loading="lazy" className="size-14 border border-line-strong bg-panel object-cover" />
+            <img src={api.attachmentUrl(a.id)} alt={a.name} loading="lazy" className="size-14 rounded-mark border border-line-strong bg-panel object-cover" />
           </a>
         </li>
       ))}

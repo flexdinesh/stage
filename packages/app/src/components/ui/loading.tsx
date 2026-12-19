@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cx } from "./cx.ts";
 import { ErrorText, Muted } from "./feedback.tsx";
+import { rowRuleClass } from "./list.tsx";
 import { queryStateView } from "../../lib/queryState.ts";
 import { REVEAL_MS, skeletonClock } from "../../lib/skeletonClock.ts";
 
@@ -36,12 +37,12 @@ function useReveal() {
 const pulsePhase = () => prerendering ? undefined : { animationDelay: `${-(performance.now() % PULSE_MS)}ms` };
 
 /**
- * One square placeholder bar. Size it with `className` (height, width); `onPanel` darkens it for Bench Gray
+ * One placeholder bar. Size it with `className` (height, width); `onPanel` darkens it for Bench Gray
  * grounds (panel header bars). Pulses unless the visitor asks for reduced motion.
  */
 export function SkeletonBar({ className, onPanel = false }: { className?: string; onPanel?: boolean }) {
   const [phase] = useState(pulsePhase);
-  return <span aria-hidden style={phase} className={cx("block shrink-0 motion-safe:animate-pulse", onPanel ? "bg-line" : "bg-panel", className)} />;
+  return <span aria-hidden style={phase} className={cx("block shrink-0 rounded-mark motion-safe:animate-pulse", onPanel ? "bg-line" : "bg-panel", className)} />;
 }
 
 /**
@@ -81,7 +82,7 @@ export function SkeletonRows({ rows = 3, label = "Loading" }: { rows?: number; l
   return (
     <Skeleton label={label}>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-10 items-center border-b border-line px-3 last:border-b-0">
+        <div key={i} className={cx(rowRuleClass, "flex h-10 items-center px-3")}>
           <SkeletonBar className={cx("h-3.5", widths[i % widths.length])} />
         </div>
       ))}

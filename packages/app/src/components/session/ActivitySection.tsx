@@ -53,7 +53,7 @@ export function ActivitySection({
               <ul className="flex flex-col gap-1.5">
                 {activity.plan.map((step, index) => (
                   <li key={`${index}:${step.text}`} className="flex items-start gap-2 text-small">
-                    <span className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center border border-line-strong">
+                    <span className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-mark border border-line-strong">
                       {step.status === "done" ? <IconCheck size={12} /> : step.status === "in_progress" ? <Marker tone="run" /> : null}
                     </span>
                     <span className="sr-only">{step.status.replaceAll("_", " ")}. </span>

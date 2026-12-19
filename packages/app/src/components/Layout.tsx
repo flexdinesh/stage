@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Link, NavLink, Outlet, matchPath, useLocation, useSearchParams } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
 import { isScopedPath } from "../lib/scope.ts";
-import { moreDestinations } from "./destinations.ts";
-import { useAccountOnly, useActiveTeam, useAdminScope } from "./access/SessionContext.ts";
+import { useAccountOnly, useActiveTeam } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconBack, IconClose, IconCog, IconDashboard, IconFilter, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconClose, IconCog, IconDashboard, IconFilter, IconMenu, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider, PhoneBack, useCanGoBack } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
+import { PhoneMenu } from "./PhoneMenu.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
@@ -28,9 +28,6 @@ import { Button, Drawer, IconButton, Kbd, PickerButton, SkeletonBar, SkeletonRev
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
 const TAB_ICON = 24;
 
-/** Phone tab roots: the top bar keeps the mark there instead of Back. */
-const TAB_ROOTS = ["/", "/tasks", "/trees", "/schedules", "/more"];
-
 const TABS = [
   { to: "/", label: "Dashboard", icon: <IconDashboard size={TAB_ICON} /> },
   { to: "/tasks", label: "Tasks", icon: <IconTaskKind size={TAB_ICON} /> },
@@ -38,16 +35,18 @@ const TABS = [
   { to: "/schedules", label: "Schedules", icon: <IconSchedules size={TAB_ICON} /> },
 ] as const;
 
+/** Phone tab roots: the top bar keeps the burger there instead of Back. */
+const TAB_ROOTS: readonly string[] = TABS.map((t) => t.to);
+
 function tabClass(active: boolean) {
   return cx(
-    "relative -mt-px flex flex-col items-center justify-center gap-1 border-t-2 text-tab font-medium",
-    active ? "border-accent text-fg" : "border-transparent text-muted",
+    "relative flex flex-col items-center justify-center gap-1 rounded-control text-tab font-medium",
+    active ? "bg-panel text-fg shadow-[inset_0_0_0_1px_var(--line)]" : "text-muted",
   );
 }
 
 /** Stepped-bars glyph + wordmark; the top step turns Waiting Yellow while anything needs input. */
-/** `compact` (phone top bar) keeps the wordmark for screen readers only. */
-function Mark({ needsInput, compact = false }: { needsInput: number; compact?: boolean }) {
+function Mark({ needsInput }: { needsInput: number }) {
   return (
     <Link to="/" className="flex shrink-0 items-center gap-2 font-bold tracking-[-0.02em] whitespace-nowrap">
       <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden className="shrink-0 fill-current">
@@ -64,7 +63,7 @@ function Mark({ needsInput, compact = false }: { needsInput: number; compact?: b
           )}
         />
       </svg>
-      <span className={cx(compact && "sr-only")}>stage</span>
+      <span>stage</span>
     </Link>
   );
 }
@@ -111,7 +110,6 @@ function useAppIdentity() {
 }
 
 function Shell() {
-  const admin = useAdminScope();
   const badge = useBadge().data;
   useAttention(badge?.unread ?? badge?.needsInput);
   useAppIdentity();
@@ -172,8 +170,9 @@ function Shell() {
     return () => document.removeEventListener("keydown", onKey);
   }, [booting, newTask]);
 
-  const onMorePage = matchPath("/more", location.pathname) !== null;
-  const inMoreSection = moreDestinations(admin).some(({ to }) => matchPath({ path: to, end: false }, location.pathname) !== null);
+  // The phone menu belongs to the history entry it opened on, so any navigation closes it.
+  const [menuAt, setMenuAt] = useState<string | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
   const dashboardLoad = useDashboardLoad();
   const scope = useScope();
   useBootRecord("app", teamSwitcher !== null, scope.projectId !== null);
@@ -214,7 +213,7 @@ function Shell() {
           </div>
         ) : boot?.team === true ? (
           <div {...bootVariant(boot, "team")} className="shrink-0 px-3 pt-3">
-            <div className={cx(rowButtonClass(), "border border-line-strong bg-surface")}>
+            <div className={cx(rowButtonClass(), "rounded-control border border-line-strong bg-surface")}>
               <SkeletonReveal><SkeletonBar className="h-3 w-28" /></SkeletonReveal>
             </div>
           </div>
@@ -224,7 +223,7 @@ function Shell() {
             type="button"
             onClick={() => setPalette(true)}
             aria-label="Search tasks, projects"
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 border border-line-strong bg-surface px-2.5 text-small whitespace-nowrap text-muted transition-colors duration-150 hover:text-fg"
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 text-small whitespace-nowrap text-muted transition-colors duration-150 hover:text-fg"
           >
             <IconSearch size={14} />
             Search
@@ -260,9 +259,22 @@ function Shell() {
       <div className="min-w-0 pt-[calc(3.25rem+var(--inset-top))] lg:pt-[var(--edge-band)]">
       {/* Phone top bar: fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur. */}
       <header className="fixed inset-x-0 top-0 z-40 flex h-[calc(3.25rem+var(--inset-top))] items-center gap-2 border-b border-line bg-bg pt-[var(--inset-top)] pr-[max(0.875rem,env(safe-area-inset-right))] pl-[max(0.875rem,env(safe-area-inset-left))] lg:hidden">
-        {/* Fixed slot: Back and the mark swap without moving the rest of the bar. */}
-        <div className="flex w-10 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
-          {showBack ? <PhoneBack /> : <Mark needsInput={needsInput} compact />}
+        {/* Fixed slot: Back and the burger swap without moving the rest of the bar. Pulled out so the glyph, not its box, meets the page edge. */}
+        <div className="-ml-2.5 flex w-10 shrink-0 items-center max-md:[&_button>svg]:size-[18px]">
+          {showBack ? <PhoneBack /> : (
+            <span className="relative flex">
+              <IconButton
+                icon={IconMenu}
+                label={statusAlert === null ? "Menu" : "Menu, a connection needs attention"}
+                aria-haspopup="dialog"
+                onClick={() => setMenuAt(location.key)}
+                className="enabled:text-fg"
+              />
+              {statusAlert === null ? null : (
+                <span aria-hidden className={cx("pointer-events-none absolute top-1 right-1 size-2 bg-(--c)", toneClass(statusAlert))} />
+              )}
+            </span>
+          )}
         </div>
         {filteredProject === null ? (
           <PickerButton
@@ -277,7 +289,7 @@ function Shell() {
             {scopeLoading ? null : <span {...bootVariant(boot, "all")} className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>}
           </PickerButton>
         ) : (
-          <div className="flex min-w-0 items-center bg-accent">
+          <div className="flex min-w-0 items-center rounded-control bg-accent">
             <Button
               variant="primary"
               className="min-w-0 px-2! font-mono focus-visible:-outline-offset-2 focus-visible:outline-on-accent"
@@ -298,9 +310,9 @@ function Shell() {
             </Button>
           </div>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2 max-md:[&_button>svg]:size-[18px]">
-          <NotificationsBell onOpen={openInbox} />
-          <IconButton variant="secondary" onClick={() => setPalette(true)} label="Search" icon={IconSearch} />
+        <div className="ml-auto flex shrink-0 items-center gap-2 [&_button:not(:last-child)]:text-fg max-md:[&_button>svg]:size-[18px]">
+          <NotificationsBell variant="ghost" onOpen={openInbox} />
+          <IconButton onClick={() => setPalette(true)} label="Search" icon={IconSearch} />
           <IconButton variant="primary" onClick={() => newTask()} label="New task" icon={IconPlus} />
         </div>
       </header>
@@ -326,7 +338,7 @@ function Shell() {
       {/* Phone bottom tabs */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(3.75rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-bg pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(3.75rem+env(safe-area-inset-bottom))] grid-cols-4 gap-0.5 border-t border-line bg-bg pt-1 pr-[calc(0.25rem+env(safe-area-inset-right))] pb-[calc(0.25rem+env(safe-area-inset-bottom))] pl-[calc(0.25rem+env(safe-area-inset-left))] lg:hidden"
       >
         {TABS.map((t) => (
           <NavLink
@@ -338,21 +350,10 @@ function Shell() {
             {t.icon}
             {t.label}
             {t.to === "/" && needsInput > 0 ? (
-              <span className="absolute top-2 left-[calc(50%+9px)] size-2 bg-need" aria-label={`${needsInput} need input`} />
+              <span className="absolute top-1.5 left-[calc(50%+9px)] size-2 bg-need" aria-label={`${needsInput} need input`} />
             ) : null}
           </NavLink>
         ))}
-        <Link
-          to="/more"
-          aria-current={onMorePage ? "page" : inMoreSection ? "true" : undefined}
-          className={tabClass(onMorePage || inMoreSection)}
-        >
-          <IconCog size={TAB_ICON} />
-          More
-          {statusAlert === null ? null : (
-            <span className={cx("absolute top-2 left-[calc(50%+9px)] size-2 bg-(--c)", toneClass(statusAlert))} aria-label="Connection needs attention" />
-          )}
-        </Link>
       </nav>
 
       </div>
@@ -364,7 +365,7 @@ function Shell() {
             <Link
               to={`/projects/${scope.project.id}`}
               onClick={() => setScopeSheet(false)}
-              className={cx(rowButtonClass(), "mb-3 gap-3 border border-line text-body")}
+              className={cx(rowButtonClass(), "mb-3 gap-3 rounded-control border border-line text-body")}
             >
               <IconCog size={16} />
               <span className="min-w-0 flex-1 truncate">Project settings</span>
@@ -373,6 +374,17 @@ function Shell() {
           )}
           <ProjectNav touch onPick={() => setScopeSheet(false)} />
         </Drawer>
+      ) : null}
+
+      {menuAt === location.key ? (
+        <PhoneMenu
+          mark={<Mark needsInput={needsInput} />}
+          onClose={closeMenu}
+          onOpenInbox={() => {
+            closeMenu();
+            openInbox();
+          }}
+        />
       ) : null}
 
       {inbox ? (

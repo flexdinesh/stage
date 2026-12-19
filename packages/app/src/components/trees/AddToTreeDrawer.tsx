@@ -107,7 +107,7 @@ export function AddToTreeDrawer({ task, onClose }: { task: Task; onClose: () => 
           after a task, pick its tree, then that task under After.
         </Muted>
         <QueryState isPending={trees.isPending} error={trees.error} hasData={trees.data !== undefined}>
-          <div role="radiogroup" aria-label="Tree" className="border border-line">
+          <div role="radiogroup" aria-label="Tree" className="overflow-clip rounded-panel border border-line">
             {option("new", "New tree", "with this task as its root")}
             {list.map((t) => option(t.id, t.title, treeMeta(t, teams), treeJoinReason(task, t, teams)))}
           </div>

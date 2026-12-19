@@ -45,7 +45,7 @@ export function OneTimeSecret({ secret, onClear, hint }: { secret: IssuedSecret 
       : null;
   }
   return (
-    <div className="flex min-w-0 flex-col gap-2.5 border border-line bg-panel p-3">
+    <div className="flex min-w-0 flex-col gap-2.5 rounded-control border border-line bg-panel p-3">
       <Field label={secret.label}>
         {(id) => <Input id={id} ref={field} type="text" value={secret.value} readOnly autoComplete="off"
           onFocus={(e) => e.currentTarget.select()} />}

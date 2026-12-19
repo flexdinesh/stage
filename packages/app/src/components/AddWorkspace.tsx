@@ -315,7 +315,7 @@ export function AddWorkspacePanel({ connectionId, projectId, onAdded, onClose }:
   };
   return (
     <div ref={panel} role="group" aria-labelledby={headingId} onKeyDown={onKeyDown}
-      className="flex min-w-0 flex-col gap-3 border border-line-strong bg-panel p-3">
+      className="flex min-w-0 flex-col gap-3 rounded-control border border-line-strong bg-panel p-3">
       <h3 id={headingId} className="text-small font-semibold">Add workspace in {add.harnessName}</h3>
       <AddWorkspaceFields add={add} fixed nested onRetry={submit} />
       <div className="flex flex-wrap gap-2">

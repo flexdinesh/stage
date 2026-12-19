@@ -25,7 +25,7 @@ function copy(name: string): DocumentFragment | null {
 }
 
 /** The frame is prerendered at the Dashboard: give its current entry's look to the one for `to`, if it has one. */
-function setCurrent(frame: DocumentFragment, to: string) {
+function setCurrent(frame: DocumentFragment, to: string | null) {
   if (to === "/") return;
   for (const nav of frame.querySelectorAll('nav[aria-label="Main"]')) {
     const from = nav.querySelector('a[aria-current="page"]');
@@ -34,7 +34,7 @@ function setCurrent(frame: DocumentFragment, to: string) {
     const [current, idle] = [from.className, other.className];
     from.className = idle;
     from.removeAttribute("aria-current");
-    const next = nav.querySelector(`a[href="${to}"]`);
+    const next = to === null ? null : nav.querySelector(`a[href="${to}"]`);
     if (next === null) continue;
     next.className = current;
     next.setAttribute("aria-current", "page");

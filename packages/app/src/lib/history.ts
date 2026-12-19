@@ -128,7 +128,6 @@ const PAGES: Record<string, string> = {
   "/settings": "Settings",
   "/settings/connections": "Connections",
   "/settings/notifications": "Notifications",
-  "/more": "More",
 };
 
 const DETAIL = /^\/(tasks|trees|projects|schedules)\/(\d+)\/?$/;

@@ -260,7 +260,7 @@ export function SnippetTextarea({ value, onValueChange, projectId, ref, onKeyDow
     <div
       ref={pickerRef}
       style={placement.style}
-      className={cx("fixed z-[60] flex min-h-0 flex-col", surfaceClass)}
+      className={cx("fixed z-[60] flex min-h-0 flex-col overflow-clip", surfaceClass)}
       // Keep focus (and the caret, and the phone keyboard) in the textarea while picking.
       onMouseDown={(e) => e.preventDefault()}
     >

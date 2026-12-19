@@ -37,7 +37,7 @@ import { PRIVATE_TITLE, privateWord } from "../lib/visibility.ts";
 export function TaskList({ tasks, emptyText = "No tasks." }: { tasks: Task[]; emptyText?: string }) {
   if (tasks.length === 0) return <EmptyState>{emptyText}</EmptyState>;
   return (
-    <div className="border border-line bg-surface">
+    <div className="overflow-clip rounded-panel border border-line bg-surface">
       <TaskRows tasks={tasks} emptyText={emptyText} />
     </div>
   );

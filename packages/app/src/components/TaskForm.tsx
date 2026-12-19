@@ -548,7 +548,7 @@ function TaskFormDrawer({
       </Meta>
       <Button variant="primary" busy={save.isPending} disabled={blocked} onClick={() => submit()} className="ml-auto">
         {primaryLabel}
-        <kbd className="hidden border border-current/40 px-1 font-mono text-label leading-4 md:inline">Ctrl ↵</kbd>
+        <kbd className="hidden rounded-mark border border-current/40 px-1 font-mono text-label leading-4 md:inline">Ctrl ↵</kbd>
       </Button>
     </>
   );
@@ -875,7 +875,7 @@ function RepeatFields({
         ) : null}
         <ZoneField s={s} set={set} />
       </div>
-      <div className="flex flex-col gap-0.5 border border-line bg-panel px-2.5 py-1.5 font-mono text-meta" aria-live="polite">
+      <div className="flex flex-col gap-0.5 rounded-control border border-line bg-panel px-2.5 py-1.5 font-mono text-meta" aria-live="polite">
         {error !== null ? (
           <InlineError>{error}</InlineError>
         ) : (
