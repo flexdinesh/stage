@@ -68,8 +68,10 @@ import {
   InlineError,
   Input,
   Meta,
-  Muted,
   Segmented,
+  Skeleton,
+  SkeletonBar,
+  SkeletonLine,
   Textarea,
   errorText,
   Combobox,
@@ -239,6 +241,22 @@ interface TaskFormProps {
   onSaved?: (saved: Saved) => void;
 }
 
+/** The form before its defaults: its fields' labels in place, bars for their controls. */
+const controlBar = () => <SkeletonBar className="h-control w-full" />;
+function TaskFormSkeleton({ repeat }: { repeat: boolean }) {
+  return (
+    <Skeleton label="Loading defaults" className="flex flex-col gap-3.5">
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
+        <Field label="Connection">{controlBar}</Field>
+        <Field label="Workspace" hint={<SkeletonBar className="h-3 w-48" />}>{controlBar}</Field>
+      </div>
+      <Field label="Title">{controlBar}</Field>
+      <Field label="Prompt">{() => <SkeletonBar className="h-44 w-full" />}</Field>
+      {repeat ? null : <Field label="Start">{() => <SkeletonBar className="h-control w-64 max-w-full" />}</Field>}
+    </Skeleton>
+  );
+}
+
 /** Create (no `task`/`schedule`) or edit form in a drawer. A new one waits for preferences (usually cached) to start on the default connection. */
 export function TaskFormModal(props: TaskFormProps) {
   const prefs = usePreferences();
@@ -250,7 +268,7 @@ export function TaskFormModal(props: TaskFormProps) {
   if (prefs.isPending) {
     return (
       <Drawer title={props.defaultMode === "repeat" ? "New schedule" : "New task"} onClose={props.onClose} wide>
-        <Muted>Loading defaults…</Muted>
+        <TaskFormSkeleton repeat={props.defaultMode === "repeat"} />
       </Drawer>
     );
   }
@@ -839,7 +857,7 @@ function RepeatFields({
             <p className="text-muted">
               {next === null || next.length === 0
                 ? loading
-                  ? "next: checking…"
+                  ? <>next: <SkeletonLine label="checking" className="w-32" /></>
                   : "next: -"
                 : `next: ${next.map((iso) => wallTime(iso, s.tz)).join(" · ")}`}
             </p>

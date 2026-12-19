@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { useHarnesses } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
+import { launchProblem } from "../../lib/launch.ts";
 import { canStart, heldForReview, isLive, notStarted, outcomeProvenance, statusChip, statusTag, type StatusChip } from "../../lib/tasks.ts";
 import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
@@ -151,7 +152,7 @@ export function NodeAction({
     action = <CompletionButton task={task} review onOpen={onReview} />;
   } else if (startable) {
     action = (
-      <BlockedReason reason={block?.reason} machine={block?.machine} className={cls} showOnPhone={reasonOnPhone}>
+      <BlockedReason reason={block?.reason} machine={block?.machine} className={cls} showOnPhone={reasonOnPhone && launchProblem(block) !== null}>
         <Button
           small
           variant={task.state === "backlog" ? "primary" : "secondary"}
@@ -219,7 +220,7 @@ export function TreeNode({
   const when = inState(task, undefined, { blocked: state.blocked });
   const gate = useLaunchGate();
   // A disabled Start's reason, printed under a narrow row rather than squeezing its title.
-  const startReason = offersStart(task, true) ? (gate(task)?.reason ?? null) : null;
+  const startReason = offersStart(task, true) ? (launchProblem(gate(task))?.reason ?? null) : null;
   const ran = task.state === "done" ? duration(task.runStartedAt, task.runEndedAt) : null;
   // A closed member's title reads muted, never struck through.
   const titleCls = cx("truncate text-ui font-medium", task.status === "closed" && "text-muted");

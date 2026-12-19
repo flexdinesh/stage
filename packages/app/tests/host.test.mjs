@@ -8,6 +8,7 @@ import {
   serverStatus,
   serverTestSteps,
   serverWhere,
+  startingNote,
   stepNote,
   stepStatus,
   visibleSteps,
@@ -91,17 +92,21 @@ test("each phase offers one primary recovery", () => {
   assert.equal(primaryAction("ready"), null);
 });
 
-test("gate: app once ready, blank briefly while starting, screen otherwise", () => {
-  assert.equal(gateView(null, false), "app");
-  assert.equal(gateView(state({}), false), "blank");
-  assert.equal(gateView(state({}), true), "screen");
-  assert.equal(gateView(state({ phase: "ready", epoch: 1, serverEpoch: 1 }), false), "app");
+test("gate: app once ready, startup skeleton while starting, screen once it fails", () => {
+  assert.equal(gateView(null), "app");
+  assert.equal(gateView(state({})), "boot");
+  assert.equal(gateView(state({ phase: "ready", epoch: 1, serverEpoch: 1 })), "app");
   // After the first ready, trouble keeps the app mounted (banner instead).
-  assert.equal(gateView(state({ phase: "stopped", epoch: 1, serverEpoch: 1 }), false), "app");
-  assert.equal(gateView(state({ phase: "reconnecting", epoch: 2, serverEpoch: 2 }), false), "app");
-  assert.equal(gateView(state({ phase: "failed", epoch: 0 }), false), "screen");
+  assert.equal(gateView(state({ phase: "stopped", epoch: 1, serverEpoch: 1 })), "app");
+  assert.equal(gateView(state({ phase: "reconnecting", epoch: 2, serverEpoch: 2 })), "app");
+  assert.equal(gateView(state({ phase: "failed", epoch: 0 })), "screen");
   // Another API version blocks even after the app ran.
-  assert.equal(gateView(state({ phase: "incompatible", epoch: 3, serverEpoch: 3 }), false), "screen");
+  assert.equal(gateView(state({ phase: "incompatible", epoch: 3, serverEpoch: 3 })), "screen");
+});
+
+test("a slow start names what it waits for in the note's own case", () => {
+  assert.equal(startingNote(state({ title: "Starting Stage server" })), "starting Stage server");
+  assert.equal(startingNote(state({ title: "Connecting to Studio" })), "connecting to Studio");
 });
 
 const studio = { id: "s-1a2b3c4d", name: "Studio", kind: "remote", url: "http://192.168.1.20:7380" };
@@ -109,12 +114,11 @@ const remote = (over) => state({ target: studio, step: "server", ...over });
 
 test("gate: a switch starts over on the new server (serverEpoch, not epoch)", () => {
   // The app ran on the old server (epoch 4), the new one was never ready.
-  assert.equal(gateView(remote({ epoch: 4, serverEpoch: 0 }), false), "blank");
-  assert.equal(gateView(remote({ epoch: 4, serverEpoch: 0 }), true), "screen");
-  assert.equal(gateView(remote({ phase: "unreachable", epoch: 4, serverEpoch: 0 }), false), "screen");
-  assert.equal(gateView(remote({ phase: "ready", epoch: 5, serverEpoch: 1 }), false), "app");
+  assert.equal(gateView(remote({ epoch: 4, serverEpoch: 0 })), "boot");
+  assert.equal(gateView(remote({ phase: "unreachable", epoch: 4, serverEpoch: 0 })), "screen");
+  assert.equal(gateView(remote({ phase: "ready", epoch: 5, serverEpoch: 1 })), "app");
   // Once ready there, later trouble keeps the app mounted.
-  assert.equal(gateView(remote({ phase: "unreachable", epoch: 5, serverEpoch: 1 }), false), "app");
+  assert.equal(gateView(remote({ phase: "unreachable", epoch: 5, serverEpoch: 1 })), "app");
 });
 
 test("a remote lists only server and api steps, and offers only Retry", () => {

@@ -38,7 +38,7 @@ Decisions: [ADR 0001](adr/0001-desktop-shell.md).
 ## Launch sequence
 
 1. **Single instance.** A second launch hands its arguments (and any deep link) to the running app, which shows and focuses its window, then exits.
-2. **Window.** The window opens at once with the connection screen (hidden when the OS started the app at login).
+2. **Window.** The window opens at once with the startup skeleton (hidden when the OS started the app at login).
 3. **Service.** In `WhenReady`, the launcher runs the bundled CLI by absolute path (`App.Path(PathResources)/bin/stage`):
    `stage version --json`, then `stage service start --exe <cli> --wait 30s --json` ([service.md](service.md#desktop-contract)). First registration enables login startup. Nothing runs under `MYGO_GENERATE`, so binding generation starts no service.
 4. **Readiness.** `GET /api/health` over the socket (Host `stage.invalid`), within 10 s: `service` must be `stage` and `apiVersion` must equal the bundled CLI's. A different build `version` is a non-blocking banner.
@@ -57,7 +57,7 @@ The shell publishes one `HostState` (`packages/app/src/platform/index.ts`, mirro
 
 | Phase | Cause | Shown | Primary action |
 | --- | --- | --- | --- |
-| `starting` | ensuring the service, waiting for health | connection screen after 400 ms (no flash on a fast start, again after each switch), steps service / server / api (remote: server / api) | none |
+| `starting` | ensuring the service, waiting for health | the startup skeleton, naming the step after 2 s (again after each switch); a retry after a failure keeps the connection screen, steps service / server / api (remote: server / api) | none |
 | `ready` | healthy, same API | the app | none |
 | `reconnecting` | was ready, stopped answering | banner over the page | Retry now |
 | `stopped` | not running after 30 s, or stopped | screen before the first ready, banner after | Start Stage server |
@@ -126,7 +126,7 @@ both the sign-in and connection screens also offer a switch action:
 1. The choice is saved as `active`.
 2. The bridge is unset at once: every open request and stream to the old server ends (in-flight JSON gets 503 `unavailable`, streams end and EventSource reconnects into the wait), so nothing of the old server reaches the page afterwards.
 3. The state starts over for the new server: `starting` (local: steps service / server / api; remote: server / api), `target` set, `server` null, `serverEpoch` 0. A start still running for the old server is cancelled, and its late outcome is dropped.
-4. The page starts a fresh query client when the target ID, URL or account epoch changes. If the app had run on the old target it opens `/`. A navigation that triggered the switch (a notification click) arrives after it and wins. Until the new server answers the page shows the blank ground, then the connection screen.
+4. The page starts a fresh query client when the target ID, URL or account epoch changes. If the app had run on the old target it opens `/`. A navigation that triggered the switch (a notification click) arrives after it and wins. Until the new server answers the page shows the startup skeleton; the connection screen only if it fails.
 5. On ready, the bridge points at the new server, `epoch` and `serverEpoch` increment, and the app mounts.
 
 Switching to another server also sets the window title back to the app's name and drops an app icon fetch in flight, until the new server's page sets its identity ([App icon](#app-icon)).

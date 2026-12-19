@@ -16,7 +16,7 @@ import { AddWorkspacePanel } from "./AddWorkspace.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { IconClose, IconPlus, IconRefresh } from "./icons.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
-import { Combobox, ErrorText, Field, IconButton, Marker, TextLink, type ComboboxOption } from "./ui.tsx";
+import { Combobox, ErrorText, Field, IconButton, Marker, SkeletonLine, TextLink, type ComboboxOption } from "./ui.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
@@ -175,9 +175,10 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
     ...choices.map(describe),
   ];
   // A saved connection that can't take new work stays shown (never swapped silently), with why.
-  if (connection !== null && !usable) {
+  const unread = connection !== null && picked === undefined && !harnesses.loaded;
+  if (connection !== null && !usable && !unread) {
     connectionOptions.push(picked === undefined
-      ? { value: String(connection), label: harnesses.loaded ? "Saved connection" : "Loading connection…", ...(noAccess ? { chip: "no access" } : {}), disabled: true }
+      ? { value: String(connection), label: "Saved connection", ...(noAccess ? { chip: "no access" } : {}), disabled: true }
       : !picked.active ? { ...describe(picked), chip: "retired", disabled: true }
       : { ...describe(picked), chip: pickedState.kind === "broken" ? pickedState.label : "not set up", disabled: true });
   }
@@ -186,7 +187,9 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
   const machine = picked === undefined ? undefined : machineLabel(picked);
   let status: string | null = null;
   if (noAccess) status = SAVED_WITHOUT_ACCESS;
-  else if (loading) status = "Discovering workspaces…";
+  // The person asked for this one, so it says so; the first read shows as a bar (`loading`).
+  else if (refreshing) status = "Discovering workspaces…";
+  else if (loading) status = null;
   else if (connection !== null && pickedState.kind === "broken" && picked !== undefined) {
     status = `${harnesses.kindName(picked.harness)} on ${machine} is ${pickedState.label}.`;
   } else if (connection !== null && (!usable || state === "unavailable" || state === "retired")) {
@@ -229,7 +232,9 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
     canRefresh: pickedState.kind === "runnable",
     refreshing,
     canPlan: usable,
-    workspacePlaceholder: loading ? "Discovering workspaces…" : connection === null ? "Choose a harness first" : "Choose a workspace…",
+    /** The saved connection's name is not read yet. */
+    unread,
+    workspacePlaceholder: connection === null ? "Choose a harness first" : "Choose a workspace…",
     /** Why a new form opened on another connection than the last used (or default) one, until one is chosen. */
     fallbackHint: fellBack === null ? null : fallbackHint(projectTitle, fullName(fellBack.from), fullName(fellBack.to)),
     connectionName: picked === undefined ? harnesses.name(connection) : <ConnectionLabel kind={picked.harness} machine={machineOf(picked) ?? { label: machineLabel(picked) }} label={picked.label} />,
@@ -292,7 +297,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   const pathText = d.selected === undefined ? null : d.selected.workspace || d.selected.externalId;
   // Read-only shows the path alone. Editable always keeps one line under the workspace (see workspaceLine) and fixed
   // refresh/clear buttons, so picking a connection or workspace never moves the form.
-  const line = workspaceLine({ status: d.status, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, ...(repeat === undefined ? {} : { repeat }) });
+  const line = workspaceLine({ status: d.status, loading: d.loading, path: pathText, checkingLaunch, backlogNeedsWorkspace, hasConnection: d.connection !== null, ...(repeat === undefined ? {} : { repeat }) });
   // The global New task drawer survives navigation. Leave it open only for a modified click into another tab.
   const leaveForSettings = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) onClose();
@@ -300,7 +305,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   const workspaceHint = readOnly
     ? pathText === null ? undefined : <span className="font-mono wrap-anywhere">{pathText}</span>
     : <span role="status" className={line.isPath ? "font-mono wrap-anywhere" : undefined}>
-        {line.text}
+        {line.pending === true ? <SkeletonLine label={line.text} className="w-48" /> : line.text}
         {d.repair === null ? null : <> <TextLink to={d.repair} onClick={leaveForSettings} variant="rest">Fix in Settings</TextLink> or choose another connection.</>}
       </span>;
   const noHarness = !readOnly && d.noChoices && d.repair === null;
@@ -317,14 +322,14 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
         <Field label="Connection" hint={noHarness ? <>Connect a harness in {settings} to let Stage run it.</>
           : readOnly || d.fallbackHint === null ? undefined : <span role="status">{d.fallbackHint}</span>}>
           {(id) => <Combobox id={id} value={d.connection === null ? NONE : String(d.connection)} options={d.connectionOptions}
-            onChange={(next) => onConnection(next === NONE ? null : Number(next))} listLabel="Connections" placeholder="Choose a connection…"
+            onChange={(next) => onConnection(next === NONE ? null : Number(next))} listLabel="Connections" placeholder="Choose a connection…" loading={d.unread ? "Loading connection" : undefined}
             searchable={false} showTag autoFocus={!readOnly} disabled={readOnly || d.connectionOptions.length === 0} footer={footer} />}
         </Field>
         <Field label="Workspace" hint={workspaceHint}>
           {(id) => (
             <div className="flex min-w-0 gap-1.5">
               <Combobox key={String(d.connection)} id={id} value={d.workspaceId ?? ""} options={d.workspaceOptions}
-                onChange={onWorkspace} listLabel="Workspaces" placeholder={d.workspacePlaceholder} searchable
+                onChange={onWorkspace} listLabel="Workspaces" placeholder={d.workspacePlaceholder} loading={d.loading ? "Loading workspaces" : undefined} searchable
                 className="min-w-0 flex-1"
                 disabled={readOnly || d.selected === undefined && !d.canBrowse} />
               {readOnly ? null : (

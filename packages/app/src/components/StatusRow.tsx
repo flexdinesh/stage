@@ -2,12 +2,12 @@ import { Link } from "react-router";
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import { useConnectionStatuses } from "../harnesses/index.ts";
 import { machineSetupState } from "../lib/machines.ts";
-import { connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
+import { CHECKING_STATE, connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
 import { statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
 import { HarnessLabel } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
-import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, cx, linkClass } from "./ui.tsx";
+import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, SkeletonLine, cx, linkClass } from "./ui.tsx";
 
 /** Detail per item key, for the panel. */
 type Details = Record<string, StatusDetail>;
@@ -57,7 +57,7 @@ function StatusItems({ items, details, onPick }: { items: StatusItem[]; details:
             >
               <Marker tone={i.tone} />
               <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.harness === undefined ? i.name : <HarnessLabel kind={i.harness} />}</span>
-              <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state}</span>
+              <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state === CHECKING_STATE ? <SkeletonLine label={i.state} className="w-16" /> : i.state}</span>
               {d?.lines.map((l) => (
                 <Meta key={l} small className="col-start-2 col-end-4 truncate">
                   {l}
@@ -98,7 +98,7 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
       {groups.length === 0 ? (
         <p className={cx("flex items-center gap-2 px-3 text-ui text-muted", touch ? "min-h-11" : "min-h-9")}>
           <Marker tone={row.tone} />
-          {row.kind === "checking" ? "Checking connections" : "No harness connected yet"}
+          {row.kind === "checking" ? <SkeletonLine label="Checking connections" className="w-40" /> : "No harness connected yet"}
         </p>
       ) : only !== undefined ? (
         <StatusItems items={only.items} details={details} onPick={onPick} />

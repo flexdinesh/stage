@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, type ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 import { scopedPageName } from "../../lib/history.ts";
+import { useBoot } from "../boot/BootContext.ts";
 import { IconFilter } from "../icons.tsx";
 import { NavLabelContext, type TrailSegment } from "../navContext.ts";
 import { cx } from "./cx.ts";
@@ -240,7 +241,9 @@ export function PageHeader({
   actions?: ReactNode;
   trail?: readonly TrailSegment[];
 }) {
-  const line = meta ?? subtitle;
+  const note = useBoot()?.note ?? null;
+  // A slow start says what it waits for in the meta line of the tab pages (Layout shows it elsewhere).
+  const line = (tabRoot ? note : null) ?? meta ?? subtitle;
   const nameEntry = useContext(NavLabelContext);
   const name = givenName ?? (typeof title === "string" ? scopedPageName(title, projectTitle ?? null) : trail?.at(-1)?.label);
   useEffect(() => {

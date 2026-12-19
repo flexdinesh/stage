@@ -180,20 +180,23 @@ export const NO_HARNESS_AGENT_SCHEDULE_LINE = "Each run waits for an agent to cl
 
 /**
  * The one line always kept under an editable Workspace field, so the form never moves: the destination status, else
- * the launch check, else the path (set in mono), else what is missing. With no harness yet the line says what that
+ * what is still being read (`pending`: shown as a bar, the text for screen readers), else the path (set in mono), else what is missing. With no harness yet the line says what that
  * means for a task, or for a schedule (`repeat`).
  */
 export function workspaceLine(s: {
   status: string | null;
+  /** The destination's workspaces are still being read. */
+  loading: boolean;
   path: string | null;
   checkingLaunch: boolean;
   backlogNeedsWorkspace: boolean;
   hasConnection: boolean;
   /** Saving a schedule: who runs its tasks. */
   repeat?: RunBy;
-}): { text: string; isPath: boolean } {
+}): { text: string; isPath: boolean; pending?: true } {
   if (s.status !== null) return { text: s.status, isPath: false };
-  if (s.checkingLaunch) return { text: "Checking launch support…", isPath: false };
+  if (s.loading) return { text: "Loading workspaces", isPath: false, pending: true };
+  if (s.checkingLaunch) return { text: "Checking launch support", isPath: false, pending: true };
   if (s.path !== null) return { text: s.path, isPath: true };
   if (!s.hasConnection) {
     const text = s.repeat === undefined ? NO_HARNESS_TASK_LINE : s.repeat === "agent" ? NO_HARNESS_AGENT_SCHEDULE_LINE : NO_HARNESS_SCHEDULE_LINE;

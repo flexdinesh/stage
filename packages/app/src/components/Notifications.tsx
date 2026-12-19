@@ -57,6 +57,7 @@ import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NotifyAskCard } from "./NotifyAsk.tsx";
+import { launchProblem } from "../lib/launch.ts";
 import { canStart } from "../lib/tasks.ts";
 import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, silentSessions, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
@@ -84,7 +85,7 @@ function StartButton({ taskId, onStarted }: { taskId: number; onStarted?: () => 
           {error}
         </InlineError>
       )}
-      <BlockedReason reason={reason} machine={reason === block?.reason ? block?.machine : undefined} showOnPhone>
+      <BlockedReason reason={reason} machine={reason === block?.reason ? block?.machine : undefined} showOnPhone={reason !== block?.reason || launchProblem(block) !== null}>
         <Button small variant="primary" disabled={reason !== undefined} busy={start.isPending} onClick={() => start.mutate()} title={`Start task #${taskId}`}>
           Start
         </Button>

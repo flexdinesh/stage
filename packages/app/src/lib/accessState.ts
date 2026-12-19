@@ -18,7 +18,7 @@ export type TeamStep =
   | { kind: "forbidden"; path: string }
   | { kind: "lost"; team: TeamMembership }
   | { kind: "none" }
-  | { kind: "opening"; team: TeamMembership }
+  | { kind: "opening"; team: TeamMembership; path: string }
   | { kind: "failed"; team: TeamMembership; path: string; error: unknown };
 
 /** A location that would leave this tab's team, held before any of it is fetched. */
@@ -44,6 +44,11 @@ export type Access =
   | { kind: "teams"; account: Account; teams: Teams; step: TeamStep; session: Session };
 
 export const CHECKING: Access = { kind: "checking" };
+
+/** Nothing to show yet: the access check or a team's verification is in flight. */
+export const isDeciding = (view: Access): boolean =>
+  view.kind === "checking" || (view.kind === "teams" && view.step.kind === "opening");
+
 const RECHECK_MS = 30_000;
 
 async function readAccessStatus(api: Api): Promise<AccessStatus> {
@@ -136,7 +141,7 @@ export function observeAccess(api: Api, platform: Platform, render: (view: Acces
     const ticket = ++revision;
     const current = () => !stopped && ticket === revision;
     pending = true;
-    show(teamless(account, teams, { kind: "opening", team }));
+    show(teamless(account, teams, { kind: "opening", team, path }));
     try {
       const checked = parseMembership(await api.team(team.id));
       if (!current()) return;

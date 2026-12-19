@@ -14,6 +14,7 @@ import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
 import { ImageStrip } from "../components/Images.tsx";
+import { ScheduleSkeleton } from "../components/PageSkeletons.tsx";
 import { NextRun, ScheduleChip, useRunNow } from "../components/ScheduleList.tsx";
 import { AutomationPauseAlert } from "../components/AutomationPause.tsx";
 import { NodeChip } from "../components/trees/TreeNode.tsx";
@@ -42,7 +43,7 @@ import {
 } from "../components/ui.tsx";
 import { configModelText, dateTime, executionModes } from "../lib/format.ts";
 import { useIdParam } from "../lib/params.ts";
-import { cronSummary, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
+import { CHECKING_RUN_ACCESS, cronSummary, scheduleDestinationBlock, wallTime } from "../lib/schedules.ts";
 import { privateWord } from "../lib/visibility.ts";
 import { useActiveTeam } from "../components/access/SessionContext.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
@@ -66,7 +67,7 @@ function ScheduleDetailView({ id }: { id: number }) {
     return <RecordNotFound title="Schedule not found" meta={`schedule ${id}`} text="This schedule was deleted or does not exist." back={{ to: "/schedules", label: "Back to schedules" }} />;
   }
   return (
-    <QueryState isPending={schedule.isPending} error={schedule.error} hasData={schedule.data !== undefined}>
+    <QueryState isPending={schedule.isPending} error={schedule.error} hasData={schedule.data !== undefined} skeleton={<ScheduleSkeleton />}>
       {schedule.data === undefined ? null : <ScheduleBody schedule={schedule.data} />}
     </QueryState>
   );
@@ -108,7 +109,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
           <Alert tone="plain">Paused. No runs start until you resume; times missed while paused are skipped.</Alert>
         ) : null}
         {/* Access (Teams v1) reads as a line on every width, like task detail's launch block; no harness yet keeps its Config panel prompt. */}
-        {runBlock === undefined || scheduleDestinationBlock(s, "run") !== null ? null : <Alert tone="plain">{runBlock}</Alert>}
+        {runBlock === undefined || runBlock === CHECKING_RUN_ACCESS || scheduleDestinationBlock(s, "run") !== null ? null : <Alert tone="plain">{runBlock}</Alert>}
         <AutomationPauseAlert subject="schedule" automation={s.automation} resume={(revision) => api.resumeScheduleAutomation(s.id, revision)} />
 
         <div className="flex flex-wrap items-center gap-2">

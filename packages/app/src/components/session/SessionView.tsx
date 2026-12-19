@@ -266,6 +266,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                   harness={harness}
                   buttons={connectionActive && requests.error === null ? delivery.buttons : []}
                   blocked={connectionActive && requests.error === null ? delivery.blocked : []}
+                  checking={connectionActive && requests.error === null && !caps.isError && delivery.checking === true}
                   reasons={requests.error === null ? reasons : ["Pending requests could not be checked."]}
                   notice={connectionActive && requests.error === null ? delivery.notice : []}
                   forward={action === null ? null : <SessionActionButton action={action} name={harness} connectionId={connectionId} small />}

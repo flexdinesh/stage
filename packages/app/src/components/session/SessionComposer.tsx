@@ -4,7 +4,7 @@ import type { Delivery } from "../../api/types.ts";
 import { harnessTarget } from "../../lib/requests.ts";
 import { deliveryLabel, deliveryReceipt, isSendKey, sendable, tooLong } from "../../lib/sessionComposer.ts";
 import { AnswerError } from "../Requests.tsx";
-import { Alert, Button, InlineError, Kbd, Panel, RelTime, Textarea } from "../ui.tsx";
+import { Alert, Button, InlineError, Kbd, Panel, RelTime, SkeletonLine, Textarea } from "../ui.tsx";
 
 const ORDER: readonly Delivery[] = ["steer", "queue", "send"];
 
@@ -14,12 +14,14 @@ const ORDER: readonly Delivery[] = ["steer", "queue", "send"];
  * `destination` at hand, and the refused buttons stay visible, disabled.
  */
 export function SessionComposer({
-  harness, buttons, blocked = [], reasons, notice = [], draft, onDraft, onSend, pending, result, destination, forward,
+  harness, buttons, blocked = [], reasons, checking = false, notice = [], draft, onDraft, onSend, pending, result, destination, forward,
 }: {
   harness: string;
   buttons: readonly Delivery[];
   blocked?: readonly Delivery[];
   reasons: readonly string[];
+  /** Still reading what the session takes. */
+  checking?: boolean;
   notice?: readonly string[];
   draft: string;
   onDraft: (text: string) => void;
@@ -79,6 +81,7 @@ export function SessionComposer({
         <div className="flex flex-wrap items-center gap-2.5">
           <div id={hintId} className="min-w-40 flex-1 text-small text-muted" aria-live="polite">
             {long ? <InlineError inline>Message exceeds 32 KiB.</InlineError> : null}
+            {checking ? <SkeletonLine label="Checking message delivery" className="w-48" /> : null}
             {reasons.map((reason) => <p key={reason}>{reason}</p>)}
             {primary !== undefined ? null : notice.length === 0 ? destination : null}
             {primary === undefined ? null : (

@@ -53,6 +53,11 @@ test("desktop preferences isolate saved targets and shared accounts", () => {
   state = { ...state, accountEpoch: 2 };
   assert.equal(storage.get("project"), null);
   assert.equal(storage.get("stage-theme"), "dark");
+  // The startup script reads these before any server is known.
+  storage.set("stage-boot", "app");
+  storage.set("stage-sidebar-width", "300");
+  assert.equal(backing.getItem("stage-boot"), "app");
+  assert.equal(backing.getItem("stage-sidebar-width"), "300");
   state = INITIAL_STATE;
   assert.equal(storage.get("project"), "7");
 });

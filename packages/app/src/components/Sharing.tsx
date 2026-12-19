@@ -162,7 +162,8 @@ function AddAccess({ kind, id, destination, team, grants, recipients, loaded, on
                   setMember(v);
                 }}
                 options={options.map((r) => ({ value: String(r.userId), label: r.displayName }))}
-                placeholder={recipients.isPending ? "Loading members…" : options.length === 0 ? "No one else to add" : "Choose a member"}
+                loading={recipients.isPending ? "Loading members" : undefined}
+                placeholder={options.length === 0 ? "No one else to add" : "Choose a member"}
                 emptyText="No matching member"
                 listLabel="Team members"
                 disabled={recipients.isPending || options.length === 0}

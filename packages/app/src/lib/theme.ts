@@ -40,7 +40,7 @@ function subscribe(listener: () => void): () => void {
 /** Current theme preference plus a setter and a system → light → dark cycler. */
 export function useTheme(): { theme: Theme; setTheme: (t: Theme) => void; cycle: () => void } {
   const { storage } = usePlatform();
-  const theme = useSyncExternalStore(subscribe, () => (current ??= read(storage)));
+  const theme = useSyncExternalStore(subscribe, () => (current ??= read(storage)), () => read(storage));
   const set = useCallback((t: Theme) => setTheme(storage, t), [storage]);
   const cycle = useCallback(() => {
     const i = THEMES.indexOf(current ?? read(storage));

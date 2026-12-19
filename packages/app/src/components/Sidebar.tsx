@@ -11,14 +11,15 @@ import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconFilter, IconMore, IconUndo } from "./icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useScope } from "./Scope.tsx";
+import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import {
   DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, activeRowClass, cx, iconButtonClass, useMenu,
 } from "./ui.tsx";
 
 /** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
-export function useProjectLoads(): { loads: Map<number, ProjectLoad>; ready: boolean } {
+export function useProjectLoads(): { loads: Map<number, ProjectLoad>; ready: boolean; settled: boolean } {
   const tasks = useTasks({ state: [...LIVE_STATES], completed: false });
-  return { loads: projectLoads(tasks.data?.tasks ?? []), ready: tasks.data !== undefined };
+  return { loads: projectLoads(tasks.data?.tasks ?? []), ready: tasks.data !== undefined, settled: !tasks.isPending };
 }
 
 const NO_LINGER: ReadonlySet<number> = new Set();
@@ -234,7 +235,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
   const groups = useProjectGroups();
   const harnesses = useHarnesses();
   const machines = useMachines();
-  const { loads, ready: loadsReady } = useProjectLoads();
+  const { loads, ready: loadsReady, settled: loadsSettled } = useProjectLoads();
   const navigate = useNavigate();
   const location = useLocation();
   const [showQuiet, setShowQuiet] = useState(false);
@@ -247,7 +248,9 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
     setHeldScope(selected);
     setHeld(null);
   } else if (selected !== null && selected !== held && (loads.get(selected)?.open ?? 0) > 0) setHeld(selected);
-  const lists = sidebarProjects(projects.data?.projects ?? [], loads, scope.pinned, held === selected ? held : null);
+  // Rows land sorted by their open work, so they wait for it (or for its failure).
+  const listing = projects.isPending || (projects.data !== undefined && !loadsSettled);
+  const lists = sidebarProjects(listing ? [] : projects.data?.projects ?? [], loads, scope.pinned, held === selected ? held : null);
 
   // Opens the fold once per selected quiet project, after both queries settle; closing it then sticks.
   const [openedFor, setOpenedFor] = useState<number | null>(null);
@@ -292,23 +295,25 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
     />
   );
 
+  const boot = useBoot();
+  const allRow = (scoped: boolean) => (
+    <button
+      type="button"
+      {...bootVariant(boot, scoped ? "scoped" : "all")}
+      aria-pressed={!scoped}
+      onClick={() => pick(null)}
+      className={cx(
+        navRowClass(true, touch, false),
+        scoped ? "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-panel" : activeRowClass,
+      )}
+    >
+      {scoped ? <><IconUndo /> Show all projects</> : <>All projects <LoadCount load={totalLoad(loads.values())} /></>}
+    </button>
+  );
+
   return (
     <nav aria-label="Projects" className="flex flex-col">
-      <button
-        type="button"
-        aria-pressed={scope.projectId === null}
-        onClick={() => pick(null)}
-        className={cx(
-          navRowClass(true, touch, false),
-          scope.projectId === null ? activeRowClass : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-panel",
-        )}
-      >
-        {scope.projectId === null ? (
-          <>All projects <LoadCount load={totalLoad(loads.values())} /></>
-        ) : (
-          <><IconUndo /> Show all projects</>
-        )}
-      </button>
+      {boot?.prerender === true ? <>{allRow(false)}{allRow(true)}</> : allRow(scope.projectId !== null)}
       {lists.pinned.length === 0 ? null : (
         <>
           <SubHeading title="Pinned" className="px-2.5 pt-3 pb-1" />
@@ -332,7 +337,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
         }
       />
       <ul>{lists.active.map(item)}</ul>
-      {projects.isPending ? (
+      {listing ? (
         <Skeleton label="Loading projects">
           {["w-14", "w-10", "w-20"].map((w) => (
             <div key={w} className={cx("flex flex-col justify-center gap-1.5 px-2.5", touch ? "min-h-14" : "min-h-12")}>
@@ -342,7 +347,7 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
           ))}
         </Skeleton>
       ) : null}
-      {lists.active.length === 0 && lists.quiet.length === 0 && projects.data !== undefined ? (
+      {lists.active.length === 0 && lists.quiet.length === 0 && projects.data !== undefined && !listing ? (
         <EmptyState className="px-2.5 py-1">No projects yet.</EmptyState>
       ) : null}
       {lists.quiet.length === 0 ? null : (

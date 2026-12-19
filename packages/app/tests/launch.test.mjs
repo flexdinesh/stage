@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ACCESS_BLOCK, CHECKING_ACCESS_BLOCK, NO_HARNESS_BLOCK, accessBlock, accessChanged, connectionBlock, launchBlock, launchNotice, operationReason, readyBlocked, readyTreeStarts, startError } from "../src/lib/launch.ts";
+import { ACCESS_BLOCK, CHECKING_ACCESS_BLOCK, NO_HARNESS_BLOCK, accessBlock, accessChanged, connectionBlock, launchBlock, launchNotice, launchProblem, operationReason, readyBlocked, readyTreeStarts, startError } from "../src/lib/launch.ts";
 import { ApiError } from "../src/api/client.ts";
 
 const NOW = Date.parse("2026-11-24T04:10:00Z");
@@ -223,4 +223,15 @@ test("a refused start is authoritative: destination_unavailable reads plainly an
   const other = new ApiError(409, "launch in progress", "launch_in_progress");
   assert.equal(startError(other), other, "other errors pass through");
   assert.equal(accessChanged(other), false);
+});
+
+test("a Start that only waits for a check is no problem to report, and its task still reads ready", () => {
+  const checking = launchBlock(subject, ctx({ destinations: undefined }));
+  assert.notEqual(checking, null);
+  assert.equal(launchProblem(checking), null);
+  assert.equal(launchProblem(CHECKING_ACCESS_BLOCK), null);
+  assert.equal(readyBlocked(subject, checking), false);
+  const failed = launchBlock(subject, ctx({ destinations: undefined, destinationError: true }));
+  assert.equal(launchProblem(failed), failed);
+  assert.equal(readyBlocked(subject, failed), true);
 });

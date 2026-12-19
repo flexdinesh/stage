@@ -17,9 +17,13 @@ export interface ComposerDelivery {
   blocked: readonly Delivery[];
   reasons: readonly string[];
   notice: readonly string[];
+  /** Still reading what the session takes. */
+  checking?: true;
 }
 
 const unavailable = (reason: string): ComposerDelivery => ({ buttons: [], blocked: [], reasons: [reason], notice: [] });
+/** What the session takes is still being read: no reason to give yet. */
+const CHECKING: ComposerDelivery = { buttons: [], blocked: [], reasons: [], notice: [], checking: true };
 
 /**
  * `session`: the session's own availability (TaskDetail.sessionOperations). It only narrows `operations`: a
@@ -34,13 +38,13 @@ export function composerDelivery(
 ): ComposerDelivery {
   const candidates: readonly Delivery[] = state === "running" ? ["steer", "queue"] : ["send"];
   if (state === "needs_input") {
-    if (!requests.ready) return unavailable("Checking pending requests…");
+    if (!requests.ready) return CHECKING;
     if (requests.count > 0) return unavailable("Answer the pending requests above.");
     if (requests.unlisted) return unavailable(requests.unlisted);
   } else if (state !== "running" && state !== "done" && state !== "idle") {
     return unavailable(state === "launching" ? "Waiting for launch confirmation." : "This session is unavailable for messages.");
   }
-  if (operations === undefined) return unavailable("Checking message delivery…");
+  if (operations === undefined) return CHECKING;
   const offered = (delivery: Delivery) => operations[delivery]?.available === true;
   const refused = (delivery: Delivery) => offered(delivery) && session?.[delivery]?.available === false;
   const reasons = candidates.flatMap((delivery) => {

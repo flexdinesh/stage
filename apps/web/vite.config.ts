@@ -1,3 +1,4 @@
+import { bootSkeleton } from "@stage/app/boot";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type ProxyOptions } from "vite";
@@ -20,7 +21,7 @@ function apiProxy(list: string): ProxyOptions {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), bootSkeleton()],
   build: {
     rolldownOptions: {
       // The service worker is a second entry emitted at a fixed root path (scope "/"). It imports nothing.

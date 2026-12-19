@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "react-router";
 import { ApiError } from "../api/client.ts";
 import { IconBack } from "../components/icons.tsx";
-import { ErrorText, PageHeader, SkeletonRows, buttonClass } from "../components/ui.tsx";
+import { ErrorText, PageHeader, buttonClass } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
 import { sessionRefPath } from "../lib/liveAccess.ts";
+import { TaskDetailSkeleton } from "./TaskDetailPage.tsx";
 import { useActiveTeam } from "../components/access/SessionContext.ts";
 
 /**
@@ -26,7 +27,7 @@ export function SessionRefPage() {
     enabled: valid,
     retry: false,
   });
-  if (valid && resolved.isPending) return <SkeletonRows />;
+  if (valid && resolved.isPending) return <TaskDetailSkeleton session />;
   const taskId = resolved.data?.taskId ?? null;
   // Teams v1 (#908): a session the caller may not read opens its task (progress and result), never its session.
   if (taskId !== null) return <Navigate replace to={sessionRefPath({ taskId, attempt: resolved.data?.attempt, readable: resolved.data?.readable }, teams)} />;

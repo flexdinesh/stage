@@ -16,7 +16,7 @@ import { SETTINGS_PATH } from "../lib/settings.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { recentlyCompletedStart } from "../lib/completed.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
-import { Alert, AppButton, PageHeader, QueryState, RowList, SectionHeading, Skeleton, SkeletonBar, TextLink, buttonClass, type ChipTone } from "../components/ui.tsx";
+import { Alert, AppButton, PageHeader, QueryState, RowList, SectionHeading, Skeleton, SkeletonLine, TextLink, buttonClass, type ChipTone } from "../components/ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { useNow } from "../lib/now.ts";
 
@@ -66,7 +66,7 @@ function InFlight({ cells }: { cells: InFlightCell[] }) {
 }
 
 /**
- * Above the Dashboard: "Connect a harness" while none is set up, else one alert per connection problem the status
+ * Below the page title: "Connect a harness" while none is set up, else one alert per connection problem the status
  * button shows (every set-up connection on every machine, read on its machine), linking to Settings. Planning never
  * waits on a connection.
  */
@@ -97,12 +97,9 @@ function HarnessNotices() {
 
 export function DashboardPage() {
   return (
-    <>
-      <HarnessNotices />
-      <CompletionLinger>
-        <Dashboard />
-      </CompletionLinger>
-    </>
+    <CompletionLinger>
+      <Dashboard />
+    </CompletionLinger>
   );
 }
 
@@ -129,7 +126,11 @@ function Dashboard() {
   const of = (key: GroupKey) => groupTasks(key, loose, since, lingering, now);
   const completeAll = useCompleteAll(loose.filter((t) => !lingering.has(t.id) && awaitingReview(t, lingering)));
 
-  const loaded = tasks.data !== undefined && trees.data !== undefined;
+  // The harness notice sits above the work, so both land together.
+  const harnesses = useHarnesses();
+  const noticed = harnesses.loaded || harnesses.error !== null;
+  const pending = tasks.isPending || trees.isPending || !noticed;
+  const loaded = tasks.data !== undefined && trees.data !== undefined && noticed;
   const groups = dashboardGroups(all, trees.data?.trees ?? [], since, lingering, now);
   const owed = needsYouCount(groups);
   const projectCount = projects.data?.projects.length;
@@ -143,13 +144,7 @@ function Dashboard() {
     .filter((s) => s !== null)
     .join(" · ");
   // Loading holds the meta line's height so the header does not grow when the counts land.
-  const meta = loaded ? (
-    metaText
-  ) : (
-    <span className="skeleton-reveal inline-block align-middle">
-      <SkeletonBar className="h-3 w-44" />
-    </span>
-  );
+  const meta = loaded ? metaText : <SkeletonLine className="w-44" />;
   const inFlight = (ready: boolean): InFlightCell[] => [
     { key: "scheduled", label: "Scheduled · 24h", tone: "idle", count: ready ? (dueSchedules.data?.schedules.length ?? 0) : null },
     { key: "backlog", label: "Backlog", tone: "idle", count: ready ? of("backlog").length : null },
@@ -168,8 +163,9 @@ function Dashboard() {
           </Link>
         )}
       />
+      {pending ? null : <HarnessNotices />}
       <QueryState
-        isPending={tasks.isPending || trees.isPending}
+        isPending={pending}
         error={tasks.error ?? trees.error}
         hasData={loaded}
         stale={tasks.isPlaceholderData || trees.isPlaceholderData}

@@ -31,6 +31,9 @@ export function connectionStatusChip(status: Pick<HarnessStatus, "phase" | "stat
   return { tone: phaseTone[status.phase] ?? "idle", label: humanizeConnectionState(status.state || status.phase || "checking") };
 }
 
+/** A connection whose status has not been read yet: shown as a bar, not a state. */
+export const CHECKING_STATE = "checking";
+
 /** A status query as the control reads it: `checking` before the first answer, `error` once a fetch failed. */
 export interface StatusRead<T> {
   data: T | undefined;
@@ -48,7 +51,7 @@ export interface HarnessSummary {
 
 /** A generic harness's summary, as its Settings row reads it: connected ok, configured but down bad, else idle. */
 export function harnessSummary(read: StatusRead<HarnessStatus>, kind: Harness, name: string): HarnessSummary {
-  if (read.checking) return { harness: kind, state: "checking", tone: "idle", label: `Checking ${name}` };
+  if (read.checking) return { harness: kind, state: CHECKING_STATE, tone: "idle", label: `Checking ${name}` };
   const s = read.data;
   if (s === undefined) return { harness: kind, state: "offline", tone: "bad", label: `${name} offline` };
   const tone = phaseTone[s.phase] ?? (s.connected ? "ok" : s.configured ? "bad" : "idle");
@@ -151,7 +154,7 @@ export function connectionStatusItem(target: StatusTarget, name: string, summary
     case "ready":
       break;
   }
-  if (summary === undefined) return { ...base, tone: "idle", state: "checking", label: `Checking ${name}` };
+  if (summary === undefined) return { ...base, tone: "idle", state: CHECKING_STATE, label: `Checking ${name}` };
   return { ...base, tone: summary.tone, state: summary.state, label: grouped ? `${summary.label} on ${machine.label}` : summary.label };
 }
 

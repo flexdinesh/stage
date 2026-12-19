@@ -1,15 +1,17 @@
-// Host-managed connection UI (desktop): the connection screen shown until the
-// active Stage server first answers, the banner for later trouble, and the
+// Host-managed connection UI (desktop): the connection screen for a start that
+// fails before the active Stage server first answers, the banner for later trouble, and the
 // desktop app's login startup settings in Settings > General > Info.
 // Hosts without `platform.host` (the browser) render none of it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keys } from "../api/queries.ts";
-import { ACTION_LABEL, gateView, primaryAction, stepNote, stepStatus, visibleSteps, type HostAction } from "../lib/host.ts";
+import { ACTION_LABEL, gateView, primaryAction, startingNote, stepNote, stepStatus, visibleSteps, type HostAction } from "../lib/host.ts";
 import { useHostState } from "../lib/hostState.ts";
 import type { HostServices, HostState, LoginStartup } from "../platform/index.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { Step, Steps } from "./Steps.tsx";
+import { BrandMark } from "./access/BrandFrames.tsx";
+import { BootScreen } from "./boot/BootScreen.tsx";
 import { DesktopAccessGate } from "./DesktopAccess.tsx";
 import { ServerSwitchButton } from "./Servers.tsx";
 import {
@@ -27,12 +29,10 @@ import {
   CopyButton,
 } from "./ui.tsx";
 
-/** Delay before the starting screen appears, so a fast start shows no flash. */
-const STARTING_DELAY_MS = 400;
-
 /**
- * Renders the app once the active server has been ready, and the connection
- * screen before that (or while the server speaks another API). Later trouble
+ * Renders the app once the active server has been ready, the startup skeleton
+ * while it starts, and the connection screen when that fails (or while the
+ * server speaks another API). Later trouble
  * keeps the app mounted (drafts survive) and shows HostBanner. A server switch
  * starts over (StageApp drops the old server's data and opens `/`).
  */
@@ -48,47 +48,24 @@ export function HostGate({ children }: { children: ReactNode }) {
     lastEpoch.current = epoch;
   }, [epoch, qc]);
 
-  // The 400ms grace runs again for each server: a switch starts from the blank ground.
+  // Once a start needed the connection screen, a retry's progress stays on it.
   const targetId = state?.target.id ?? "";
-  const [late, setLate] = useState(false);
-  const [lateTarget, setLateTarget] = useState(targetId);
-  if (lateTarget !== targetId) {
-    setLateTarget(targetId);
-    setLate(false);
-  }
-  const startingTarget = state?.phase === "starting" && state.serverEpoch === 0 ? targetId : null;
-  useEffect(() => {
-    if (startingTarget === null) return;
-    const t = setTimeout(() => setLate(true), STARTING_DELAY_MS);
-    return () => clearTimeout(t);
-  }, [startingTarget]);
+  const view = host === undefined ? "app" : gateView(state);
+  const [screenFor, setScreenFor] = useState<string | null>(null);
+  const nextScreen = view === "screen" ? targetId : view === "app" || screenFor !== targetId ? null : screenFor;
+  if (nextScreen !== screenFor) setScreenFor(nextScreen);
 
-  const view = host === undefined ? "app" : gateView(state, late);
   if (view === "app" || host === undefined || state === null) {
     if (state?.server?.sharedAccess === true) {
-      return <DesktopAccessGate key={state.accountEpoch} state={state} brand={<BrandMark />}>{children}</DesktopAccessGate>;
+      return <DesktopAccessGate key={state.accountEpoch} state={state}>{children}</DesktopAccessGate>;
     }
     return children;
   }
-  if (view === "blank") return <div className="min-h-dvh bg-bg" aria-busy="true" />;
+  if (view === "boot" && nextScreen === null) return <BootScreen waitingFor={startingNote(state)} />;
   return <ConnectionScreen state={state} host={host} />;
 }
 
 // ---- Connection screen ----
-
-/** Three stepped bars, the brand glyph, with the wordmark (static: no needs-input state before the app runs). */
-function BrandMark() {
-  return (
-    <div className="flex items-center gap-2 font-bold tracking-[-0.02em]">
-      <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden className="shrink-0 fill-current">
-        <rect x={1} y={11} width={14} height={3} />
-        <rect x={3} y={7} width={10} height={3} opacity={0.72} />
-        <rect x={5} y={3} width={6} height={3} opacity={0.44} />
-      </svg>
-      stage
-    </div>
-  );
-}
 
 const ACTIONS: Record<HostAction, (h: HostServices) => Promise<void>> = {
   start: (h) => h.connection.startServer(),

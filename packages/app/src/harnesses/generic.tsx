@@ -4,7 +4,7 @@ import { useHarnessApi } from "../api/harnessScope.tsx";
 import { keys, useApplyHarnessStatus, useDisconnectHarness, useHarnessStatus } from "../api/queries.ts";
 import type { HarnessDescriptor, HarnessStatus, ReplacedConnection } from "../api/types.ts";
 import { clearSecrets, initialValues, settingsBody } from "../lib/connectionSetup.ts";
-import { connectionStatusChip } from "../lib/connections.ts";
+import { CHECKING_STATE, connectionStatusChip } from "../lib/connections.ts";
 import { AutoCompleteToggle } from "../components/Completion.tsx";
 import { SetupInputs } from "../components/DeclaredActions.tsx";
 import { CheckConnection, ConfirmConnectionAction, HarnessFacts, HarnessFix, HarnessStatusChip, ReplacedConnectionNotice } from "../components/HarnessPresentation.tsx";
@@ -35,7 +35,7 @@ function GenericRow({ descriptor, machine, onManage, isDefault, overflow }: Conn
       name={descriptor.name}
       machine={machine}
       detail={status?.reason ?? status?.lastError ?? query.error?.message ?? status?.facts?.[0]?.value ?? ""}
-      chip={status === undefined ? { tone: "idle", label: "Checking" } : connectionStatusChip(status)}
+      chip={status === undefined ? { tone: "idle", label: CHECKING_STATE } : connectionStatusChip(status)}
       onManage={onManage}
       isDefault={isDefault}
       overflow={overflow}

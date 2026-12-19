@@ -1,6 +1,6 @@
 // Claude Code's registry entry: its setup panel, Settings row and status reader (the generic status, read as its own).
 import { useDisconnectHarness, useHarnessStatus, keys } from "../../api/queries.ts";
-import { connectionStatusChip } from "../../lib/connections.ts";
+import { CHECKING_STATE, connectionStatusChip } from "../../lib/connections.ts";
 import { ConnectionRow } from "../../components/ConnectionRow.tsx";
 import { GENERIC_STATUS, statusSlots } from "../status.ts";
 import type { ConnectionRowProps, HarnessSlots } from "../types.ts";
@@ -28,7 +28,7 @@ function ClaudeRow({ descriptor, machine, onManage, isDefault, overflow }: Conne
       name={descriptor.name}
       machine={machine}
       detail={s === undefined ? (status.error?.message ?? "") : (s.reason || s.lastError || claudeRowDetail(s))}
-      chip={s === undefined ? { tone: "idle", label: "checking" } : connectionStatusChip(s)}
+      chip={s === undefined ? { tone: "idle", label: CHECKING_STATE } : connectionStatusChip(s)}
       onManage={onManage}
       isDefault={isDefault}
       overflow={overflow}

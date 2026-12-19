@@ -75,3 +75,13 @@ test("the limit is UTF-8 bytes and shortcuts leave normal Enter and IME alone", 
     assert.equal(isSendKey({ key: "Enter", ctrlKey, metaKey, isComposing }), expected);
   }
 });
+
+test("the composer gives no reason while it reads what the session takes", () => {
+  for (const delivery of [
+    composerDelivery("running", undefined, { ready: true, count: 0 }, "T3"),
+    composerDelivery("needs_input", undefined, { ready: false, count: 0 }, "T3"),
+  ]) {
+    assert.equal(delivery.checking, true);
+    assert.deepEqual([delivery.buttons, delivery.reasons], [[], []]);
+  }
+});

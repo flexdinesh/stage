@@ -3,6 +3,8 @@
 // usePlatform()/useApi(); it never touches the underlying browser APIs.
 // Hosts implement each part; optional parts are capabilities a host may lack.
 // docs/architecture.md describes the boundaries.
+import { BOOT_KEY } from "../lib/boot.ts";
+import { SIDEBAR_WIDTH_KEY } from "../lib/sidebarWidth.ts";
 
 /** Paths are Stage API paths relative to the API root, e.g. `/tasks/12`. */
 export interface Transport {
@@ -119,6 +121,12 @@ export interface AppIdentity {
   /** A downloadable PNG for installed web apps whose icons are managed manually. */
   iconDownloadUrl?(version: string): string;
 }
+
+/**
+ * Preferences of the device itself, the same for every server, account and team: they carry no data of any. The
+ * startup script reads them before the app runs (packages/app/boot/start.ts), so hosts store them under these names.
+ */
+export const DEVICE_PREFERENCES: ReadonlySet<string> = new Set(["stage-theme", BOOT_KEY, SIDEBAR_WIDTH_KEY]);
 
 /** Per-device preferences. Never throws: unavailable storage reads as null and drops writes. */
 export interface PreferenceStorage {

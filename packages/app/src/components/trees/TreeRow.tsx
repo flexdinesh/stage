@@ -91,7 +91,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
   const unstarted = !closed && tree.counts.backlog > 0;
   const detail = useTree(tree.id, (!closed && next.kind === "start") || unstarted);
   const targets = unstarted && detail.data !== undefined && treeHasTargets(detail.data.tasks) ? detail.data.tasks : null;
-  const { start, count, reason: startBlock, machine: startBlockMachine } = useStartReadyTasks(detail.data?.tasks, detail.error);
+  const { start, count, reason: startBlock, machine: startBlockMachine, checking } = useStartReadyTasks(detail.data?.tasks, detail.error);
   // An open tree whose every member is completed or closed still reads completed.
   const outcome = treeOutcomeChip(tree, tree.completedAt !== null);
   const outcomeAt = tree.finishedAt ?? tree.completedAt;
@@ -225,7 +225,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
       </div>
 
       {/* Phone: why Start ready is disabled, under the bar so the reason never squeezes the title. */}
-      {!closed && next.kind === "start" && startBlock !== null ? <Hint className="order-4 col-span-2 md:hidden"><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
+      {!closed && next.kind === "start" && startBlock !== null && !checking ? <Hint className="order-4 col-span-2 md:hidden"><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
 
       {error === null ? null : (
         <InlineError truncate className={cx(rowTipClass, "order-4 col-span-2 md:col-span-3")}>

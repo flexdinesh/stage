@@ -5,6 +5,7 @@ import { IconCheck, IconChevronDown } from "../icons.tsx";
 import { cx } from "./cx.ts";
 import { controlClass } from "./form.tsx";
 import { activeRowClass } from "./list.tsx";
+import { SkeletonLine } from "./loading.tsx";
 import { Highlight, KeyHints, surfaceClass } from "./overlay.tsx";
 import { Chip } from "./tone.tsx";
 
@@ -53,6 +54,7 @@ export function Combobox({
   pinned = [],
   searchable,
   placeholder,
+  loading,
   emptyText = "No matches",
   listLabel,
   disabled = false,
@@ -80,6 +82,8 @@ export function Combobox({
   searchable?: boolean | undefined;
   /** Shown when `value` matches no option. */
   placeholder?: string | undefined;
+  /** What is still being read (for screen readers), while there is no selection to show: a bar fills the control. */
+  loading?: string | undefined;
   emptyText?: ReactNode;
   listLabel: string;
   disabled?: boolean | undefined;
@@ -383,6 +387,13 @@ export function Combobox({
     "data-autofocus": autoFocus ? true : undefined,
   };
 
+  if (loading !== undefined && selected === undefined) {
+    return (
+      <div id={id} role="status" className={cx(controlClass(small), "flex items-center", className)}>
+        <SkeletonLine label={loading} className="w-32" />
+      </div>
+    );
+  }
   return (
     <>
       {search ? (
