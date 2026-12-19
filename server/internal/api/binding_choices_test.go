@@ -365,3 +365,48 @@ func TestBindingIDRejectedForTaskAndScheduleWrites(t *testing.T) {
 		}
 	}
 }
+
+// A harness that lists models per workspace saves a default checked against
+// the workspace it was chosen from; a create whose workspace lacks it runs on
+// the harness default instead of failing.
+func TestDefaultModelFollowsWorkspaceCatalog(t *testing.T) {
+	e, local, connection, _, projectID := imagesEnv(t)
+	local.Install(connection, connection, scopedWorkspaceAdapter{})
+	e.must("GET", fmt.Sprintf("/api/connections/%d/workspaces", connection), nil, 200, nil)
+	repo := db.WorkspaceID(connection, "repo", hostedWorkspace)
+	alternate := db.WorkspaceID(connection, "alternate", alternateWorkspace)
+	path := fmt.Sprintf("/api/connections/%d/new-task-config", connection)
+	config := map[string]any{"model": "repo"}
+
+	e.must("PUT", path, map[string]any{"config": config}, 400, nil)
+	e.must("PUT", path, map[string]any{"config": config, "workspaceId": alternate}, 400, nil)
+	var saved struct {
+		Connection db.HarnessConnection `json:"connection"`
+	}
+	e.must("PUT", path, map[string]any{"config": config, "workspaceId": repo}, 200, &saved)
+	if c := saved.Connection.NewTaskConfig; c == nil || c.Model != "repo" {
+		t.Fatalf("saved default %+v", c)
+	}
+
+	body := func(workspace string) map[string]any {
+		return map[string]any{"projectId": projectID, "connectionId": connection, "workspaceId": workspace, "title": "Look", "prompt": "p"}
+	}
+	for workspace, want := range map[string]string{repo: "repo", alternate: ""} {
+		var task db.Task
+		e.must("POST", "/api/tasks", body(workspace), 201, &task)
+		if task.ExecutionConfig == nil || task.ExecutionConfig.Model != want {
+			t.Fatalf("task in %s: %+v, want model %q", workspace, task.ExecutionConfig, want)
+		}
+		in := body(workspace)
+		in["cron"], in["tz"] = "0 2 * * *", "UTC"
+		var schedule db.Schedule
+		e.must("POST", "/api/schedules", in, 201, &schedule)
+		if schedule.ExecutionConfig == nil || schedule.ExecutionConfig.Model != want {
+			t.Fatalf("schedule in %s: %+v, want model %q", workspace, schedule.ExecutionConfig, want)
+		}
+	}
+	// A model the caller names is never swapped for the harness default.
+	explicit := body(alternate)
+	explicit["executionConfig"] = config
+	e.must("POST", "/api/tasks", explicit, 400, nil)
+}

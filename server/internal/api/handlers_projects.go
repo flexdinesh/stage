@@ -339,16 +339,18 @@ func (s *server) setAutoComplete(w http.ResponseWriter, r *http.Request) error {
 }
 
 // setNewTaskConfig is PUT /api/connections/{id}/new-task-config, body
-// {"config": {model, options} | null}: pins (or clears) the model and options
-// new tasks on the connection start with. The selection is checked against
-// the connection's capabilities. Permission and mode are never pinned.
+// {"config": {model, options} | null, "workspaceId"?}: pins (or clears) the
+// model and options new tasks on the connection start with. The selection is
+// checked against the connection's capabilities, or the workspace's where the
+// harness lists models per workspace. Permission and mode are never pinned.
 func (s *server) setNewTaskConfig(w http.ResponseWriter, r *http.Request) error {
 	id, err := s.connectionPath(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
-		Config *execution.Config `json:"config"`
+		Config      *execution.Config `json:"config"`
+		WorkspaceID string            `json:"workspaceId"`
 	}
 	if err = decodeStrict(r, &in); err != nil {
 		return err
@@ -362,7 +364,7 @@ func (s *server) setNewTaskConfig(w http.ResponseWriter, r *http.Request) error 
 		}
 		if c.Model == "" && len(c.Options) == 0 {
 			in.Config = nil
-		} else if err := s.validateSelection(r.Context(), id, c); err != nil {
+		} else if err := s.validateWorkspaceSelection(r.Context(), taskDestination{id, in.WorkspaceID}, c); err != nil {
 			return err
 		}
 	}

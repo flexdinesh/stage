@@ -1,6 +1,6 @@
 import type { Capabilities, ExecutionConfig, HarnessConnection, OperationId } from "../api/types.ts";
 import { modelName } from "./format.ts";
-import { optionLabel, optionValueLabel, optionsFor } from "./options.ts";
+import { incompatibleSettings, optionLabel, optionValueLabel, optionsFor } from "./options.ts";
 
 export { optionsFor } from "./options.ts";
 
@@ -9,6 +9,11 @@ export function prefillConfig(connection: Pick<HarnessConnection, "newTaskConfig
   const c = connection?.newTaskConfig;
   if (c === null || c === undefined) return undefined;
   return { model: c.model, options: c.options ?? [], permission: "", mode: "" };
+}
+
+/** The Stage defaults a destination offers: none once its capabilities show it lacks them, so the harness default applies (as the server does on create). */
+export function offeredDefaults(defaults: ExecutionConfig | undefined, caps: Capabilities | undefined): ExecutionConfig | undefined {
+  return defaults === undefined || incompatibleSettings(defaults, caps).length > 0 ? undefined : defaults;
 }
 
 /** What each declared operation lets a user do, in Stage's words (one map for every harness; never by harness). */

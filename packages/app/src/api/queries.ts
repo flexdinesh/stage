@@ -335,7 +335,7 @@ export function useSetNewTaskConfig() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, config }: { id: number; config: ExecutionConfig | null }) => api.setNewTaskConfig(id, config),
+    mutationFn: ({ id, config, workspaceId }: { id: number; config: ExecutionConfig | null; workspaceId?: string | undefined }) => api.setNewTaskConfig(id, config, workspaceId),
     onSuccess: ({ connection }) =>
       qc.setQueryData<Connections>(keys.connections, (prev) =>
         prev === undefined ? prev : { connections: prev.connections.map((c) => (c.id === connection.id ? connection : c)) },

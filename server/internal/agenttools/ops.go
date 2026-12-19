@@ -391,7 +391,7 @@ func (o *Ops) destinationCapabilities(ctx context.Context, connectionID int64, w
 type ConfigArgs struct {
 	ConnectionID    int64        `json:"connectionId,omitempty" jsonschema:"destination connection from list_projects; required with workspaceId. Omit it to plan backlog with no harness: any agent can claim it, and Start needs a connection and workspace first"`
 	WorkspaceID     *string      `json:"workspaceId,omitempty" jsonschema:"exact destination workspace on the selected connection from list_projects, including unbound workspaces"`
-	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model, else the harness defaults"`
+	ExecutionConfig *ConfigInput `json:"executionConfig,omitempty" jsonschema:"the selected connection's model, options, permission and mode from list_models; options include the harness's launch options (a worktree, its base ref or branch where the harness declares them), and an option left out takes its declared default; omitted = the connection's pinned model when the workspace offers it, else the harness defaults"`
 	Project         string       `json:"project,omitempty" jsonschema:"Stage project id or unambiguous exact title; optional with workspaceId. Sets historical context and can use the caller's Stage project for backlog"`
 	Title           string       `json:"title" jsonschema:"short task title"`
 	Prompt          string       `json:"prompt,omitempty" jsonschema:"the full prompt the agent session starts with; self-contained. Optional: a launch with no prompt sends the title"`
@@ -582,13 +582,24 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 	if !conn.Active {
 		return rc, fmt.Errorf("connection %d was replaced, %s", rc.connectionID, destinationHelp)
 	}
-	// Without a model choice, a new task starts with its connection's pinned model and options.
+	// Without a model choice, a new task starts with its connection's pinned model and options, when its destination offers them.
 	pin := conn.NewTaskConfig
 	config := execution.Config{}
 	if a.ExecutionConfig != nil {
 		config, err = a.ExecutionConfig.config()
 		if err != nil {
 			return rc, err
+		}
+	}
+	var caps *execution.Capabilities
+	if pin != nil && config.Model == "" {
+		f, err := o.destinationCapabilities(ctx, rc.connectionID, a.WorkspaceID)
+		if err != nil {
+			return rc, err
+		}
+		caps = &f
+		if f.ValidateConfig(execution.Config{Model: pin.Model, Options: pin.Options}) != nil {
+			pin = nil
 		}
 	}
 	if pin != nil && config.Model == "" {
@@ -602,15 +613,18 @@ func (o *Ops) resolveConfig(ctx context.Context, a ConfigArgs, c agentctx.Caller
 	rc.config = &config
 	images := len(a.AttachmentIDs)+len(a.ImagePaths)+len(a.Images) > 0
 	if config.Model != "" || config.Mode != "" || config.Permission != "" || len(config.Options) > 0 || images {
-		f, err := o.destinationCapabilities(ctx, rc.connectionID, a.WorkspaceID)
-		if err != nil {
-			return rc, err
+		if caps == nil {
+			f, err := o.destinationCapabilities(ctx, rc.connectionID, a.WorkspaceID)
+			if err != nil {
+				return rc, err
+			}
+			caps = &f
 		}
-		if err := f.ValidateConfig(config); err != nil {
+		if err := caps.ValidateConfig(config); err != nil {
 			return rc, err
 		}
 		if images {
-			if err := execution.RequireAvailable("images", f.Operations[execution.OpImages]); err != nil {
+			if err := execution.RequireAvailable("images", caps.Operations[execution.OpImages]); err != nil {
 				return rc, err
 			}
 		}

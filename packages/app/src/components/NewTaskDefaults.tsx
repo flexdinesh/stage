@@ -7,14 +7,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useScopeMachineId } from "../api/harnessScope.tsx";
-import { useConnections, useHarnesses, useMachines, usePreferences, useSetDefaultConnection, useSetNewTaskConfig } from "../api/queries.ts";
+import { connectionCapabilityOptions, keys, useConnections, useHarnesses, useMachines, usePreferences, useSetDefaultConnection, useSetNewTaskConfig } from "../api/queries.ts";
 import type { ExecutionConfig, Harness, HarnessConnection } from "../api/types.ts";
 import { activeOn } from "../lib/harnesses.ts";
+import { POLL } from "../lib/polling.ts";
+import { availableTaskWorkspaces } from "../lib/taskForm.ts";
 import { useApi } from "../platform/context.tsx";
 import { HarnessFields, harnessDefaults } from "./HarnessFields.tsx";
 import { HarnessLabel } from "./HarnessMark.tsx";
 import { MachineName } from "./MachineLabel.tsx";
-import { Button, Chip, ErrorText, Hint, Muted, Panel, SubHeading } from "./ui.tsx";
+import { Alert, Button, Chip, ErrorText, Hint, Muted, Panel, Skeleton, SkeletonBar, SubHeading, errorText } from "./ui.tsx";
 
 /** The New tasks panel for the scope machine's active connection of `harness`; nothing until it is set up. */
 export function NewTaskDefaults({ harness }: { harness: Harness }) {
@@ -70,20 +72,54 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
 const hasDefaults = (c: ExecutionConfig) => c.model !== "" || c.options.length > 0;
 const sameConfig = (a: ExecutionConfig, b: ExecutionConfig) => JSON.stringify(a) === JSON.stringify(b);
 
-function ModelPin({ connection }: { connection: HarnessConnection }) {
+/**
+ * What the connection offers new tasks: its own models and options, else (a harness that lists models per workspace)
+ * those of the workspace last given a task. `workspace` is set when the models come from one.
+ */
+function useDefaultsCatalog(connectionId: number) {
   const api = useApi();
+  const own = useQuery(connectionCapabilityOptions(api, connectionId));
+  const perWorkspace = own.data !== undefined && !own.data.models?.length;
+  const inventory = useQuery({
+    queryKey: [...keys.workspaces, connectionId, "task-form"],
+    queryFn: ({ signal }) => api.workspaces(connectionId, false, signal),
+    enabled: perWorkspace,
+    retry: false,
+    refetchInterval: (q) => {
+      const state = q.state.data?.inventory?.state;
+      return state === "pending" || state === "refreshing" ? POLL.live : false;
+    },
+  });
+  const state = inventory.data?.inventory?.state;
+  const workspace = perWorkspace ? availableTaskWorkspaces(inventory.data, connectionId, undefined)[0] : undefined;
+  const scoped = useQuery({
+    ...connectionCapabilityOptions(api, connectionId, { workspaceId: workspace?.workspaceId ?? "" }),
+    enabled: workspace !== undefined,
+  });
+  const failed = [own, inventory, scoped].find((q) => q.isError);
+  const loading = failed === undefined && (own.isPending || perWorkspace &&
+    (inventory.isPending || state === "pending" || state === "refreshing" || workspace !== undefined && scoped.isPending));
+  return {
+    caps: workspace === undefined ? own.data : scoped.data,
+    workspace,
+    /** The models live in workspaces and the connection lists none yet. */
+    noWorkspace: perWorkspace && state === "ready" && workspace === undefined,
+    loading,
+    error: failed?.error ?? null,
+    refreshing: [own, inventory, scoped].some((q) => q.isFetching),
+    retry: () => void (failed ?? (workspace === undefined ? own : scoped)).refetch(),
+  };
+}
+
+function ModelPin({ connection }: { connection: HarnessConnection }) {
   const save = useSetNewTaskConfig();
   const defaults = connection.newTaskConfig;
   const start: ExecutionConfig = defaults === null ? harnessDefaults : { ...harnessDefaults, model: defaults.model, options: defaults.options ?? [] };
   const [config, setConfig] = useState<ExecutionConfig>(start);
-  // What the connection offers for any project (no project: its harness-wide models and options).
-  const caps = useQuery({
-    queryKey: ["capabilities", connection.id, "", false],
-    queryFn: () => api.capabilities(connection.id),
-    staleTime: 60_000,
-    retry: false,
-  });
-  const saveDefaults = (next: ExecutionConfig | null) => save.mutate({ id: connection.id, config: next });
+  const catalog = useDefaultsCatalog(connection.id);
+  const failure = errorText(catalog.error);
+  const saveDefaults = (next: ExecutionConfig | null) =>
+    save.mutate({ id: connection.id, config: next, workspaceId: next === null ? undefined : catalog.workspace?.workspaceId });
   const busy = save.isPending;
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-3" aria-label="New task defaults" aria-busy={busy}>
@@ -93,15 +129,34 @@ function ModelPin({ connection }: { connection: HarnessConnection }) {
       ) : (
         <Muted>New tasks here start with these, overriding the harness default. Mode and permission always start at the harness default.</Muted>
       )}
-      <HarnessFields
-        modelOnly
-        config={config}
-        caps={caps.data}
-        onChange={setConfig}
-        disabled={busy || caps.data === undefined}
-        stageDefault={defaults === null ? undefined : start}
-      />
-      <ErrorText error={caps.error} />
+      {catalog.loading ? (
+        <Skeleton label="Loading models" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div aria-hidden className="flex flex-col gap-1.5">
+            <SkeletonBar className="h-3 w-16" />
+            <SkeletonBar className="h-control w-full" />
+          </div>
+        </Skeleton>
+      ) : (
+        <HarnessFields
+          modelOnly
+          config={config}
+          caps={catalog.caps}
+          onChange={setConfig}
+          disabled={busy || catalog.caps === undefined}
+          refreshing={catalog.refreshing}
+          onRetry={catalog.retry}
+          stageDefault={defaults === null ? undefined : start}
+        />
+      )}
+      {catalog.workspace === undefined || !catalog.caps?.models?.length ? null : (
+        <Hint>Models from {catalog.workspace.title || catalog.workspace.workspace}. A workspace without the saved model uses the harness default.</Hint>
+      )}
+      {catalog.noWorkspace ? <Hint>Add a workspace to this connection to choose a model.</Hint> : null}
+      {failure === null ? null : (
+        <Alert tone="bad" actions={<Button small busy={catalog.refreshing} onClick={catalog.retry}>Retry</Button>}>
+          <span className="break-words">Could not load models. {failure}</span>
+        </Alert>
+      )}
       <div className="flex flex-wrap gap-2">
         {defaults === null ? (
           <Button variant="primary" busy={busy} disabled={!hasDefaults(config)} onClick={() => saveDefaults(config)}>

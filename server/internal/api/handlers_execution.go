@@ -31,8 +31,9 @@ func (s *server) projectFilter(r *http.Request, key string) (*int64, error) {
 
 // resolveNewTaskDefaults applies a connection's Stage defaults to a create
 // input before its selection is validated (an effort-only config validates
-// against the default model it resolves to). The store resolves again at
-// creation, idempotently, for callers that never reach this handler.
+// against the default model it resolves to). Defaults the destination does
+// not offer are left out, so the harness default applies; an offline machine
+// can't say, so they are kept and checked at launch.
 func (s *server) resolveNewTaskDefaults(ctx context.Context, in *db.NewTask) error {
 	if in.ConnectionID == 0 {
 		return nil
@@ -41,7 +42,20 @@ func (s *server) resolveNewTaskDefaults(ctx context.Context, in *db.NewTask) err
 	if err != nil {
 		return err
 	}
-	in.ExecutionConfig = db.ResolveNewTaskDefaults(conn.NewTaskConfig, in.ExecutionConfig)
+	in.DefaultsResolved = true
+	resolved := db.ResolveNewTaskDefaults(conn.NewTaskConfig, in.ExecutionConfig)
+	if resolved == in.ExecutionConfig {
+		return nil
+	}
+	err = s.validateWorkspaceSelection(ctx, taskDestination{in.ConnectionID, in.WorkspaceID}, conn.NewTaskConfig)
+	var unavailable *db.InvalidError
+	if errors.As(err, &unavailable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	in.ExecutionConfig = resolved
 	return nil
 }
 
@@ -196,10 +210,6 @@ func (s *server) capabilities(ctx context.Context, d taskDestination) (execution
 		return empty, &db.HarnessError{Err: err}
 	}
 	return c, nil
-}
-
-func (s *server) validateSelection(ctx context.Context, id int64, c *execution.Config) error {
-	return s.validateWorkspaceSelection(ctx, taskDestination{connectionID: id}, c)
 }
 
 func (s *server) validateWorkspaceSelection(ctx context.Context, d taskDestination, c *execution.Config) error {
