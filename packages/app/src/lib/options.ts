@@ -1,12 +1,21 @@
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessModel, HarnessOption, HarnessOptionKind, ModelOption } from "../api/types.ts";
 import type { ComboboxOption } from "./combobox.ts";
 
-/** Undeclared choices stay hidden. An empty catalog can still explain itself and offer a retry. */
-export function choiceField(list: HarnessChoice[], current: string, emptyReason?: string) {
+/** The model picker's "Stage default" entry value: never a model id, intercepted by the fields before it is stored. */
+export const STAGE_DEFAULT_CHOICE = "__stage_default__";
+
+/**
+ * Undeclared choices stay hidden. An empty catalog can still explain itself and offer a retry. A connection's Stage
+ * defaults (when it has any) lead the list as a named entry beside "Harness default", so restoring them is a pick.
+ */
+export function choiceField(list: HarnessChoice[], current: string, emptyReason?: string, stageDefault?: { label: string; tag?: string }) {
   const empty = list.length === 0 ? emptyReason : undefined;
-  if (!list.length && !current && !empty) return null;
+  if (!list.length && !current && !empty && stageDefault === undefined) return null;
   const selected = list.find((c) => c.id === current);
-  const options: ComboboxOption[] = [{ value: "", label: "Harness default" }];
+  const options: ComboboxOption[] = [
+    ...(stageDefault === undefined ? [] : [{ value: STAGE_DEFAULT_CHOICE, label: stageDefault.label, tag: stageDefault.tag }]),
+    { value: "", label: "Harness default" },
+  ];
   if (current && !selected?.available) {
     options.push({ value: current, label: `${current} (unavailable)`, disabled: true });
   }

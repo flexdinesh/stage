@@ -80,7 +80,8 @@ func (s *Store) TaskEvents(ctx context.Context, taskID int64) ([]TaskEvent, erro
 
 // NewTask is a validated create input. ConnectionID 0 names no harness
 // connection (backlog any agent can claim, ADR 0019); a nil
-// ExecutionConfig is the harness defaults.
+// ExecutionConfig takes the connection's Stage defaults when it has any,
+// else the harness defaults (withNewTaskDefaults).
 type NewTask struct {
 	ExecutionConfig     *execution.Config
 	ConnectionID        int64
@@ -193,6 +194,13 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 	if err := connectionUsable(ctx, tx, in.ConnectionID); err != nil {
 		return in, err
 	}
+	// New work resolves its config against the connection's Stage defaults;
+	// copies (duplicate, schedule spawn) insert directly and never reach here.
+	cfg, err := withNewTaskDefaults(ctx, tx, in.ConnectionID, in.ExecutionConfig)
+	if err != nil {
+		return in, err
+	}
+	in.ExecutionConfig = cfg
 	if in.UnresolvedWorkspace {
 		if in.BindingID != nil || in.WorkspaceID != "" {
 			return in, DestinationRequired()

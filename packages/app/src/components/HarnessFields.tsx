@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from "../api/types.ts";
 import {
+  STAGE_DEFAULT_CHOICE,
   choiceField,
   hasOverrides,
   optionAccepts,
@@ -39,13 +40,16 @@ export function HarnessFields({
   error,
   onRetry,
   allowReset = false,
+  stageDefault,
 }: {
   config: ExecutionConfig;
   caps: Capabilities | undefined;
   onChange: (next: ExecutionConfig) => void;
   disabled: boolean;
-  /** Model and its options only (a connection's new-task pin: mode and permission start at the harness default). */
+  /** Model and its options only (a connection's Stage defaults: mode and permission start at the harness default). */
   modelOnly?: boolean;
+  /** The connection's Stage defaults, offered in the model picker: picking the entry restores its model and options (permission and mode stay as they are). */
+  stageDefault?: ExecutionConfig | undefined;
   /** Wraps the fields and load state in a ruled group under this label ("Harness · T3"). */
   title?: ReactNode;
   loading?: boolean;
@@ -64,7 +68,11 @@ export function HarnessFields({
     list: HarnessChoice[],
   ) => {
     const current = config[field];
-    const choice = choiceField(list, current, field === "model" ? emptyReason : undefined);
+    const stage =
+      field === "model" && stageDefault !== undefined && stageDefault.model !== ""
+        ? { label: "Stage default", tag: list.find((c) => c.id === stageDefault.model)?.label || stageDefault.model }
+        : undefined;
+    const choice = choiceField(list, current, field === "model" ? emptyReason : undefined, stage);
     if (!choice) return null;
     const hint = choice.retryable ? <span role="status">{refreshing ? "Checking for models…" : choice.hint}</span> : choice.hint;
     return (
@@ -76,7 +84,13 @@ export function HarnessFields({
               className={choice.retryable ? "flex-1" : undefined}
               disabled={disabled}
               value={current}
-              onChange={(next) => onChange({ ...config, [field]: next })}
+              onChange={(next) => {
+                if (field === "model" && next === STAGE_DEFAULT_CHOICE && stageDefault !== undefined) {
+                  onChange({ ...config, model: stageDefault.model, options: stageDefault.options ?? [] });
+                  return;
+                }
+                onChange({ ...config, [field]: next });
+              }}
               listLabel={label}
               options={choice.options}
             />

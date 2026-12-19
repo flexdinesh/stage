@@ -67,8 +67,9 @@ func (s *Store) ListSchedules(ctx context.Context, f ScheduleFilter) ([]Schedule
 // NewSchedule is a validated create input (cron and tz already parse).
 // ConnectionID 0 names no harness connection: then the schedule has no
 // workspace, and one run by Stage is saved paused (a draft, ADR 0019; run by
-// agent it needs none, ADR 0024). A nil ExecutionConfig is the harness
-// defaults. RunBy "" is stage.
+// agent it needs none, ADR 0024). A nil ExecutionConfig takes the connection's
+// Stage defaults when it has any, else the harness defaults
+// (withNewTaskDefaults). RunBy "" is stage.
 type NewSchedule struct {
 	RunBy           RunBy
 	ConnectionID    int64
@@ -143,6 +144,12 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 				return 0, err
 			}
 			project, pin, err = creationDestination(ctx, tx, connection, in.ProjectID, in.BindingID, in.WorkspaceID)
+			if err == nil {
+				// A new schedule resolves its config against the connection's
+				// Stage defaults once, here; its spawned tasks copy the stored
+				// config and never re-resolve.
+				config, err = withNewTaskDefaults(ctx, tx, connection, config)
+			}
 		}
 		if err != nil {
 			return 0, err

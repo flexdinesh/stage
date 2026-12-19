@@ -330,7 +330,7 @@ export function useSetAutoComplete() {
   });
 }
 
-/** Pins (or clears, null) the model and options new tasks on a connection start with. */
+/** Sets (or clears, null) a connection's Stage defaults: the model and options new tasks on it start with. */
 export function useSetNewTaskConfig() {
   const api = useApi();
   const qc = useQueryClient();

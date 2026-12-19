@@ -4,7 +4,7 @@ import { optionLabel, optionValueLabel, optionsFor } from "./options.ts";
 
 export { optionsFor } from "./options.ts";
 
-/** New-task prefill from a connection's pin: model and options only (mode and permission start at the harness default). */
+/** New-task prefill from a connection's Stage defaults: model and options only (mode and permission start at the harness default). */
 export function prefillConfig(connection: Pick<HarnessConnection, "newTaskConfig"> | undefined): ExecutionConfig | undefined {
   const c = connection?.newTaskConfig;
   if (c === null || c === undefined) return undefined;

@@ -103,6 +103,9 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := s.resolveNewTaskDefaults(r.Context(), &in); err != nil {
+		return err
+	}
 	if err := s.validateTaskDestination(r.Context(), in); err != nil {
 		return err
 	}

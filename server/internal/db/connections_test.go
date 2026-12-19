@@ -209,6 +209,98 @@ func TestSwitchInstanceRetiresAndRevivesWithoutRetargetingWork(t *testing.T) {
 	}
 }
 
+// A connection's Stage defaults resolve once, at creation: omitted configs
+// take them, explicit choices win (an empty config asks for the harness
+// defaults), and existing tasks and schedule spawns keep their stored config.
+func TestNewTaskDefaultsResolveAtCreation(t *testing.T) {
+	s, ctx, _ := connectionStore(t)
+	first := s.ActiveID(LocalMachine, "t3")
+	project := projectWithBinding(t, s, first, "/w/a")
+	create := func(title string, cfg *execution.Config) Task {
+		tk, err := s.CreateTask(ctx, NewTask{ProjectID: project, Title: title, Prompt: "p", ConnectionID: first, ExecutionConfig: cfg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	opt := func(c *execution.Config, id string) (string, bool) {
+		v, ok := c.Lookup(id)
+		return v.Str, ok
+	}
+
+	before, err := s.CreateTask(ctx, NewTask{ProjectID: project, Title: "before", Prompt: "p", ConnectionID: first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := &execution.Config{Model: `["claude","m"]`, Options: []execution.ModelOption{
+		{ID: "effort", Value: execution.StringValue("high")},
+		{ID: "other", Value: execution.StringValue("x")},
+	}}
+	if _, err := s.SetNewTaskConfig(ctx, first, pin); err != nil {
+		t.Fatal(err)
+	}
+
+	// Omitted: the defaults wholesale. Existing work is not rewritten.
+	if tk := create("omitted", nil); tk.ExecutionConfig == nil || tk.ExecutionConfig.Model != pin.Model || len(tk.ExecutionConfig.Options) != 2 {
+		t.Fatalf("omitted %+v", tk.ExecutionConfig)
+	}
+	if tk, err := s.GetTask(ctx, before.ID); err != nil || tk.ExecutionConfig.Model != "" || len(tk.ExecutionConfig.Options) != 0 {
+		t.Fatalf("existing task rewritten %+v %v", tk.ExecutionConfig, err)
+	}
+	// Explicit empty: the harness defaults.
+	if tk := create("empty", &execution.Config{}); tk.ExecutionConfig.Model != "" || len(tk.ExecutionConfig.Options) != 0 {
+		t.Fatalf("empty %+v", tk.ExecutionConfig)
+	}
+	// Effort only: the default model, the chosen effort, the other defaults.
+	effortOnly := &execution.Config{Options: []execution.ModelOption{{ID: "effort", Value: execution.StringValue("low")}}}
+	if tk := create("effort", effortOnly); tk.ExecutionConfig.Model != pin.Model || len(tk.ExecutionConfig.Options) != 2 {
+		t.Fatalf("effort-only %+v", tk.ExecutionConfig)
+	} else if v, ok := opt(tk.ExecutionConfig, "effort"); !ok || v != "low" {
+		t.Fatalf("effort-only effort %q %v", v, ok)
+	} else if v, ok := opt(tk.ExecutionConfig, "other"); !ok || v != "x" {
+		t.Fatalf("effort-only other %q %v", v, ok)
+	}
+	if effortOnly.Model != "" || len(effortOnly.Options) != 1 {
+		t.Fatalf("caller config mutated %+v", effortOnly)
+	}
+	// Permission only: still the default model and options, its permission kept.
+	if tk := create("permission", &execution.Config{Permission: "auto"}); tk.ExecutionConfig.Model != pin.Model || tk.ExecutionConfig.Permission != "auto" || len(tk.ExecutionConfig.Options) != 2 {
+		t.Fatalf("permission-only %+v", tk.ExecutionConfig)
+	}
+	// An explicit model wins outright: no default options merge in.
+	if tk := create("model", &execution.Config{Model: "other-model"}); tk.ExecutionConfig.Model != "other-model" || len(tk.ExecutionConfig.Options) != 0 {
+		t.Fatalf("explicit model %+v", tk.ExecutionConfig)
+	}
+
+	// Schedules resolve the same way, once; spawns copy the stored config.
+	workspace := execution.WorkspaceInfo{ID: "p/w/a", WorkspaceRoot: "/w/a"}
+	if _, err := s.RefreshWorkspaces(ctx, first, []execution.WorkspaceInfo{workspace}); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := s.CreateSchedule(ctx, NewSchedule{ProjectID: project, Title: "nightly", Prompt: "p", Cron: "0 3 * * *", Tz: "UTC", ConnectionID: first})
+	if err != nil || sc.ExecutionConfig == nil || sc.ExecutionConfig.Model != pin.Model {
+		t.Fatalf("schedule %+v %v", sc.ExecutionConfig, err)
+	}
+	scEmpty, err := s.CreateSchedule(ctx, NewSchedule{ProjectID: project, Title: "plain", Prompt: "p", Cron: "0 3 * * *", Tz: "UTC", ConnectionID: first, ExecutionConfig: &execution.Config{}})
+	if err != nil || scEmpty.ExecutionConfig.Model != "" {
+		t.Fatalf("empty schedule %+v %v", scEmpty.ExecutionConfig, err)
+	}
+	if spawned, err := s.RunScheduleNow(ctx, scEmpty.ID); err != nil || spawned.ExecutionConfig.Model != "" || len(spawned.ExecutionConfig.Options) != 0 {
+		t.Fatalf("spawn from empty schedule %+v %v", spawned.ExecutionConfig, err)
+	}
+	if spawned, err := s.RunScheduleNow(ctx, sc.ID); err != nil || spawned.ExecutionConfig.Model != pin.Model || len(spawned.ExecutionConfig.Options) != 2 {
+		t.Fatalf("spawn from defaults schedule %+v %v", spawned.ExecutionConfig, err)
+	}
+
+	// Clearing the defaults leaves new work on the harness defaults.
+	if _, err := s.SetNewTaskConfig(ctx, first, nil); err != nil {
+		t.Fatal(err)
+	}
+	if tk := create("cleared", nil); tk.ExecutionConfig.Model != "" || len(tk.ExecutionConfig.Options) != 0 {
+		t.Fatalf("cleared %+v", tk.ExecutionConfig)
+	}
+}
+
 func TestStableInstanceRevivesWithNoActiveConnection(t *testing.T) {
 	s, ctx, _ := connectionStore(t)
 	first, err := s.SwitchInstance(ctx, LocalMachine, t3.Descriptor, "env-a", "box", 0)

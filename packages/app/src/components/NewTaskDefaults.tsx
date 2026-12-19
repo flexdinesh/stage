@@ -1,6 +1,8 @@
 // Settings > Connections > Manage: a connection's "New tasks" panel. Set as default makes this connection the one new
-// tasks start on (one across all machines); the model pin is what new tasks here start with (model and options only:
-// mode and permission start at the harness default). Harness-specific new-task settings belong here too.
+// tasks start on (one across all machines); its Stage defaults are the model and options new tasks here start with,
+// overriding the harness default (mode and permission still start at the harness default). The server applies the
+// same defaults when a task or schedule is created without an explicit config, so forms, agents and API clients
+// agree. Harness-specific new-task settings belong here too.
 // API: PUT /api/preferences/default-connection, PUT /api/connections/{id}/new-task-config.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -23,7 +25,7 @@ export function NewTaskDefaults({ harness }: { harness: Harness }) {
     <Panel title="New tasks">
       <div className="flex flex-col gap-3">
         <DefaultConnection connection={connection} />
-        {/* Re-read the pin after a save or a change elsewhere. */}
+        {/* Re-read the defaults after a save or a change elsewhere. */}
         <ModelPin key={JSON.stringify(connection.newTaskConfig)} connection={connection} />
       </div>
     </Panel>
@@ -65,14 +67,14 @@ function DefaultConnection({ connection }: { connection: HarnessConnection }) {
   );
 }
 
-const pinnable = (c: ExecutionConfig) => c.model !== "" || c.options.length > 0;
+const hasDefaults = (c: ExecutionConfig) => c.model !== "" || c.options.length > 0;
 const sameConfig = (a: ExecutionConfig, b: ExecutionConfig) => JSON.stringify(a) === JSON.stringify(b);
 
 function ModelPin({ connection }: { connection: HarnessConnection }) {
   const api = useApi();
   const save = useSetNewTaskConfig();
-  const pinned = connection.newTaskConfig;
-  const start: ExecutionConfig = pinned === null ? harnessDefaults : { ...harnessDefaults, model: pinned.model, options: pinned.options ?? [] };
+  const defaults = connection.newTaskConfig;
+  const start: ExecutionConfig = defaults === null ? harnessDefaults : { ...harnessDefaults, model: defaults.model, options: defaults.options ?? [] };
   const [config, setConfig] = useState<ExecutionConfig>(start);
   // What the connection offers for any project (no project: its harness-wide models and options).
   const caps = useQuery({
@@ -81,26 +83,37 @@ function ModelPin({ connection }: { connection: HarnessConnection }) {
     staleTime: 60_000,
     retry: false,
   });
-  const pin = (next: ExecutionConfig | null) => save.mutate({ id: connection.id, config: next });
+  const saveDefaults = (next: ExecutionConfig | null) => save.mutate({ id: connection.id, config: next });
   const busy = save.isPending;
   return (
-    <section className="flex flex-col gap-3 border-t border-line pt-3" aria-label="Model" aria-busy={busy}>
-      <SubHeading title="Model" meta={pinned === null ? "harness default" : "pinned"} />
-      {pinned === null ? <Muted>Not pinned. New tasks here start at the harness default. Mode and permission always do.</Muted> : null}
-      <HarnessFields modelOnly config={config} caps={caps.data} onChange={setConfig} disabled={busy || caps.data === undefined} />
+    <section className="flex flex-col gap-3 border-t border-line pt-3" aria-label="New task defaults" aria-busy={busy}>
+      <SubHeading title="Model" meta={defaults === null ? "not set" : "Stage defaults"} />
+      {defaults === null ? (
+        <Muted>Not set. New tasks here start at the harness default. Mode and permission always do.</Muted>
+      ) : (
+        <Muted>New tasks here start with these, overriding the harness default. Mode and permission always start at the harness default.</Muted>
+      )}
+      <HarnessFields
+        modelOnly
+        config={config}
+        caps={caps.data}
+        onChange={setConfig}
+        disabled={busy || caps.data === undefined}
+        stageDefault={defaults === null ? undefined : start}
+      />
       <ErrorText error={caps.error} />
       <div className="flex flex-wrap gap-2">
-        {pinned === null ? (
-          <Button variant="primary" busy={busy} disabled={!pinnable(config)} onClick={() => pin(config)}>
-            Pin
+        {defaults === null ? (
+          <Button variant="primary" busy={busy} disabled={!hasDefaults(config)} onClick={() => saveDefaults(config)}>
+            Save defaults
           </Button>
         ) : (
           <>
-            <Button variant="primary" busy={busy && save.variables?.config !== null} disabled={busy || !pinnable(config) || sameConfig(config, start)} onClick={() => pin(config)}>
-              Save pinned
+            <Button variant="primary" busy={busy && save.variables?.config !== null} disabled={busy || !hasDefaults(config) || sameConfig(config, start)} onClick={() => saveDefaults(config)}>
+              Save defaults
             </Button>
-            <Button busy={busy && save.variables?.config === null} disabled={busy} onClick={() => pin(null)}>
-              Unpin
+            <Button busy={busy && save.variables?.config === null} disabled={busy} onClick={() => saveDefaults(null)}>
+              Clear defaults
             </Button>
           </>
         )}

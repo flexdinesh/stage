@@ -50,9 +50,9 @@ func (s *Store) SetAutoComplete(ctx context.Context, id int64, on bool) (Harness
 	})
 }
 
-// SetNewTaskConfig pins (or clears, nil) the model and options new tasks on a
-// connection start with. Permission and mode are never pinned: they start at
-// the harness default.
+// SetNewTaskConfig sets (or clears, nil) a connection's Stage defaults: the
+// model and options new tasks on it start with. Permission and mode are never
+// part of them: they start at the harness default.
 func (s *Store) SetNewTaskConfig(ctx context.Context, id int64, c *execution.Config) (HarnessConnection, error) {
 	if c != nil {
 		c = &execution.Config{Model: c.Model, Options: append([]execution.ModelOption{}, c.Options...)}
@@ -67,6 +67,50 @@ func (s *Store) SetNewTaskConfig(ctx context.Context, id int64, c *execution.Con
 		}
 		return tx.Connections().Get(ctx, id)
 	})
+}
+
+// ResolveNewTaskDefaults resolves a config against a connection's Stage
+// defaults (its newTaskConfig, nil when unset). An omitted config (nil)
+// takes the defaults wholesale. An explicit config keeps its choices: a
+// model wins outright (no default options merge in); a config with options,
+// permission or mode but no model keeps the default model and gains the
+// default options it does not set; a wholly empty config is an explicit
+// request for the harness defaults and takes nothing. Permission and mode
+// are never supplied by the defaults. The HTTP handlers resolve before
+// validating a selection; the store resolves again at creation (idempotent
+// on an already-resolved config) so every creation path agrees. Spawned and
+// duplicated tasks never resolve: they copy their source's stored config,
+// so later default changes leave existing tasks and schedules untouched.
+func ResolveNewTaskDefaults(pin, cfg *execution.Config) *execution.Config {
+	if pin == nil {
+		return cfg
+	}
+	if cfg == nil {
+		return &execution.Config{Model: pin.Model, Options: append([]execution.ModelOption{}, pin.Options...)}
+	}
+	if cfg.Model != "" || (len(cfg.Options) == 0 && cfg.Permission == "" && cfg.Mode == "") {
+		return cfg
+	}
+	out := *cfg
+	out.Model = pin.Model
+	out.Options = append([]execution.ModelOption{}, cfg.Options...)
+	for _, o := range pin.Options {
+		if _, set := out.Lookup(o.ID); !set {
+			out.Options = append(out.Options, o)
+		}
+	}
+	return &out
+}
+
+func withNewTaskDefaults(ctx context.Context, tx store.Tx, connectionID int64, cfg *execution.Config) (*execution.Config, error) {
+	if connectionID == 0 {
+		return cfg, nil
+	}
+	conn, err := tx.Connections().Get(ctx, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	return ResolveNewTaskDefaults(conn.NewTaskConfig, cfg), nil
 }
 
 func workspaceBound(ctx context.Context, pr store.Projects, id int64) error {
