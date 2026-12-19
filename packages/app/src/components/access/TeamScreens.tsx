@@ -1,13 +1,15 @@
 // Teams v1 screens shown before any team work mounts: choosing a team, no membership, lost access, a link from another
 // team. They never fetch work; their only reads are the account and its memberships (docs/adr/0033-teams-v1.md).
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { TeamMembership } from "../../api/types.ts";
 import type { TeamStep, Teams } from "../../lib/accessState.ts";
 import { TEAM_ROLE_LABEL } from "../../lib/invitation.ts";
-import { useApi } from "../../platform/context.tsx";
+import { BOOT_KEY, formatBoot } from "../../lib/boot.ts";
+import { useApi, usePlatform } from "../../platform/context.tsx";
 import { IconArrowRight } from "../icons.tsx";
-import { Alert, Button, Muted, RowButton, SkeletonRows } from "../ui.tsx";
+import { useBootRecord } from "../boot/useBootRecord.ts";
+import { Alert, Button, Muted, RowButton } from "../ui.tsx";
 import { AccessFrame, FormProblem } from "./AccessScreens.tsx";
 
 /** One ruled list of memberships: name, role, and the current team marked in words. */
@@ -66,29 +68,21 @@ function AccountActions({ instanceAdmin, onSignOut, signingOut }: { instanceAdmi
 
 function useSignOut(sessionChanged: () => void) {
   const api = useApi();
+  const { storage } = usePlatform();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const signOut = () => {
     setPending(true);
     setError(null);
-    api.logout().then(sessionChanged, (failure: unknown) => {
+    api.logout().then(() => {
+      storage.set(BOOT_KEY, formatBoot({ kind: "login" }));
+      sessionChanged();
+    }, (failure: unknown) => {
       setError(failure);
       setPending(false);
     });
   };
   return { signOut, pending, error };
-}
-
-/** Opening a team: blank for a moment, then a titled skeleton, like the first access check. */
-function Opening({ team }: { team: TeamMembership }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 250);
-    return () => clearTimeout(timer);
-  }, []);
-  return late
-    ? <AccessFrame title={`Opening ${team.name}`}><SkeletonRows /></AccessFrame>
-    : <div aria-busy="true" className="min-h-dvh bg-bg" />;
 }
 
 /** A Teams account without a mounted team. */
@@ -101,7 +95,8 @@ export function TeamStepScreen({ step, teams, onChoose, onRetry, onCheck, sessio
   sessionChanged: () => void;
 }) {
   const out = useSignOut(sessionChanged);
-  if (step.kind === "opening") return <Opening team={step.team} />;
+  useBootRecord("plain");
+  if (step.kind === "opening") return null;
   const pick = (team: TeamMembership) => onChoose(team.id);
   const actions = (
     <>

@@ -3,7 +3,8 @@ import { useState } from "react";
 import { ApiError } from "../../api/client.ts";
 import type { Account } from "../../api/types.ts";
 import { agentCredentialCopy, agentCredentialScope, type AgentCredentialScope } from "../../lib/agentCredential.ts";
-import { useApi } from "../../platform/context.tsx";
+import { BOOT_KEY, formatBoot } from "../../lib/boot.ts";
+import { useApi, usePlatform } from "../../platform/context.tsx";
 import { Button, ConfirmInline, Meta, Muted, Panel } from "../ui.tsx";
 import { EmailField, FormProblem, NameField, PasswordField, formText, useFormAction } from "./AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "./OneTimeSecret.tsx";
@@ -35,6 +36,7 @@ function Profile({ account, onSave }: { account: Account; onSave: () => void }) 
 
 function Security({ account, sessionChanged }: { account: Account; sessionChanged: () => void }) {
   const api = useApi();
+  const { storage } = usePlatform();
   const form = useFormAction(async (fields) => {
     await api.changePassword(formText(fields, "currentPassword"), formText(fields, "password"));
     sessionChanged();
@@ -46,6 +48,7 @@ function Security({ account, sessionChanged }: { account: Account; sessionChange
       } catch (error) {
         if (!(error instanceof ApiError && error.code === "authentication_required")) throw error;
       }
+      storage.set(BOOT_KEY, formatBoot({ kind: "login" }));
       sessionChanged();
     },
   });

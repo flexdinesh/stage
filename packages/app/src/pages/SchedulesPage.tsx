@@ -3,7 +3,7 @@ import { IconPlus } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { useScope } from "../components/Scope.tsx";
 import { ScheduleRows, ScheduleRowsSkeleton } from "../components/ScheduleList.tsx";
-import { Button, PageHeader, Panel, QueryState, SkeletonBar } from "../components/ui.tsx";
+import { Button, PageHeader, Panel, QueryState, SkeletonLine } from "../components/ui.tsx";
 import { relativeTime } from "../lib/format.ts";
 
 export function SchedulesPage() {
@@ -18,7 +18,7 @@ export function SchedulesPage() {
 
   const meta =
     schedules.data === undefined
-      ? <SkeletonBar className="skeleton-reveal h-3 w-36" />
+      ? <SkeletonLine />
       : [
           `${list.length} schedule${list.length === 1 ? "" : "s"}`,
           list.length === active.length ? null : `${list.length - active.length} paused`,

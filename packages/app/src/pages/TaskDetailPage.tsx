@@ -11,6 +11,7 @@ import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
 import { useReleaseTask } from "../components/AgentRun.tsx";
 import { TaskWhoRuns } from "../components/WhoRuns.tsx";
+import { launchProblem } from "../lib/launch.ts";
 import { agentRunView, canHandToAgent, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
 import { BlockedReason, LaunchBlockAlert, useStartTask } from "../components/LaunchGate.tsx";
@@ -184,7 +185,7 @@ function StatePanelSkeleton({ className }: { className: string }) {
 }
 
 /** Keep the shared heading and tab bar in place while the selected view loads. */
-function TaskDetailSkeleton({ session }: { session: boolean }) {
+export function TaskDetailSkeleton({ session }: { session: boolean }) {
   return (
     <Skeleton label="Loading task">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -288,6 +289,7 @@ export function TaskRoute() {
   const retired = isRetired(task);
   const startable = canStart({ ...task, connectionActive: true });
   const block = startable && !retired ? launchBlock : null;
+  const problem = launchProblem(block);
   const lockedHint = retired ? retiredHint(kindName(task.harness)) : block?.reason;
   const agentRun = isAgentRun(task);
   const stopFirst = agentRun ? "Release or report the task first" : "Stop the task first";
@@ -303,7 +305,7 @@ export function TaskRoute() {
     <section aria-label="Task">
       <div className="flex flex-col gap-3.5">
         {task.tree === null ? null : <TreeBar task={task} tree={task.tree} />}
-        {block === null ? null : <LaunchBlockAlert block={block} tone="plain" />}
+        {problem === null ? null : <LaunchBlockAlert block={problem} tone="plain" />}
         <AutomationPauseAlert subject="task" automation={task.automation} resume={(revision) => api.resumeTaskAutomation(task.id, revision)} />
 
         <div className="flex flex-wrap items-center gap-2">

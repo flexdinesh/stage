@@ -1,26 +1,77 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cx } from "./cx.ts";
 import { ErrorText, Muted } from "./feedback.tsx";
 import { queryStateView } from "../../lib/queryState.ts";
+import { REVEAL_MS, skeletonClock } from "../../lib/skeletonClock.ts";
+
+const clock = skeletonClock();
+/** One pulse of `animate-pulse`. */
+const PULSE_MS = 2000;
+/** Prerendered markup (index.html) keeps the CSS defaults: its wait starts as it is inserted. */
+const prerendering = typeof document === "undefined";
+
+/** When the wait in progress at `now` began (lib/skeletonClock.ts). */
+export const pendingSince = (now: number): number => clock.since(now);
+
+/** Counts the caller as a skeleton for as long as it is mounted, so the next one continues its wait. */
+export function useSkeletonJoin() {
+  useLayoutEffect(() => {
+    clock.join(performance.now());
+    return () => clock.leave(performance.now());
+  }, []);
+}
+
+/** The rest of the wait's hidden moments: none for a skeleton that takes over from another. */
+function useReveal() {
+  useSkeletonJoin();
+  const [style] = useState(() => {
+    if (prerendering) return undefined;
+    const now = performance.now();
+    return { animationDelay: `${Math.max(0, REVEAL_MS - (now - pendingSince(now)))}ms` };
+  });
+  return style;
+}
+
+/** Every bar pulses on the page's clock, so bars that replace others carry on in step. */
+const pulsePhase = () => prerendering ? undefined : { animationDelay: `${-(performance.now() % PULSE_MS)}ms` };
 
 /**
  * One square placeholder bar. Size it with `className` (height, width); `onPanel` darkens it for Bench Gray
  * grounds (panel header bars). Pulses unless the visitor asks for reduced motion.
  */
 export function SkeletonBar({ className, onPanel = false }: { className?: string; onPanel?: boolean }) {
-  return <span aria-hidden className={cx("block shrink-0 motion-safe:animate-pulse", onPanel ? "bg-line" : "bg-panel", className)} />;
+  const [phase] = useState(pulsePhase);
+  return <span aria-hidden style={phase} className={cx("block shrink-0 motion-safe:animate-pulse", onPanel ? "bg-line" : "bg-panel", className)} />;
 }
 
 /**
- * A loading placeholder that mirrors the loaded layout. It holds its space but stays invisible for 200ms
- * (`.skeleton-reveal`), so fast loads show nothing; screen readers hear `label` once.
+ * A loading placeholder that mirrors the loaded layout. It holds its space but stays invisible for the wait's first
+ * 200ms (`.skeleton-reveal`), so fast loads show nothing; screen readers hear `label` once.
  */
 export function Skeleton({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  const reveal = useReveal();
   return (
-    <div role="status" aria-busy="true" className={cx("skeleton-reveal", className)}>
+    <div role="status" aria-busy="true" style={reveal} className={cx("skeleton-reveal", className)}>
       <span className="sr-only">{label}</span>
       {children}
     </div>
+  );
+}
+
+/** Bars inside a line or control that is already labelled: revealed like `Skeleton`, without its own status. */
+export function SkeletonReveal({ className, children }: { className?: string; children: ReactNode }) {
+  return <span aria-hidden style={useReveal()} className={cx("skeleton-reveal", className)}>{children}</span>;
+}
+
+/** A bar in place of one line of text, as tall as the line; screen readers hear `label` instead. */
+export function SkeletonLine({ className = "w-36", label, onPanel = false }: { className?: string; label?: string; onPanel?: boolean }) {
+  return (
+    <>
+      {label === undefined ? null : <span className="sr-only">{label}</span>}
+      <SkeletonReveal className="inline-block align-middle">
+        <SkeletonBar onPanel={onPanel} className={cx("h-3", className)} />
+      </SkeletonReveal>
+    </>
   );
 }
 

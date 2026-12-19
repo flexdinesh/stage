@@ -16,12 +16,14 @@ import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
+import { bootVariant, useBoot } from "./boot/BootContext.ts";
+import { useBootRecord } from "./boot/useBootRecord.ts";
 import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
 import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
-import { Button, Drawer, IconButton, Kbd, PickerButton, cx, rowButtonClass, toneClass } from "./ui.tsx";
+import { Button, Drawer, IconButton, Kbd, PickerButton, SkeletonBar, SkeletonReveal, cx, rowButtonClass, toneClass } from "./ui.tsx";
 
 /** Phone tab bar icon size (Material nav bars draw 24px glyphs; iOS ~25px). */
 const TAB_ICON = 24;
@@ -122,8 +124,10 @@ function Shell() {
   const newTask = useNewTask();
   const [palette, setPalette] = useState(false);
   const location = useLocation();
+  const boot = useBoot();
+  const booting = boot !== null;
   const [params, setParams] = useSearchParams();
-  const inboxRequested = params.has(INBOX_PARAM);
+  const inboxRequested = !booting && params.has(INBOX_PARAM);
   const contentRef = useRef<HTMLElement>(null);
   const arrivalRef = useRef<HTMLParagraphElement>(null);
   useTeamArrival(contentRef, arrivalRef);
@@ -151,6 +155,7 @@ function Shell() {
   }, [inboxRequested, setParams]);
 
   useEffect(() => {
+    if (booting) return;
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -165,13 +170,16 @@ function Shell() {
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [newTask]);
+  }, [booting, newTask]);
 
   const onMorePage = matchPath("/more", location.pathname) !== null;
   const inMoreSection = moreDestinations(admin).some(({ to }) => matchPath({ path: to, end: false }, location.pathname) !== null);
   const dashboardLoad = useDashboardLoad();
   const scope = useScope();
+  useBootRecord("app", teamSwitcher !== null, scope.projectId !== null);
   const filteredProject = isScopedPath(location.pathname) ? scope.project : null;
+  // The filter is known before its project's name.
+  const scopeLoading = scope.projectId !== null && scope.project === null;
   const [scopeSheet, setScopeSheet] = useState(false);
   const canGoBack = useCanGoBack();
   const showBack = canGoBack && !TAB_ROOTS.includes(location.pathname);
@@ -195,16 +203,22 @@ function Shell() {
           <Mark needsInput={needsInput} />
           {/* A browser tab has its own arrows; the desktop shell and an installed app window do not. */}
           {hostHistoryControls === true ? null : (
-            <div className="ml-auto">
+            <div {...bootVariant(boot, "arrows")} className="ml-auto">
               <BackForward />
             </div>
           )}
         </div>
-        {teamSwitcher === null ? null : (
+        {teamSwitcher !== null ? (
           <div className="shrink-0 px-3 pt-3">
             <SidebarTeamTrigger active={teamSwitcher} />
           </div>
-        )}
+        ) : boot?.team === true ? (
+          <div {...bootVariant(boot, "team")} className="shrink-0 px-3 pt-3">
+            <div className={cx(rowButtonClass(), "border border-line-strong bg-surface")}>
+              <SkeletonReveal><SkeletonBar className="h-3 w-28" /></SkeletonReveal>
+            </div>
+          </div>
+        ) : null}
         <div className="flex shrink-0 gap-2 px-3 pt-3">
           <button
             type="button"
@@ -254,10 +268,13 @@ function Shell() {
           <PickerButton
             mono
             onClick={() => setScopeSheet(true)}
-            aria-label={`Project: ${scope.project?.title ?? "All projects"}`}
+            aria-label={`Project: ${scope.project?.title ?? (scopeLoading ? "loading" : "All projects")}`}
             className="min-w-0"
           >
-            <span className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>
+            {scopeLoading || boot?.prerender === true ? (
+              <span {...bootVariant(boot, "scoped")}><SkeletonReveal><SkeletonBar className="h-3 w-24" /></SkeletonReveal></span>
+            ) : null}
+            {scopeLoading ? null : <span {...bootVariant(boot, "all")} className="min-w-0 truncate">{scope.project?.title ?? "All projects"}</span>}
           </PickerButton>
         ) : (
           <div className="flex min-w-0 items-center bg-accent">
@@ -295,6 +312,16 @@ function Shell() {
         <HostBanner />
         <Outlet />
       </main>
+
+      {/* A slow start's note where the page title cannot carry it: on phones, and on pages outside the tabs. */}
+      {boot === null || boot.note === null ? null : (
+        <p className={cx(
+          "fixed bottom-[calc(3.75rem+env(safe-area-inset-bottom))] left-0 z-40 px-3 py-2 font-mono text-detail text-muted md:px-6 lg:bottom-2 lg:left-[var(--sidebar-width)]",
+          TAB_ROOTS.includes(location.pathname) && "lg:hidden",
+        )}>
+          <span className="font-bold text-fg">{"//"}</span> {boot.note}
+        </p>
+      )}
 
       {/* Phone bottom tabs */}
       <nav

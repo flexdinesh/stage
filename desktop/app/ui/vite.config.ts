@@ -1,3 +1,4 @@
+import { bootSkeleton } from "@stage/app/boot";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from "vite";
@@ -22,7 +23,7 @@ function apiProxy(socketPath: string): ProxyOptions {
 export default defineConfig(({ mode }) => {
   const socket = loadEnv(mode, ".", "").STAGE_DESKTOP_DEV_SOCKET ?? "";
   return {
-    plugins: [react(), tailwindcss(), keepDist()],
+    plugins: [react(), tailwindcss(), bootSkeleton({ desktop: true }), keepDist()],
     build: { outDir: "../dist", emptyOutDir: true },
     server: {
       // `mise run dev` (the browser host) owns 5173.

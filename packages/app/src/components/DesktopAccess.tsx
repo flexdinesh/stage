@@ -1,12 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
-import { useApi } from "../platform/context.tsx";
+import { BOOT_KEY, formatBoot } from "../lib/boot.ts";
+import { useApi, usePlatform } from "../platform/context.tsx";
 import type { HostState } from "../platform/index.ts";
+import { DesktopAccessFrame } from "./access/BrandFrames.tsx";
+import { BootScreen } from "./boot/BootScreen.tsx";
+import { useBootRecord } from "./boot/useBootRecord.ts";
 import { ServerSwitchButton } from "./Servers.tsx";
-import { Button, ErrorText, ExternalButton, Field, Input, Muted, PageHeader, Panel } from "./ui.tsx";
+import { Button, ErrorText, ExternalButton, Field, Input, Muted, Panel } from "./ui.tsx";
 
-export function DesktopAccessGate({ state, brand, children }: { state: HostState; brand: ReactNode; children: ReactNode }) {
+export function DesktopAccessGate({ state, children }: { state: HostState; children: ReactNode }) {
   const api = useApi();
   const key = ["desktop-access", state.target.id, state.target.url, state.accountEpoch];
   const access = useQuery({ queryKey: [...key, "status"], queryFn: api.accessStatus, retry: false });
@@ -25,38 +29,34 @@ export function DesktopAccessGate({ state, brand, children }: { state: HostState
   const addressMatches = state.target.kind === "local" || url === state.target.url;
   const addressMismatch = url !== undefined && !addressMatches;
   const error = access.error ?? (signingIn ? null : me.error);
+  // Not known yet: the startup skeleton goes on.
+  if (!pending && !addressMismatch && !signingIn && error === null) return <BootScreen />;
   const title = pending ? "Waiting for server setup"
     : addressMismatch ? "Use the server’s sign-in URL"
-    : signingIn ? "Sign in to Stage"
-    : error === null ? "Checking account access" : "Couldn’t check account access";
+    : signingIn ? "Sign in to Stage" : "Couldn’t check account access";
   return (
-    <main className="min-h-dvh bg-bg text-fg">
-      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-3.5 px-4 pt-[max(2.5rem,14vh)] pb-12">
-        {brand}
-        <div className="mt-6" aria-live="polite">
-          <PageHeader title={title} meta={state.target.name} />
+    <DesktopAccessFrame title={title} meta={state.target.name} {...(url === undefined ? {} : { url })}>
+      {signingIn && addressMatches ? <DesktopSignIn /> : null}
+      {pending ? <Muted>Ask the server owner to finish setup using their link in a browser.</Muted> : null}
+      {addressMismatch ? <Muted>Switch to another server, then update this server’s URL in Settings → General.</Muted> : null}
+      <ErrorText error={error} />
+      {error !== null || pending || addressMismatch ? (
+        <div className="flex flex-wrap gap-2">
+          {error !== null || pending ? (
+            <Button busy={access.isFetching || me.isFetching} onClick={() => { void access.refetch(); if (access.data?.mode === "claimed") void me.refetch(); }}>Retry</Button>
+          ) : null}
+          {url !== undefined && (pending || addressMismatch) ? <ExternalButton href={url}>Open in browser</ExternalButton> : null}
         </div>
-        {url === undefined ? null : <p className="break-all font-mono text-meta text-muted">{url}</p>}
-        {signingIn && addressMatches ? <DesktopSignIn /> : null}
-        {pending ? <Muted>Ask the server owner to finish setup using their link in a browser.</Muted> : null}
-        {addressMismatch ? <Muted>Switch to another server, then update this server’s URL in Settings → General.</Muted> : null}
-        <ErrorText error={error} />
-        {error !== null || pending || addressMismatch ? (
-          <div className="flex flex-wrap gap-2">
-            {error !== null || pending ? (
-              <Button busy={access.isFetching || me.isFetching} onClick={() => { void access.refetch(); if (access.data?.mode === "claimed") void me.refetch(); }}>Retry</Button>
-            ) : null}
-            {url !== undefined && (pending || addressMismatch) ? <ExternalButton href={url}>Open in browser</ExternalButton> : null}
-          </div>
-        ) : null}
-        <ServerSwitchButton />
-      </div>
-    </main>
+      ) : null}
+      <ServerSwitchButton />
+    </DesktopAccessFrame>
   );
 }
 
 function DesktopSignIn() {
   const api = useApi();
+  const { storage } = usePlatform();
+  useBootRecord("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -71,6 +71,7 @@ function DesktopSignIn() {
     setError(null);
     try {
       await api.desktopSignIn(email, password);
+      storage.set(BOOT_KEY, formatBoot({ kind: "app" }));
       form.reset();
     } catch (err) {
       setError(err);

@@ -296,21 +296,22 @@ test("clearing a running schedule's harness also clears its workspace and pauses
 });
 
 test("the workspace line with no harness yet says what it means for a task or a schedule", () => {
-  const none = { status: null, path: null, checkingLaunch: false, backlogNeedsWorkspace: true, hasConnection: false };
+  const none = { status: null, loading: false, path: null, checkingLaunch: false, backlogNeedsWorkspace: true, hasConnection: false };
   assert.deepEqual(workspaceLine(none), { text: "Any agent can claim it. Choose a harness and workspace to let Stage run it.", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, repeat: "stage" }), { text: "Saves paused. Choose a harness and workspace to resume.", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, repeat: "agent" }), { text: "Each run waits for an agent to claim it. A harness and workspace are optional.", isPath: false });
 });
 
-test("the workspace line reads status, then the launch check, then the path, then what is missing", () => {
-  const none = { status: null, path: null, checkingLaunch: false, backlogNeedsWorkspace: false, hasConnection: false };
+test("the workspace line reads status, then what is still being read, then the path, then what is missing", () => {
+  const none = { status: null, loading: false, path: null, checkingLaunch: false, backlogNeedsWorkspace: false, hasConnection: false };
   assert.deepEqual(workspaceLine({ ...none, hasConnection: true }), { text: "No workspace selected", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, hasConnection: true, backlogNeedsWorkspace: true }),
     { text: "Choose a workspace before starting this backlog task.", isPath: false });
   const chosen = { ...none, hasConnection: true, path: "/home/dee/stage" };
   assert.deepEqual(workspaceLine(chosen), { text: "/home/dee/stage", isPath: true });
-  assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true }), { text: "Checking launch support…", isPath: false });
-  assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true, status: "Discovering workspaces…" }),
+  assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true }), { text: "Checking launch support", isPath: false, pending: true });
+  assert.deepEqual(workspaceLine({ ...chosen, loading: true }), { text: "Loading workspaces", isPath: false, pending: true });
+  assert.deepEqual(workspaceLine({ ...chosen, checkingLaunch: true, loading: true, status: "Discovering workspaces…" }),
     { text: "Discovering workspaces…", isPath: false });
   assert.deepEqual(workspaceLine({ ...none, status: "Connection unavailable.", backlogNeedsWorkspace: true }),
     { text: "Connection unavailable.", isPath: false });

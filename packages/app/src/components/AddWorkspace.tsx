@@ -17,7 +17,7 @@ import { useConnectionAvailability } from "./LaunchGate.tsx";
 import { MachineIcon } from "./MachineLabel.tsx";
 import { ConnectionLabel, HarnessMark } from "./HarnessMark.tsx";
 import {
-  Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, TextLink,
+  Alert, Button, Checkbox, ChoiceRow, Combobox, Drawer, ErrorText, Field, FieldGroup, Hint, Muted, Segmented, Skeleton, SkeletonBar, TextLink,
 } from "./ui.tsx";
 
 const NO_CONNECTIONS: readonly HarnessConnection[] = [];
@@ -172,7 +172,12 @@ export function AddWorkspaceFields({ add, fixed, nested = false, onRetry }: {
   const unavailableSources = add.sources.filter((s) => !s.availability.available);
   const failure = add.failure;
   if (!add.capable) {
-    if (add.checking) return <Muted>Checking which connections can add workspaces…</Muted>;
+    if (add.checking) return (
+      <Skeleton label="Checking which connections can add workspaces" className="flex flex-col gap-2">
+        <SkeletonBar className="h-2.5 w-20" />
+        <SkeletonBar className="h-control w-full" />
+      </Skeleton>
+    );
     return <NoCapableConnection add={add} fixed={fixed} />;
   }
   return (

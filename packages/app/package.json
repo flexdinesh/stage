@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./platform": "./src/platform/index.ts",
+    "./boot": "./boot/plugin.ts",
     "./index.css": "./src/index.css"
   },
   "scripts": {
@@ -29,6 +30,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "oxlint": "1.91.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite": "8.3.5"
   }
 }

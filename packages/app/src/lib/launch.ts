@@ -65,7 +65,12 @@ export interface LaunchBlock {
   machine?: string | undefined;
   /** The page that fixes it; null when waiting for the machine to connect. */
   fix: { label: string; to: string } | null;
+  /** Nothing is wrong: what Start needs is still being read. Start waits, and the page prints no reason. */
+  checking?: true;
 }
+
+/** A block worth telling the person about: none while it is only being checked. */
+export const launchProblem = (block: LaunchBlock | null): LaunchBlock | null => (block?.checking === true ? null : block);
 
 /** Connection status used to gate session operations. */
 interface ConnectionContext {
@@ -153,7 +158,7 @@ export const accessChanged = (err: unknown): boolean =>
   typeof err === "object" && err !== null && "code" in err && err.code === "destination_unavailable";
 
 /** Teams v1, before the caller's access to a destination is known: an uncertain launch stays disabled. */
-export const CHECKING_ACCESS_BLOCK: LaunchBlock = { kind: "access", reason: "Checking access to this destination…", fix: null };
+export const CHECKING_ACCESS_BLOCK: LaunchBlock = { kind: "access", reason: "Checking access to this destination…", fix: null, checking: true };
 
 /**
  * The block on starting a task from destination access alone (Teams v1, `teams`), checked before connection health.
@@ -177,7 +182,7 @@ export const NO_HARNESS_BLOCK: LaunchBlock = { kind: "unbound", reason: "Choose 
  * launch it, but a person or agent can claim it.
  */
 export const readyBlocked = (t: Pick<Task, "connectionId">, block: LaunchBlock | null): boolean =>
-  t.connectionId !== null && block !== null && block.kind !== "access";
+  t.connectionId !== null && block !== null && block.kind !== "access" && block.checking !== true;
 // Access is the viewer's, not the task's: work another member (or an agent) can take still reads ready.
 
 export function launchBlock(t: LaunchTarget, c: LaunchContext): LaunchBlock | null {
@@ -186,8 +191,8 @@ export function launchBlock(t: LaunchTarget, c: LaunchContext): LaunchBlock | nu
   if (block !== null) return block;
   if (!t.workspaceId) return { kind: "unbound", reason: "Choose a workspace in Edit before starting.", fix: null };
   if (c.destinations === undefined) {
-    const reason = c.destinationError ? "Stage could not check the saved workspace." : "Checking the saved workspace…";
-    return { kind: "unbound", reason, fix: null };
+    return c.destinationError ? { kind: "unbound", reason: "Stage could not check the saved workspace.", fix: null }
+      : { kind: "unbound", reason: "Checking the saved workspace…", fix: null, checking: true };
   }
   const row = c.destinations.find((d) => d.connectionId === t.connectionId && d.workspaceId === t.workspaceId);
   return row?.available === true ? null : {

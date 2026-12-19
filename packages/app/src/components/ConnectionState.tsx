@@ -5,11 +5,11 @@ import type { ReactNode } from "react";
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { Harness } from "../api/types.ts";
 import { harnessSlots } from "../harnesses/index.ts";
-import { connectionGate, type ConnectionChip } from "../lib/connections.ts";
+import { CHECKING_STATE, connectionGate, type ConnectionChip } from "../lib/connections.ts";
 import { SETTINGS_PATH } from "../lib/settings.ts";
 import { MachineScope } from "./ConnectionRow.tsx";
 import { NO_HARNESS } from "../lib/harnesses.ts";
-import { Button, Chip, TextLink } from "./ui.tsx";
+import { Button, Chip, SkeletonLine, TextLink } from "./ui.tsx";
 
 /** The Harness row's value: `children` (the name) with the connection's state chip, and "Fix in Settings" under it on a problem. */
 export function HarnessConnectionState({ connectionId, children }: { connectionId: number; children: ReactNode }) {
@@ -60,6 +60,7 @@ function LiveState({ harness, name }: { harness: Harness; name: string }) {
 }
 
 function State({ chip }: { chip: ConnectionChip }) {
+  if (chip.label === CHECKING_STATE) return <SkeletonLine label={chip.label} className="h-5 w-20" />;
   return (
     <>
       <Chip tone={chip.tone} dot title={chip.title} className="shrink-0">

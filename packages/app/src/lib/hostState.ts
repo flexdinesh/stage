@@ -15,7 +15,7 @@ export function useHostState(): HostState | null {
     [host],
   );
   const snapshot = useCallback(() => (host === undefined ? null : host.connection.current()), [host]);
-  return useSyncExternalStore(subscribe, snapshot);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 /** Increments each time the host's connection becomes ready again; 0 without a host. Live streams reopen on change. */
@@ -111,5 +111,5 @@ export function useHostServers(): HostServerList {
     [servers],
   );
   const snapshot = useCallback(() => (servers === undefined ? NO_SERVERS : serversStore(servers).snapshot), [servers]);
-  return useSyncExternalStore(subscribe, snapshot);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }

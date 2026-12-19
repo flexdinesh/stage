@@ -256,9 +256,10 @@ func TestDesktop(t *testing.T) {
 	if err := eval("fetch('/api/health').then(r => r.json())", &health); err != nil || health["identity"] != identity {
 		t.Fatalf("/api/health through the page: %v %v", health, err)
 	}
-	waitUntil(t, "connected (no connection screen)", 30*time.Second, func() bool {
-		var text string
-		return eval("document.body.innerText", &text) == nil && !strings.Contains(text, "Starting Stage")
+	// The startup skeleton is the same layout, inert; the connection screen has no navigation.
+	waitUntil(t, "connected (the app, not its startup skeleton)", 30*time.Second, func() bool {
+		var live bool
+		return eval(`document.querySelector('#root nav[aria-label="Main"]') !== null && document.querySelector('#root [inert]') === null`, &live) == nil && live
 	})
 
 	// 2. No TCP listener in the app or the server.

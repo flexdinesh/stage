@@ -1,10 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { Platform, Subscription, Transport } from "../platform/index.ts";
-import { SIDEBAR_WIDTH_KEY } from "./sidebarWidth.ts";
+import { DEVICE_PREFERENCES, type Platform, type Subscription, type Transport } from "../platform/index.ts";
 import { teamLink } from "./teamScope.ts";
-
-// Device chrome preferences carry no account or team data.
-const DEVICE_PREFERENCES = new Set(["stage-theme", SIDEBAR_WIDTH_KEY]);
 
 /** The verified team a session is bound to for its whole life (Teams v1). */
 export interface SessionTeam {

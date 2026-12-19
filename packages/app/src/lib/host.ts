@@ -78,18 +78,21 @@ export const ACTION_LABEL: Record<HostAction, string> = {
 
 /**
  * What the gate shows: the app once the active server has been ready (later
- * trouble keeps it mounted), a blank ground for the first moments of a start
- * (no flash on a fast start), else the connection screen. A server on
+ * trouble keeps it mounted), the startup skeleton while it starts, else the
+ * connection screen. A server on
  * another API version blocks even after the app ran. A switch starts over:
  * the new server was never ready, so an unreachable one shows the screen.
  */
-export function gateView(state: HostState | null, startingLate: boolean): "app" | "blank" | "screen" {
+export function gateView(state: HostState | null): "app" | "boot" | "screen" {
   if (state === null) return "app";
   if (state.phase === "incompatible") return "screen";
   if (state.phase === "ready" || state.serverEpoch > 0) return "app";
-  if (state.phase === "starting" && !startingLate) return "blank";
+  if (state.phase === "starting") return "boot";
   return "screen";
 }
+
+/** The host's headline as the startup skeleton's note: "starting Stage server", "connecting to Studio". */
+export const startingNote = ({ title }: HostState): string => title.charAt(0).toLowerCase() + title.slice(1);
 
 /**
  * A server switch that leaves the page holding the old server's data: the target changed after the app ran on

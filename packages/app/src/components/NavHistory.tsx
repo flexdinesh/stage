@@ -28,17 +28,20 @@ interface NavHistoryValue {
 
 const NavHistoryContext = createContext<NavHistoryValue | null>(null);
 
+/** The browser's entry; none while index.html is prerendered (packages/app/boot). */
+const browserState = (): unknown => typeof window === "undefined" ? null : window.history.state;
+
 /** Follows this tab's in-app history (router index from `history.state`) for the arrows and the history list. */
 export function NavHistoryProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const type = useNavigationType();
   const navigate = useNavigate();
   const path = location.pathname + location.search;
-  const [history, setHistory] = useState(() => startHistory(historyIndex(window.history.state), path));
+  const [history, setHistory] = useState(() => startHistory(historyIndex(browserState()), path));
   const [seenKey, setSeenKey] = useState(location.key);
   if (location.key !== seenKey) {
     setSeenKey(location.key);
-    setHistory((h) => recordNavigation(h, historyIndex(window.history.state), type, path));
+    setHistory((h) => recordNavigation(h, historyIndex(browserState()), type, path));
   }
 
   const go = useCallback((delta: number) => void navigate(delta), [navigate]);

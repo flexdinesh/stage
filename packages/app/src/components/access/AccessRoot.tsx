@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
-import { CHECKING, observeAccess, type Access, type AccessObserver } from "../../lib/accessState.ts";
+import { grantKind } from "../../lib/accessPaths.ts";
+import { CHECKING, isDeciding, observeAccess, type Access, type AccessObserver } from "../../lib/accessState.ts";
 import { splitTeamPath, teamBasename } from "../../lib/teamScope.ts";
 import { useApi, usePlatform } from "../../platform/context.tsx";
 import { createWorkRouter, requestHome, takeHomeRequest, type WorkRouter } from "../../router.tsx";
+import { BootScreen } from "../boot/BootScreen.tsx";
 import { AccessContext, GrantHoldContext, type AccessControls, type GrantHold, type HeldGrant } from "./SessionContext.ts";
 import { TeamPromptScreen } from "./TeamScreens.tsx";
 
@@ -35,6 +37,9 @@ function routerStore() {
     },
   };
 }
+
+/** The pathname of an in-app path. */
+const splitPath = (path: string) => path.split(/[?#]/, 1)[0] ?? "/";
 
 const fullPath = (router: WorkRouter | null) => {
   if (router === null) return "/";
@@ -88,6 +93,7 @@ export function AccessRoot() {
   }), []);
   const hold = useMemo<GrantHold>(() => ({ held, ...holdActions }), [held, holdActions]);
 
+  const [onGrant, setOnGrant] = useState(() => grantKind(window.location.pathname) !== null);
   const scope = routerScope(view);
   const mounted = useSyncExternalStore(store.subscribe, store.get);
 
@@ -97,6 +103,7 @@ export function AccessRoot() {
     else if (takeHomeRequest()) void created.navigate("/");
     router.current = created;
     const unsubscribe = created.subscribe((state) => {
+      setOnGrant(grantKind(state.location.pathname) !== null);
       const path = state.location.pathname + state.location.search + state.location.hash;
       const { teamId } = splitTeamPath(path);
       if (scope.team === null ? teamId === null : teamId === scope.team) return;
@@ -127,13 +134,19 @@ export function AccessRoot() {
   }), [controls, host]);
 
   const access = useMemo(() => ({ view, controls }), [view, controls]);
+  const routed = mounted !== null && mounted.key === scope.key;
+  // A single-use link keeps its own page while the account is read.
+  const booting = !routed || (isDeciding(view) && !onGrant);
+  const opening = view.kind === "teams" && view.step.kind === "opening" ? view.step.path : view.kind === "signed_in" ? view.entry?.path : undefined;
   const prompt = view.kind === "signed_in" && view.team !== null && view.prompt !== null ? { held: view.prompt, active: view.team } : null;
   return (
     <AccessContext.Provider value={access}>
       <GrantHoldContext.Provider value={hold}>
-        {mounted === null || mounted.key !== scope.key
-          ? <div aria-busy="true" className="min-h-dvh bg-bg" />
-          : <RouterProvider router={mounted.router} />}
+        {/* One instance from the first check to the mounted work, so the steps between never show. */}
+        {booting ? (
+          <BootScreen {...(view.kind === "checking" || onGrant ? {} : { kind: "app" })} {...(opening === undefined ? {} : { path: splitPath(opening) })} />
+        ) : null}
+        {routed ? <RouterProvider router={mounted.router} /> : null}
         {prompt === null ? null : (
           // Over the mounted work (kept, in case the person stays): a router renders nothing outside its team anyway.
           <div role="dialog" aria-modal="true" aria-label="Team" className="fixed inset-0 z-[60] overflow-y-auto bg-bg">

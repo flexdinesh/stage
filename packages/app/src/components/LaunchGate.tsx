@@ -26,7 +26,7 @@ export type LaunchGate = (t: LaunchTarget) => LaunchBlock | null;
 type OperationGate = (connectionId: number | null, operation: SessionOperation) => LaunchBlock | null;
 type Availability = (connection: HarnessConnection | undefined) => ConnectionAvailability;
 type Picker = ReturnType<typeof connectionChoices<HarnessConnection>> & { availability: Availability };
-const CHECKING: LaunchBlock = { kind: "operation", reason: "Checking harness capabilities.", fix: null };
+const CHECKING: LaunchBlock = { kind: "operation", reason: "Checking harness capabilities.", fix: null, checking: true };
 /** Teams v1 destination access: `usable` is undefined until the caller's connections load (legacy: teams false). */
 export interface DestinationAccess {
   teams: boolean;
@@ -104,12 +104,15 @@ export function LaunchGateProvider({ children }: { children: ReactNode }) {
     const block = connectionBlock(c, op);
     if (block !== null) return block;
     const caps = capsById.get(id);
+    const read = c.machine === undefined ? undefined : caps?.data;
+    const failure = caps?.error ?? connections.error;
     const reason = c.connection?.active === false
       ? retiredHint(c.name)
       : connections.isSuccess && c.connection === undefined
         ? "Connect a harness in Settings."
-        : operationReason(op, c.machine === undefined ? undefined : caps?.data, caps?.error ?? connections.error);
-    return reason === null ? null : { kind: "operation", reason, machine: c.where === "" ? undefined : c.machine?.label, fix: null };
+        : operationReason(op, read, failure);
+    const checking = c.connection?.active !== false && !(connections.isSuccess && c.connection === undefined) && read === undefined && failure === null;
+    return reason === null ? null : { kind: "operation", reason, machine: c.where === "" ? undefined : c.machine?.label, fix: null, ...(checking ? { checking } : {}) };
   };
   const launch: LaunchGate = (t) => {
     // A draft run target is not saved: Start would launch the old one, so it waits for the cleared box.
@@ -195,6 +198,8 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
   const reason = errorText(readError) ?? (eligible.length > 0 ? null : tasks === undefined ? "Checking ready tasks." : firstBlock?.reason ?? "No task is ready");
   // The machine `reason` names, when it is the first block's.
   const machine = reason === firstBlock?.reason ? firstBlock?.machine : undefined;
+  // Waiting for what Start needs, not refused: no page prints it.
+  const checking = readError === null && eligible.length === 0 && (tasks === undefined || firstBlock?.checking === true);
   const start = useMutation({
     mutationFn: async (): Promise<StartTreeResponse> => {
       if (reason !== null) throw new Error(reason);
@@ -216,7 +221,7 @@ export function useStartReadyTasks(tasks: readonly Task[] | undefined, readError
     },
     onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.notifications })]),
   });
-  return { start, count: eligible.length, readyCount, reason, machine };
+  return { start, count: eligible.length, readyCount, reason, machine, checking };
 }
 
 /** A blocked Start's notice: the reason, then the link that fixes it as the Alert's action; `after` follows the reason. */

@@ -7,7 +7,8 @@ import { machineScopeId } from "../lib/machines.ts";
 import type { ConnectionConfirmation } from "./HarnessPresentation.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
-import { Button, Chip, ConfirmInline, Row, RowButton, cx, type ChipTone } from "./ui.tsx";
+import { Button, Chip, ConfirmInline, Row, RowButton, SkeletonLine, cx, type ChipTone } from "./ui.tsx";
+import { CHECKING_STATE } from "../lib/connections.ts";
 
 /** The harness scope of a machine: the local routes for the main machine, its worker's for a remote one. */
 export function MachineScope({ machine, children }: { machine: Pick<Machine, "id" | "kind" | "label">; children: ReactNode }) {
@@ -80,7 +81,7 @@ export function ConnectionRow({
   // A row in trouble (needs login, unreachable, ...) leads with Fix: its setup is where it is repaired.
   const fix = manageLabel === "Manage" && (chip?.tone === "need" || chip?.tone === "bad");
   const primaryLabel = fix ? "Fix" : manageLabel;
-  const state = chip === null ? null : (
+  const state = chip === null ? null : chip.label === CHECKING_STATE ? <SkeletonLine label={chip.label} className="h-5 w-20" /> : (
     <Chip tone={chip.tone} dot className="shrink-0 justify-self-start">
       {chip.label}
     </Chip>

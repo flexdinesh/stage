@@ -4,7 +4,7 @@ import { isFolded, needsEpisode, parseFold, toggleFold, type GroupKey } from "..
 import { usePlatform } from "../platform/context.tsx";
 import { ScheduleRow } from "./ScheduleList.tsx";
 import { TaskRowsSkeleton } from "./TaskList.tsx";
-import { DisclosureButton, EmptyState, Marker, Meta, Panel, Row, RowList, SkeletonBar, TextButton, cx, toneClass, type ChipTone } from "./ui.tsx";
+import { DisclosureButton, EmptyState, Marker, Meta, Panel, Row, RowList, SkeletonBar, SkeletonReveal, TextButton, cx, toneClass, type ChipTone } from "./ui.tsx";
 
 export interface GroupMeta {
   title: string;
@@ -180,9 +180,9 @@ export function GroupPanelSkeleton({ rows = 3 }: { rows?: number }) {
 export function StatCount({ tone, count, selected = false, live = false }: { tone: ChipTone; count: number | null; selected?: boolean; live?: boolean }) {
   if (count === null)
     return (
-      <span className="skeleton-reveal flex h-6 items-center">
+      <SkeletonReveal className="flex h-6 items-center">
         <SkeletonBar className="h-4 w-4" />
-      </span>
+      </SkeletonReveal>
     );
   return (
     <span className={cx(toneClass(tone), "flex items-center gap-1.5")}>

@@ -8,6 +8,8 @@ import { parseMembership } from "../../lib/teamScope.ts";
 import { GRANT_GUIDANCE, grantFailure, inviteStage, linkTeam, TEAM_ROLE_LABEL, type RedeemMode } from "../../lib/invitation.ts";
 import { useApi } from "../../platform/context.tsx";
 import { Alert, Button, CommandBox, Detail, Details, Field, Input, Muted, PageHeader, SkeletonRows } from "../ui.tsx";
+import { useBootRecord } from "../boot/useBootRecord.ts";
+import { BrandFrame } from "./BrandFrames.tsx";
 import { useAccess, useGrantHold, type HeldGrant } from "./SessionContext.ts";
 
 export function AccessFrame({ title, children }: { title: string; children: ReactNode }) {
@@ -15,18 +17,10 @@ export function AccessFrame({ title, children }: { title: string; children: Reac
     document.title = `${title} · Stage`;
   }, [title]);
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[432px] flex-col px-4 pt-[clamp(36px,14vh,144px)] pb-8 sm:px-6">
-      <div className="mb-6 flex items-center gap-2 font-bold tracking-[-0.02em]">
-        <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden className="fill-current">
-          <rect x={1} y={11} width={14} height={3} />
-          <rect x={3} y={7} width={10} height={3} opacity={0.72} />
-          <rect x={5} y={3} width={6} height={3} opacity={0.44} />
-        </svg>
-        stage
-      </div>
+    <BrandFrame>
       <PageHeader title={title} />
       <div className="flex flex-col gap-3.5">{children}</div>
-    </main>
+    </BrandFrame>
   );
 }
 
@@ -119,6 +113,7 @@ export function useFormAction(action: (fields: FormData, stillHere: () => boolea
 
 export function LoginScreen({ passwordReset, onComplete }: { passwordReset: boolean; onComplete: (stillHere: boolean) => void }) {
   const api = useApi();
+  useBootRecord("login");
   const form = useFormAction(async (fields, stillHere) => {
     await api.login(formText(fields, "email"), formText(fields, "password"));
     onComplete(stillHere());

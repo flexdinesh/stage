@@ -1,4 +1,4 @@
-import type { HostState, PreferenceStorage } from "@stage/app/platform";
+import { DEVICE_PREFERENCES, type HostState, type PreferenceStorage } from "@stage/app/platform";
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -18,7 +18,7 @@ export function desktopStorage(current: () => HostState, store: () => StorageLik
       accountScope = account;
       session.clear();
     }
-    if (key === "stage-theme") return { key, shared: false };
+    if (DEVICE_PREFERENCES.has(key)) return { key, shared: false };
     return state.server?.sharedAccess === true
       ? { key, shared: true }
       : { key: state.target.kind === "local" ? key : `${target}:${key}`, shared: false };

@@ -2,25 +2,16 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Navigate, Outlet, isRouteErrorResponse, useLocation, useNavigate, useRouteError } from "react-router";
 import { grantKind, LOGIN_PATH, returnToWork } from "../../lib/accessPaths.ts";
-import type { Access } from "../../lib/accessState.ts";
+import { BOOT_KEY, formatBoot } from "../../lib/boot.ts";
+import { isDeciding, type Access } from "../../lib/accessState.ts";
 import { splitTeamPath } from "../../lib/teamScope.ts";
 import { PlatformProvider, usePlatform } from "../../platform/context.tsx";
 import { RouteError } from "../ErrorBoundary.tsx";
-import { Button, SkeletonRows } from "../ui.tsx";
+import { Button } from "../ui.tsx";
 import { AccessFrame, FormProblem, GrantScreen, LoginScreen } from "./AccessScreens.tsx";
+import { BrandFrame } from "./BrandFrames.tsx";
 import { AccountOnlyContext, ActiveTeamContext, SharedAccountContext, useAccess, useGrantHold, type AccessControls } from "./SessionContext.ts";
 import { TeamStepScreen } from "./TeamScreens.tsx";
-
-function CheckingAccess() {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 250);
-    return () => clearTimeout(timer);
-  }, []);
-  return late
-    ? <AccessFrame title="Opening Stage"><SkeletonRows /></AccessFrame>
-    : <div aria-busy="true" className="min-h-dvh bg-bg" />;
-}
 
 /** Account and instance administration pages: reachable without a team (they read no team data). */
 export function isAccountOnlyPath(pathname: string): boolean {
@@ -58,7 +49,10 @@ export function AccessGate() {
   useEffect(() => {
     if (grant === null && settled) forget();
   }, [forget, grant, settled]);
+  const { storage } = usePlatform();
   const complete = (destination: string, stillHere: boolean) => {
+    // The recheck that follows waits in the frame it is about to show.
+    storage.set(BOOT_KEY, formatBoot({ kind: destination === LOGIN_PATH ? "login" : "app" }));
     if (stillHere) {
       setPasswordReset(destination === LOGIN_PATH);
       void navigate(destination, { replace: true });
@@ -66,7 +60,8 @@ export function AccessGate() {
     sessionChanged();
   };
 
-  if (view.kind === "checking") return <CheckingAccess />;
+  // The access root shows the startup skeleton over a view still being decided; a link's page waits under the brand.
+  if (isDeciding(view)) return grant === null ? null : <BrandFrame />;
   if (view.kind === "error") {
     return (
       <AccessFrame title="Stage is unavailable">
@@ -99,7 +94,7 @@ export function AccessGate() {
       onComplete={(stillHere) => complete(returnToWork(location), stillHere)} />;
   }
   if (view.kind === "teams") {
-    if (view.step.kind !== "opening" && isAccountOnlyPath(location.pathname)) {
+    if (isAccountOnlyPath(location.pathname)) {
       return <AccountOnly view={view} controls={controls} sessionChanged={sessionChanged} />;
     }
     return (

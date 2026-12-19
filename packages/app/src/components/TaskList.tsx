@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useHarnesses, useSessionRequests } from "../api/queries.ts";
+import { launchProblem } from "../lib/launch.ts";
 import { rowSessionAction } from "../lib/harnesses.ts";
 import type { Task } from "../api/types.ts";
 import { age, dateTime, duration, relativeTime } from "../lib/format.ts";
@@ -193,6 +194,7 @@ export function TaskRow({
   hideStart?: boolean;
 }) {
   const { start, block } = useStartTask(task);
+  const problem = launchProblem(block);
   const release = useReleaseTask(task);
   const agentRun = isAgentRun(task);
   const since = task.launchedAt ?? task.createdAt;
@@ -430,7 +432,7 @@ export function TaskRow({
       {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx(rowLiftClass, "order-5 col-span-2 max-md:hidden", underTitle)} />}
 
       {/* Phone: why Start is disabled, under the row so the reason never squeezes the title. */}
-      {showStart && block !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={block.reason} machine={block.machine} /></Hint> : null}
+      {showStart && problem !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={problem.reason} machine={problem.machine} /></Hint> : null}
 
       {task.lastError === null ? null : (
         <InlineError truncate className={cx(rowTipClass, "order-5 col-span-2", underTitle)}>

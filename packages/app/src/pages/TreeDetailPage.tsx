@@ -11,6 +11,7 @@ import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
 import { TreeActivity } from "../components/trees/TreeActivity.tsx";
+import { TreeSkeleton } from "../components/PageSkeletons.tsx";
 import { CompactTreeCounts, TreeCountStrip, TreeStateBar } from "../components/trees/TreeCounts.tsx";
 import { TreeWhoRuns } from "../components/WhoRuns.tsx";
 import { TreeRunTarget, treeHasTargets } from "../components/RunTarget.tsx";
@@ -18,8 +19,8 @@ import { JournalPanel } from "../components/Journal.tsx";
 import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
 import type { GraphZoom } from "../components/trees/useGraphZoom.ts";
-import { TreeView, TreeViewSkeleton } from "../components/trees/TreeView.tsx";
-import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, SkeletonBar, buttonClass, cx, useMenu } from "../components/ui.tsx";
+import { TreeView } from "../components/trees/TreeView.tsx";
+import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, buttonClass, cx, useMenu } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
@@ -75,25 +76,10 @@ function TreeDetailView({ id }: { id: number }) {
     void notifications?.closeShown(`tree-${id}`);
     markViewed([`tree:${id}`]);
   }, [notifications, id, markViewed]);
-  if (tree.isPending) return <TreeLoading />;
+  if (tree.isPending) return <TreeSkeleton />;
   if (tree.error instanceof ApiError && tree.error.status === 404) return <TreeNotFound id={id} />;
   if (tree.data === undefined) return <ErrorText error={tree.error} />;
   return <><ErrorText error={tree.error} /><TreeBody key={id} tree={tree.data} /></>;
-}
-
-function TreeLoading() {
-  return (
-    <>
-      <div className="skeleton-reveal mb-4 flex flex-col gap-2" aria-hidden>
-        <SkeletonBar className="h-7 w-64" />
-        <SkeletonBar className="h-3.5 w-80 max-w-full" />
-        <TreeCountStrip />
-      </div>
-      <Panel title="Tree" flush>
-        <TreeViewSkeleton />
-      </Panel>
-    </>
-  );
 }
 
 function TreeNotFound({ id }: { id: number }) {
@@ -230,7 +216,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const extraStates = progress.segments.filter(s => s.key === "needs_input" || s.key === "to_review" || s.key === "failed" || s.key === "closed");
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
 
-  const { start, count: launchableCount, readyCount, reason: startBlock, machine: startBlockMachine } = useStartReadyTasks(tree.tasks);
+  const { start, count: launchableCount, readyCount, reason: startBlock, machine: startBlockMachine, checking } = useStartReadyTasks(tree.tasks);
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
   const reopen = useMutation({ mutationFn: () => api.reopenTree(tree.id), onSettled: invalidate });
   const archive = useMutation({
@@ -254,7 +240,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const privateMark = privateWord(tree, useActiveTeam() !== null);
   // Start ready rides with Stage in who runs it: primary when Stage runs the tree, "myself" when an agent does.
   const startReady = (primary: boolean) => (
-    <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={readyCount > 0}>
+    <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={readyCount > 0 && !checking}>
       <Button
         small
         variant={primary ? "primary" : "secondary"}
