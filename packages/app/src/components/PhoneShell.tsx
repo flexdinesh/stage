@@ -1,10 +1,11 @@
-// The phone shell (below 1024px): a top strip, the page as a sheet on Ground, its project row, and the bottom tabs.
+// The phone shell (below 1024px): the page as a sheet on Ground. A tab page has a top
+// strip, a project row and the bottom tabs; any other page stacks over the one it came from, with its own header.
 import type { ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router";
+import { NavLink, useLocation } from "react-router";
 import { bootNav } from "../lib/boot.ts";
-import { isScopedPath, totalLoad } from "../lib/scope.ts";
-import { IconBack, IconChevronDown, IconClose, IconDashboard, IconFilter, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconTaskKind, IconTree } from "./icons.tsx";
-import { PhoneBack, useBackName } from "./NavHistory.tsx";
+import { totalLoad } from "../lib/scope.ts";
+import { IconChevronDown, IconClose, IconDashboard, IconFilter, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconTaskKind, IconTree } from "./icons.tsx";
+import { usePageBehind } from "./NavHistory.tsx";
 import { useNewTask } from "./NewTask.tsx";
 import { NotificationsBell } from "./Notifications.tsx";
 import { useScope } from "./Scope.tsx";
@@ -33,43 +34,42 @@ const tabTitle = (tab: (typeof TABS)[number]) => (
   </>
 );
 
-/** Any other page: Back with the name of the page behind, or the way up to its tab when nothing is behind. */
-function WayBack({ pathname }: { pathname: string }) {
-  const back = useBackName();
-  if (back !== null) {
-    return (
-      <div className="-ml-2.5 flex min-w-0 items-center gap-0.5">
-        <PhoneBack />
-        <span className="truncate text-ui font-medium">{back}</span>
-      </div>
-    );
-  }
-  const up = TABS.find((t) => t.to === bootNav(pathname)) ?? TABS[0];
+/**
+ * A stacked page's chrome: a sliver of the page behind with its name, and the sheet's header bar, which ends in Close.
+ * The page lays its own title (`PageHeader`) and menu (`PhonePageMenu`) over the bar.
+ */
+export function PhoneStackHeader() {
+  const { label, close } = usePageBehind();
+  const boot = useBoot();
   return (
-    <Link to={up.to} className="flex min-h-11 min-w-0 items-center gap-2 text-ui font-medium">
-      <IconBack />
-      <span className="truncate">{up.label}</span>
-    </Link>
+    <div {...bootVariant(boot, "strip:other")} className="lg:hidden">
+      <div className="fixed inset-x-0 top-0 z-[42] h-(--phone-strip) bg-ground">
+        {/* Closes like the button below, for a tap on the page it shows. */}
+        <div aria-hidden onClick={close} className="absolute inset-x-4 top-[var(--inset-top)] bottom-0 truncate rounded-t-panel border border-b-0 border-line-strong bg-bg px-3.5 pt-1.5 text-small text-muted">
+          {boot === null ? label : null}
+        </div>
+      </div>
+      <div className="fixed inset-x-1 top-(--phone-strip) z-[42] flex h-[3.25rem] items-center justify-end rounded-t-sheet border border-b-line border-line-strong bg-bg pr-2 md:pr-4">
+        <IconButton label={`Close, back to ${label}`} title="Close" icon={IconClose} onClick={close} className="enabled:text-fg" />
+      </div>
+    </div>
   );
 }
 
-/** The strip above the page sheet: where you are, then search, notifications and the page's create action. */
+/** The strip above a tab page's sheet: its name, then search, notifications and the page's create action. */
 export function PhoneStrip({ onSearch, onOpenInbox }: { onSearch: () => void; onOpenInbox: () => void }) {
   const { pathname } = useLocation();
   const boot = useBoot();
   const newTask = useNewTask();
   const scope = useScope();
-  const tab = isScopedPath(pathname) ? TABS.find((t) => t.to === bootNav(pathname)) : undefined;
-  const schedules = tab?.to === "/schedules";
+  const tab = TABS.find((t) => t.to === bootNav(pathname)) ?? TABS[0];
+  const schedules = tab.to === "/schedules";
   return (
     // Fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur.
-    <header className="fixed inset-x-0 top-0 z-[42] flex h-(--phone-strip) items-center gap-2 bg-ground pt-[var(--inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] [--bg:var(--ground)] lg:hidden">
+    <header {...bootVariant(boot, "strip:tabs")} className="fixed inset-x-0 top-0 z-[42] flex h-(--phone-strip) items-center gap-2 bg-ground pt-[var(--inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] [--bg:var(--ground)] lg:hidden">
       {boot?.prerender === true ? (
-        <>
-          {TABS.map((t) => <span key={t.to} {...bootVariant(boot, `strip:${t.to}`)} className={STRIP_TITLE}>{tabTitle(t)}</span>)}
-          <span {...bootVariant(boot, "strip:other")}><IconBack /></span>
-        </>
-      ) : tab === undefined ? <WayBack pathname={pathname} /> : <span aria-hidden className={STRIP_TITLE}>{tabTitle(tab)}</span>}
+        TABS.map((t) => <span key={t.to} {...bootVariant(boot, `strip:${t.to}`)} className={STRIP_TITLE}>{tabTitle(t)}</span>)
+      ) : <span aria-hidden className={STRIP_TITLE}>{tabTitle(tab)}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-2 [&_button:not(:last-child)]:text-fg max-md:[&_button>svg]:size-[18px]">
         <IconButton onClick={onSearch} label="Search" icon={IconSearch} />
         <NotificationsBell variant="ghost" onOpen={onOpenInbox} />
@@ -92,7 +92,7 @@ export function PhoneSheetFrame() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-x-1 top-(--phone-strip) bottom-(--phone-tabs) z-[41] rounded-sheet border border-line-strong shadow-[0_0_0_2rem_var(--ground)] [clip-path:inset(0_-0.25rem)] lg:hidden"
+      className="pointer-events-none fixed inset-x-1 top-(--phone-strip) bottom-(--phone-foot) z-[41] rounded-sheet border border-line-strong shadow-[0_0_0_2rem_var(--ground)] [clip-path:inset(0_-0.25rem)] lg:hidden"
     />
   );
 }
@@ -156,6 +156,7 @@ export function PhoneTabs({ needsInput, more, onMore, raised }: { needsInput: nu
   const alert = useStatusAlert();
   return (
     <nav
+      {...bootVariant(useBoot(), "strip:tabs")}
       aria-label="Main"
       className={cx(
         "fixed inset-x-0 bottom-0 grid h-(--phone-tabs) grid-cols-5 gap-0.5 bg-ground pt-1.5 pr-[calc(0.25rem+env(safe-area-inset-right))] pb-[calc(0.25rem+env(safe-area-inset-bottom))] pl-[calc(0.25rem+env(safe-area-inset-left))] lg:hidden",

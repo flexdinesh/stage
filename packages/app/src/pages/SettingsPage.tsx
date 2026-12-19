@@ -1,3 +1,4 @@
+import { IconSettings } from "../components/icons.tsx";
 import { PreviousConnections, useTargetConnection } from "../components/ConnectionRows.tsx";
 import { useConnectionAvailability } from "../components/LaunchGate.tsx";
 import { connectionSettingsPath } from "../lib/connectionAvailability.ts";
@@ -41,6 +42,7 @@ import {
   TabNav,
   TextLink,
   type ChipTone,
+  PhoneActionBar,
 } from "../components/ui.tsx";
 import { HTTPS_DOCS_URL, teamPushIntro, type PushState } from "../lib/push.ts";
 import { NOTIFICATION_EVENT_GROUPS, NOTIFICATION_EVENTS, notificationEventTone } from "../lib/notification-events.ts";
@@ -327,8 +329,8 @@ function SettingsHeader({ tab }: { tab: SettingsTab }) {
   }));
   return (
     <>
-      <PageHeader title="Settings" name={`${settingsTabLabel(tab)} · Settings`} />
-      <TabNav label="Settings" items={items} className="mb-4" />
+      <PageHeader title="Settings" glyph={<IconSettings />} name={`${settingsTabLabel(tab)} · Settings`} tabs={{ label: "Settings", items }} />
+      <TabNav label="Settings" items={items} className="mb-4 max-lg:hidden" />
     </>
   );
 }
@@ -339,7 +341,7 @@ export function SettingsGeneralPage() {
   return (
     <>
       <SettingsHeader tab="general" />
-      <div className="flex max-w-[720px] flex-col gap-3.5">
+      <div className="panel-stack max-w-[720px] max-md:-mt-4">
         {shared === null ? <UserCard /> : null}
         <ThemeCard />
         <AppIconCard />
@@ -430,12 +432,14 @@ export function SettingsConnectionsPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p className="min-w-0 font-mono text-detail text-muted">{summary}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button busy={sync.isPending} onClick={() => sync.mutate()} title="Refresh workspace inventory and tracked sessions (also every 5 minutes)">
-              Sync now
-            </Button>
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              Add machine
-            </Button>
+            <PhoneActionBar>
+              <Button busy={sync.isPending} onClick={() => sync.mutate()} title="Refresh workspace inventory and tracked sessions (also every 5 minutes)">
+                Sync now
+              </Button>
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                Add machine
+              </Button>
+            </PhoneActionBar>
           </div>
         </div>
         {sync.data === undefined ? null : (
@@ -460,7 +464,7 @@ export function SettingsNotificationsPage() {
   return (
     <>
       <SettingsHeader tab="notifications" />
-      <div className="flex max-w-[720px] flex-col gap-3.5">
+      <div className="panel-stack max-w-[720px] max-md:-mt-4">
         <NotificationsCard />
       </div>
     </>

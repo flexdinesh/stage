@@ -10,7 +10,7 @@ import type { AddedWorkspace, Harness, ProjectGroup, Task } from "../api/types.t
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
 import { HarnessFacts } from "../components/HarnessPresentation.tsx";
-import { IconPencil, IconPlus } from "../components/icons.tsx";
+import { IconPencil, IconPlus, IconProject } from "../components/icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections, type WorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
@@ -273,14 +273,21 @@ export function ProjectsPage() {
   const addedMember = addedGroup === undefined || addedWorkspace === undefined
     ? null : { action: { workspace: addedWorkspace, separate: false }, group: addedGroup };
 
+  const filters = (
+    <>
+      <Segmented label="Projects filter" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
+      <Segmented label="Sort projects" options={SORT_OPTIONS} value={sort} onChange={changeSort} />
+    </>
+  );
+
   return (
     <>
       <PageHeader
         title="Projects"
+        glyph={<IconProject size={16} />}
         actions={
           <>
-            <Segmented label="Projects filter" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
-            <Segmented label="Sort projects" options={SORT_OPTIONS} value={sort} onChange={changeSort} />
+            <div className="flex flex-wrap items-center gap-2 max-lg:hidden">{filters}</div>
             <Button onClick={() => { setMoved(null); setAdding(true); }}>
               <IconPlus /> Add workspace
             </Button>
@@ -290,6 +297,7 @@ export function ProjectsPage() {
           </>
         }
       />
+      <div className="mb-3.5 flex flex-wrap items-center gap-2 lg:hidden">{filters}</div>
       {moved === null ? null : (
         <p ref={movedLine} tabIndex={-1} role="status" className="mb-3 text-small wrap-anywhere">
           Workspace moved to <TextLink to={`/projects/${moved.id}`}>{moved.title}</TextLink>.

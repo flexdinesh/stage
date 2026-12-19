@@ -90,6 +90,28 @@ export function documentTitle(name: string | null, app = "Stage", unread = 0): s
 export const canGoBack = (h: NavHistory): boolean => h.idx > 0;
 export const canGoForward = (h: NavHistory): boolean => h.idx < h.maxIdx;
 
+/** The page an entry belongs to: a record with its sub-tabs, or a section with its tabs. */
+function pageOf(path: string): string {
+  const p = pathname(path);
+  return /^\/(?:(?:tasks|trees|projects|schedules|admin\/teams)\/[^/]+|settings|team|admin)(?=\/|$)/.exec(p)?.[0] ?? p;
+}
+
+/**
+ * Where closing a stacked page leads: the nearest page behind that is not this one (its other tabs and filters are),
+ * or, when that is unknown (a link opened it, a reload), the list it belongs to.
+ */
+export function pageBehind(h: NavHistory): { delta: number | null; path: string; label: string } {
+  const here = h.entries.get(h.idx)?.path ?? "/";
+  for (let i = h.idx - 1; i >= 0; i--) {
+    const j = jump(h, i);
+    if (j === null) break;
+    if (pageOf(j.path) !== pageOf(here)) return { delta: j.delta, path: j.path, label: j.label };
+  }
+  const [, parent] = /^(\/(?:tasks|trees|projects|schedules|admin\/teams))\/[^/]+/.exec(pathname(here)) ?? [];
+  const path = parent ?? "/";
+  return { delta: null, path, label: routeLabel(path) };
+}
+
 const LIST_LIMIT = 10;
 
 function jump(h: NavHistory, i: number): HistoryJump | null {
@@ -128,6 +150,7 @@ const PAGES: Record<string, string> = {
   "/settings": "Settings",
   "/settings/connections": "Connections",
   "/settings/notifications": "Notifications",
+  "/admin/teams": "Teams",
 };
 
 const DETAIL = /^\/(tasks|trees|projects|schedules)\/(\d+)\/?$/;

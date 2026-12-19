@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useLocation, useOutletContext, useParams } from "react-router";
+import { Link, useLocation, useOutletContext, useParams } from "react-router";
 import { ApiError } from "../../api/client.ts";
 import {
   useConnectionCapabilities, useHarnesses, useSessionPushRefresh, useSessionRequests, useTaskActions, useTaskActivity, useTaskSession,
@@ -32,11 +32,10 @@ import { MachineName, useConnectionMachines } from "../MachineLabel.tsx";
 import { SessionActionButton } from "../SessionAction.tsx";
 import { SessionToolbarActions } from "../SessionToolbarActions.tsx";
 import { UsagePanel } from "../Usage.tsx";
-import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, QueryState, RelTime, TextLink, cx, linkClass } from "../ui.tsx";
+import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, PhoneActionBar, QueryState, RelTime, TextLink, buttonClass, cx, linkClass } from "../ui.tsx";
 import { ActivitySection } from "./ActivitySection.tsx";
 import { AgentView } from "./AgentView.tsx";
 import { PastSessionBanner } from "./PastSessionBanner.tsx";
-import { usePhoneActionBar } from "./PhoneActionBar.tsx";
 import { SessionComposer } from "./SessionComposer.tsx";
 import { useSessionDraft } from "./SessionDraft.tsx";
 import { SESSION_ACTIONS_ANCHOR, SessionHeader } from "./SessionHeader.tsx";
@@ -165,7 +164,6 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
     : stopBlock?.reason ?? (operations?.stop?.available === true ? undefined : operations?.stop?.reason || "Stop is unavailable.");
   const { actions, run } = useTaskActions(task, current && recorded && connectionActive);
   const sessionActions = splitToolbarActions(actions);
-  const { barProps, spacer } = usePhoneActionBar();
   const hasPrimaryActions = action !== null || stoppable || waiting;
   const hasActions = hasPrimaryActions || sessionActions.buttons.length > 0 || sessionActions.forms.length > 0;
   const requestsAnchor = useRef<HTMLDivElement>(null);
@@ -209,25 +207,21 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       extra={configure ? <TextLink to={SETTINGS_PATH.connections} className="inline-flex items-center gap-1 text-small">Configure browser address <IconArrowRight size={12} /></TextLink> : null}
       details={details}
       actions={hasActions ? (
-        <div {...barProps}>
+        <PhoneActionBar>
           {hasPrimaryActions ? (
-            <div className="flex basis-full flex-wrap items-center gap-2 md:contents">
-              {waiting ? (
-                <TextLink to={requestsPath(task.id)} className="inline-flex min-h-control items-center gap-1 text-small md:hidden">
-                  Answer <IconArrowRight size={12} />
-                </TextLink>
-              ) : null}
-              <SessionActionButton action={action} name={harness} connectionId={connectionId} variant={recovering ? "primary" : "secondary"} className="max-md:flex-1" />
+            <>
+              {waiting ? <Link to={requestsPath(task.id)} className={cx(buttonClass("primary"), "lg:hidden")}>Answer</Link> : null}
+              <SessionActionButton action={action} name={harness} connectionId={connectionId} variant={recovering ? "primary" : "secondary"} />
               {stoppable ? (
                 <BlockedReason reason={stopReason}>
                   <Button busy={stop.isPending} disabled={stopReason !== undefined} onClick={() => stop.mutate()}>Stop</Button>
                 </BlockedReason>
               ) : null}
-            </div>
+            </>
           ) : null}
           <SessionToolbarActions key={`buttons:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.buttons} run={run} />
-          <DeclaredActions key={`forms:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.forms} run={run} connectionId={connectionId ?? undefined} className="max-md:basis-full" />
-        </div>
+          <DeclaredActions key={`forms:${task.launchAttempt}:${task.externalSessionId}`} actions={sessionActions.forms} run={run} connectionId={connectionId ?? undefined} className="max-lg:basis-full" />
+        </PhoneActionBar>
       ) : null}
     />
   );
@@ -254,7 +248,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                 id={waiting ? REQUESTS_ANCHOR : undefined}
                 ref={requestsAnchor}
                 tabIndex={waiting ? -1 : undefined}
-                className="flex scroll-mt-[calc(4.25rem+var(--inset-top))] flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
+                className="flex scroll-mt-4 flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
               >
                 {waiting ? (
                   <>
@@ -310,7 +304,6 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
           ) : null}
         </div>
       </QueryState>
-      {spacer}
     </section>
   );
 }

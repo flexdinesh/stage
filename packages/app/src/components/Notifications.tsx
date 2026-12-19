@@ -336,7 +336,7 @@ export function NotificationToasts({ onOpenInbox }: { onOpenInbox: () => void })
       role="region"
       aria-label="New notifications"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--phone-tabs)+0.5rem)] z-[45] flex flex-col gap-2 md:inset-x-auto md:right-6 md:w-[360px] lg:bottom-6"
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(max(var(--phone-foot),env(safe-area-inset-bottom))+0.5rem)] z-[45] flex flex-col gap-2 md:inset-x-auto md:right-6 md:w-[360px] lg:bottom-6"
     >
       {hidden > 0 ? (
         <button

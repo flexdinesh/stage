@@ -51,7 +51,7 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
         const reason = reasonOf(action);
         const running = mutation.isPending && mutation.variables.id === action.id;
         return (
-          <BlockedReason key={action.id} reason={reason} className="max-md:flex-1">
+          <BlockedReason key={action.id} reason={reason} className="max-lg:flex-auto">
             <Button
               ref={(el) => { if (el === null) triggers.current.delete(action.id); else triggers.current.set(action.id, el); }}
               variant={action.primary ? "primary" : "secondary"}
@@ -60,7 +60,7 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
               aria-expanded={action.destructive || action.confirm ? confirming === action.id : undefined}
               onClick={() => press(action)}
               // Blocked, BlockedReason's span takes the flex share on a phone: the button fills it.
-              className={reason === undefined ? "max-md:flex-1" : "max-md:w-full"}
+              className={reason === undefined ? "max-lg:flex-auto" : "max-lg:w-full"}
             >
               {action.label}
             </Button>
@@ -68,7 +68,7 @@ export function SessionToolbarActions({ actions, run }: { actions: readonly Harn
         );
       })}
       {reasons.length === 0 ? null : (
-        <div className="order-last flex basis-full flex-col gap-1 md:hidden">
+        <div className="order-last flex basis-full flex-col gap-1 lg:hidden">
           {reasons.map((reason) => <Hint key={reason} className="wrap-anywhere">{reason}</Hint>)}
         </div>
       )}

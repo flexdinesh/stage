@@ -48,10 +48,16 @@ function start(root: HTMLElement) {
   const frame = copy(kind);
   if (frame === null) return;
   if (kind === "app") {
+    const strip = bootStrip(path);
+    const stacked = strip === "strip:other";
     const page = bootPage(path);
     const content = page === null ? null : copy(`page-${page}`);
-    if (content !== null) frame.querySelector("main")?.append(content);
-    const keep = new Set<string>([record.scoped ? "scoped" : "all", record.team ? "team" : "", ownArrows() ? "" : "arrows", bootStrip(path)]);
+    const main = frame.querySelector("main");
+    if (main !== null) {
+      if (content !== null) main.append(content);
+      main.dataset.sheet = stacked ? "stack" : "tab";
+    }
+    const keep = new Set<string>([record.scoped ? "scoped" : "all", record.team ? "team" : "", ownArrows() ? "" : "arrows", strip, stacked ? "" : "strip:tabs"]);
     for (const part of frame.querySelectorAll("[data-boot]")) {
       if (!keep.has(part.getAttribute("data-boot") ?? "")) part.remove();
     }

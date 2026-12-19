@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tans
 import { useState, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import type { Account, Invitation } from "../api/types.ts";
+import { IconAdmin, IconInstance } from "../components/icons.tsx";
 import { AccessUnavailable, LoadMore, PAGE_SIZE, nextPage } from "../components/access/AdminParts.tsx";
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
@@ -36,8 +37,8 @@ export function AdminFrame({ title, area = "accounts", children }: { title: stri
   const heading = teams ? "Instance Admin" : "Admin";
   return (
     <>
-      <PageHeader title={heading} name={`${title} · ${heading}`} />
-      <TabNav label={heading} items={teams ? INSTANCE_TABS : ADMIN_TABS} className="mb-4" />
+      <PageHeader title={heading} glyph={teams ? <IconInstance /> : <IconAdmin />} name={`${title} · ${heading}`} tabs={{ label: heading, items: teams ? INSTANCE_TABS : ADMIN_TABS }} />
+      <TabNav label={heading} items={teams ? INSTANCE_TABS : ADMIN_TABS} className="mb-4 max-lg:[main[data-sheet]_&]:hidden" />
       <div className="flex max-w-[880px] flex-col gap-3.5">{children}</div>
     </>
   );

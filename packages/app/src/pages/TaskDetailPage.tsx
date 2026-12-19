@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
+import { useEffect, useState, type ComponentProps } from "react";
+import { Link, Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { isNotFound, useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
-import { CopyLink } from "../components/StageLinks.tsx";
+import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
-import { IconArrowRight, IconProject, IconTaskKind, IconTree } from "../components/icons.tsx";
+import { IconArchive, IconArrowRight, IconCopy, IconPencil, IconProject, IconTaskKind, IconTrash, IconTree } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
 import { useReleaseTask } from "../components/AgentRun.tsx";
@@ -21,12 +21,12 @@ import { PromptPanel } from "../components/PromptPanel.tsx";
 import { TaskStateBadge, taskStateLabel } from "../components/StateBadge.tsx";
 import { ImageStrip } from "../components/Images.tsx";
 import { NoTreePanel, TreeBar, TreePanel } from "../components/trees/TreePanel.tsx";
+import { HeaderTitleSkeleton } from "../components/PageSkeletons.tsx";
 import { SessionDraftProvider } from "../components/session/SessionDraft.tsx";
-import { usePhoneActionBar } from "../components/session/PhoneActionBar.tsx";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
   Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Marker, Meta, PageHeader,
-  Panel, QueryState, RelTime, Row, Skeleton, SkeletonBar, TabNav, TextLink, cx,
+  Panel, PhoneActionBar, PhoneMenuItem, PhonePageMenu, QueryState, RelTime, Row, Skeleton, SkeletonBar, TabNav, TextLink, buttonClass, cx,
 } from "../components/ui.tsx";
 import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
@@ -100,10 +100,26 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
   const privateMark = privateWord(task, teams);
   const answerable = agentRun || canInteractLive(task, teams);
 
+  const tabs: ComponentProps<typeof TabNav> = {
+    label: "Task detail",
+    items: [
+      { to: taskPath(task.id), label: "Task", end: true },
+      {
+        to: taskSessionPath(task.id),
+        label: agentView ? "Agent" : task.harness === null ? "Session" : `${harness} session`,
+        icon: agentView ? undefined : <HarnessMark kind={task.harness} size={14} label={false} />,
+        marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
+      },
+    ],
+  };
+
   return (
     <SessionDraftProvider taskId={task.id}>
       <PageHeader
         title={task.title}
+        glyph={<IconTaskKind />}
+        number={task.id}
+        tabs={tabs}
         titleAction={<CopyLink subject={{ kind: "task", id: task.id }} />}
         trail={[
           { label: task.projectTitle, to: `/projects/${task.projectId}`, icon: <IconProject /> },
@@ -137,24 +153,14 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
       ) : null}
       <div className="flex flex-col gap-3.5">
         {waiting ? (
-          <Alert tone="need" actions={currentSession || !answerable ? undefined : <AnswerLink taskId={task.id} />}>
+          <Alert tone="need" actions={currentSession || !answerable ? undefined : <AnswerLink taskId={task.id} className={sessionTab ? "" : "max-lg:hidden"} />}>
             {agentRun ? "Agent needs input." : task.harness === null ? "Needs input." : `${harness} needs input.`}
             {answerable ? null : <> {WAITING_ELSEWHERE}</>}
           </Alert>
         ) : null}
-        <TabNav
-          label="Task detail"
-          className="md:self-start"
-          items={[
-            { to: taskPath(task.id), label: "Task", end: true },
-            {
-              to: taskSessionPath(task.id),
-              label: agentView ? "Agent" : task.harness === null ? "Session" : `${harness} session`,
-              icon: agentView ? undefined : <HarnessMark kind={task.harness} size={14} label={false} />,
-              marker: waiting ? <><Marker tone="need" /><span className="sr-only">Needs input</span></> : undefined,
-            },
-          ]}
-        />
+        <TabNav {...tabs} className="self-start max-lg:hidden" />
+        {/* The Task tab's menu holds the task's actions. */}
+        {sessionTab ? <PhonePageMenu label="Task actions">{() => <CopyLinkItem subject={{ kind: "task", id: task.id }} />}</PhonePageMenu> : null}
         {retired ? <Alert tone="plain">{retiredNotice(task, harness)}</Alert> : null}
         <Outlet context={task} />
       </div>
@@ -188,17 +194,22 @@ function StatePanelSkeleton({ className }: { className: string }) {
 export function TaskDetailSkeleton({ session }: { session: boolean }) {
   return (
     <Skeleton label="Loading task">
+      {/* Below 1024px the tabs lead, right under the sheet's header. */}
+      <div className="-mx-3 -mt-4 mb-4 flex h-11 items-center border-b border-line-strong md:-mx-5 md:-mt-6 lg:hidden">
+        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-10" /></span>
+        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-28" /></span>
+      </div>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-2.5 py-0.5">
-          <SkeletonBar className="h-7 w-72 max-w-full" />
+          <HeaderTitleSkeleton className="w-72" />
           <SkeletonBar className="h-3 w-36 lg:hidden" />
         </div>
-        <SkeletonBar className="h-control-sm w-32" />
+        <SkeletonBar className="h-control-sm w-32 max-lg:hidden" />
       </div>
       <div className="flex flex-col gap-3.5">
-        <div className="flex gap-0.5">
-          <SkeletonBar className="h-control w-24 max-md:flex-1" />
-          <SkeletonBar className="h-control w-44 max-md:flex-1" />
+        <div className="flex gap-0.5 max-lg:hidden">
+          <SkeletonBar className="h-control w-24" />
+          <SkeletonBar className="h-control w-44" />
         </div>
         {session ? (
           <>
@@ -212,7 +223,7 @@ export function TaskDetailSkeleton({ session }: { session: boolean }) {
           </>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-lg:hidden">
               <SkeletonBar className="h-control w-24" />
               <SkeletonBar className="h-control w-24" />
               <SkeletonBar className="h-control w-14" />
@@ -292,11 +303,12 @@ export function TaskRoute() {
   const problem = launchProblem(block);
   const lockedHint = retired ? retiredHint(kindName(task.harness)) : block?.reason;
   const agentRun = isAgentRun(task);
+  const closedHint = task.closedAt === null ? null : "Reopen it first: a closed task accepts no changes.";
   const stopFirst = agentRun ? "Release or report the task first" : "Stop the task first";
   const actionError = start.error ?? release.error ?? remove.error ?? archive.error;
-  const { barProps, spacer } = usePhoneActionBar();
   const teams = useActiveTeam() !== null;
   const answerable = agentRun || canInteractLive(task, teams);
+  const bar = agentRun || startable || (waiting && answerable);
   const result = resultPanel(task);
   // Same cache as the layout's read: a failed refresh offers Retry rather than a stale empty result.
   const read = useTask(task.id);
@@ -308,14 +320,31 @@ export function TaskRoute() {
         {problem === null ? null : <LaunchBlockAlert block={problem} tone="plain" />}
         <AutomationPauseAlert subject="task" automation={task.automation} resume={(revision) => api.resumeTaskAutomation(task.id, revision)} />
 
-        <div className="flex flex-wrap items-center gap-2">
-          {agentRun ? (
-            <Button busy={release.isPending} title={releaseTitle(task)} onClick={() => release.mutate()}>
-              Release
-            </Button>
-          ) : null}
-          {startable || (waiting && answerable) ? (
-            <div {...barProps}>
+        <PhonePageMenu label="Task actions">
+          {(close) => (
+            <>
+              <PhoneMenuItem icon={IconPencil} close={close} reason={closedHint} onSelect={() => setForm("edit")}>Edit</PhoneMenuItem>
+              <PhoneMenuItem icon={IconCopy} close={close} onSelect={() => setForm("duplicate")}>Duplicate</PhoneMenuItem>
+              <CopyLinkItem subject={{ kind: "task", id: task.id }} />
+              {archived || task.treeId === null ? (
+                <PhoneMenuItem icon={IconArchive} close={close} reason={!archived && isActive(task) ? stopFirst : null} onSelect={() => archive.mutate(!archived)}>
+                  {archived ? "Unarchive" : "Archive"}
+                </PhoneMenuItem>
+              ) : null}
+              {task.deletable ? (
+                <PhoneMenuItem danger icon={IconTrash} close={close} reason={isActive(task) ? stopFirst : null} onSelect={() => setConfirmingDelete(true)}>Delete</PhoneMenuItem>
+              ) : null}
+            </>
+          )}
+        </PhonePageMenu>
+        <div className="flex flex-wrap items-center gap-2 max-lg:contents">
+          {bar ? (
+            <PhoneActionBar>
+              {agentRun ? (
+                <Button busy={release.isPending} title={releaseTitle(task)} onClick={() => release.mutate()}>
+                  Release
+                </Button>
+              ) : null}
               {startable ? (
                 <BlockedReason reason={lockedHint}>
                   <Button
@@ -328,43 +357,45 @@ export function TaskRoute() {
                   </Button>
                 </BlockedReason>
               ) : null}
-              {waiting && answerable ? <AnswerLink taskId={task.id} className="md:hidden" /> : null}
-            </div>
+              {waiting && answerable ? <Link to={requestsPath(task.id)} className={cx(buttonClass("primary"), "lg:hidden")}>Answer</Link> : null}
+            </PhoneActionBar>
           ) : null}
-          <Button onClick={() => setForm("duplicate")}>
-            Duplicate
-          </Button>
-          {/* A closed task accepts no edits (409 finished) until it is reopened. */}
-          <Button disabled={task.closedAt !== null} title={task.closedAt === null ? undefined : "Reopen it first: a closed task accepts no changes."} onClick={() => setForm("edit")}>
-            Edit
-          </Button>
-          {/* Archive (standalone tasks; a member closes with its tree), then Delete far right, only before it ever started. */}
-          {archived ? (
-            <Button className="ml-auto" busy={archive.isPending} onClick={() => archive.mutate(false)}>
-              Unarchive
+          <div className="contents max-lg:hidden">
+            <Button onClick={() => setForm("duplicate")}>
+              Duplicate
             </Button>
-          ) : task.treeId === null ? (
-            <Button
-              className="ml-auto"
-              disabled={isActive(task)}
-              title={isActive(task) ? stopFirst : "Hide it from the Dashboard and lists; activity on it unarchives it"}
-              busy={archive.isPending}
-              onClick={() => archive.mutate(true)}
-            >
-              Archive
+            {/* A closed task accepts no edits (409 finished) until it is reopened. */}
+            <Button disabled={task.closedAt !== null} title={closedHint ?? undefined} onClick={() => setForm("edit")}>
+              Edit
             </Button>
-          ) : null}
-          {task.deletable ? (
-            <Button
-              variant="danger"
-              className={cx(!archived && task.treeId !== null && "ml-auto")}
-              disabled={isActive(task)}
-              title={isActive(task) ? stopFirst : undefined}
-              onClick={() => setConfirmingDelete(true)}
-            >
-              Delete
-            </Button>
-          ) : null}
+            {/* Archive (standalone tasks; a member closes with its tree), then Delete far right, only before it ever started. */}
+            {archived ? (
+              <Button className="ml-auto" busy={archive.isPending} onClick={() => archive.mutate(false)}>
+                Unarchive
+              </Button>
+            ) : task.treeId === null ? (
+              <Button
+                className="ml-auto"
+                disabled={isActive(task)}
+                title={isActive(task) ? stopFirst : "Hide it from the Dashboard and lists; activity on it unarchives it"}
+                busy={archive.isPending}
+                onClick={() => archive.mutate(true)}
+              >
+                Archive
+              </Button>
+            ) : null}
+            {task.deletable ? (
+              <Button
+                variant="danger"
+                className={cx(!archived && task.treeId !== null && "ml-auto")}
+                disabled={isActive(task)}
+                title={isActive(task) ? stopFirst : undefined}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                Delete
+              </Button>
+            ) : null}
+          </div>
         </div>
         {confirmingDelete && task.deletable ? (
           <ConfirmInline danger confirmLabel="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirmingDelete(false)}>
@@ -403,7 +434,6 @@ export function TaskRoute() {
       {form === "duplicate" ? <TaskFormModal duplicate={task} onClose={() => setForm(null)} onSaved={(saved) => {
         if (saved.kind === "task") void navigate(`/tasks/${saved.task.id}`);
       }} /> : null}
-      {spacer}
     </section>
   );
 }

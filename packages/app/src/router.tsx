@@ -97,7 +97,7 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "schedules/:id", ...page(PAGES.schedule, <ScheduleSkeleton />) },
             { path: "connections/:connectionId/sessions/:sessionId", ...page(PAGES.sessionRef, session) },
             { path: "sessions/:sessionId", ...page(PAGES.sessionRef, session) },
-            // The phone More page became the menu drawer.
+            // The phone More page became a sheet on the tabs.
             { path: "more", element: <Navigate to={SETTINGS_PATH.general} replace /> },
             { path: "snippets", ...page(PAGES.snippets, <SnippetsSkeleton />) },
             { path: "settings", ...page(PAGES.settings, <SettingsSkeleton tab="general" />) },

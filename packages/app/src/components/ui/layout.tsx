@@ -4,6 +4,8 @@ import { scopedPageName } from "../../lib/history.ts";
 import { useBoot } from "../boot/BootContext.ts";
 import { IconFilter } from "../icons.tsx";
 import { NavLabelContext, type TrailSegment } from "../navContext.ts";
+import { PhoneActionBar } from "./phone.tsx";
+import { PhonePagesContext } from "./phonePages.ts";
 import { cx } from "./cx.ts";
 
 /** Bordered panel with an uppercase mono header bar. `flush` drops body padding (for row lists). */
@@ -85,9 +87,15 @@ export interface TabNavItem {
  * A page's sub-navigation as links (Settings: General, Connections, Notifications): boxed mono caps cells, the current
  * one with Ink text and a 2px Ink underline. Phone: equal cells across the full width.
  */
-export function TabNav({ label, items, className }: { label: string; items: readonly TabNavItem[]; className?: string }) {
+export function TabNav({ label, items, sheet = false, className }: {
+  label: string;
+  items: readonly TabNavItem[];
+  /** Below 1024px, under a stacked page's header: the cells run to the sheet's sides on one rule, with no box. */
+  sheet?: boolean;
+  className?: string;
+}) {
   return (
-    <nav aria-label={label} className={cx("flex max-w-full rounded-control border border-line-strong bg-surface md:inline-flex", className)}>
+    <nav aria-label={label} className={cx("flex", sheet ? "-mx-3 -mt-4 mb-4 border-b border-line-strong md:-mx-5 md:-mt-6" : "max-w-full rounded-control border border-line-strong bg-surface md:w-fit", className)}>
       {items.map((t) => (
         <NavLink
           key={t.to}
@@ -95,7 +103,8 @@ export function TabNav({ label, items, className }: { label: string; items: read
           end={t.end === true}
           className={({ isActive }) =>
             cx(
-              "flex h-11 min-w-0 flex-1 items-center justify-center gap-2 border-r border-line-strong px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 first:rounded-l-control-inner last:rounded-r-control-inner last:border-r-0 focus-visible:z-10 md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
+              "flex h-11 min-w-0 flex-1 items-center justify-center gap-2 px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 focus-visible:z-10",
+              sheet ? "focus-visible:-outline-offset-2" : "border-r border-line-strong first:rounded-l-control-inner last:rounded-r-control-inner last:border-r-0 md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
               isActive ? "bg-bg text-fg shadow-[inset_0_-2px_var(--fg)]" : "text-muted hover:bg-panel hover:text-fg",
             )
           }
@@ -198,6 +207,13 @@ function TrailLabel({ segment }: { segment: TrailSegment }) {
   );
 }
 
+/**
+ * A stacked page's title, laid over its sheet's header (PhoneShell draws the bar and Close): up to two lines, clear of
+ * the page menu and Close.
+ */
+export const SHEET_TITLE =
+  "max-lg:fixed max-lg:top-(--phone-strip) max-lg:right-24 max-lg:left-4 max-lg:z-[43] max-lg:flex max-lg:h-[3.25rem] max-lg:items-center max-lg:gap-2 max-lg:text-body max-lg:leading-[1.2] max-lg:font-semibold max-lg:tracking-normal md:max-lg:left-6";
+
 const metaLinkClass = "text-fg underline-offset-2 hover:underline";
 
 /**
@@ -217,8 +233,16 @@ export function PageHeader({
   tools,
   metaOnPhone = true,
   tabRoot = false,
+  glyph,
+  number,
+  tabs,
 }: {
   title: ReactNode;
+  /** The page's kind glyph (16px) and record number, before the title in a stacked page's header. */
+  glyph?: ReactNode;
+  number?: number;
+  /** The page's tabs, right under a stacked page's header; the page places its own `TabNav` for laptop. */
+  tabs?: { label: string; items: readonly TabNavItem[] };
   /**
    * A bottom-tab page (Dashboard, Tasks, Trees, Schedules): below 1024px the top strip names it and the sheet's first row
    * names the project, so the header takes no space there. The H1 and meta stay for screen readers; actions hide.
@@ -230,7 +254,7 @@ export function PageHeader({
   metaOnPhone?: boolean;
   /**
    * Controls beside the heading, outside it (a rename pencil, copy link, flag chips), so the heading's name stays the
-   * title. They follow the heading's last word when it wraps.
+   * title. They follow the heading's last word when it wraps. Laptop only: a stacked page has them in its menu.
    */
   titleAction?: ReactNode;
   /** Small page-level controls pinned top right of the title block (a More icon); they never wrap under it. */
@@ -249,14 +273,19 @@ export function PageHeader({
   useEffect(() => {
     if (name !== undefined) nameEntry?.(name);
   }, [name, nameEntry]);
+  // Below 1024px every page off the tabs is a stacked sheet (PhoneShell) and its title is the sheet's header.
+  const stacked = useContext(PhonePagesContext) && !tabRoot;
+  const bare = line === undefined && trail === undefined;
   const headingType = "min-w-0 text-headline leading-tight font-bold tracking-[-0.025em] break-words text-balance";
   const block = (
     <div className={cx(tools === undefined && !tabRoot ? "min-w-0" : "min-w-0 flex-1", tabRoot && "max-lg:sr-only")}>
-      {titleAction === undefined ? <h1 className={headingType}>{title}</h1> : (
+      {titleAction === undefined && !stacked ? <h1 className={headingType}>{title}</h1> : (
         // Inline, so the actions follow the title's last word when it wraps instead of the heading box's edge.
-        <div className={headingType}>
-          <h1 className="inline">{title}</h1>
-          <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-base leading-none font-normal tracking-normal whitespace-nowrap">
+        <div className={cx(headingType, stacked && SHEET_TITLE)}>
+          {stacked && glyph !== undefined ? <span className="flex shrink-0 lg:hidden">{glyph}</span> : null}
+          {stacked && number !== undefined ? <span aria-hidden className="shrink-0 font-mono text-meta font-normal tracking-normal text-muted lg:hidden">#{number}</span> : null}
+          <h1 className={cx("inline", stacked && "max-lg:line-clamp-2 max-lg:min-w-0")}>{title}</h1>
+          <span className={cx("ml-1.5 items-center gap-1 align-middle text-base leading-none font-normal tracking-normal whitespace-nowrap", stacked ? "hidden lg:inline-flex" : "inline-flex")}>
             {titleAction}
           </span>
         </div>
@@ -274,8 +303,8 @@ export function PageHeader({
           )}
           <span className="truncate" title={typeof line === "string" ? line : undefined}>{line}</span>
         </div>
-      ) : line === undefined && trail === undefined ? null : (
-        <div className={cx("mt-1 font-mono text-detail text-muted", !metaOnPhone && "max-md:hidden")}>
+      ) : bare ? null : (
+        <div className={cx("mt-1 font-mono text-detail text-muted", stacked && "max-lg:mt-0", !metaOnPhone && "max-md:hidden")}>
           <span className="font-bold text-fg">{"//"}</span>{" "}
           {trail === undefined ? null : (
             <span>
@@ -289,17 +318,20 @@ export function PageHeader({
     </div>
   );
   return (
-    <div className={cx("mb-4 flex flex-wrap items-end justify-between gap-3", tabRoot && "max-lg:mb-0")}>
+    <>
+    {stacked && tabs !== undefined ? <TabNav {...tabs} sheet className="lg:hidden" /> : null}
+    <div className={cx("mb-4 flex flex-wrap items-end justify-between gap-3", (tabRoot || (stacked && bare)) && "max-lg:mb-0")}>
       {tools === undefined ? block : (
         <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
           {block}
-          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">{tools}</div>
+          <div className={cx("flex shrink-0 items-center gap-1.5 pt-0.5", stacked && "max-lg:hidden")}>{tools}</div>
         </div>
       )}
       {actions === undefined ? null : (
-        <div className={cx("flex flex-wrap items-center gap-2", tabRoot && "max-lg:hidden")}>{actions}</div>
+        <div className={cx("flex flex-wrap items-center gap-2", tabRoot && "max-lg:hidden")}>{stacked ? <PhoneActionBar>{actions}</PhoneActionBar> : actions}</div>
       )}
     </div>
+    </>
   );
 }
 

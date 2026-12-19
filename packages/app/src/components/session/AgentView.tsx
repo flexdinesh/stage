@@ -50,7 +50,7 @@ export function AgentView({ task }: { task: TaskDetail }) {
           id={waiting ? REQUESTS_ANCHOR : undefined}
           ref={requestsAnchor}
           tabIndex={waiting ? -1 : undefined}
-          className="flex min-w-0 scroll-mt-[calc(4.25rem+var(--inset-top))] flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
+          className="flex min-w-0 scroll-mt-4 flex-col gap-3.5 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]"
         >
           {waiting ? (
             <>
