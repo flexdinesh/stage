@@ -68,6 +68,6 @@ var Descriptor = harness.Descriptor{
 			Owns: []harness.EnvMatch{{Env: "CLAUDE_CODE_SESSION_KIND", Value: "bg"}},
 		},
 		Origin: &harness.Origin{Env: "CLAUDE_CODE_ENTRYPOINT"},
-		Hint:   "Claude Code sets your session id in CLAUDE_CODE_SESSION_ID; the {cli} CLI and its stdio MCP detect it ({cli} context shows it). Otherwise MCP: pass callerSession {connectionId: {connectionId}, externalSessionId: $CLAUDE_CODE_SESSION_ID}; HTTP MCP: send the header Stage-Caller-Session: {connectionId}:$CLAUDE_CODE_SESSION_ID.",
+		Hint:   "CLI/stdio MCP read CLAUDE_CODE_SESSION_ID. Otherwise pass callerSession {connectionId: {connectionId}, externalSessionId: $CLAUDE_CODE_SESSION_ID} or HTTP MCP header Stage-Caller-Session: {connectionId}:$CLAUDE_CODE_SESSION_ID.",
 	},
 }
