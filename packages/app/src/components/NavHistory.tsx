@@ -77,8 +77,11 @@ function useNavHistory(): NavHistoryValue {
   return value;
 }
 
-export function useCanGoBack(): boolean {
-  return useNavHistory().canBack;
+/** The page a Back returns to, by name; null with none behind. Pages from before a reload have no name. */
+export function useBackName(): string | null {
+  const nav = useNavHistory();
+  if (!nav.canBack) return null;
+  return nav.backList().find((j) => j.delta === -1)?.label ?? "Back";
 }
 
 const LONG_PRESS_MS = 500;
@@ -168,7 +171,7 @@ export function BackForward() {
   );
 }
 
-/** Phone top bar Back; long-press lists the pages behind. */
+/** Phone top strip Back; long-press lists the pages behind. */
 export function PhoneBack() {
   return <NavArrow dir="back" variant="ghost" className="enabled:text-fg" />;
 }

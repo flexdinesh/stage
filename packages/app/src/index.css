@@ -10,6 +10,8 @@
   --bg: #ffffff;
   --surface: #ffffff;
   --panel: #f6f7f9;
+  /* Behind the phone page sheet and bottom tabs. */
+  --ground: #e9ebf0;
   /* Row Wash: the hover and press fill of a whole-row link; a step past Bench Gray, so a selected row (panel + hairline frame) stays distinct. */
   --row-hover: #f3f4f7;
   --line: rgba(11, 13, 20, 0.11);
@@ -61,11 +63,16 @@
   --r-mark: 4px;
   --r-control: 6px;
   --r-panel: 10px;
+  /* Phone sheets: the page sheet and everything that opens from the bottom edge. */
+  --r-sheet: 16px;
 
   /* Top chrome offset; edge-anchored bars pad by this, never the raw safe-area inset. */
   --inset-top: env(safe-area-inset-top);
   /* Laptop layout's full-width top band; 0 outside the installed iOS/iPadOS app. */
   --edge-band: 0px;
+  /* Phone chrome (below 1024px): the top strip, and the bottom tabs with the gap above them. */
+  --phone-strip: calc(3.25rem + var(--inset-top));
+  --phone-tabs: calc(4rem + env(safe-area-inset-bottom));
 }
 
 /* iOS 26+ home-screen apps blur ~40pt under the status bar over the page, even a fixed
@@ -118,6 +125,7 @@
     --bg: #1a1d23;
     --surface: #1f2229;
     --panel: #252830;
+    --ground: #0f1115;
     --row-hover: #282b34;
     --line: rgba(220, 226, 235, 0.11);
     --line-strong: rgba(220, 226, 235, 0.22);
@@ -145,6 +153,7 @@
   --bg: #1a1d23;
   --surface: #1f2229;
   --panel: #252830;
+  --ground: #0f1115;
   --row-hover: #282b34;
   --line: rgba(220, 226, 235, 0.11);
   --line-strong: rgba(220, 226, 235, 0.22);
@@ -251,6 +260,7 @@
   --radius-mark: var(--r-mark);
   --radius-control: var(--r-control);
   --radius-panel: var(--r-panel);
+  --radius-sheet: var(--r-sheet);
   /* The end cells of a joined control or strip, inside its 1px border. */
   --radius-control-inner: calc(var(--r-control) - 1px);
   --radius-panel-inner: calc(var(--r-panel) - 1px);
@@ -258,6 +268,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-panel: var(--panel);
+  --color-ground: var(--ground);
   --color-row-hover: var(--row-hover);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
@@ -303,6 +314,30 @@
       content: "";
       position: absolute;
       inset: min(0px, calc((var(--control-h) - 44px) / 2 - 1px));
+    }
+  }
+}
+
+/* A page's own panel (not one inside a panel or a drawer): on a phone it runs to the page sheet's sides, its rows on
+   the page's text line. `panel-stack` holds panels 14px apart, on a phone joined by one hairline. */
+@utility panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  @media (max-width: 767px) {
+    gap: 0;
+  }
+}
+
+@layer utilities {
+  @media (max-width: 767px) {
+    main[data-sheet] .page-panel:not(.page-panel .page-panel) {
+      margin-inline: -0.75rem;
+      border-inline-width: 0;
+      border-radius: 0;
+    }
+    main[data-sheet] .panel-stack > .page-panel + .page-panel {
+      border-top-width: 0;
     }
   }
 }

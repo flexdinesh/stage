@@ -1,8 +1,8 @@
-/** Only ordinary New task openings share form state. The key keeps the previous form
+/** Ordinary New task openings share one form's state, New schedule openings another's. The key keeps the previous form
  * mounted for Undo until the first edit of its replacement. */
 interface Defaults {
   projectId: number | undefined;
-  mode: "now" | "backlog" | undefined;
+  mode: "now" | "backlog" | "repeat" | undefined;
 }
 
 interface Form extends Defaults {

@@ -26,12 +26,6 @@ export function SchedulesPage() {
         ]
           .filter((s) => s !== null)
           .join(" · ");
-  const newSchedule = (
-    <Button variant="primary" onClick={() => newTask(projectId, "repeat")}>
-      <IconPlus /> New schedule
-    </Button>
-  );
-
   return (
     <>
       <PageHeader
@@ -39,10 +33,12 @@ export function SchedulesPage() {
         projectTitle={scope.project?.title}
         tabRoot
         meta={meta}
-        actions={newSchedule}
+        actions={
+          <Button variant="primary" onClick={() => newTask(projectId, "repeat")}>
+            <IconPlus /> New schedule
+          </Button>
+        }
       />
-      {/* Below 1024px the tab header hides its actions; New schedule keeps its own row. */}
-      <div className="mb-3.5 lg:hidden">{newSchedule}</div>
       <Panel flush title="Schedules" {...(schedules.data === undefined ? {} : { meta: <span className="tabular">{list.length}</span> })}>
         <QueryState
           isPending={schedules.isPending}

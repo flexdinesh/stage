@@ -217,7 +217,7 @@ function useDebounced<T extends string | null>(value: T, ms: number): T {
 }
 
 interface TaskFormProps {
-  /** Only the standalone New task drawer can resume after dismissal. */
+  /** Only the standalone New task and New schedule drawers can resume after dismissal. */
   recovery?: {
     hidden: boolean;
     restored: boolean;

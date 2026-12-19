@@ -86,7 +86,7 @@ export function TasksPage() {
           </>
         }
       />
-      <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:mt-3.5">
         <Segmented label="Tasks to show" options={VIEWS} value={view} onChange={(v) => setParam("view", v === "open" ? null : v)} />
         <div className="ml-auto">
           <Segmented label="Tree membership" options={TREE_FILTERS} value={tree} onChange={(v) => setParam("tree", v === "any" ? null : v)} />
@@ -169,7 +169,7 @@ function OpenTasks({ tree, selected, onSelect }: { tree: TreeFilter; selected: G
         selected={selected}
         onToggle={(k) => onSelect(selected === k ? null : k)}
       />
-      <div className="flex flex-col gap-3.5">
+      <div className="panel-stack">
         {groups.length === 0 ? (
           <EmptyState inset className="border border-line bg-surface">
             {tree === "none" && merged.length > 0

@@ -65,7 +65,7 @@ export function TreesPage() {
           </Link>
         )}
       />
-      <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:mt-3.5">
         <Segmented label="Trees to show" options={VIEWS} value={view} onChange={(v) => setParam("view", v === "open" ? null : v)} />
       </div>
       {view === "open" ? (
@@ -114,7 +114,7 @@ function OpenTrees({ selected, onSelect }: { selected: TreeGroupKey | null; onSe
         selected={selected}
         onToggle={(k) => onSelect(selected === k ? null : k)}
       />
-      <div className="flex flex-col gap-3.5">
+      <div className="panel-stack">
         {selected === null ? (
           <>
             <Panel flush title="Active" meta={<span className="tabular">{active.length}</span>}>

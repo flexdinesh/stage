@@ -331,7 +331,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         }
       />
       {/* The opaque full-size strip covers the sticky copy until it scrolls away. Both keep their natural heights. */}
-      <div aria-hidden className="sticky top-[calc(3.25rem+var(--inset-top))] z-10 h-0 lg:top-[var(--edge-band)]">
+      <div aria-hidden className="sticky top-(--phone-strip) z-10 h-0 lg:top-[var(--edge-band)]">
         <div className="border-b border-line-strong bg-bg py-2"><CompactTreeCounts counts={progress.counts} /></div>
       </div>
       <div className="relative z-[11] bg-bg">

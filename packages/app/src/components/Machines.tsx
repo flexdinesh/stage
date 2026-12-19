@@ -66,7 +66,7 @@ function MachineAccessLine({ machine }: { machine: Machine }) {
  */
 function GrantedMachinePanel({ machine: m }: { machine: Machine }) {
   return (
-    <section aria-label={m.label} className="min-w-0 overflow-clip rounded-panel border border-line bg-surface">
+    <section aria-label={m.label} className="page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface">
       <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <h2 className="min-w-0 truncate text-body font-semibold text-fg"><MachineName name={m.label} look={m} /></h2>
@@ -199,7 +199,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
     setMode("remove");
   };
   return (
-    <section aria-label={m.label} className="min-w-0 overflow-clip rounded-panel border border-line bg-surface">
+    <section aria-label={m.label} className="page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface">
       <div className="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
         {mode === "rename" ? (
           <RenameForm machine={m} onDone={() => setMode("view")} />

@@ -1,7 +1,7 @@
 // Runs in index.html before the app's code: fills #root with the startup skeleton this device is about to need. React
 // replaces it with the same frame (src/components/boot/BootScreen.tsx). The hosts store these preferences in
 // localStorage under their own names (DEVICE_PREFERENCES).
-import { BOOT_KEY, bootKind, bootNav, bootPage, parseBoot } from "../src/lib/boot.ts";
+import { BOOT_KEY, bootKind, bootNav, bootPage, bootStrip, parseBoot } from "../src/lib/boot.ts";
 import { SIDEBAR_WIDTH_KEY, clampSidebarWidth, parseSidebarWidth, sidebarMaxWidth } from "../src/lib/sidebarWidth.ts";
 import { splitTeamPath } from "../src/lib/teamScope.ts";
 
@@ -48,13 +48,13 @@ function start(root: HTMLElement) {
   const frame = copy(kind);
   if (frame === null) return;
   if (kind === "app") {
-    const keep = new Set([record.scoped ? "scoped" : "all", record.team ? "team" : "", ownArrows() ? "" : "arrows"]);
-    for (const part of frame.querySelectorAll("[data-boot]")) {
-      if (!keep.has(part.getAttribute("data-boot") ?? "")) part.remove();
-    }
     const page = bootPage(path);
     const content = page === null ? null : copy(`page-${page}`);
     if (content !== null) frame.querySelector("main")?.append(content);
+    const keep = new Set<string>([record.scoped ? "scoped" : "all", record.team ? "team" : "", ownArrows() ? "" : "arrows", bootStrip(path)]);
+    for (const part of frame.querySelectorAll("[data-boot]")) {
+      if (!keep.has(part.getAttribute("data-boot") ?? "")) part.remove();
+    }
     setCurrent(frame, bootNav(path));
     const shell = frame.querySelector('[style*="--sidebar-width"]');
     if (shell instanceof HTMLElement) {

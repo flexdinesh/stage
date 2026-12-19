@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDeciding } from "../src/lib/accessState.ts";
-import { BOOT_KEY, BOOT_PAGES, bootKind, bootNav, bootPage, formatBoot, parseBoot } from "../src/lib/boot.ts";
+import { BOOT_KEY, BOOT_PAGES, bootKind, bootNav, bootPage, bootStrip, formatBoot, parseBoot } from "../src/lib/boot.ts";
 import { DEVICE_PREFERENCES } from "../src/platform/index.ts";
 import { REVEAL_MS, skeletonClock } from "../src/lib/skeletonClock.ts";
 
@@ -39,6 +39,12 @@ test("a page marks the navigation entry it belongs to", () => {
   assert.equal(bootNav("/trees"), "/trees");
   assert.equal(bootNav("/settings/connections"), null);
   assert.equal(bootNav("/projects"), null);
+});
+
+test("a phone start names the tab page it opens; every other page shares one strip", () => {
+  assert.equal(bootStrip("/"), "strip:/");
+  assert.equal(bootStrip("/trees/"), "strip:/trees");
+  for (const path of ["/tasks/12", "/settings", "/projects"]) assert.equal(bootStrip(path), "strip:other");
 });
 
 test("only a view still being read keeps the startup skeleton: a person's own choice never hides behind it", () => {

@@ -17,7 +17,7 @@ export function EnrollmentKeysPanel() {
   const [creating, setCreating] = useState(false);
   const now = useNow(60_000);
   return (
-    <section aria-label="Enrollment keys" className="min-w-0 overflow-clip rounded-panel border border-line bg-surface">
+    <section aria-label="Enrollment keys" className="page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface">
       <div className="flex flex-col gap-1 border-b border-line bg-panel px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2 className="min-w-0 flex-1 text-body font-semibold text-fg">Enrollment keys</h2>

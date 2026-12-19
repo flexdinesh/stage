@@ -77,7 +77,7 @@ function HarnessNotices() {
   const { row } = useStatus();
   if (notice === "connect") {
     return (
-      <Alert tone="need" className="mb-3.5">
+      <Alert tone="need" className="mb-3.5 max-md:mt-3.5">
         <TextLink variant="rest" to={SETTINGS_PATH.connections}>Connect a harness</TextLink> to start tasks.
       </Alert>
     );
@@ -85,7 +85,7 @@ function HarnessNotices() {
   const problems = dashboardProblems(row.items);
   if (problems.length === 0) return null;
   return (
-    <div className="mb-3.5 flex flex-col gap-2">
+    <div className="mb-3.5 flex flex-col gap-2 max-md:mt-3.5">
       {problems.map((p) => (
         <Alert key={p.key} tone={p.tone}>
           <MachineText text={p.label} machine={p.machine} />. <TextLink variant="rest" to={SETTINGS_PATH.connections}>Fix in Settings</TextLink>
@@ -172,7 +172,7 @@ function Dashboard() {
         skeleton={
           <>
             <Skeleton label="Loading dashboard">
-              <div className="flex flex-col gap-3.5">
+              <div className="panel-stack">
                 <GroupPanelSkeleton />
                 <TreeRowsSkeleton count={2} />
               </div>
@@ -182,7 +182,7 @@ function Dashboard() {
         }
       >
         {groups.every((g) => g.key === "running" || g.key === "pickup") ? (
-          <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-line bg-surface px-4 py-5">
+          <div className="page-panel mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-line bg-surface px-4 py-5">
             <span className="text-ok">
               <IconCheck />
             </span>
@@ -195,7 +195,7 @@ function Dashboard() {
             </Link>
           </div>
         ) : null}
-        <div className="flex flex-col gap-3.5">
+        <div className="panel-stack">
           {groups.map(({ key, trees: groupTrees, tasks: list }) => {
             // A collapsed Needs input reopens on a new question, a tree member's included.
             const treeIds = new Set(groupTrees.map((t) => t.id));
