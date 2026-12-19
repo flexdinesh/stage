@@ -192,8 +192,10 @@ func (req createTaskReq) validate() (db.NewTask, error) {
 	return in, err
 }
 
-// validate checks the fields Stage owns; an omitted executionConfig runs
-// on the harness defaults (its adapter validates it: validateSelection).
+// validate checks the fields Stage owns; an omitted executionConfig takes
+// the connection's Stage defaults at the store (an explicit empty config
+// asks for the harness defaults instead). Its adapter validates selections
+// (validateSelection).
 func (req taskConfigReq) validate() (db.NewTask, error) {
 	in := db.NewTask{
 		ExecutionConfig: req.ExecutionConfig,
@@ -211,9 +213,9 @@ func (req taskConfigReq) validate() (db.NewTask, error) {
 		}
 		in.ConnectionID = *req.ConnectionID
 	}
-	if in.ExecutionConfig == nil && in.ConnectionID != 0 {
-		in.ExecutionConfig = &execution.Config{}
-	}
+	// An omitted executionConfig stays nil here: the store resolves it
+	// against the connection's Stage defaults, distinct from an explicit
+	// empty config (the harness defaults).
 	if in.ConnectionID == 0 && in.ExecutionConfig != nil {
 		return in, db.Invalid("executionConfig needs a connectionId")
 	}
@@ -270,6 +272,9 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	in.Visibility = visibility
+	if err := s.resolveNewTaskDefaults(r.Context(), &in); err != nil {
+		return err
+	}
 	if err := s.validateTaskDestination(r.Context(), in); err != nil {
 		return err
 	}
@@ -755,6 +760,9 @@ func (s *server) duplicateTask(w http.ResponseWriter, r *http.Request) error {
 		}
 		in, err := config.validate()
 		if err != nil {
+			return err
+		}
+		if err := s.resolveNewTaskDefaults(r.Context(), &in); err != nil {
 			return err
 		}
 		if err := s.validateTaskDestination(r.Context(), in); err != nil {

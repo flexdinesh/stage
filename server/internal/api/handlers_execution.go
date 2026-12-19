@@ -29,6 +29,22 @@ func (s *server) projectFilter(r *http.Request, key string) (*int64, error) {
 	return &canonical, err
 }
 
+// resolveNewTaskDefaults applies a connection's Stage defaults to a create
+// input before its selection is validated (an effort-only config validates
+// against the default model it resolves to). The store resolves again at
+// creation, idempotently, for callers that never reach this handler.
+func (s *server) resolveNewTaskDefaults(ctx context.Context, in *db.NewTask) error {
+	if in.ConnectionID == 0 {
+		return nil
+	}
+	conn, err := s.Store.GetHarnessConnection(ctx, in.ConnectionID)
+	if err != nil {
+		return err
+	}
+	in.ExecutionConfig = db.ResolveNewTaskDefaults(conn.NewTaskConfig, in.ExecutionConfig)
+	return nil
+}
+
 func (s *server) validateTaskDestination(ctx context.Context, in db.NewTask) error {
 	d := taskDestination{in.ConnectionID, in.WorkspaceID}
 	if d.workspaceID != "" {

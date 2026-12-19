@@ -328,6 +328,16 @@ function TaskFormDrawer({
   const prefilled = (source === undefined || !keepOriginalConfig) && draftConfig === null ? prefillConfig(destination.picked) : undefined;
   const original = keepOriginalConfig && source !== undefined ? source.executionConfig : prefilled;
   const effectiveConfig = draftConfig ?? (original == null ? harnessDefaults : { ...original, options: original.options ?? [] });
+  // The connection's Stage defaults and whether this form still sits on them: shown only where prefill applies
+  // (a new form, or after the destination changed), never on an edit keeping a saved task's own config.
+  const stageDefaults = prefillConfig(destination.picked);
+  const atStageDefaults =
+    stageDefaults !== undefined &&
+    sameValue(
+      { model: effectiveConfig.model, options: effectiveConfig.options ?? [] },
+      { model: stageDefaults.model, options: stageDefaults.options ?? [] },
+    );
+  const showStageDefaults = bound && stageDefaults !== undefined && (source === undefined || !keepOriginalConfig);
   const configEdited = destinationChanged || draftConfig !== null;
   const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
   const issues = bound && !destination.offline && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
@@ -646,10 +656,25 @@ function TaskFormDrawer({
             refreshing={caps.isFetching}
             error={caps.isFetching ? null : caps.error}
             onRetry={() => void caps.refetch()}
+            stageDefault={showStageDefaults ? stageDefaults : undefined}
           />
         ) : null}
-        {!bound || prefilled === undefined ? null : (
-          <Hint className="-mt-1.5">Model and options use this connection’s defaults.</Hint>
+        {!showStageDefaults ? null : atStageDefaults ? (
+          <Hint className="-mt-1.5">Stage defaults for this connection: model and options start here.</Hint>
+        ) : (
+          <div className="-mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Hint>Custom for this task.</Hint>
+            <Button
+              small
+              variant="ghost"
+              onClick={() => {
+                if (stageDefaults !== undefined)
+                  setConfig({ ...effectiveConfig, model: stageDefaults.model, options: stageDefaults.options ?? [] });
+              }}
+            >
+              Restore Stage defaults
+            </Button>
+          </div>
         )}
         {modes.length > 0 || choosesVisibility ? (
           <div className="grid gap-3.5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-x-6">

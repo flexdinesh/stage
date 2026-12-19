@@ -35,6 +35,14 @@ test("only an explicitly empty model catalog offers recovery with the harness de
   assert.deepEqual(incompatibleSettings(config([], ""), { models: null, modelListEmptyReason: reason }), []);
 });
 
+test("a Stage default leads the model picker beside the harness default", () => {
+  const models = [{ id: "m1", label: "Model One", group: "provider", available: true }];
+  const field = choiceField(models, "m1", undefined, { label: "Stage default", tag: "Model One" });
+  assert.deepEqual(field.options[0], { value: "__stage_default__", label: "Stage default", tag: "Model One" });
+  assert.deepEqual(field.options[1], { value: "", label: "Harness default" });
+  assert.equal(choiceField(models, "m1").options[0].value, "");
+});
+
 test("an empty catalog keeps the saved model and variant until they can be checked again", () => {
   const saved = config([{ id: "variant", value: "high" }], "provider/m");
   const missing = choiceField([], saved.model, "No enabled models.");

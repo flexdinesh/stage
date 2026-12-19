@@ -1231,6 +1231,25 @@ func TestPreferences(t *testing.T) {
 	if i := slices.IndexFunc(list.Connections, func(x db.HarnessConnection) bool { return x.ID == t3ID }); i < 0 || list.Connections[i].NewTaskConfig == nil {
 		t.Fatalf("listing %+v", list.Connections)
 	}
+	// Creation resolves omitted configs against the pin: no executionConfig
+	// takes it, an explicit empty one asks for the harness defaults, and an
+	// effort-only one keeps the pinned model with its own effort.
+	if tk := e.task(pr.ID, "omitted", nil); tk.Config == nil || tk.Config.Model != key || len(tk.Config.Options) != 1 {
+		t.Fatalf("omitted config %+v", tk.Config)
+	}
+	if tk := e.task(pr.ID, "empty", map[string]any{"executionConfig": map[string]any{}}); tk.Config == nil || tk.Config.Model != "" || len(tk.Config.Options) != 0 {
+		t.Fatalf("empty config %+v", tk.Config)
+	}
+	if tk := e.task(pr.ID, "effort", map[string]any{"executionConfig": map[string]any{"options": []map[string]any{{"id": "effort", "value": "low"}}}}); tk.Config == nil || tk.Config.Model != key || len(tk.Config.Options) != 1 || !strings.Contains(string(tk.Config.Options[0]), `"low"`) {
+		t.Fatalf("effort-only config %+v", tk.Config)
+	}
+	var pinnedSchedule struct {
+		ExecutionConfig *execConfig `json:"executionConfig"`
+	}
+	e.must("POST", "/api/schedules", e.taskBody(pr.ID, "nightly", map[string]any{"cron": "0 2 * * *", "tz": "UTC"}), 201, &pinnedSchedule)
+	if pinnedSchedule.ExecutionConfig == nil || pinnedSchedule.ExecutionConfig.Model != key || len(pinnedSchedule.ExecutionConfig.Options) != 1 {
+		t.Fatalf("schedule config %+v", pinnedSchedule.ExecutionConfig)
+	}
 	e.must("PUT", path, map[string]any{"config": map[string]any{"model": t3.ModelKey("claude", "nope")}}, 400, nil)
 	e.must("PUT", path, map[string]any{"config": map[string]any{"model": key, "options": []map[string]any{{"id": "effort", "value": "extreme"}}}}, 400, nil)
 	e.must("PUT", path, map[string]any{"config": map[string]any{"model": key, "mode": "plan"}}, 400, nil)

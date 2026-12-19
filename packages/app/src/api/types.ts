@@ -865,7 +865,7 @@ export interface HarnessConnection {
   forgottenAt: string | null;
   tasks: number;
   bindings: number;
-  /** The model and options new tasks here start with (permission and mode empty); null = the harness default. */
+  /** The connection's Stage defaults: the model and options new tasks here start with (permission and mode empty); null = none set, so new tasks start at the harness default. */
   newTaskConfig: ExecutionConfig | null;
   /** The caller's effective access (Teams v1 shared servers only). `configure` false: served minimally (no settings or counts). */
   access?: ConnectionAccess;
