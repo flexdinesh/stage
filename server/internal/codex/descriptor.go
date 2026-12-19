@@ -64,6 +64,6 @@ var Descriptor = harness.Descriptor{
 		// so a harness that wraps Codex threads tracks them and names their
 		// caller (harness.Wraps).
 		Origin: &harness.Origin{},
-		Hint:   "Codex sets your session id in CODEX_THREAD_ID; the {cli} CLI and its stdio MCP detect it ({cli} context shows it). Otherwise MCP: pass callerSession {connectionId: {connectionId}, externalSessionId: $CODEX_THREAD_ID}; HTTP MCP: send the header Stage-Caller-Session: {connectionId}:$CODEX_THREAD_ID.",
+		Hint:   "CLI/stdio MCP read CODEX_THREAD_ID. Otherwise pass callerSession {connectionId: {connectionId}, externalSessionId: $CODEX_THREAD_ID} or HTTP MCP header Stage-Caller-Session: {connectionId}:$CODEX_THREAD_ID.",
 	},
 }

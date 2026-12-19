@@ -66,7 +66,7 @@ var Descriptor = harness.Descriptor{
 	Attribution: harness.Attribution{
 		MetaKeys: []string{"ai.opencode/sessionID"},
 		Env:      "OPENCODE_SESSION_ID",
-		Hint:     "MCP: direct OpenCode MCP supplies it per call; an intermediary passes callerSession {connectionId: {connectionId}, externalSessionId}. The {cli} CLI and its stdio MCP detect it from OPENCODE_SESSION_ID ({cli} context shows it); otherwise pass --caller-connection {connectionId} --caller-session ID.",
+		Hint:     "Direct OpenCode MCP supplies session ID; intermediaries pass callerSession {connectionId: {connectionId}, externalSessionId}. CLI/stdio MCP read OPENCODE_SESSION_ID; fallback: --caller-connection {connectionId} --caller-session ID.",
 	},
 }
 

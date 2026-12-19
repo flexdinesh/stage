@@ -65,6 +65,6 @@ var Descriptor = harness.Descriptor{
 	Wraps: &harness.Wraps{Origins: []string{OriginEntrypoint, OriginOriginator}},
 	Attribution: harness.Attribution{
 		Env:  "T3CODE_THREAD_ID",
-		Hint: "T3 sets your session id in T3CODE_THREAD_ID; the {cli} CLI and its stdio MCP detect it ({cli} context shows it). Otherwise MCP: pass callerSession {connectionId: {connectionId}, externalSessionId: $T3CODE_THREAD_ID}; HTTP MCP: send the header Stage-Caller-Session: {connectionId}:$T3CODE_THREAD_ID.",
+		Hint: "CLI/stdio MCP read T3CODE_THREAD_ID. Otherwise pass callerSession {connectionId: {connectionId}, externalSessionId: $T3CODE_THREAD_ID} or HTTP MCP header Stage-Caller-Session: {connectionId}:$T3CODE_THREAD_ID.",
 	},
 }
