@@ -70,9 +70,12 @@
   --inset-top: env(safe-area-inset-top);
   /* Laptop layout's full-width top band; 0 outside the installed iOS/iPadOS app. */
   --edge-band: 0px;
-  /* Phone chrome (below 1024px): the top strip, and the bottom tabs with the gap above them. */
+  /* Phone chrome (below 1024px): the strip above the page sheet; where the page's content starts; the bottom tabs with
+     the gap above them; and where the sheet ends (a stacked page's action bar sets its own height, PhoneActionBar). */
   --phone-strip: calc(3.25rem + var(--inset-top));
+  --phone-top: var(--phone-strip);
   --phone-tabs: calc(4rem + env(safe-area-inset-bottom));
+  --phone-foot: var(--phone-tabs);
 }
 
 /* iOS 26+ home-screen apps blur ~40pt under the status bar over the page, even a fixed
@@ -87,6 +90,14 @@
       --edge-band: calc(env(safe-area-inset-top) + 0.75rem);
     }
   }
+}
+
+/* A stacked page: a sliver of the page behind above its sheet, the sheet's own header, no tabs. Without an action bar
+   the sheet runs off the bottom edge. */
+:root:has(main[data-sheet="stack"]) {
+  --phone-strip: calc(2.125rem + var(--inset-top));
+  --phone-top: calc(var(--phone-strip) + 3.25rem);
+  --phone-foot: -1.25rem;
 }
 
 /* Tab bar labels follow the bar (shown below 1024px), not the phone type scale. */
@@ -349,6 +360,10 @@
     background: var(--bg);
     /* The app owns vertical pull-to-reload; horizontal history gestures stay native. */
     overscroll-behavior-y: none;
+    /* What scrolls into view clears the phone chrome. */
+    @media (max-width: 1023px) {
+      scroll-padding-block: var(--phone-top) max(var(--phone-foot), 0px);
+    }
   }
   body {
     background: var(--bg);

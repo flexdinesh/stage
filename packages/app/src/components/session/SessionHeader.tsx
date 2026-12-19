@@ -61,7 +61,7 @@ export function SessionHeader({
             </div>
           ) : null}
           {actions ? (
-            <div id={SESSION_ACTIONS_ANCHOR} tabIndex={-1} className="flex scroll-mt-[calc(4.25rem+var(--inset-top))] flex-wrap items-center gap-2 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]">
+            <div id={SESSION_ACTIONS_ANCHOR} tabIndex={-1} className="flex scroll-mt-4 flex-wrap items-center gap-2 focus:outline-none lg:scroll-mt-[calc(1rem+var(--edge-band))]">
               {actions}
             </div>
           ) : null}

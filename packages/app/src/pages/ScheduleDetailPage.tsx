@@ -5,11 +5,11 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { isNotFound, useHarnesses, useInvalidateWork, useSchedule, useSchedulePreview } from "../api/queries.ts";
 import type { ScheduleDetail, ScheduleRun } from "../api/types.ts";
-import { CopyLink, RefText } from "../components/StageLinks.tsx";
+import { CopyLink, RefText, CopyLinkItem } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { ConnectionLabel } from "../components/HarnessMark.tsx";
-import { IconProject } from "../components/icons.tsx";
+import { IconProject, IconPencil, IconSchedules, IconTrash } from "../components/icons.tsx";
 import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
@@ -40,6 +40,9 @@ import {
   cx,
   needEdgeClass,
   ConfirmInline,
+  PhoneMenuItem,
+  PhonePageMenu,
+  PhoneActionBar,
 } from "../components/ui.tsx";
 import { configModelText, dateTime, executionModes } from "../lib/format.ts";
 import { useIdParam } from "../lib/params.ts";
@@ -96,6 +99,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     <div>
       <PageHeader
         title={s.title}
+        glyph={<IconSchedules />}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}`, icon: <IconProject /> }, { label: `schedule ${s.id}` }]}
         meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}${privateWord(s, teams) === null ? "" : " · private"}`}
         titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}
@@ -112,25 +116,36 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
         {runBlock === undefined || runBlock === CHECKING_RUN_ACCESS || scheduleDestinationBlock(s, "run") !== null ? null : <Alert tone="plain">{runBlock}</Alert>}
         <AutomationPauseAlert subject="schedule" automation={s.automation} resume={(revision) => api.resumeScheduleAutomation(s.id, revision)} />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <BlockedReason reason={runBlock}>
-            <Button
-              variant="primary"
-              busy={run.isPending}
-              disabled={runBlock !== undefined}
-              onClick={() => run.mutate()}
-              {...(runBlock === undefined ? { title: runNowTitle(s.runBy) } : {})}
-            >
-              Run now
-            </Button>
-          </BlockedReason>
-          <BlockedReason reason={resumeBlock}>
-            <Button busy={pause.isPending} disabled={resumeBlock !== undefined} onClick={() => pause.mutate()}>
-              {s.paused ? "Resume" : "Pause"}
-            </Button>
-          </BlockedReason>
-          <Button onClick={() => setEditing(true)}>Edit</Button>
-          <Button variant="danger" className="ml-auto" disabled={confirmingDelete} onClick={() => setConfirmingDelete(true)}>
+        <PhonePageMenu label="Schedule actions">
+          {(close) => (
+            <>
+              <PhoneMenuItem icon={IconPencil} close={close} onSelect={() => setEditing(true)}>Edit</PhoneMenuItem>
+              <CopyLinkItem subject={{ kind: "schedule", id: s.id }} />
+              <PhoneMenuItem danger icon={IconTrash} close={close} onSelect={() => setConfirmingDelete(true)}>Delete</PhoneMenuItem>
+            </>
+          )}
+        </PhonePageMenu>
+        <div className="flex flex-wrap items-center gap-2 max-lg:contents">
+          <PhoneActionBar>
+            <BlockedReason reason={runBlock}>
+              <Button
+                variant="primary"
+                busy={run.isPending}
+                disabled={runBlock !== undefined}
+                onClick={() => run.mutate()}
+                {...(runBlock === undefined ? { title: runNowTitle(s.runBy) } : {})}
+              >
+                Run now
+              </Button>
+            </BlockedReason>
+            <BlockedReason reason={resumeBlock}>
+              <Button busy={pause.isPending} disabled={resumeBlock !== undefined} onClick={() => pause.mutate()}>
+                {s.paused ? "Resume" : "Pause"}
+              </Button>
+            </BlockedReason>
+          </PhoneActionBar>
+          <Button className="max-lg:hidden" onClick={() => setEditing(true)}>Edit</Button>
+          <Button variant="danger" className="ml-auto max-lg:hidden" disabled={confirmingDelete} onClick={() => setConfirmingDelete(true)}>
             Delete
           </Button>
         </div>

@@ -6,7 +6,7 @@ import { useInvalidateWork, useTree } from "../api/queries.ts";
 import type { Review, TreeDetail } from "../api/types.ts";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
-import { IconBack, IconMore, IconPlus, IconProject, IconTree } from "../components/icons.tsx";
+import { IconBack, IconMore, IconPlus, IconProject, IconTree, IconArchive, IconCheck, IconClose, IconPencil, IconTrash, IconUndo } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { AddExistingTaskDrawer } from "../components/trees/AddExistingTaskDrawer.tsx";
 import { BlockedReason, useStartReadyTasks } from "../components/LaunchGate.tsx";
@@ -20,7 +20,7 @@ import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
 import type { GraphZoom } from "../components/trees/useGraphZoom.ts";
 import { TreeView } from "../components/trees/TreeView.tsx";
-import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, Segmented, buttonClass, cx, useMenu } from "../components/ui.tsx";
+import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PhoneMenuItem, PhonePageMenu, Segmented, buttonClass, cx, useMenu, type IconComponent } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
@@ -38,7 +38,7 @@ function projectStep(tree: TreeDetail): TrailSegment {
   return { label: treeShortProject(tree), icon: <IconProject />, ...(refs.length === 1 && only.id !== null ? { to: `/projects/${only.id}` } : {}) };
 }
 import { FinishTreeDrawer } from "../components/trees/FinishTree.tsx";
-import { CopyLink, type LinkSubject } from "../components/StageLinks.tsx";
+import { CopyLink, type LinkSubject, CopyLinkItem } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
 // Beside its Review label in the who-runs-it strip; phone cells shorten so the settings stay one column.
@@ -98,44 +98,42 @@ type Drawer = "existing" | "complete" | "close" | null;
 
 type TreeAction = "rename" | "existing" | "complete" | "close" | "archive" | "dissolve" | "delete";
 
+/** What can be done with the whole tree, in menu order, a rule after the first group. `reason` says why one is blocked. */
+function treeActions(tree: TreeDetail): { item: TreeAction; label: string; icon: IconComponent; reason?: string | null; danger?: boolean }[] {
+  const closed = treeClosed(tree);
+  const reason = closeBlocker(tree.tasks);
+  return [
+    { item: "rename", label: "Rename", icon: IconPencil },
+    ...(closed ? [] : [
+      { item: "existing" as const, label: "Add existing task", icon: IconPlus },
+      { item: "complete" as const, label: "Complete tree", icon: IconCheck, reason },
+      { item: "close" as const, label: "Close tree", icon: IconClose, reason },
+    ]),
+    { item: "archive", label: tree.archivedAt === null ? "Archive tree" : "Unarchive tree", icon: IconArchive },
+    ...(tree.tasks.length === 0 ? [] : [{ item: "dissolve" as const, label: "Dissolve tree", icon: IconUndo, danger: true }]),
+    ...(tree.deletable ? [{ item: "delete" as const, label: "Delete tree", icon: IconTrash, danger: true }] : []),
+  ];
+}
+
+const STRUCTURE: ReadonlySet<TreeAction> = new Set(["rename", "existing"]);
+
 /**
- * Overflow menu (a More icon in the header tools, popover): Rename, Add existing task, then Complete tree, Close tree,
- * Archive (or Unarchive) tree, Dissolve tree and Delete tree (only when no member started). Complete and Close are
- * disabled with the reason while a member is in progress; a finished tree drops them and the structural items
- * (Reopen tree is in the header).
+ * Overflow menu (a More icon in the header tools, popover) of the tree's actions (`treeActions`): renaming and adding a
+ * task, then what finishes or removes the tree. A finished tree drops the structural items (Reopen tree is in the header).
  */
 function TreeMenu({ tree, onPick }: { tree: TreeDetail; onPick: (item: TreeAction) => void }) {
   const menu = useMenu();
-  const closed = treeClosed(tree);
-  const blocker = closeBlocker(tree.tasks);
+  const actions = treeActions(tree);
+  const item = ({ item: action, label, reason, danger }: (typeof actions)[number]) => (
+    <MenuItem key={action} danger={danger === true} {...(reason === undefined ? {} : { reason })} onSelect={() => onPick(action)}>{label}</MenuItem>
+  );
   return (
     <>
       <IconButton small variant="secondary" icon={IconMore} label="More tree actions" title="More" {...menu.triggerProps} />
       <Menu menu={menu} label="Tree actions" align="right" className="w-52">
-        <MenuItem onSelect={() => onPick("rename")}>Rename</MenuItem>
-        {closed ? null : <MenuItem onSelect={() => onPick("existing")}>Add existing task</MenuItem>}
+        {actions.filter((a) => STRUCTURE.has(a.item)).map(item)}
         <MenuSeparator />
-        {closed ? null : (
-          <>
-            <MenuItem reason={blocker} onSelect={() => onPick("complete")}>
-              Complete tree
-            </MenuItem>
-            <MenuItem reason={blocker} onSelect={() => onPick("close")}>
-              Close tree
-            </MenuItem>
-          </>
-        )}
-        <MenuItem onSelect={() => onPick("archive")}>{tree.archivedAt === null ? "Archive tree" : "Unarchive tree"}</MenuItem>
-        {tree.tasks.length === 0 ? null : (
-          <MenuItem danger onSelect={() => onPick("dissolve")}>
-            Dissolve tree
-          </MenuItem>
-        )}
-        {tree.deletable ? (
-          <MenuItem danger onSelect={() => onPick("delete")}>
-            Delete tree
-          </MenuItem>
-        ) : null}
+        {actions.filter((a) => !STRUCTURE.has(a.item)).map(item)}
       </Menu>
     </>
   );
@@ -215,6 +213,12 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const progress = treeRollup(countMembers(tree.tasks));
   const extraStates = progress.segments.filter(s => s.key === "needs_input" || s.key === "to_review" || s.key === "failed" || s.key === "closed");
   const linkSubject: LinkSubject = { kind: "tree", id: tree.id };
+  const flags = (
+    <>
+      {outcome === null ? null : <Chip tone={outcome.tone} dot>{outcome.label}</Chip>}
+      {tree.archivedAt === null ? null : <Chip title={`Archived ${dateTime(tree.archivedAt)}`}>archived</Chip>}
+    </>
+  );
 
   const { start, count: launchableCount, readyCount, reason: startBlock, machine: startBlockMachine, checking } = useStartReadyTasks(tree.tasks);
   const review = useMutation({ mutationFn: (next: Review) => api.updateTree(tree.id, { review: next }), onSettled: invalidate });
@@ -310,15 +314,15 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         </div>
       ) : null}
       <PageHeader
-        title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
+        title={renaming ? <span className="lg:sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
+        glyph={<IconTree />}
         trail={[projectStep(tree), { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
         {...(privateMark === null ? {} : { meta: <span title={PRIVATE_TITLE}>{privateMark}</span> })}
         titleAction={
           <>
             {renaming ? null : <CopyLink subject={linkSubject} />}
-            {outcome === null ? null : <Chip tone={outcome.tone} dot>{outcome.label}</Chip>}
-            {tree.archivedAt === null ? null : <Chip title={`Archived ${dateTime(tree.archivedAt)}`}>archived</Chip>}
+            {flags}
           </>
         }
         tools={<TreeMenu tree={tree} onPick={onMenu} />}
@@ -330,8 +334,19 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           ) : undefined
         }
       />
+      <PhonePageMenu label="Tree actions">
+        {(close) => (
+          <>
+            <CopyLinkItem subject={linkSubject} />
+            {treeActions(tree).map(({ item, label, icon, reason, danger }) => (
+              <PhoneMenuItem key={item} icon={icon} danger={danger === true} reason={reason} close={close} onSelect={() => onMenu(item)}>{label}</PhoneMenuItem>
+            ))}
+          </>
+        )}
+      </PhonePageMenu>
+      {outcome === null && tree.archivedAt === null ? null : <div className="-mt-1 mb-3 flex flex-wrap gap-1.5 lg:hidden">{flags}</div>}
       {/* The opaque full-size strip covers the sticky copy until it scrolls away. Both keep their natural heights. */}
-      <div aria-hidden className="sticky top-(--phone-strip) z-10 h-0 lg:top-[var(--edge-band)]">
+      <div aria-hidden className="sticky top-(--phone-top) z-10 h-0 lg:top-[var(--edge-band)]">
         <div className="border-b border-line-strong bg-bg py-2"><CompactTreeCounts counts={progress.counts} /></div>
       </div>
       <div className="relative z-[11] bg-bg">

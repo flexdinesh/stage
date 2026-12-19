@@ -13,7 +13,7 @@ import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
-import { PhoneProjectRow, PhoneSheetFrame, PhoneStrip, PhoneTabs } from "./PhoneShell.tsx";
+import { PhoneProjectRow, PhoneSheetFrame, PhoneStackHeader, PhoneStrip, PhoneTabs } from "./PhoneShell.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
@@ -22,7 +22,7 @@ import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx
 import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
 import { MoreSheet, SettingsMenu } from "./SettingsMenu.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
-import { Drawer, IconButton, Kbd, SkeletonBar, SkeletonReveal, cx, rowButtonClass } from "./ui.tsx";
+import { Drawer, IconButton, Kbd, PhonePagesContext, SkeletonBar, SkeletonReveal, cx, rowButtonClass } from "./ui.tsx";
 
 /** Stepped-bars glyph + wordmark; the top step turns Waiting Yellow while anything needs input. */
 function Mark({ needsInput }: { needsInput: number }) {
@@ -230,35 +230,36 @@ function Shell() {
         <div className="absolute inset-y-0 left-[calc(var(--sidebar-width)-1px)] w-px bg-line" />
       </div>
 
-      <div className="min-w-0 pt-(--phone-strip) lg:pt-[var(--edge-band)]">
-      <PhoneStrip onSearch={() => setPalette(true)} onOpenInbox={openInbox} />
+      <div className="min-w-0 pt-(--phone-top) lg:pt-[var(--edge-band)]">
+      {tabPage ? <PhoneStrip onSearch={() => setPalette(true)} onOpenInbox={openInbox} /> : null}
+      {tabPage && boot?.prerender !== true ? null : <PhoneStackHeader />}
       <PhoneSheetFrame />
 
       <PullToReload key={location.key} contentRef={contentRef} />
 
       {/* Relative positioning keeps fixed task actions anchored to the viewport during a pull. */}
-      <main ref={contentRef} data-sheet className="relative top-[var(--pull-offset,0px)] mx-auto w-full max-w-[1240px] px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] transition-[top] duration-180 ease-out data-pulling:transition-none motion-reduce:transition-none md:px-6 md:pt-6 lg:pb-10">
+      <main ref={contentRef} data-sheet={tabPage ? "tab" : "stack"} className="relative top-[var(--pull-offset,0px)] mx-auto w-full max-w-[1240px] px-4 pt-4 pb-[calc(max(var(--phone-foot),env(safe-area-inset-bottom))+2rem)] transition-[top] duration-180 ease-out data-pulling:transition-none motion-reduce:transition-none md:px-6 md:pt-6 lg:pb-10">
         {tabPage ? <PhoneProjectRow onOpen={() => setTabSheet({ kind: "projects", at: location.key })} /> : null}
         <HostBanner />
-        <Outlet />
+        <PhonePagesContext value={true}><Outlet /></PhonePagesContext>
       </main>
 
       {/* A slow start's note where the page title cannot carry it: on phones, and on pages outside the tabs. */}
       {boot === null || boot.note === null ? null : (
         <p className={cx(
-          "fixed bottom-(--phone-tabs) left-0 z-40 px-4 py-2 font-mono text-detail text-muted md:px-6 lg:bottom-2 lg:left-[var(--sidebar-width)]",
+          "fixed bottom-[max(var(--phone-foot),env(safe-area-inset-bottom))] left-0 z-40 px-4 py-2 font-mono text-detail text-muted md:px-6 lg:bottom-2 lg:left-[var(--sidebar-width)]",
           tabPage && "lg:hidden",
         )}>
           <span className="font-bold text-fg">{"//"}</span> {boot.note}
         </p>
       )}
 
-      <PhoneTabs
+      {tabPage ? <PhoneTabs
         needsInput={needsInput}
         more={openSheet === "more"}
         onMore={() => setTabSheet(openSheet === "more" ? null : { kind: "more", at: location.key })}
         raised={openSheet !== null}
-      />
+      /> : null}
 
       </div>
 

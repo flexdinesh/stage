@@ -9,6 +9,7 @@ import {
   forwardList,
   historyIndex,
   labelCurrent,
+  pageBehind,
   recordNavigation,
   startHistory,
   type HistoryJump,
@@ -16,7 +17,7 @@ import {
 import { useAppIcon, useNotifications } from "../api/queries.ts";
 import { IconBack, IconForward } from "./icons.tsx";
 import { NavLabelContext } from "./navContext.ts";
-import { IconButton, Menu, MenuItem, cx, useMenu } from "./ui.tsx";
+import { IconButton, Menu, MenuItem, useMenu } from "./ui.tsx";
 
 interface NavHistoryValue {
   canBack: boolean;
@@ -24,6 +25,7 @@ interface NavHistoryValue {
   go: (delta: number) => void;
   backList: () => HistoryJump[];
   forwardList: () => HistoryJump[];
+  behind: ReturnType<typeof pageBehind>;
 }
 
 const NavHistoryContext = createContext<NavHistoryValue | null>(null);
@@ -61,6 +63,7 @@ export function NavHistoryProvider({ children }: { children: ReactNode }) {
       go,
       backList: () => backList(history),
       forwardList: () => forwardList(history),
+      behind: pageBehind(history),
     }),
     [history, go],
   );
@@ -77,11 +80,13 @@ function useNavHistory(): NavHistoryValue {
   return value;
 }
 
-/** The page a Back returns to, by name; null with none behind. Pages from before a reload have no name. */
-export function useBackName(): string | null {
-  const nav = useNavHistory();
-  if (!nav.canBack) return null;
-  return nav.backList().find((j) => j.delta === -1)?.label ?? "Back";
+/** The page a stacked page lies on, and closing to it. */
+export function usePageBehind(): { label: string; close: () => void } {
+  const { behind, go } = useNavHistory();
+  const navigate = useNavigate();
+  const { delta, path, label } = behind;
+  // A page opened by its own link leaves no entry that would open it again.
+  return { label, close: () => (delta === null ? void navigate(path, { replace: true }) : go(delta)) };
 }
 
 const LONG_PRESS_MS = 500;
@@ -90,7 +95,7 @@ const LONG_PRESS_MS = 500;
  * One arrow: a click goes one step; right-click or a long press opens the history list that way. The list is a menu
  * anchored under the arrow; arrow keys move through it, Esc or an outside click closes it.
  */
-function NavArrow({ dir, variant, className }: { dir: "back" | "forward"; variant: "ghost" | "secondary"; className?: string }) {
+function NavArrow({ dir }: { dir: "back" | "forward" }) {
   const nav = useNavHistory();
   const menu = useMenu();
   const press = useRef<number | null>(null);
@@ -118,7 +123,6 @@ function NavArrow({ dir, variant, className }: { dir: "back" | "forward"; varian
     <>
       <IconButton
         {...menu.anchorProps}
-        variant={variant}
         icon={dir === "back" ? IconBack : IconForward}
         disabled={!enabled}
         label={label}
@@ -148,7 +152,7 @@ function NavArrow({ dir, variant, className }: { dir: "back" | "forward"; varian
         onPointerUp={cancelPress}
         onPointerLeave={cancelPress}
         onPointerCancel={cancelPress}
-        className={cx(className, "[-webkit-touch-callout:none] select-none")}
+        className="[-webkit-touch-callout:none] select-none enabled:text-fg"
       />
       <Menu menu={menu} label={`${label} history`} className="w-64">
         {jumps.map((j) => (
@@ -165,13 +169,8 @@ function NavArrow({ dir, variant, className }: { dir: "back" | "forward"; varian
 export function BackForward() {
   return (
     <div className="flex shrink-0 items-center gap-0.5">
-      <NavArrow dir="back" variant="ghost" className="enabled:text-fg" />
-      <NavArrow dir="forward" variant="ghost" className="enabled:text-fg" />
+      <NavArrow dir="back" />
+      <NavArrow dir="forward" />
     </div>
   );
-}
-
-/** Phone top strip Back; long-press lists the pages behind. */
-export function PhoneBack() {
-  return <NavArrow dir="back" variant="ghost" className="enabled:text-fg" />;
 }

@@ -1,4 +1,5 @@
 import {
+  ArchiveIcon,
   ArrowRightIcon,
   ArrowUpRightIcon,
   BellIcon,
@@ -39,6 +40,7 @@ import {
   SettingsIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
+  Trash2Icon,
   SunIcon,
   Undo2Icon,
   UsersIcon,
@@ -96,6 +98,8 @@ export const IconAdmin = sharp(UsersIcon);
 export const IconInstance = sharp(ServerCogIcon);
 export const IconMore = sharp(EllipsisIcon);
 /** Rename: edit a title in place. */
+export const IconArchive = sharp(ArchiveIcon);
+export const IconTrash = sharp(Trash2Icon);
 export const IconPencil = sharp(PencilIcon);
 export const IconSearch = sharp(SearchIcon);
 export const IconFilter = sharp(FunnelIcon, 14);

@@ -22,7 +22,7 @@ import {
 import { usePlatform } from "../platform/context.tsx";
 import { IconChainLink, IconCheck } from "./icons.tsx";
 import { statusChipView, taskStateLabel, taskStateTone } from "./StateBadge.tsx";
-import { ExternalLink, IconButton, Marker, Meta, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
+import { ExternalLink, IconButton, Marker, Meta, PhoneMenuItem, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
 
 /** What a copied link points at: a task, tree, schedule, project or journal entry. */
 export type LinkSubject =
@@ -65,6 +65,17 @@ export function CopyLink({ subject }: { subject: LinkSubject }) {
         {status === "idle" ? "" : label}
       </span>
     </>
+  );
+}
+
+/** Copy link in a stacked page's menu, which stays open to say it copied. */
+export function CopyLinkItem({ subject }: { subject: LinkSubject }) {
+  const { links } = usePlatform();
+  const [status, copy] = useCopy();
+  return (
+    <PhoneMenuItem icon={status === "copied" ? IconCheck : IconChainLink} onSelect={() => copy(subjectLinks(subject, (path) => links.stageLink(path)).url)}>
+      <span aria-live="polite">{copyStatusText(status, "Copy link")}</span>
+    </PhoneMenuItem>
   );
 }
 

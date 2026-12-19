@@ -7,13 +7,13 @@ import { ProjectPlace } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
 import { isNotFound, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
 import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
-import { IconPencil, IconPlus } from "../components/icons.tsx";
+import { IconPencil, IconPlus, IconArchive, IconProject } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { ScheduleRows } from "../components/ScheduleList.tsx";
-import { CopyLink } from "../components/StageLinks.tsx";
+import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
 import { taskStateLabel } from "../components/StateBadge.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
-import { Button, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu } from "../components/ui.tsx";
+import { Button, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu, PhoneMenuItem, PhonePageMenu } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
 import { pick } from "../lib/format.ts";
 import { useIdParam, useSearchParam } from "../lib/params.ts";
@@ -60,7 +60,7 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
         </div>
       ) : null}
       <PageHeader
-        title={renaming ? <span className="sr-only">{group.title}</span> : group.title}
+        title={renaming ? <span className="lg:sr-only">{group.title}</span> : group.title}
         titleAction={renaming ? undefined : (
           <>
             <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${group.title}`} title="Rename" onClick={() => setRenaming(true)} />
@@ -68,11 +68,12 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
           </>
         )}
         name={group.title}
+        glyph={<IconProject size={16} />}
         trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
         meta={meta}
         actions={
           <>
-            <PickerButton {...menu.triggerProps}>More</PickerButton>
+            <span className="max-lg:hidden"><PickerButton {...menu.triggerProps}>More</PickerButton></span>
             <Menu menu={menu} label="Project actions" align="right" className="w-48">
               <MenuItem danger={!archived} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</MenuItem>
             </Menu>
@@ -80,6 +81,15 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
           </>
         }
       />
+      <PhonePageMenu label="Project actions">
+        {(close) => (
+          <>
+            <PhoneMenuItem icon={IconPencil} close={close} onSelect={() => setRenaming(true)}>Rename</PhoneMenuItem>
+            <CopyLinkItem subject={{ kind: "project", id: group.id }} />
+            <PhoneMenuItem icon={IconArchive} danger={!archived} close={close} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</PhoneMenuItem>
+          </>
+        )}
+      </PhonePageMenu>
       {archiving ? (
         <div className="mb-4">
           <ConfirmInline confirmLabel={archived ? "Restore project" : "Archive project"} danger={!archived} busy={archive.isPending}
