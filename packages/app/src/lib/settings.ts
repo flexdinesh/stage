@@ -37,5 +37,5 @@ export function versionLine(h: { version: string; commit: string; apiVersion: nu
 /** Info's Running as line: the main machine, and how the desktop app's own server runs when known. */
 export const runningAs = (runs: string | null): string => (runs === null ? "main" : `main · ${runs}`);
 
-/** The tab's label for page meta and history ("Connections"). */
+/** The tab's label for the page's name in history and the tab title ("Connections"). */
 export const settingsTabLabel = (tab: SettingsTab): string => SETTINGS_TABS.find((t) => t.tab === tab)?.label ?? "General";

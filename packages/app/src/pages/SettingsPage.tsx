@@ -5,7 +5,7 @@ import { connectionSettingsPath } from "../lib/connectionAvailability.ts";
 // Connections: machines and their harness connections (components/Machines.tsx), each with its new-task defaults.
 // Notifications: events and this device's delivery.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { invalidateWork, keys, useHarnesses, useMachines, useMe, usePreferences } from "../api/queries.ts";
@@ -36,6 +36,7 @@ import {
   Row,
   RowList,
   Segmented,
+  SkeletonLine,
   SubHeading,
   TabNav,
   TextLink,
@@ -311,8 +312,11 @@ function ThemeCard() {
   );
 }
 
-/** Settings' title, meta and tabs; each tab is its own route. */
-function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: ReactNode; actions?: ReactNode }) {
+/**
+ * Settings' title and tabs; each tab is its own route. The same on every tab, so the tab bar never moves: a tab's
+ * details and actions go below it.
+ */
+function SettingsHeader({ tab }: { tab: SettingsTab }) {
   const alert = useStatusAlert();
   const shared = useSharedAccount();
   const items = settingsTabs(shared !== null).map((t) => ({
@@ -323,7 +327,7 @@ function SettingsHeader({ tab, meta, actions }: { tab: SettingsTab; meta: ReactN
   }));
   return (
     <>
-      <PageHeader title="Settings" name={`${settingsTabLabel(tab)} · Settings`} meta={meta} {...(actions === undefined ? {} : { actions })} />
+      <PageHeader title="Settings" name={`${settingsTabLabel(tab)} · Settings`} />
       <TabNav label="Settings" items={items} className="mb-4" />
     </>
   );
@@ -334,7 +338,7 @@ export function SettingsGeneralPage() {
   const shared = useSharedAccount();
   return (
     <>
-      <SettingsHeader tab="general" meta={settingsTabLabel("general")} />
+      <SettingsHeader tab="general" />
       <div className="flex max-w-[720px] flex-col gap-3.5">
         {shared === null ? <UserCard /> : null}
         <ThemeCard />
@@ -362,7 +366,7 @@ export function SettingsAccountPage() {
   }
   return (
     <>
-      <SettingsHeader tab="account" meta={settingsTabLabel("account")} />
+      <SettingsHeader tab="account" />
       <AccountSettings />
     </>
   );
@@ -373,7 +377,7 @@ export function SettingsConnectionsPage() {
   const api = useApi();
   const qc = useQueryClient();
   const harnesses = useHarnesses();
-  const { machines, data } = useMachines();
+  const { machines, data, isPending } = useMachines();
   const [adding, setAdding] = useState(false);
   const sync = useMutation({
     mutationFn: api.sync,
@@ -387,7 +391,7 @@ export function SettingsConnectionsPage() {
   const rows = machines.flatMap((m) => connectionRows(m, harnesses.connection));
   const connections = connectedRows(rows).length;
   const firstAttention = attention[0];
-  // A link (a picker's Fix in Settings, this header) outlines its row until the page is used.
+  // A link (a picker's Fix in Settings, the summary's attention count) outlines its row until the page is used.
   const targetId = useTargetConnection();
   const [, setParams] = useSearchParams();
   useEffect(() => {
@@ -403,9 +407,10 @@ export function SettingsConnectionsPage() {
       window.removeEventListener("keydown", clear);
     };
   }, [targetId, setParams]);
-  const meta = data === undefined ? settingsTabLabel("connections") : (
+  // A failed read shows its error in place of the panels below.
+  const summary = data === undefined ? (isPending ? <SkeletonLine className="w-64" /> : null) : (
     <>
-      {settingsTabLabel("connections")} · {count(machines.length, "machine")} · {count(connections, "connection")}
+      {count(machines.length, "machine")} · {count(connections, "connection")}
       {firstAttention === undefined ? null : (
         <>
           {" · "}
@@ -414,26 +419,25 @@ export function SettingsConnectionsPage() {
           </TextLink>
         </>
       )}
-      {" · synced every 5 min"}
+      {" · "}
+      <span className="whitespace-nowrap">synced every 5 min</span>
     </>
   );
   return (
     <>
-      <SettingsHeader
-        tab="connections"
-        meta={meta}
-        actions={
-          <>
+      <SettingsHeader tab="connections" />
+      <div className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="min-w-0 font-mono text-detail text-muted">{summary}</p>
+          <div className="flex flex-wrap items-center gap-2">
             <Button busy={sync.isPending} onClick={() => sync.mutate()} title="Refresh workspace inventory and tracked sessions (also every 5 minutes)">
               Sync now
             </Button>
             <Button variant="primary" onClick={() => setAdding(true)}>
               Add machine
             </Button>
-          </>
-        }
-      />
-      <div className="flex flex-col gap-3.5">
+          </div>
+        </div>
         {sync.data === undefined ? null : (
           <Alert tone="plain">
             Synced <span className="tabular font-mono">{sync.data.projects}</span> projects,{" "}
@@ -455,7 +459,7 @@ export function SettingsConnectionsPage() {
 export function SettingsNotificationsPage() {
   return (
     <>
-      <SettingsHeader tab="notifications" meta={settingsTabLabel("notifications")} />
+      <SettingsHeader tab="notifications" />
       <div className="flex max-w-[720px] flex-col gap-3.5">
         <NotificationsCard />
       </div>
