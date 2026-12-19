@@ -121,7 +121,7 @@ export function LoginScreen({ passwordReset, onComplete }: { passwordReset: bool
   return (
     <AccessFrame title="Sign in to Stage">
       {passwordReset ? <Alert tone="plain">Password updated. Sign in with your new password.</Alert> : null}
-      <form onSubmit={form.submit} aria-busy={form.pending} className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+      <form onSubmit={form.submit} aria-busy={form.pending} className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
         <EmailField />
         <PasswordField />
         <FormProblem error={form.error} />
@@ -239,7 +239,7 @@ function GrantFlow({ kind, token, signedIn, onComplete, sessionChanged }: {
               <span className="font-medium text-fg [overflow-wrap:anywhere]">{team.teamName}</span>, its default team.
             </Muted>
           ) : null}
-          <form onSubmit={form.submit} aria-busy={form.pending} className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+          <form onSubmit={form.submit} aria-busy={form.pending} className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
             {kind === "setup" ? <EmailField /> : inspection.info.email === null ? null : <EmailField email={inspection.info.email} />}
             {kind === "reset" ? null : <NameField />}
             <PasswordField fresh label="New password" />
@@ -274,7 +274,7 @@ function UnavailableLink({ kind, signedIn }: { kind: GrantKind; signedIn: string
 /** The verified facts of a team invitation, before anything is redeemed. */
 function InviteSummary({ team, email, expiresAt }: { team: { teamName: string; role: TeamRole }; email: string | null; expiresAt: string }) {
   return (
-    <div className="border border-line bg-surface p-4">
+    <div className="rounded-panel border border-line bg-surface p-4">
       <Details>
         <Detail label="Team"><span className="font-sans text-small font-medium">{team.teamName}</span></Detail>
         <Detail label="Role">{TEAM_ROLE_LABEL[team.role]}</Detail>
@@ -357,7 +357,7 @@ function TeamInvite({ token, info, team, signedIn, sessionChanged, onUnavailable
       <div ref={body} className="contents">
         {stage.kind === "register" ? (
           <>
-            <form onSubmit={register.submit} aria-busy={register.pending} className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+            <form onSubmit={register.submit} aria-busy={register.pending} className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
               <Muted>New to Stage? Create your account to join.</Muted>
               {info.email === null ? null : <Input hidden type="email" name="email" autoComplete="username" defaultValue={info.email} />}
               <NameField />
@@ -377,7 +377,7 @@ function TeamInvite({ token, info, team, signedIn, sessionChanged, onUnavailable
                 <Alert tone="plain">This address already has a Stage account. Sign in to accept the invitation.</Alert>
               </div>
             ) : null}
-            <form onSubmit={signIn.submit} aria-busy={signIn.pending} className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+            <form onSubmit={signIn.submit} aria-busy={signIn.pending} className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
               {info.email === null ? <EmailField /> : <EmailField email={info.email} />}
               <PasswordField />
               <FormProblem error={signIn.error} />
@@ -391,7 +391,7 @@ function TeamInvite({ token, info, team, signedIn, sessionChanged, onUnavailable
             )}
           </>
         ) : stage.kind === "accept" ? (
-          <form onSubmit={accept.submit} aria-busy={accept.pending} className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+          <form onSubmit={accept.submit} aria-busy={accept.pending} className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
             <Muted>Signed in as <span className="text-fg [overflow-wrap:anywhere]">{signedIn}</span>. Your other teams stay as they are.</Muted>
             <FormProblem error={accept.error} />
             <div className="flex flex-wrap gap-2">

@@ -170,7 +170,7 @@ function HowTheyDifferDrawer({ scope, runBy, review, lead, onClose }: { scope: W
         <Muted>
           {lead}: <span className="font-semibold text-fg">{WHO_RUNS[scope][runBy].title.toLowerCase()}</span>.
         </Muted>
-        <div aria-hidden="true" className="grid grid-cols-2 border border-line-strong max-md:hidden">
+        <div aria-hidden="true" className="grid grid-cols-2 overflow-clip rounded-control border border-line-strong max-md:hidden">
           {RUN_BYS.map((r, i) => (
             <div
               key={r}
@@ -184,11 +184,11 @@ function HowTheyDifferDrawer({ scope, runBy, review, lead, onClose }: { scope: W
           ))}
         </div>
         {whoRunsDiffer(scope, review).map((row) => (
-          <section key={row.label} aria-label={row.label} className="border border-line-strong">
+          <section key={row.label} aria-label={row.label} className="overflow-clip rounded-control border border-line-strong">
             <h3 className="flex flex-wrap items-center gap-x-2 border-b border-line px-2.5 py-1">
               <span className="label-caps text-muted">{row.label}</span>
               {row.kind === "same" ? <span className="text-meta text-muted">same either way</span> : null}
-              {row.note === undefined ? null : <span className="border border-line-strong px-1 font-mono text-meta-sm text-fg">{row.note}</span>}
+              {row.note === undefined ? null : <span className="rounded-mark border border-line-strong px-1 font-mono text-meta-sm text-fg">{row.note}</span>}
             </h3>
             {row.kind === "same" ? (
               <p className="px-2.5 py-2 text-detail text-muted">{row.both}</p>
@@ -269,7 +269,7 @@ export function TreeWhoRuns({ tree, startReady, settings }: { tree: TreeDetail; 
 
   return (
     <section aria-label="Who runs this tree" className="flex flex-col gap-2">
-      <div className="border border-line-strong">
+      <div className="overflow-clip rounded-control border border-line-strong">
         <WhoRunsStrip
           scope="tree"
           label="Who runs this tree"
@@ -331,7 +331,7 @@ export function TaskWhoRuns({ task }: { task: Task }) {
   const value = update.isPending && update.variables !== undefined ? update.variables : task.runBy;
   return (
     <section aria-label="Who runs this task" className="flex flex-col gap-2">
-      <div className="border border-line-strong">
+      <div className="overflow-clip rounded-control border border-line-strong">
         <WhoRunsStrip
           scope="task"
           label="Who runs this task"
@@ -358,7 +358,7 @@ export function TaskWhoRuns({ task }: { task: Task }) {
 /** Work that ran and ended without a result: an agent can claim it as is. */
 function TakeOverLine({ prompt, brief }: { prompt: string; brief: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border border-line-strong py-1.5 pr-2 pl-3.5">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-control border border-line-strong py-1.5 pr-2 pl-3.5">
       <p className="min-w-0 flex-[1_1_14rem] text-small">
         <span className="font-semibold">An agent can take it over.</span> <span className="text-muted">It claims the task as is and reports back.</span>
       </p>

@@ -121,7 +121,7 @@ export function AgentsPanel() {
 function NumberedStep({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <li className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5">
-      <span aria-hidden className="grid size-5 place-items-center border border-line-strong font-mono text-meta text-fg">
+      <span aria-hidden className="grid size-5 place-items-center rounded-mark border border-line-strong font-mono text-meta text-fg">
         {n}
       </span>
       <div className="flex min-w-0 flex-col gap-1.5">

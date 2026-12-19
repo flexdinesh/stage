@@ -57,6 +57,11 @@
   --control-h-sm: 24px;
   --row-py: 8px;
 
+  /* Corner radius by role: marks (chips, badges, keycaps, inline code), controls, panels (and floating surfaces). */
+  --r-mark: 4px;
+  --r-control: 6px;
+  --r-panel: 10px;
+
   /* Top chrome offset; edge-anchored bars pad by this, never the raw safe-area inset. */
   --inset-top: env(safe-area-inset-top);
   /* Laptop layout's full-width top band; 0 outside the installed iOS/iPadOS app. */
@@ -243,6 +248,13 @@
   --spacing-control-sm: var(--control-h-sm);
   --spacing-row: var(--row-py);
 
+  --radius-mark: var(--r-mark);
+  --radius-control: var(--r-control);
+  --radius-panel: var(--r-panel);
+  /* The end cells of a joined control or strip, inside its 1px border. */
+  --radius-control-inner: calc(var(--r-control) - 1px);
+  --radius-panel-inner: calc(var(--r-panel) - 1px);
+
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-panel: var(--panel);
@@ -322,6 +334,10 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+  /* Full-width rows inside clipped boxes: ring inside the edge. */
+  summary:focus-visible {
+    outline-offset: -2px;
+  }
   a {
     text-underline-offset: 3px;
   }
@@ -377,22 +393,21 @@
     --cf: var(--fg);
   }
 
-  /* Tinted-border chip with a square marker. */
+  /* Tinted chip with a square marker. The transparent border keeps its height and carries a dashed variant. */
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     padding: 1px 7px;
-    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
-    background: color-mix(in srgb, var(--c) 8%, transparent);
-    color: var(--cf);
+    border: 1px solid transparent;
+    border-radius: var(--r-mark);
+    background: color-mix(in srgb, var(--c) 13%, transparent);
+    /* Pulled toward Ink so every tone stays above 4.5:1 on its own tint. */
+    color: color-mix(in srgb, var(--cf) 85%, var(--fg));
     font-family: var(--font-mono);
     font-size: var(--fs-meta);
     line-height: 1.5;
     white-space: nowrap;
-  }
-  .chip.tone-need {
-    background: color-mix(in srgb, var(--need) 14%, transparent);
   }
   /* Count on a square icon button's top-right corner: solid fill, knocked out from the page by a 2px ring so the
      button never widens. Plain is ink; need and bad fill their state color. */
@@ -403,6 +418,7 @@
     min-width: 16px;
     height: 16px;
     padding: 0 3px;
+    border-radius: var(--r-mark);
     background: var(--accent);
     color: var(--on-accent);
     box-shadow: 0 0 0 2px var(--bg);
@@ -520,6 +536,7 @@
   .prose-reply :not(pre) > code {
     padding: 0 4px;
     border: 1px solid var(--line);
+    border-radius: var(--r-mark);
     background: var(--panel);
     font-family: var(--font-mono);
     font-size: 0.86em;
@@ -528,6 +545,7 @@
     overflow-x: auto;
     padding: 8px 12px;
     border: 1px solid var(--line);
+    border-radius: var(--r-control);
     background: var(--panel);
     font-family: var(--font-mono);
     font-size: var(--fs-detail);

@@ -223,7 +223,7 @@ export function RefChip({ stageRef, text, href }: { stageRef: StageRef; text: st
     <a
       href={data.href ?? undefined}
       title={`${data.name}: ${data.title} (${data.state})`}
-      className="mx-px inline-flex max-w-full items-center gap-1.5 border border-line-strong bg-surface px-1.5 align-middle font-sans text-small leading-[18px] font-medium whitespace-nowrap text-fg no-underline transition-colors duration-150 hover:bg-panel"
+      className="mx-px inline-flex max-w-full items-center gap-1.5 rounded-mark border border-line-strong bg-surface px-1.5 align-middle font-sans text-small leading-[18px] font-medium whitespace-nowrap text-fg no-underline transition-colors duration-150 hover:bg-panel"
     >
       <Marker tone={data.tone} size="md" />
       <Meta className="font-normal tabular">{data.tag}</Meta>

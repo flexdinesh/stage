@@ -34,7 +34,7 @@ export function Alert({
       role={tone === "bad" ? "alert" : undefined}
       className={cx(
         toneClass(tone),
-        attached ? "border-t" : "border",
+        attached ? "border-t" : "rounded-control border",
         "flex flex-wrap items-center gap-x-3 gap-y-2 border-[color-mix(in_srgb,var(--c)_50%,transparent)] bg-[color-mix(in_srgb,var(--c)_9%,var(--surface))] px-3 py-2 text-small",
         className,
       )}

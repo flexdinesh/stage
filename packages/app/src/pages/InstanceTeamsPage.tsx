@@ -8,7 +8,7 @@ import { LoadMore, PAGE_SIZE, TeamInviteRow, issuedInvite, nextPage } from "../c
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
 import { IconBack } from "../components/icons.tsx";
-import { Button, Chip, EmptyState, Field, Input, Meta, Muted, Panel, QueryState, RowList, SkeletonRows, rowButtonClass, cx } from "../components/ui.tsx";
+import { Button, Chip, EmptyState, Field, Input, Meta, Muted, Panel, QueryState, RowList, SkeletonRows, rowButtonClass, rowRuleClass, cx } from "../components/ui.tsx";
 import { changeFailure } from "../lib/adminAccess.ts";
 import { dateTime } from "../lib/format.ts";
 import { useApi } from "../platform/context.tsx";
@@ -62,7 +62,7 @@ function TeamsList() {
         {rows.length === 0 ? <EmptyState inset>No teams yet.</EmptyState> : (
           <RowList label="Teams">
             {rows.map((team) => (
-              <li key={team.id} className="border-b border-line last:border-b-0">
+              <li key={team.id} className={rowRuleClass}>
                 <Link to={`/admin/teams/${team.id}`} className={cx(rowButtonClass(), "flex-wrap gap-x-3 gap-y-1 focus-visible:relative focus-visible:z-10")}>
                   <span className="min-w-0 flex-1 text-small font-medium [overflow-wrap:anywhere]">{team.name}</span>
                   <TeamStatus team={team} />

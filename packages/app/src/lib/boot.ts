@@ -62,8 +62,8 @@ export function bootPage(pathname: string): BootPage | null {
   }
 }
 
-/** The navigation entry a path belongs to; `/more` (the phone tab) holds every page without its own entry. */
-export function bootNav(pathname: string): string {
+/** The navigation entry a path belongs to; null for a page without one. */
+export function bootNav(pathname: string): string | null {
   if (pathname === "/" || pathname === "") return "/";
-  return ["/tasks", "/trees", "/schedules"].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? "/more";
+  return ["/tasks", "/trees", "/schedules"].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? null;
 }

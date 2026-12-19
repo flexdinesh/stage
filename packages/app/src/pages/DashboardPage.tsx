@@ -48,7 +48,7 @@ function InFlight({ cells }: { cells: InFlightCell[] }) {
   return (
     <section aria-labelledby="in-flight-heading" className="mt-6">
       <SectionHeading id="in-flight-heading" title="In flight" meta="no action needed" />
-      <ul className="grid grid-cols-2 border border-line bg-surface">
+      <ul className="grid grid-cols-2 overflow-clip rounded-panel border border-line bg-surface">
         {cells.map((c) => (
           <li key={c.key} className="border-r border-line last:border-r-0">
             <Link
@@ -182,7 +182,7 @@ function Dashboard() {
         }
       >
         {groups.every((g) => g.key === "running" || g.key === "pickup") ? (
-          <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 border border-line bg-surface px-4 py-5">
+          <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-line bg-surface px-4 py-5">
             <span className="text-ok">
               <IconCheck />
             </span>

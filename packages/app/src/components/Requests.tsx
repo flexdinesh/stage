@@ -49,7 +49,7 @@ function Preview({ text }: { text: string }) {
     <div className="flex flex-col items-start gap-1">
       <pre
         id={id}
-        className="w-full overflow-x-auto border border-line bg-panel px-3 py-2 font-mono text-detail whitespace-pre-wrap break-words text-fg"
+        className="w-full overflow-x-auto rounded-control border border-line bg-panel px-3 py-2 font-mono text-detail whitespace-pre-wrap break-words text-fg"
       >
         {long && !open ? lines.slice(0, PREVIEW_LINES).join("\n") : text}
       </pre>

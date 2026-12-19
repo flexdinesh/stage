@@ -11,13 +11,14 @@ import { Button, CornerBadge, PanelHeader, PopoverPanel, Segmented, cx, rowButto
 const THEME_OPTIONS = THEMES.map((theme) => ({ value: theme, label: theme }));
 
 /**
- * Sidebar bottom-row settings menu: a cog that opens a panel above the row with the settings links (Settings,
+ * Bottom-row settings menu: a cog that opens a panel above the row with the settings links (Settings,
  * Snippets, then Team and Instance Admin, or Admin, for those who administer), the live Status section and the Theme control. The cog carries a corner badge in the
  * worst tone while a connection has a problem; its name and title add the status sentence then. The wrapper stays
- * static so the panel anchors to the row (the nearest positioned ancestor).
+ * static so the panel anchors to the row (the nearest positioned ancestor). Without `sidebar` it is the phone menu's:
+ * touch sizes and no width control.
  */
 export function SettingsMenu({ sidebar }: {
-  sidebar: { width: number; preferredWidth: number; maxWidth: number; setWidth: (width: number) => void };
+  sidebar?: { width: number; preferredWidth: number; maxWidth: number; setWidth: (width: number) => void };
 }) {
   const { row, details } = useStatus();
   const { theme, setTheme } = useTheme();
@@ -47,18 +48,22 @@ export function SettingsMenu({ sidebar }: {
           ))}
         </nav>
         <div className="border-t border-line">
-          <StatusPanel row={row} details={details} onPick={popover.close} />
+          <StatusPanel row={row} details={details} touch={sidebar === undefined} onPick={popover.close} />
         </div>
         <PanelHeader title="Theme" className="border-t border-line" />
         <div className="px-3 py-2.5">
-          <Segmented label="Theme" options={THEME_OPTIONS} value={theme} onChange={setTheme} small />
+          <Segmented label="Theme" options={THEME_OPTIONS} value={theme} onChange={setTheme} small={sidebar !== undefined} />
         </div>
-        <PanelHeader title="Sidebar width" meta={sidebar.width + " px"} className="border-t border-line" />
-        <div className="flex items-center gap-2 px-3 py-2.5" role="group" aria-label="Sidebar width">
-          <Button variant="secondary" small disabled={sidebar.width <= SIDEBAR_MIN_WIDTH} onClick={() => sidebar.setWidth(sidebar.width - SIDEBAR_WIDTH_STEP)}>Narrower</Button>
-          <Button variant="secondary" small disabled={sidebar.width >= sidebar.maxWidth} onClick={() => sidebar.setWidth(sidebar.width + SIDEBAR_WIDTH_STEP)}>Wider</Button>
-          <Button variant="ghost" small disabled={sidebar.preferredWidth === SIDEBAR_DEFAULT_WIDTH} onClick={() => sidebar.setWidth(SIDEBAR_DEFAULT_WIDTH)}>Reset</Button>
-        </div>
+        {sidebar === undefined ? null : (
+          <>
+            <PanelHeader title="Sidebar width" meta={sidebar.width + " px"} className="border-t border-line" />
+            <div className="flex items-center gap-2 px-3 py-2.5" role="group" aria-label="Sidebar width">
+              <Button variant="secondary" small disabled={sidebar.width <= SIDEBAR_MIN_WIDTH} onClick={() => sidebar.setWidth(sidebar.width - SIDEBAR_WIDTH_STEP)}>Narrower</Button>
+              <Button variant="secondary" small disabled={sidebar.width >= sidebar.maxWidth} onClick={() => sidebar.setWidth(sidebar.width + SIDEBAR_WIDTH_STEP)}>Wider</Button>
+              <Button variant="ghost" small disabled={sidebar.preferredWidth === SIDEBAR_DEFAULT_WIDTH} onClick={() => sidebar.setWidth(SIDEBAR_DEFAULT_WIDTH)}>Reset</Button>
+            </div>
+          </>
+        )}
       </PopoverPanel>
     </div>
   );

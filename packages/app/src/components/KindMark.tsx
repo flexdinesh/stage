@@ -13,7 +13,7 @@ export function KindMark({ kind, className }: { kind: "tree" | "task"; className
       role="img"
       aria-label={kind === "tree" ? "Tree" : "Task"}
       className={cx(
-        "grid size-4 shrink-0 place-items-center",
+        "grid size-4 shrink-0 place-items-center rounded-mark",
         kind === "tree" ? "bg-accent text-on-accent" : "border border-line-strong text-fg",
         className,
       )}

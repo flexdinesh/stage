@@ -64,7 +64,7 @@ export function BootLogin({ desktop }: { desktop: boolean }) {
   }
   return (
     <AccessFrame title="Sign in to Stage">
-      <div className="flex flex-col gap-3.5 border border-line bg-surface p-4">
+      <div className="flex flex-col gap-3.5 rounded-panel border border-line bg-surface p-4">
         {fields}
         {fieldBar()}
       </div>

@@ -15,7 +15,7 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-[background-color,opacity,color] duration-150 disabled:pointer-events-none disabled:opacity-45";
+  "inline-flex items-center justify-center gap-1.5 rounded-control whitespace-nowrap border transition-[background-color,opacity,color] duration-150 disabled:pointer-events-none disabled:opacity-45";
 
 export function buttonClass(variant: Variant = "secondary", small = false): string {
   return cx(BUTTON_BASE, small ? "h-control-sm px-2.5 text-meta font-medium md:px-2" : "hit-y h-control px-3.5 text-small font-medium md:px-3", VARIANTS[variant]);
@@ -49,6 +49,8 @@ type IconButtonProps = Omit<ComponentProps<"button">, "children" | "aria-label">
   icon: IconComponent;
   variant?: Variant;
   small?: boolean;
+  /** Takes focus first when its dialog opens (useModal). */
+  "data-autofocus"?: "";
   /** Disables it and swaps the icon for Button's busy spinner. */
   busy?: boolean;
 };

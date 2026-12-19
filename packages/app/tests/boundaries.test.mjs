@@ -29,6 +29,24 @@ function files(dir) {
   );
 }
 
+/** The design's corners (DESIGN.md, the Three Radii Rule): `rounded` utilities in `text` off the mark, control and panel scale. */
+function offScaleRadii(text) {
+  return (text.match(/(?<![\w-])rounded(?:-[\w[\]().%-]+)?/g) ?? []).filter(
+    (name) => !/^rounded-(?:[trblse]{1,2}-)?(?:mark|control|panel|(?:control|panel)-inner|none)$/.test(name),
+  );
+}
+
+test("corners take one of the three radii", () => {
+  assert.deepEqual(offScaleRadii('"md:rounded-panel rounded-l-control-inner rounded-l-none"'), []);
+  assert.deepEqual(offScaleRadii('"rounded md:rounded-lg rounded-[5px] rounded-t-full"'), ["rounded", "rounded-lg", "rounded-[5px]", "rounded-t-full"]);
+  const found = files(src).flatMap((file) =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line, i) => (/^\s*(\/\/|\/?\*)/.test(line) ? [] : offScaleRadii(line).map((name) => `${relative(src, file)}:${i + 1} ${name}`))),
+  );
+  assert.deepEqual(found, []);
+});
+
 test("product code uses the platform contract, not browser or host APIs", () => {
   const found = [];
   for (const file of files(src)) {

@@ -53,7 +53,7 @@ function StatusItems({ items, details, onPick }: { items: StatusItem[]; details:
             <Link
               to="/settings/connections"
               onClick={onPick}
-              className="grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel"
+              className="grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel focus-visible:-outline-offset-2"
             >
               <Marker tone={i.tone} />
               <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.harness === undefined ? i.name : <HarnessLabel kind={i.harness} />}</span>
@@ -73,7 +73,7 @@ function StatusItems({ items, details, onPick }: { items: StatusItem[]; details:
 }
 
 /**
- * The Status section (settings menu, phone More page): a "Status" header with the item count and a Connections link,
+ * The Status section (settings menu): a "Status" header with the item count and a Connections link,
  * then each item; from two machines up, a header per machine. `touch` sizes rows for the phone.
  */
 export function StatusPanel({ row, details, touch = false, onPick }: { row: Row; details: Details; touch?: boolean; onPick?: () => void }) {
@@ -114,7 +114,7 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
   );
 }
 
-/** The More tab's marker tone: only when something needs attention. */
+/** The phone burger's marker tone: only when something needs attention. */
 export function useStatusAlert(): StatusTone | null {
   const { row } = useStatus();
   return row.tone === "need" || row.tone === "bad" ? row.tone : null;

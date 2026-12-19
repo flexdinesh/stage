@@ -246,7 +246,7 @@ export function TreeNode({
     >
       <Meta small className="tabular @max-3xl/tree:hidden @3xl/tree:pl-3">{firstOfLevel ? `L${level + 1}` : null}</Meta>
       <span className={cx(rowTipClass, "flex flex-col items-start gap-0.5 @max-3xl/tree:hidden @3xl/tree:px-2")}>
-        <NodeChip task={task} className={task.status === "backlog" ? "border-dashed" : undefined} />
+        <NodeChip task={task} className={task.status === "backlog" ? "border-dashed border-line-strong" : undefined} />
         <StatusTag tag={state.tag} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">

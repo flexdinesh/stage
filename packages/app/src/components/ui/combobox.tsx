@@ -275,7 +275,7 @@ export function Combobox({
     <div
       ref={panelRef}
       style={style ?? undefined}
-      className={cx("fixed z-[60] flex min-h-0 flex-col", surfaceClass)}
+      className={cx("fixed z-[60] flex min-h-0 flex-col overflow-clip", surfaceClass)}
       // Keep focus (and any phone keyboard) on the control while picking.
       onMouseDown={(e) => e.preventDefault()}
     >
@@ -441,7 +441,7 @@ export function Combobox({
           type="button"
           aria-haspopup="listbox"
           className={cx(
-            "group/box inline-flex h-5 max-w-full min-w-0 cursor-pointer items-center gap-1 border px-1 align-middle font-mono text-meta whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg disabled:cursor-default",
+            "group/box inline-flex h-5 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-mark border px-1 align-middle font-mono text-meta whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg disabled:cursor-default",
             need
               ? "border-dashed border-need text-need-fg"
               : open

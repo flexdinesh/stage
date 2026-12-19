@@ -85,7 +85,7 @@ function Preview({ icon, choice }: { icon: AppIcon; choice: AppIconSettings }) {
   const figure = "flex flex-col items-center gap-1.5";
   const caption = "font-mono text-meta-sm text-muted";
   return (
-    <div className="flex items-end gap-5 border border-line bg-panel p-4" role="img" aria-label={previewLabel(drawn)}>
+    <div className="flex items-end gap-5 rounded-control border border-line bg-panel p-4" role="img" aria-label={previewLabel(drawn)}>
       <figure className={figure}>
         <AppIconArt drawn={drawn} size={96} />
         <figcaption className={caption}>app</figcaption>
@@ -180,13 +180,13 @@ function AppNameField({ icon, editable }: { icon: AppIcon; editable: boolean }) 
             <div className="flex w-full max-w-80">
               <span
                 aria-hidden
-                className="flex h-control shrink-0 items-center border border-r-0 border-line-strong bg-panel px-2.5 font-mono text-input text-muted"
+                className="flex h-control shrink-0 items-center rounded-l-control border border-r-0 border-line-strong bg-panel px-2.5 font-mono text-input text-muted"
               >
                 {APP_NAME} ·
               </span>
               <Input
                 id={id}
-                className="min-w-0 font-mono"
+                className="min-w-0 rounded-l-none font-mono"
                 value={value}
                 maxLength={MAX_NAME_SUFFIX}
                 autoComplete="off"

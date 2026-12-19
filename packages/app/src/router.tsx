@@ -6,7 +6,6 @@ import { Layout } from "./components/Layout.tsx";
 import { AccessGate, GateError } from "./components/access/AccessGate.tsx";
 import { RouteError } from "./components/ErrorBoundary.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
-import { MorePage } from "./pages/MorePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage.tsx";
 import { ProjectsPage } from "./pages/ProjectsPage.tsx";
@@ -98,7 +97,8 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "schedules/:id", ...page(PAGES.schedule, <ScheduleSkeleton />) },
             { path: "connections/:connectionId/sessions/:sessionId", ...page(PAGES.sessionRef, session) },
             { path: "sessions/:sessionId", ...page(PAGES.sessionRef, session) },
-            { path: "more", element: <MorePage /> },
+            // The phone More page became the menu drawer.
+            { path: "more", element: <Navigate to={SETTINGS_PATH.general} replace /> },
             { path: "snippets", ...page(PAGES.snippets, <SnippetsSkeleton />) },
             { path: "settings", ...page(PAGES.settings, <SettingsSkeleton tab="general" />) },
             { path: "settings/connections", ...page(PAGES.connections, <SettingsSkeleton tab="connections" />) },

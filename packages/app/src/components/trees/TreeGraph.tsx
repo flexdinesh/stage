@@ -200,7 +200,7 @@ function GraphNode({
   const content = (
     <>
       <span className="flex min-w-0 items-center gap-2">
-        <Chip tone={state.tone} dot live={state.live} className={state.chip === "backlog" ? "border-dashed" : undefined} {...(statusHelp === undefined ? {} : { title: statusHelp })}>
+        <Chip tone={state.tone} dot live={state.live} className={state.chip === "backlog" ? "border-dashed border-line-strong" : undefined} {...(statusHelp === undefined ? {} : { title: statusHelp })}>
           {status}
         </Chip>
         <span
@@ -239,7 +239,7 @@ function GraphNode({
     <li
       data-node={task.id}
       className={cx(
-        "absolute border bg-surface",
+        "absolute rounded-control border bg-surface",
         rowHoverClass,
         task.state === "running" || task.state === "launching" ? "border-run" : "border-line-strong",
         task.status === "backlog" && "border-dashed",

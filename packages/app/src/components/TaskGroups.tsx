@@ -246,13 +246,13 @@ export function StatStrip<K extends string>({
   const scroller = useRef<HTMLDivElement>(null);
   const more = useStripScroll(scroller, selected);
   return (
-    <div className="relative mb-4">
+    <div className="@container relative mb-4">
       <div
         ref={scroller}
         role="group"
         aria-label="Filter by state"
         aria-busy={counts === null}
-        className="relative flex border border-line bg-surface max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden"
+        className="relative flex rounded-panel border border-line bg-surface max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden"
       >
         {groups.map((key) => {
           const g = meta[key];
@@ -269,7 +269,7 @@ export function StatStrip<K extends string>({
               onClick={() => onToggle(key)}
               className={cx(
                 toneClass(g.tone),
-                "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:border-r-0 transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 max-md:flex-none max-md:px-3.5",
+                "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-r border-line px-1 py-1.5 whitespace-nowrap max-lg:last-of-type:rounded-r-panel-inner max-lg:last-of-type:border-r-0 first:rounded-l-panel-inner transition-colors duration-150 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-3 max-md:flex-none max-md:px-3.5",
                 // Completed stays reachable from its collapsible group.
                 key === "completed" && "max-md:hidden",
                 key === phoneLast && "max-md:border-r-0",
@@ -282,17 +282,17 @@ export function StatStrip<K extends string>({
             </button>
           );
         })}
-        <div className="hidden flex-1 items-center justify-end px-3 whitespace-nowrap xl:flex">
+        <div className="hidden flex-1 items-center justify-end px-3 whitespace-nowrap lg:flex">
           {selected === null ? (
-            <Meta small>click a count to filter</Meta>
+            <Meta small className="hidden @min-[72rem]:inline">click a count to filter</Meta>
           ) : (
-            <TextButton onClick={() => onToggle(selected)} className="font-mono text-meta-sm text-muted hover:text-fg">
-              clear filter
+            <TextButton onClick={() => onToggle(selected)} aria-label="clear filter" className="hidden font-mono text-meta-sm text-muted hover:text-fg @min-[60rem]:block">
+              clear<span className="hidden @min-[72rem]:inline"> filter</span>
             </TextButton>
           )}
         </div>
       </div>
-      {more ?<div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-7 bg-linear-to-r from-transparent to-surface md:hidden" /> : null}
+      {more ?<div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-7 rounded-r-panel-inner bg-linear-to-r from-transparent to-surface md:hidden" /> : null}
     </div>
   );
 }
