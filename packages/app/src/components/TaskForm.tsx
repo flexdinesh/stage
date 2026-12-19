@@ -331,7 +331,11 @@ function TaskFormDrawer({
   const configEdited = destinationChanged || draftConfig !== null;
   const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
   const issues = bound && !destination.offline && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
-  const acceptsImages = !destination.offline && (caps.data === undefined || caps.data.operations.images?.available === true);
+  const imageBlock = destination.offline
+    ? "Reconnect to attach images."
+    : caps.data === undefined || caps.data.operations.images?.available === true
+      ? undefined
+      : caps.data.operations.images?.reason || "This harness cannot receive images.";
   const isNew = existing === undefined;
   // The API verifies images when the destination changes or when a draft adds an image.
   const checksImages =
@@ -487,7 +491,7 @@ function TaskFormDrawer({
     full && requiresLaunch && bound && !launchable && "available launch connection",
     full && !bound && workspaceId !== null && (isNew || destinationChanged) && "choose or clear workspace",
     full && issues.length > 0 && `resolve ${issues.join(", ")}`,
-    full && checksImages && !acceptsImages && images.items.length > 0 && "remove images",
+    full && checksImages && imageBlock !== undefined && images.items.length > 0 && "remove images",
     images.uploading && "images still uploading",
     images.failed && "remove failed images",
     mode === "repeat" && !tzValid && "time zone",
@@ -605,7 +609,7 @@ function TaskFormDrawer({
           {(id) =>
             full ? (
               <div className="flex min-w-0 flex-col gap-2">
-                <ImageDropzone set={images} label="Prompt images" disabled={!acceptsImages}>
+                <ImageDropzone set={images} label="Prompt images" disabledReason={imageBlock}>
                   <SnippetTextarea
                     id={id}
                     rows={8}
@@ -614,10 +618,10 @@ function TaskFormDrawer({
                     projectId={snippetProject}
                   />
                 </ImageDropzone>
-                {checksImages && !acceptsImages && images.items.length > 0 ? (
+                {checksImages && imageBlock !== undefined && images.items.length > 0 ? (
                   <Alert>
                     <span className="break-words">
-                      {destination.offline ? "Remove images or wait for the machine to reconnect so Stage can check image support." : caps.data?.operations.images?.reason || "This harness cannot receive these images."}
+                      {imageBlock} Remove the images or change the destination.
                     </span>
                   </Alert>
                 ) : null}

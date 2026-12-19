@@ -121,15 +121,16 @@ const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
 export function ImageDropzone({
   set,
   children,
-  disabled = false,
+  disabledReason,
   label = "Images",
 }: {
   set: ImageSet;
   children: ReactNode;
   /** Block adding images while keeping the current ones removable. */
-  disabled?: boolean;
+  disabledReason: string | undefined;
   label?: string;
 }) {
+  const disabled = disabledReason !== undefined;
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const input = useRef<HTMLInputElement>(null);
@@ -178,6 +179,13 @@ export function ImageDropzone({
         onDragLeave={onDragLeave}
         onDragOver={onDragOver}
         onDrop={onDrop}
+        onPaste={(e) => {
+          if (disabled || e.defaultPrevented || e.clipboardData.getData("text/plain")) return;
+          const images = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+          if (images.length === 0) return;
+          e.preventDefault();
+          set.add(images);
+        }}
       >
         {children}
         {dragging ? (
@@ -236,7 +244,7 @@ export function ImageDropzone({
           Add image
         </Button>
         <Meta small>
-          {set.items.length === 0 ? "or drop PNG, JPEG, GIF, WebP · 10 MB each" : `${set.items.length}/${MAX_IMAGES}`}
+          {set.items.length === 0 ? disabledReason ?? "Paste or drop PNG, JPEG, GIF, WebP · 10 MB each" : `${set.items.length}/${MAX_IMAGES}`}
         </Meta>
       </div>
       {set.notice === null ? null : <InlineError>{set.notice}</InlineError>}

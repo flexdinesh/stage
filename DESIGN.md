@@ -671,7 +671,7 @@ The Recent activity file list shows paths alone when the harness has no change c
 
 ### Image dropzone
 
-Backlog task prompts accept image drops and Add image. Preserve thumbnails, upload/error states, the 8-image limit and read-only image links on launched tasks.
+Task and schedule prompts accept pasted screenshots, image drops and Add image. Show the destination's reason when unavailable. Preserve text paste, thumbnails, upload/error states, the 8-image limit and read-only image links on launched tasks.
 
 ### Notifications bell
 A secondary 32px button (40px on phone, 44px hit area) at the right end of the sidebar bottom row on laptop, and in the phone top bar (before search) with the bell icon. Always square: the unread count rides a corner badge (see Chips), plain, or need-toned when an unread needs-input item is still waiting. Zero unread shows the bell alone.

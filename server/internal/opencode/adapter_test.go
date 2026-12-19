@@ -14,7 +14,70 @@ import (
 	"github.com/flexdinesh/stage/server/internal/db"
 	"github.com/flexdinesh/stage/server/internal/db/dbtest"
 	"github.com/flexdinesh/stage/server/internal/execution"
+	"github.com/flexdinesh/stage/server/internal/opencode/opencodetest"
 )
+
+func TestLaunchImagesRequirePromptFiles(t *testing.T) {
+	// This service supports text prompts but has no files field. Even a
+	// previously saved image task must be rejected before worktree creation.
+	fake := opencodetest.New(t, "")
+	a, err := New(2, Settings{Endpoint: fake.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.Features(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := c.Operations[execution.OpImages]
+	if images.Available || images.Reason == "" || !c.Operations[execution.OpLaunch].Available {
+		t.Fatalf("text-only service: %+v", c.Operations)
+	}
+	in := execution.Intent{Images: []execution.Image{{Name: "a.png", MimeType: "image/png", Data: []byte("a")}}}
+	var rejected *execution.Rejected
+	if _, err := selection(c, in); !errors.As(err, &rejected) || rejected.Reason != images.Reason {
+		t.Fatalf("launch with images: %v", err)
+	}
+}
+
+func TestImagePromptRecoveryRequiresOriginalFiles(t *testing.T) {
+	fake := opencodetest.New(t, "")
+	a, err := New(2, Settings{Endpoint: fake.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := launchRecord{Session: "ses_test", Message: "msg_test", Marker: "attempt"}
+	in := execution.Intent{Prompt: "Compare", Images: []execution.Image{
+		{Name: "before.png", MimeType: "image/png", Data: []byte("a")},
+		{Name: "after.png", MimeType: "image/png", Data: []byte("b")},
+	}}
+	first := map[string]string{"name": "before.png", "mime": "image/png", "data": "YQ=="}
+	second := map[string]string{"name": "after.png", "mime": "image/jpeg", "data": "Yw=="}
+	for _, tc := range []struct {
+		files []map[string]string
+		ok    bool
+	}{
+		{[]map[string]string{first, second}, true},
+		{[]map[string]string{second, first}, false},
+		{[]map[string]string{first}, false},
+		{[]map[string]string{first, {"name": "after.png", "mime": "image/png"}}, false},
+	} {
+		payload := map[string]any{"text": in.Prompt, "metadata": map[string]string{"stageAttempt": r.Marker}, "files": tc.files}
+		item := map[string]any{"id": r.Message, "type": "user", "sessionID": r.Session, "time": map[string]int{"created": 10}, "payload": payload}
+		fake.SetSession(r.Session, opencodetest.Session{Inbox: []map[string]any{item}})
+		if err := a.verifyPrompt(t.Context(), &r, in); (err == nil) != tc.ok {
+			t.Fatalf("pending files %v: %v", tc.files, err)
+		}
+		delete(item, "payload")
+		for k, v := range payload {
+			item[k] = v
+		}
+		fake.SetSession(r.Session, opencodetest.Session{Messages: []map[string]any{item}})
+		if err := a.verifyPrompt(t.Context(), &r, in); (err == nil) != tc.ok {
+			t.Fatalf("delivered files %v: %v", tc.files, err)
+		}
+	}
+}
 
 func TestLaunchOptionSelection(t *testing.T) {
 	c := execution.Capabilities{Options: launchOptions(), Modes: []execution.Choice{choice("planner", "Plan")}, Models: []execution.Model{{Choice: choice("provider/family/model", "Model"), Options: []execution.Option{{ID: "variant", Values: []execution.OptionValue{execution.StringValue("fast")}}}}}}

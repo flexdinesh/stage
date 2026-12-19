@@ -1524,11 +1524,18 @@ Stage saves the frozen intent, reserved IDs and an attempt marker before dispatc
 The three external effects are worktree creation, session creation and prompt admission.
 The adapter performs only the steps the launch options need.
 
+When `session.prompt` accepts `files` with `uri` and `name`, Stage enables
+`images` for task and schedule prompts. It sends the images in order as
+named data URLs in that same request. The chosen model must support image
+input. The checkpoint holds the intent digest, not a copy of the images.
+OpenCode may resize or convert an image, so Stage checks for nonempty
+images with the original filenames in order rather than identical bytes.
+
 | Lost response | Recovery |
 | --- | --- |
 | Worktree creation | Hold the attempt for explicit session linking. OpenCode can suffix the requested name and records the directory before running setup. An inventory entry alone cannot prove success. |
 | Session creation | Read the reserved ID and verify the attempt marker, project, directory and top-level status. A missing or conflicting identity stays unconfirmed. |
-| Prompt admission | Check the pending inbox, then the delivered message by ID, text and marker. Confirmed admission waits for execution evidence. |
+| Prompt admission | Check the pending inbox, then the delivered message by ID, text, marker and ordered images. Confirmed admission waits for execution evidence. |
 
 The live suite found that duplicate session creation returned the first session,
 even with different arguments. Concurrent submissions of the same message ID produced

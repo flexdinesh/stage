@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -30,30 +32,57 @@ func (a *Adapter) matched(s session, r launchRecord, in execution.Intent) bool {
 	return s.ID == r.Session && s.Metadata["stageAttempt"] == r.Marker && s.ProjectID == in.Project && s.Location.Directory == r.Directory && s.ParentID == "" && s.Time.Archived == 0
 }
 
-func (r launchRecord) matchesPrompt(v admitted, text string) bool {
-	return v.Type == "user" && v.ID == r.Message && v.SessionID == r.Session && v.Payload.Text == text && v.Payload.Metadata["stageAttempt"] == r.Marker
+// OpenCode accepts data URLs and returns the decoded file's MIME type and
+// base64 data on both the inbox item and the delivered user message.
+type promptFile struct {
+	Name, Mime string
+	Data       []byte
 }
 
-func (a *Adapter) verifyPrompt(ctx context.Context, r *launchRecord, text string) error {
+func matchesImages(files []promptFile, images []execution.Image) bool {
+	if len(files) != len(images) {
+		return false
+	}
+	// OpenCode can resize or transcode images (including PNG to JPEG).
+	// The checkpoint pins the original bytes. Verify the marked admission
+	// has an image for each input, with the original names in order.
+	for i, file := range files {
+		if file.Name != images[i].Name || !strings.HasPrefix(file.Mime, "image/") || len(file.Data) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (r launchRecord) matchesPrompt(v admitted, in execution.Intent) bool {
+	return v.Type == "user" && v.ID == r.Message && v.SessionID == r.Session && v.Payload.Text == in.Prompt &&
+		v.Payload.Metadata["stageAttempt"] == r.Marker && matchesImages(v.Payload.Files, in.Images)
+}
+
+func (a *Adapter) verifyPrompt(ctx context.Context, r *launchRecord, in execution.Intent) error {
 	prefix := "/api/session/" + r.Session
 	inbox, err := a.userInbox(ctx, r.Session)
 	if err != nil {
 		return err
 	}
 	for _, v := range inbox {
-		if r.matchesPrompt(v, text) {
+		if r.matchesPrompt(v, in) {
 			r.PromptAt = v.Time.Created
 			return nil
 		}
 	}
-	var m envelope[message]
+	var m envelope[struct {
+		message
+		Files []promptFile
+	}]
 	if e := a.get(ctx, prefix+"/message/"+r.Message, &m); e != nil {
 		if missing(e) {
 			return errors.New("Initial prompt is unconfirmed. Check the session in OpenCode before linking it.")
 		}
 		return e
 	}
-	if m.Data.ID != r.Message || m.Data.Type != "user" || m.Data.Metadata["stageAttempt"] != r.Marker || m.Data.Text != text {
+	if m.Data.ID != r.Message || m.Data.Type != "user" || m.Data.Metadata["stageAttempt"] != r.Marker ||
+		m.Data.Text != in.Prompt || !matchesImages(m.Data.Files, in.Images) {
 		return errors.New("OpenCode prompt identity or content differs from the saved launch")
 	}
 	r.PromptAt = m.Data.Time.Created
@@ -65,10 +94,11 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, cp execution.
 	if in.RequestID == "" || in.ConnectionID != a.connection {
 		return zero, errors.New("invalid OpenCode launch identity")
 	}
-	info, err := a.check(ctx)
+	contract, err := a.checkContract(ctx)
 	if err != nil {
 		return zero, err
 	}
+	info := contract.info
 	encoded, e := json.Marshal(in)
 	if e != nil {
 		return zero, e
@@ -168,19 +198,30 @@ func (a *Adapter) Launch(ctx context.Context, in execution.Intent, cp execution.
 	}
 	switch r.Phase {
 	case "session-requested":
+		prompt := map[string]interface{}{"id": r.Message, "text": in.Prompt, "metadata": map[string]string{"stageAttempt": r.Marker}}
+		if len(in.Images) > 0 {
+			if !contract.images {
+				return zero, errors.New("OpenCode no longer accepts prompt images. Check the existing session.")
+			}
+			files := make([]map[string]string, len(in.Images))
+			for i, img := range in.Images {
+				files[i] = map[string]string{"name": img.Name, "uri": "data:" + img.MimeType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)}
+			}
+			prompt["files"] = files
+		}
 		if e = r.advance(ctx, save, "prompt-requested"); e != nil {
 			return zero, e
 		}
 		var result envelope[admitted]
-		if e = a.request(ctx, "POST", "/api/session/"+r.Session+"/prompt", map[string]interface{}{"id": r.Message, "text": in.Prompt, "metadata": map[string]string{"stageAttempt": r.Marker}}, &result); e != nil {
+		if e = a.request(ctx, "POST", "/api/session/"+r.Session+"/prompt", prompt, &result); e != nil {
 			return zero, e
 		}
-		if !r.matchesPrompt(result.Data, in.Prompt) {
+		if !r.matchesPrompt(result.Data, in) {
 			return zero, errors.New("OpenCode returned a mismatched prompt admission")
 		}
 		r.PromptAt = result.Data.Time.Created
 	case "prompt-requested":
-		if e = a.verifyPrompt(ctx, &r, in.Prompt); e != nil {
+		if e = a.verifyPrompt(ctx, &r, in); e != nil {
 			return zero, e
 		}
 	}
