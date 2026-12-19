@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -189,6 +190,9 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	if contract.respond {
 		ops[execution.OpRespond] = available
 	}
+	if contract.images {
+		ops[execution.OpImages] = available
+	}
 	for _, op := range []execution.Op{execution.OpSend, execution.OpSteer, execution.OpQueue} {
 		if contract.canDeliver(op) {
 			ops[op] = available
@@ -229,7 +233,7 @@ func operations() map[execution.Op]execution.Availability {
 		execution.OpQueueEdit:       {Reason: queueEditUnavailable},
 		execution.OpQueueReorder:    {Reason: queueReorderUnavailable},
 		execution.OpActivity:        {Reason: activityUnavailable},
-		execution.OpImages:          {Reason: "Image attachment delivery has not been verified for this adapter."},
+		execution.OpImages:          {Reason: "Update OpenCode to attach images to prompts."},
 		execution.OpRespond:         {Reason: respondUnavailable},
 		execution.OpSessionRename:   {Reason: sessionRenameUnavailable},
 		execution.OpWorkspaceAdd:    {Reason: workspaceAddUnavailable},
@@ -342,8 +346,13 @@ func selection(c execution.Capabilities, in execution.Intent) (*wireModel, error
 	if err := (execution.Capabilities{Options: c.Options}).ValidateConfig(execution.Config{Options: launch}); err != nil {
 		return nil, reject(err.Error())
 	}
-	if len(in.Images) > 0 {
-		return nil, reject(c.Operations[execution.OpImages].Reason)
+	if images := c.Operations[execution.OpImages]; len(in.Images) > 0 && !images.Available {
+		return nil, reject(images.Reason)
+	}
+	for _, img := range in.Images {
+		if len(img.Data) == 0 || !slices.Contains(contract.AttachmentMimeTypes, img.MimeType) {
+			return nil, reject(fmt.Sprintf("Attachment %q is not a supported image.", img.Name))
+		}
 	}
 	if in.Config.Permission != "" {
 		return nil, reject("Use the selected OpenCode agent's permission policy.")

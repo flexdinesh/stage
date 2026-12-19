@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/flexdinesh/stage/server/internal/contract"
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
@@ -198,8 +199,14 @@ func (a *Adapter) request(ctx context.Context, method, path string, input, out i
 	if out == nil {
 		return nil
 	}
-	const limit = 16 << 20
-	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	limit := 16 << 20
+	// Admissions, pending prompts and user messages can include the entire
+	// launch image set as base64. Keep the smaller bound for other reads.
+	if strings.HasPrefix(path, "/api/session/") && (strings.HasSuffix(path, "/prompt") ||
+		strings.HasSuffix(path, "/inbox") || strings.Contains(path, "/message")) {
+		limit += contract.MaxTaskAttachments * base64.StdEncoding.EncodedLen(contract.MaxAttachmentBytes)
+	}
+	b, e := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if e != nil {
 		return e
 	}
@@ -256,6 +263,8 @@ type serverContract struct {
 	respond bool
 	// Prompt delivery modes explicitly advertised by session.prompt.
 	delivery map[string]bool
+	// images: session.prompt accepts named files by URI.
+	images bool
 	// queueManage: native inbox entries can be promoted to steer and cancelled.
 	queueManage bool
 	// activity: session.diff augments the required message and session reads.
@@ -335,12 +344,27 @@ func (a *Adapter) checkContract(ctx context.Context) (serverContract, error) {
 	contract.location = spec.Paths["/api/location"]["get"].OperationID == "location.get"
 	contract.fsList = spec.Paths["/api/fs/list"]["get"].OperationID == "fs.list"
 	contract.respond = inspectReplies(spec.Paths, spec.Components.Schemas)
-	contract.delivery = inspectDelivery(spec.Paths["/api/session/{sessionID}/prompt"]["post"], spec.Components.Schemas)
+	prompt := spec.Paths["/api/session/{sessionID}/prompt"]["post"]
+	contract.delivery = inspectDelivery(prompt, spec.Components.Schemas)
+	contract.images = inspectImages(prompt, spec.Components.Schemas)
 	contract.queueManage = inspectQueueManage(spec.Paths[inboxContractPath+"/{inboxID}"], spec.Components.Schemas)
 	contract.activity = spec.Paths["/api/session/{sessionID}/diff"]["get"].OperationID == "session.diff"
 	contract.events = inspectEvents(spec.Paths["/api/event"]["get"])
 	a.verified = contract
 	return contract, nil
+}
+
+func inspectImages(op operation, schemas map[string]json.RawMessage) bool {
+	shape, _ := requestShape(op, schemas)
+	var files struct {
+		Type  string
+		Items schemaShape
+	}
+	if json.Unmarshal(shape.Properties["files"], &files) != nil || files.Type != "array" {
+		return false
+	}
+	item, err := resolveShape(files.Items, schemas)
+	return err == nil && item.Properties["uri"] != nil && item.Properties["name"] != nil
 }
 
 func inspectDelivery(op operation, schemas map[string]json.RawMessage) map[string]bool {
@@ -374,7 +398,10 @@ func inspectDelivery(op operation, schemas map[string]json.RawMessage) map[strin
 
 // requestShape is op's JSON request schema, with a component $ref resolved.
 func requestShape(op operation, schemas map[string]json.RawMessage) (schemaShape, error) {
-	shape := op.RequestBody.Content["application/json"].Schema
+	return resolveShape(op.RequestBody.Content["application/json"].Schema, schemas)
+}
+
+func resolveShape(shape schemaShape, schemas map[string]json.RawMessage) (schemaShape, error) {
 	if shape.Ref == "" {
 		return shape, nil
 	}

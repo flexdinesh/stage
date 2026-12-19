@@ -38,6 +38,7 @@ type inboxMessage struct {
 
 type inboxUserPayload struct {
 	Text     string
+	Files    []promptFile
 	Metadata map[string]interface{}
 }
 

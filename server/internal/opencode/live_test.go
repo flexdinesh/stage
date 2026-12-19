@@ -3,6 +3,7 @@ package opencode
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,6 +193,67 @@ func TestLiveOpenCode(t *testing.T) {
 				t.Fatalf("native route %s: %v", o.Links.Web, e)
 			}
 		})
+	}
+}
+
+func TestLiveOpenCodeInitialImage(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	// A tiny PNG survives OpenCode's image optimization byte for byte.
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	data, err := base64.StdEncoding.DecodeString(pixel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := f.intent("fixture-image", "root")
+	in.Images = []execution.Image{{Name: "pixel.png", MimeType: "image/png", Data: data}}
+	script := func(w http.ResponseWriter, _ *http.Request, b []byte) bool {
+		var c modelCall
+		if json.Unmarshal(b, &c) != nil {
+			return false
+		}
+		for _, m := range c.Messages {
+			var parts []struct {
+				Type, Text string
+				ImageURL   struct{ URL string } `json:"image_url"`
+			}
+			if m.Role == "user" && json.Unmarshal(m.Content, &parts) == nil && len(parts) == 2 &&
+				parts[0].Type == "text" && parts[0].Text == in.Prompt &&
+				parts[1].Type == "image_url" && parts[1].ImageURL.URL == "data:image/png;base64,"+pixel {
+				streamText(w, "received pixel")
+				return true
+			}
+		}
+		return false
+	}
+	f.script.Store(&script)
+
+	// Lose the final checkpoint, then recover from the delivered message
+	// after the inbox drains.
+	lost := errors.New("lost admission checkpoint")
+	var cp execution.Checkpoint
+	var record launchRecord
+	save := func(_ context.Context, v execution.Checkpoint) error {
+		if err := json.Unmarshal(v.Data, &record); err != nil {
+			return err
+		}
+		if record.Phase == "admitted" {
+			return lost
+		}
+		cp = v
+		return nil
+	}
+	if _, err := f.a.Launch(ctx, in, cp, save); !errors.Is(err, lost) {
+		t.Fatalf("expected image prompt admission before checkpoint loss: %v", err)
+	}
+	ref := execution.SessionRef{ConnectionID: in.ConnectionID, ExternalSessionID: record.Session}
+	done := observeUntil(t, f.a, ref, "done")
+	if done.Reply == nil || done.Reply.Text != "received pixel" {
+		t.Fatal("model did not receive the prompt and PNG together as native content parts")
+	}
+	recovered, err := f.a.Launch(ctx, in, cp, func(context.Context, execution.Checkpoint) error { return nil })
+	if err != nil || recovered.Session != done.Session || recovered.ExecutionID != done.ExecutionID {
+		t.Fatalf("recover image prompt: %+v, %v", recovered, err)
 	}
 }
 
