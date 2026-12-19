@@ -113,7 +113,7 @@ func (s *server) createSchedule(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sc, err := s.Store.CreateSchedule(r.Context(), db.NewSchedule{Visibility: visibility,
-		ExecutionConfig: in.ExecutionConfig, ConnectionID: in.ConnectionID,
+		ExecutionConfig: in.ExecutionConfig, DefaultsResolved: in.DefaultsResolved, ConnectionID: in.ConnectionID,
 		ProjectID: in.ProjectID, WorkspaceID: in.WorkspaceID, Title: in.Title, Prompt: in.Prompt,
 		Notes: req.Notes, AttachmentIDs: in.AttachmentIDs,
 		Cron: req.Cron, Tz: req.Tz, Paused: req.Paused, RunBy: runBy, OriginSession: in.OriginSession,

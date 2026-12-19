@@ -16,6 +16,7 @@ import {
   setOption,
   shownOptions,
 } from "../src/lib/options.ts";
+import { offeredDefaults } from "../src/lib/capabilities.ts";
 
 // A harness that declares a worktree with a base ref and branch, as T3 does; HarnessFields renders them by kind.
 const worktree = { id: "worktree", kind: "boolean", label: "New worktree", values: [true, false], default: false };
@@ -53,6 +54,18 @@ test("an empty catalog keeps the saved model and variant until they can be check
   assert.equal(ready.retryable, false);
   assert.deepEqual(ready.options[1], { value: saved.model, label: "Model", tag: "provider" });
   assert.deepEqual(incompatibleSettings(saved, { models }), []);
+});
+
+const offering = (id, options) => ({ models: [{ id, label: id, group: "provider", available: true, options }] });
+
+test("Stage defaults apply only where the destination offers them", () => {
+  const saved = config([{ id: "variant", value: "high" }], "provider/m");
+  const variant = { ...effort, id: "variant" };
+  assert.equal(offeredDefaults(saved, offering("provider/m", [variant])), saved);
+  assert.equal(offeredDefaults(saved, undefined), saved, "kept until the capabilities answer");
+  assert.equal(offeredDefaults(saved, offering("provider/other", [variant])), undefined);
+  assert.equal(offeredDefaults(saved, offering("provider/m", [])), undefined);
+  assert.equal(offeredDefaults(undefined, offering("provider/m", [variant])), undefined);
 });
 
 test("kind: declared, else boolean when every value is boolean, else choice", () => {

@@ -74,17 +74,19 @@ type NewSchedule struct {
 	RunBy           RunBy
 	ConnectionID    int64
 	ExecutionConfig *execution.Config
-	OriginSession   *SessionRef
-	ProjectID       int64
-	BindingID       *int64
-	WorkspaceID     string
-	Title           string
-	Prompt          string
-	Notes           string
-	AttachmentIDs   []int64
-	Cron            string
-	Tz              string
-	Paused          bool
+	// DefaultsResolved: as NewTask.DefaultsResolved.
+	DefaultsResolved bool
+	OriginSession    *SessionRef
+	ProjectID        int64
+	BindingID        *int64
+	WorkspaceID      string
+	Title            string
+	Prompt           string
+	Notes            string
+	AttachmentIDs    []int64
+	Cron             string
+	Tz               string
+	Paused           bool
 	// Visibility: team ("") or private (the creator's own; ADR 0033). Each
 	// spawned task takes it.
 	Visibility Visibility
@@ -144,7 +146,7 @@ func (s *Store) CreateSchedule(ctx context.Context, in NewSchedule) (Schedule, e
 				return 0, err
 			}
 			project, pin, err = creationDestination(ctx, tx, connection, in.ProjectID, in.BindingID, in.WorkspaceID)
-			if err == nil {
+			if err == nil && !in.DefaultsResolved {
 				// A new schedule resolves its config against the connection's
 				// Stage defaults once, here; its spawned tasks copy the stored
 				// config and never re-resolve.

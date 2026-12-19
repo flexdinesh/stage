@@ -77,8 +77,8 @@ func (s *Store) SetNewTaskConfig(ctx context.Context, id int64, c *execution.Con
 // default options it does not set; a wholly empty config is an explicit
 // request for the harness defaults and takes nothing. Permission and mode
 // are never supplied by the defaults. The HTTP handlers resolve before
-// validating a selection; the store resolves again at creation (idempotent
-// on an already-resolved config) so every creation path agrees. Spawned and
+// validating a selection, leaving out defaults the destination does not offer
+// (NewTask.DefaultsResolved); the store resolves for other callers. Spawned and
 // duplicated tasks never resolve: they copy their source's stored config,
 // so later default changes leave existing tasks and schedules untouched.
 func ResolveNewTaskDefaults(pin, cfg *execution.Config) *execution.Config {

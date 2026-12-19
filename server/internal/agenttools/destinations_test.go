@@ -142,3 +142,28 @@ func TestMCPExactDestinations(t *testing.T) {
 		}
 	}
 }
+
+// create_task leaves out a default model the chosen workspace does not offer.
+func TestCreateTaskSkipsUnavailableDefault(t *testing.T) {
+	e := harnessEnv(t, &exactWorkspaceHarness{})
+	p := e.project("/w/origin")
+	if _, err := e.client.Workspaces(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.SetNewTaskConfig(t.Context(), 7, &execution.Config{Model: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, &agenttools.Ops{Client: e.client})
+	for root, want := range map[string]string{"volume://remote/one": "one", "volume://remote/two": ""} {
+		args := map[string]any{"project": fmt.Sprint(p.ID), "connectionId": 7, "workspaceId": db.WorkspaceID(7, "external", root), "title": root, "prompt": "p"}
+		var task client.Task
+		mustCall(t, cs, "create_task", args, &task)
+		if task.ExecutionConfig == nil || task.ExecutionConfig.Model != want {
+			t.Fatalf("%s: %+v, want model %q", root, task.ExecutionConfig, want)
+		}
+		args["executionConfig"] = map[string]any{"model": "one"}
+		if msg := call(t, cs, "create_task", args, nil); want == "" && !strings.Contains(msg, "model one") {
+			t.Fatalf("explicit unavailable model accepted: %q", msg)
+		}
+	}
+}

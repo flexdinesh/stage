@@ -83,7 +83,10 @@ func (s *Store) TaskEvents(ctx context.Context, taskID int64) ([]TaskEvent, erro
 // ExecutionConfig takes the connection's Stage defaults when it has any,
 // else the harness defaults (withNewTaskDefaults).
 type NewTask struct {
-	ExecutionConfig     *execution.Config
+	ExecutionConfig *execution.Config
+	// DefaultsResolved: the caller already applied the Stage defaults, or left
+	// out ones the destination does not offer. ExecutionConfig is final.
+	DefaultsResolved    bool
 	ConnectionID        int64
 	OriginSession       *SessionRef
 	ProjectID           int64
@@ -196,11 +199,13 @@ func taskCreationDestination(ctx context.Context, tx store.Tx, in NewTask) (NewT
 	}
 	// New work resolves its config against the connection's Stage defaults;
 	// copies (duplicate, schedule spawn) insert directly and never reach here.
-	cfg, err := withNewTaskDefaults(ctx, tx, in.ConnectionID, in.ExecutionConfig)
-	if err != nil {
-		return in, err
+	if !in.DefaultsResolved {
+		cfg, err := withNewTaskDefaults(ctx, tx, in.ConnectionID, in.ExecutionConfig)
+		if err != nil {
+			return in, err
+		}
+		in.ExecutionConfig = cfg
 	}
-	in.ExecutionConfig = cfg
 	if in.UnresolvedWorkspace {
 		if in.BindingID != nil || in.WorkspaceID != "" {
 			return in, DestinationRequired()

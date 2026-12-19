@@ -356,7 +356,8 @@ export function createApi(transport: Transport) {
     /** Machines it joined keep their own tokens (404 when unknown). */
     revokeEnrollmentKey: (id: number) => apiSend(`/machines/enrollment-keys/${id}`, del),
     setAutoComplete: (connectionId: number, autoComplete: boolean) => apiFetch<{connection: HarnessConnection}>(`/connections/${connectionId}/auto-complete`, put({autoComplete})),
-    setNewTaskConfig: (connectionId: number, config: ExecutionConfig | null) => apiFetch<{connection: HarnessConnection}>(`/connections/${connectionId}/new-task-config`, put({config})),
+    /** `workspaceId`: the workspace whose models the config was chosen from, when the connection lists none itself. */
+    setNewTaskConfig: (connectionId: number, config: ExecutionConfig | null, workspaceId?: string) => apiFetch<{connection: HarnessConnection}>(`/connections/${connectionId}/new-task-config`, put({config, workspaceId})),
     /** Forgets a retired connection, or a disconnected active one (409 while connected or its machine is offline, 404 when unknown or already forgotten). */
     forgetConnection: (id: number) => apiSend(`/connections/${id}`, del),
     connectionFacts: (id: number) => apiFetch<{ facts: HarnessFact[] }>(`/connections/${id}/facts`),

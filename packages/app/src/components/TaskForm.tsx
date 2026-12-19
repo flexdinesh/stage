@@ -53,7 +53,7 @@ import { ImageDropzone, ImageStrip, useImageSet, type ImageSet } from "./Images.
 import { TaskDraftActions } from "./TaskDraftActions.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { HarnessFields, harnessDefaults, incompatibleSettings } from "./HarnessFields.tsx";
-import { prefillConfig } from "../lib/capabilities.ts";
+import { offeredDefaults, prefillConfig } from "../lib/capabilities.ts";
 import { SnippetTextarea } from "./SnippetPicker.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
 import { TaskDestinationFields, useTaskDestination } from "./TaskDestination.tsx";
@@ -325,21 +325,25 @@ function TaskFormDrawer({
   const destinationChanged = source === undefined || source.connectionId !== connection || savedId !== workspaceId;
   const [keepOriginalConfig, setKeepOriginalConfig] = useState(true);
   const [draftConfig, setConfig] = useState<ExecutionConfig | null>(null);
-  const prefilled = (source === undefined || !keepOriginalConfig) && draftConfig === null ? prefillConfig(destination.picked) : undefined;
+  const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
+  // The connection's Stage defaults, left out when this workspace does not offer them: the harness default applies.
+  const savedDefaults = prefillConfig(destination.picked);
+  const stageDefaults = offeredDefaults(savedDefaults, caps.data);
+  const prefilled = (source === undefined || !keepOriginalConfig) && draftConfig === null ? stageDefaults : undefined;
   const original = keepOriginalConfig && source !== undefined ? source.executionConfig : prefilled;
   const effectiveConfig = draftConfig ?? (original == null ? harnessDefaults : { ...original, options: original.options ?? [] });
-  // The connection's Stage defaults and whether this form still sits on them: shown only where prefill applies
-  // (a new form, or after the destination changed), never on an edit keeping a saved task's own config.
-  const stageDefaults = prefillConfig(destination.picked);
+  // Whether this form still sits on the Stage defaults: shown only where prefill applies (a new form, or after the
+  // destination changed), never on an edit keeping a saved task's own config.
   const atStageDefaults =
     stageDefaults !== undefined &&
     sameValue(
       { model: effectiveConfig.model, options: effectiveConfig.options ?? [] },
       { model: stageDefaults.model, options: stageDefaults.options ?? [] },
     );
-  const showStageDefaults = bound && stageDefaults !== undefined && (source === undefined || !keepOriginalConfig);
+  const takesDefaults = bound && (source === undefined || !keepOriginalConfig);
+  const showStageDefaults = takesDefaults && stageDefaults !== undefined;
+  const defaultsUnavailable = takesDefaults && draftConfig === null && savedDefaults !== undefined && stageDefaults === undefined;
   const configEdited = destinationChanged || draftConfig !== null;
-  const caps = useConnectionCapabilities(connection, full && bound && !destination.offline, selected === undefined ? undefined : { workspaceId: selected.workspaceId });
   const issues = bound && !destination.offline && (configEdited || copySource !== undefined) ? incompatibleSettings(effectiveConfig, caps.data) : [];
   const imageBlock = destination.offline
     ? "Reconnect to attach images."
@@ -658,6 +662,9 @@ function TaskFormDrawer({
             onRetry={() => void caps.refetch()}
             stageDefault={showStageDefaults ? stageDefaults : undefined}
           />
+        ) : null}
+        {defaultsUnavailable ? (
+          <Hint className="-mt-1.5">This workspace doesn't offer this connection's Stage defaults, so the harness default applies.</Hint>
         ) : null}
         {!showStageDefaults ? null : atStageDefaults ? (
           <Hint className="-mt-1.5">Stage defaults for this connection: model and options start here.</Hint>

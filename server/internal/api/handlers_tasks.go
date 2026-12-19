@@ -195,7 +195,7 @@ func (req createTaskReq) validate() (db.NewTask, error) {
 // validate checks the fields Stage owns; an omitted executionConfig takes
 // the connection's Stage defaults at the store (an explicit empty config
 // asks for the harness defaults instead). Its adapter validates selections
-// (validateSelection).
+// (validateWorkspaceSelection).
 func (req taskConfigReq) validate() (db.NewTask, error) {
 	in := db.NewTask{
 		ExecutionConfig: req.ExecutionConfig,
