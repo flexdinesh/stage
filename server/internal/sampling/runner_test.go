@@ -348,6 +348,7 @@ func TestRunnerPollCadenceAndAttention(t *testing.T) {
 			observe: func(ctx context.Context, ref execution.SessionRef) (execution.Observation, error) {
 				reads[ref.ExternalSessionID]++
 				o := testObservation(ref)
+				o.UpdatedAt = time.Now() // every sample differs, so each poll sends it
 				switch ref.ExternalSessionID {
 				case "child":
 					o.Child = true
@@ -396,5 +397,74 @@ func TestRunnerPollCadenceAndAttention(t *testing.T) {
 		if reads["active"] != 13 || reads["found"] != 13 || reads["stale"] != 2 || reads["foreign"] != 0 {
 			t.Fatalf("unexpected read counts: %v", reads)
 		}
+	})
+}
+
+func TestRunnerSendsUnchangedAttentionOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex // guards state, fail and sent
+		state := map[string]string{"task": "running", "found": "done"}
+		var fail bool
+		sent := map[string]int{}
+		a := runnerAdapter{
+			attention: []execution.SessionRef{{ConnectionID: 1, ExternalSessionID: "found"}},
+			observe: func(_ context.Context, ref execution.SessionRef) (execution.Observation, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				o := testObservation(ref)
+				o.State = state[ref.ExternalSessionID]
+				return o, nil
+			},
+		}
+		r := NewRunner(func(int64) (execution.Adapter, error) { return a, nil }, func(_ context.Context, r Record) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if fail {
+				return errors.New("outbox unavailable")
+			}
+			if r.Observation != nil {
+				sent[r.ExternalSessionID+" "+r.Observation.State]++
+			}
+			return nil
+		}, RunnerOptions{})
+		watch := Watch{Epoch: "epoch", Generation: 1, Connections: []WatchConnection{{ID: 1, Attention: true, Sessions: []WatchSession{{ID: "task"}}}}}
+		r.Replace(watch)
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		go r.Run(ctx)
+		expect := func(step, key string, want int) {
+			t.Helper()
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if sent[key] != want {
+				t.Fatalf("%s: sent %q %d times, want %d", step, key, sent[key], want)
+			}
+		}
+		set := func(rejected bool, found string) {
+			mu.Lock()
+			defer mu.Unlock()
+			fail, state["found"] = rejected, found
+		}
+		expect("first poll", "found done", 1)
+		time.Sleep(time.Second) // step between polls from here on
+		time.Sleep(time.Minute)
+		expect("unchanged", "found done", 1)
+		expect("task sessions are sent on every poll", "task running", 13)
+
+		set(true, "failed")
+		time.Sleep(5 * time.Second)
+		expect("rejected change", "found failed", 0)
+		set(false, "failed")
+		time.Sleep(5 * time.Second)
+		expect("retried change", "found failed", 1)
+
+		watch.Generation, watch.Resample = 2, true
+		r.Replace(watch)
+		expect("resample", "found failed", 2)
+		time.Sleep(attentionRefresh - time.Second) // polls restart with the watch
+		expect("before refresh", "found failed", 2)
+		time.Sleep(time.Second)
+		expect("refresh", "found failed", 3)
 	})
 }
