@@ -2,6 +2,8 @@ package sampling
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -12,7 +14,12 @@ import (
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
 
-const readTimeout = 20 * time.Second
+const (
+	readTimeout = 20 * time.Second
+	// attentionRefresh resends an unchanged attention sample, so the server
+	// recovers one it ignored while a task owned the session.
+	attentionRefresh = 10 * time.Minute
+)
 
 type RunnerOptions struct {
 	PollEvery      time.Duration
@@ -39,6 +46,14 @@ type watchWorker struct {
 	entry     WatchConnection
 	cancel    context.CancelFunc
 	attention *attentionWatch
+	// sent is each session's last accepted attention sample. Only poll uses
+	// it. A restarted watch starts empty and sends every session again.
+	sent map[string]sentSample
+}
+
+type sentSample struct {
+	digest [sha256.Size]byte
+	at     time.Time
 }
 
 type attentionWatch struct {
@@ -194,7 +209,7 @@ func (r *Runner) attentionFor(id int64) *attentionWatch {
 
 func (r *Runner) start(entry WatchConnection) {
 	ctx, cancel := context.WithCancel(r.ctx)
-	worker := &watchWorker{entry: entry, cancel: cancel}
+	worker := &watchWorker{entry: entry, cancel: cancel, sent: make(map[string]sentSample)}
 	if entry.Attention {
 		worker.attention = r.attentionFor(entry.ID)
 	}
@@ -277,7 +292,7 @@ func (r *Runner) pollConnection(ctx context.Context, worker *watchWorker, active
 			return nil
 		}
 		seen[ref.ExternalSessionID] = true
-		o, err := r.read(ctx, a, ref, attention, quiet)
+		o, err := r.read(ctx, a, worker, ref, attention, quiet)
 		if attention && o != nil && err == nil && ctx.Err() == nil {
 			worker.attention.retain(ref.ExternalSessionID, o.Active)
 		}
@@ -337,7 +352,7 @@ func (r *Runner) pollConnection(ctx context.Context, worker *watchWorker, active
 	}
 }
 
-func (r *Runner) read(ctx context.Context, a execution.Adapter, ref execution.SessionRef, attention, quiet bool) (*execution.Observation, error) {
+func (r *Runner) read(ctx context.Context, a execution.Adapter, worker *watchWorker, ref execution.SessionRef, attention, quiet bool) (*execution.Observation, error) {
 	call, cancel := context.WithTimeout(ctx, readTimeout)
 	o, err := a.Observe(call, ref)
 	if err == nil {
@@ -355,7 +370,22 @@ func (r *Runner) read(ctx context.Context, a execution.Adapter, ref execution.Se
 	} else {
 		record.Observation = &o
 	}
-	return record.Observation, r.send(ctx, record)
+	if !attention {
+		return record.Observation, r.send(ctx, record)
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return record.Observation, err
+	}
+	sample := sentSample{digest: sha256.Sum256(raw), at: time.Now()}
+	if last, ok := worker.sent[ref.ExternalSessionID]; ok && last.digest == sample.digest && sample.at.Sub(last.at) < attentionRefresh {
+		return record.Observation, nil
+	}
+	err = r.send(ctx, record)
+	if err == nil {
+		worker.sent[ref.ExternalSessionID] = sample
+	}
+	return record.Observation, err
 }
 
 func (r *Runner) stream(ctx context.Context, entry WatchConnection) {

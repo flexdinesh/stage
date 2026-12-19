@@ -510,7 +510,10 @@ The stream retries after five seconds, with the last error exposed in
 status until recovery. The attention loop reads sessions from the adapter
 and refreshes previously watched ones. It also follows discovered active
 sessions after they leave the feed, including active attention samples in
-the outbox when the worker restarts. For unowned sessions, the default
+the outbox when the worker restarts. Each poll reads these sessions, but the
+runner sends an attention sample only when it differs from the last one
+accepted, when the connection's watch restarts, or every ten minutes. Task
+sessions are sent on every poll. For unowned sessions, the default
 `notify` policy (OpenCode and T3) surfaces waiting rows, and after startup
 can send an inbox event and push for transitions into `needs_input`, `done`
 or `failed`. Claude Code's `silent` policy surfaces waiting rows and the
