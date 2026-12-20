@@ -49,10 +49,11 @@ export function Chip({
 /**
  * A count on a square icon button's top-right corner (the button needs `relative`), capped at 99+, so the button
  * never widens. Plain is ink; need and bad fill their state color. Decorative: the button's name carries the count.
+ * A button with no visible box anchors it to the `icon` instead, so it does not float beside it.
  */
-export function CornerBadge({ count, tone = "plain" }: { count: number; tone?: "plain" | "need" | "bad" }) {
+export function CornerBadge({ count, tone = "plain", anchor = "box" }: { count: number; tone?: "plain" | "need" | "bad"; anchor?: "box" | "icon" }) {
   return (
-    <span aria-hidden="true" className={cx("corner-badge", tone === "plain" ? undefined : TONE_CLASS[tone])}>
+    <span aria-hidden="true" className={cx("corner-badge", anchor === "icon" && "corner-badge-icon", tone === "plain" ? undefined : TONE_CLASS[tone])}>
       {capCount(count)}
     </span>
   );

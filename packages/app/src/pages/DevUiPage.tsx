@@ -454,6 +454,12 @@ export function DevUiPage() {
                   <CornerBadge count={count} tone={tone} />
                 </span>
               ))}
+              {BADGES.map(([count, tone]) => (
+                <span key={`icon-${count}-${tone}`} className="relative inline-flex">
+                  <IconButton label={`Notifications, ${count} unread`} icon={IconBell} />
+                  <CornerBadge count={count} tone={tone} anchor="icon" />
+                </span>
+              ))}
             </div>
           </div>
         </Panel>

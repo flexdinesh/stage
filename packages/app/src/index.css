@@ -487,6 +487,11 @@
       line-height: 17px;
     }
   }
+  /* On an unboxed button: over the centered icon's top right, inside the button's right edge. */
+  .corner-badge-icon {
+    top: calc(50% - 18px);
+    right: 0;
+  }
   .corner-badge.tone-need {
     background: var(--need);
     color: var(--on-need);
