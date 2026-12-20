@@ -252,7 +252,8 @@ the declarations and `ValidateConfig` checks selections.
 An option the harness has no setting for (the adapter decides, such as a
 worktree flag or Claude Code's `continueIn`) is `Fixed`: it needs a
 `Default`, an omitted option means that default, and forms show it
-selected instead of "Harness default". `ValueNotes` explain a choice's
+selected instead of "Harness default", after the model, its options,
+permission and mode, with the options that depend on it. `ValueNotes` explain a choice's
 values in the harness's words (forms show the note while the value
 applies). `UnavailableValues` lists values the option can't take now with
 the reason (never the default); `ValidateConfig` refuses them with it.
