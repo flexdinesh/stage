@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
-import { useHarnesses } from "../../api/queries.ts";
+import { Link } from "react-router";
+import { useHarnesses, useSessionRequests } from "../../api/queries.ts";
 import type { Task } from "../../api/types.ts";
 import { launchProblem } from "../../lib/launch.ts";
 import { canStart, heldForReview, isLive, notStarted, outcomeProvenance, statusChip, statusTag, type StatusChip } from "../../lib/tasks.ts";
@@ -8,16 +9,18 @@ import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
 import { KindTitleLine } from "../KindMark.tsx";
-import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
+import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { TaskRunTarget } from "../RunTarget.tsx";
 import { BlockedReason, useLaunchGate, useReadyBlocked, useStartTask } from "../LaunchGate.tsx";
 import { useSessionDestination } from "../../lib/hostState.ts";
 import { isAgentRun, releaseTitle, sessionUnfollowed } from "../../lib/agentRun.ts";
-import { canReadLive } from "../../lib/liveAccess.ts";
+import { canInteractLive, canReadLive } from "../../lib/liveAccess.ts";
+import { requestsPath } from "../../lib/taskSession.ts";
 import { useActiveTeam } from "../access/SessionContext.ts";
 import { AgentRunLine, useReleaseTask } from "../AgentRun.tsx";
+import { AnswerElsewhere } from "../SessionAction.tsx";
 
 const ids = (list: readonly number[]) => list.map((id) => `#${id}`).join(", ");
 
@@ -103,10 +106,11 @@ function offersStart(task: Task, review: boolean): boolean {
 }
 
 /**
- * The node's one action: Release while agent-run > Open in T3 while it needs input > Review (a finished run to
- * complete; off with `review={false}` beside a State picker) > Start (ready; a blocked task cannot start) > Retry
- * (failed) > Open in T3 (not for a session an agent run took over). A completed or closed tree offers no Start or Retry.
- * In the side panel its State picker reports work finished elsewhere; Copy for agent sits in Who runs it.
+ * The node's one action: Release while agent-run > Open in T3 while it needs input (off T3's machine: Answer when Stage
+ * can answer it, else where to) > Review (a finished run to complete; off with `review={false}` beside a State picker) >
+ * Start (ready; a blocked task cannot start) > Retry (failed) > Open in T3 (not for a session an agent run took over). A
+ * completed or closed tree offers no Start or Retry. In the side panel its State picker reports work finished elsewhere;
+ * Copy for agent sits in Who runs it.
  */
 export function NodeAction({
   task,
@@ -132,7 +136,8 @@ export function NodeAction({
   const startable = offersStart(task, review);
   const destination = useSessionDestination()(task);
   // Teams v1 (#908): no door to a run's session for anyone but its initiator.
-  const live = canReadLive(task, useActiveTeam() !== null);
+  const teams = useActiveTeam() !== null;
+  const live = canReadLive(task, teams);
   const appLink = sessionUnfollowed(task) || !live ? null : destination;
   let action: ReactNode = null;
   if (isAgentRun(task)) {
@@ -143,10 +148,12 @@ export function NodeAction({
     );
   } else if (task.state === "needs_input") {
     action =
-      appLink === null ? null : (
+      appLink !== null ? (
         <AppButton small variant="primary" href={appLink} className={cls}>
           Open in {kindName(task.harness)}
         </AppButton>
+      ) : sessionUnfollowed(task) || !live ? null : (
+        <NodeAnswer task={task} interact={canInteractLive(task, teams)} className={cls} />
       );
   } else if (review && task.acceptanceId === null && task.closedAt === null && task.state === "done") {
     action = <CompletionButton task={task} review onOpen={onReview} />;
@@ -178,6 +185,18 @@ export function NodeAction({
         </InlineError>
       )}
     </div>
+  );
+}
+
+/** A waiting node this device can't open: Answer on its Session tab when Stage can answer it, else where to. */
+function NodeAnswer({ task, interact, className }: { task: Task; interact: boolean; className: string }) {
+  const { requests, ready } = useSessionRequests({ taskId: interact ? task.id : null, connectionId: task.connectionId, needsInput: true, agentRun: false });
+  if (!ready) return null;
+  if (requests.length === 0) return <AnswerElsewhere connectionId={task.connectionId} machineClassName="@max-5xl/tree:hidden" className={className} />;
+  return (
+    <Link to={requestsPath(task.id)} className={cx(buttonClass("primary", true), className)}>
+      {requests.length > 1 ? `Answer ${requests.length}` : "Answer"}
+    </Link>
   );
 }
 

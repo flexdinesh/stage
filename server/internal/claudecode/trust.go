@@ -70,8 +70,8 @@ func (a *Adapter) trustAvailability() execution.Availability {
 }
 
 // FeaturesForWorkspace scopes the trust action to the folder: available
-// only where Claude does not trust it. The other actions (Open in Claude
-// Desktop) stay as Features declares them. It never fails on a trust read.
+// only where Claude does not trust it. The other actions (Move session to
+// Claude Desktop) stay as Features declares them. It never fails on a trust read.
 func (a *Adapter) FeaturesForWorkspace(ctx context.Context, _, directory string) (execution.Capabilities, error) {
 	caps, err := a.Features(ctx)
 	if err != nil {

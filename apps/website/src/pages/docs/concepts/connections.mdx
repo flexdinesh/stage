@@ -30,13 +30,17 @@ Use **Copy resume command** to continue a thread in the project folder.
 
 Use an OpenCode V2 service. Choose **Connect** if it runs on the same machine. For another machine, run `opencode pair` there and paste the link into Stage.
 
-Under **Advanced**, set **Server URL** to the address Stage can reach. Set **Browser URL** if your browser uses another address, or **Web client URL** for a separate web client. **Open in OpenCode** takes you to the session.
+Under **Advanced**, set **Server URL** to the address Stage can reach. Set **Browser URL** if your browser uses another address, or **Web client URL** for a separate web client.
 
 ### T3 Code
 
 Choose **Pair with T3** if T3 and its CLI are on the same machine. Otherwise set **T3 URL** to the server address, run `t3 pair` on the T3 host and paste the code into Stage.
 
-If **Open in T3** needs a different address on your device, set **Browser URL**.
+If your browser needs a different address for T3, set **Browser URL**.
+
+### Open in the harness
+
+**Open in T3** and **Open in OpenCode** show only on the computer that runs both Stage and the harness: in the desktop app connected to **This machine**, or in a browser at `localhost`. Stage hides them on other devices, and for harnesses on worker machines.
 
 ### Connection settings
 

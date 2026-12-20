@@ -15,9 +15,9 @@ import (
 
 // Move now copy (desktop.go).
 const (
-	moveConfirm = "Claude is mid-turn. Opening it in Claude Desktop stops the turn now, like Esc: the running tool call or open prompt is dropped. Reply in Claude Desktop to continue."
-	moveResult  = "Interrupted the turn and opened in Claude Desktop. Reply there to continue; Stage keeps following it."
-	openResult  = "Opened in Claude Desktop. Reply there; Stage keeps following it."
+	moveConfirm = "Claude is mid-turn. Moving it to Claude Desktop stops the turn now, like Esc: the running tool call or open prompt is dropped. Reply in Claude Desktop to continue."
+	moveResult  = "Interrupted the turn and moved the session to Claude Desktop. Reply there to continue; Stage keeps following it."
+	openResult  = "The session is in Claude Desktop. Reply there; Stage keeps following it."
 )
 
 // stopCalls are the fake's `claude stop` calls.
@@ -74,7 +74,7 @@ func TestDesktopMoveNowWhileWorking(t *testing.T) {
 		t.Fatalf("working action state %+v", st)
 	}
 	var invalid *execution.Invalid
-	if _, err := actDesktop(t, a, ref, false); !errors.As(err, &invalid) || invalid.Reason != "Confirm before running Open in Claude Desktop: "+moveConfirm {
+	if _, err := actDesktop(t, a, ref, false); !errors.As(err, &invalid) || invalid.Reason != "Confirm before running Move session to Claude Desktop: "+moveConfirm {
 		t.Fatalf("unconfirmed: %v", err)
 	}
 	if n := len(stopCalls(f)) + len(desktopCalls(f)); n != 0 {
@@ -150,7 +150,7 @@ func TestDesktopMoveNowFailsAfterStop(t *testing.T) {
 	}
 	got := observe(t, a, ref)
 	if fact, ok := continueFact(got); !ok || fact.Tone != execution.ToneWarn ||
-		!strings.HasPrefix(fact.Value, "Couldn't open in Claude Desktop: ") || !strings.Contains(fact.Value, "Couldn't open Claude Desktop") {
+		!strings.HasPrefix(fact.Value, "Couldn't move to Claude Desktop: ") || !strings.Contains(fact.Value, "Couldn't open Claude Desktop") {
 		t.Fatalf("fact %+v", got.Facts)
 	}
 	if !strings.HasPrefix(got.Links.Command, "claude attach ") {

@@ -1,11 +1,13 @@
-// A session's way back to its harness. Open in <harness> when the host has a destination; else the resume command for a
-// harness whose sessions resume in its own client (Claude Code, Codex). Logic: lib/harnesses.ts sessionAction.
+// A session's way back to its harness. Open in <harness> on the harness's own machine (lib/hostState.ts
+// useSessionDestination); else the resume command for a harness whose sessions resume in its own client (Claude Code,
+// Codex). Logic: lib/harnesses.ts sessionAction. A waiting session with neither says where to answer (AnswerElsewhere).
 // Task detail's Session toolbar keeps the command as a Copy resume command button (SessionActionButton). Rows, toasts and
 // the inbox show it only while the user must answer there, as one mono line with a copy icon (ResumeCommand).
 // A session on a remote machine names that machine, where the command must run (lib/machines.ts resumeLabel).
 import { useHarnesses, useMachines } from "../api/queries.ts";
 import type { SessionAction } from "../lib/harnesses.ts";
 import { resumeLabel, resumeMachine } from "../lib/machines.ts";
+import { HarnessLabel } from "./HarnessMark.tsx";
 import { IconCheck, IconCopy, IconOpen } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
 import { AppButton, AppIconButton, CopyButton, IconButton, copyStatusText, cx, useCopy, type Variant } from "./ui.tsx";
@@ -83,5 +85,29 @@ export function ResumeCommand({ command, connectionId, className }: { command: s
         {status === "idle" ? "" : label}
       </span>
     </div>
+  );
+}
+
+/**
+ * Where to answer a session that waits on the user when Stage can't answer it and this device can't open it: "Answer in
+ * T3 on controlbox". Words, not a control: the next step is on another device. The machine is named when there are
+ * several. Nothing for an unknown or replaced connection. `ink` sets it all in Ink Text (on a tinted surface).
+ */
+export function AnswerElsewhere({ connectionId, ink = false, machineClassName, className }: {
+  connectionId: number | null;
+  ink?: boolean;
+  /** Where the surface drops the machine (a narrow tree row, whose run line names it). */
+  machineClassName?: string;
+  className?: string;
+}) {
+  const connection = useHarnesses().connection(connectionId);
+  const { machines } = useMachines();
+  if (connection === undefined || !connection.active) return null;
+  const machine = machines.length > 1 ? machines.find((m) => m.id === connection.machineId) : undefined;
+  return (
+    <span className={cx("text-small", ink ? "text-fg" : "text-muted", className)}>
+      Answer in <HarnessLabel kind={connection.harness} className="align-bottom text-fg" />
+      {machine === undefined ? null : <span className={machineClassName}> on <MachineName name={machine.label} look={machine} className="align-bottom text-fg" /></span>}
+    </span>
   );
 }

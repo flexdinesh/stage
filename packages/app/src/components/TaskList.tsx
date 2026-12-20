@@ -23,7 +23,7 @@ import { MachineText } from "./MachineText.tsx";
 import { NodeChip, StateLead, useNodeState } from "./trees/TreeNode.tsx";
 import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
-import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
+import { AnswerElsewhere, ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { RowCopyLink } from "./StageLinks.tsx";
 import { TreeRow } from "./trees/TreeRow.tsx";
@@ -226,11 +226,13 @@ export function TaskRow({
   const rowError = review ? quick.error : justCompleted ? undo.error : null;
   // A request Stage can answer leads the row; the harness's own Open steps back to secondary and the resume command goes
   // (task detail keeps it). Otherwise a waiting row's resume command is a line under the title.
-  const { requests } = useSessionRequests({ taskId: agentRun || canInteractLive(task, teams) ? task.id : null, connectionId: task.connectionId, needsInput, agentRun });
+  const { requests, ready } = useSessionRequests({ taskId: agentRun || canInteractLive(task, teams) ? task.id : null, connectionId: task.connectionId, needsInput, agentRun });
   const answer = useRowRequest(task.id, requests);
   const session = rowSessionAction(appLink, task, { needsInput: needsInput && answer.action === null, hidden: justCompleted || confirming !== null });
   const open = session?.kind === "open" ? session : null;
   const resume = session?.kind === "resume" ? session.command : null;
+  // Neither Stage nor this device can answer it: the row says where to.
+  const elsewhere = needsInput && ready && answer.action === null && session === null && !justCompleted && !agentRun && live && !sessionUnfollowed(task);
   const hasActions = justCompleted || review || showStart || agentRun || open !== null || answer.action !== null;
   // Phone keeps the row's primary action only: a secondary Open in {harness} waits on task detail.
   const phoneOpen = open !== null && open.primary;
@@ -430,6 +432,8 @@ export function TaskRow({
       </div>
 
       {resume === null ? null : <ResumeCommand command={resume} connectionId={task.connectionId} className={cx(rowLiftClass, "order-5 col-span-2 max-md:hidden", underTitle)} />}
+
+      {elsewhere ? <AnswerElsewhere connectionId={task.connectionId} className={cx(rowTipClass, "order-5 col-span-2", underTitle)} /> : null}
 
       {/* Phone: why Start is disabled, under the row so the reason never squeezes the title. */}
       {showStart && problem !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={problem.reason} machine={problem.machine} /></Hint> : null}

@@ -3,6 +3,7 @@
 // (GET /harnesses), never from a list here. Retired connections keep their tasks and bindings as read-only history.
 import type { ExecutionLinks } from "../platform/index.ts";
 import type { Harness, HarnessConnection, HarnessDescriptor, Task } from "../api/types.ts";
+import { LOCAL_MACHINE_ID } from "./machines.ts";
 
 /** Lookups over GET /connections (every row, active first) and GET /harnesses (descriptors). */
 export interface Harnesses {
@@ -91,7 +92,24 @@ export function sessionLinks(links: { links?: { native?: string; web?: string; c
   return { native: links.links?.native ?? null, web: links.links?.web ?? null, command: links.links?.command ?? null };
 }
 
-/** The copyable resume command, offered when the host has no destination to open; none on a replaced connection. */
+/**
+ * This device is the machine `connection`'s harness runs on: the Stage server's own machine (`onServerMachine`,
+ * platform Links) with a connection there. Stage can't tell which worker a device is, so a worker's never is; nor is an
+ * unknown connection.
+ */
+export const onHarnessMachine = (connection: Pick<HarnessConnection, "machineId"> | undefined, onServerMachine: boolean): boolean =>
+  onServerMachine && connection?.machineId === LOCAL_MACHINE_ID;
+
+/**
+ * Where Open in <harness> goes: the session's app link, else its web link, and only on the harness's own machine
+ * (`here`, onHarnessMachine). Elsewhere the app, the session or its local address is likely missing, so none.
+ */
+export function sessionDestination(links: Parameters<typeof sessionLinks>[0], here: boolean): string | null {
+  const target = here ? sessionLinks(links) : null;
+  return target === null ? null : target.native ?? target.web;
+}
+
+/** The copyable resume command, offered when there is no destination to open; none on a replaced connection. */
 export const resumeCommand = (links: Parameters<typeof sessionLinks>[0]): string | null => sessionLinks(links)?.command ?? null;
 
 /**
@@ -100,7 +118,7 @@ export const resumeCommand = (links: Parameters<typeof sessionLinks>[0]): string
  */
 export type SessionAction = { kind: "open"; href: string } | { kind: "resume"; command: string };
 
-/** `href`: the host's destination for the session (useSessionDestination); the resume command only without one. */
+/** `href`: the session's destination on this device (useSessionDestination); the resume command only without one. */
 export function sessionAction(href: string | null, links: Parameters<typeof sessionLinks>[0]): SessionAction | null {
   if (href !== null && href !== "") return { kind: "open", href };
   const command = resumeCommand(links);
@@ -111,7 +129,7 @@ export function sessionAction(href: string | null, links: Parameters<typeof sess
 export type RowSessionAction = SessionAction & { primary: boolean };
 
 /**
- * The task row's session action: the host's destination (`destination`) when it has one, primary while the task needs
+ * The task row's session action: its destination on this device (`destination`) when it has one, primary while the task needs
  * input. The resume command only while the task needs input there (`needsInput`: false when Stage answers it on the
  * row): a terminal handoff is the next step only then, and task detail keeps it otherwise. Null when there is neither,
  * or while `hidden` (the row is confirming a completion or was just completed).

@@ -96,7 +96,7 @@ func observe(t *testing.T, a *claudecode.Adapter, ref execution.SessionRef) exec
 // harness setting), with a note on Desktop. Desktop is its default once
 // ready (the machine's preconditions, a claude.ai login, the platform's
 // minimum Claude Code); otherwise the CLI is, and Desktop is unavailable
-// with the reason. The Open in Claude Desktop action exists only once
+// with the reason. The Move session to Claude Desktop action exists only once
 // ready.
 func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 	cases := []struct {
@@ -191,7 +191,7 @@ func TestDesktopDeclaredOnlyWhereSupported(t *testing.T) {
 					continue
 				}
 				act := caps.Actions[j]
-				if act.Label != "Open in Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) || !act.Availability.Available {
+				if act.Label != "Move session to Claude Desktop" || act.Target != execution.TargetSession || act.Confirm != "" || !act.Allows(execution.CallerUser) || act.Allows(execution.CallerAgent) || !act.Availability.Available {
 					t.Fatalf("%s: action %+v", name, act)
 				}
 			}
@@ -357,7 +357,7 @@ func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
 		fact, ok = continueFact(observe(t, a, ref))
 		return ok && fact.Tone == execution.ToneWarn
 	})
-	if !strings.HasPrefix(fact.Value, "Couldn't open in Claude Desktop: ") || !strings.Contains(fact.Value, "isn't installed") {
+	if !strings.HasPrefix(fact.Value, "Couldn't move to Claude Desktop: ") || !strings.Contains(fact.Value, "isn't installed") {
 		t.Fatalf("fact %+v", fact)
 	}
 	got := observe(t, a, ref)
@@ -376,7 +376,7 @@ func TestDesktopHandoffFailureStaysInCLI(t *testing.T) {
 	}
 }
 
-// Open in Claude Desktop opens a session whose turn is over with no
+// Move session to Claude Desktop opens a session whose turn is over with no
 // confirmation; while it runs or waits it needs one (it interrupts), and
 // opening again just reopens it.
 func TestOpenDesktopAction(t *testing.T) {
@@ -394,7 +394,7 @@ func TestOpenDesktopAction(t *testing.T) {
 		return a.Act(t.Context(), execution.ActionRequest{ID: claudecode.ActionOpenDesktop, Target: execution.TargetSession, Session: &ref})
 	}
 	var invalid *execution.Invalid
-	if _, err := act(); !errors.As(err, &invalid) || invalid.Reason != "Confirm before running Open in Claude Desktop: "+moveConfirm {
+	if _, err := act(); !errors.As(err, &invalid) || invalid.Reason != "Confirm before running Move session to Claude Desktop: "+moveConfirm {
 		t.Fatalf("act while running: %v", err)
 	}
 	f.SetState(id, "blocked", "waiting", "permission prompt")
@@ -411,7 +411,7 @@ func TestOpenDesktopAction(t *testing.T) {
 	f.Reply(id, "Done.", true)
 	f.SetState(id, "done", "idle", "")
 	res, err := act()
-	if err != nil || res.Message != "Opened in Claude Desktop. Reply there; Stage keeps following it." {
+	if err != nil || res.Message != "The session is in Claude Desktop. Reply there; Stage keeps following it." {
 		t.Fatalf("act: %+v %v", res, err)
 	}
 	opened := observe(t, a, ref)

@@ -17,7 +17,7 @@ const (
 	parkResult      = "Moving to Claude Desktop. Claude ends its turn and restates what it needs; answer it there."
 	parkReason      = "Moving to Claude Desktop once Claude ends its turn."
 	answeredFirst   = "The prompt was answered first. The session moves to Claude Desktop when the turn ends."
-	parkTimeoutWarn = "Couldn't open in Claude Desktop: Claude didn't end its turn when asked. Open in Claude Desktop now interrupts it."
+	parkTimeoutWarn = "Couldn't move to Claude Desktop: Claude didn't end its turn when asked. Move session to Claude Desktop now interrupts it."
 )
 
 // parkAdapter is a Desktop-ready adapter with the receiver h (nil: none);
@@ -140,7 +140,7 @@ func TestDesktopParksFirstPrompt(t *testing.T) {
 	}
 }
 
-// Open in Claude Desktop on a session waiting on a held prompt is
+// Move session to Claude Desktop on a session waiting on a held prompt is
 // available; it parks the session and the handoff completes when the turn
 // ends.
 func TestOpenDesktopActionParks(t *testing.T) {

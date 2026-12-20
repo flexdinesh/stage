@@ -225,7 +225,7 @@ const SAMPLE_SESSION_DETAILS = [
         { id: "effort", label: "Effort", value: "High" },
         { id: "permission", label: "Permissions", value: "Accept edits" },
         { id: "kind", label: "Session type", value: "Background" },
-        { id: "continueIn", label: "Continue in", value: "Couldn't open in Claude Desktop: not installed", tone: "warn" },
+        { id: "continueIn", label: "Continue in", value: "Couldn't move to Claude Desktop: not installed", tone: "warn" },
       ],
       reported: { branch: "worktree-fix-empty-state", directory: "/home/dee/src/zero/.claude/worktrees/fix-empty-state" },
     }),

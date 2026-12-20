@@ -454,9 +454,16 @@ failure or completion.
 A `Reply` has `itemId`, `runId`, `text`, `truncated` and `updatedAt`.
 Acceptance uses the IDs to identify the cached reply and its execution.
 `Links` can carry a web address, a native address and a resume command.
-Hosts choose where to open a session through `Links.executionDestination`.
-Without a destination, the task UI offers to copy `Links.command` and names
-the machine when more than one is configured. Both placements read links
+The UI offers Open in {harness} (native address first, then web) only on
+the harness's own machine: the viewer is on the Stage server's machine
+(platform `links.onServerMachine`: the desktop app on This machine, or a
+page at a loopback address) and the connection's machine is that one
+(`machineId` 1). A browser can't tell which worker it runs on, so a
+worker's sessions never offer it. A loopback tunnel to the server reads as
+its machine. Elsewhere the UI offers to copy `Links.command` and names
+the machine when more than one is configured. A session waiting on the user
+with neither, which Stage can't answer, reads "Answer in {harness} on
+{machine}". Both placements read links
 from the stored observation. An unconfirmed attempt can retain the reported
 command when that write fails. Acceptance and handoff retain their captured
 session link (web first, then native).
@@ -2026,7 +2033,7 @@ to run on that machine.
   runs.", "Needs a claude.ai login.", "Needs Claude Code 2.1.335 or later."
   with the platform's version). An omitted option takes
   the default on every launch path (agents, schedules, pins). The user
-  session action `openDesktop` ("Open in Claude Desktop", no declared
+  session action `openDesktop` ("Move session to Claude Desktop", no declared
   confirm; a session whose turn it would interrupt adds one, below) is
   declared only once ready. Elsewhere neither exists and `ValidateConfig`
   rejects `desktop`. The checks run where the adapter runs, a worker's own
@@ -2045,7 +2052,7 @@ to run on that machine.
   action can retry). The observation carries
   the fact `continueIn` ("Continue in": "Claude Desktop after this turn",
   "Moving to Claude Desktop", "Claude Desktop", or a warning "Couldn't
-  open in Claude Desktop: <reason>"). The automatic handoff never
+  move to Claude Desktop: <reason>"). The automatic handoff never
   interrupts a turn: it waits while a background turn runs or waits on a
   prompt Stage doesn't hold. **Park:** a first turn that stops on a
   prompt never ends, so when an observation shows a pending session
@@ -2066,7 +2073,7 @@ to run on that machine.
   moves once that turn ends (or the action moves it now, below); a
   session parks only once. A park whose turn hasn't ended after 2
   minutes becomes `failed-<uuid>` ("Claude didn't end its turn when
-  asked. Open in Claude Desktop now interrupts it."). Without a held
+  asked. Move session to Claude Desktop now interrupts it."). Without a held
   prompt (Stage restarted, an adopted or tracked session, hooks off) or
   in a terminal session nothing is parked. **The action** (one at a time
   per session, with the handoff and park) works on any listed Claude
@@ -2082,22 +2089,22 @@ to run on that machine.
   session moves to Claude Desktop when the turn ends."). **Move now:** on
   a background session that works, waits on a prompt Stage doesn't hold,
   or asked again after its park, it interrupts: the observation's action
-  state is available with `confirm` ("Claude is mid-turn. Opening it in
+  state is available with `confirm` ("Claude is mid-turn. Moving it to
   Claude Desktop stops the turn now, like Esc: the running tool call or
   open prompt is dropped. Reply in Claude Desktop to continue."), so
   Stage requires `Stage-Action-Confirmed` (and the adapter refuses
   `Invalid` without it). Confirmed, it runs `claude stop`, waits until the
   process is gone (as Send does), drops queued deliveries, runs `claude
   --desktop --resume <uuid>` and records `open-<uuid>` ("Interrupted the
-  turn and opened in Claude Desktop. Reply there to continue; Stage keeps
+  turn and moved the session to Claude Desktop. Reply there to continue; Stage keeps
   following it."). The session then reads `interrupted`, as after Stop;
   nothing can send "continue" into Desktop, so the user's reply there
   continues it. A failed stop moves and records nothing ("Couldn't stop
   the turn: …"). A failure after the stop leaves the session stopped and
   resumable: `failed-<uuid>` with the reason, the `claude attach` command
   kept, 409 `operation_unavailable` ("Stopped the turn, but Claude
-  Desktop didn't open: <reason>. The session is stopped; use Open in
-  Claude Desktop to try again."), and the retry, its turn now over, needs
+  Desktop didn't open: <reason>. The session is stopped; use Move
+  session to Claude Desktop to try again."), and the retry, its turn now over, needs
   no confirm. Once open, **Links** `command` is `claude
   --desktop --resume <uuid>`, and the observation reports send, steer and
   queue unavailable ("This session continues in Claude Desktop; reply

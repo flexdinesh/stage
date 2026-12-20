@@ -10,7 +10,7 @@ import { launchChoices } from "../../lib/capabilities.ts";
 import { splitToolbarActions } from "../../lib/connectionSetup.ts";
 import { agentRunView } from "../../lib/agentRun.ts";
 import { isRetired, retiredHint } from "../../lib/harnesses.ts";
-import { useSessionAction } from "../../lib/hostState.ts";
+import { useOnHarnessMachine, useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
 import { sessionDetails } from "../../lib/sessionDetails.ts";
 import { liveActivity } from "../../lib/sessionActivity.ts";
@@ -29,7 +29,7 @@ import { LaunchRecovery } from "../LaunchRecovery.tsx";
 import { useMarkNotificationGroupsRead } from "../Notifications.tsx";
 import { RequestsPanel } from "../Requests.tsx";
 import { MachineName, useConnectionMachines } from "../MachineLabel.tsx";
-import { SessionActionButton } from "../SessionAction.tsx";
+import { AnswerElsewhere, SessionActionButton } from "../SessionAction.tsx";
 import { SessionToolbarActions } from "../SessionToolbarActions.tsx";
 import { UsagePanel } from "../Usage.tsx";
 import { Alert, Button, EmptyState, ErrorText, MetaLine, Panel, PhoneActionBar, QueryState, RelTime, TextLink, buttonClass, cx, linkClass } from "../ui.tsx";
@@ -114,6 +114,7 @@ function discardedText(attempt: number): string {
 function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: number | undefined }) {
   const harnesses = useHarnesses();
   const resolveAction = useSessionAction();
+  const onHarnessMachine = useOnHarnessMachine();
   const draft = useSessionDraft();
   const activeSession = task.sessions.find((session) => session.current);
   const current = attempt === undefined || activeSession?.attempt === attempt;
@@ -133,7 +134,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const queueSession = { launchAttempt: task.launchAttempt, externalSessionId: task.externalSessionId };
   const state = current ? summary?.state || task.state : snapshot?.state || summary?.state;
   const links = current ? task.links ?? seen?.links : snapshot?.links ?? summary?.links;
-  const action = resolveAction({ ...(links === undefined ? {} : { links }), connectionActive });
+  const action = resolveAction({ ...(links === undefined ? {} : { links }), connectionActive, connectionId });
   const destination = action?.kind === "open" ? action.href : action?.kind === "resume" ? `#${SESSION_ACTIONS_ANCHOR}` : null;
   const waiting = current && task.state === "needs_input";
   const caps = useConnectionCapabilities(connectionId, recorded && connectionActive);
@@ -141,6 +142,8 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const scope = task.workspaceId ? { workspaceId: task.workspaceId } : undefined;
   const launchCaps = useConnectionCapabilities(task.connectionId, current, scope);
   const requests = useSessionRequests({ taskId: waiting && recorded && connectionActive ? task.id : null, connectionId, needsInput: waiting, agentRun: false });
+  // Stage lists nothing to answer and this device can't open the session: say where to.
+  const elsewhere = waiting && recorded && connectionActive && requests.ready && requests.error === null && requests.requests.length === 0 && action === null;
   const active = liveActivity(current, state ?? "");
   const activityOffered = recorded && connectionActive && operations?.activity?.available === true;
   const activity = useTaskActivity(task.id, current ? undefined : attempt, active, activityOffered, current ? summary?.attempt : undefined);
@@ -175,7 +178,8 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   }, [waiting, location]);
 
   const choices = current ? launchChoices(task.executionConfig, launchCaps.data) : [];
-  const configure = current && recorded && action === null && connectionActive && harnesses.descriptor(kind)?.webAddress === true;
+  // Only where Open would show: elsewhere an address changes nothing.
+  const configure = current && recorded && action === null && onHarnessMachine(connectionId) && connectionActive && harnesses.descriptor(kind)?.webAddress === true;
   const details = recorded ? sessionDetails({
     facts: current ? task.facts : snapshot?.facts,
     reported: current ? task.reported : snapshot?.reported,
@@ -254,6 +258,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
                   <>
                     <RequestsPanel key={task.launchAttempt} taskId={task.id} requests={requests.requests} target={harnessTarget(harness)} stateRevision={task.stateRevision} />
                     <ErrorText error={requests.error} />
+                    {elsewhere ? <Alert><AnswerElsewhere connectionId={connectionId} ink /></Alert> : null}
                   </>
                 ) : null}
                 <SessionComposer
