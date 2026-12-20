@@ -97,7 +97,7 @@ function pageOf(path: string): string {
 }
 
 /**
- * Where closing a stacked page leads: the nearest page behind that is not this one (its other tabs and filters are),
+ * Where Back on a stacked page leads: the nearest page behind that is not this one (its other tabs and filters are),
  * or, when that is unknown (a link opened it, a reload), the list it belongs to.
  */
 export function pageBehind(h: NavHistory): { delta: number | null; path: string; label: string } {

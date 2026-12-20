@@ -3,7 +3,6 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { useApi } from "../platform/context.tsx";
 import { keys, useProjects, useSnippets } from "../api/queries.ts";
 import type { CreateSnippetRequest, Project, Snippet } from "../api/types.ts";
-import { IconSnippets } from "../components/icons.tsx";
 import { ProjectCombobox } from "../components/ProjectSelect.tsx";
 import {
   Button,
@@ -76,7 +75,6 @@ export function SnippetsPage() {
     <>
       <PageHeader
         title="Snippets"
-        glyph={<IconSnippets />}
         meta={`${list.length} ${list.length === 1 ? "snippet" : "snippets"} · type / in a prompt to insert`}
         actions={
           <Button variant="primary" onClick={() => setEditing({ mode: "create" })}>

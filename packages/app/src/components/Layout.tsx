@@ -13,7 +13,7 @@ import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider } from "./NavHistory.tsx";
 import { NewTaskProvider, useNewTask } from "./NewTask.tsx";
 import { NotificationToasts, NotificationsBell, NotificationsDrawer, usePresence, usePushRefresh, useSystemNotificationSync } from "./Notifications.tsx";
-import { PhoneProjectRow, PhoneSheetFrame, PhoneStackHeader, PhoneStrip, PhoneTabs } from "./PhoneShell.tsx";
+import { PhoneProjectRow, PhoneSheetFrame, PhoneStackStrip, PhoneStrip, PhoneTabs } from "./PhoneShell.tsx";
 import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
@@ -230,9 +230,9 @@ function Shell() {
         <div className="absolute inset-y-0 left-[calc(var(--sidebar-width)-1px)] w-px bg-line" />
       </div>
 
-      <div className="min-w-0 pt-(--phone-top) lg:pt-[var(--edge-band)]">
+      <div className="min-w-0 pt-(--phone-strip) lg:pt-[var(--edge-band)]">
       {tabPage ? <PhoneStrip onSearch={() => setPalette(true)} onOpenInbox={openInbox} /> : null}
-      {tabPage && boot?.prerender !== true ? null : <PhoneStackHeader />}
+      {tabPage && boot?.prerender !== true ? null : <PhoneStackStrip />}
       <PhoneSheetFrame />
 
       <PullToReload key={location.key} contentRef={contentRef} />

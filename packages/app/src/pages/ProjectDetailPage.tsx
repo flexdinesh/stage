@@ -7,7 +7,7 @@ import { ProjectPlace } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
 import { isNotFound, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
 import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
-import { IconPencil, IconPlus, IconArchive, IconProject } from "../components/icons.tsx";
+import { IconPencil, IconPlus, IconArchive } from "../components/icons.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
 import { ScheduleRows } from "../components/ScheduleList.tsx";
 import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
@@ -60,7 +60,7 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
         </div>
       ) : null}
       <PageHeader
-        title={renaming ? <span className="lg:sr-only">{group.title}</span> : group.title}
+        title={renaming ? <span className="sr-only">{group.title}</span> : group.title}
         titleAction={renaming ? undefined : (
           <>
             <IconButton ref={pencil} small icon={IconPencil} label={`Rename ${group.title}`} title="Rename" onClick={() => setRenaming(true)} />
@@ -68,7 +68,6 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
           </>
         )}
         name={group.title}
-        glyph={<IconProject size={16} />}
         trail={[{ label: "Projects", to: "/projects" }, { label: `project ${group.id}` }]}
         meta={meta}
         actions={

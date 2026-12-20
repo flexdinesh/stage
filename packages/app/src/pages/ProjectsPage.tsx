@@ -10,7 +10,7 @@ import type { AddedWorkspace, Harness, ProjectGroup, Task } from "../api/types.t
 import { AddWorkspaceDrawer } from "../components/AddWorkspace.tsx";
 import { GroupMembershipDrawer, type MembershipAction } from "../components/GroupMembershipDrawer.tsx";
 import { HarnessFacts } from "../components/HarnessPresentation.tsx";
-import { IconPencil, IconPlus, IconProject } from "../components/icons.tsx";
+import { IconPencil, IconPlus } from "../components/icons.tsx";
 import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
 import { GroupSummary } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections, type WorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
@@ -284,7 +284,6 @@ export function ProjectsPage() {
     <>
       <PageHeader
         title="Projects"
-        glyph={<IconProject size={16} />}
         actions={
           <>
             <div className="flex flex-wrap items-center gap-2 max-lg:hidden">{filters}</div>

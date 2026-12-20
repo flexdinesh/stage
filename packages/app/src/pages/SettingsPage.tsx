@@ -1,4 +1,3 @@
-import { IconSettings } from "../components/icons.tsx";
 import { PreviousConnections, useTargetConnection } from "../components/ConnectionRows.tsx";
 import { useConnectionAvailability } from "../components/LaunchGate.tsx";
 import { connectionSettingsPath } from "../lib/connectionAvailability.ts";
@@ -329,7 +328,7 @@ function SettingsHeader({ tab }: { tab: SettingsTab }) {
   }));
   return (
     <>
-      <PageHeader title="Settings" glyph={<IconSettings />} name={`${settingsTabLabel(tab)} · Settings`} tabs={{ label: "Settings", items }} />
+      <PageHeader title="Settings" name={`${settingsTabLabel(tab)} · Settings`} tabs={{ label: "Settings", items }} />
       <TabNav label="Settings" items={items} className="mb-4 max-lg:hidden" />
     </>
   );

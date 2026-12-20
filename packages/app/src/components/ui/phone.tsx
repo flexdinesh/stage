@@ -1,4 +1,4 @@
-// What a stacked page (below 1024px, PhoneShell) adds to its sheet: the action bar under it and the menu in its header.
+// What a stacked page (below 1024px, PhoneShell) adds around its sheet: the action bar under it and the menu in its strip.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { IconMore } from "../icons.tsx";
@@ -42,13 +42,13 @@ export function PhoneActionBar({ className, children }: { className?: string; ch
 }
 
 /**
- * The page's other actions, behind a More button in the sheet's header (below 1024px only; laptop shows them in the
+ * The page's other actions, behind a More button in the strip (below 1024px only; laptop shows them in the
  * page). `children` gets the menu's close: rows are `PhoneMenuItem`s.
  */
 export function PhonePageMenu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="fixed top-(--phone-strip) right-14 z-[43] flex h-[3.25rem] items-center md:right-16 lg:hidden">
+    <div className="fixed top-0 right-[max(0.75rem,env(safe-area-inset-right))] z-[43] flex h-(--phone-strip) items-center pt-[var(--inset-top)] [--bg:var(--ground)] lg:hidden">
       <IconButton icon={IconMore} label={label} aria-haspopup="dialog" onClick={() => setOpen(true)} className="enabled:text-fg" />
       {open ? (
         <Drawer title={label} onClose={() => setOpen(false)}>

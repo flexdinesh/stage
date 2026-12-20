@@ -117,7 +117,6 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
     <SessionDraftProvider taskId={task.id}>
       <PageHeader
         title={task.title}
-        glyph={<IconTaskKind />}
         number={task.id}
         tabs={tabs}
         titleAction={<CopyLink subject={{ kind: "task", id: task.id }} />}
@@ -194,17 +193,17 @@ function StatePanelSkeleton({ className }: { className: string }) {
 export function TaskDetailSkeleton({ session }: { session: boolean }) {
   return (
     <Skeleton label="Loading task">
-      {/* Below 1024px the tabs lead, right under the sheet's header. */}
-      <div className="-mx-3 -mt-4 mb-4 flex h-11 items-center border-b border-line-strong md:-mx-5 md:-mt-6 lg:hidden">
-        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-10" /></span>
-        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-28" /></span>
-      </div>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-4 max-lg:mb-2 flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-2.5 py-0.5">
           <HeaderTitleSkeleton className="w-72" />
           <SkeletonBar className="h-3 w-36 lg:hidden" />
         </div>
         <SkeletonBar className="h-control-sm w-32 max-lg:hidden" />
+      </div>
+      {/* Below 1024px the tabs run under the title. */}
+      <div className="-mx-3 mb-4 flex h-11 items-center border-b border-line-strong md:-mx-5 lg:hidden">
+        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-10" /></span>
+        <span className="flex flex-1 justify-center"><SkeletonBar className="h-2.5 w-28" /></span>
       </div>
       <div className="flex flex-col gap-3.5">
         <div className="flex gap-0.5 max-lg:hidden">
