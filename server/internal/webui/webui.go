@@ -4,13 +4,16 @@ package webui
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
+	"fmt"
 	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/flexdinesh/stage/server/internal/appicon"
 )
@@ -53,7 +56,9 @@ func Handler(loadIcon func(context.Context) (appicon.Icon, error)) http.Handler 
 		if icon, err := loadIcon(r.Context()); err == nil {
 			page = withIdentity(index, icon)
 		}
-		_, _ = w.Write(page)
+		// Open apps recheck this page for a newer build (apps/web/src/platform/appUpdates.ts): an unchanged one is a 304.
+		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(page)))
+		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(page))
 	})
 }
 

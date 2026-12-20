@@ -125,6 +125,16 @@ export interface AppIdentity {
   iconDownloadUrl?(version: string): string;
 }
 
+/** Whether the server has a newer build of the app than this page runs. Reloading the page picks it up. */
+export interface AppUpdates {
+  /** A newer build is there and not dismissed. */
+  ready(): boolean;
+  /** Hides this build: `ready` stays false until a still newer one. */
+  dismiss(): void;
+  /** Looks for builds while subscribed, and runs `listener` when `ready` changes. Returns an unsubscribe. */
+  subscribe(listener: () => void): () => void;
+}
+
 /**
  * Preferences of the device itself, the same for every server, account and team: they carry no data of any. The
  * startup script reads them before the app runs (packages/app/boot/start.ts), so hosts store them under these names.
@@ -376,6 +386,8 @@ export interface Platform {
   attention: Attention;
   /** Host chrome that shows the server's app icon and name; absent where the host has none. */
   appIdentity?: AppIdentity;
+  /** Newer builds of the app; absent where the host ships the app itself (desktop). */
+  appUpdates?: AppUpdates;
   storage: PreferenceStorage;
   sessionLifecycle?: SessionLifecycle;
   /**

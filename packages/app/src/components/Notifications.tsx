@@ -57,6 +57,7 @@ import { AnswerElsewhere, ResumeCommand, SessionActionButton } from "./SessionAc
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NotifyAskCard } from "./NotifyAsk.tsx";
+import { UpdateReadyCard } from "./UpdateReady.tsx";
 import { launchProblem } from "../lib/launch.ts";
 import { canStart } from "../lib/tasks.ts";
 import { inboxRows, mergeInboxPages, newCount, notificationRequestsTask, silentSessions, type InboxFilter, type InboxRow } from "../lib/notification-inbox.ts";
@@ -356,6 +357,7 @@ export function NotificationToasts({ onOpenInbox }: { onOpenInbox: () => void })
         <Toast key={n.id} n={n} onDismiss={() => dismiss(n.id)} />
       ))}
       <NotifyAskCard />
+      <UpdateReadyCard />
     </div>
   );
 }

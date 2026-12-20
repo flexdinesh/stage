@@ -3,6 +3,7 @@ import { StageApp, createApi } from "@stage/app";
 import "@stage/app/index.css";
 import type { Platform } from "@stage/app/platform";
 import { createRoot } from "react-dom/client";
+import { browserAppUpdates } from "./platform/appUpdates.ts";
 import { browserAttention } from "./platform/attention.ts";
 import { browserClipboard } from "./platform/clipboard.ts";
 import { browserHistoryControls } from "./platform/historyControls.ts";
@@ -33,6 +34,7 @@ const platform: Platform = {
   notifications: webPushNotifications(createApi(transport), { apiFor: createApi }),
   attention,
   appIdentity: attention,
+  appUpdates: browserAppUpdates(),
   storage: browserStorage(),
   sessionLifecycle: browserSessionLifecycle(() => void clearPushSession()),
   hostHistoryControls: browserHistoryControls(),
