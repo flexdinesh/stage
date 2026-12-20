@@ -210,7 +210,7 @@ export function ScheduleRow({
             className={cx(rowLiftClass, "inline-flex items-center gap-1.5 font-mono text-meta text-muted tabular hover:text-fg")}
           >
             last #{s.lastTaskId}
-            <TaskStateBadge state={flag.state} />
+            <TaskStateBadge state={flag.state} current />
           </Link>
         )}
       </div>

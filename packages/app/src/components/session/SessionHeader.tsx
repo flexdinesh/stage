@@ -14,7 +14,7 @@ const STATE_TONE: Readonly<Record<string, ChipTone>> = {
 export const SESSION_ACTIONS_ANCHOR = "session-actions";
 
 export function SessionHeader({
-  task, kind, harness, attempt, state, reason, sessionId, sessionTitle, context, extra, actions, details = [],
+  task, kind, harness, attempt, state, live = false, reason, sessionId, sessionTitle, context, extra, actions, details = [],
 }: {
   task: TaskDetail;
   /** The shown attempt's harness (a past attempt may have run on another); null: no harness yet. */
@@ -22,6 +22,8 @@ export function SessionHeader({
   harness: string;
   attempt: number | undefined;
   state?: string | undefined;
+  /** The session is running now (`sessionLive`): the state's marker is live. */
+  live?: boolean;
   reason?: string | undefined;
   sessionId?: string | undefined;
   sessionTitle?: string | undefined;
@@ -46,7 +48,7 @@ export function SessionHeader({
         <div className="flex flex-col gap-2.5 px-3 py-row">
           {state || sessionId || extra ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              {state ? <Chip tone={STATE_TONE[state] ?? "plain"} dot>{state.replaceAll("_", " ")}</Chip> : null}
+              {state ? <Chip tone={STATE_TONE[state] ?? "plain"} dot live={live}>{state.replaceAll("_", " ")}</Chip> : null}
               {reason ? <Meta className="min-w-0 wrap-anywhere">{reason}</Meta> : null}
               {context}
               {sessionId ? (

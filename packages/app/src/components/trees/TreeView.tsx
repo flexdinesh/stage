@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { TreeDetail } from "../../api/types.ts";
 import { layoutLevels, memberProjectCount } from "../../lib/trees.ts";
-import { TreeNode } from "./TreeNode.tsx";
+import { TreeNode, nestedRowClass } from "./TreeNode.tsx";
 import { Skeleton, SkeletonBar, cx, rowClass } from "../ui.tsx";
 
 /**
@@ -15,15 +15,17 @@ const HEAD = ["L", "State", "Task", "Needs", "In state", ""];
 
 /**
  * The tree as a graph list: one ruled row per member in level order (roots first, each level ordered by its needs),
- * a stronger rule between levels.
+ * a stronger rule between levels. `nested`: it folds out under its tree's row, so narrow rows step in under that title.
  */
 export function TreeView({
   tree,
+  nested = false,
   selected,
   onSelect,
   onReview,
 }: {
   tree: TreeDetail;
+  nested?: boolean;
   selected: number | null;
   onSelect: (id: number) => void;
   /** A row's Review opened its Complete drawer (the tree view selects that row behind it). */
@@ -59,6 +61,7 @@ export function TreeView({
                 onSelect={onSelect}
                 onReview={onReview}
                 showProject={showProject}
+                nested={nested}
               />
             );
           }),
@@ -72,11 +75,11 @@ export function TreeView({
 const SKELETON_WIDTHS = ["w-1/3", "w-1/4", "w-2/5", "w-1/3", "w-1/4"];
 
 /** Loading placeholder: pulsing rows. */
-export function TreeViewSkeleton() {
+export function TreeViewSkeleton({ nested = false }: { nested?: boolean }) {
   return (
     <Skeleton label="Loading tree" className="@container/tree">
       {SKELETON_WIDTHS.map((w, i) => (
-        <div key={i} className={cx(rowClass, "flex h-[60px] items-center gap-3 @3xl/tree:h-[52px]")}>
+        <div key={i} className={cx(rowClass, "flex h-[60px] items-center gap-3 @3xl/tree:h-[52px]", nested && nestedRowClass)}>
           <SkeletonBar className="h-3 w-6" />
           <SkeletonBar className="h-4 w-20" />
           <SkeletonBar className={cx("h-3.5", w)} />

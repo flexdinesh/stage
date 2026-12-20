@@ -9,7 +9,7 @@ import { bandState, edgeState, GRAPH_MAX_ZOOM, graphLayout, graphMinZoom, inStat
 import { HarnessMark } from "../HarnessMark.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
-import { KindTitleLine } from "../KindMark.tsx";
+import { KindTitleLine, underKindClass } from "../KindMark.tsx";
 import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass, rowHoverClass } from "../ui.tsx";
 import { useNodeState } from "./TreeNode.tsx";
 import { useGraphZoom, type GraphZoom } from "./useGraphZoom.ts";
@@ -161,7 +161,7 @@ export function TreeGraph({
 }
 
 /**
- * One member box: specific state and elapsed time, then `#id` and title, then project and execution settings.
+ * One member box: specific state and elapsed time, then `#id` and title, then project and execution settings under the title.
  */
 function GraphNode({
   task,
@@ -216,7 +216,7 @@ function GraphNode({
           {task.title}
         </span>
       </KindTitleLine>
-      <span className="flex min-w-0 items-center gap-1 font-mono text-meta-sm" title={metadata}>
+      <span className={cx(underKindClass, "flex min-w-0 items-center gap-1 font-mono text-meta-sm")} title={metadata}>
         <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} link={false} title={false} className="min-w-[3ch]" />
         {separator}
         {task.harness === null ? <span className="truncate text-muted">{NO_HARNESS}</span> : (

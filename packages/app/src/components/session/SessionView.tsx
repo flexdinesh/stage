@@ -13,7 +13,7 @@ import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useOnHarnessMachine, useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
 import { sessionDetails } from "../../lib/sessionDetails.ts";
-import { liveActivity, planStepLive } from "../../lib/sessionActivity.ts";
+import { liveActivity, planStepLive, sessionLive } from "../../lib/sessionActivity.ts";
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
 import { SETTINGS_PATH } from "../../lib/settings.ts";
@@ -87,7 +87,7 @@ function PrivateSessionView({ task, attempt, current }: { task: TaskDetail; atte
   const discarded = current && task.session === null && task.runDiscardedAt !== null;
   return (
     <section aria-label={kind === null ? "Session" : `${harness} session`} className="flex min-w-0 flex-col gap-3.5">
-      <SessionHeader kind={kind} task={task} harness={harness} attempt={summary?.attempt ?? attempt} state={state} />
+      <SessionHeader kind={kind} task={task} harness={harness} attempt={summary?.attempt ?? attempt} state={state} live={sessionLive(current, state ?? "", false)} />
       {current || attempt === undefined ? null : <PastSessionBanner taskId={task.id} attempt={attempt} />}
       <PrivateSessionNotice taskId={task.id} text={discarded ? discardedText(task.launchAttempt) : null} />
     </section>
@@ -190,6 +190,8 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
   const launchDetails = current && !recorded;
   const side = usage != null || launchDetails;
 
+  const activityError = activity.error;
+  const offline = activity.fetchStatus === "paused" || (activityError instanceof ApiError && activityError.status === 503);
   const header = (
     <SessionHeader
       kind={kind}
@@ -197,6 +199,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       harness={harness}
       attempt={summary?.attempt ?? attempt}
       state={recorded || recovering ? state : undefined}
+      live={sessionLive(current, state ?? "", offline)}
       reason={snapshot?.stateReason ?? summary?.stateReason}
       sessionId={ref?.externalSessionId}
       sessionTitle={snapshot?.title ?? summary?.title ?? seen?.title}
@@ -229,8 +232,6 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
       ) : null}
     />
   );
-  const activityError = activity.error;
-  const offline = activity.fetchStatus === "paused" || (activityError instanceof ApiError && activityError.status === 503);
 
   return (
     <section aria-label={kind === null ? "Session" : `${harness} session`} className="flex min-w-0 flex-col gap-3.5">

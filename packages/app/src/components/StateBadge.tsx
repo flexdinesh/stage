@@ -1,6 +1,6 @@
 import type { NotificationEvent, TaskState } from "../api/types.ts";
 import { notificationEventLabel, notificationEventTone, type NotificationSubject } from "../lib/notification-events.ts";
-import { REVIEW_MEANING, statusTagTitle, type StatusChip } from "../lib/tasks.ts";
+import { REVIEW_MEANING, isLiveState, statusTagTitle, type StatusChip } from "../lib/tasks.ts";
 import { Chip, cx, type ChipTone } from "./ui.tsx";
 
 const TASK_TONES: Record<TaskState, ChipTone> = {
@@ -73,8 +73,9 @@ export const ReviewRequiredMark = ({ className }: { className?: string | undefin
   </span>
 );
 
-export const TaskStateBadge = ({ state, className }: { state: TaskState; className?: string | undefined }) => (
-  <Chip tone={TASK_TONES[state]} dot className={className}>
+/** An execution state's chip. `current`: the state it has now (a past one, in a timeline, never moves). */
+export const TaskStateBadge = ({ state, current = false, className }: { state: TaskState; current?: boolean; className?: string | undefined }) => (
+  <Chip tone={TASK_TONES[state]} dot live={current && isLiveState(state)} className={className}>
     {TASK_LABELS[state]}
   </Chip>
 );

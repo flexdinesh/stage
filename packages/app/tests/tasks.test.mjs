@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeApi } from "./fake-transport.mjs";
-import { TASK_STATUSES } from "../src/api/types.ts";
+import { TASK_STATES, TASK_STATUSES } from "../src/api/types.ts";
 import {
   canStart,
   canStop,
@@ -9,6 +9,7 @@ import {
   heldForReview,
   isFullyEditable,
   isLive,
+  isLiveState,
   isWaiting,
   notStarted,
   openStatus,
@@ -215,4 +216,6 @@ test("only running work (launching included) is live", () => {
   assert.equal(isLive(statusChip(task(1, { state: "launching", status: "running" }))), true);
   assert.equal(isLive(statusChip(task(1, { state: "done", status: "to_review" }))), false);
   assert.equal(isLive(statusChip(task(1, { state: "needs_input", status: "needs_input" }))), false);
+  // A bare execution state (a notification, a session link) agrees with the status.
+  assert.deepEqual(TASK_STATES.filter(isLiveState), ["launching", "running"]);
 });

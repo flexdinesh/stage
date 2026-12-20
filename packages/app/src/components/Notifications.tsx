@@ -723,7 +723,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
             ) : n.currentState === null ? (
               <Chip className="text-muted">unavailable</Chip>
             ) : (
-              <TaskStateBadge state={n.currentState} />
+              <TaskStateBadge state={n.currentState} current />
             )}
           </div>
         </div>

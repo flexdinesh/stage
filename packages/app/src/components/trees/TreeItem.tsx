@@ -6,7 +6,7 @@ import { ErrorText, Row } from "../ui.tsx";
 import { TreeRow } from "./TreeRow.tsx";
 import { TreeView, TreeViewSkeleton } from "./TreeView.tsx";
 
-/** A tree row (Trees view and Dashboard) whose task count expands its members in level order. */
+/** A tree row (Trees view and Dashboard) whose task count expands its members in level order, nested under it while the list is narrow. */
 export function TreeItem({ tree }: { tree: TreeSummary }) {
   const [open, setOpen] = useState(false);
   const membersId = useId();
@@ -26,13 +26,13 @@ function TreeMembers({ id }: { id: number }) {
   return (
     <div className="border-t border-line bg-bg">
       {tree.isPending ? (
-        <TreeViewSkeleton />
+        <TreeViewSkeleton nested />
       ) : tree.error !== null || tree.data === undefined ? (
         <div className="p-3">
           <ErrorText error={tree.error} />
         </div>
       ) : (
-        <TreeView tree={tree.data} selected={null} onSelect={(task) => void navigate(`/tasks/${task}`)} />
+        <TreeView nested tree={tree.data} selected={null} onSelect={(task) => void navigate(`/tasks/${task}`)} />
       )}
     </div>
   );

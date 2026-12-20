@@ -8,7 +8,7 @@ import { dateTime, duration } from "../../lib/format.ts";
 import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
-import { KindTitleLine } from "../KindMark.tsx";
+import { KindTitleLine, underKindClass } from "../KindMark.tsx";
 import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
@@ -203,6 +203,9 @@ function NodeAnswer({ task, interact, className }: { task: Task; interact: boole
   );
 }
 
+/** A narrow row under its tree's row: the 12px row padding and the 22px indent, so its kind mark sits under the tree's title. */
+export const nestedRowClass = "@max-3xl/tree:pl-8.5";
+
 /**
  * One member as a graph list row: level (first row of a level only; wide list), state chips (stacked), `#id` and title
  * with project and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. The
@@ -222,6 +225,7 @@ export function TreeNode({
   onSelect,
   onReview,
   showProject = true,
+  nested = false,
 }: {
   task: Task;
   byId: ReadonlyMap<number, Task>;
@@ -236,6 +240,8 @@ export function TreeNode({
   onReview?: ((id: number) => void) | undefined;
   /** Narrow rows name the project (a tree with members in several projects); wide rows always do. */
   showProject?: boolean;
+  /** Under its tree's row in a list (see TreeView). */
+  nested?: boolean;
 }) {
   const { pending, failed } = pendingNeeds(task, byId);
   const state = useNodeState(task);
@@ -263,6 +269,7 @@ export function TreeNode({
         endsLevel ? "border-line-strong" : "border-line",
         rowHoverClass,
         needEdgeClass(task.state === "needs_input"),
+        nested && nestedRowClass,
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
     >
@@ -282,11 +289,11 @@ export function TreeNode({
           </TextLink>
         </KindTitleLine>
         {/*
-          Narrow: indented under the title, past the kind mark. One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
+          One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
           width: WebKit keeps a subgrid row's old height when the side panel narrows the list, so a line that wrapped
           there spilled past the row.
         */}
-        <span className="block min-w-0 truncate font-mono text-meta text-fg @max-3xl/tree:pl-5.5">
+        <span className={cx(underKindClass, "block min-w-0 truncate font-mono text-meta text-fg")}>
           <span className="tabular @3xl/tree:hidden">
             <span title={whenTitle} className={rowTipClass}>
               <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
@@ -315,8 +322,8 @@ export function TreeNode({
           </span>
           <TaskRunTarget task={task} className={rowTipClass} />
         </span>
-        <AgentRunLine task={task} className={cx(rowLiftClass, "*:truncate @max-3xl/tree:hidden")} />
-        <OutcomeProvenance line={provenance} className={cx(rowTipClass, "truncate @max-3xl/tree:pl-5.5")} />
+        <AgentRunLine task={task} className={cx(rowLiftClass, underKindClass, "*:truncate @max-3xl/tree:hidden")} />
+        <OutcomeProvenance line={provenance} className={cx(rowTipClass, underKindClass, "truncate")} />
       </span>
       <Meta className={cx(task.needs.length === 0 ? undefined : rowTipClass, "tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2")} {...needsTitle}>
         {task.needs.length === 0 ? "root" : <NeedIds needs={task.needs} failed={failed} />}
@@ -331,7 +338,7 @@ export function TreeNode({
       <span className="flex shrink-0 justify-end @3xl/tree:pr-3 @3xl/tree:pl-2">
         <NodeAction task={task} pending={pending} reasonOnPhone={false} onReview={onReview === undefined ? undefined : () => onReview(task.id)} />
       </span>
-      {startReason === null ? null : <Hint className="mt-1 basis-full pl-5.5 md:hidden @3xl/tree:hidden">{startReason}</Hint>}
+      {startReason === null ? null : <Hint className={cx(underKindClass, "mt-1 basis-full md:hidden @3xl/tree:hidden")}>{startReason}</Hint>}
     </li>
   );
 }
