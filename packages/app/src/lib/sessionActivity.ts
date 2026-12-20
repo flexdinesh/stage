@@ -28,6 +28,9 @@ export function activityView(activity: Activity) {
   };
 }
 
+/** Whether the session is running now, an unconfirmed launch included: a past attempt or an offline read says nothing about now. */
+export const sessionLive = (current: boolean, state: string, offline: boolean): boolean => current && !offline && (state === "running" || state === "launching");
+
 /** Whether the plan's current step is being worked on now: a session waiting on the user, ended or offline holds it still. */
 export const planStepLive = (current: boolean, state: string, offline: boolean): boolean => current && state === "running" && !offline;
 

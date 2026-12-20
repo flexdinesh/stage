@@ -23,9 +23,12 @@ export function KindMark({ kind, className }: { kind: "tree" | "task"; className
   );
 }
 
+/** Indents a line under a `KindTitleLine` past the kind mark (16px and its 6px gap), so it starts where the title block does. */
+export const underKindClass = "pl-5.5";
+
 /**
  * A row's line one: the kind mark in a leading slot one title line tall (`h-lh`), centered on the title's first line,
- * then the title block beside it, so a wrapped title hangs past the mark. `className` goes on the title block. Spans
+ * then the title block beside it, so a wrapped title hangs past the mark (lines under it take `underKindClass`). `className` goes on the title block. Spans
  * throughout (flex blockifies them), so it can sit inside a button or link, as on tree graph nodes.
  */
 export function KindTitleLine({ kind, className, children }: { kind: "tree" | "task"; className?: string; children: ReactNode }) {

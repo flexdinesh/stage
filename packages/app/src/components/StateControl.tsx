@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useHarnesses } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
 import { stateMoves, stateSummary, type StateMove } from "../lib/completion.ts";
-import { outcomeProvenance, statusChip } from "../lib/tasks.ts";
+import { isLive, outcomeProvenance, statusChip } from "../lib/tasks.ts";
 import { AgentRunLine, ReportDoneDrawer } from "./AgentRun.tsx";
 import { CloseTaskDrawer, ReopenClosedDrawer } from "./CloseTask.tsx";
 import { CompletionDrawer } from "./Completion.tsx";
@@ -22,7 +22,8 @@ import { reportPrefill } from "../lib/liveAccess.ts";
 export function StateControl({ task, action, reply, small = false }: { task: Task; action?: ReactNode; reply?: string | undefined; small?: boolean }) {
   const [confirming, setConfirming] = useState<StateMove | null>(null);
   const { descriptor } = useHarnesses();
-  const current = statusChipView(statusChip(task));
+  const chip = statusChip(task);
+  const current = statusChipView(chip);
   const moves = stateMoves(task);
   const close = () => setConfirming(null);
   const teams = useActiveTeam() !== null;
@@ -35,7 +36,7 @@ export function StateControl({ task, action, reply, small = false }: { task: Tas
         value="current"
         onChange={(value) => setConfirming(moves.find((move) => move.kind === value) ?? null)}
         className="w-full font-mono"
-        leading={<Marker tone={current.tone} />}
+        leading={<Marker tone={current.tone} live={isLive(chip)} />}
         options={[
           { value: "current", label: current.label },
           ...moves.map((move) => ({ value: move.kind, label: statusChipView(move.to).label, tag: move.detail, disabled: move.disabled })),

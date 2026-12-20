@@ -57,6 +57,9 @@ export const notStarted = (c: StatusChip): boolean => c === "backlog";
 /** Running includes unconfirmed launches and agent claims. Other uses of the run tone stay still. */
 export const isLive = (c: StatusChip): boolean => c === "running";
 
+/** `isLive` for an execution state, where no status is at hand (a notification, a session link). */
+export const isLiveState = (s: TaskState): boolean => s === "running" || s === "launching";
+
 /** The status an open (neither completed nor closed) task has, as the server derives it from its execution state. */
 export function openStatus(t: Pick<Task, "state">): TaskStatus {
   switch (t.state) {

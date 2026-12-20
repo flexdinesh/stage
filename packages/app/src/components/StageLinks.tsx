@@ -19,6 +19,7 @@ import {
   type StageLink,
   type StageRef,
 } from "../lib/refs.ts";
+import { isLive, isLiveState } from "../lib/tasks.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { IconChainLink, IconCheck } from "./icons.tsx";
 import { statusChipView, taskStateLabel, taskStateTone } from "./StateBadge.tsx";
@@ -108,15 +109,15 @@ export function RowCopyLink({ subject, className }: { subject: LinkSubject; clas
 
 // ---- Chips ----
 
-/** A chip's view: `tag` is the mono #id (or "session"), `name` heads the tooltip. */
-type Resolved = { name: string; tag: string; title: string; state: string; tone: ChipTone; href: string | null };
+/** A chip's view: `tag` is the mono #id (or "session"), `name` heads the tooltip, `live` is work running now. */
+type Resolved = { name: string; tag: string; title: string; state: string; tone: ChipTone; live?: boolean; href: string | null };
 
 const TREE_TONES: Record<TreeStatus, ChipTone> = { open: "plain", completed: "ok", closed: "idle" };
 
 /** A task chip reads its status (the seven chips). */
-function taskChip(status: TaskStatus): Pick<Resolved, "state" | "tone"> {
+function taskChip(status: TaskStatus): Pick<Resolved, "state" | "tone" | "live"> {
   const v = statusChipView(status);
-  return { state: v.label, tone: v.tone };
+  return { state: v.label, tone: v.tone, live: isLive(status) };
 }
 
 function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } {
@@ -211,6 +212,8 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
                 title: readable ? t.sessionTitle || ref.id : `Task #${t.taskId}`,
                 state: t.state === undefined ? "session" : taskStateLabel(t.state),
                 tone: t.state === undefined ? "idle" : taskStateTone(t.state),
+                // `attempt` names a past one, whose last state says nothing about now.
+                live: t.attempt === undefined && t.state !== undefined && isLiveState(t.state),
                 href: t.taskId === null ? destination({ links: t.links, connectionId: t.session?.connectionId ?? null }) : sessionRefPath({ taskId: t.taskId, attempt: t.attempt, readable: t.readable }, teams),
               },
         failed: session.isError,
@@ -236,7 +239,7 @@ export function RefChip({ stageRef, text, href }: { stageRef: StageRef; text: st
       title={`${data.name}: ${data.title} (${data.state})`}
       className="mx-px inline-flex max-w-full items-center gap-1.5 rounded-mark border border-line-strong bg-surface px-1.5 align-middle font-sans text-small leading-[18px] font-medium whitespace-nowrap text-fg no-underline transition-colors duration-150 hover:bg-panel"
     >
-      <Marker tone={data.tone} size="md" />
+      <Marker tone={data.tone} size="md" live={data.live === true} />
       <Meta className="font-normal tabular">{data.tag}</Meta>
       <span className="max-w-[36ch] min-w-0 truncate">{data.title}</span>
       <span className="sr-only">, {data.state}</span>

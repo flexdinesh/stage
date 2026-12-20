@@ -13,7 +13,7 @@ import { useActiveTeam } from "../access/SessionContext.ts";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
 import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "../ui.tsx";
-import { KindTitleLine } from "../KindMark.tsx";
+import { KindTitleLine, underKindClass } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
 import { TreeRunTarget, treeHasTargets } from "../RunTarget.tsx";
@@ -26,7 +26,7 @@ const NO_MEMBER_PROJECTS = "No member projects";
  */
 function TreeWhenLine({ tree, meta, privateMark }: { tree: TreeSummary; meta: string[]; privateMark: string | null }) {
   return (
-    <MetaLine className="mt-0.5 tabular max-md:hidden">
+    <MetaLine className={cx(underKindClass, "mt-0.5 tabular max-md:hidden")}>
       <span title={`Last activity ${dateTime(tree.lastActivityAt)}`} className={cx(rowTipClass, "text-fg")}>
         active {relativeTime(tree.lastActivityAt)}
       </span>
@@ -40,7 +40,8 @@ function TreeWhenLine({ tree, meta, privateMark }: { tree: TreeSummary; meta: st
 /**
  * Tree row grid, shared with its skeleton. Laptop takes the shared row columns (`ROW_STATE_COLUMNS`): title block from
  * the row edge, the state bar with counts, the action; the transparent 2px edge keeps titles on the task rows' axis.
- * Phone: title and meta beside the action, followed by the thin state bar and wrapping counts across the row.
+ * Phone: title and meta beside the action, followed by the thin state bar and wrapping counts. Every line under the
+ * title starts past the kind mark (`underKindClass`), the phone's bar and counts too.
  */
 const TREE_ROW_GRID = cx(
   "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2",
@@ -60,10 +61,10 @@ export function TreeRowsSkeleton({ count = 3 }: { count?: number }) {
             <div className={TREE_ROW_GRID}>
               <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
                 <SkeletonBar className={cx("h-4 max-w-full", TREE_TITLE_WIDTHS[i % TREE_TITLE_WIDTHS.length])} />
-                <SkeletonBar className="h-3 w-28 max-md:w-56 max-md:max-w-full" />
-                <SkeletonBar className="h-3 w-64 max-w-full max-md:hidden" />
+                <SkeletonBar className="ml-5.5 h-3 w-28 max-md:w-56 max-md:max-w-[calc(100%-1.375rem)]" />
+                <SkeletonBar className="ml-5.5 h-3 w-64 max-w-[calc(100%-1.375rem)] max-md:hidden" />
               </div>
-              <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
+              <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 max-md:pl-5.5 md:order-none md:col-span-1">
                 <SkeletonBar className="h-2 w-full max-md:h-1" />
                 <SkeletonBar className="h-3 w-56 max-w-full" />
               </div>
@@ -120,7 +121,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         // Starts with the visible text (label in name); aria-expanded says shown or hidden.
         aria-label={`${memberCount} in ${tree.title}`}
         // Inline in the meta line; the hit area reaches past the text without growing the row.
-        className={cx(rowLiftClass, "align-bottom transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2")}
+        className={cx(rowLiftClass, "align-bottom max-md:gap-1 transition-colors duration-150 hover:text-fg before:absolute before:-inset-x-1 before:-inset-y-2")}
       >
         {memberCount}
       </DisclosureButton>
@@ -147,7 +148,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </span>
           )}
         </KindTitleLine>
-        <MetaLine className="text-fg tabular [overflow-wrap:anywhere] md:hidden">
+        <MetaLine className={cx(underKindClass, "text-fg tabular [overflow-wrap:anywhere] md:hidden")}>
           <span>
             {/* Private leads the project, as on a phone task row: the project is what gives way. */}
             {privateMark === null ? null : (
@@ -174,7 +175,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
             </span>
           ) : nextStep}
         </MetaLine>
-        <p className="mt-0.5 flex min-w-0 items-center font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden">
+        <p className={cx(underKindClass, "mt-0.5 flex min-w-0 items-center font-mono text-meta text-fg [overflow-wrap:anywhere] max-md:hidden")}>
           {projects.length === 0 ? <span className="min-w-0">{NO_MEMBER_PROJECTS}</span> : <ProjectLabel projects={projects} wrap linkClassName={rowLiftClass} className="min-w-0" />}
           {targets === null && marks.length === 0 && machines.length === 0 ? null : <span aria-hidden className="shrink-0 whitespace-pre text-muted">{" · "}</span>}
           {targets === null ? (
@@ -190,7 +191,7 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
         <TreeWhenLine tree={tree} meta={meta} privateMark={privateMark} />
       </div>
 
-      <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 md:order-none md:col-span-1">
+      <div className="order-3 col-span-2 flex min-w-0 flex-col gap-1.5 max-md:pl-5.5 md:order-none md:col-span-1">
         <TreeStateBar rollup={rollup} thinOnPhone className={rowTipClass} />
         <CompactTreeCounts counts={tree.counts} total={countToggle} />
         {nextStep !== null || tree.counts.closed > 0 ? (
@@ -225,10 +226,10 @@ export function TreeRow({ tree, tasks }: { tree: TreeSummary; tasks?: { open: bo
       </div>
 
       {/* Phone: why Start ready is disabled, under the bar so the reason never squeezes the title. */}
-      {!closed && next.kind === "start" && startBlock !== null && !checking ? <Hint className="order-4 col-span-2 md:hidden"><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
+      {!closed && next.kind === "start" && startBlock !== null && !checking ? <Hint className={cx(underKindClass, "order-4 col-span-2 md:hidden")}><MachineText text={startBlock} machine={startBlockMachine} /></Hint> : null}
 
       {error === null ? null : (
-        <InlineError truncate className={cx(rowTipClass, "order-4 col-span-2 md:col-span-3")}>
+        <InlineError truncate className={cx(rowTipClass, underKindClass, "order-4 col-span-2 md:col-span-3")}>
           {error}
         </InlineError>
       )}
