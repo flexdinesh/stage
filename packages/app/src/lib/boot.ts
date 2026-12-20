@@ -63,7 +63,7 @@ export function bootPage(pathname: string): BootPage | null {
   }
 }
 
-/** The phone chrome a path shows: a tab page's own strip title, or `other` for a stacked page's header. Tab pages share `strip:tabs`. */
+/** The phone chrome a path shows: a tab page's own strip title, or `other` for a stacked page's. Tab pages share `strip:tabs`. */
 export type BootStrip = `strip:${string}`;
 
 export function bootStrip(pathname: string): BootStrip {

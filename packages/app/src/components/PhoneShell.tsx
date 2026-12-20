@@ -1,10 +1,10 @@
 // The phone shell (below 1024px): the page as a sheet on Ground. A tab page has a top
-// strip, a project row and the bottom tabs; any other page stacks over the one it came from, with its own header.
+// strip, a project row and the bottom tabs; any other page stacks over the one it came from, its strip leading back there.
 import type { ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { bootNav } from "../lib/boot.ts";
 import { totalLoad } from "../lib/scope.ts";
-import { IconChevronDown, IconClose, IconDashboard, IconFilter, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconClose, IconDashboard, IconFilter, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
 import { usePageBehind } from "./NavHistory.tsx";
 import { useNewTask } from "./NewTask.tsx";
 import { NotificationsBell } from "./Notifications.tsx";
@@ -34,25 +34,20 @@ const tabTitle = (tab: (typeof TABS)[number]) => (
   </>
 );
 
-/**
- * A stacked page's chrome: a sliver of the page behind with its name, and the sheet's header bar, which ends in Close.
- * The page lays its own title (`PageHeader`) and menu (`PhonePageMenu`) over the bar.
- */
-export function PhoneStackHeader() {
-  const { label, close } = usePageBehind();
+/** The strips' shared frame. Fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur. */
+const STRIP = "fixed inset-x-0 top-0 z-[42] flex h-(--phone-strip) items-center bg-ground pt-[var(--inset-top)] [--bg:var(--ground)] lg:hidden";
+
+/** The strip above a stacked page's sheet: back to the page behind, by its name. The page lays its menu (`PhonePageMenu`) over the right end. */
+export function PhoneStackStrip() {
+  const { label, back } = usePageBehind();
   const boot = useBoot();
   return (
-    <div {...bootVariant(boot, "strip:other")} className="lg:hidden">
-      <div className="fixed inset-x-0 top-0 z-[42] h-(--phone-strip) bg-ground">
-        {/* Closes like the button below, for a tap on the page it shows. */}
-        <div aria-hidden onClick={close} className="absolute inset-x-4 top-[var(--inset-top)] bottom-0 truncate rounded-t-panel border border-b-0 border-line-strong bg-bg px-3.5 pt-1.5 text-small text-muted">
-          {boot === null ? label : null}
-        </div>
-      </div>
-      <div className="fixed inset-x-1 top-(--phone-strip) z-[42] flex h-[3.25rem] items-center justify-end rounded-t-sheet border border-b-line border-line-strong bg-bg pr-2 md:pr-4">
-        <IconButton label={`Close, back to ${label}`} title="Close" icon={IconClose} onClick={close} className="enabled:text-fg" />
-      </div>
-    </div>
+    <header {...bootVariant(boot, "strip:other")} className={cx(STRIP, "pr-16 pl-[max(0.5rem,env(safe-area-inset-left))]")}>
+      <button type="button" onClick={back} aria-label={`Back to ${label}`} className="flex h-11 min-w-11 items-center gap-1 rounded-control pr-3 pl-1 text-ui font-medium">
+        <IconBack size={20} />
+        <span className="min-w-0 truncate">{boot === null ? label : null}</span>
+      </button>
+    </header>
   );
 }
 
@@ -65,8 +60,7 @@ export function PhoneStrip({ onSearch, onOpenInbox }: { onSearch: () => void; on
   const tab = TABS.find((t) => t.to === bootNav(pathname)) ?? TABS[0];
   const schedules = tab.to === "/schedules";
   return (
-    // Fixed, not sticky (iOS WebKit can rasterize a sticky bar blurry after a PWA reload); --inset-top clears the iOS 26 PWA edge blur.
-    <header {...bootVariant(boot, "strip:tabs")} className="fixed inset-x-0 top-0 z-[42] flex h-(--phone-strip) items-center gap-2 bg-ground pt-[var(--inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] [--bg:var(--ground)] lg:hidden">
+    <header {...bootVariant(boot, "strip:tabs")} className={cx(STRIP, "gap-2 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]")}>
       {boot?.prerender === true ? (
         TABS.map((t) => <span key={t.to} {...bootVariant(boot, `strip:${t.to}`)} className={STRIP_TITLE}>{tabTitle(t)}</span>)
       ) : <span aria-hidden className={STRIP_TITLE}>{tabTitle(tab)}</span>}
@@ -97,7 +91,7 @@ export function PhoneSheetFrame() {
   );
 }
 
-/** First row of every tab page: the project the page shows, opening the Projects sheet. Filtered, it turns Ink and clears. */
+/** First row of every tab page: the project the page shows and the switcher glyph, opening the Projects sheet. Filtered, it turns Ink and clears. */
 export function PhoneProjectRow({ onOpen }: { onOpen: () => void }) {
   const scope = useScope();
   const boot = useBoot();
@@ -115,14 +109,14 @@ export function PhoneProjectRow({ onOpen }: { onOpen: () => void }) {
       {filtered === null ? row(
         <>
           <IconFolder size={16} />
-          <span className="min-w-0 flex-1 truncate">
+          <span className="min-w-0 truncate">
             {loading || boot?.prerender === true ? (
               <span {...bootVariant(boot, "scoped")}><SkeletonReveal><SkeletonBar className="h-3 w-24" /></SkeletonReveal></span>
             ) : null}
             {loading ? null : <span {...bootVariant(boot, "all")}>All projects</span>}
           </span>
+          <span className="text-muted"><IconSwitch /></span>
           <LoadCount load={totalLoad(loads.values())} />
-          <span className="text-muted"><IconChevronDown /></span>
         </>,
       ) : (
         <>
@@ -131,6 +125,7 @@ export function PhoneProjectRow({ onOpen }: { onOpen: () => void }) {
               <IconFilter size={16} />
               <span className="min-w-0 truncate">{filtered.title}</span>
               <span className="shrink-0 font-normal">only</span>
+              <IconSwitch />
             </>,
           )}
           <button type="button" aria-label="Show all projects" onClick={() => scope.setProjectId(null)} className="flex w-12 shrink-0 items-center justify-center focus-visible:-outline-offset-2 focus-visible:outline-on-accent">

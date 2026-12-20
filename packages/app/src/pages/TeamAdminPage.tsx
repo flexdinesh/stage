@@ -3,7 +3,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import type { TeamMember, TeamMembership, TeamRole } from "../api/types.ts";
-import { IconAdmin } from "../components/icons.tsx";
 import { AccessUnavailable, FocusedNotice, LoadMore, PAGE_SIZE, TeamInviteRow, issuedInvite, nextPage } from "../components/access/AdminParts.tsx";
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
@@ -33,7 +32,7 @@ function TeamAdmin({ title, children }: { title: string; children: (team: TeamMe
   }
   return (
     <>
-      <PageHeader title="Team" glyph={<IconAdmin />} tabs={{ label: "Team", items: TEAM_TABS }} name={`${title} · ${active.team.name}`} subtitle={active.team.name} />
+      <PageHeader title="Team" tabs={{ label: "Team", items: TEAM_TABS }} name={`${title} · ${active.team.name}`} subtitle={active.team.name} />
       <TabNav label="Team" items={TEAM_TABS} className="mb-4 max-lg:hidden" />
       {/* Keyed by the entered team: nothing of a previous team's view, its issued links or pending changes survives. */}
       <div key={active.generation} className="flex max-w-[880px] flex-col gap-3.5">{children(active.team)}</div>

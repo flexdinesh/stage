@@ -80,13 +80,13 @@ function useNavHistory(): NavHistoryValue {
   return value;
 }
 
-/** The page a stacked page lies on, and closing to it. */
-export function usePageBehind(): { label: string; close: () => void } {
+/** The page a stacked page lies on, and going back to it. */
+export function usePageBehind(): { label: string; back: () => void } {
   const { behind, go } = useNavHistory();
   const navigate = useNavigate();
   const { delta, path, label } = behind;
   // A page opened by its own link leaves no entry that would open it again.
-  return { label, close: () => (delta === null ? void navigate(path, { replace: true }) : go(delta)) };
+  return { label, back: () => (delta === null ? void navigate(path, { replace: true }) : go(delta)) };
 }
 
 const LONG_PRESS_MS = 500;

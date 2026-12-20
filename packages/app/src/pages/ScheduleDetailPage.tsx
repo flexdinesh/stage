@@ -9,7 +9,7 @@ import { CopyLink, RefText, CopyLinkItem } from "../components/StageLinks.tsx";
 import { ActorLabel } from "../components/ActorLabel.tsx";
 import { HarnessConnectionState, NoHarness } from "../components/ConnectionState.tsx";
 import { ConnectionLabel } from "../components/HarnessMark.tsx";
-import { IconProject, IconPencil, IconSchedules, IconTrash } from "../components/icons.tsx";
+import { IconProject, IconPencil, IconTrash } from "../components/icons.tsx";
 import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { useConnectionMachines } from "../components/MachineLabel.tsx";
 import { BlockedReason } from "../components/LaunchGate.tsx";
@@ -99,7 +99,6 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
     <div>
       <PageHeader
         title={s.title}
-        glyph={<IconSchedules />}
         trail={[{ label: s.projectTitle, to: `/projects/${s.projectId}`, icon: <IconProject /> }, { label: `schedule ${s.id}` }]}
         meta={`${cronSummary(s.cron)} · ${s.tz}${s.runBy === "agent" ? " · run by agent" : ""}${privateWord(s, teams) === null ? "" : " · private"}`}
         titleAction={<CopyLink subject={{ kind: "schedule", id: s.id }} />}

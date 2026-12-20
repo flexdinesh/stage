@@ -314,9 +314,8 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         </div>
       ) : null}
       <PageHeader
-        title={renaming ? <span className="lg:sr-only">{tree.title}</span> : tree.title}
+        title={renaming ? <span className="sr-only">{tree.title}</span> : tree.title}
         name={tree.title}
-        glyph={<IconTree />}
         trail={[projectStep(tree), { label: `tree ${tree.id}`, icon: <IconTree size={12} /> }]}
         {...(privateMark === null ? {} : { meta: <span title={PRIVATE_TITLE}>{privateMark}</span> })}
         titleAction={
@@ -346,7 +345,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
       </PhonePageMenu>
       {outcome === null && tree.archivedAt === null ? null : <div className="-mt-1 mb-3 flex flex-wrap gap-1.5 lg:hidden">{flags}</div>}
       {/* The opaque full-size strip covers the sticky copy until it scrolls away. Both keep their natural heights. */}
-      <div aria-hidden className="sticky top-(--phone-top) z-10 h-0 lg:top-[var(--edge-band)]">
+      <div aria-hidden className="sticky top-(--phone-strip) z-10 h-0 lg:top-[var(--edge-band)]">
         <div className="border-b border-line-strong bg-bg py-2"><CompactTreeCounts counts={progress.counts} /></div>
       </div>
       <div className="relative z-[11] bg-bg">

@@ -2,20 +2,19 @@
 // names) in place, bars for the rest. A detail page shows the same skeleton while its record loads.
 import type { ReactNode } from "react";
 import { settingsTabLabel, settingsTabs, type SettingsTab } from "../lib/settings.ts";
-import { IconSettings, IconSnippets } from "./icons.tsx";
 import { useSharedAccount } from "./access/SessionContext.ts";
 import { TreeCountStrip } from "./trees/TreeCounts.tsx";
 import { TreeViewSkeleton } from "./trees/TreeView.tsx";
-import { PageHeader, Panel, SHEET_TITLE, Skeleton, SkeletonBar, SkeletonLine, SkeletonReveal, SkeletonRows, TabNav, cx, type TabNavItem } from "./ui.tsx";
+import { PageHeader, Panel, Skeleton, SkeletonBar, SkeletonLine, SkeletonReveal, SkeletonRows, TabNav, cx, type TabNavItem } from "./ui.tsx";
 
 /** Ruled rows under a title bar: a panel whose name is not known yet. */
 const RowsPanel = ({ rows }: { rows?: number }) => (
   <Panel flush title={<SkeletonLine onPanel className="w-28" />}><SkeletonRows {...(rows === undefined ? {} : { rows })} /></Panel>
 );
 
-/** A record's title while it loads: in the sheet's header below 1024px, like `PageHeader`'s. */
+/** A record's title while it loads. */
 export const HeaderTitleSkeleton = ({ className }: { className: string }) => (
-  <div className={SHEET_TITLE}><SkeletonBar className={cx("h-7 max-w-full max-lg:h-4", className)} /></div>
+  <SkeletonBar className={cx("h-7 max-w-full", className)} />
 );
 
 const TITLE_BARS = (
@@ -68,7 +67,7 @@ export function ScheduleSkeleton() {
 
 export function SettingsSkeleton({ tab }: { tab: SettingsTab }) {
   const items = settingsTabs(useSharedAccount() !== null || tab === "account").map((t) => ({ to: t.to, label: t.label, end: t.tab === "general" }));
-  return <TabbedSkeleton title="Settings" glyph={<IconSettings />} name={`${settingsTabLabel(tab)} · Settings`} tabs={items} {...(tab === "connections" ? { width: "", toolbar: CONNECTIONS_TOOLBAR } : { width: "max-w-[720px]" })} />;
+  return <TabbedSkeleton title="Settings" name={`${settingsTabLabel(tab)} · Settings`} tabs={items} {...(tab === "connections" ? { width: "", toolbar: CONNECTIONS_TOOLBAR } : { width: "max-w-[720px]" })} />;
 }
 
 /** Connections' summary and actions, under the tabs. */
@@ -83,10 +82,10 @@ const CONNECTIONS_TOOLBAR = (
 );
 
 /** A page of one area: its title and tab bar over loading panels. Without `tabs`, a bar holds theirs. `toolbar` leads the panels. */
-export function TabbedSkeleton({ title, name, tabs, toolbar, glyph, width = "max-w-[880px]" }: { title: string; glyph?: ReactNode; name?: string; tabs?: readonly TabNavItem[]; toolbar?: ReactNode; width?: string }) {
+export function TabbedSkeleton({ title, name, tabs, toolbar, width = "max-w-[880px]" }: { title: string; name?: string; tabs?: readonly TabNavItem[]; toolbar?: ReactNode; width?: string }) {
   return (
     <>
-      <PageHeader title={title} {...(name === undefined ? {} : { name })} {...(tabs === undefined ? {} : { tabs: { label: title, items: tabs } })} {...(glyph === undefined ? {} : { glyph })} />
+      <PageHeader title={title} {...(name === undefined ? {} : { name })} {...(tabs === undefined ? {} : { tabs: { label: title, items: tabs } })} />
       {tabs === undefined ? (
         <SkeletonReveal className="mb-4 block"><SkeletonBar className="h-11 w-full md:h-[calc(var(--control-h)+2px)] md:w-56" /></SkeletonReveal>
       ) : <TabNav label={title} items={tabs} className="mb-4 max-lg:hidden" />}
@@ -102,7 +101,7 @@ export function TabbedSkeleton({ title, name, tabs, toolbar, glyph, width = "max
 export function SnippetsSkeleton() {
   return (
     <>
-      <PageHeader title="Snippets" glyph={<IconSnippets />} meta={<SkeletonLine className="w-64" />} actions={<SkeletonReveal><SkeletonBar className="h-control w-28" /></SkeletonReveal>} />
+      <PageHeader title="Snippets" meta={<SkeletonLine className="w-64" />} actions={<SkeletonReveal><SkeletonBar className="h-control w-28" /></SkeletonReveal>} />
       <RowsPanel />
     </>
   );
