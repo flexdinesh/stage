@@ -18,7 +18,7 @@ export interface BootMarkup {
 
 const platform: Platform = bootPlatform({
   storage: { get: () => null, set() {} },
-  links: { executionDestination: () => null, stageLink: (path) => path, openExternal() {}, openApp() {} },
+  links: { onServerMachine: () => false, stageLink: (path) => path, openExternal() {}, openApp() {} },
 });
 
 /** Splits the app at its one `<main>`: the frame is the same around every page. */

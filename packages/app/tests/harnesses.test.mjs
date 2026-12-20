@@ -10,6 +10,8 @@ import {
   linkSchemes,
   retiredNotice,
   sessionLinks,
+  sessionDestination,
+  onHarnessMachine,
   resumeCommand,
   sessionAction,
   sessionRowTitle,
@@ -152,7 +154,29 @@ test("a session with only a resume command offers it to copy, never on a replace
   assert.equal(resumeCommand({ links: { web: "http://oc/s" } }), null);
 });
 
-test("session action opens the host's destination, else offers the resume command, else nothing", () => {
+test("this device is a harness's machine only beside the server, on the server's own machine", () => {
+  const local = { machineId: 1 };
+  const worker = { machineId: 2 };
+  assert.equal(onHarnessMachine(local, true), true);
+  // A phone or another computer, whatever machine runs the harness.
+  assert.equal(onHarnessMachine(local, false), false);
+  assert.equal(onHarnessMachine(worker, false), false);
+  // At the server, but the harness runs on a worker.
+  assert.equal(onHarnessMachine(worker, true), false);
+  // Connections still loading, or no harness yet.
+  assert.equal(onHarnessMachine(undefined, true), false);
+});
+
+test("a session opens only on its harness's machine: its app, else its web address", () => {
+  const session = task({ connectionActive: true });
+  assert.equal(sessionDestination(session, true), "t3code://threads/env/thread-9");
+  assert.equal(sessionDestination({ links: { web: "http://oc/s" } }, true), "http://oc/s");
+  assert.equal(sessionDestination(session, false), null);
+  assert.equal(sessionDestination(task(), true), null);
+  assert.equal(sessionDestination({ links: { command: "claude attach 1a2b3c4d" } }, true), null);
+});
+
+test("session action opens the session's destination, else offers the resume command, else nothing", () => {
   const claude = { links: { command: "claude attach 1a2b3c4d" } };
   assert.deepEqual(sessionAction("t3code://threads/t-1", claude), { kind: "open", href: "t3code://threads/t-1" });
   assert.deepEqual(sessionAction(null, claude), { kind: "resume", command: "claude attach 1a2b3c4d" });

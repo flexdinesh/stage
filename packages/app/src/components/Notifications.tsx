@@ -53,7 +53,7 @@ import {
   toneClass,
 } from "./ui.tsx";
 import { useSessionAction } from "../lib/hostState.ts";
-import { ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
+import { AnswerElsewhere, ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { NotifyAskCard } from "./NotifyAsk.tsx";
@@ -382,14 +382,14 @@ const rowResume = ({ action, waiting, answered = false, agentRun = false }: RowS
  * nothing. Nothing for an agent-run task (`agentRun`): Stage follows no session for it, and its question is answered on
  * the task.
  */
-function RowSessionButton({ action, harness, waiting, answered = false, agentRun = false, connectionId }: RowSession & {
+function RowSessionButton({ action, harness, waiting, answered = false, checking = false, agentRun = false, connectionId }: RowSession & {
   harness: string;
   connectionId: number;
+  /** Whether Stage can answer it is not known here (yet): claim nothing about where to answer. */
+  checking?: boolean;
 }) {
-  // No known connection (a task with no harness yet): no harness to answer in.
-  const known = useHarnesses().connection(connectionId) !== undefined;
   if (agentRun || action?.kind === "resume") return null;
-  if (action === null) return waiting && !answered && known ? <span className="text-small text-muted">Answer in {harness}</span> : null;
+  if (action === null) return waiting && !answered && !checking ? <AnswerElsewhere connectionId={connectionId} /> : null;
   return <SessionActionButton action={action} name={harness} small variant={waiting && !answered ? "primary" : "secondary"} connectionId={connectionId} />;
 }
 
@@ -452,7 +452,8 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           {startable(n) ? <StartButton taskId={n.taskId} onStarted={onDismiss} /> : null}
           <ToastView n={n} onDismiss={onDismiss} />
-          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} agentRun={n.agentRun} connectionId={n.connectionId} />
+          {/* A toast reads no requests: View opens the task, which answers it or says where to. */}
+          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} checking={n.taskId !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
         </div>
       </div>
       {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} />}
@@ -674,7 +675,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   // The task's requests Stage can answer: one approval on the row, else Answer on the task.
   // Teams v1 (#903, #908): a row whose session details the server left out is someone else's run: no request read.
   const teams = useActiveTeam() !== null;
-  const { requests } = useSessionRequests({ taskId: notificationRequestsTask(n, teams), connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
+  const { requests, ready: checked } = useSessionRequests({ taskId: notificationRequestsTask(n, teams), connectionId: n.connectionId, needsInput: waiting, agentRun: n.agentRun });
   const answer = useRowRequest(n.taskId, requests);
   const resume = rowResume({ action, waiting, answered: answer.action !== null, agentRun: n.agentRun });
   const project = projectOf(n);
@@ -777,7 +778,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
           >
             {startable(n) ? <StartButton taskId={n.taskId} /> : null}
             {n.taskId === null ? null : <RowRequestControls action={answer.action} taskId={n.taskId} busy={answer.busy} onRespond={answer.onRespond} onNavigate={onNavigate} />}
-            <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+            <RowSessionButton action={action} harness={name(n.connectionId)} waiting={waiting} answered={answer.action !== null} checking={!checked} agentRun={n.agentRun} connectionId={n.connectionId} />
           </div>
         </div>
         {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} className="mt-1" />}

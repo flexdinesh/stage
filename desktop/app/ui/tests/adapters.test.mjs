@@ -266,23 +266,12 @@ test("notifications: onDelivered follows the shell's event until unsubscribed", 
   assert.equal(f.listeners.size, 0);
 });
 
-test("execution destinations follow the selected host's machine", () => {
- const f = fakeNative();
- let state = INITIAL_STATE;
- const links = desktopLinks(f.native, () => state);
- const destinations = { native: "harness://session", web: "https://harness.example/session" };
- assert.equal(links.executionDestination(destinations), destinations.native);
- state = { ...INITIAL_STATE, target: { id: "other", name: "Remote", kind: "remote", url: "https://stage.example" } };
- assert.equal(links.executionDestination(destinations), destinations.web);
- assert.equal(links.executionDestination({ native: destinations.native, web: null }), null);
-});
-
-test("local and remote desktop targets open the configured OpenCode web client", () => {
-  const primary = "https://client.example/server/c2VydmljZQ/session/ses_one";
-  for (const kind of ["local", "remote"]) {
-    const links = desktopLinks(fakeNative().native, () => ({ ...INITIAL_STATE, target: { ...INITIAL_STATE.target, kind } }));
-    assert.equal(links.executionDestination({ native: null, web: primary }), primary);
-  }
+test("the app is on the server's machine only while it shows this machine's server", () => {
+  let state = INITIAL_STATE;
+  const links = desktopLinks(fakeNative().native, () => state);
+  assert.equal(links.onServerMachine(), true);
+  state = { ...INITIAL_STATE, target: { id: "other", name: "Remote", kind: "remote", url: "https://stage.example" } };
+  assert.equal(links.onServerMachine(), false);
 });
 
 test("app identity: set() reaches the shell and swallows its failure", async () => {

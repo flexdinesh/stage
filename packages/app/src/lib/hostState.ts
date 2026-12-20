@@ -1,9 +1,10 @@
 // Hooks over the host's connection and server list (platform.host). Without a host (the browser) they read as
-// "no host": a null state, no servers, and T3 links shown.
+// "no host": a null state and no servers.
 import { useCallback, useSyncExternalStore } from "react";
 import { usePlatform } from "../platform/context.tsx";
 import type { HostServerEntry, HostServers, HostState } from "../platform/index.ts";
-import { sessionAction, sessionLinks } from "./harnesses.ts";
+import { useHarnesses } from "../api/queries.ts";
+import { onHarnessMachine, sessionAction, sessionDestination, type sessionLinks } from "./harnesses.ts";
 
 const unsubscribed = () => {};
 
@@ -23,20 +24,28 @@ export function useHostEpoch(): number {
   return useHostState()?.epoch ?? 0;
 }
 
-/** Let the host choose a session destination for the active Stage server; none for a task on a replaced connection. */
-export function useSessionDestination() {
-  const { links: hostLinks } = usePlatform();
+type SessionTarget = Parameters<typeof sessionLinks>[0] & { connectionId: number | null };
+
+/** Whether this device is the machine a connection's harness runs on (harnesses.ts onHarnessMachine); false until connections load. */
+export function useOnHarnessMachine() {
+  const { links } = usePlatform();
+  // A server switch changes the answer.
   useHostState();
-  return useCallback((links: Parameters<typeof sessionLinks>[0]) => {
-    const target = sessionLinks(links);
-    return target === null ? null : hostLinks.executionDestination(target);
-  }, [hostLinks]);
+  const here = links.onServerMachine();
+  const { connection } = useHarnesses();
+  return useCallback((connectionId: number | null) => onHarnessMachine(connection(connectionId), here), [connection, here]);
 }
 
-/** A session's action: open the host's destination, else copy its resume command (harnesses.ts sessionAction). */
+/** Where a session opens on this device: only on its harness's own machine; none for a task on a replaced connection. */
+export function useSessionDestination() {
+  const here = useOnHarnessMachine();
+  return useCallback((session: SessionTarget) => sessionDestination(session, here(session.connectionId)), [here]);
+}
+
+/** A session's action: open its destination on this device, else copy its resume command (harnesses.ts sessionAction). */
 export function useSessionAction() {
   const destination = useSessionDestination();
-  return useCallback((links: Parameters<typeof sessionLinks>[0]) => sessionAction(destination(links), links), [destination]);
+  return useCallback((session: SessionTarget) => sessionAction(destination(session), session), [destination]);
 }
 
 export interface HostServerList {

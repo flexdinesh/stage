@@ -319,7 +319,7 @@ them. 2, 3, 13 and 14 come from the evidence.
     stays in the CLI with the reason and is not retried automatically;
     the user action retries it. A handed-off
     session is followed read-only: send, steer and queue are Busy, and the
-    resume command and the user action "Open in Claude Desktop" reopen it
+    resume command and the user action "Move session to Claude Desktop" reopen it
     there. Where Claude Desktop can't exist (another platform, no state
     folder) the option and action are not declared; where it can but
     isn't ready, only the action is not.
@@ -341,7 +341,7 @@ them. 2, 3, 13 and 14 come from the evidence.
     or a terminal session: not parked. A prompt answered first, in Stage
     or Claude, is never parked.
     **Move now (user action).** A park needs a held hook and only ends a
-    waiting turn, so the action "Open in Claude Desktop" interrupts
+    waiting turn, so the action "Move session to Claude Desktop" interrupts
     everything else it can't wait for: a listed background session that
     works, waits on a prompt Stage doesn't hold, or asked again after its
     park. It runs `claude stop`, waits until the process is gone (E12),

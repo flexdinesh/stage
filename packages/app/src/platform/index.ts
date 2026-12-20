@@ -36,8 +36,11 @@ export interface Clipboard {
 /** `command` is a copyable shell command that resumes the session; hosts never open it. */
 export interface ExecutionLinks {native: string | null; web: string | null; command: string | null}
 export interface Links {
- /** The host chooses an appropriate native or web execution destination. */
- executionDestination(links: ExecutionLinks): string | null;
+  /**
+   * This device is the Stage server's own machine, so an app or local address on that machine opens here too. False
+   * unless the host can tell. Open in <harness> needs it (lib/harnesses.ts sessionDestination).
+   */
+  onServerMachine(): boolean;
   /**
    * The copyable Stage link for an app path (`/tasks/12`, `/sessions/<id>`):
    * the page's own address in a browser, the public URL or a `stage://` deep

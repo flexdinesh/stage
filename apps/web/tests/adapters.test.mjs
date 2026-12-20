@@ -30,12 +30,17 @@ test("clipboard API rejection reaches the caller (Copy failed)", async () => {
 test("links: copied links use the page origin; external opens a tab; app links navigate in place", () => {
   const calls = [];
   const l = browserLinks({ origin: () => "https://stage.lan", open: (u) => calls.push(["open", u]), assign: (u) => calls.push(["assign", u]) });
-  assert.equal(l.executionDestination({ native: "t3code://threads/e/t", web: "https://t3.example/t" }), "t3code://threads/e/t");
-  assert.equal(l.executionDestination({ native: null, web: "https://harness.example/t" }), "https://harness.example/t");
   assert.equal(l.stageLink("/tasks/12"), "https://stage.lan/tasks/12");
   l.openExternal("https://github.com/x/y/pull/1");
   l.openApp("t3code://threads/e/t");
   assert.deepEqual(calls, [["open", "https://github.com/x/y/pull/1"], ["assign", "t3code://threads/e/t"]]);
+});
+
+const at = (hostname) => browserLinks({ origin: () => "", hostname: () => hostname, open: () => {}, assign: () => {} }).onServerMachine();
+
+test("links: only a page opened at a loopback address is on the server's machine", () => {
+  for (const host of ["localhost", "stage.localhost", "127.0.0.1", "127.0.1.1", "[::1]"]) assert.equal(at(host), true, host);
+  for (const host of ["stage.lan", "192.168.1.20", "stage.example", "localhost.example", "127.0.0.1.example", "0.0.0.0", ""]) assert.equal(at(host), false, host);
 });
 
 function memoryStore() {

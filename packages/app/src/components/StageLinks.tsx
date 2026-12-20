@@ -211,7 +211,7 @@ function useResolved(ref: StageRef): { data: Resolved | null; failed: boolean } 
                 title: readable ? t.sessionTitle || ref.id : `Task #${t.taskId}`,
                 state: t.state === undefined ? "session" : taskStateLabel(t.state),
                 tone: t.state === undefined ? "idle" : taskStateTone(t.state),
-                href: t.taskId === null ? destination(t) : sessionRefPath({ taskId: t.taskId, attempt: t.attempt, readable: t.readable }, teams),
+                href: t.taskId === null ? destination({ links: t.links, connectionId: t.session?.connectionId ?? null }) : sessionRefPath({ taskId: t.taskId, attempt: t.attempt, readable: t.readable }, teams),
               },
         failed: session.isError,
       };

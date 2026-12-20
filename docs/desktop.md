@@ -137,7 +137,7 @@ Switching to the active server only refreshes its name. Editing the active serve
 
 - Only local targets offer Start/Restart server, "Run Stage in the background at login" and server logs. The shell returns `ErrRemote` for remote targets. "Open the app at login" is always available. Diagnostics name the remote and skip `service status` and logs.
 - Phases: `starting` (server, api), `ready`, `reconnecting`, `unreachable`, `incompatible`. Never `stopped`, `failed`, `unsupported`, `misconfigured` or `conflict`; no foreground banner and no version-skew banner.
-- For T3, the local target opens its native link and a remote target opens its web link. OpenCode uses its configured web client for both targets.
+- Open in {harness} is not offered: the harness may run on another machine ([Harness navigation](#harness-navigation)).
 - The bridge checks the page origin before forwarding; a cross-site request or an unsafe method from another origin gets 403. Personal requests use the target's Host and carry no `Cookie`, `Origin` or `Sec-Fetch-*`.
 - `desktop:dev` loads the page from Vite, whose `/api` proxy goes to the dev socket: switching there changes the launcher and notifications, not the page's `/api`. Use a packaged build to try remotes in the UI.
 - Settings, General, Info shows a remote's URL instead of the socket and no "per-user service" line.
@@ -402,7 +402,7 @@ Build with `mise run dist` (`TARGETS=all` for every platform) and install or ope
 | 1 | Fresh profile: state on; the first real notification shows (macOS asks for permission first) | | | |
 | 2 | Deny (macOS): blocked; Open System Settings opens Stage's pane; allow, Try again: on | | | |
 | 3 | Send test shows "Test notification", also with the window in front; click opens Settings | | | |
-| 4 | Live needs input, window unfocused: notification; click shows its task, with Open in T3 | | | |
+| 4 | Live needs input, window unfocused: notification; click shows its task, with Open in T3 (T3 on this machine) | | | |
 | 5 | Window visible and focused: toast only, no OS notification | | | |
 | 6 | Newer event of the same task replaces its notification | | | |
 | 7 | Window closed: notifications continue; click restores the window at the target | | | |
@@ -425,8 +425,10 @@ chosen connection. The bridge integration tests read the demo workspace
 selector through `GET /api/connections/{connectionId}/workspaces` after
 inventory refresh and launch against isolated fake T3.
 
-Harness navigation uses `Links.executionDestination`. The desktop host chooses native links for a local Stage connection and web links for a remote connection. A resume command (`ExecutionLinks.command`) is never opened; the shared task page offers to copy it. Shared product code does not inspect browser location or choose the platform.
+## Harness navigation
+
+Open in {harness} shows only on the harness's own machine ([execution.md](execution.md#the-snapshot)). `Links.onServerMachine` is true while the app shows **This machine** and false for a remote server, so a remote server offers no Open, even for a harness that runs here. It prefers the native link over the web link. A resume command (`ExecutionLinks.command`) is never opened; the shared task page offers to copy it. Shared product code does not inspect browser location or choose the platform.
 
 ## OpenCode navigation
 
-Open in OpenCode opens the configured web client in the system browser for local and remote Stage servers. Each browser needs to know the service address. On a fresh device, add the browser service URL in OpenCode once. The OpenCode session panel's **Copy** copies the scoped task's external ID. Settings shows the registration hint when the two addresses differ. Browser authentication happens on the destination.
+Open in OpenCode opens the configured web client in the system browser. Each browser needs to know the service address. On a fresh device, add the browser service URL in OpenCode once. The OpenCode session panel's **Copy** copies the scoped task's external ID. Settings shows the registration hint when the two addresses differ. Browser authentication happens on the destination.
