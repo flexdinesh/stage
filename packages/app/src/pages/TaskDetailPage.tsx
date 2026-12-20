@@ -5,6 +5,7 @@ import { useApi, usePlatform } from "../platform/context.tsx";
 import { isNotFound, useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
 import type { TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
+import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
 import { IconArchive, IconArrowRight, IconCopy, IconPencil, IconProject, IconTaskKind, IconTrash, IconTree } from "../components/icons.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
@@ -25,7 +26,7 @@ import { HeaderTitleSkeleton } from "../components/PageSkeletons.tsx";
 import { SessionDraftProvider } from "../components/session/SessionDraft.tsx";
 import { TaskFormModal } from "../components/TaskForm.tsx";
 import {
-  Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Marker, Meta, PageHeader,
+  Alert, Button, Chip, ConfirmDialog, Detail, Details, EmptyState, ErrorText, IdTag, Marker, Meta, PageHeader,
   Panel, PhoneActionBar, PhoneMenuItem, PhonePageMenu, QueryState, RelTime, Row, Skeleton, SkeletonBar, TabNav, TextLink, buttonClass, cx,
 } from "../components/ui.tsx";
 import { dateTime } from "../lib/format.ts";
@@ -294,6 +295,10 @@ export function TaskRoute() {
     onSettled: invalidate,
   });
   const archived = task.archivedAt !== null;
+  const askDelete = () => {
+    remove.reset();
+    setConfirmingDelete(true);
+  };
 
   const waiting = task.state === "needs_input";
   const retired = isRetired(task);
@@ -304,7 +309,7 @@ export function TaskRoute() {
   const agentRun = isAgentRun(task);
   const closedHint = task.closedAt === null ? null : "Reopen it first: a closed task accepts no changes.";
   const stopFirst = agentRun ? "Release or report the task first" : "Stop the task first";
-  const actionError = start.error ?? release.error ?? remove.error ?? archive.error;
+  const actionError = start.error ?? release.error ?? archive.error;
   const teams = useActiveTeam() !== null;
   const answerable = agentRun || canInteractLive(task, teams);
   // The choice of who runs it sets the main action.
@@ -333,7 +338,7 @@ export function TaskRoute() {
                 </PhoneMenuItem>
               ) : null}
               {task.deletable ? (
-                <PhoneMenuItem danger icon={IconTrash} close={close} reason={isActive(task) ? stopFirst : null} onSelect={() => setConfirmingDelete(true)}>Delete</PhoneMenuItem>
+                <PhoneMenuItem danger icon={IconTrash} close={close} reason={isActive(task) ? stopFirst : null} onSelect={askDelete}>Delete</PhoneMenuItem>
               ) : null}
             </>
           )}
@@ -392,7 +397,7 @@ export function TaskRoute() {
                 className={cx(!archived && task.treeId !== null && "ml-auto")}
                 disabled={isActive(task)}
                 title={isActive(task) ? stopFirst : undefined}
-                onClick={() => setConfirmingDelete(true)}
+                onClick={askDelete}
               >
                 Delete
               </Button>
@@ -400,9 +405,26 @@ export function TaskRoute() {
           </div>
         </div>
         {confirmingDelete && task.deletable ? (
-          <ConfirmInline danger confirmLabel="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirmingDelete(false)}>
-            Delete task &ldquo;{task.title}&rdquo;? It never started; this can&apos;t be undone.
-          </ConfirmInline>
+          <ConfirmDialog
+            title="Delete this task?"
+            subject={
+              <>
+                <IdTag id={task.id} />
+                <span className="line-clamp-2 min-w-0 flex-1 font-medium">{task.title}</span>
+                <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} link={false} className="max-w-[40%] shrink-0 font-mono text-meta text-muted" />
+              </>
+            }
+            confirmLabel="Delete task"
+            confirmIcon={IconTrash}
+            busy={remove.isPending}
+            error={remove.error}
+            onConfirm={() => remove.mutate()}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            <p>
+              {task.attachments.length === 0 ? "Its prompt is deleted too." : "Its prompt and images are deleted too."} It never started, so no session is affected. This can&apos;t be undone.
+            </p>
+          </ConfirmDialog>
         ) : null}
 
         <TaskWhoRuns task={task} />

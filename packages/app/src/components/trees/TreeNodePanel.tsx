@@ -16,7 +16,7 @@ import { HarnessName } from "../HarnessName.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { IconArrowRight, IconChainLink, IconClose, IconPlus } from "../icons.tsx";
 import { AddExistingTaskDrawer } from "./AddExistingTaskDrawer.tsx";
-import { Button, Combobox, ConfirmInline, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
+import { Button, Combobox, ConfirmDialog, EmptyState, ErrorText, Hint, IconButton, IdTag, MetaLine, Panel, SubHeading, TextButton, TextLink, cx, rowClass } from "../ui.tsx";
 import { NeedsPicker } from "./NeedsPicker.tsx";
 import { NodeAction, NodeChip } from "./TreeNode.tsx";
 import { ResultSection } from "../Result.tsx";
@@ -182,7 +182,7 @@ export function TreeNodeEditor({
     mutationFn: (next: Review | null) => api.updateTask(task.id, { review: next }),
     onSettled: invalidate,
   });
-  const error = setNeeds.error ?? setReview.error ?? remove.error;
+  const error = setNeeds.error ?? setReview.error;
 
   const review: ReviewChoice = task.review ?? "inherit";
   const reviewChoices = reviewOptions(tree.review);
@@ -290,18 +290,34 @@ export function TreeNodeEditor({
       {closed && error === null ? null : (
         <div className="flex flex-col gap-2 px-3 py-3">
           <ErrorText error={error} />
-          {closed ? null : confirmRemove ? (
-            <ConfirmInline danger confirmLabel="Remove from tree" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirmRemove(false)}>
-              Remove this task from the tree?{" "}
-              {dependents.length === 0 ? "The task stays, outside the tree." : "The task stays; its dependents take over its needs."}
-            </ConfirmInline>
-          ) : (
+          {closed ? null : (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="danger" small onClick={() => setConfirmRemove(true)}>
+              <Button variant="danger" small onClick={() => {
+                remove.reset();
+                setConfirmRemove(true);
+              }}>
                 Remove from tree
               </Button>
             </div>
           )}
+          {!closed && confirmRemove ? (
+            <ConfirmDialog
+              title="Remove this task from the tree?"
+              subject={
+                <>
+                  <IdTag id={task.id} />
+                  <span className="line-clamp-2 min-w-0 font-medium">{task.title}</span>
+                </>
+              }
+              confirmLabel="Remove from tree"
+              busy={remove.isPending}
+              error={remove.error}
+              onConfirm={() => remove.mutate()}
+              onCancel={() => setConfirmRemove(false)}
+            >
+              <p>{dependents.length === 0 ? "The task stays, outside the tree." : "The task stays; its dependents take over its needs."}</p>
+            </ConfirmDialog>
+          ) : null}
         </div>
       )}
     </>

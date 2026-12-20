@@ -20,7 +20,7 @@ import { TreeNodePanel } from "../components/trees/TreeNodePanel.tsx";
 import { TreeGraph } from "../components/trees/TreeGraph.tsx";
 import type { GraphZoom } from "../components/trees/useGraphZoom.ts";
 import { TreeView } from "../components/trees/TreeView.tsx";
-import { Alert, Button, Chip, ConfirmInline, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PhoneMenuItem, PhonePageMenu, Segmented, buttonClass, cx, useMenu, type IconComponent } from "../components/ui.tsx";
+import { Alert, Button, Chip, ConfirmDialog, Detail, Details, EmptyState, ErrorText, Hint, IconButton, Input, Menu, MenuItem, MenuSeparator, Muted, PageHeader, Panel, PhoneMenuItem, PhonePageMenu, Segmented, buttonClass, cx, useMenu, type IconComponent } from "../components/ui.tsx";
 import { useIdParam } from "../lib/params.ts";
 import { dateTime, relativeTime, shortDate } from "../lib/format.ts";
 import { finishedByLabel, REVIEW_LABELS, REVIEW_MEANING } from "../lib/tasks.ts";
@@ -273,8 +273,11 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const onMenu = (item: TreeAction) => {
     if (item === "rename") setRenaming(true);
     else if (item === "archive") archive.mutate();
-    else if (item === "dissolve" || item === "delete") setConfirming(item);
-    else setDrawer(item);
+    else if (item === "dissolve" || item === "delete") {
+      dissolve.reset();
+      remove.reset();
+      setConfirming(item);
+    } else setDrawer(item);
   };
 
   const selectTask = (id: number) => setPicked(picked === id ? null : id);
@@ -401,16 +404,32 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           />
         )}
         {confirming === "dissolve" ? (
-          <ConfirmInline danger confirmLabel="Dissolve" busy={dissolve.isPending} onConfirm={() => dissolve.mutate()} onCancel={() => setConfirming(null)}>
-            Dissolve this tree? Its {tree.tasks.length} tasks stay in stage; their needs and tree membership go. The tree is archived and its history stays here.
-          </ConfirmInline>
+          <ConfirmDialog
+            title="Dissolve this tree?"
+            subject={<span className="line-clamp-2 min-w-0 font-medium">{tree.title}</span>}
+            confirmLabel="Dissolve tree"
+            busy={dissolve.isPending}
+            error={dissolve.error}
+            onConfirm={() => dissolve.mutate()}
+            onCancel={() => setConfirming(null)}
+          >
+            <p>Its {tree.tasks.length} tasks stay in stage; their needs and tree membership go. The tree is archived and its history stays here.</p>
+          </ConfirmDialog>
         ) : confirming === "delete" ? (
-          <ConfirmInline danger confirmLabel="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirming(null)}>
-            Delete this tree and its {tree.tasks.length} task{tree.tasks.length === 1 ? "" : "s"}? None has started. This can&apos;t
-            be undone.
-          </ConfirmInline>
+          <ConfirmDialog
+            title={`Delete this tree and its ${tree.tasks.length} task${tree.tasks.length === 1 ? "" : "s"}?`}
+            subject={<span className="line-clamp-2 min-w-0 font-medium">{tree.title}</span>}
+            confirmLabel="Delete tree"
+            confirmIcon={IconTrash}
+            busy={remove.isPending}
+            error={remove.error}
+            onConfirm={() => remove.mutate()}
+            onCancel={() => setConfirming(null)}
+          >
+            <p>None has started. This can&apos;t be undone.</p>
+          </ConfirmDialog>
         ) : null}
-        <ErrorText error={review.error ?? start.error ?? reopen.error ?? archive.error ?? dissolve.error ?? remove.error} />
+        <ErrorText error={review.error ?? start.error ?? reopen.error ?? archive.error} />
         {startFailures.length === 0 ? null : (
           <Alert tone="bad">
             {startFailures.map((f) => (

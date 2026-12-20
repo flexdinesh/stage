@@ -1,7 +1,7 @@
 // Settings > Connections: a machine's harness connections as one-line rows (name, where, state, Manage,
 // Disconnect), its closing Add connection row (a menu, with its reason when disabled), and the Manage drawer holding
 // the harness's setup panel. Rows never expand;
-// Disconnect confirms inline under its row. On phone the whole row opens Manage (Disconnect lives in the drawer).
+// Disconnect confirms in a dialog. On phone the whole row opens Manage (Disconnect lives in the drawer).
 // A disconnected connection stays a row until it is removed or connected again.
 // A machine whose setup cannot run lists its connections on record, read-only.
 // Logic: lib/connectionRows.ts.

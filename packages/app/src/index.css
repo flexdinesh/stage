@@ -291,6 +291,7 @@
   --color-done: var(--done);
   --color-ok: var(--ok);
   --color-bad: var(--bad);
+  --color-on-bad: var(--on-bad);
   --color-idle: var(--idle);
 }
 

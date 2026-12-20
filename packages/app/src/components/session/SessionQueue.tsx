@@ -4,7 +4,7 @@ import { queueView, type QueueSession } from "../../lib/sessionQueue.ts";
 import type { SessionPush } from "../../api/types.ts";
 import { tooLong } from "../../lib/sessionComposer.ts";
 import { IconChevronDown, IconChevronUp } from "../icons.tsx";
-import { Button, ConfirmInline, ErrorText, IconButton, InlineError, MetaLine, Panel, RelTime, Row, Textarea } from "../ui.tsx";
+import { Button, ConfirmDialog, ErrorText, IconButton, InlineError, MetaLine, Panel, RelTime, Row, Textarea } from "../ui.tsx";
 
 /** `canEdit` and `canReorder` are the session's declared queueEdit and queueReorder. */
 export function SessionQueue({ taskId, session, live, canEdit, canReorder, push }: {
@@ -169,23 +169,21 @@ function QueuedMessageRow({
         </div>
       )}
       {confirming ? (
-        <div className="mt-2">
-          <ConfirmInline
-            danger
-            confirmLabel="Cancel message"
-            busy={busy("cancel")}
-            disabled={!selected && change.isPending}
-            error={action === "cancel" ? error : null}
-            onConfirm={() => change.mutate({ id, action: "cancel" }, { onSuccess: () => onConfirming(null) })}
-            onCancel={() => {
-              change.reset();
-              onConfirming(null);
-              trigger.current?.focus();
-            }}
-          >
-            Cancel this queued message?
-          </ConfirmInline>
-        </div>
+        <ConfirmDialog
+          title="Cancel this queued message?"
+          subject={<span className="line-clamp-3 min-w-0">{preview}</span>}
+          confirmLabel="Cancel message"
+          cancelLabel="Keep message"
+          busy={busy("cancel")}
+          disabled={!selected && change.isPending}
+          error={action === "cancel" ? error : null}
+          onConfirm={() => change.mutate({ id, action: "cancel" }, { onSuccess: () => onConfirming(null) })}
+          onCancel={() => {
+            change.reset();
+            onConfirming(null);
+            trigger.current?.focus();
+          }}
+        />
       ) : (action === "steer" || action === "move") && error !== null ? (
         <div className="mt-2"><ErrorText error={error} /></div>
       ) : null}

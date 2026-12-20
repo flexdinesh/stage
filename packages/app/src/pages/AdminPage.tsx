@@ -6,7 +6,7 @@ import { AccessUnavailable, LoadMore, PAGE_SIZE, nextPage } from "../components/
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
 import { useAdminScope, useSharedAccount } from "../components/access/SessionContext.ts";
-import { Button, Chip, ConfirmInline, EmptyState, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, TabNav, type ChipTone } from "../components/ui.tsx";
+import { Button, Chip, ConfirmDialog, ConfirmInline, EmptyState, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, TabNav, type ChipTone } from "../components/ui.tsx";
 import { adminHome, canOpen } from "../lib/adminAccess.ts";
 import { dateTime } from "../lib/format.ts";
 import { useApi } from "../platform/context.tsx";
@@ -101,6 +101,10 @@ function PersonRow({ person, lastAdmin, current, onReset }: {
     change.reset();
     setPending(action);
   }
+  function cancel() {
+    change.reset();
+    setPending(null);
+  }
   return (
     <Row className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -112,7 +116,7 @@ function PersonRow({ person, lastAdmin, current, onReset }: {
             <Chip tone={person.status === "active" ? "ok" : "idle"}>{person.status === "active" ? "Active" : "Disabled"}</Chip>
           </div>
         </div>
-        {person.status === "active" && pending === null && !lastAdmin ? (
+        {person.status === "active" && (pending === null || pending === "disable") && !lastAdmin ? (
           <div className="flex flex-wrap gap-2 md:justify-end">
             <Button small onClick={() => ask(roleAction)}>{text[roleAction].label}</Button>
             {person.role === "member" ? <Button small onClick={() => ask("reset")}>Create reset link</Button> : null}
@@ -121,13 +125,18 @@ function PersonRow({ person, lastAdmin, current, onReset }: {
         ) : null}
         {lastAdmin ? <Meta>{legacy ? "Last active admin" : "Last Instance Admin"}</Meta> : null}
       </div>
-      {pending === null ? null : (
-        <ConfirmInline confirmLabel={text[pending].label} onConfirm={() => change.mutate(pending)}
-          onCancel={() => setPending(null)} danger={pending === "disable"} busy={change.isPending} stackActionsOnPhone>
+      {pending === null || pending === "disable" ? null : (
+        <ConfirmInline confirmLabel={text[pending].label} onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending} stackActionsOnPhone>
           <span className="[overflow-wrap:anywhere]">{person.email ?? person.displayName}. {text[pending].description}</span>
         </ConfirmInline>
       )}
-      <FormProblem error={change.error} />
+      {pending === "disable" ? (
+        <ConfirmDialog title={`${text.disable.label}?`} subject={<span className="min-w-0 font-medium">{person.email ?? person.displayName}</span>}
+          confirmLabel={text.disable.label} onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending}>
+          <p>{text.disable.description}</p>
+          <FormProblem error={change.error} />
+        </ConfirmDialog>
+      ) : <FormProblem error={change.error} />}
     </Row>
   );
 }
@@ -194,6 +203,10 @@ function InviteRow({ invite, inviter, onReplace }: { invite: Invitation; inviter
     change.reset();
     setPending(action);
   }
+  function cancel() {
+    change.reset();
+    setPending(null);
+  }
   return (
     <Row className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -207,20 +220,24 @@ function InviteRow({ invite, inviter, onReplace }: { invite: Invitation; inviter
             <Meta>{dateLabel} {dateTime(date)}</Meta>
           </div>
         </div>
-        {pending === null && (invite.status === "pending" || invite.status === "expired") ? (
+        {pending !== "replace" && (invite.status === "pending" || invite.status === "expired") ? (
           <div className="flex flex-wrap gap-2 md:justify-end">
             <Button small onClick={() => ask("replace")}>Replace link</Button>
             {invite.status === "pending" ? <Button small onClick={() => ask("revoke")}>Revoke link</Button> : null}
           </div>
         ) : null}
       </div>
-      {pending === null ? null : (
-        <ConfirmInline confirmLabel={pending === "replace" ? "Replace link" : "Revoke link"} onConfirm={() => change.mutate(pending)}
-          onCancel={() => setPending(null)} danger={pending === "revoke"} busy={change.isPending} stackActionsOnPhone>
+      {pending === "replace" ? (
+        <ConfirmInline confirmLabel="Replace link" onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending} stackActionsOnPhone>
           The previous link for <span className="[overflow-wrap:anywhere]">{invite.email}</span> will stop working.
         </ConfirmInline>
-      )}
-      <FormProblem error={change.error} />
+      ) : null}
+      {pending === "revoke" ? (
+        <ConfirmDialog title="Revoke this link?" confirmLabel="Revoke link" onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending}>
+          <p>The link for {invite.email ?? "this recipient"} will stop working.</p>
+          <FormProblem error={change.error} />
+        </ConfirmDialog>
+      ) : <FormProblem error={change.error} />}
     </Row>
   );
 }

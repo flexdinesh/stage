@@ -7,7 +7,7 @@ import { AccessUnavailable, FocusedNotice, LoadMore, PAGE_SIZE, TeamInviteRow, i
 import { EmailField, FormProblem, formText, useFormAction } from "../components/access/AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "../components/access/OneTimeSecret.tsx";
 import { useActiveTeam, useAdminScope, useSharedAccount } from "../components/access/SessionContext.ts";
-import { Button, Chip, ConfirmInline, EmptyState, FieldGroup, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, Segmented, TabNav } from "../components/ui.tsx";
+import { Button, Chip, ConfirmDialog, ConfirmInline, EmptyState, FieldGroup, Meta, Muted, PageHeader, Panel, QueryState, Row, RowList, Segmented, TabNav } from "../components/ui.tsx";
 import { canOpen, changeFailure, lastAdminText } from "../lib/adminAccess.ts";
 import { TEAM_ROLE_LABEL } from "../lib/invitation.ts";
 import { useApi } from "../platform/context.tsx";
@@ -94,6 +94,12 @@ function MemberRow({ member, team, self, onlyAdmin }: { member: TeamMember; team
     setNotice(null);
     setPending(action);
   }
+  // Giving up your own role or anyone's membership takes access away at once.
+  const destructive = pending === "remove" || (self && pending === "demote");
+  function cancel() {
+    change.reset();
+    setPending(null);
+  }
   return (
     <Row className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -106,22 +112,27 @@ function MemberRow({ member, team, self, onlyAdmin }: { member: TeamMember; team
           </div>
         </div>
         {onlyAdmin ? <Meta>Only Team Admin</Meta> : null}
-        {pending === null && !onlyAdmin ? (
+        {(pending === null || destructive) && !onlyAdmin ? (
           <div className="flex flex-wrap gap-2 md:justify-end">
             <Button small onClick={() => ask(roleChange)}>{CHANGE_LABEL[roleChange]}</Button>
             <Button small onClick={() => ask("remove")}>{self ? "Leave team" : "Remove from team"}</Button>
           </div>
         ) : null}
       </div>
-      {pending === null ? null : (
-        <ConfirmInline confirmLabel={pending === "remove" && self ? "Leave team" : CHANGE_LABEL[pending]}
-          onConfirm={() => change.mutate(pending)} onCancel={() => setPending(null)} danger={pending === "remove" || (self && pending === "demote")}
-          busy={change.isPending} stackActionsOnPhone>
+      {pending === null ? null : destructive ? (
+        <ConfirmDialog title={pending === "demote" ? "Make yourself a Member?" : self ? `Leave ${team.name}?` : `Remove ${member.displayName} from ${team.name}?`}
+          confirmLabel={pending === "remove" && self ? "Leave team" : CHANGE_LABEL[pending]}
+          onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending}>
+          <p>{changeText(pending, member, team, self)}</p>
+          <FormProblem error={change.error} />
+        </ConfirmDialog>
+      ) : (
+        <ConfirmInline confirmLabel={CHANGE_LABEL[pending]} onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending} stackActionsOnPhone>
           <span className="[overflow-wrap:anywhere]">{changeText(pending, member, team, self)}</span>
         </ConfirmInline>
       )}
       <FocusedNotice text={notice} />
-      <FormProblem error={change.error} />
+      {destructive ? null : <FormProblem error={change.error} />}
     </Row>
   );
 }

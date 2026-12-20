@@ -129,7 +129,8 @@ export function useModal(panel: RefObject<HTMLElement | null>, onClose: () => vo
       const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const head = items[0];
       const tail = items[items.length - 1];
-      if (head === undefined || tail === undefined) return;
+      // Nothing to move to (its buttons are locked while it works): focus stays inside.
+      if (head === undefined || tail === undefined) return e.preventDefault();
       if (e.shiftKey && document.activeElement === head) {
         e.preventDefault();
         tail.focus();
@@ -162,16 +163,21 @@ export function useModal(panel: RefObject<HTMLElement | null>, onClose: () => vo
 
 /**
  * A modal dialog over a scrim (portal to body). Style and place the panel with `className`. `aboveTabs` leaves the
- * phone's bottom tabs usable: Layout raises them over the scrim while it is open.
+ * phone's bottom tabs usable: Layout raises them over the scrim while it is open. `role` alertdialog asks for a
+ * decision, with `describedBy` its text.
  */
 export function ModalLayer({
   label,
+  role = "dialog",
+  describedBy,
   onClose,
   aboveTabs = false,
   className,
   children,
 }: {
   label: string;
+  role?: "dialog" | "alertdialog";
+  describedBy?: string;
   onClose: () => void;
   aboveTabs?: boolean;
   className?: string;
@@ -185,9 +191,10 @@ export function ModalLayer({
       <div className="absolute inset-0 bg-scrim" onClick={onClose} />
       <div
         ref={panel}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-label={label}
+        aria-describedby={describedBy}
         className={cx("absolute max-lg:transition-[translate] max-lg:duration-180 max-lg:ease-out data-dragging:transition-none motion-reduce:transition-none", className)}
       >
         {children}

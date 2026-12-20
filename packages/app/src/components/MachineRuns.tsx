@@ -2,36 +2,12 @@
 // connections in Settings › Connections. The owner stops any of them by its opaque handle without reading its
 // session or fetching its task; work the owner can't see reads "Private run". Stops are persisted: a pending one waits
 // for the machine (it may be offline) and Stage retries it. Logic: lib/runs.ts.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 import { useHarnesses, useMachineRuns, useStopMachineRun } from "../api/queries.ts";
 import type { MachineRun } from "../api/types.ts";
+import { confirmParts } from "../lib/confirm.ts";
 import { canRequestStop, refusedStop, runMeta, runName, runStarter, stopFailureText, stopLabel, stopNotice, stopPrompt, stopWord } from "../lib/runs.ts";
-import { Button, ConfirmInline, ErrorText, Meta, RelTime, Row, RowList, SubHeading, TextLink, cx } from "./ui.tsx";
-
-/**
- * An inline confirm that closes on Escape and returns focus to its trigger once it is back on screen (Cancel, Escape,
- * or a refusal that needs a fresh look).
- */
-export function useInlineConfirm() {
-  const [open, setOpen] = useState(false);
-  const refocus = useRef(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (open || !refocus.current) return;
-    refocus.current = false;
-    trigger.current?.focus();
-  }, [open]);
-  const close = (returnFocus = true) => {
-    refocus.current = returnFocus;
-    setOpen(false);
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    close();
-  };
-  return { open, show: () => setOpen(true), close, trigger, onKeyDown };
-}
+import { Button, ConfirmDialog, ErrorText, Meta, RelTime, Row, RowList, SubHeading, TextLink, cx } from "./ui.tsx";
 
 /** The owner's active runs on machine `machineId`; nothing while there are none (or before Teams: `enabled` false). */
 export function MachineRuns({ machineId, enabled }: { machineId: number; enabled: boolean }) {
@@ -68,7 +44,8 @@ export function ActiveRunsView({ machineId, runs: list }: { machineId: number; r
 function RunRow({ machineId, run }: { machineId: number; run: MachineRun }) {
   const harnesses = useHarnesses();
   const stop = useStopMachineRun(machineId);
-  const { open, show, close, trigger, onKeyDown } = useInlineConfirm();
+  const [open, setOpen] = useState(false);
+  const prompt = confirmParts(stopPrompt(run), "Stop this run?");
   const where = harnesses.connection(run.connectionId) === undefined ? "a connection" : harnesses.name(run.connectionId);
   // The newest known stop: the server's after a refresh, else what this request just answered.
   const current = run.stop ?? stop.data?.stop ?? refusedStop(stop.error);
@@ -94,29 +71,27 @@ function RunRow({ machineId, run }: { machineId: number; run: MachineRun }) {
             {word === null ? null : <> · <span className={cx("whitespace-nowrap", current?.state === "failed" || current?.state === "unsupported" ? "text-bad" : "text-fg")}>{word}</span></>}
           </Meta>
         </span>
-        {offered && !open ? (
-          <Button ref={trigger} small variant="ghost" className="max-md:h-11" aria-label={`${stopLabel({ stop: current })}: ${name}`}
+        {offered ? (
+          <Button small variant="ghost" className="max-md:h-11" aria-label={`${stopLabel({ stop: current })}: ${name}`}
             onClick={() => {
               stop.reset();
-              show();
+              setOpen(true);
             }}>
             {stopLabel({ stop: current })}
           </Button>
         ) : null}
       </div>
       {open ? (
-        <div onKeyDown={onKeyDown}>
-          <ConfirmInline
-            danger
-            stackActionsOnPhone
-            confirmLabel="Stop run"
-            busy={stop.isPending}
-            onCancel={() => close()}
-            onConfirm={() => stop.mutate(run.handle, { onSettled: () => close() })}
-          >
-            {stopPrompt(run)}
-          </ConfirmInline>
-        </div>
+        <ConfirmDialog
+          title={prompt.title}
+          confirmLabel="Stop run"
+          busy={stop.isPending}
+          onCancel={() => setOpen(false)}
+          // A refused stop is the row's state, so any answer closes this.
+          onConfirm={() => stop.mutate(run.handle, { onSettled: () => setOpen(false) })}
+        >
+          <p>{prompt.body}</p>
+        </ConfirmDialog>
       ) : null}
       {notice !== null && (current?.state === "pending" || current?.state === "acknowledged" || current?.state === "failed") ? (
         <p role="status" className={cx("text-small", notice.tone === "bad" ? "text-bad" : "text-muted")}>{notice.text}</p>

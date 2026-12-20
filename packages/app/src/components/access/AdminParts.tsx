@@ -7,7 +7,7 @@ import type { IssuedTeamInvite, TeamInvitation } from "../../api/types.ts";
 import { changeFailure } from "../../lib/adminAccess.ts";
 import { dateTime } from "../../lib/format.ts";
 import { INVITE_STATUS_LABEL, inviteActions, TEAM_ROLE_LABEL } from "../../lib/invitation.ts";
-import { Alert, Button, Chip, ConfirmInline, Meta, PageHeader, Row, buttonClass, type ChipTone } from "../ui.tsx";
+import { Alert, Button, Chip, ConfirmDialog, ConfirmInline, Meta, PageHeader, Row, buttonClass, type ChipTone } from "../ui.tsx";
 import { FormProblem } from "./AccessScreens.tsx";
 import type { IssuedSecret } from "./OneTimeSecret.tsx";
 import { useActiveTeam } from "./SessionContext.ts";
@@ -57,7 +57,7 @@ export function issuedInvite(link: IssuedTeamInvite): IssuedSecret {
 const STATUS_TONE: Record<TeamInvitation["status"], ChipTone> = { pending: "idle", used: "ok", revoked: "idle", expired: "idle" };
 
 /**
- * One team invitation in a history list: recipient, role, status, dates, and Replace or Revoke behind an inline
+ * One team invitation in a history list: recipient, role, status, dates, and Replace or Revoke behind a
  * confirmation. `changed` refreshes the list (also after a refusal: the server decided on newer facts).
  */
 export function TeamInviteRow({ invite, replace, revoke, onIssued, changed }: {
@@ -88,6 +88,10 @@ export function TeamInviteRow({ invite, replace, revoke, onIssued, changed }: {
     change.reset();
     setPending(action);
   }
+  function cancel() {
+    change.reset();
+    setPending(null);
+  }
   return (
     <Row className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -102,21 +106,24 @@ export function TeamInviteRow({ invite, replace, revoke, onIssued, changed }: {
             <Meta>{dateLabel} {dateTime(date)}</Meta>
           </div>
         </div>
-        {pending === null && (actions.replace || actions.revoke) ? (
+        {pending !== "replace" && (actions.replace || actions.revoke) ? (
           <div className="flex flex-wrap gap-2 md:justify-end">
             {actions.replace ? <Button small onClick={() => ask("replace")}>Replace link</Button> : null}
             {actions.revoke ? <Button small onClick={() => ask("revoke")}>Revoke link</Button> : null}
           </div>
         ) : null}
       </div>
-      {pending === null ? null : (
-        <ConfirmInline confirmLabel={pending === "replace" ? "Replace link" : "Revoke link"} onConfirm={() => change.mutate(pending)}
-          onCancel={() => setPending(null)} danger={pending === "revoke"} busy={change.isPending} stackActionsOnPhone>
-          {pending === "replace" ? "A new link replaces it: the" : "The"} current link for{" "}
-          <span className="[overflow-wrap:anywhere]">{invite.email}</span> will stop working.
+      {pending === "replace" ? (
+        <ConfirmInline confirmLabel="Replace link" onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending} stackActionsOnPhone>
+          A new link replaces it: the current link for <span className="[overflow-wrap:anywhere]">{invite.email}</span> will stop working.
         </ConfirmInline>
-      )}
-      <FormProblem error={change.error} />
+      ) : null}
+      {pending === "revoke" ? (
+        <ConfirmDialog title="Revoke this link?" confirmLabel="Revoke link" onConfirm={() => change.mutate(pending)} onCancel={cancel} busy={change.isPending}>
+          <p>The current link for {invite.email} will stop working.</p>
+          <FormProblem error={change.error} />
+        </ConfirmDialog>
+      ) : <FormProblem error={change.error} />}
     </Row>
   );
 }

@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMachines } from "../api/queries.ts";
 import { useHarnessScope, useSetupCopy } from "../api/harnessScope.tsx";
 import type { HarnessFact, HarnessStatus, ReplacedConnection } from "../api/types.ts";
+import { confirmParts } from "../lib/confirm.ts";
 import { connectionStatusChip } from "../lib/connections.ts";
 import { usageText } from "../lib/harnesses.ts";
 import { MachineName } from "./MachineLabel.tsx";
-import { Alert, Button, Chip, CommandBox, ConfirmInline, CopyButton, ErrorText, ExternalLink, Hint, cx } from "./ui.tsx";
+import { Alert, Button, Chip, CommandBox, ConfirmDialog, CopyButton, ErrorText, ExternalLink, Hint, cx } from "./ui.tsx";
 
 /** The scope's remote machine label; undefined for the local machine (setup copy says "this machine"). */
 export function useSetupMachine(): string | undefined {
@@ -125,12 +126,13 @@ export interface ConnectionConfirmation {
   reset: () => void;
 }
 
-/** Shared inline confirmation for connection actions. */
+/** A connection action (Disconnect, Remove connection) behind its confirm dialog. */
 export function ConfirmConnectionAction({ action, accessibleLabel, children }: { action: ConnectionConfirmation; accessibleLabel?: string; children?: ReactNode }) {
   const [confirm, setConfirm] = useState(false);
   const inFlight = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const label = action.label ?? "Disconnect";
+  const prompt = confirmParts(action.prompt, `${label}?`);
   const close = () => {
     setConfirm(false);
     trigger.current?.focus();
@@ -151,7 +153,7 @@ export function ConfirmConnectionAction({ action, accessibleLabel, children }: {
         </Button>
       </div>
       {confirm ? (
-        <ConfirmInline danger stackActionsOnPhone confirmLabel={label} busy={action.busy} error={action.error} onConfirm={() => {
+        <ConfirmDialog title={prompt.title} confirmLabel={label} busy={action.busy} error={action.error} onConfirm={() => {
           if (inFlight.current) return;
           inFlight.current = true;
           action.run(() => {
@@ -159,8 +161,8 @@ export function ConfirmConnectionAction({ action, accessibleLabel, children }: {
             close();
           });
         }} onCancel={close}>
-          {action.prompt}
-        </ConfirmInline>
+          <p>{prompt.body}</p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );

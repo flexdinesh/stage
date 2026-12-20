@@ -39,7 +39,7 @@ import {
   TextLink,
   cx,
   needEdgeClass,
-  ConfirmInline,
+  ConfirmDialog,
   PhoneMenuItem,
   PhonePageMenu,
   PhoneActionBar,
@@ -92,7 +92,11 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
       await invalidate();
     },
   });
-  const actionError = run.error ?? pause.error ?? remove.error;
+  const actionError = run.error ?? pause.error;
+  const askDelete = () => {
+    remove.reset();
+    setConfirmingDelete(true);
+  };
   const resumeBlock = s.paused ? (scheduleDestinationBlock(s, "resume") ?? undefined) : undefined;
 
   return (
@@ -120,7 +124,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
             <>
               <PhoneMenuItem icon={IconPencil} close={close} onSelect={() => setEditing(true)}>Edit</PhoneMenuItem>
               <CopyLinkItem subject={{ kind: "schedule", id: s.id }} />
-              <PhoneMenuItem danger icon={IconTrash} close={close} onSelect={() => setConfirmingDelete(true)}>Delete</PhoneMenuItem>
+              <PhoneMenuItem danger icon={IconTrash} close={close} onSelect={askDelete}>Delete</PhoneMenuItem>
             </>
           )}
         </PhonePageMenu>
@@ -144,14 +148,23 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
             </BlockedReason>
           </PhoneActionBar>
           <Button className="max-lg:hidden" onClick={() => setEditing(true)}>Edit</Button>
-          <Button variant="danger" className="ml-auto max-lg:hidden" disabled={confirmingDelete} onClick={() => setConfirmingDelete(true)}>
+          <Button variant="danger" className="ml-auto max-lg:hidden" onClick={askDelete}>
             Delete
           </Button>
         </div>
         {confirmingDelete ? (
-          <ConfirmInline danger confirmLabel="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirmingDelete(false)}>
-            Delete this schedule? No more runs start. Tasks it already started are kept.
-          </ConfirmInline>
+          <ConfirmDialog
+            title="Delete this schedule?"
+            subject={<span className="line-clamp-2 min-w-0 font-medium">{s.title}</span>}
+            confirmLabel="Delete schedule"
+            confirmIcon={IconTrash}
+            busy={remove.isPending}
+            error={remove.error}
+            onConfirm={() => remove.mutate()}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            <p>No more runs start. Tasks it already started are kept.</p>
+          </ConfirmDialog>
         ) : null}
 
         <ErrorText error={actionError} />
