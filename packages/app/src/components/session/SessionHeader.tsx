@@ -35,12 +35,8 @@ export function SessionHeader({
 }) {
   return (
     <Panel
-      title={
-        <span className="inline-flex items-center gap-2">
-          <HarnessMark kind={kind} size={16} label={false} />
-          {kind === null ? "Session" : `${harness} session`}
-        </span>
-      }
+      icon={<HarnessMark kind={kind} size={16} label={false} />}
+      title={kind === null ? "Session" : `${harness} session`}
       actions={<AttemptSwitcher taskId={task.id} sessions={task.sessions} selected={attempt} />}
       flush
     >

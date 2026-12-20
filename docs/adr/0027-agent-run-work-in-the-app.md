@@ -196,3 +196,11 @@ agent read as a one-off action that quietly switched Run by.
 
 Consequences: the tree pickup text no longer lists the claim loop itself;
 an agent without the skill uses Full brief. No API change.
+
+Amends this section on 2026-12-20 (Stage task #1116). The strip gave the
+choice a small switch and a line of steps that only hover could compare,
+and wrapped badly on phones. It is now a panel with two choices, each
+saying what it does. The page's main action follows the choice (Start or
+Start ready, or Copy for agent) and sits in the bottom action bar on
+phones. The steps line and its hover preview go; How they differ,
+switching and the prompts are unchanged.

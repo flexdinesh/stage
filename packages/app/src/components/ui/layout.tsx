@@ -11,6 +11,7 @@ import { cx } from "./cx.ts";
 /** Bordered panel with an uppercase mono header bar. `flush` drops body padding (for row lists). */
 export function Panel({
   title,
+  icon,
   meta,
   actions,
   flush = false,
@@ -21,6 +22,8 @@ export function Panel({
   children,
 }: {
   title?: ReactNode;
+  /** Art before the title (a harness mark). */
+  icon?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
   flush?: boolean;
@@ -36,7 +39,7 @@ export function Panel({
   const hasHeader = title !== undefined || actions !== undefined || meta !== undefined;
   return (
     <section className={cx("page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface", (fill || scroll) && "flex flex-col", className)}>
-      {hasHeader ? <PanelHeader title={title} meta={meta} actions={actions} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
+      {hasHeader ? <PanelHeader title={title} icon={icon} meta={meta} actions={actions} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
       {collapsed ? null : (
         <div className={cx(!flush && "p-3", fill && "flex flex-1 flex-col", scroll && "min-h-0 overflow-y-auto overscroll-contain")}>{children}</div>
       )}
@@ -46,10 +49,12 @@ export function Panel({
 
 /**
  * The Bench Gray header bar of a Panel (or of a panel-like surface: a popover, a drawer section): uppercase mono
- * title in Ink, mono meta beside it, actions right. `ruled` draws the hairline under it.
+ * title in Ink, mono meta beside it, actions right. `ruled` draws the hairline under it. Only the title's own text is
+ * trimmed to its caps, so an `icon` (larger than the caps) centers with it instead of spilling over the trimmed line.
  */
 export function PanelHeader({
   title,
+  icon,
   meta,
   actions,
   ruled = true,
@@ -57,6 +62,7 @@ export function PanelHeader({
   className,
 }: {
   title?: ReactNode;
+  icon?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
   ruled?: boolean;
@@ -65,8 +71,13 @@ export function PanelHeader({
 }) {
   return (
     <div className={cx("relative flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 bg-panel px-3 py-1", ruled && "border-b border-line", className)}>
-      {title === undefined ? null : <Heading className="label-caps text-label-head text-fg [text-box:trim-both_cap_alphabetic]">{title}</Heading>}
-      {meta === undefined ? null : <span className="block font-mono text-meta-sm text-muted [text-box:trim-both_cap_alphabetic]">{meta}</span>}
+      {title === undefined ? null : (
+        <Heading className="flex items-center gap-2 label-caps text-label-head text-fg">
+          {icon}
+          <span className="block py-1 [text-box:trim-both_cap_alphabetic]">{title}</span>
+        </Heading>
+      )}
+      {meta === undefined ? null : <span className="block py-1 font-mono text-meta-sm text-muted [text-box:trim-both_cap_alphabetic]">{meta}</span>}
       {actions === undefined ? null : <div className="relative ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
   );
@@ -110,7 +121,7 @@ export function TabNav({ label, items, sheet = false, className }: {
           }
         >
           {t.icon}
-          <span className="min-w-0 truncate">{t.label}</span>
+          <span className="min-w-0 truncate py-1 [text-box:trim-both_cap_alphabetic]">{t.label}</span>
           {t.marker}
         </NavLink>
       ))}

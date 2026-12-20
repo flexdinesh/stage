@@ -10,7 +10,7 @@ import { IconArchive, IconArrowRight, IconCopy, IconPencil, IconProject, IconTas
 import { JournalPanel } from "../components/Journal.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
 import { useReleaseTask } from "../components/AgentRun.tsx";
-import { TaskWhoRuns } from "../components/WhoRuns.tsx";
+import { TaskCopyForAgent, TaskWhoRuns, agentLeads } from "../components/WhoRuns.tsx";
 import { launchProblem } from "../lib/launch.ts";
 import { agentRunView, canHandToAgent, isAgentRun, releaseTitle } from "../lib/agentRun.ts";
 import { ActorCause, ActorLabel } from "../components/ActorLabel.tsx";
@@ -307,7 +307,9 @@ export function TaskRoute() {
   const actionError = start.error ?? release.error ?? remove.error ?? archive.error;
   const teams = useActiveTeam() !== null;
   const answerable = agentRun || canInteractLive(task, teams);
-  const bar = agentRun || startable || (waiting && answerable);
+  // The choice of who runs it sets the main action.
+  const forAgent = agentLeads(task);
+  const bar = agentRun || startable || forAgent || (waiting && answerable);
   const result = resultPanel(task);
   // Same cache as the layout's read: a failed refresh offers Retry rather than a stale empty result.
   const read = useTask(task.id);
@@ -347,7 +349,7 @@ export function TaskRoute() {
               {startable ? (
                 <BlockedReason reason={lockedHint}>
                   <Button
-                    variant="primary"
+                    variant={forAgent ? "secondary" : "primary"}
                     busy={start.isPending}
                     disabled={retired || block !== null}
                     onClick={() => start.mutate()}
@@ -356,6 +358,7 @@ export function TaskRoute() {
                   </Button>
                 </BlockedReason>
               ) : null}
+              {forAgent ? <TaskCopyForAgent task={task} /> : null}
               {waiting && answerable ? <Link to={requestsPath(task.id)} className={cx(buttonClass("primary"), "lg:hidden")}>Answer</Link> : null}
             </PhoneActionBar>
           ) : null}
