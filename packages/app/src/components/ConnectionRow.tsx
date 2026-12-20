@@ -1,4 +1,4 @@
-// One Settings > Connections row (name and where, state chip, Manage and a confirmed Disconnect; on phone the whole
+// One Settings > Connections row (name and where, state, Manage and a confirmed Disconnect; on phone the whole
 // row opens Manage) and the harness scope of a machine. A harness's own row (src/harnesses/) fills it in.
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HarnessScopeProvider, LOCAL_SCOPE, type HarnessScope } from "../api/harnessScope.tsx";
@@ -7,7 +7,7 @@ import { machineScopeId } from "../lib/machines.ts";
 import type { ConnectionConfirmation } from "./HarnessPresentation.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
-import { Button, Chip, ConfirmInline, Row, RowButton, SkeletonLine, cx, type ChipTone } from "./ui.tsx";
+import { Button, Chip, ConfirmInline, Row, RowButton, SkeletonLine, StateText, cx, type ChipTone } from "./ui.tsx";
 import { CHECKING_STATE } from "../lib/connections.ts";
 
 /** The harness scope of a machine: the local routes for the main machine, its worker's for a remote one. */
@@ -35,7 +35,7 @@ export const ConnectionRowTarget = createContext<{
 /** Outlines the targeted row (ink, so it reads on any state) until the page is used. */
 export const targetedRowClass = "shadow-[inset_0_0_0_2px_var(--fg)]";
 
-/** One connection: name (and the default chip) and where, state chip, Manage and Disconnect (laptop) or a whole-row button (phone). */
+/** One connection: name (and the default chip) and where, state, Manage and Disconnect (laptop) or a whole-row button (phone). */
 export function ConnectionRow({
   kind,
   name,
@@ -53,7 +53,7 @@ export function ConnectionRow({
   name: string;
   machine: Machine;
   detail: ReactNode;
-  /** null: no state of its own (its machine's header carries it, as while the machine is offline). */
+  /** Its state, drawn as plain text; null: no state of its own (its machine's header chip carries it, as while the machine is offline). */
   chip: { tone: ChipTone; label: string } | null;
   onManage?: () => void;
   /** The primary button's label: Manage, or Reconnect on a disconnected row. */
@@ -82,9 +82,9 @@ export function ConnectionRow({
   const fix = manageLabel === "Manage" && (chip?.tone === "need" || chip?.tone === "bad");
   const primaryLabel = fix ? "Fix" : manageLabel;
   const state = chip === null ? null : chip.label === CHECKING_STATE ? <SkeletonLine label={chip.label} className="h-5 w-20" /> : (
-    <Chip tone={chip.tone} dot className="shrink-0 justify-self-start">
+    <StateText tone={chip.tone} className="shrink-0 justify-self-start">
       {chip.label}
-    </Chip>
+    </StateText>
   );
   const nameLine = (
     <span className="flex min-w-0 items-center gap-x-2">

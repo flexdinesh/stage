@@ -90,6 +90,19 @@ export function Chip({
 }
 
 /**
+ * A connection's own state: mono text led by its square, with no chip (a chip there is its machine's). Only a problem
+ * colors the text.
+ */
+export function StateText({ tone, className, children }: { tone: ChipTone; className?: string | undefined; children: ReactNode }) {
+  return (
+    <span className={cx("inline-flex items-center gap-1.5 font-mono text-meta whitespace-nowrap", tone === "need" ? "text-need-fg" : tone === "bad" ? "text-bad" : "text-muted", className)}>
+      <Marker tone={tone} />
+      {children}
+    </span>
+  );
+}
+
+/**
  * A count on a square icon button's top-right corner (the button needs `relative`), capped at 99+, so the button
  * never widens. Plain is ink; need and bad fill their state color. Decorative: the button's name carries the count.
  * A button with no visible box anchors it to the `icon` instead, so it does not float beside it.
