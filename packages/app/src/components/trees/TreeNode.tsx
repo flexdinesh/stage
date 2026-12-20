@@ -37,7 +37,7 @@ type ChipTask = Pick<Task, "status" | "state" | "readiness" | "closedNeeds" | "c
 
 /**
  * The task's status chip, its label and tone, whether it has not started (a hollow marker), whether it runs now (a
- * breathing marker), and the tag beside it (`statusTag`).
+ * live marker), and the tag beside it (`statusTag`).
  */
 export function useNodeState(task: ChipTask): {
   chip: StatusChip;
@@ -55,13 +55,16 @@ export function useNodeState(task: ChipTask): {
 }
 
 /**
- * A phone row's state in place of its chip: the square marker (hollow while not started, breathing while live) and the
- * text in the state's text color, leading the row's meta line.
+ * A phone row's state in place of its chip: the square marker (hollow while not started, `live` while it runs) and the
+ * text in the state's text color, leading the row's meta line. The marker centers in a machine icon's width and gap, so
+ * the state's text starts where the machine name on the run line below does.
  */
 export function StateLead({ tone, hollow, live, children }: { tone: ChipTone; hollow: boolean; live: boolean; children: ReactNode }) {
   return (
     <span className={cx(toneClass(tone), "whitespace-nowrap text-(--cf)")}>
-      <Marker tone={tone} size="md" hollow={hollow} live={live} className="mr-1.5 inline-block align-[1px]" />
+      <span className="mr-1 inline-flex w-[13px] justify-center align-[1px]">
+        <Marker tone={tone} size="md" hollow={hollow} live={live} />
+      </span>
       {children}
     </span>
   );
@@ -279,11 +282,11 @@ export function TreeNode({
           </TextLink>
         </KindTitleLine>
         {/*
-          One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
+          Narrow: indented under the title, past the kind mark. One line with an ellipsis (each part keeps its tooltip). A wide row's height must not depend on the list's
           width: WebKit keeps a subgrid row's old height when the side panel narrows the list, so a line that wrapped
           there spilled past the row.
         */}
-        <span className="block min-w-0 truncate font-mono text-meta text-fg">
+        <span className="block min-w-0 truncate font-mono text-meta text-fg @max-3xl/tree:pl-5.5">
           <span className="tabular @3xl/tree:hidden">
             <span title={whenTitle} className={rowTipClass}>
               <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
@@ -313,7 +316,7 @@ export function TreeNode({
           <TaskRunTarget task={task} className={rowTipClass} />
         </span>
         <AgentRunLine task={task} className={cx(rowLiftClass, "*:truncate @max-3xl/tree:hidden")} />
-        <OutcomeProvenance line={provenance} className={cx(rowTipClass, "truncate")} />
+        <OutcomeProvenance line={provenance} className={cx(rowTipClass, "truncate @max-3xl/tree:pl-5.5")} />
       </span>
       <Meta className={cx(task.needs.length === 0 ? undefined : rowTipClass, "tabular @max-3xl/tree:hidden @3xl/tree:truncate @3xl/tree:px-2")} {...needsTitle}>
         {task.needs.length === 0 ? "root" : <NeedIds needs={task.needs} failed={failed} />}
@@ -328,7 +331,7 @@ export function TreeNode({
       <span className="flex shrink-0 justify-end @3xl/tree:pr-3 @3xl/tree:pl-2">
         <NodeAction task={task} pending={pending} reasonOnPhone={false} onReview={onReview === undefined ? undefined : () => onReview(task.id)} />
       </span>
-      {startReason === null ? null : <Hint className="mt-1 basis-full md:hidden @3xl/tree:hidden">{startReason}</Hint>}
+      {startReason === null ? null : <Hint className="mt-1 basis-full pl-5.5 md:hidden @3xl/tree:hidden">{startReason}</Hint>}
     </li>
   );
 }

@@ -148,7 +148,7 @@ function rowChip(task: Task): RowChip | null {
  * Task row grid, shared with its skeleton. Laptop takes the shared row columns (`ROW_STATE_COLUMNS`): the title block
  * from the row edge (kind mark, `#id` and title; project and run line; when, row chip, flags and tree), the state
  * column (state chip and tag) and the actions with copy, so a tree row beside it keeps the same axis. Phone: title,
- * state with project and a tree glyph, then the run line, with the row's one action beside them (beside the reply line
+ * state with project and a tree glyph, then the run line, both indented under the title past the kind mark, with the row's one action beside them (beside the reply line
  * under them, when the row has one).
  */
 const TASK_ROW_GRID = cx(
@@ -167,8 +167,8 @@ export function TaskRowsSkeleton({ count = 3 }: { count?: number }) {
           <div className={cx(TASK_ROW_GRID, needEdgeClass(false))}>
             <div className="order-1 flex min-w-0 flex-col gap-1.5 py-0.5">
               <SkeletonBar className={cx("h-4", TITLE_WIDTHS[i % TITLE_WIDTHS.length])} />
-              <SkeletonBar className="h-3 w-56 max-w-full" />
-              <SkeletonBar className="h-3 w-4/5" />
+              <SkeletonBar className="h-3 w-56 max-w-full max-md:ml-5.5 max-md:max-w-[calc(100%-1.375rem)]" />
+              <SkeletonBar className="h-3 w-4/5 max-md:ml-5.5 max-md:w-3/5" />
             </div>
             <div className="max-md:hidden md:order-2">
               <SkeletonBar className="h-[22px] w-20" />
@@ -244,8 +244,8 @@ export function TaskRow({
   const phoneRequest = answer.action?.kind === "inline";
   const phonePreview = preview !== null && (needsInput || (notes && task.acceptanceId === null));
   const phoneLine = phoneRequest || phonePreview;
-  // Full-width lines under the title run from the row edge across the state and action columns.
-  const underTitle = "md:col-span-3";
+  // Full-width lines under the title: from the row edge across the state and action columns, on phone past the kind mark.
+  const underTitle = "max-md:pl-5.5 md:col-span-3";
   const state = useNodeState(task);
   const sep = <span aria-hidden>{" · "}</span>;
   // Phone: a task blocked on its needs says what it waits on in place of its state and age.
@@ -270,7 +270,7 @@ export function TaskRow({
           </TextLink>
         </KindTitleLine>
         {/* Phone line two, cut at the end: state and time (or what blocks it), private, project, a tree glyph for members. */}
-        <p className="truncate font-mono text-meta text-muted tabular md:hidden">
+        <p className="truncate pl-5.5 font-mono text-meta text-muted tabular md:hidden">
           <StateLead tone={state.tone} hollow={state.hollow} live={state.live}>
             {outcome !== null && outcomeTime !== null ? (
               <span title={dateTime(outcomeTime)}>
@@ -310,12 +310,12 @@ export function TaskRow({
           )}
         </p>
         {/* Phone line three, laptop line two: how and where it runs, led by the project on laptop. */}
-        <p className="mt-0.5 truncate font-mono text-meta text-muted">
+        <p className="mt-0.5 truncate font-mono text-meta text-muted max-md:pl-5.5">
           <span className="max-md:hidden">
             <ProjectLabel projects={[{ id: task.projectId, title: task.projectTitle }]} linkClassName={rowLiftClass} />
             {sep}
           </span>
-          <TaskRunTarget task={task} className={rowTipClass} />
+          <TaskRunTarget task={task} lead className={rowTipClass} />
         </p>
         {/* Laptop line three, cut at the end: when, the row chip, flags, then the tree with the rest of the width. */}
         <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5 overflow-hidden font-mono text-meta whitespace-nowrap text-muted max-md:hidden">
@@ -356,7 +356,7 @@ export function TaskRow({
       </div>
 
       {phoneLine ? (
-        <div className="order-3 min-w-0 md:hidden">
+        <div className="order-3 min-w-0 pl-5.5 md:hidden">
           {phoneRequest ? (
             <RowRequestLine action={answer.action} className={rowTipClass} />
           ) : (
@@ -436,7 +436,7 @@ export function TaskRow({
       {elsewhere ? <AnswerElsewhere connectionId={task.connectionId} className={cx(rowTipClass, "order-5 col-span-2", underTitle)} /> : null}
 
       {/* Phone: why Start is disabled, under the row so the reason never squeezes the title. */}
-      {showStart && problem !== null ? <Hint className="order-5 col-span-2 md:hidden"><MachineText text={problem.reason} machine={problem.machine} /></Hint> : null}
+      {showStart && problem !== null ? <Hint className="order-5 col-span-2 pl-5.5 md:hidden"><MachineText text={problem.reason} machine={problem.machine} /></Hint> : null}
 
       {task.lastError === null ? null : (
         <InlineError truncate className={cx(rowTipClass, "order-5 col-span-2", underTitle)}>

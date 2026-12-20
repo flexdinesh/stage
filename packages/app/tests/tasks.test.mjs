@@ -209,9 +209,9 @@ test("only work not started draws a hollow marker", () => {
   assert.deepEqual(hollow, ["backlog"]);
 });
 
-test("only running work (launching included) breathes", () => {
+test("only running work (launching included) is live", () => {
   assert.deepEqual(TASK_STATUSES.filter(isLive), ["running"]);
-  // A launch not yet confirmed carries the running status, so it breathes too.
+  // A launch not yet confirmed carries the running status, so it is live too.
   assert.equal(isLive(statusChip(task(1, { state: "launching", status: "running" }))), true);
   assert.equal(isLive(statusChip(task(1, { state: "done", status: "to_review" }))), false);
   assert.equal(isLive(statusChip(task(1, { state: "needs_input", status: "needs_input" }))), false);

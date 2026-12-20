@@ -508,11 +508,30 @@
     flex-shrink: 0;
   }
 
-  /* Only the running square pulses. syncLive keeps newly visible squares in phase. */
+  /* Work running now (Marker `live`): a square cut in four, one cell dropping out at a time, clockwise. The cells are in
+     reading order, so the last two lag the turn. syncLive keeps newly visible markers in phase. */
+  .marker-live {
+    display: grid;
+    grid-template: 3px 3px / 3px 3px;
+    gap: 1px;
+    /* No baseline of its own (it would be the first row's), so in a line of text it sits like the solid square. */
+    contain: layout;
+  }
+  .marker-live > span {
+    background: var(--c);
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .marker-live,
-    .chip-live::before {
-      animation: live-breathe 1.6s ease-in-out infinite;
+    .marker-live > span {
+      animation: live-quarters 1.2s step-end infinite;
+    }
+    .marker-live > :nth-child(2) {
+      animation-delay: -0.9s;
+    }
+    .marker-live > :nth-child(3) {
+      animation-delay: -0.3s;
+    }
+    .marker-live > :nth-child(4) {
+      animation-delay: -0.6s;
     }
   }
 
@@ -654,9 +673,16 @@
   }
 }
 
-@keyframes live-breathe {
-  50% {
-    opacity: 0.25;
+@keyframes live-quarters {
+  0% {
+    opacity: 0.15;
+  }
+  25% {
+    opacity: 0.55;
+  }
+  50%,
+  100% {
+    opacity: 1;
   }
 }
 

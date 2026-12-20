@@ -12,7 +12,7 @@ export interface GroupMeta {
   stat: string;
   short: string;
   tone: ChipTone;
-  /** Work running now: the header and stat squares breathe (see `isLive`). */
+  /** Work running now: the header and stat squares are live (see `isLive`). */
   live?: true;
   empty: string;
 }
@@ -174,7 +174,7 @@ export function GroupPanelSkeleton({ rows = 3 }: { rows?: number }) {
 
 /**
  * A stat cell's count: the tone square (only while non-zero) and the bold tabular number, Slate at zero. `selected`
- * sets the number in the tone's text color; `live` makes the square breathe. A null count is loading: a bar holds its
+ * sets the number in the tone's text color; `live` sets the square moving (Marker). A null count is loading: a bar holds its
  * place.
  */
 export function StatCount({ tone, count, selected = false, live = false }: { tone: ChipTone; count: number | null; selected?: boolean; live?: boolean }) {

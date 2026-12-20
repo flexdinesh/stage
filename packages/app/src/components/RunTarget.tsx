@@ -34,7 +34,7 @@ import { useApi } from "../platform/context.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { useConnectionAvailability } from "./LaunchGate.tsx";
-import { TaskRunLine } from "./TaskRunLine.tsx";
+import { TaskRunLine, iconlessLeadClass } from "./TaskRunLine.tsx";
 import { useRunDrafts } from "./RunDrafts.tsx";
 import { Button, Combobox, Drawer, Field, InlineError, TextButton, cx, errorText, rowLiftClass, type ComboboxOption } from "./ui.tsx";
 
@@ -260,10 +260,11 @@ export function targetEditable(task: Task): boolean {
 /**
  * A row's run line: the boxes for a backlog task (laptop), a tap target that opens them in a drawer (phone); the plain
  * run line otherwise. A complete change saves at once, with Undo for a moment; a draft waits for its cleared box.
+ * `lead`: it starts a phone row's line (see TaskRunLine).
  */
-export function TaskRunTarget({ task, className }: { task: Task; className?: string | undefined }) {
-  if (!targetEditable(task)) return <TaskRunLine task={task} className={className} />;
-  return <TaskTargetBoxes task={task} className={className} />;
+export function TaskRunTarget({ task, lead = false, className }: { task: Task; lead?: boolean; className?: string | undefined }) {
+  if (!targetEditable(task)) return <TaskRunLine task={task} lead={lead} className={className} />;
+  return <TaskTargetBoxes task={task} lead={lead} className={className} />;
 }
 
 /**
@@ -299,7 +300,7 @@ function useSettleTarget(world: TargetWorld, all: readonly TargetConnection[]) {
   };
 }
 
-function TaskTargetBoxes({ task, className }: { task: Task; className?: string | undefined }) {
+function TaskTargetBoxes({ task, lead, className }: { task: Task; lead: boolean; className?: string | undefined }) {
   const api = useApi();
   const invalidate = useInvalidateWork();
   const w = useTargetWorld();
@@ -362,7 +363,7 @@ function TaskTargetBoxes({ task, className }: { task: Task; className?: string |
         <Boxes boxes={boxes} inline="hover" onChange={onChange} />
       </span>
       <TextButton onClick={() => setPhone(true)} className={cx(rowLiftClass, "md:hidden")} aria-label={`Change where #${task.id} runs`}>
-        {draft === undefined ? <TaskRunLine task={task} /> : <span className="text-need-fg">{draft.reason}</span>}
+        {draft === undefined ? <TaskRunLine task={task} lead={lead} /> : <span className={cx("text-need-fg", lead && iconlessLeadClass)}>{draft.reason}</span>}
       </TextButton>
       {draft === undefined ? null : (
         <>

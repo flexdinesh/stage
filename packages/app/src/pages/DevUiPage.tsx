@@ -708,7 +708,7 @@ export function DevUiPage() {
       </Section>
 
       <Section title="Session activity" meta="components/session/ActivitySection.tsx">
-        <ActivitySection activity={FIXTURE_ACTIVITY} harness="Hosted" href={null} />
+        <ActivitySection activity={FIXTURE_ACTIVITY} working harness="Hosted" href={null} />
         <ActivitySection activity={{ ...FIXTURE_ACTIVITY, items: [], plan: [], files: [], truncated: false }} harness="Hosted" href={null} />
         <ActivitySection activity={undefined} offline harness="Hosted" href={null} />
         <ActivitySection activity={undefined} error={new Error("The activity read timed out.")} harness="Hosted" href={null} />
