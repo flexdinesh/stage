@@ -1,6 +1,5 @@
 // Stepped setup UI shared by the connection screen and T3 setup: mono step
-// rows (a square marker in the step's tone, or the square run-tone spinner on
-// the active step). The remedy command box is CommandBox in ui.
+// rows (a square marker in the step's tone, live on the active step). The remedy command box is CommandBox in ui.
 import type { ReactNode } from "react";
 import { MachineText } from "./MachineText.tsx";
 import { Marker, Row, cx, type ChipTone } from "./ui.tsx";
@@ -27,11 +26,7 @@ export function Step({ label, note, machine, status, tabular = false }: { label:
   return (
     <Row bare className="flex min-h-10 items-center gap-3 px-3 md:min-h-8">
       <span aria-hidden className="flex size-2 shrink-0 items-center justify-center">
-        {status === "active" ? (
-          <span className="size-2 animate-spin border-[1.5px] border-run border-t-transparent motion-reduce:animate-none" />
-        ) : (
-          <Marker tone={STEP_TONE[status]} />
-        )}
+        <Marker tone={STEP_TONE[status]} live={status === "active"} />
       </span>
       <span className="font-mono text-meta whitespace-nowrap text-fg">{label}</span>
       <span title={note} className={cx("ml-auto min-w-0 truncate font-mono text-meta", tabular && "tabular", NOTE_CLASS[status])}>

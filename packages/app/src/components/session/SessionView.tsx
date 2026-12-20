@@ -13,7 +13,7 @@ import { isRetired, retiredHint } from "../../lib/harnesses.ts";
 import { useOnHarnessMachine, useSessionAction } from "../../lib/hostState.ts";
 import { harnessTarget } from "../../lib/requests.ts";
 import { sessionDetails } from "../../lib/sessionDetails.ts";
-import { liveActivity } from "../../lib/sessionActivity.ts";
+import { liveActivity, planStepLive } from "../../lib/sessionActivity.ts";
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
 import { SETTINGS_PATH } from "../../lib/settings.ts";
@@ -294,7 +294,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
               </div>
             ) : null}
             <LastWordPanel reply={current ? task.finalReply : snapshot?.reply} harness={harness} href={destination} />
-            {activityOffered ? <ActivitySection activity={activity.data} loading={activity.isPending} offline={offline} error={activityError} harness={harness} href={destination} showModel={!details.some((d) => d.id === "model" && !d.chosen)} /> : null}
+            {activityOffered ? <ActivitySection activity={activity.data} loading={activity.isPending} offline={offline} working={planStepLive(current, state ?? "", offline)} error={activityError} harness={harness} href={destination} showModel={!details.some((d) => d.id === "model" && !d.chosen)} /> : null}
             {Sections && slotProps ? <Sections {...slotProps} /> : null}
           </div>
           {side ? (

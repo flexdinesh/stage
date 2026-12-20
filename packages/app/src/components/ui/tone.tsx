@@ -19,7 +19,50 @@ const TONE_CLASS: Record<ChipTone, string> = {
 
 export const toneClass = (t: ChipTone) => TONE_CLASS[t];
 
-/** Tinted chip; `dot` adds the square state marker, `live` makes it breathe (work running now, see `isLive`). */
+/**
+ * 6px square state marker (never a dot). Decorative: the text beside it names the state. `hollow` (a task not started:
+ * backlog, blocked) draws a Strong Hairline outline instead of the fill. `live` (work running now, see `isLive`) is the
+ * Quarters mark: a 7px square cut in four, one cell dropping out at a time, clockwise (all four solid under reduced
+ * motion).
+ */
+export function Marker({
+  tone,
+  size = "sm",
+  hollow = false,
+  live = false,
+  className,
+}: {
+  tone: ChipTone;
+  size?: "sm" | "md";
+  hollow?: boolean;
+  live?: boolean;
+  className?: string | undefined;
+}) {
+  if (live) {
+    return (
+      <span aria-hidden onAnimationStart={syncLive} className={cx("marker-live shrink-0", TONE_CLASS[tone], className)}>
+        <span />
+        <span />
+        <span />
+        <span />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        "shrink-0 transition-colors duration-150",
+        hollow ? "shadow-[inset_0_0_0_1px_var(--line-strong)]" : "bg-(--c)",
+        size === "sm" ? "size-1.5" : "size-[7px]",
+        TONE_CLASS[tone],
+        className,
+      )}
+    />
+  );
+}
+
+/** Tinted chip; `dot` adds the square state marker, `live` swaps in the live `Marker` (work running now, see `isLive`). */
 export function Chip({
   tone = "plain",
   dot = false,
@@ -37,10 +80,10 @@ export function Chip({
 }) {
   return (
     <span
-      onAnimationStart={live && dot ? syncLive : undefined}
       title={title}
-      className={cx("chip", dot && "chip-dot", dot && live && "chip-live", TONE_CLASS[tone], className)}
+      className={cx("chip", dot && !live && "chip-dot", TONE_CLASS[tone], className)}
     >
+      {dot && live ? <Marker tone={tone} live /> : null}
       {children}
     </span>
   );

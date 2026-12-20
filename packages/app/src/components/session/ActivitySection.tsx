@@ -17,7 +17,7 @@ const ITEM_ICON: Record<ActivityItem["kind"], typeof IconMessage> = {
 const ITEM_TONE: Record<Exclude<ActivityItem["status"], "">, ChipTone> = { running: "run", done: "done", failed: "bad" };
 
 export function ActivitySection({
-  activity, loading = false, offline = false, error, harness, href, showModel = true,
+  activity, loading = false, offline = false, error, harness, href, showModel = true, working = false,
 }: {
   activity: Activity | undefined;
   loading?: boolean;
@@ -26,6 +26,8 @@ export function ActivitySection({
   harness: string;
   href: string | null;
   showModel?: boolean;
+  /** The session is running now (`planStepLive`): the plan step in progress is live. */
+  working?: boolean;
 }) {
   const view = activity === undefined ? undefined : activityView(activity);
   return (
@@ -54,7 +56,7 @@ export function ActivitySection({
                 {activity.plan.map((step, index) => (
                   <li key={`${index}:${step.text}`} className="flex items-start gap-2 text-small">
                     <span className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-mark border border-line-strong">
-                      {step.status === "done" ? <IconCheck size={12} /> : step.status === "in_progress" ? <Marker tone="run" /> : null}
+                      {step.status === "done" ? <IconCheck size={12} /> : step.status === "in_progress" ? <Marker tone="run" live={working} /> : null}
                     </span>
                     <span className="sr-only">{step.status.replaceAll("_", " ")}. </span>
                     <span className="whitespace-pre-wrap wrap-anywhere">{step.text}</span>

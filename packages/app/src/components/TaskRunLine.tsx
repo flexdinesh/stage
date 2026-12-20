@@ -40,8 +40,11 @@ function Part({ children, first = false }: { children: ReactNode; first?: boolea
   );
 }
 
-/** The task's run line, its labels read from its connection's capabilities. */
-export function TaskRunLine({ task, className }: { task: RunTask; className?: string | undefined }) {
+/** On phone, starts a line that has no leading icon where the text after a machine icon (13px and its 4px gap) starts. */
+export const iconlessLeadClass = "max-md:ml-[17px]";
+
+/** The task's run line, its labels read from its connection's capabilities. `lead`: it starts a phone row's line. */
+export function TaskRunLine({ task, lead = false, className }: { task: RunTask; lead?: boolean; className?: string | undefined }) {
   const { connectedList } = useHarnesses();
   const config = task.executionConfig;
   // Labels come from the harness; a config with no choices has nothing to label.
@@ -56,7 +59,7 @@ export function TaskRunLine({ task, className }: { task: RunTask; className?: st
       connection={shared && machine === undefined && task.connectionLabel !== "" ? task.connectionLabel : null}
       machine={machine ?? null}
       run={runSummary(config, caps.data)}
-      className={className}
+      className={cx(lead && task.harness === null && iconlessLeadClass, className)}
       trailing={<ReplacedChip task={task} />}
     />
   );
