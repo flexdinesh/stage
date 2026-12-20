@@ -137,6 +137,23 @@ export function shownOptions(all: readonly HarnessOption[], selection: readonly 
   return all.filter((o) => optionApplies(o, selection, all));
 }
 
+/** The ids of launch placement (where the adapter starts a session, such as a worktree): each fixed option and whatever depends on one. */
+export function placementIds(all: readonly HarnessOption[]): ReadonlySet<string> {
+  const placed = new Set(all.filter((o) => o.fixed === true).map((o) => o.id));
+  for (let size = -1; size !== placed.size; ) {
+    size = placed.size;
+    for (const o of all) if (o.dependsOn !== undefined && placed.has(o.dependsOn.option)) placed.add(o.id);
+  }
+  return placed;
+}
+
+/** The shown options in a form's two places: the session's settings (effort, variant), then launch placement. Each keeps the declared order. */
+export function groupOptions(all: readonly HarnessOption[], selection: readonly ModelOption[]): { session: HarnessOption[]; placement: HarnessOption[] } {
+  const placed = placementIds(all);
+  const shown = shownOptions(all, selection);
+  return { session: shown.filter((o) => !placed.has(o.id)), placement: shown.filter((o) => placed.has(o.id)) };
+}
+
 /** Whether this config explicitly overrides the harness's defaults. */
 export function hasOverrides(config: ExecutionConfig): boolean {
   return config.model !== "" || config.mode !== "" || config.permission !== "" || config.options.length > 0;

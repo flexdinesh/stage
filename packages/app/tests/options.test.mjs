@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   choiceField,
+  groupOptions,
   incompatibleSettings,
   optionAccepts,
   optionApplies,
@@ -16,7 +17,7 @@ import {
   setOption,
   shownOptions,
 } from "../src/lib/options.ts";
-import { offeredDefaults } from "../src/lib/capabilities.ts";
+import { offeredDefaults, runSummary } from "../src/lib/capabilities.ts";
 
 // A harness that declares a worktree with a base ref and branch, as T3 does; HarnessFields renders them by kind.
 const worktree = { id: "worktree", kind: "boolean", label: "New worktree", values: [true, false], default: false };
@@ -153,9 +154,37 @@ test("setOption keeps options the harness does not declare (the form offers to c
   ]);
 });
 
-test("shownOptions: what HarnessFields renders, in order; text and branch appear once worktree is on", () => {
+test("shownOptions: in declared order; text and branch appear once worktree is on", () => {
   assert.deepEqual(shownOptions(all, []).map((o) => o.id), ["worktree", "effort"]);
   assert.deepEqual(shownOptions(all, [{ id: "worktree", value: true }]).map((o) => o.id), ["worktree", "baseRef", "branch", "effort"]);
+});
+
+const groupedIds = (options, selection) => {
+  const { session, placement } = groupOptions(options, selection);
+  return [session.map((o) => o.id), placement.map((o) => o.id)];
+};
+
+test("groupOptions: what HarnessFields renders; fixed options and their dependents go last, whatever the declared order", () => {
+  const tree = { ...worktree, fixed: true };
+  const on = [{ id: "worktree", value: true }];
+  assert.deepEqual(groupedIds([tree, baseRef, branch, effort], []), [["effort"], ["worktree"]], "T3: harness-wide before the model's own");
+  assert.deepEqual(groupedIds([tree, baseRef, branch, effort], on), [["effort"], ["worktree", "baseRef", "branch"]]);
+  assert.deepEqual(groupedIds([branch, effort, tree], on), [["effort"], ["branch", "worktree"]], "a dependent declared first");
+  assert.deepEqual(groupedIds([tree, { ...effort, id: "variant" }], []), [["variant"], ["worktree"]], "OpenCode");
+  assert.deepEqual(groupedIds([effort, tree, continueIn("desktop")], []), [["effort"], ["worktree", "continueIn"]], "Claude Code");
+  assert.deepEqual(groupedIds([effort], []), [["effort"], []], "Codex: nothing to place");
+});
+
+test("runSummary follows the form's order: launch placement last", () => {
+  const caps = {
+    options: [{ ...worktree, fixed: true }, baseRef],
+    models: [{ id: "m", label: "M", available: true, group: "", options: [effort], permissions: null }],
+    permissions: [{ id: "full", label: "Full access", available: true }],
+    modes: [{ id: "plan", label: "Plan", available: true }],
+  };
+  const chosen = { model: "m", permission: "full", mode: "plan", options: [{ id: "worktree", value: true }, { id: "baseRef", value: "main" }, { id: "gone", value: "x" }, { id: "effort", value: "high" }] };
+  assert.deepEqual(runSummary(chosen, caps).values, ["M", "high", "x", "Full access", "Plan", "New worktree on", "main"]);
+  assert.deepEqual(runSummary(chosen, undefined).values.slice(1), ["worktree on", "main", "x", "high", "full", "plan"], "undeclared: as saved");
 });
 
 test("incompatibleSettings flags undeclared options, values an option does not take, and unmet dependencies", () => {

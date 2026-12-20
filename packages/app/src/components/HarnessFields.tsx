@@ -3,6 +3,7 @@ import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from
 import {
   STAGE_DEFAULT_CHOICE,
   choiceField,
+  groupOptions,
   hasOverrides,
   optionAccepts,
   optionApplies,
@@ -15,7 +16,6 @@ import {
   optionValueLabel,
   optionsFor,
   setOption as withOption,
-  shownOptions,
 } from "../lib/options.ts";
 import { Alert, Button, Field, FieldGroup, Combobox, Input, Segmented, Skeleton, SkeletonBar, errorText } from "./ui.tsx";
 
@@ -110,14 +110,16 @@ export function HarnessFields({
   };
   const setOption = (key: string, value: string | boolean | undefined) =>
     onChange({ ...config, options: withOption(config.options, options, key, value) });
-  // The harness's order: model, its launch options (each by kind, shown when its dependsOn holds), permission, mode.
+  // Model, the session's options (each by kind, shown when its dependsOn holds), permission, mode, then launch placement.
+  const { session, placement } = groupOptions(options, config.options);
+  const optionField = (o: HarnessOption) => (
+    <OptionField key={`option:${o.id}`} option={o} config={config} disabled={disabled} onChange={(v) => setOption(o.id, v)} />
+  );
   const stray = config.options.filter((o) => !options.some((v) => v.id === o.id && optionApplies(v, config.options, options)));
   const failure = errorText(error);
   const fields = loading || (caps === undefined && failure !== null) ? [] : [
     choices("Model", "model", caps?.models ?? []),
-    ...shownOptions(options, config.options).map((o) => (
-      <OptionField key={`option:${o.id}`} option={o} config={config} disabled={disabled} onChange={(v) => setOption(o.id, v)} />
-    )),
+    ...session.map(optionField),
     ...stray.map((o) => (
       <div key={`stray:${o.id}`} className="text-small">
         {o.id} = {optionValueLabel(undefined, o.value)}{" "}
@@ -128,6 +130,10 @@ export function HarnessFields({
     )),
     modelOnly ? null : choices("Permission", "permission", model?.permissions ?? caps?.permissions ?? []),
     modelOnly ? null : choices(caps?.modeLabel || "Interaction mode", "mode", caps?.modes ?? []),
+    // On its own row, so a worktree stays beside its base ref.
+    placement.length === 0 ? null : (
+      <div key="placement" className="col-span-full grid min-w-0 grid-cols-subgrid gap-3">{placement.map(optionField)}</div>
+    ),
   ].filter((f) => f !== null);
   const grid = "grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2";
   if (title === undefined) return <div className={grid}>{fields}</div>;

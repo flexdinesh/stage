@@ -1,6 +1,6 @@
 import type { Capabilities, ExecutionConfig, HarnessConnection, OperationId } from "../api/types.ts";
 import { modelName } from "./format.ts";
-import { incompatibleSettings, optionLabel, optionValueLabel, optionsFor } from "./options.ts";
+import { incompatibleSettings, optionLabel, optionValueLabel, optionsFor, placementIds } from "./options.ts";
 
 export { optionsFor } from "./options.ts";
 
@@ -64,9 +64,9 @@ export interface LaunchPart {
 }
 
 /**
- * A task's chosen launch options in the harness's own labels and order: the model (its label, else the saved id),
- * then explicit boolean overrides and other non-default options (harness-wide, then the model's own; undeclared ones
- * by id), permission and mode when set. Nothing for a config with no overrides.
+ * A task's chosen launch options in the harness's own labels and the form's order (HarnessFields): the model (its
+ * label, else the saved id), then explicit boolean overrides and other non-default options (undeclared ones by id),
+ * permission and mode when set, then launch placement (a worktree). Nothing for a config with no overrides.
  */
 export function launchParts(config: ExecutionConfig | null | undefined, caps: LaunchCaps | undefined): LaunchPart[] {
   return launchEntries(config, caps).map(({ label, value }) => ({ label, value }));
@@ -104,17 +104,19 @@ function launchEntries(config: ExecutionConfig | null | undefined, caps: LaunchC
   const options = config.options ?? [];
   const parts: (LaunchPart & { id: string; flag: boolean })[] = [];
   if (config.model !== "") parts.push({ id: "model", label: "Model", value: model?.label || (modelName(config.model) ?? config.model), flag: false });
+  const placed = placementIds(declared);
+  const placement: typeof parts = [];
   const ordered = [...declared.flatMap((o) => options.filter((v) => v.id === o.id)), ...options.filter((v) => !declared.some((o) => o.id === v.id))];
   for (const v of ordered) {
     const o = declared.find((d) => d.id === v.id);
     if (typeof v.value !== "boolean" && o?.default === v.value) continue;
-    parts.push({ id: v.id, label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value), flag: typeof v.value === "boolean" });
+    (placed.has(v.id) ? placement : parts).push({ id: v.id, label: o === undefined ? v.id : optionLabel(o), value: optionValueLabel(o, v.value), flag: typeof v.value === "boolean" });
   }
   const permission = (model?.permissions ?? caps?.permissions)?.find((p) => p.id === config.permission);
   if (config.permission !== "") parts.push({ id: "permission", label: "Permission", value: permission?.label || config.permission, flag: false });
   const mode = caps?.modes?.find((m) => m.id === config.mode);
   if (config.mode !== "") parts.push({ id: "mode", label: caps?.modeLabel || "Interaction mode", value: mode?.label || config.mode, flag: false });
-  return parts;
+  return [...parts, ...placement];
 }
 
 /** A task's launch config as a list row's run line: short values, and the whole config for hover. */
