@@ -276,7 +276,7 @@ export function T3SettingsForm({ status, urlOnly = false }: { status: T3Status; 
   );
 }
 
-/** Disconnect (Settings T3 connection footer): forgets the token and settings after an inline confirm; pairing this T3 again resumes. */
+/** Disconnect (Settings T3 connection footer): forgets the token and settings after a confirm dialog; pairing this T3 again resumes. */
 export function DisconnectT3({ status }: { status: T3Status }) {
   const disconnect = useDisconnectT3();
   if (disconnectAvailability(status) === "hidden") return null;

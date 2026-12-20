@@ -12,7 +12,7 @@ import { Step, Steps } from "./Steps.tsx";
 import {
   Alert,
   Button,
-  ConfirmInline,
+  ConfirmDialog,
   Drawer,
   ErrorText,
   Field,
@@ -247,7 +247,10 @@ function ServerRow({ api, entry, state, onEdit }: { api: HostServers; entry: Hos
               <Button small variant="ghost" disabled={busy !== null} onClick={onEdit}>
                 Edit
               </Button>
-              <Button small variant="danger" disabled={busy !== null || confirm} onClick={() => setConfirm(true)}>
+              <Button small variant="danger" disabled={busy !== null && !confirm} onClick={() => {
+                setError(null);
+                setConfirm(true);
+              }}>
                 Remove
               </Button>
             </>
@@ -255,17 +258,20 @@ function ServerRow({ api, entry, state, onEdit }: { api: HostServers; entry: Hos
         </div>
       </div>
       {confirm ? (
-        <ConfirmInline
-          danger
-          confirmLabel="Remove"
+        <ConfirmDialog
+          title={`Remove ${entry.name}?`}
+          confirmLabel="Remove server"
+          error={error}
           busy={busy === "remove"}
           onConfirm={() => run("remove", () => api.remove(entry.id))}
-          onCancel={() => setConfirm(false)}
+          onCancel={() => {
+            setConfirm(false);
+            setError(null);
+          }}
         >
-          Remove {entry.name}?{entry.active ? " Stage switches to this machine first." : ""} Its notifications stop on this device; the server keeps its data.
-        </ConfirmInline>
-      ) : null}
-      <ErrorText error={error} />
+          <p>{entry.active ? "Stage switches to this machine first. " : ""}Its notifications stop on this device; the server keeps its data.</p>
+        </ConfirmDialog>
+      ) : <ErrorText error={error} />}
     </Row>
   );
 }

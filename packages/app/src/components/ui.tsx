@@ -2,6 +2,7 @@
 // Feature code imports from here; each area lives in components/ui/.
 export * from "./ui/button.tsx";
 export * from "./ui/combobox.tsx";
+export * from "./ui/confirm.tsx";
 export * from "./ui/copy.tsx";
 export * from "./ui/cx.ts";
 export * from "./ui/disclosure.tsx";

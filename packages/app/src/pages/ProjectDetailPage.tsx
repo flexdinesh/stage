@@ -13,7 +13,7 @@ import { ScheduleRows } from "../components/ScheduleList.tsx";
 import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
 import { taskStateLabel } from "../components/StateBadge.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
-import { Button, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu, PhoneMenuItem, PhonePageMenu } from "../components/ui.tsx";
+import { Button, ConfirmDialog, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu, PhoneMenuItem, PhonePageMenu } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
 import { pick } from "../lib/format.ts";
 import { useIdParam, useSearchParam } from "../lib/params.ts";
@@ -40,7 +40,8 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
   const menu = useMenu();
   const pencil = useRef<HTMLButtonElement>(null);
   const [renaming, setRenaming] = useState(false);
-  const [archiving, setArchiving] = useState(false);
+  // What is being confirmed: the project itself flips before the request settles.
+  const [confirming, setConfirming] = useState<"archive" | "restore" | null>(null);
   const archived = group.archivedAt !== null;
   const archive = useMutation({
     mutationFn: () => api.updateProject(group.id, { archived: !archived }),
@@ -48,7 +49,7 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
   });
   useFocusOnClose(renaming, () => pencil.current);
   const closeArchive = () => {
-    setArchiving(false);
+    setConfirming(null);
     archive.reset();
     document.getElementById(menu.triggerId)?.focus();
   };
@@ -74,7 +75,7 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
           <>
             <span className="max-lg:hidden"><PickerButton {...menu.triggerProps}>More</PickerButton></span>
             <Menu menu={menu} label="Project actions" align="right" className="w-48">
-              <MenuItem danger={!archived} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</MenuItem>
+              <MenuItem danger={!archived} onSelect={() => setConfirming(archived ? "restore" : "archive")}>{archived ? "Restore project" : "Archive project"}</MenuItem>
             </Menu>
             {actions}
           </>
@@ -85,18 +86,24 @@ function ProjectHeader({ group, meta, actions }: { group: ProjectGroup; meta: Re
           <>
             <PhoneMenuItem icon={IconPencil} close={close} onSelect={() => setRenaming(true)}>Rename</PhoneMenuItem>
             <CopyLinkItem subject={{ kind: "project", id: group.id }} />
-            <PhoneMenuItem icon={IconArchive} danger={!archived} close={close} onSelect={() => setArchiving(true)}>{archived ? "Restore project" : "Archive project"}</PhoneMenuItem>
+            <PhoneMenuItem icon={IconArchive} danger={!archived} close={close} onSelect={() => setConfirming(archived ? "restore" : "archive")}>{archived ? "Restore project" : "Archive project"}</PhoneMenuItem>
           </>
         )}
       </PhonePageMenu>
-      {archiving ? (
+      {confirming === null ? null : confirming === "restore" ? (
         <div className="mb-4">
-          <ConfirmInline confirmLabel={archived ? "Restore project" : "Archive project"} danger={!archived} busy={archive.isPending}
+          <ConfirmInline confirmLabel="Restore project" busy={archive.isPending}
             error={archive.error} onConfirm={() => archive.mutate(undefined, { onSuccess: closeArchive })} onCancel={closeArchive}>
-            {archived ? <>Restore <strong>{group.title}</strong>?</> : <>Archive <strong>{group.title}</strong>? It will remain available in Project history.</>}
+            Restore <strong>{group.title}</strong>?
           </ConfirmInline>
         </div>
-      ) : null}
+      ) : (
+        <ConfirmDialog title="Archive this project?" subject={<span className="line-clamp-2 min-w-0 font-medium">{group.title}</span>}
+          confirmLabel="Archive project" confirmIcon={IconArchive} busy={archive.isPending}
+          error={archive.error} onConfirm={() => archive.mutate(undefined, { onSuccess: closeArchive })} onCancel={closeArchive}>
+          <p>It will remain available in Project history.</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

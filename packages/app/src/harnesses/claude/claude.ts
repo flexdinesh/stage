@@ -7,7 +7,7 @@ import { relativeTime } from "../../lib/format.ts";
 
 export const CLAUDE = "claude";
 
-/** Disconnect's inline confirm (Settings row and card). */
+/** Disconnect's confirm dialog (Settings row and card). */
 export const CLAUDE_DISCONNECT_PROMPT =
   "Disconnect Claude Code? Stage stops starting and following Claude sessions here; running sessions keep going in Claude. Tasks and history stay, and connecting again resumes them.";
 

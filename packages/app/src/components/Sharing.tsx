@@ -14,7 +14,7 @@ import {
 } from "../lib/sharing.ts";
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { MachineName } from "./MachineLabel.tsx";
-import { Alert, Button, ChoiceRow, Combobox, ConfirmInline, Drawer, ErrorText, Field, Hint, Meta, Muted, QueryState, Radio, Row, RowList, Segmented, SubHeading, TextButton } from "./ui.tsx";
+import { Alert, Button, ChoiceRow, Combobox, ConfirmDialog, Drawer, ErrorText, Field, Hint, Meta, Muted, QueryState, Radio, Row, RowList, Segmented, SubHeading, TextButton } from "./ui.tsx";
 
 /** What a Share drawer shares: the machine, or one of its connections. */
 export type ShareTarget = { kind: "machine" } | { kind: "connection"; id: number; name: string };
@@ -226,6 +226,7 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
   const failure = sharingFailure(revoke.error);
   const onlyOwner = rows.length === 1;
   const close = (grantId: number) => {
+    revoke.reset();
     refocus.current = grantId;
     setRemoval(null);
   };
@@ -266,6 +267,7 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
           const checking = grant !== null && impact.isPending && impact.variables.grantId === grant.id;
           const where = row.via === "direct" ? (kind === "machine" ? "machine" : "this connection") : VIA[row.via];
           const affected = confirming !== null && confirming.impact.affectedRuns > 0;
+          const [question = "", ...lines] = grant === null ? [] : removalPrompt(kind, grant, grants, machineGrants, destination);
           return (
             <Row key={row.key} className="flex flex-col gap-2">
               <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 md:min-h-control">
@@ -277,7 +279,7 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
                 </span>
                 {row.via === "machine" ? (
                   <TextButton className="min-h-11 text-small text-muted md:min-h-control" onClick={onOpenMachine}>Machine sharing</TextButton>
-                ) : grant !== null && confirming === null ? (
+                ) : grant !== null ? (
                   <Button small variant="ghost" className="max-md:h-11" aria-label={`Remove access for ${row.who}`} disabled={revoke.isPending || impact.isPending}
                     busy={checking}
                     ref={(el) => {
@@ -295,42 +297,35 @@ function AccessList({ kind, id, destination, grants, machineGrants, names, onOpe
                 </Alert>
               ) : null}
               {confirming !== null && grant !== null ? (
-                <div onKeyDown={(e) => {
-                  if (e.key !== "Escape" || revoke.isPending) return;
-                  e.stopPropagation();
-                  close(grant.id);
-                }}>
-                  <ConfirmInline
-                    danger
-                    stackActionsOnPhone
-                    confirmLabel="Remove access"
-                    busy={revoke.isPending}
-                    disabled={affected && confirming.choice === null}
-                    error={failure === null && staleImpact(revoke.error) === null ? revoke.error : null}
-                    onCancel={() => close(grant.id)}
-                    onConfirm={() => commit(confirming)}
-                  >
-                    {removalPrompt(kind, grant, grants, machineGrants, destination).map((line, i) => (
-                      <p key={i} className={i === 0 ? "font-medium" : "mt-1"}>{line}</p>
-                    ))}
-                    {affected ? (
-                      <RunChoice
-                        impact={confirming.impact}
-                        changed={confirming.changed}
-                        connectionName={connectionName}
-                        choice={confirming.choice}
-                        disabled={revoke.isPending}
-                        onChoose={(choice) => setRemoval({ ...confirming, choice })}
-                      />
-                    ) : null}
-                  </ConfirmInline>
-                </div>
+                <ConfirmDialog
+                  title={question}
+                  confirmLabel="Remove access"
+                  busy={revoke.isPending}
+                  disabled={affected && confirming.choice === null}
+                  error={failure === null && staleImpact(revoke.error) === null ? revoke.error : null}
+                  onCancel={() => close(grant.id)}
+                  onConfirm={() => commit(confirming)}
+                >
+                  {lines.map((line) => <p key={line}>{line}</p>)}
+                  {affected ? (
+                    <RunChoice
+                      impact={confirming.impact}
+                      changed={confirming.changed}
+                      connectionName={connectionName}
+                      choice={confirming.choice}
+                      disabled={revoke.isPending}
+                      onChoose={(choice) => setRemoval({ ...confirming, choice })}
+                    />
+                  ) : null}
+                  {failure === null ? null : <Alert tone="bad">{failure.text}</Alert>}
+                </ConfirmDialog>
               ) : null}
             </Row>
           );
         })}
       </RowList>
-      {failure === null ? null : (
+      {/* The refreshed list can drop the row, and its dialog with it. */}
+      {failure === null || rows.some((row) => row.grant !== null && row.grant.id === removal?.grantId) ? null : (
         <Alert tone="need" actions={<Button small onClick={() => {
           revoke.reset();
           setRemoval(null);
@@ -351,7 +346,7 @@ export function RunChoice({ impact, changed, connectionName, choice, disabled, o
 }) {
   const name = useId();
   return (
-    <fieldset className="mt-2 min-w-0">
+    <fieldset className="min-w-0">
       <legend className="text-small font-medium">{impactLine(impact, connectionName)}</legend>
       {changed ? <p className="mt-1 text-small" role="status">The active runs changed since you opened this. Choose again.</p> : null}
       <div className="mt-1.5 flex flex-col">

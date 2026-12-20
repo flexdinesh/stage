@@ -74,7 +74,7 @@ export function PhoneMenuItem({ icon: Icon, danger = false, reason, close, onSel
       type="button"
       disabled={blocked}
       onClick={() => {
-        // The sheet hands focus back before the action moves it (a form, an inline confirm).
+        // The sheet hands focus back before the action moves it (a form, a confirm dialog).
         if (close !== undefined) flushSync(close);
         onSelect();
       }}

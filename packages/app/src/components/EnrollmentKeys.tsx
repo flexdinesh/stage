@@ -9,7 +9,7 @@ import type { EnrollmentKey, NewEnrollmentKey } from "../api/types.ts";
 import { KEY_EXPIRIES, KEY_POLICIES, SUGGESTED_EXPIRY, keyBootCommand, keyExpiry, keyInput, keyUsage, type KeyExpiry, type KeyPolicy } from "../lib/enrollmentKeys.ts";
 import { dateTime, relativeTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
-import { Alert, Button, Chip, CommandBox, ConfirmInline, Drawer, ErrorText, Field, Hint, Input, Muted, QueryState, Row, RowList, Segmented, SubHeading } from "./ui.tsx";
+import { Alert, Button, Chip, CommandBox, ConfirmDialog, Drawer, ErrorText, Field, Hint, Input, Muted, QueryState, Row, RowList, Segmented, SubHeading } from "./ui.tsx";
 
 /** The enrollment keys panel; place inside the 14px-gap column under the machines. */
 export function EnrollmentKeysPanel() {
@@ -63,15 +63,14 @@ function KeyRow({ enrollmentKey: k, now }: { enrollmentKey: EnrollmentKey; now: 
               {k.lastUsedAt === null ? " · never used" : ` · last used ${relativeTime(k.lastUsedAt, now)}`}
             </Hint>
           </div>
-          <Button small variant="danger" disabled={confirming} aria-label={`Revoke ${name}`} onClick={() => { revoke.reset(); setConfirming(true); }}>
+          <Button small variant="danger" aria-label={`Revoke ${name}`} onClick={() => { revoke.reset(); setConfirming(true); }}>
             Revoke
           </Button>
         </div>
         {confirming ? (
-          <ConfirmInline danger confirmLabel="Revoke key" busy={revoke.isPending} error={revoke.error} onConfirm={() => revoke.mutate(k.id)} onCancel={() => setConfirming(false)}>
-            <p className="font-medium">Revoke {name}?</p>
-            <p className="mt-1">It stops joining machines. Machines it already joined keep running with their own tokens.</p>
-          </ConfirmInline>
+          <ConfirmDialog title={`Revoke ${name}?`} confirmLabel="Revoke key" busy={revoke.isPending} error={revoke.error} onConfirm={() => revoke.mutate(k.id)} onCancel={() => setConfirming(false)}>
+            <p>It stops joining machines. Machines it already joined keep running with their own tokens.</p>
+          </ConfirmDialog>
         ) : null}
       </div>
     </Row>

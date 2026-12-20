@@ -5,12 +5,14 @@ import { cx } from "./cx.ts";
 /** An icon from components/icons.tsx: `size` in px; decorative unless labelled. */
 export type IconComponent = (props: { size?: number; label?: string }) => ReactNode;
 
-export type Variant = "primary" | "secondary" | "danger" | "ghost";
+/** `danger` opens a destructive confirm; `destructive` is the solid button that commits it (`ConfirmDialog`). */
+export type Variant = "primary" | "secondary" | "danger" | "destructive" | "ghost";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "border-accent bg-accent text-on-accent hover:opacity-85",
   secondary: "border-line-strong bg-surface text-fg hover:bg-panel",
   danger: "border-bad/45 bg-surface text-bad hover:bg-bad/8",
+  destructive: "border-bad bg-bad text-on-bad hover:opacity-85",
   ghost: "border-transparent text-muted hover:bg-panel hover:text-fg",
 };
 

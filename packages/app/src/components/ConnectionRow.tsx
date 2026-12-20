@@ -3,11 +3,12 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { HarnessScopeProvider, LOCAL_SCOPE, type HarnessScope } from "../api/harnessScope.tsx";
 import type { Harness, Machine } from "../api/types.ts";
+import { confirmParts } from "../lib/confirm.ts";
 import { machineScopeId } from "../lib/machines.ts";
 import type { ConnectionConfirmation } from "./HarnessPresentation.tsx";
 import { HarnessMark } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
-import { Button, Chip, ConfirmInline, Row, RowButton, SkeletonLine, StateText, cx, type ChipTone } from "./ui.tsx";
+import { Button, Chip, ConfirmDialog, Row, RowButton, SkeletonLine, StateText, cx, type ChipTone } from "./ui.tsx";
 import { CHECKING_STATE } from "../lib/connections.ts";
 
 /** The harness scope of a machine: the local routes for the main machine, its worker's for a remote one. */
@@ -72,6 +73,7 @@ export function ConnectionRow({
   // Disconnect is the owner's (Teams v1); a machine grantee configures but never disconnects.
   const disconnect = target?.owner === false ? null : disconnectAction;
   const action = disconnect?.label ?? "Disconnect";
+  const prompt = confirmParts(disconnect?.prompt ?? "", `${action}?`);
   const onShare = target?.onShare;
   const accessLine = target?.access ?? null;
   const targeted = target?.targeted === true;
@@ -144,16 +146,14 @@ export function ConnectionRow({
         {overflow === undefined ? null : <div className="shrink-0 max-md:pt-1 md:pl-1.5">{overflow}</div>}
       </div>
       {confirm && disconnect !== null ? (
-        <div className="px-3 pb-2.5 max-md:hidden">
-          <ConfirmInline danger confirmLabel={action} busy={disconnect.busy} error={disconnect.error} onConfirm={() => {
-            if (!disconnect.busy) disconnect.run(() => setConfirm(false));
-          }} onCancel={() => {
-            setConfirm(false);
-            trigger.current?.focus();
-          }}>
-            {disconnect.prompt}
-          </ConfirmInline>
-        </div>
+        <ConfirmDialog title={prompt.title} confirmLabel={action} busy={disconnect.busy} error={disconnect.error} onConfirm={() => {
+          if (!disconnect.busy) disconnect.run(() => setConfirm(false));
+        }} onCancel={() => {
+          setConfirm(false);
+          trigger.current?.focus();
+        }}>
+          <p>{prompt.body}</p>
+        </ConfirmDialog>
       ) : null}
     </Row>
   );

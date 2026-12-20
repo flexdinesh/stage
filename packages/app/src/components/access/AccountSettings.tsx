@@ -5,7 +5,7 @@ import type { Account } from "../../api/types.ts";
 import { agentCredentialCopy, agentCredentialScope, type AgentCredentialScope } from "../../lib/agentCredential.ts";
 import { BOOT_KEY, formatBoot } from "../../lib/boot.ts";
 import { useApi, usePlatform } from "../../platform/context.tsx";
-import { Button, ConfirmInline, Meta, Muted, Panel } from "../ui.tsx";
+import { Button, ConfirmDialog, ConfirmInline, Meta, Muted, Panel } from "../ui.tsx";
 import { EmailField, FormProblem, NameField, PasswordField, formText, useFormAction } from "./AccessScreens.tsx";
 import { OneTimeSecret, type IssuedSecret } from "./OneTimeSecret.tsx";
 import { useActiveTeam, useSharedAccount } from "./SessionContext.ts";
@@ -94,6 +94,10 @@ function AgentCredentials({ scope }: { scope: AgentCredentialScope }) {
     change.reset();
     setConfirmed(action);
   }
+  function cancelRevoke() {
+    change.reset();
+    setConfirmed(null);
+  }
   if (scope.kind === "choose") {
     return (
       <Panel title="Agent credential">
@@ -106,19 +110,24 @@ function AgentCredentials({ scope }: { scope: AgentCredentialScope }) {
       <div className="flex flex-col gap-3">
         <Muted>{copy.description}</Muted>
         <OneTimeSecret secret={secret} onClear={() => setSecret(null)} hint="Copy this credential now. Stage shows it once." />
-        {secret !== null ? null : confirmed === null ? (
+        {secret !== null ? null : confirmed !== "issue" ? (
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => ask("issue")}>Issue credential</Button>
             <Button onClick={() => ask("revoke")}>Revoke credential</Button>
           </div>
         ) : (
-          <ConfirmInline confirmLabel={confirmed === "issue" ? "Issue credential" : "Revoke credential"}
-            onConfirm={() => change.mutate(confirmed)} onCancel={() => setConfirmed(null)}
-            busy={change.isPending} danger={confirmed === "revoke"} stackActionsOnPhone>
-            {confirmed === "issue" ? copy.issueConfirm : copy.revokeConfirm}
+          <ConfirmInline confirmLabel="Issue credential" onConfirm={() => change.mutate(confirmed)} onCancel={() => setConfirmed(null)}
+            busy={change.isPending} stackActionsOnPhone>
+            {copy.issueConfirm}
           </ConfirmInline>
         )}
-        <FormProblem error={change.error} />
+        {confirmed === "revoke" ? (
+          <ConfirmDialog title="Revoke this credential?" confirmLabel="Revoke credential" onConfirm={() => change.mutate(confirmed)}
+            onCancel={cancelRevoke} busy={change.isPending}>
+            <p>{copy.revokeConfirm}</p>
+            <FormProblem error={change.error} />
+          </ConfirmDialog>
+        ) : <FormProblem error={change.error} />}
         {change.isSuccess && change.variables === "revoke" ? <p role="status" className="text-small">Credential revoked.</p> : null}
       </div>
     </Panel>

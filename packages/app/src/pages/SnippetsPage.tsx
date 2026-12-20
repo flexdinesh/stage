@@ -4,6 +4,7 @@ import { useApi } from "../platform/context.tsx";
 import { keys, useProjects, useSnippets } from "../api/queries.ts";
 import type { CreateSnippetRequest, Project, Snippet } from "../api/types.ts";
 import { ProjectCombobox } from "../components/ProjectSelect.tsx";
+import { IconTrash } from "../components/icons.tsx";
 import {
   Button,
   DisclosureButton,
@@ -19,7 +20,7 @@ import {
   TextButton,
   Textarea,
   CopyButton,
-  ConfirmInline,
+  ConfirmDialog,
 } from "../components/ui.tsx";
 
 type Editing = { mode: "create" } | { mode: "edit"; snippet: Snippet };
@@ -185,22 +186,28 @@ function SnippetRow({
           <Button small onClick={onEdit}>
             Edit
           </Button>
-          <Button small variant="danger" disabled={confirming} onClick={() => setConfirming(true)}>
+          <Button small variant="danger" onClick={() => {
+            remove.reset();
+            setConfirming(true);
+          }}>
             Delete
           </Button>
         </div>
       </div>
       {confirming ? (
-        <div className="mt-2">
-          <ConfirmInline danger confirmLabel="Delete" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)}>
-            Delete snippet &ldquo;{s.name}&rdquo;? This can&apos;t be undone.
-          </ConfirmInline>
-        </div>
-      ) : remove.error === null ? null : (
-        <div className="mt-2">
-          <ErrorText error={remove.error} />
-        </div>
-      )}
+        <ConfirmDialog
+          title="Delete this snippet?"
+          subject={<span className="line-clamp-2 min-w-0 font-medium">{s.name}</span>}
+          confirmLabel="Delete snippet"
+          confirmIcon={IconTrash}
+          busy={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setConfirming(false)}
+        >
+          <p>This can&apos;t be undone.</p>
+        </ConfirmDialog>
+      ) : null}
     </Row>
   );
 }

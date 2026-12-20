@@ -8,6 +8,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from "reac
 import { ApiError } from "../api/client.ts";
 import { keys, useHarnesses, useMachines, useRemoveMachine, useRemovedMachines, useRenameMachine, useSetMachineColor, useSetMachineIcon, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachineIconName, MachinePairing, MachineUpdatePolicy, PairingStatus } from "../api/types.ts";
+import { confirmParts } from "../lib/confirm.ts";
 import { connectedRows, machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
 import { useNow } from "../lib/now.ts";
@@ -21,7 +22,7 @@ import { MachineRuns } from "./MachineRuns.tsx";
 import { MachineIcon, MachineName } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { Step, Steps } from "./Steps.tsx";
-import { Alert, Button, Chip, Combobox, ConfirmInline, CopyButton, Detail, Details, DisclosureButton, Drawer, EmptyState, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox, cx } from "./ui.tsx";
+import { Alert, Button, Chip, Combobox, ConfirmDialog, CopyButton, Detail, Details, DisclosureButton, Drawer, EmptyState, ErrorText, Field, Hint, Input, Marker, Meta, Muted, QueryState, Segmented, SubHeading, CommandBox, cx } from "./ui.tsx";
 
 /** Every machine as its own panel, the main machine first; place inside a 14px-gap column. */
 export function MachinePanels() {
@@ -194,6 +195,8 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
   const presence = machinePresence(m, now);
   // Bringing the worker back happens on its owner's computer.
   const offline = owner ? offlineGuide(m, now) : null;
+  const [removalLead = "", ...removalLines] = removePrompt(m, usage, harnesses.kindName);
+  const removal = confirmParts(removalLead, "Remove this machine?");
   const askRemove = () => {
     remove.reset();
     setMode("remove");
@@ -228,7 +231,6 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
                 <DisclosureButton
                   open={mode === "appearance"}
                   aria-label={`Appearance of ${m.label}`}
-                  disabled={mode === "remove"}
                   className="h-control-sm px-2 text-meta font-medium text-muted hover:text-fg disabled:opacity-45 max-md:h-11"
                   onClick={() => setMode(mode === "appearance" ? "view" : "appearance")}
                 >
@@ -236,7 +238,7 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
                 </DisclosureButton>
               ) : null}
               {owner ? (
-                <Button small variant="ghost" disabled={mode === "remove"} onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
+                <Button small variant="ghost" onClick={() => setMode("rename")} aria-label={`Rename ${m.label}`}>
                   Rename
                 </Button>
               ) : null}
@@ -244,7 +246,6 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
                 <Button
                   small
                   variant="danger"
-                  disabled={mode === "remove"}
                   aria-label={`Remove ${m.label}`}
                   onClick={askRemove}
                 >
@@ -256,24 +257,21 @@ function MachinePanel({ machine: m, machines }: { machine: Machine; machines: re
         )}
         {mode === "appearance" && owner ? <MachineAppearance machine={m} machines={machines} /> : null}
         {mode === "remove" ? (
-          <ConfirmInline
-            danger
+          <ConfirmDialog
+            title={removal.title}
+            heading={<MachineText text={removal.title} machine={m.label} />}
             confirmLabel="Remove machine"
             busy={remove.isPending}
             error={remove.error}
             onConfirm={() => remove.mutate(m.id)}
             onCancel={() => setMode("view")}
           >
-            {removePrompt(m, usage, harnesses.kindName).map((line, i) => (
-              <p key={i} className={i === 0 ? "font-medium" : "mt-1"}>
-                {i === 0 ? <MachineText text={line} machine={m.label} /> : line}
-              </p>
-            ))}
-          </ConfirmInline>
+            {[removal.body, ...removalLines].map((line) => <p key={line}>{line}</p>)}
+          </ConfirmDialog>
         ) : null}
         <MachineAccessLine machine={m} />
         {alert === null ? null : <Hint className="wrap-anywhere"><MachineText text={alert} machine={m.label} /></Hint>}
-        {offline === null ? null : <OfflineGuideView key={`${m.id}:${offline.kind}`} guide={offline} machine={m.label} onRemove={mode === "remove" ? null : askRemove} />}
+        {offline === null ? null : <OfflineGuideView key={`${m.id}:${offline.kind}`} guide={offline} machine={m.label} onRemove={askRemove} />}
       </div>
       <ConnectionRowList machine={m} connections={connections} onManage={setManage}
         onShare={share ? (c) => setSharing({ kind: "connection", id: c.id, name: c.name }) : undefined} />

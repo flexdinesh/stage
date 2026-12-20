@@ -97,9 +97,9 @@ export function EmptyState({ inset = false, action, className, children }: { ins
 }
 
 /**
- * Inline confirmation for an irreversible or wide action (delete, disconnect, complete all): a Waiting Yellow Alert
- * naming what happens, the confirm button (red for destructive, Ink otherwise) and Cancel, which takes focus so a
- * stray Enter never confirms. `alternative` is an extra secondary action between them (e.g. a local-only fallback);
+ * Inline confirmation for a wide action that destroys nothing (resume, restore, switch who runs it): a Waiting Yellow
+ * Alert naming what happens, the Ink confirm button and Cancel, which takes focus so a stray Enter never confirms. A
+ * destructive action confirms with `ConfirmDialog`. `alternative` is an extra secondary action between them (e.g. a local-only fallback);
  * `disabled` locks every button while that alternative runs. `attached` sets it as a row inside the panel that opened
  * it; `confirmRef` lets that panel move focus to the confirm button.
  */
@@ -108,7 +108,6 @@ export function ConfirmInline({
   cancelLabel = "Cancel",
   onConfirm,
   onCancel,
-  danger = false,
   busy = false,
   disabled = false,
   alternative,
@@ -122,7 +121,6 @@ export function ConfirmInline({
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
-  danger?: boolean;
   busy?: boolean;
   disabled?: boolean;
   alternative?: ReactNode;
@@ -140,7 +138,7 @@ export function ConfirmInline({
         stackActionsOnPhone={stackActionsOnPhone}
         actions={
           <>
-            <Button ref={confirmRef} small variant={danger ? "danger" : "primary"} busy={busy} disabled={disabled} onClick={onConfirm}>
+            <Button ref={confirmRef} small variant="primary" busy={busy} disabled={disabled} onClick={onConfirm}>
               {confirmLabel}
             </Button>
             {alternative}

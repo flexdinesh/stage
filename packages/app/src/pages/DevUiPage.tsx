@@ -1,7 +1,7 @@
 // Primitives gallery (/dev/ui): every shared component in its states, for visual checks in both themes and at
 // phone width. Unlinked and lazy-loaded; not a product page.
 import { useState, type ReactNode } from "react";
-import { IconArrowRight, IconBell, IconClose, IconOpen, IconPlus, IconRefresh, IconSearch } from "../components/icons.tsx";
+import { IconArrowRight, IconBell, IconClose, IconOpen, IconPlus, IconRefresh, IconSearch, IconTrash } from "../components/icons.tsx";
 import { RequestCard, RowRequestControls, RowRequestLine } from "../components/Requests.tsx";
 import { ActivitySection } from "../components/session/ActivitySection.tsx";
 import { ConversationPanel } from "../components/session/AgentView.tsx";
@@ -39,7 +39,7 @@ import {
   ChoiceRow,
   Chip,
   Combobox,
-  ConfirmInline,
+  ConfirmDialog, ConfirmInline,
   CornerBadge,
   CopyButton,
   CommandBox,
@@ -329,6 +329,7 @@ function Swatch({ name }: { name: (typeof COLORS)[number] }) {
 function OverlayDemos() {
   const menu = useMenu();
   const popover = usePopover();
+  const [removing, setRemoving] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [sort, setSort] = useState("Newest");
   return (
@@ -378,8 +379,16 @@ function OverlayDemos() {
       <Button onClick={() => setDrawer(true)}>Drawer</Button>
       {drawer ? (
         <Drawer title="Drawer" onClose={() => setDrawer(false)} footer={<Button variant="primary">Save</Button>}>
-          <Muted>Drawer body. Esc closes; focus is trapped and restored.</Muted>
+          <div className="flex flex-col items-start gap-3">
+            <Muted>Drawer body. Esc closes; focus is trapped and restored.</Muted>
+            <Button variant="danger" onClick={() => setRemoving(true)}>Disconnect</Button>
+          </div>
         </Drawer>
+      ) : null}
+      {removing ? (
+        <ConfirmDialog title="Disconnect Codex?" confirmLabel="Disconnect" onConfirm={() => setRemoving(false)} onCancel={() => setRemoving(false)}>
+          <p>Tasks and history stay. Esc closes this and leaves the drawer open.</p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );
@@ -391,7 +400,7 @@ const SAMPLE_AT = "2026-01-01T09:00:00.000Z";
 export function DevUiPage() {
   const [seg, setSeg] = useState<"open" | "closed" | "all">("open");
   const [combo, setCombo] = useState("b");
-  const [confirming, setConfirming] = useState(true);
+  const [confirming, setConfirming] = useState(false);
   const [folded, setFolded] = useState(false);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
@@ -578,17 +587,20 @@ export function DevUiPage() {
           </Alert>
           <ErrorText error={new Error("T3 is not reachable. Check the connection in Settings.")} />
           <InlineError>launch failed: worktree path already exists</InlineError>
+          <ConfirmInline confirmLabel="Resume" onConfirm={() => undefined} onCancel={() => undefined}>
+            Resume as you? Future runs start on your access.
+          </ConfirmInline>
+          <div>
+            <Button variant="danger" onClick={() => setConfirming(true)}>
+              Delete
+            </Button>
+          </div>
           {confirming ? (
-            <ConfirmInline danger confirmLabel="Delete" onConfirm={() => setConfirming(false)} onCancel={() => setConfirming(false)}>
-              Delete snippet "review"? This cannot be undone.
-            </ConfirmInline>
-          ) : (
-            <div>
-              <Button variant="danger" onClick={() => setConfirming(true)}>
-                Delete
-              </Button>
-            </div>
-          )}
+            <ConfirmDialog title="Delete this snippet?" subject={<span className="min-w-0 font-medium">review</span>} confirmLabel="Delete snippet" confirmIcon={IconTrash}
+              onConfirm={() => setConfirming(false)} onCancel={() => setConfirming(false)}>
+              <p>This can&apos;t be undone.</p>
+            </ConfirmDialog>
+          ) : null}
           <Panel title="Tasks" meta="0" flush>
             <EmptyState inset action={<Button small>New task</Button>}>
               No tasks in this project yet.
@@ -880,6 +892,7 @@ const DEMO_IMPACT: GrantImpact = {
 function TeamsResultDemos() {
   const [runChoice, setRunChoice] = useState<RevocationDisposition | null>(null);
   const [changed, setChanged] = useState(false);
+  const [removing, setRemoving] = useState(false);
   return (
     <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-3.5">
@@ -893,11 +906,17 @@ function TeamsResultDemos() {
           <div className="border-b border-line bg-panel px-3 py-2"><h2 className="text-body font-semibold">studio</h2></div>
           <ActiveRunsView machineId={0} runs={DEMO_RUNS} />
         </section>
-        <ConfirmInline danger stackActionsOnPhone confirmLabel="Remove access" disabled={runChoice === null} onConfirm={() => setChanged(true)} onCancel={() => setRunChoice(null)}>
-          <p className="font-medium">Remove Bob&apos;s access to studio?</p>
-          <p className="mt-1">Bob loses use of its connections, except any shared with them directly.</p>
-          <RunChoice impact={DEMO_IMPACT} changed={changed} connectionName={() => "Codex"} choice={runChoice} disabled={false} onChoose={setRunChoice} />
-        </ConfirmInline>
+        <div><Button small variant="ghost" onClick={() => setRemoving(true)}>Remove access</Button></div>
+        {removing ? (
+          <ConfirmDialog title="Remove Bob's access to studio?" confirmLabel="Remove access" disabled={runChoice === null} onConfirm={() => setChanged(true)}
+            onCancel={() => {
+              setRemoving(false);
+              setRunChoice(null);
+            }}>
+            <p>Bob loses use of its connections, except any shared with them directly.</p>
+            <RunChoice impact={DEMO_IMPACT} changed={changed} connectionName={() => "Codex"} choice={runChoice} disabled={false} onChoose={setRunChoice} />
+          </ConfirmDialog>
+        ) : null}
       </div>
       <Panel title="Task #412" flush>
         <div className="flex min-w-0 flex-col gap-2 px-3 py-row">

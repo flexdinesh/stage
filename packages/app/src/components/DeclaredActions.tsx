@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import type { ActionResult, HarnessAction, HarnessStatus, SetupField } from "../api/types.ts";
+import { confirmParts } from "../lib/confirm.ts";
 import { actionBody, clearSecrets, fieldInput, initialValues, type SetupValues } from "../lib/connectionSetup.ts";
 import { HarnessFacts } from "./HarnessPresentation.tsx";
 import { PathBrowser, useCanBrowse } from "./PathBrowser.tsx";
-import { Button, Checkbox, Combobox, ConfirmInline, ErrorText, ExternalLink, Field, Hint, Input, cx } from "./ui.tsx";
+import { Button, Checkbox, Combobox, ConfirmDialog, ConfirmInline, ErrorText, ExternalLink, Field, Hint, Input, cx } from "./ui.tsx";
 
 const NO_FIELDS: SetupField[] = [];
 
@@ -134,14 +135,20 @@ function DeclaredActionForm({ action, run, connectionId }: { action: HarnessActi
     if (inFlight.current || reason !== undefined || (mustConfirm && !confirmed)) return;
     const input = actionBody(fields, values);
     inFlight.current = true;
-    setConfirm(false);
+    // A destructive action keeps its dialog until it succeeds; a failure shows there.
+    if (!action.destructive) setConfirm(false);
     setValues((current) => clearSecrets(fields, current));
     mutation.mutate(() => {
       const pending = run(action.id, input, confirmed);
       for (const field of fields) if (field.kind === "secret") delete input[field.id];
       return pending;
-    });
-    if (confirmed) trigger.current?.focus();
+    }, { onSuccess: () => setConfirm(false) });
+    if (confirmed && !action.destructive) trigger.current?.focus();
+  };
+  const cancel = () => {
+    mutation.reset();
+    setConfirm(false);
+    trigger.current?.focus();
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -152,24 +159,31 @@ function DeclaredActionForm({ action, run, connectionId }: { action: HarnessActi
     } else dispatch(false);
   };
   const result = mutation.data;
+  const prompt = confirmParts(action.confirm ?? "", `${action.label}?`);
   return (
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-2 py-2 first:pt-0 last:pb-0">
       {reason === undefined ? <SetupInputs fields={fields} values={values} disabled={mutation.isPending || confirm} connectionId={connectionId}
         onChange={(id, value) => setValues((current) => ({ ...current, [id]: value }))} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button ref={trigger} small type="submit" variant={action.primary ? "primary" : "secondary"}
-          busy={mutation.isPending} disabled={reason !== undefined || missing} aria-describedby={reason === undefined ? undefined : reasonId}>
+          busy={mutation.isPending && !confirm} disabled={reason !== undefined || missing} aria-describedby={reason === undefined ? undefined : reasonId}>
           {action.label}
         </Button>
         {reason === undefined ? null : <Hint className="wrap-anywhere"><span id={reasonId}>{reason}</span></Hint>}
       </div>
       {confirm ? (
-        <ConfirmInline danger={action.destructive} confirmLabel={action.label}
-          onConfirm={() => dispatch(true)} onCancel={() => { setConfirm(false); trigger.current?.focus(); }}>
-          {action.confirm || `Run ${action.label}?`}
-        </ConfirmInline>
+        action.destructive ? (
+          <ConfirmDialog title={prompt.title} confirmLabel={action.label} busy={mutation.isPending} disabled={reason !== undefined || missing}
+            error={mutation.error} onConfirm={() => dispatch(true)} onCancel={cancel}>
+            {prompt.body === "" ? null : <p>{prompt.body}</p>}
+          </ConfirmDialog>
+        ) : (
+          <ConfirmInline confirmLabel={action.label} onConfirm={() => dispatch(true)} onCancel={cancel}>
+            {action.confirm || `Run ${action.label}?`}
+          </ConfirmInline>
+        )
       ) : null}
-      <ErrorText error={mutation.error} />
+      {confirm ? null : <ErrorText error={mutation.error} />}
       <div role="status" className="empty:hidden">
         {result?.message ? <Hint className="wrap-anywhere">{result.message}</Hint> : null}
         {result?.link ? <ExternalLink href={result.link}>Open result</ExternalLink> : null}
