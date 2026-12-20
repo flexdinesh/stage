@@ -522,20 +522,17 @@ export function runByCaption(t: Pick<Task, "needs" | "runBy">): string {
   return agent ? "Reads ready when its needs are completed; an agent claims it, or you start it." : "Starts on its own once every need is completed.";
 }
 
-/**
- * Who runs it, as the tree and task pages' strip says it: a title and the steps that path takes, read in one line. A
- * tree's roots wait for you; a standalone task has one step each.
- */
+/** Who runs it, as the tree and task pages' choice says it: a title and what happens on that path. */
 export const WHO_RUNS = {
   tree: {
-    stage: { title: "Stage runs it", steps: ["you start ready roots", "Stage launches each next task as needs complete", "you review here"] },
-    agent: { title: "My agent runs it", steps: ["Stage launches nothing", "paste one prompt into any agent", "it runs one session per task"] },
+    stage: { title: "Stage runs it", detail: "You start ready tasks. Stage launches the rest as their needs complete." },
+    agent: { title: "My agent runs it", detail: "Stage launches nothing. Paste one prompt; your agent runs one session per task." },
   },
   task: {
-    stage: { title: "Stage runs it", steps: ["Start launches it into your harness and Stage follows the session"] },
-    agent: { title: "My agent runs it", steps: ["paste one line into any agent; it claims the task and reports back"] },
+    stage: { title: "Stage runs it", detail: "Press Start. Stage launches it in your harness and follows the session." },
+    agent: { title: "My agent runs it", detail: "Copy a prompt. Your agent claims the task and reports back." },
   },
-} satisfies Record<"tree" | "task", Record<RunBy, { title: string; steps: string[] }>>;
+} satisfies Record<"tree" | "task", Record<RunBy, { title: string; detail: string }>>;
 
 export type WhoRunsScope = keyof typeof WHO_RUNS;
 
@@ -612,7 +609,7 @@ export const WHO_RUNS_SWITCH: Record<WhoRunsScope, string> = {
 export const stageLaunches = <T extends Pick<Task, "id" | "state" | "needs" | "readiness" | "connectionId" | "acceptanceId" | "agentRun">>(tasks: readonly T[]): T[] =>
   tasks.filter((t) => t.state === "backlog" && t.needs.length > 0 && t.readiness === "ready" && t.connectionId !== null && t.acceptanceId === null && t.agentRun?.active !== true);
 
-/** Up to this many launches are named by id in the switch's button and preview; more read as a count. */
+/** Up to this many launches are named by id in the switch's button; more read as a count. */
 const NAMED_LAUNCHES = 3;
 
 /** The launches' ids, comma separated: "#2, #6". */
@@ -627,9 +624,6 @@ function launchName(launches: readonly Pick<Task, "id">[]): string {
 /** The confirm button for a switch back to Stage: "Switch, launch #69". */
 export const stageSwitchLabel = (launches: readonly Pick<Task, "id">[]): string => `Switch, launch ${launchName(launches)}`;
 
-/** The first step of Stage's hover preview while a switch would launch: "launches #69 now". */
-export const stageSwitchLead = (launches: readonly Pick<Task, "id">[]): string => `launches ${launchName(launches)} now`;
-
 /**
  * Confirm line for a task joining a tree: a parallel root without needs, else runs after them. Notes Stage's launch
  * when every need is already completed in a tree run by Stage.
@@ -643,13 +637,6 @@ export function joinSummary(
   if (needs.length === 0) return `#${taskId} joins ${treeTitle ?? "the tree"} as a parallel root`;
   const after = `#${taskId} runs after ${needs.map((n) => `#${n.id}`).join(" ")}`;
   return runBy === "stage" && needs.every((n) => n.acceptanceId !== null) ? `${after}: starts right away` : after;
-}
-
-/** Where a member sits in the tree's level order (1-based), and the member count; null when not a member. */
-export function treePosition(nodes: readonly Node[], taskId: number): { index: number; total: number } | null {
-  const order = layoutLevels(nodes).flat();
-  const at = order.indexOf(taskId);
-  return at === -1 ? null : { index: at + 1, total: order.length };
 }
 
 /** The tree view with a member selected (`?task=`), so returning from task detail keeps the place. */

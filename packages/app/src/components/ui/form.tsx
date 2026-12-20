@@ -195,8 +195,6 @@ export function Segmented<T extends string>({
   label,
   small = false,
   fill = false,
-  onPreview,
-  pending,
 }: {
   /** `short` replaces `label` below 768px; a `disabled` option shows but cannot be picked. */
   options: readonly { value: T; label: string; short?: string; disabled?: boolean }[];
@@ -206,13 +204,7 @@ export function Segmented<T extends string>({
   small?: boolean;
   /** Phone: span the full width in equal cells (never wraps). */
   fill?: boolean;
-  /** Pointer or focus on an option other than `value` previews it; null when it leaves. */
-  onPreview?: (value: T | null) => void;
-  /** An option picked but waiting on a confirm it opened: outlined in ink, not filled, until the confirm settles. */
-  pending?: T | undefined;
 }) {
-  const preview = (next: T) => onPreview?.(next === value ? null : next);
-  const unpreview = () => onPreview?.(null);
   return (
     <div
       role="group"
@@ -227,17 +219,9 @@ export function Segmented<T extends string>({
           key={o.value}
           type="button"
           aria-pressed={o.value === value}
-          aria-expanded={pending === undefined || o.value === value ? undefined : o.value === pending}
           aria-label={o.short === undefined ? undefined : o.label}
           disabled={o.disabled === true}
-          onClick={() => {
-            unpreview();
-            onChange(o.value);
-          }}
-          onPointerEnter={onPreview === undefined ? undefined : () => preview(o.value)}
-          onPointerLeave={onPreview === undefined ? undefined : unpreview}
-          onFocus={onPreview === undefined ? undefined : () => preview(o.value)}
-          onBlur={onPreview === undefined ? undefined : unpreview}
+          onClick={() => onChange(o.value)}
           className={cx(
             "border-r border-line-strong font-mono whitespace-nowrap transition-colors duration-150 first:rounded-l-control-inner last:rounded-r-control-inner last:border-r-0",
             // The group's 1px border on each side brings it to control height.
@@ -245,9 +229,7 @@ export function Segmented<T extends string>({
             fill && "min-w-0 flex-1 max-md:px-1 md:flex-none",
             o.value === value
               ? "bg-accent text-on-accent"
-              : o.value === pending
-                ? "bg-panel text-fg shadow-[inset_0_0_0_1px_var(--accent)]"
-                : "text-muted enabled:hover:bg-panel enabled:hover:text-fg disabled:cursor-not-allowed disabled:opacity-45",
+              : "text-muted enabled:hover:bg-panel enabled:hover:text-fg disabled:cursor-not-allowed disabled:opacity-45",
           )}
         >
           {o.short === undefined ? (

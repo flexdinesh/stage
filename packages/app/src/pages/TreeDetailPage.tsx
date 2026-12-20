@@ -41,7 +41,7 @@ import { FinishTreeDrawer } from "../components/trees/FinishTree.tsx";
 import { CopyLink, type LinkSubject, CopyLinkItem } from "../components/StageLinks.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 
-// Beside its Review label in the who-runs-it strip; phone cells shorten so the settings stay one column.
+// Beside its Review label under who runs it; phone cells shorten so the row stays one line.
 const REVIEW_OPTIONS: { value: Review; label: string; short: string }[] = [
   { value: "optional", label: REVIEW_LABELS.optional, short: "Optional" },
   { value: "required", label: REVIEW_LABELS.required, short: "Required" },
@@ -196,7 +196,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
     else updated.delete("layout");
     setParams(updated);
   };
-  // The selected member lives in `?task=` so task detail's Back to tree returns to it.
+  // The selected member lives in `?task=` so task detail's Open tree returns to it.
   const picked = pickedTask(params.get("task"), tree.tasks);
   const setPicked = (next: number | null) => {
     const updated = new URLSearchParams(params);
@@ -243,10 +243,10 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const startFailures = start.data?.errors ?? [];
   const privateMark = privateWord(tree, useActiveTeam() !== null);
   // Start ready rides with Stage in who runs it: primary when Stage runs the tree, "myself" when an agent does.
-  const startReady = (primary: boolean) => (
-    <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={readyCount > 0 && !checking}>
+  // Nothing ready: no button, so the phone action bar does not hold a dead one.
+  const startReady = (primary: boolean) => readyCount === 0 ? null : (
+    <BlockedReason reason={startBlock ?? undefined} machine={startBlockMachine} showOnPhone={!checking}>
       <Button
-        small
         variant={primary ? "primary" : "secondary"}
         busy={start.isPending}
         disabled={startBlock !== null}

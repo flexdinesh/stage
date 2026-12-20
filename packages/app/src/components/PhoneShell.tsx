@@ -3,13 +3,11 @@
 import type { ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { bootNav } from "../lib/boot.ts";
-import { totalLoad } from "../lib/scope.ts";
 import { IconBack, IconClose, IconDashboard, IconFilter, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
 import { usePageBehind } from "./NavHistory.tsx";
 import { useNewTask } from "./NewTask.tsx";
 import { NotificationsBell } from "./Notifications.tsx";
 import { useScope } from "./Scope.tsx";
-import { LoadCount, useProjectLoads } from "./Sidebar.tsx";
 import { useStatusAlert } from "./StatusRow.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import { IconButton, SkeletonBar, SkeletonReveal, cx, toneClass } from "./ui.tsx";
@@ -95,7 +93,6 @@ export function PhoneSheetFrame() {
 export function PhoneProjectRow({ onOpen }: { onOpen: () => void }) {
   const scope = useScope();
   const boot = useBoot();
-  const { loads } = useProjectLoads();
   // The filter is known before its project's name.
   const loading = scope.projectId !== null && scope.project === null;
   const filtered = scope.project;
@@ -116,7 +113,6 @@ export function PhoneProjectRow({ onOpen }: { onOpen: () => void }) {
             {loading ? null : <span {...bootVariant(boot, "all")}>All projects</span>}
           </span>
           <span className="text-muted"><IconSwitch /></span>
-          <LoadCount load={totalLoad(loads.values())} />
         </>,
       ) : (
         <>
