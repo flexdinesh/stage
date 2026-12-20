@@ -3,11 +3,11 @@ import { useHarnesses, useMachines } from "../api/queries.ts";
 import { useConnectionStatuses } from "../harnesses/index.ts";
 import { machineSetupState } from "../lib/machines.ts";
 import { CHECKING_STATE, connectionStatusItem, statusTargets, unreachableDetail, type StatusDetail, type StatusView } from "../lib/connections.ts";
-import { statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
+import { ownState, statusGroups, statusRow, type StatusItem, type StatusRow as Row, type StatusTone } from "../lib/status.ts";
 import { HarnessLabel } from "./HarnessMark.tsx";
 import { IconStep } from "./icons.tsx";
 import { MachineName } from "./MachineLabel.tsx";
-import { InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, SkeletonLine, cx, linkClass } from "./ui.tsx";
+import { Chip, InlineError, Marker, Meta, PanelHeader, Row as ListRow, RowList, SkeletonLine, StateText, cx, linkClass } from "./ui.tsx";
 
 /** Detail per item key, for the panel. */
 type Details = Record<string, StatusDetail>;
@@ -40,30 +40,28 @@ export function useStatus(): { row: Row; details: Details } {
   return { row: statusRow(items, { checking: !loaded, empty: "Connect a harness" }), details };
 }
 
-const TEXT: Record<StatusTone, string> = { ok: "text-muted", idle: "text-muted", need: "text-need-fg", bad: "text-bad" };
-
 /** One ruled line per item, each linking to Settings › Connections. */
 function StatusItems({ items, details, touch, onPick }: { items: StatusItem[]; details: Details; touch: boolean; onPick?: (() => void) | undefined }) {
   return (
     <RowList>
       {items.map((i) => {
         const d = details[i.key];
+        const state = ownState(i);
         return (
           <ListRow key={i.key} bare>
             <Link
               to="/settings/connections"
               onClick={onPick}
-              className={cx("grid grid-cols-[6px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel focus-visible:-outline-offset-2", touch && "px-4")}
+              className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-row hover:bg-panel focus-visible:-outline-offset-2", touch && "px-4")}
             >
-              <Marker tone={i.tone} />
-              <span className={cx("truncate text-ui", i.tone === "need" || i.tone === "bad" ? TEXT[i.tone] : "text-fg")}>{i.harness === undefined ? i.name : <HarnessLabel kind={i.harness} />}</span>
-              <span className={cx("font-mono text-meta", TEXT[i.tone])}>{i.state === CHECKING_STATE ? <SkeletonLine label={i.state} className="w-16" /> : i.state}</span>
+              <span className={cx("truncate text-ui", state === null ? "text-muted" : "text-fg")}>{i.harness === undefined ? i.name : <HarnessLabel kind={i.harness} />}</span>
+              {state === null ? null : state === CHECKING_STATE ? <SkeletonLine label={state} className="w-16" /> : <StateText tone={i.tone}>{state}</StateText>}
               {d?.lines.map((l) => (
-                <Meta key={l} small className={cx("col-start-2 col-end-4", touch ? "wrap-anywhere" : "truncate")}>
+                <Meta key={l} small className={cx("col-span-full", touch ? "wrap-anywhere" : "truncate")}>
                   {l}
                 </Meta>
               ))}
-              {d?.error == null ? null : <InlineError className="col-start-2 col-end-4 line-clamp-2">{d.error}</InlineError>}
+              {d?.error == null ? null : <InlineError className="col-span-full line-clamp-2">{d.error}</InlineError>}
             </Link>
           </ListRow>
         );
@@ -74,12 +72,11 @@ function StatusItems({ items, details, touch, onPick }: { items: StatusItem[]; d
 
 /**
  * The Status section (settings menu, phone More sheet): a "Status" header with the item count and a Connections link,
- * then each item; from two machines up, a header per machine. `touch` sizes rows for the phone and wraps
- * their details instead of cutting them.
+ * then each item; from two machines up, a header per machine carrying its presence chip. `touch` sizes rows for the
+ * phone and wraps their details instead of cutting them.
  */
 export function StatusPanel({ row, details, touch = false, onPick }: { row: Row; details: Details; touch?: boolean; onPick?: () => void }) {
   const groups = statusGroups(row.items);
-  const only = groups.length === 1 ? groups[0] : undefined;
   return (
     <section aria-label="Status">
       <PanelHeader
@@ -102,15 +99,24 @@ export function StatusPanel({ row, details, touch = false, onPick }: { row: Row;
           <Marker tone={row.tone} />
           {row.kind === "checking" ? <SkeletonLine label="Checking connections" className="w-40" /> : "No harness connected yet"}
         </p>
-      ) : only !== undefined ? (
-        <StatusItems items={only.items} details={details} touch={touch} onPick={onPick} />
       ) : (
-        groups.map(({ group, items }) => (
-          <section key={items[0]?.machineId ?? group} aria-label={group}>
-            <PanelHeader as="h3" {...(touch ? { className: "px-4" } : {})} title={items[0]?.machine === group ? <MachineName name={group} look={items[0].machineLook} /> : group} meta={items.length} />
-            <StatusItems items={items} details={details} touch={touch} onPick={onPick} />
-          </section>
-        ))
+        groups.map(({ group, items }) => {
+          const presence = items[0]?.machinePresence;
+          return (
+            <section key={items[0]?.machineId ?? group} aria-label={group}>
+              {presence === undefined ? null : (
+                <PanelHeader
+                  as="h3"
+                  {...(touch ? { className: "px-4" } : {})}
+                  title={<MachineName name={group} look={items[0]?.machineLook} />}
+                  meta={items.length}
+                  actions={<Chip tone={presence.tone} dot>{presence.chip}</Chip>}
+                />
+              )}
+              <StatusItems items={items} details={details} touch={touch} onPick={onPick} />
+            </section>
+          );
+        })
       )}
     </section>
   );

@@ -3,7 +3,7 @@
 // problems (statusBadge); its Status section lists the items.
 
 import type { Harness } from "../api/types.ts";
-import type { MachineLook } from "./machines.ts";
+import type { MachineLook, MachinePresence } from "./machines.ts";
 
 export type StatusTone = "ok" | "need" | "bad" | "idle";
 
@@ -13,7 +13,7 @@ export interface StatusItem {
   group: string;
   name: string;
   tone: StatusTone;
-  /** Short state ("connected", "expired"). */
+  /** Short state ("connected", "expired"); its machine's while that cannot answer ("offline · 4d"), see `ownState`. */
   state: string;
   /** Sentence naming the item and its state ("T3 pairing expired"); the row's text when it is the only problem. */
   label: string;
@@ -21,6 +21,8 @@ export interface StatusItem {
   machine?: string | undefined;
   machineId?: number;
   machineLook?: MachineLook;
+  /** How its machine reads, for the chip on the machine's header; unset on a single machine, which has no header. */
+  machinePresence?: MachinePresence;
   /** The harness `name` names (drawn with its mark). */
   harness?: Harness | undefined;
   /** An expected absence (its machine offline a short while): idle, yet neither a problem nor still checking. */
@@ -62,6 +64,11 @@ export function statusRow(items: readonly StatusItem[], opts: { checking: boolea
   const away = [...new Set(sorted.filter((i) => i.away === true).map((i) => i.machine ?? i.name))];
   if (away.length > 0) return { ...base, kind: "ok", tone: "idle", text: away.length === 1 ? `${away[0]} offline` : `${away.length} machines offline` };
   return { ...base, kind: "ok", tone: "ok", text: "All connected" };
+}
+
+/** The state a connection's row shows: its own, or null while its machine cannot answer (the machine's chip says why). */
+export function ownState(item: Pick<StatusItem, "state" | "machinePresence">): string | null {
+  return item.machinePresence === undefined || item.machinePresence.kind === "online" ? item.state : null;
 }
 
 /** Groups in first-seen order, for the panel's sections. */

@@ -132,17 +132,17 @@ export function statusTargets(
  * A connection's status item. With `grouped` (two or more machines) its section is its machine and its sentence names
  * the machine; otherwise one Harnesses section, as on a single machine. Negotiation counts as checking. A machine
  * offline a short while is expected (away: grey, not a problem); offline past STALE_AFTER_MS or never connected needs
- * a look (yellow); a protocol mismatch is a red problem. `summary`: the live read on a machine that can; undefined: checking.
+ * a look (yellow); a protocol mismatch is a red problem. `machinePresence` is the chip of its machine's header. `summary`: the live read on a machine that can; undefined: checking.
  */
 export function connectionStatusItem(target: StatusTarget, name: string, summary: Pick<HarnessSummary, "tone" | "state" | "label"> | undefined, grouped: boolean, now: number = Date.now()): StatusItem {
   const { machine } = target;
+  const presence = machinePresence(machine, now);
   const base = {
     key: String(target.connectionId), group: grouped ? machine.label : "Harnesses", name, machine: machine.label, harness: target.harness,
-    ...(grouped ? { machineId: machine.id, machineLook: machine } : {}),
+    ...(grouped ? { machineId: machine.id, machineLook: machine, machinePresence: presence } : {}),
   };
   switch (machineSetupState(machine)) {
     case "offline": {
-      const presence = machinePresence(machine, now);
       if (presence.kind === "away") return { ...base, tone: "idle", away: true, state: presence.chip, label: `${machine.label} offline` };
       if (presence.kind === "stale") return { ...base, tone: "need", state: presence.chip, label: `${machine.label} offline for ${presence.since ?? ""}` };
       return { ...base, tone: "need", state: presence.chip, label: `${machine.label}'s worker never connected` };

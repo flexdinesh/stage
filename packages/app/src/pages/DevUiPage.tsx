@@ -85,6 +85,7 @@ import {
   Skeleton,
   SkeletonBar,
   SkeletonRows,
+  StateText,
   SubHeading,
   TextButton,
   TextLink,
@@ -495,6 +496,9 @@ export function DevUiPage() {
                 <Marker key={t} tone={t} />
               ))}
               <Marker tone="run" live={isLive("running")} />
+              <StateText tone="ok">connected</StateText>
+              <StateText tone="need">expired</StateText>
+              <StateText tone="bad">unreachable</StateText>
               <Kbd>Ctrl K</Kbd>
             </div>
           </div>

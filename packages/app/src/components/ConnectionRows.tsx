@@ -15,7 +15,7 @@ import { addConnectionOptions, addConnectionReason, connectShortcuts, connectedE
 import { availableSetupActions } from "../lib/connectionSetup.ts";
 import { isDisconnected, removeConnectionPrompt, usageText } from "../lib/harnesses.ts";
 import { useApi } from "../platform/context.tsx";
-import { machineSetupAlert, machineStatusLabel } from "../lib/machines.ts";
+import { machineSetupAlert } from "../lib/machines.ts";
 import { connectionAccessLine, ownsConnection, ownsMachine } from "../lib/sharing.ts";
 import { POLL } from "../lib/polling.ts";
 import { distinctLabel } from "../lib/projectGroups.ts";
@@ -135,7 +135,7 @@ export function GrantedConnectionRows({ machine }: { machine: Machine }) {
               name={harnesses.kindName(c.harness)}
               machine={machine}
               detail={offline ? <MachineText text={`waiting for ${machine.label}`} machine={machine.label} /> : c.label}
-              chip={machineLive(machine) ? null : { tone: "idle", label: machineStatusLabel(machine.status) }}
+              chip={null}
               disconnect={null}
               isDefault={c.id === defaultId}
             />
@@ -521,7 +521,7 @@ export function PreviousConnections({ machines }: { machines: readonly Machine[]
 function RecordedRow({ machine, row, isDefault, descriptor, onManage }: { machine: Machine; row: ConnectionRowModel; isDefault: boolean; descriptor: HarnessDescriptor | undefined; onManage: (() => void) | undefined }) {
   const { kindName } = useHarnesses();
   const alert = machineSetupAlert(machine);
-  // Offline, the machine's header carries the state; the row only says it waits for the machine.
+  // A machine that cannot answer carries the state on its header; offline, the row only says it waits for the machine.
   const offline = machine.status === "offline";
   return (
     <ConnectionRow
@@ -529,7 +529,7 @@ function RecordedRow({ machine, row, isDefault, descriptor, onManage }: { machin
       name={kindName(row.harness)}
       machine={machine}
       detail={offline ? <MachineText text={`waiting for ${machine.label}`} machine={machine.label} /> : alert ? <MachineText text={alert} machine={machine.label} /> : descriptor?.reason || row.label || `Connection #${row.id}`}
-      chip={offline ? null : { tone: "idle", label: machineLive(machine) ? "Unavailable" : machineStatusLabel(machine.status) }}
+      chip={machineLive(machine) ? { tone: "idle", label: "Unavailable" } : null}
       {...(onManage === undefined ? {} : { onManage })}
       disconnect={null}
       isDefault={isDefault}
