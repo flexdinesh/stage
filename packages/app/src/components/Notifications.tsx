@@ -262,6 +262,7 @@ export function NotificationsBell({ onOpen, variant = "secondary" }: { onOpen: (
   const data = useNotifications().data;
   const unread = data?.unread ?? 0;
   const urgent = data?.notifications.some((n) => n.readAt === null && stillWaiting(n)) ?? false;
+  const unboxed = variant === "ghost";
   const label = unread === 0 ? "Notifications" : `Notifications, ${unread} ${unread === 1 ? "task" : "tasks"} with updates`;
   return (
     <Button
@@ -269,10 +270,11 @@ export function NotificationsBell({ onOpen, variant = "secondary" }: { onOpen: (
       onClick={onOpen}
       title={label}
       aria-label={label}
-      className="hit-xy relative w-control px-0"
+      // The badge's ring follows an unboxed button's hover fill, which it sits on.
+      className={cx("hit-xy relative w-control px-0", unboxed && "hover:[--bg:var(--panel)]")}
     >
       <IconBell size={16} />
-      {unread === 0 ? null : <CornerBadge count={unread} tone={urgent ? "need" : "plain"} />}
+      {unread === 0 ? null : <CornerBadge count={unread} tone={urgent ? "need" : "plain"} anchor={unboxed ? "icon" : "box"} />}
     </Button>
   );
 }

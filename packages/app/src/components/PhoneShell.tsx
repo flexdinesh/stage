@@ -70,7 +70,7 @@ export function PhoneStrip({ onSearch, onOpenInbox }: { onSearch: () => void; on
       {boot?.prerender === true ? (
         TABS.map((t) => <span key={t.to} {...bootVariant(boot, `strip:${t.to}`)} className={STRIP_TITLE}>{tabTitle(t)}</span>)
       ) : <span aria-hidden className={STRIP_TITLE}>{tabTitle(tab)}</span>}
-      <div className="ml-auto flex shrink-0 items-center gap-2 [&_button:not(:last-child)]:text-fg max-md:[&_button>svg]:size-[18px]">
+      <div className="ml-auto flex shrink-0 items-center gap-2 [&_button:not(:last-child)]:text-fg max-md:[&_button>svg]:size-5">
         <IconButton onClick={onSearch} label="Search" icon={IconSearch} />
         <NotificationsBell variant="ghost" onOpen={onOpenInbox} />
         <IconButton
