@@ -28,7 +28,7 @@ export function useSidebarWidth(shellRef: RefObject<HTMLDivElement | null>) {
     storage.set(SIDEBAR_WIDTH_KEY, chosen === SIDEBAR_DEFAULT_WIDTH ? null : String(chosen));
   }
 
-  return { width, preferredWidth, maxWidth, resizing: previewWidth !== null, setPreviewWidth, setWidth };
+  return { width, maxWidth, resizing: previewWidth !== null, setPreviewWidth, setWidth };
 }
 
 export function SidebarResize({

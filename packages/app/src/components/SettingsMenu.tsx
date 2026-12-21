@@ -1,5 +1,4 @@
 import { NavLink } from "react-router";
-import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_STEP } from "../lib/sidebarWidth.ts";
 import { statusBadge } from "../lib/status.ts";
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { useAdminScope } from "./access/SessionContext.ts";
@@ -53,13 +52,11 @@ export function MoreSheet({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Bottom-row settings menu: a cog that opens a panel above the row with the settings menu's content and the sidebar
- * width. The cog carries a corner badge in the worst tone while a connection has a problem; its name and title add the
- * status sentence then. The wrapper stays static so the panel anchors to the row (the nearest positioned ancestor).
+ * Bottom-row settings menu: a cog that opens a panel above the row with the settings menu's content. The cog carries
+ * a corner badge in the worst tone while a connection has a problem; its name and title add the status sentence then.
+ * The wrapper stays static so the panel anchors to the row (the nearest positioned ancestor).
  */
-export function SettingsMenu({ sidebar }: {
-  sidebar: { width: number; preferredWidth: number; maxWidth: number; setWidth: (width: number) => void };
-}) {
+export function SettingsMenu() {
   const status = useStatus();
   const popover = usePopover();
   const badge = statusBadge(status.row);
@@ -78,12 +75,6 @@ export function SettingsMenu({ sidebar }: {
       </Button>
       <PopoverPanel popover={popover} label="Settings menu" className="absolute bottom-full left-3 mb-1 max-h-[calc(100dvh-var(--edge-band)-env(safe-area-inset-bottom)-3.5rem)] w-[300px] overflow-y-auto">
         <SettingsMenuBody status={status} onPick={popover.close} />
-        <PanelHeader title="Sidebar width" meta={sidebar.width + " px"} className="border-t border-line" />
-        <div className="flex items-center gap-2 px-3 py-2.5" role="group" aria-label="Sidebar width">
-          <Button variant="secondary" small disabled={sidebar.width <= SIDEBAR_MIN_WIDTH} onClick={() => sidebar.setWidth(sidebar.width - SIDEBAR_WIDTH_STEP)}>Narrower</Button>
-          <Button variant="secondary" small disabled={sidebar.width >= sidebar.maxWidth} onClick={() => sidebar.setWidth(sidebar.width + SIDEBAR_WIDTH_STEP)}>Wider</Button>
-          <Button variant="ghost" small disabled={sidebar.preferredWidth === SIDEBAR_DEFAULT_WIDTH} onClick={() => sidebar.setWidth(SIDEBAR_DEFAULT_WIDTH)}>Reset</Button>
-        </div>
       </PopoverPanel>
     </div>
   );
