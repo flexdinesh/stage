@@ -8,12 +8,24 @@ import { PhoneActionBar } from "./phone.tsx";
 import { PhonePagesContext } from "./phonePages.ts";
 import { cx } from "./cx.ts";
 
+/**
+ * A panel tone. `need` (The Needs Input Mark Rule) frames a panel that holds work waiting on the user: a Waiting Yellow
+ * hairline, the header on a pale need tint with its title and meta in need-fg. Only while something still waits.
+ */
+export type PanelTone = "need";
+
+/** The panel border for a tone, for a panel-like section built from `PanelHeader`. */
+export function panelFrameClass(tone: PanelTone | undefined): string {
+  return tone === "need" ? "border-need/70" : "border-line";
+}
+
 /** Bordered panel with an uppercase mono header bar. `flush` drops body padding (for row lists). */
 export function Panel({
   title,
   icon,
   meta,
   actions,
+  tone,
   flush = false,
   fill = false,
   collapsed = false,
@@ -26,6 +38,7 @@ export function Panel({
   icon?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  tone?: PanelTone | undefined;
   flush?: boolean;
   /** Body stretches to the panel height (e.g. a grid row set by a taller sibling). */
   fill?: boolean;
@@ -38,8 +51,8 @@ export function Panel({
 }) {
   const hasHeader = title !== undefined || actions !== undefined || meta !== undefined;
   return (
-    <section className={cx("page-panel min-w-0 overflow-clip rounded-panel border border-line bg-surface", (fill || scroll) && "flex flex-col", className)}>
-      {hasHeader ? <PanelHeader title={title} icon={icon} meta={meta} actions={actions} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
+    <section className={cx("page-panel min-w-0 overflow-clip rounded-panel border bg-surface", panelFrameClass(tone), (fill || scroll) && "flex flex-col", className)}>
+      {hasHeader ? <PanelHeader title={title} icon={icon} meta={meta} actions={actions} tone={tone} ruled={!collapsed} {...(scroll ? { className: "shrink-0" } : {})} /> : null}
       {collapsed ? null : (
         <div className={cx(!flush && "p-3", fill && "flex flex-1 flex-col", scroll && "min-h-0 overflow-y-auto overscroll-contain")}>{children}</div>
       )}
@@ -57,6 +70,7 @@ export function PanelHeader({
   icon,
   meta,
   actions,
+  tone,
   ruled = true,
   as: Heading = "h2",
   className,
@@ -65,19 +79,28 @@ export function PanelHeader({
   icon?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  /** See `PanelTone`. A disclosure title takes `text-inherit` so it follows the tone. */
+  tone?: PanelTone | undefined;
   ruled?: boolean;
   as?: "h2" | "h3";
   className?: string;
 }) {
   return (
-    <div className={cx("relative flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 bg-panel px-3 py-1", ruled && "border-b border-line", className)}>
+    <div
+      className={cx(
+        "relative flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1",
+        tone === "need" ? "bg-need/14" : "bg-panel",
+        ruled && (tone === "need" ? "border-b border-need/45" : "border-b border-line"),
+        className,
+      )}
+    >
       {title === undefined ? null : (
-        <Heading className="flex items-center gap-2 label-caps text-label-head text-fg">
+        <Heading className={cx("flex items-center gap-2 label-caps text-label-head", tone === "need" ? "text-need-fg" : "text-fg")}>
           {icon}
           <span className="block py-1 [text-box:trim-both_cap_alphabetic]">{title}</span>
         </Heading>
       )}
-      {meta === undefined ? null : <span className="block py-1 font-mono text-meta-sm text-muted [text-box:trim-both_cap_alphabetic]">{meta}</span>}
+      {meta === undefined ? null : <span className={cx("block py-1 font-mono text-meta-sm [text-box:trim-both_cap_alphabetic]", tone === "need" ? "text-need-fg" : "text-muted")}>{meta}</span>}
       {actions === undefined ? null : <div className="relative ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
   );
@@ -95,18 +118,19 @@ export interface TabNavItem {
 }
 
 /**
- * A page's sub-navigation as links (Settings: General, Connections, Notifications): boxed mono caps cells, the current
- * one with Ink text and a 2px Ink underline. Phone: equal cells across the full width.
+ * A page's sub-navigation as links (Settings: General, Connections, Notifications): folder tabs (The Folder Tab Rule).
+ * Mono caps labels sit on a full-width Strong Hairline rule; the current tab is boxed on its top and sides, on the page
+ * ground, and opens into the page below it. The rest are Slate text on the rule. Phone: equal cells.
  */
 export function TabNav({ label, items, sheet = false, className }: {
   label: string;
   items: readonly TabNavItem[];
-  /** Below 1024px, under a stacked page's title: the cells run to the sheet's sides on one rule, with no box. */
+  /** Below 1024px, under a stacked page's title: the rule runs to the sheet's sides, the cells inset from them. */
   sheet?: boolean;
   className?: string;
 }) {
   return (
-    <nav aria-label={label} className={cx("flex", sheet ? "-mx-3 mb-4 border-b border-line-strong md:-mx-5" : "max-w-full rounded-control border border-line-strong bg-surface md:w-fit", className)}>
+    <nav aria-label={label} className={cx("flex border-b border-line-strong", sheet && "-mx-3 mb-4 px-3 md:-mx-5 md:px-5", className)}>
       {items.map((t) => (
         <NavLink
           key={t.to}
@@ -114,9 +138,10 @@ export function TabNav({ label, items, sheet = false, className }: {
           end={t.end === true}
           className={({ isActive }) =>
             cx(
-              "flex h-11 min-w-0 flex-1 items-center justify-center gap-2 px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 focus-visible:z-10",
-              sheet ? "focus-visible:-outline-offset-2" : "border-r border-line-strong first:rounded-l-control-inner last:rounded-r-control-inner last:border-r-0 md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
-              isActive ? "bg-bg text-fg shadow-[inset_0_-2px_var(--fg)]" : "text-muted hover:bg-panel hover:text-fg",
+              // -mb-px lays every tab over the rule; the current one's transparent bottom border shows its own ground there.
+              "-mb-px flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-t-control border px-1 font-mono text-meta-sm tracking-[0.04em] whitespace-nowrap uppercase transition-colors duration-150 focus-visible:z-10 focus-visible:-outline-offset-2",
+              !sheet && "md:h-[calc(var(--control-h)+2px)] md:flex-none md:px-4 md:tracking-[0.1em]",
+              isActive ? "border-line-strong border-b-transparent bg-bg text-fg" : "border-transparent text-muted hover:text-fg",
             )
           }
         >

@@ -97,7 +97,7 @@ export function CommandTabs({ label, tabs }: { label: string; tabs: readonly { i
   };
   return (
     <div className="min-w-0 overflow-clip rounded-control border border-line bg-panel">
-      <div className="flex items-center border-b border-line bg-surface">
+      <div className="flex items-stretch bg-surface">
         <div ref={list} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 self-stretch overflow-x-auto [scrollbar-width:none]">
           {tabs.map((t, i) => {
             const selected = i === at;
@@ -112,16 +112,18 @@ export function CommandTabs({ label, tabs }: { label: string; tabs: readonly { i
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setPicked(t.id)}
                 className={cx(
-                  "min-h-control shrink-0 border-r border-line px-2.5 font-mono text-meta-sm whitespace-nowrap transition-colors duration-150",
-                  selected ? "text-fg shadow-[inset_0_-2px_var(--accent)]" : "text-muted hover:bg-panel hover:text-fg",
+                  "min-h-control shrink-0 border-r border-b border-line px-2.5 font-mono text-meta-sm whitespace-nowrap transition-colors duration-150",
+                  // The Folder Tab Rule: the shown tab takes the well's ground and opens into it.
+                  selected ? "border-b-transparent bg-panel text-fg" : "text-muted hover:text-fg",
                 )}
               >
                 {t.label}
               </button>
             );
           })}
+          <span aria-hidden className="min-w-0 flex-1 border-b border-line" />
         </div>
-        <div className="flex shrink-0 items-center px-1">
+        <div className="flex shrink-0 items-center border-b border-line px-1">
           <CopyButton text={current.command} label="Copy" accessibleLabel={`Copy ${label}, ${current.label}`} />
         </div>
       </div>

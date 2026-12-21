@@ -158,7 +158,7 @@ function TaskDetailLayout({ task, sessionTab, attempt }: { task: TaskDetail; ses
             {answerable ? null : <> {WAITING_ELSEWHERE}</>}
           </Alert>
         ) : null}
-        <TabNav {...tabs} className="self-start max-lg:hidden" />
+        <TabNav {...tabs} className="max-lg:hidden" />
         {/* The Task tab's menu holds the task's actions. */}
         {sessionTab ? <PhonePageMenu label="Task actions">{() => <CopyLinkItem subject={{ kind: "task", id: task.id }} />}</PhonePageMenu> : null}
         {retired ? <Alert tone="plain">{retiredNotice(task, harness)}</Alert> : null}

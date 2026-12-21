@@ -49,7 +49,7 @@ import {
   TextLink,
   cx,
   errorText,
-  needEdgeClass,
+  panelFrameClass,
   toneClass,
 } from "./ui.tsx";
 import { useSessionAction } from "../lib/hostState.ts";
@@ -425,40 +425,51 @@ function Toast({ n, onDismiss }: { n: Notification; onDismiss: () => void }) {
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      className={cx(
-        "toast-in pointer-events-auto flex flex-col gap-1 rounded-panel border border-line-strong bg-surface py-2 pr-3",
-        sticky ? cx(needEdgeClass(true), "pl-[11px]") : "pl-3",
-      )}
+      className="toast-in pointer-events-auto flex flex-col overflow-clip rounded-panel border border-line-strong bg-surface"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <TaskNumber taskId={n.taskId} />
-          <TextLink to={notificationPath(n)} onClick={onDismiss} title={n.title} className="min-w-0 truncate text-body font-medium">
-            {n.title}
-          </TextLink>
-        </span>
-        <IconButton variant="ghost" small onClick={onDismiss} label="Dismiss notification" icon={IconClose} className="-my-1 -mr-1.5" />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <NotificationEventBadge event={n.event} subject={notificationSubject(n)} />
-          <Meta className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <NotificationProject n={n} />
-            {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
-            <span className="flex shrink-0 items-center gap-2">
-              {project === "" && where === null ? null : <MetaDot />}
-              <RelTime at={n.createdAt} className="tabular" />
-            </span>
-          </Meta>
+      {sticky ? (
+        // The Needs Input Mark Rule: a sticky toast is named by its band, not a chip, so it reads as a different kind.
+        <div className="flex items-center justify-between gap-2 border-b border-need/45 bg-need/14 px-3 py-1.5 font-mono text-meta-sm text-need-fg">
+          <span className="flex items-center gap-2 uppercase tracking-[0.1em]">
+            <Marker tone="need" />
+            {notificationEventLabel(n.event, notificationSubject(n))}
+          </span>
+          <RelTime at={n.createdAt} className="tabular" />
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {startable(n) ? <StartButton taskId={n.taskId} onStarted={onDismiss} /> : null}
-          <ToastView n={n} onDismiss={onDismiss} />
-          {/* A toast reads no requests: View opens the task, which answers it or says where to. */}
-          <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} checking={n.taskId !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+      ) : null}
+      <div className="flex flex-col gap-1 px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <TaskNumber taskId={n.taskId} />
+            <TextLink to={notificationPath(n)} onClick={onDismiss} title={n.title} className="min-w-0 truncate text-body font-medium">
+              {n.title}
+            </TextLink>
+          </span>
+          <IconButton variant="ghost" small onClick={onDismiss} label="Dismiss notification" icon={IconClose} className="-my-1 -mr-1.5" />
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            {sticky ? null : <NotificationEventBadge event={n.event} subject={notificationSubject(n)} />}
+            <Meta className="flex min-w-0 flex-wrap items-center gap-x-2">
+              <NotificationProject n={n} />
+              {where === null ? null : <NotificationWhere where={where} taskId={n.taskId} separated={project !== ""} />}
+              {sticky ? null : (
+                <span className="flex shrink-0 items-center gap-2">
+                  {project === "" && where === null ? null : <MetaDot />}
+                  <RelTime at={n.createdAt} className="tabular" />
+                </span>
+              )}
+            </Meta>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {startable(n) ? <StartButton taskId={n.taskId} onStarted={onDismiss} /> : null}
+            <ToastView n={n} onDismiss={onDismiss} />
+            {/* A toast reads no requests: View opens the task, which answers it or says where to. */}
+            <RowSessionButton action={action} harness={name(n.connectionId)} waiting={stillWaiting(n)} checking={n.taskId !== null} agentRun={n.agentRun} connectionId={n.connectionId} />
+          </div>
+        </div>
+        {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} />}
       </div>
-      {resume === null ? null : <ResumeCommand command={resume} connectionId={n.connectionId} />}
     </div>
   );
 }
@@ -480,7 +491,8 @@ function ToastView({ n, onDismiss }: { n: Notification; onDismiss: () => void })
 
 // ---- Drawer ----
 
-type Group = { label: string; items: InboxRow[] };
+/** `waits`: the Needs input group, framed in need (The Needs Input Mark Rule). */
+type Group = { label: string; waits: boolean; items: InboxRow[] };
 
 function groupByDay(rows: InboxRow[], now: Date = new Date()): Group[] {
   const today = new Date(now);
@@ -488,10 +500,10 @@ function groupByDay(rows: InboxRow[], now: Date = new Date()): Group[] {
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
   const groups: Group[] = [
-    { label: "Needs input", items: [] },
-    { label: "Recent · Today", items: [] },
-    { label: "Recent · Yesterday", items: [] },
-    { label: "Earlier", items: [] },
+    { label: "Needs input", waits: true, items: [] },
+    { label: "Recent · Today", waits: false, items: [] },
+    { label: "Recent · Yesterday", waits: false, items: [] },
+    { label: "Earlier", waits: false, items: [] },
   ];
   for (const row of rows) {
     const n = row.group;
@@ -615,8 +627,8 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="flex flex-col gap-2">
             {groupByDay(rows).map((g) => (
-              <section key={g.label} className="overflow-clip rounded-panel border border-line">
-                <PanelHeader as="h3" title={g.label} meta={<span className="tabular">{g.items.length}</span>} />
+              <section key={g.label} className={cx("overflow-clip rounded-panel border", panelFrameClass(g.waits ? "need" : undefined))}>
+                <PanelHeader as="h3" tone={g.waits ? "need" : undefined} title={g.label} meta={<span className="tabular">{g.items.length}</span>} />
                 <RowList>
                   {g.items.map(({ group: n, unread }) => (
                     <Row bare key={n.key}>
@@ -689,7 +701,7 @@ function NotificationRow({ n, unread, expanded, onToggle, onRead, onNavigate }: 
   const showEvent = !live || ready || (n.event === "completed" && n.currentState === "done");
   const changed = !showEvent && n.currentState !== n.event;
   return (
-    <div className={cx(needEdgeClass(waiting), "group/notification grid grid-cols-[8px_minmax(0,1fr)] gap-x-2.5 px-3 py-row")}>
+    <div className={cx("group/notification grid grid-cols-[8px_minmax(0,1fr)] gap-x-2.5 px-3 py-row")}>
       <div className="flex h-control-sm items-center">
         {unread ? <span className="size-1.5 bg-fg" role="img" aria-label="Unread" /> : null}
       </div>
@@ -860,12 +872,13 @@ function WaitingOutside({ sessions }: { sessions: WaitingSession[] }) {
   const [only] = names;
   const title = names.size === 1 && only !== undefined ? `Waiting in ${only}` : "Waiting outside Stage";
   return (
-    <section className="overflow-clip rounded-panel border border-line">
+    <section className={cx("overflow-clip rounded-panel border", panelFrameClass("need"))}>
       <PanelHeader
         as="h3"
+        tone="need"
         ruled={open}
         title={
-          <DisclosureButton open={open} onClick={() => setOpen((o) => !o)} aria-controls={bodyId} className="label-caps text-fg after:absolute after:inset-0">
+          <DisclosureButton open={open} onClick={() => setOpen((o) => !o)} aria-controls={bodyId} className="label-caps text-inherit after:absolute after:inset-0">
             {title}
           </DisclosureButton>
         }
@@ -901,7 +914,7 @@ function SilentWaitingRow({ session }: { session: WaitingSession }) {
   const showPlace = place !== title;
   const showButton = resume === null;
   const where = useWhere(session.connectionId);
-  return <div className={cx(needEdgeClass(true), "px-3 py-row")}>
+  return <div className="px-3 py-row">
     <div className="flex items-center justify-between gap-2.5">
       <p title={session.directory ?? title} className="min-w-0 truncate text-body font-medium">{title}</p>
       <div className="shrink-0"><TaskStateBadge state="needs_input" /></div>

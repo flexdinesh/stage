@@ -6,14 +6,6 @@ import { cx } from "./cx.ts";
 export const activeRowClass = "bg-panel shadow-[inset_0_0_0_1px_var(--line-strong)]";
 
 /**
- * The needs-input edge (One Yellow Edge Rule): a 2px Waiting Yellow left edge. Rows that can carry it reserve the
- * space while clear so their content never shifts.
- */
-export function needEdgeClass(need: boolean): string {
-  return cx("border-l-2", need ? "border-l-need" : "border-l-transparent");
-}
-
-/**
  * A row that is one target (Row Wash): the Row Wash fills it on hover (pointer devices only) and while pressed, and
  * keyboard focus on its target rings the whole row. The row needs a positioned box (`relative`, or `absolute` in the
  * graph) for its target's hit area; its title carries `rowTargetClass` and a `data-row-target` attribute
@@ -62,14 +54,13 @@ export function RowList({ label, className, children }: { label?: string; classN
 
 /** One display row. `bare` drops the box (the child row component draws its own grid and padding). */
 export function Row({
-  need = false,
   bare = false,
   className,
   children,
   ...rest
-}: Omit<ComponentProps<"li">, "className"> & { need?: boolean; bare?: boolean; className?: string }) {
+}: Omit<ComponentProps<"li">, "className"> & { bare?: boolean; className?: string }) {
   return (
-    <li className={cx(bare ? rowRuleClass : rowClass, need && needEdgeClass(true), className)} {...rest}>
+    <li className={cx(bare ? rowRuleClass : rowClass, className)} {...rest}>
       {children}
     </li>
   );

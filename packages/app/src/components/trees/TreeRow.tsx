@@ -12,7 +12,7 @@ import { PRIVATE_TITLE, privateWord } from "../../lib/visibility.ts";
 import { useActiveTeam } from "../access/SessionContext.ts";
 import { BlockedReason, useStartReadyTasks } from "../LaunchGate.tsx";
 import { MachineText } from "../MachineText.tsx";
-import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "../ui.tsx";
+import { Button, Chip, DisclosureButton, Hint, InlineError, MetaLine, Row, RowList, Skeleton, SkeletonBar, TextLink, buttonClass, cx, errorText, rowHoverClass, rowLiftClass, rowTipClass } from "../ui.tsx";
 import { KindTitleLine, underKindClass } from "../KindMark.tsx";
 import { ROW_STATE_COLUMNS } from "../rowGrid.ts";
 import { CompactTreeCounts, TreeStateBar } from "./TreeCounts.tsx";
@@ -39,14 +39,13 @@ function TreeWhenLine({ tree, meta, privateMark }: { tree: TreeSummary; meta: st
 
 /**
  * Tree row grid, shared with its skeleton. Laptop takes the shared row columns (`ROW_STATE_COLUMNS`): title block from
- * the row edge, the state bar with counts, the action; the transparent 2px edge keeps titles on the task rows' axis.
+ * the row edge, the state bar with counts, the action, so titles keep the task rows' axis.
  * Phone: title and meta beside the action, followed by the thin state bar and wrapping counts. Every line under the
  * title starts past the kind mark (`underKindClass`), the phone's bar and counts too.
  */
 const TREE_ROW_GRID = cx(
   "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-row max-md:gap-y-1.5 max-md:py-2",
   ROW_STATE_COLUMNS,
-  needEdgeClass(false),
 );
 
 const TREE_TITLE_WIDTHS = ["w-48", "w-36", "w-56"];

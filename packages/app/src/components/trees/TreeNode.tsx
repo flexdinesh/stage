@@ -9,7 +9,7 @@ import { inState, memberLeadText } from "../../lib/trees.ts";
 import { OutcomeProvenance, ReviewRequiredMark, StatusTag, statusChipView } from "../StateBadge.tsx";
 import { IconOpen } from "../icons.tsx";
 import { KindTitleLine, underKindClass } from "../KindMark.tsx";
-import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, buttonClass, cx, errorText, needEdgeClass, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
+import { AppButton, AppIconButton, Button, Chip, Hint, IdTag, InlineError, Marker, Meta, TextButton, TextLink, buttonClass, cx, errorText, rowHoverClass, rowLiftClass, rowTargetClass, rowTipClass, toneClass, type ChipTone } from "../ui.tsx";
 import { CompletionButton } from "../Completion.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { TaskRunTarget } from "../RunTarget.tsx";
@@ -211,8 +211,8 @@ export const nestedRowClass = "@max-3xl/tree:pl-8.5";
  * with project and run line (harness, model, choices) beneath, needs (failed ones red), time in state, one action. The
  * layout follows the list's width (`@container/tree` in TreeView), not the viewport, so the side panel narrowing it
  * never breaks a row: wide lists sit on the list's subgrid; narrow ones print two lines (title, then the state lead,
- * needs while blocked, project when `showProject`, run line) with the action right. Needs input takes the yellow
- * edge; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task below
+ * needs while blocked, project when `showProject`, run line) with the action right. Needs input turns the kind mark
+ * yellow; the selected row an inset Ink outline. The title selects the row on lg+ (side panel) and opens the task below
  * lg; its hit area covers the row. Review (`onReview`) selects the row too, behind its Complete drawer.
  */
 export function TreeNode({
@@ -268,7 +268,6 @@ export function TreeNode({
         "relative flex flex-wrap items-center gap-x-2 border-b px-3 py-2 last:border-b-0 @3xl/tree:col-span-6 @3xl/tree:grid @3xl/tree:min-h-[52px] @3xl/tree:grid-cols-subgrid @3xl/tree:gap-0 @3xl/tree:px-0 @3xl/tree:py-1.5",
         endsLevel ? "border-line-strong" : "border-line",
         rowHoverClass,
-        needEdgeClass(task.state === "needs_input"),
         nested && nestedRowClass,
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
@@ -279,7 +278,7 @@ export function TreeNode({
         <StatusTag tag={state.tag} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 @3xl/tree:px-2">
-        <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
+        <KindTitleLine kind="task" need={task.state === "needs_input"} className="flex items-baseline gap-1.5">
           <IdTag id={task.id} />
           <TextButton aria-label={label} aria-pressed={selected} onClick={() => onSelect(task.id)} data-row-target="" className={cx(titleCls, rowTargetClass, "max-lg:hidden")}>
             {task.title}

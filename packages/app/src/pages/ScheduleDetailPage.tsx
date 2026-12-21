@@ -38,7 +38,6 @@ import {
   RowList,
   TextLink,
   cx,
-  needEdgeClass,
   ConfirmDialog,
   PhoneMenuItem,
   PhonePageMenu,
@@ -341,7 +340,7 @@ const OUTCOME_TEXT: Record<ScheduleRun["outcome"], string> = {
 
 function RunRow({ run: r, tz }: { run: ScheduleRun; tz: string }) {
   return (
-    <div className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-3 py-row md:grid-cols-[118px_minmax(0,1fr)] md:gap-x-3.5", needEdgeClass(false))}>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-3 py-row md:grid-cols-[118px_minmax(0,1fr)] md:gap-x-3.5">
       <div className="order-2 justify-self-end md:order-1 md:justify-self-start">
         <OutcomeChip run={r} />
       </div>
