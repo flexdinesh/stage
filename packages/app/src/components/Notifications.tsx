@@ -590,7 +590,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
           onChange={switchTab}
           options={INBOX_TABS.map((value) => ({
             value,
-            label: value === "all" ? "All" : unreadCount === 0 ? "Unread" : `Unread ${unreadCount}`,
+            label: value === "all" ? "All" : "Unread",
           }))}
         />
         <Button small variant="ghost" disabled={unreadCount === 0} busy={readAll.isPending} onClick={markAllRead}>
