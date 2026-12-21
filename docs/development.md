@@ -5,7 +5,14 @@ commit that runs beside stable Stage.
 
 ## Day-to-day development
 
-Run `mise install` once. Common tasks (`mise tasks` lists them all):
+Install Git and mise in a native shell. Run `mise install` once per machine,
+then `mise run check:platform`. Linux amd64 and Apple Silicon use the same
+commands. Linux arm64 and Intel Macs use the same platform selection.
+Keep each checkout's dependencies and build outputs local to that machine.
+For desktop work install GTK 3 and WebKitGTK 4.1 on Linux or the Xcode
+Command Line Tools on macOS.
+
+Common tasks (`mise tasks` lists them all):
 
 | Task | Purpose |
 | --- | --- |
@@ -14,11 +21,37 @@ Run `mise install` once. Common tasks (`mise tasks` lists them all):
 | `mise run website:dev` | Marketing and docs site on `:5175` ([website.md](website.md)) |
 | `mise run test` | Product tests, typecheck and lint |
 | `mise run check` | Everything to run before a PR. Run `git fetch origin` first; needs Docker when db code changed ([storage.md](storage.md#checks)) |
+| `mise run check:postgres` | Run the Postgres suites in a temporary native container |
+| `mise run check:docker` | Build the server and example worker locally and smoke-test their CLIs |
 | `mise run build` | `bin/stage` with the web app embedded |
 | `mise run dist` | Stage Dev packages in `.scratch/dist` ([release.md](release.md)). `STAGE_DIST_WORKER_ONLY=1` builds only the worker |
 | `mise run readme:cover` | README cover images. Edit the scene in `apps/website/src/components/demos/readme-cover/` and re-record; never edit the images |
 
 Run one test file with `node --test packages/app/tests/<name>.test.mjs`.
+
+### Native validation
+
+Run the checks on the machine at hand ([ADR 0036](adr/0036-native-tooling.md)).
+If the platform check fails, unset global `GOOS` and `GOARCH` overrides.
+On Apple Silicon open a terminal outside Rosetta (`uname -m` should report
+`arm64`) and ensure mise installed native Go and Node.
+
+Docker is optional for everyday development. For container checks, use a
+Linux Docker daemon on the host CPU, including a native VM on macOS.
+`scripts/platform.sh docker` prints `linux/amd64` or `linux/arm64`.
+If it reports a mismatch, check `docker context show`, `DOCKER_HOST` and the
+VM architecture. A cached tag can still point at a foreign image. Both
+checks pass the platform explicitly, overriding `DOCKER_DEFAULT_PLATFORM`.
+To diagnose a cache mismatch, run `docker run --rm --platform linux/arm64 alpine uname -m`
+on Apple Silicon (expect `aarch64`) or use `linux/amd64` on x86 (expect `x86_64`).
+
+`check:docker` needs BuildKit and network access for uncached builds.
+It builds the server from this checkout and the worker example from release
+`0.1.19` (override with `STAGE_WORKER_VERSION`). It runs `version --json`
+with networking off, checks the product and removes its temporary tags.
+It never enrolls a worker or starts Compose. Use `TARGETS=all mise run dist`
+to verify packages for every target from the checkout. Only native artifacts
+get smoke-tested. No second host or CI job is required.
 
 Each branch has its own database in `.scratch/dev/<branch>/`. A new one has no
 connections: pair T3 in **Settings > Connections**, or use the fake. Only

@@ -1200,7 +1200,9 @@ All gates run in `mise run check`; there is no CI.
   exact tag), shared with the compose example (`examples/postgres`);
   `check:storage` fails when they differ.
 - Postgres tests use only the `stage-pgtest-*` containers; never another
-  database, the prod stack or the default data dir.
+  database, the prod stack or the default data dir. The Docker daemon must
+  match the host CPU. The check selects the native Linux image explicitly
+  and caps its CPU quota at the smaller of the check budget and VM capacity.
 - `storetest` runs on SQLite in `check:go` and on Postgres in
   `check:postgres` ([Contract suite](#contract-suite)).
 

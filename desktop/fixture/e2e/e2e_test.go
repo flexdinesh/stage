@@ -333,8 +333,10 @@ func TestRealUI(t *testing.T) {
 		return a.eval("document.getElementById('root')?.childElementCount ?? 0", &n, 5*time.Second) == nil && n > 0
 	}
 	waitUntil(t, "Stage UI rendered", 30*time.Second, rendered)
-	var health map[string]string
-	if err := a.eval("fetch('/api/health').then(r => r.json())", &health, 10*time.Second); err != nil || health["status"] != "ok" {
+	var health struct {
+		Status string `json:"status"`
+	}
+	if err := a.eval("fetch('/api/health').then(r => r.json())", &health, 10*time.Second); err != nil || health.Status != "ok" {
 		t.Fatalf("/api/health through the page: %v %v", health, err)
 	}
 	_ = a.eval("location.assign('/schedules'); return true", nil, 5*time.Second)

@@ -173,6 +173,11 @@ func NewAPIProxy(socket string) http.Handler {
 			WriteError(w, http.StatusForbidden, err.Error(), "denied")
 			return
 		}
+		// WKWebView can omit Content-Length. As in the desktop bridge,
+		// mark a present body as unknown length so ReverseProxy forwards it.
+		if r.ContentLength == 0 && r.Body != nil && r.Body != http.NoBody {
+			r.ContentLength = -1
+		}
 		rp.ServeHTTP(w, r)
 	})
 }
