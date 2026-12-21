@@ -76,10 +76,10 @@ export function drawIcon(icon: Pick<AppIcon, "palette" | "defaultDrawn" | "autoI
 /** Light tiles, where the needs-input yellow does not read: the tab icon gives way to Ink while anything waits. */
 export const isLightTile = (s: AppIconSwatch): boolean => s.id === "lemon" || s.id === "paper";
 
-/** Badge text size in icon units: the server fits the widest initials to 74% of the 170-unit badge, at most 92. */
+/** Badge text size in icon units: the server fits the widest initials to 74% of the 240-unit plate, at most 78. */
 export function badgeFontSize(initials: string): number {
   // Geist Black capitals and digits average about 0.68em wide.
-  return Math.min(92, (170 * 0.74) / (Math.max(initials.length, 1) * 0.68));
+  return Math.min(78, (240 * 0.74) / (Math.max(initials.length, 1) * 0.68));
 }
 
 /** The picks a style change implies: a badge cannot sit on Ink-on-Ink, and leaving the default shows a color. */

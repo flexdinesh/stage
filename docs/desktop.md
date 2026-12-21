@@ -374,7 +374,7 @@ App identifiers end in `.desktop` because `io.github.flexdinesh.<id>` is the ser
 
 ### App icon
 
-Packaged: Stage uses the ink tile with a yellow top step, rasterized from `apps/web/public/logo.svg`. Stage Dev uses the server renderer's development default (`server/internal/appicon`): the Lemon tile (`#f8e05e`) with ink steps and an inverted DEV badge, the same icon a development server serves. `server/internal/appicon/cmd/appicon-png` (`-size N`, `-dev`) writes it as a PNG.
+Packaged: Stage uses the ink tile with a yellow top step, rasterized from `apps/web/public/logo.svg`. Stage Dev uses the server renderer's development default (`server/internal/appicon`): the Lemon tile (`#f8e05e`) with ink steps and an inverted DEV plate, the same icon a development server serves. `server/internal/appicon/cmd/appicon-png` (`-size N`, `-dev`) writes it as a PNG.
 
 MyGo selects the icon by build identity. Linux packages carry it as `<slug>.png` beside `<slug>.desktop`. The macOS bundle carries it as `AppIcon.icns`. Regenerate the checked-in 1024px PNGs and multi-size ICNS files with Python 3, `rsvg-convert` and Go (run through mise or fish so `go` is on `PATH`):
 
