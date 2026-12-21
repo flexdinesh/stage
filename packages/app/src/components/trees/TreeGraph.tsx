@@ -10,7 +10,7 @@ import { HarnessMark } from "../HarnessMark.tsx";
 import { ProjectLabel } from "../ProjectLabel.tsx";
 import { IconFitGraph, IconMinus, IconPlus } from "../icons.tsx";
 import { KindTitleLine, underKindClass } from "../KindMark.tsx";
-import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, needEdgeClass, rowHoverClass } from "../ui.tsx";
+import { Button, Chip, IconButton, IdTag, Meta, TextButton, TextLink, cx, rowHoverClass } from "../ui.tsx";
 import { useNodeState } from "./TreeNode.tsx";
 import { useGraphZoom, type GraphZoom } from "./useGraphZoom.ts";
 
@@ -210,7 +210,7 @@ function GraphNode({
           {elapsed}
         </span>
       </span>
-      <KindTitleLine kind="task" className="flex items-baseline gap-1.5">
+      <KindTitleLine kind="task" need={task.state === "needs_input"} className="flex items-baseline gap-1.5">
         <IdTag id={task.id} />
         <span className={cx("truncate text-ui font-medium", task.status === "closed" && "text-muted")} title={task.title}>
           {task.title}
@@ -241,9 +241,8 @@ function GraphNode({
       className={cx(
         "absolute rounded-control border bg-surface",
         rowHoverClass,
-        task.state === "running" || task.state === "launching" ? "border-run" : "border-line-strong",
+        task.state === "running" || task.state === "launching" ? "border-run" : task.state === "needs_input" ? "border-need" : "border-line-strong",
         task.status === "backlog" && "border-dashed",
-        task.state === "needs_input" && needEdgeClass(true),
         selected && "outline outline-1 -outline-offset-2 outline-fg",
       )}
       style={{ left: x, top: y, width: SIZE.nodeW, height: SIZE.nodeH }}

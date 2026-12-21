@@ -14,6 +14,8 @@ export interface GroupMeta {
   tone: ChipTone;
   /** Work running now: the header and stat squares are live (see `isLive`). */
   live?: true;
+  /** Work waiting on the user: the panel takes the need frame while it lists any (The Needs Input Mark Rule). */
+  waits?: true;
   empty: string;
 }
 
@@ -23,6 +25,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Needs input",
     short: "need",
     tone: "need",
+    waits: true,
     empty: "Nothing waiting on you. Tasks waiting for input land here. Session alerts are in Notifications.",
   },
   done: {
@@ -135,6 +138,7 @@ export function GroupPanel({
   return (
     <Panel
       flush
+      tone={g.waits === true && count > 0 ? "need" : undefined}
       collapsed={collapsed}
       title={
         onToggle === undefined ? (
@@ -144,7 +148,7 @@ export function GroupPanel({
             open={!collapsed}
             onClick={onToggle}
             // The whole header bar toggles (actions stay above it).
-            className="label-caps text-label-head text-fg after:absolute after:inset-0"
+            className="label-caps text-label-head text-inherit after:absolute after:inset-0"
           >
             {label}
           </DisclosureButton>

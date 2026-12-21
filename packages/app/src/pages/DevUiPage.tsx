@@ -90,7 +90,6 @@ import {
   TextButton,
   TextLink,
   Textarea,
-  needEdgeClass,
   useMenu,
   usePopover,
   type ChipTone,
@@ -634,9 +633,9 @@ export function DevUiPage() {
       </Section>
 
       <Section title="Lists and rows">
-        <Panel title="Needs input" meta="2" flush>
+        <Panel title="Needs input" meta="2" tone="need" flush>
           <RowList>
-            <Row need className="flex flex-col gap-0.5">
+            <Row className="flex flex-col gap-0.5">
               <span className="flex items-baseline gap-1.5 text-ui">
                 <IdTag id={327} />
                 <TextLink to="/tasks/327">Second adapter design doc</TextLink>
@@ -647,10 +646,10 @@ export function DevUiPage() {
                 <RelTime at={SAMPLE_AT} />
               </MetaLine>
             </Row>
-            <Row className={needEdgeClass(false)}>
+            <Row>
               <span className="flex items-baseline gap-1.5 text-ui">
                 <IdTag id={318} />
-                <span>A display row without the edge keeps its alignment</span>
+                <span>A plain display row in the need-framed panel</span>
               </span>
             </Row>
           </RowList>
@@ -689,7 +688,7 @@ export function DevUiPage() {
         <ConversationPanel task={{ agentInbox: SAMPLE_AGENT_INBOX }} />
         <Panel title="Row answers" flush>
           <RowList>
-            <Row need className="flex flex-col gap-1">
+            <Row className="flex flex-col gap-1">
               <span className="flex items-baseline gap-1.5 text-ui">
                 <IdTag id={375} />
                 <TextLink to="/tasks/375">Answer approvals and questions in Stage</TextLink>
@@ -699,7 +698,7 @@ export function DevUiPage() {
                 <RowRequestControls action={rowRequestAction([SAMPLE_APPROVAL])} taskId={375} onRespond={noop} />
               </span>
             </Row>
-            <Row need className="flex flex-col gap-1">
+            <Row className="flex flex-col gap-1">
               <span className="flex items-baseline gap-1.5 text-ui">
                 <IdTag id={376} />
                 <TextLink to="/tasks/376">A question or several requests link to the task</TextLink>
@@ -838,11 +837,11 @@ export function DevUiPage() {
         </Panel>
         <Panel title="Resume command" meta="components/SessionAction.tsx · a waiting row's terminal handoff" flush>
           <RowList>
-            <Row need className="flex flex-col gap-1">
+            <Row className="flex flex-col gap-1">
               <span className="text-body font-medium">scarcity</span>
               <ResumeCommand command="claude attach 6f9a6b10" connectionId={null} />
             </Row>
-            <Row need className="flex flex-col gap-1">
+            <Row className="flex flex-col gap-1">
               <span className="text-body font-medium">Codex asks for MCP access</span>
               <ResumeCommand command="cd /home/dev/workspace/projects/scarcity-web-client && codex resume 019a7f3c-2b1d-7e4f-9a8b-0c1d2e3f4a5b" connectionId={null} />
             </Row>

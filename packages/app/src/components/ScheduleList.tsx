@@ -13,7 +13,7 @@ import { ProjectLabel } from "./ProjectLabel.tsx";
 import { BlockedReason, useAccessRefresh, useDestinationAccess } from "./LaunchGate.tsx";
 import { useActiveTeam } from "./access/SessionContext.ts";
 import { TaskStateBadge, taskStateTone } from "./StateBadge.tsx";
-import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
+import { Button, Chip, EmptyState, ErrorText, Row, RowList, Skeleton, SkeletonBar, TextLink, cx, rowHoverClass, rowLiftClass, rowTipClass, toneClass } from "./ui.tsx";
 
 /**
  * Run now: why it is disabled (no harness yet, or on Teams v1 no access to a Stage schedule's destination), and the
@@ -90,7 +90,6 @@ export function ScheduleRows({
 function scheduleRowGrid(showProject: boolean): string {
   return cx(
     "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3 py-row md:gap-x-3.5",
-    needEdgeClass(false),
     showProject ? "md:grid-cols-[118px_150px_minmax(0,1fr)_auto_auto]" : "md:grid-cols-[118px_minmax(0,1fr)_auto_auto]",
   );
 }

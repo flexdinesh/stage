@@ -21,7 +21,7 @@ import { autoCompletedMeta } from "../lib/completion.ts";
 import { BlockedReason, useStartTask } from "./LaunchGate.tsx";
 import { MachineText } from "./MachineText.tsx";
 import { NodeChip, StateLead, useNodeState } from "./trees/TreeNode.tsx";
-import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, needEdgeClass, rowHoverClass, rowLiftClass, rowTipClass } from "./ui.tsx";
+import { Button, Chip, EmptyState, ErrorText, Hint, IdTag, InlineError, Meta, RelTime, Row, RowList, SkeletonBar, TextLink, cx, rowHoverClass, rowLiftClass, rowTipClass } from "./ui.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
 import { AnswerElsewhere, ResumeCommand, SessionActionButton } from "./SessionAction.tsx";
 import { RowRequestControls, RowRequestLine, useRowRequest } from "./Requests.tsx";
@@ -164,7 +164,7 @@ export function TaskRowsSkeleton({ count = 3 }: { count?: number }) {
     <RowList>
       {Array.from({ length: count }, (_, i) => (
         <Row key={i} bare>
-          <div className={cx(TASK_ROW_GRID, needEdgeClass(false))}>
+          <div className={TASK_ROW_GRID}>
             <div className="order-1 flex min-w-0 flex-col gap-1.5 py-0.5">
               <SkeletonBar className={cx("h-4", TITLE_WIDTHS[i % TITLE_WIDTHS.length])} />
               <SkeletonBar className="ml-5.5 h-3 w-56 max-w-[calc(100%-1.375rem)]" />
@@ -256,10 +256,10 @@ export function TaskRow({
 
   return (
     <div
-      className={cx("group/row", TASK_ROW_GRID, rowHoverClass, needEdgeClass(needsInput))}
+      className={cx("group/row", TASK_ROW_GRID, rowHoverClass)}
     >
       <div className={cx("order-1 min-w-0", phoneLine && "max-md:col-span-2")}>
-        <KindTitleLine kind="task" className="max-md:truncate">
+        <KindTitleLine kind="task" need={needsInput} className="max-md:truncate">
           <IdTag id={task.id} title={`Task #${task.id}`} className="mr-1.5" />
           <TextLink
             to={needsInput ? taskSessionPath(task.id) : taskPath(task.id)}
