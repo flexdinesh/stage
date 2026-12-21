@@ -31,6 +31,7 @@ import { sameValue } from "../lib/changes.ts";
 import {
   LAST_DESTINATION_KEY,
   blockedStartModes,
+  editedProject,
   parseLastDestination,
   planningMode,
   reviewChoice,
@@ -390,9 +391,23 @@ function TaskFormDrawer({
   const workspaceProject = selected?.groupProjectId ?? undefined;
   const projectId = existing?.projectId ?? (planning || (copySource !== undefined && !destinationChanged) ? chosenProject
     : workspaceProject);
-  const snippetProject = projectId ?? null;
   const showPlanningProject = isNew && planning;
+  // An edit onto another workspace can move the work to that workspace's project: the server decides on save, the form
+  // previews it from the projects this viewer can see.
+  const previewsMove = existing !== undefined && destinationChanged && bound;
   const projects = useProjects("false", { enabled: showPlanningProject });
+  // Archived projects included: the server can move work to one.
+  const visibleProjects = useProjects("all", { enabled: previewsMove }).data?.projects ?? [];
+  const movedTo = existing === undefined ? undefined
+    : editedProject(existing.projectId, previewsMove, selected, (id) => visibleProjects.some((p) => p.id === id));
+  const movedTitle = visibleProjects.find((p) => p.id === movedTo)?.title;
+  const snippetProject = movedTo ?? projectId ?? null;
+  const projectMove = existing === undefined || movedTo === existing.projectId || movedTitle === undefined ? null : (
+    <>
+      Saving moves this {openedSchedule === undefined ? "task" : "schedule"} from <span className="text-fg">{existing.projectTitle}</span>
+      {" to "}<span className="text-fg">{movedTitle}</span>.
+    </>
+  );
   // Who runs it is not on the form: a standalone task keeps its own (set on its page), a tree member follows its tree.
   const standalone = copySource === undefined && mode !== "repeat" &&
     (isNew ? defaultTree === undefined : task !== undefined && task.treeId === null && full);
@@ -594,6 +609,7 @@ function TaskFormDrawer({
           checkingLaunch={checkingLaunch}
           backlogNeedsWorkspace={planning && workspaceId === null}
           repeat={mode === "repeat" ? s.runBy : undefined}
+          projectMove={projectMove}
           onConnection={(id) => {
             destination.chooseConnection(id);
             resetConfig();

@@ -453,9 +453,13 @@ func (s *Store) UpdateTask(ctx context.Context, id int64, p TaskPatch) (Task, er
 				return err
 			}
 		}
-		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
+		var follow Optional[int64]
+		follow, u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), e.WorkspacePin, u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
 		if err != nil {
 			return err
+		}
+		if follow.Set {
+			u.ProjectID = follow
 		}
 		if !u.ConnectionID.Set && !u.ExecutionConfig.Set && !p.ProjectID.Set && !u.BindingID.Set && !u.WorkspacePin.Set && !p.Title.Set && !p.Prompt.Set &&
 			!p.RunBy.Set && !p.Review.Set && !p.AttachmentIDs.Set {

@@ -227,11 +227,15 @@ func TestTeamsStartOtherTeamDestination(t *testing.T) {
 		body: fmt.Sprintf(`{"projectId":%d,"connectionId":%d,"workspaceId":%q,"title":"t","prompt":"p"}`, project.ID, dbtest.T3Connection, se.ws)}, 404, nil)
 	se.do(t, call{method: "POST", path: "/api/tasks", cookie: se.alice, headers: inRed,
 		body: fmt.Sprintf(`{"projectId":%d,"title":"t","prompt":"p"}`, project.ID)}, 201, &planned)
-	_, err := se.store.UpdateTask(t.Context(), planned.ID, db.TaskPatch{
+	moved, err := se.store.UpdateTask(t.Context(), planned.ID, db.TaskPatch{
 		ConnectionID: db.Optional[int64]{Set: true, V: dbtest.T3Connection}, WorkspaceID: db.Optional[string]{Set: true, V: se.ws},
 		ExecutionConfig: db.Optional[execution.Config]{Set: true}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The workspace's project is another team's: the task keeps its own.
+	if moved.ProjectID != project.ID {
+		t.Fatalf("a workspace moved the task into another team's project: %+v", moved)
 	}
 	for _, c := range []call{{cookie: se.alice, headers: inRed}, {cookie: ada}} {
 		c.method, c.path = "POST", startPath(planned.ID)

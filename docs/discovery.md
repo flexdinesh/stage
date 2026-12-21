@@ -26,7 +26,11 @@ selectors in place. A legacy binding stays as recorded history, but the
 group decides the workspace's project: the destination summary names only
 the group, an unowned session's context resolves to it first, and a
 project-only legacy launch never pins a workspace that left the project.
-There is no binding editor; move the workspace instead. Retired and forgotten connections retain grouped
+There is no binding editor; move the workspace instead.
+Editing a task or schedule onto another workspace moves it to that
+workspace's project in its own team (group, else binding), unless the
+workspace already belongs to its project; a group edit never moves existing
+work. Retired and forgotten connections retain grouped
 rows as history. Groups with only retired rows and groups emptied by
 edits stay addressable. Group archive and harness eligibility remain
 independent.

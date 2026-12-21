@@ -193,8 +193,14 @@ func creationDestination(ctx context.Context, tx store.Tx, connection, project i
 	return project, pinOf(w), nil
 }
 
-func destinationPatch(ctx context.Context, tx store.Tx, project, connection int64, p, c, b Optional[int64], selector Optional[string]) (Optional[int64], Optional[WorkspacePin], error) {
+// destinationPatch resolves an update's binding and pin. When the patch picks
+// a new workspace and names no project, the work follows that workspace's
+// project as on creation (its group, else its recorded project; unset when
+// it has neither). Re-pinning the same workspace never moves work: a later
+// group move leaves recorded work in place (ADR 0010).
+func destinationPatch(ctx context.Context, tx store.Tx, project, connection int64, current *WorkspacePin, p, c, b Optional[int64], selector Optional[string]) (Optional[int64], Optional[int64], Optional[WorkspacePin], error) {
 	var pin Optional[WorkspacePin]
+	var follow Optional[int64]
 	nextProject, nextConnection := project, connection
 	if p.Set {
 		nextProject = p.V
@@ -204,21 +210,28 @@ func destinationPatch(ctx context.Context, tx store.Tx, project, connection int6
 	}
 	if selector.Set {
 		if b.Set && !b.Null {
-			return b, pin, Invalid("Choose workspaceId or the legacy bindingId.")
+			return follow, b, pin, Invalid("Choose workspaceId or the legacy bindingId.")
 		}
 		pin = Optional[WorkspacePin]{Set: true, Null: selector.Null}
 		if !selector.Null {
 			w, err := resolveDestination(ctx, tx, nextConnection, selector.V)
 			if err != nil {
-				return b, pin, err
+				return follow, b, pin, err
 			}
 			pin.V = *pinOf(w)
+			if moved := nextConnection != connection || !equalPtr(current, &pin.V); !p.Set && moved {
+				id, err := followedProject(ctx, tx, project, w)
+				if err != nil {
+					return follow, b, pin, err
+				}
+				follow = Optional[int64]{Set: id != 0, V: id}
+			}
 		}
-		return Optional[int64]{Set: true, Null: true}, pin, nil
+		return follow, Optional[int64]{Set: true, Null: true}, pin, nil
 	}
 	if !b.Set && nextConnection == connection {
 		// Project-only changes cannot alter a launch pin.
-		return b, pin, nil
+		return follow, b, pin, nil
 	}
 	if !b.Set {
 		b = Optional[int64]{Set: true, Null: true}
@@ -228,7 +241,61 @@ func destinationPatch(ctx context.Context, tx store.Tx, project, connection int6
 	if selected != nil {
 		pin.V = *selected
 	}
-	return b, pin, err
+	return follow, b, pin, err
+}
+
+// followedProject is the project work in current moves to when an update
+// picks workspace w and names no project (0: it stays). Work stays in a
+// project the workspace already belongs to, by group or active binding.
+// Otherwise it moves to the workspace's home in the work's own team: its
+// group project, else its bound project. Another team's project is never a
+// home: work scopes pin team and project together.
+func followedProject(ctx context.Context, tx store.Tx, current int64, w Workspace) (int64, error) {
+	var homes []int64
+	for _, id := range []*int64{w.GroupProjectID, w.ProjectID} {
+		if id == nil {
+			continue
+		}
+		home, err := tx.Projects().CanonicalID(ctx, *id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if home == current {
+			return 0, nil
+		}
+		homes = append(homes, home)
+	}
+	team, err := projectScope(ctx, tx, current)
+	if err != nil {
+		return 0, err
+	}
+	for _, home := range homes {
+		scope, err := projectScope(ctx, tx, home)
+		if err != nil {
+			return 0, err
+		}
+		if scope == team {
+			return home, nil
+		}
+	}
+	return 0, nil
+}
+
+// teamScope is a project's team; scoped false: none (a legacy row).
+type teamScope struct {
+	team   int64
+	scoped bool
+}
+
+func projectScope(ctx context.Context, tx store.Tx, project int64) (teamScope, error) {
+	team, err := tx.Scopes().ProjectTeam(ctx, project)
+	if errors.Is(err, store.ErrNotFound) {
+		return teamScope{}, nil
+	}
+	return teamScope{team: team, scoped: err == nil}, err
 }
 
 func verifiedPin(ctx context.Context, tx store.Tx, connection int64, pin *WorkspacePin) (Workspace, error) {

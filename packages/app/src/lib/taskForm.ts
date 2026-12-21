@@ -51,6 +51,19 @@ export function blockedTaskWorkspaces(inventory: WorkspaceInventory | undefined,
   return listedTaskWorkspaces(inventory, connectionId, projectId).filter((row) => !!row.blockedReason);
 }
 
+/**
+ * The project the server moves an edit to (a preview; the server decides). Work moved to another workspace stays in a
+ * project that workspace belongs to (its group or its binding); otherwise it moves to the workspace's group project,
+ * else its bound one, when that is a project the viewer can see (their team's); otherwise it keeps its own.
+ */
+export function editedProject(current: number, moved: boolean, workspace: Pick<Workspace, "projectId" | "groupProjectId"> | undefined,
+  visible: (projectId: number) => boolean): number {
+  if (!moved || workspace === undefined) return current;
+  const homes = [workspace.groupProjectId ?? null, workspace.projectId].filter((id) => id !== null);
+  if (homes.includes(current)) return current;
+  return homes.find(visible) ?? current;
+}
+
 export function suggestedTaskWorkspace(rows: readonly SelectableWorkspace[], projectId: number | undefined) {
   const candidates = projectId === undefined ? rows : rows.filter((row) => row.groupProjectId === projectId);
   return candidates.length === 1 ? candidates[0] : undefined;
