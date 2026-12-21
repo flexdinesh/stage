@@ -39,19 +39,19 @@ func TestMCPExactDestinations(t *testing.T) {
 	cs := connect(t, &agenttools.Ops{Client: e.client})
 	var catalog agenttools.ProjectsOut
 	mustCall(t, cs, "list_projects", nil, &catalog)
-	workspace := map[string]string{}
+	workspace, group := map[string]string{}, map[string]int64{}
 	for _, d := range catalog.Destinations {
 		if d.ConnectionID != 7 {
 			continue
 		}
-		if !d.Available || d.WorkspaceID == "" {
-			t.Fatalf("expected an available exact destination, got %+v", d)
+		if !d.Available || d.WorkspaceID == "" || d.GroupProjectID == nil {
+			t.Fatalf("expected an available, grouped exact destination, got %+v", d)
 		}
-		workspace[d.Title] = d.WorkspaceID
+		workspace[d.Title], group[d.Title] = d.WorkspaceID, *d.GroupProjectID
 	}
 	one, two := workspace["Root one"], workspace["Root two"]
-	if one == "" || two == "" || one == two {
-		t.Fatalf("same native ID needs distinct exact selectors: %+v", workspace)
+	if one == "" || two == "" || one == two || group["Root one"] == group["Root two"] {
+		t.Fatalf("same native ID needs distinct exact selectors and groups: %+v, %+v", workspace, group)
 	}
 	var connectionModels agenttools.ModelsOut
 	mustCall(t, cs, "list_models", map[string]any{"connectionId": 7}, &connectionModels)
@@ -121,7 +121,8 @@ func TestMCPExactDestinations(t *testing.T) {
 		mustCall(t, cs, tool, map[string]any{
 			"id": id, "connectionId": 7, "workspaceId": two, "executionConfig": map[string]any{"model": "two"},
 		}, &updated)
-		if updated.WorkspaceID != two || updated.ProjectID != task.ProjectID {
+		// Another workspace moves the work to its project, as creating it there would.
+		if updated.WorkspaceID != two || updated.ProjectID != group["Root two"] {
 			t.Fatalf("%s reselect: %+v", tool, updated)
 		}
 		mustCall(t, cs, tool, map[string]any{"id": id, "title": "Renamed"}, &updated)
@@ -137,7 +138,7 @@ func TestMCPExactDestinations(t *testing.T) {
 		}
 		updated.WorkspaceID = ""
 		mustCall(t, cs, tool, clear, &updated)
-		if updated.WorkspaceID != "" || updated.ProjectID != task.ProjectID {
+		if updated.WorkspaceID != "" || updated.ProjectID != group["Root two"] {
 			t.Fatalf("%s clear: %+v", tool, updated)
 		}
 	}

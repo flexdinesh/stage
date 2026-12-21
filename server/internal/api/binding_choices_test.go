@@ -410,3 +410,50 @@ func TestDefaultModelFollowsWorkspaceCatalog(t *testing.T) {
 	explicit["executionConfig"] = config
 	e.must("POST", "/api/tasks", explicit, 400, nil)
 }
+
+func TestWorkspaceEditMovesWorkToWorkspaceProject(t *testing.T) {
+	e := newEnv(t)
+	one := e.project("/w/one")
+	two := e.project("/w/two")
+	inOne := db.WorkspaceID(1, one.T3ProjectID, one.WorkspaceRoot)
+	inTwo := db.WorkspaceID(1, two.T3ProjectID, two.WorkspaceRoot)
+
+	var task db.Task
+	e.must("POST", "/api/tasks", e.taskBody(one.ID, "Move me", nil), 201, &task)
+	e.must("PATCH", taskPath(task.ID, ""), map[string]any{"workspaceId": inTwo}, 200, &task)
+	if task.ProjectID != two.ID || task.WorkspaceID != inTwo {
+		t.Fatalf("a new workspace must move the task to its project %d: %+v", two.ID, task)
+	}
+	// An explicit project wins over the workspace's.
+	e.must("PATCH", taskPath(task.ID, ""), map[string]any{"workspaceId": inOne, "projectId": two.ID}, 200, &task)
+	if task.ProjectID != two.ID || task.WorkspaceID != inOne {
+		t.Fatalf("an explicit project must stay: %+v", task)
+	}
+	// Re-pinning the same workspace never moves recorded work.
+	e.must("PATCH", taskPath(task.ID, ""), map[string]any{"workspaceId": inOne}, 200, &task)
+	if task.ProjectID != two.ID {
+		t.Fatalf("re-pinning the same workspace moved the task: %+v", task)
+	}
+
+	// A workspace bound to the task's project keeps it there, whatever its group.
+	alt := e.fake.AddProject("Alternative", "/w/alternative")
+	e.must("GET", "/api/connections/1/workspaces", nil, 200, nil)
+	if _, err := e.store.BindProject(t.Context(), db.ProjectBinding{
+		ProjectID: two.ID, ConnectionID: 1, ExternalProjectID: alt.ID, Workspace: alt.WorkspaceRoot,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bound := db.WorkspaceID(1, alt.ID, alt.WorkspaceRoot)
+	e.must("PATCH", taskPath(task.ID, ""), map[string]any{"workspaceId": bound}, 200, &task)
+	if task.ProjectID != two.ID || task.WorkspaceID != bound {
+		t.Fatalf("a workspace bound to the task's project moved it: %+v", task)
+	}
+
+	var schedule db.Schedule
+	e.must("POST", "/api/schedules", map[string]any{"connectionId": 1, "workspaceId": inOne, "projectId": one.ID,
+		"title": "Nightly", "prompt": "Reply OK", "cron": "0 2 * * *", "tz": "UTC"}, 201, &schedule)
+	e.must("PATCH", fmt.Sprintf("/api/schedules/%d", schedule.ID), map[string]any{"workspaceId": inTwo}, 200, &schedule)
+	if schedule.ProjectID != two.ID || schedule.WorkspaceID != inTwo {
+		t.Fatalf("a new workspace must move the schedule to its project %d: %+v", two.ID, schedule)
+	}
+}

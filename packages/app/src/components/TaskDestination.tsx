@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { keys, useDestinations, useHarnesses, useMachines } from "../api/queries.ts";
 import type { AddedWorkspace, HarnessConnection, RunBy, Workspace } from "../api/types.ts";
 import { connectionSettingsPath, pickerFooter } from "../lib/connectionAvailability.ts";
@@ -265,7 +265,7 @@ export function useTaskDestination({ initialConnection, initialWorkspace, lastUs
   };
 }
 
-export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, repeat, onConnection, onWorkspace, onAdded, onClose }: {
+export function TaskDestinationFields({ destination: d, readOnly, canClear, checkingLaunch, backlogNeedsWorkspace, repeat, projectMove, onConnection, onWorkspace, onAdded, onClose }: {
   destination: ReturnType<typeof useTaskDestination>;
   readOnly: boolean;
   canClear: boolean;
@@ -275,6 +275,8 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
   backlogNeedsWorkspace: boolean;
   /** Saving a schedule, with who runs its tasks (stage: with no harness yet it saves paused); undefined for a task. */
   repeat: RunBy | undefined;
+  /** An edit's new workspace moves the work to another project on save: says which (null: it stays). */
+  projectMove: ReactNode;
   /** Null: no harness yet. */
   onConnection: (id: number | null) => void;
   onWorkspace: (id: string) => void;
@@ -348,6 +350,7 @@ export function TaskDestinationFields({ destination: d, readOnly, canClear, chec
           )}
         </Field>
       </div>
+      {projectMove === null ? null : <p role="status" className="text-meta text-muted">{projectMove}</p>}
       {adding && !readOnly && d.canRefresh && d.connection !== null ? (
         <AddWorkspacePanel connectionId={d.connection} projectId={d.projectId} onClose={closeAdd}
           onAdded={(result) => { onAdded(result); closeAdd(); }} />

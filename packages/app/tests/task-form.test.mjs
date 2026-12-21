@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint } from "../src/lib/taskForm.ts";
+import { blockedStartModes, planningMode, reviewChoice, scheduleBody, scheduleUpdateBody, taskCreateBody, taskUpdateBody, taskWorkspaceLocation, availableTaskWorkspaces, blockedTaskWorkspaces, suggestedTaskWorkspace, editedProject, workspaceLine, matchingTaskWorkspace, workspaceIdentity, parseLastDestination, projectConnections, projectRecency, startingConnection, noMatchingWorkspace, fallbackHint } from "../src/lib/taskForm.ts";
 import { createVisibility, visibilityHint, visibilityLine } from "../src/lib/visibility.ts";
 
 test("going offline parks immediate work and leaves schedules intact", () => {
@@ -423,4 +423,22 @@ test("visibilityLine: edit, duplicate and tree member forms show the scope they 
   assert.equal(visibilityLine({ visibility: "team" }, { kind: "tree", title: "Ship auth" }, null), null);
   assert.equal(visibilityHint("private", "Blue"), "Only you and your agents.");
   assert.equal(visibilityHint("team", "Blue"), "Everyone in Blue can see and edit it.");
+});
+
+const all = () => true;
+
+test("an edit moved to another workspace previews the project the server moves it to", () => {
+  const grouped = { projectId: 4, groupProjectId: 9 };
+  assert.equal(editedProject(1, true, grouped, all), 9);
+  assert.equal(editedProject(1, true, { projectId: 4, groupProjectId: null }, all), 4);
+  assert.equal(editedProject(1, true, { projectId: null, groupProjectId: null }, all), 1);
+  assert.equal(editedProject(1, true, undefined, all), 1);
+  // A workspace that belongs to the current project (group or binding) keeps the work there.
+  assert.equal(editedProject(4, true, grouped, all), 4);
+  assert.equal(editedProject(9, true, grouped, all), 9);
+  // Another team's project (not visible) is never a home: the bound one, else the current one.
+  assert.equal(editedProject(1, true, grouped, (id) => id === 4), 4);
+  assert.equal(editedProject(1, true, grouped, () => false), 1);
+  // The saved workspace, even one since grouped elsewhere, never moves recorded work.
+  assert.equal(editedProject(1, false, grouped, all), 1);
 });

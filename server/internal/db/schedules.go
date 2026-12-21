@@ -307,9 +307,13 @@ func (s *Store) UpdateSchedule(ctx context.Context, id int64, p SchedulePatch) (
 				return err
 			}
 		}
-		u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
+		var follow Optional[int64]
+		follow, u.BindingID, u.WorkspacePin, err = destinationPatch(ctx, tx, e.ProjectID, connID(e.ConnectionID), e.WorkspacePin, u.ProjectID, p.ConnectionID, p.BindingID, p.WorkspaceID)
 		if err != nil {
 			return err
+		}
+		if follow.Set {
+			u.ProjectID = follow
 		}
 		if p.Cron.Set || p.Tz.Set || p.Paused.Set {
 			if p.Cron.Set {
