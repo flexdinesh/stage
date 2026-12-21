@@ -166,7 +166,7 @@ func Resolve(s Settings, label string, dev bool) Icon {
 func (ic Icon) badged() bool { return ic.Style == StyleBadge || ic.Style == StyleTileBadge }
 
 // renderRevision changes when the drawing changes, so clients refetch.
-const renderRevision = "1"
+const renderRevision = "2"
 
 // Version identifies what the icon draws and names; it changes whenever an
 // icon file or the manifest would.
@@ -243,15 +243,20 @@ func (ic Icon) FaviconSVG(need bool) []byte {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="%s"/>`, t.Tile)
-	fmt.Fprintf(&b, `<rect x="2" y="11" width="12" height="2" fill="%s"/>`, t.Fg)
-	fmt.Fprintf(&b, `<rect x="4" y="7" width="8" height="2" fill="%s" opacity=".72"/>`, t.Fg)
-	fmt.Fprintf(&b, `<rect x="6" y="3" width="4" height="2" fill="%s"%s/>`, step, opacityAttr(stepOpacity))
+	// A badge lifts the steps 2 units for a plate row under them.
+	lift := 0
+	if ic.badged() {
+		lift = 2
+	}
+	fmt.Fprintf(&b, `<rect x="2" y="%d" width="12" height="2" fill="%s"/>`, 11-lift, t.Fg)
+	fmt.Fprintf(&b, `<rect x="4" y="%d" width="8" height="2" fill="%s" opacity=".72"/>`, 7-lift, t.Fg)
+	fmt.Fprintf(&b, `<rect x="6" y="%d" width="4" height="2" fill="%s"%s/>`, 3-lift, step, opacityAttr(stepOpacity))
 	if ic.badged() {
 		fill, _ := ic.badgeColors()
 		if need && ic.tile().light() {
 			fill = "#ffffff"
 		}
-		fmt.Fprintf(&b, `<rect x="8" y="8" width="8" height="8" fill="%s"/><rect x="9" y="9" width="7" height="7" fill="%s"/>`, t.Tile, fill)
+		fmt.Fprintf(&b, `<rect x="4" y="13" width="8" height="2" fill="%s"/>`, fill)
 	}
 	b.WriteString(`</svg>`)
 	return []byte(b.String())

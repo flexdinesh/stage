@@ -27,22 +27,23 @@ const NEED = "#e3c341";
 /** Initials typed apply after this pause (or on blur). */
 const INITIALS_DELAY_MS = 450;
 
-/** The app icon at `size` px: the tile, the three steps and the optional initials badge (512-unit geometry). */
+/** The app icon at `size` px: the tile, the three steps and the optional initials plate (512-unit geometry). */
 export function AppIconArt({ drawn, size }: { drawn: DrawnIcon; size: number }) {
   const { tile, badge } = drawn;
+  // A badge is a plate under the steps; the steps lift to keep the glyph centered.
+  const lift = badge === null ? 0 : 56;
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden className="block shrink-0">
       <rect width="512" height="512" fill={tile.tile} />
-      <rect x="96" y="308" width="320" height="56" fill={tile.fg} />
-      <rect x="146" y="228" width="220" height="56" fill={tile.fg} opacity={0.72} />
-      <rect x="196" y="148" width="120" height="56" fill={tile.step} opacity={tile.stepOpacity} />
+      <rect x="96" y={308 - lift} width="320" height="56" fill={tile.fg} />
+      <rect x="146" y={228 - lift} width="220" height="56" fill={tile.fg} opacity={0.72} />
+      <rect x="196" y={148 - lift} width="120" height="56" fill={tile.step} opacity={tile.stepOpacity} />
       {badge === null ? null : (
         <>
-          <rect x="272" y="272" width="198" height="198" fill={tile.tile} />
-          <rect x="286" y="286" width="170" height="170" fill={badge.fill} />
+          <rect x="136" y="332" width="240" height="88" fill={badge.fill} />
           <text
-            x="371"
-            y="371"
+            x="256"
+            y="376"
             textAnchor="middle"
             dominantBaseline="central"
             fill={badge.text}
@@ -62,18 +63,15 @@ export function AppIconArt({ drawn, size }: { drawn: DrawnIcon; size: number }) 
 export function FaviconArt({ drawn, ink, need, size }: { drawn: DrawnIcon; ink: DrawnIcon["tile"]; need: boolean; size: number }) {
   const tile = need && isLightTile(drawn.tile) ? ink : drawn.tile;
   const badgeFill = drawn.badge === null ? null : need && isLightTile(drawn.tile) ? "#ffffff" : drawn.badge.fill;
+  // A badge lifts the steps 2 units for a plate row under them.
+  const lift = badgeFill === null ? 0 : 2;
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className="block shrink-0">
       <rect width="16" height="16" fill={tile.tile} />
-      <rect x="2" y="11" width="12" height="2" fill={tile.fg} />
-      <rect x="4" y="7" width="8" height="2" fill={tile.fg} opacity={0.72} />
-      <rect x="6" y="3" width="4" height="2" fill={need ? NEED : tile.fg} opacity={need ? 1 : 0.44} />
-      {badgeFill === null ? null : (
-        <>
-          <rect x="8" y="8" width="8" height="8" fill={tile.tile} />
-          <rect x="9" y="9" width="7" height="7" fill={badgeFill} />
-        </>
-      )}
+      <rect x="2" y={11 - lift} width="12" height="2" fill={tile.fg} />
+      <rect x="4" y={7 - lift} width="8" height="2" fill={tile.fg} opacity={0.72} />
+      <rect x="6" y={3 - lift} width="4" height="2" fill={need ? NEED : tile.fg} opacity={need ? 1 : 0.44} />
+      {badgeFill === null ? null : <rect x="4" y="13" width="8" height="2" fill={badgeFill} />}
     </svg>
   );
 }

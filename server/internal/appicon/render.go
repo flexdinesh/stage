@@ -25,21 +25,25 @@ var geistBlack []byte
 
 var badgeFont = sync.OnceValues(func() (*opentype.Font, error) { return opentype.Parse(geistBlack) })
 
-// Geometry, in the 512-unit space of apps/web/public/logo.svg.
+// Geometry, in the 512-unit space of apps/web/public/logo.svg. Every
+// style keeps its art inside the maskable safe zone (a circle of radius
+// 40%), so one drawing serves the any and maskable icons.
 const (
-	unit       = 512.0
-	badgeX     = 286.0 // badge square, bottom right
-	badgeSize  = 170.0
-	badgeRing  = 14.0 // tile-colored ring knocking the badge out of the bars
-	badgeText  = 0.74 // widest initials fill this share of the badge
-	badgeFontS = 92.0 // largest initials size
-	// maskableScale keeps everything inside the maskable safe zone (80%).
-	maskableScale = 0.8
+	unit = 512.0
+	// A badge is a plate under the steps; the steps lift to keep the glyph
+	// centered.
+	plateLift  = 56.0
+	plateX     = 136.0
+	plateY     = 332.0
+	plateW     = 240.0
+	plateH     = 88.0
+	plateText  = 0.74 // widest initials fill this share of the plate
+	plateFontS = 78.0 // largest initials size
 )
 
-// PNG draws the icon at size×size. maskable shrinks the artwork into the
-// safe zone of a maskable icon; the tile still fills the square.
-func (ic Icon) PNG(size int, maskable bool) ([]byte, error) {
+// PNG draws the icon at size×size. The art sits inside the maskable safe
+// zone, so the same drawing serves as the maskable icon.
+func (ic Icon) PNG(size int) ([]byte, error) {
 	if size < 16 || size > 2048 {
 		return nil, fmt.Errorf("icon size %d out of range", size)
 	}
@@ -51,13 +55,7 @@ func (ic Icon) PNG(size int, maskable bool) ([]byte, error) {
 	}
 	draw.Draw(img, img.Bounds(), &image.Uniform{tile}, image.Point{}, draw.Src)
 
-	scale := float32(size) / unit
-	offset := float32(0)
-	if maskable {
-		offset = float32(size) * (1 - maskableScale) / 2
-		scale *= maskableScale
-	}
-	c := canvas{img: img, scale: scale, offset: offset}
+	c := canvas{img: img, scale: float32(size) / unit}
 	fg, err := parseHex(t.Fg)
 	if err != nil {
 		return nil, err
@@ -66,10 +64,13 @@ func (ic Icon) PNG(size int, maskable bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	stepOpacity := t.StepOpacity
-	c.rect(96, 308, 320, 56, fg, 1)
-	c.rect(146, 228, 220, 56, fg, 0.72)
-	c.rect(196, 148, 120, 56, step, stepOpacity)
+	lift := 0.0
+	if ic.badged() {
+		lift = plateLift
+	}
+	c.rect(96, 308-lift, 320, 56, fg, 1)
+	c.rect(146, 228-lift, 220, 56, fg, 0.72)
+	c.rect(196, 148-lift, 120, 56, step, t.StepOpacity)
 
 	if ic.badged() {
 		fillHex, textHex := ic.badgeColors()
@@ -81,9 +82,8 @@ func (ic Icon) PNG(size int, maskable bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.rect(badgeX-badgeRing, badgeX-badgeRing, badgeSize+2*badgeRing, badgeSize+2*badgeRing, tile, 1)
-		c.rect(badgeX, badgeX, badgeSize, badgeSize, fill, 1)
-		if err := c.text(ic.Initials, badgeX+badgeSize/2, badgeX+badgeSize/2, badgeSize*badgeText, badgeFontS, text); err != nil {
+		c.rect(plateX, plateY, plateW, plateH, fill, 1)
+		if err := c.text(ic.Initials, plateX+plateW/2, plateY+plateH/2, plateW*plateText, plateFontS, text); err != nil {
 			return nil, err
 		}
 	}
@@ -115,12 +115,11 @@ func BadgePNG(size int) ([]byte, error) {
 }
 
 type canvas struct {
-	img    *image.RGBA
-	scale  float32
-	offset float32
+	img   *image.RGBA
+	scale float32
 }
 
-func (c canvas) px(v float64) float32 { return c.offset + float32(v)*c.scale }
+func (c canvas) px(v float64) float32 { return float32(v) * c.scale }
 
 // rect fills an anti-aliased rectangle given in icon units.
 func (c canvas) rect(x, y, w, h float64, col color.RGBA, opacity float64) {

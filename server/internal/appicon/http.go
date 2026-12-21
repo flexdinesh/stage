@@ -22,16 +22,13 @@ var Paths = []string{
 // BadgePath is the monochrome notification badge (BadgePNG).
 const BadgePath = "/icons/badge-96.png"
 
-type pngSpec struct {
-	size     int
-	maskable bool
-}
-
-var pngs = map[string]pngSpec{
-	"/icons/icon-192.png":          {192, false},
-	"/icons/icon-512.png":          {512, false},
-	"/icons/icon-maskable-512.png": {512, true},
-	"/icons/apple-touch-icon.png":  {180, false},
+// pngs are the PNG sizes by path. The maskable icon draws the same art:
+// every style keeps it inside the maskable safe zone.
+var pngs = map[string]int{
+	"/icons/icon-192.png":          192,
+	"/icons/icon-512.png":          512,
+	"/icons/icon-maskable-512.png": 512,
+	"/icons/apple-touch-icon.png":  180,
 }
 
 // Handler serves Paths from the icon load resolves now. They are public
@@ -86,12 +83,12 @@ func Handler(load func(context.Context) (Icon, error)) http.Handler {
 			body = ic.FaviconSVG(path == "/favicon-need.svg")
 			contentType = "image/svg+xml"
 		default:
-			spec, ok := pngs[path]
+			size, ok := pngs[path]
 			if !ok {
 				http.NotFound(w, r)
 				return
 			}
-			body, err = cached(v, path, func() ([]byte, error) { return ic.PNG(spec.size, spec.maskable) })
+			body, err = cached(v, path, func() ([]byte, error) { return ic.PNG(size) })
 			contentType = "image/png"
 		}
 		if err != nil {
