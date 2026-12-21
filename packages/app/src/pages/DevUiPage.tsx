@@ -240,6 +240,12 @@ function HarnessFieldsDemo() {
   return <HarnessFields title="Harness · Codex" config={config} caps={SAMPLE_CAPS} onChange={setConfig} disabled={false} />;
 }
 
+/** A saved config whose model no longer declares its options: one alert names them (effort by another model's label), Remove clears them. */
+function LeftoverOptionsDemo() {
+  const [config, setConfig] = useState<ExecutionConfig>({ model: "gpt-5-mini", options: [{ id: "effort", value: "high" }, { id: "fastMode", value: false }], permission: "", mode: "" });
+  return <HarnessFields title="Harness · Codex (saved options not offered)" config={config} caps={SAMPLE_CAPS} onChange={setConfig} disabled={false} />;
+}
+
 /** A fixed choice (the adapter decides, no "Harness default"): a note on one value, or that value unavailable with why. */
 function continueInCaps(unavailable?: string): Capabilities {
   return {
@@ -738,6 +744,7 @@ export function DevUiPage() {
 
       <Section title="Harness" meta="read from capabilities · never by harness">
         <HarnessFieldsDemo />
+        <LeftoverOptionsDemo />
         <FixedOptionDemo title="Harness · Claude Code (Desktop ready)" />
         <FixedOptionDemo title="Harness · Claude Code (no Desktop)" unavailable="Not installed where Claude Code runs." />
         <Panel title="Capabilities" meta="declared by Codex" flush>
