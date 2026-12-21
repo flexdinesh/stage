@@ -216,7 +216,7 @@ function Shell() {
         </div>
         {/* Bottom row: popovers here anchor to the row (their wrappers are static), opening above it. */}
         <div className="relative flex h-[calc(3rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-1.5 border-t border-line px-3 pb-[env(safe-area-inset-bottom)]">
-          <SettingsMenu sidebar={sidebar} />
+          <SettingsMenu />
           <div className="ml-auto">
             <NotificationsBell onOpen={openInbox} />
           </div>
