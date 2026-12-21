@@ -64,9 +64,6 @@ next_version() {
   echo "$v"
 }
 
-host_os() { case "$(uname -s)" in Linux) echo linux ;; Darwin) echo darwin ;; *) die "unsupported OS $(uname -s)" ;; esac; }
-host_arch() { case "$(uname -m)" in x86_64 | amd64) echo amd64 ;; aarch64 | arm64) echo arm64 ;; *) die "unsupported CPU $(uname -m)" ;; esac; }
-
 # build SRC OUT: builds into OUT from the tree at SRC, using IDENTITY,
 # VERSION, COMMIT, DATE, CHANNEL, CLI_TARGETS, DESKTOP_TARGETS, OMIT and
 # DESKTOP_FLAGS.
@@ -160,6 +157,11 @@ WORKER_ONLY=0
 
 case "$mode" in
   dist)
+    if [ "${STAGE_DIST_WORKER_ONLY:-0}" = 1 ]; then
+      host=$(scripts/platform.sh host)
+    else
+      host=$(scripts/platform.sh tools)
+    fi
     IDENTITY=stage-dev CHANNEL=dev
     COMMIT=$(git rev-parse HEAD)
     if [ -n "$(git status --porcelain)" ]; then COMMIT="$COMMIT-dirty"; fi
@@ -167,10 +169,10 @@ case "$mode" in
     DATE=$(git show -s --format=%cI HEAD)
     case "${TARGETS:-host}" in
       host)
-        if [ "$(host_os)" = darwin ]; then
+        if [[ "$host" == darwin-* ]]; then
           CLI_TARGETS=(darwin-arm64 darwin-amd64) DESKTOP_TARGETS=(darwin-universal)
         else
-          CLI_TARGETS=("linux-$(host_arch)") DESKTOP_TARGETS=("linux-$(host_arch)")
+          CLI_TARGETS=("$host") DESKTOP_TARGETS=("$host")
         fi
         ;;
       all)
@@ -182,7 +184,7 @@ case "$mode" in
     if [ "${STAGE_DIST_WORKER_ONLY:-0}" = 1 ]; then
       WORKER_ONLY=1
       DESKTOP_TARGETS=()
-      if [ "${TARGETS:-host}" = host ]; then CLI_TARGETS=("$(host_os)-$(host_arch)"); fi
+      if [ "${TARGETS:-host}" = host ]; then CLI_TARGETS=("$host"); fi
     fi
     # Developer builds skip the DMG; on Linux a macOS app is cross-built and
     # unsigned (never native-validated here).
@@ -198,6 +200,7 @@ case "$mode" in
     echo "out $OUT"
     ;;
   release)
+    scripts/platform.sh tools
     VERSION=$(next_version)
     VERSION=$(tool version -mode release -version "$VERSION")
     IDENTITY=stage CHANNEL=stable
@@ -225,6 +228,7 @@ case "$mode" in
     next_version
     ;;
   verify)
+    scripts/platform.sh host
     [ -n "${2:-}" ] || die "usage: release.sh verify DIR"
     tool verify -smoke "$2"
     ;;

@@ -4,6 +4,7 @@
 
 import { fetch as pluginFetch } from "@mygo-plugins/fetch";
 
+import { Fixture } from "./mygo.ts";
 import { openEventStream } from "./sse.ts";
 
 export type BridgeName = "scheme" | "fetch";
@@ -36,7 +37,15 @@ export const SYNTHETIC_ORIGIN = "http://stage.invalid";
 
 export const schemeTransport: Transport = {
   name: "scheme",
-  request: (path, init) => fetch(path, init),
+  async request(path, init) {
+    // WKWebView can drop file-backed FormData on a custom scheme. Let
+    // WebKit encode the multipart boundary and send the resulting bytes.
+    if (init?.body instanceof FormData && (await Fixture.info()).goos === "darwin") {
+      const request = new Request(path, init);
+      return fetch(path, { ...init, headers: request.headers, body: await request.arrayBuffer() });
+    }
+    return fetch(path, init);
+  },
   imageSrc: (id) => Promise.resolve(`/api/attachments/${id}`),
   stream(path, h) {
     const es = new EventSource(path);

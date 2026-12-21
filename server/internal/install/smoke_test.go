@@ -277,6 +277,9 @@ func (s *ismoke) cleanup() {
 // (desktop, else headless without WebKit, then worker) into a temp home with no
 // service manager, reinstalls it and uninstalls it.
 func TestInstallSmokeDist(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the systemctl stub cannot isolate launchd or macOS app registration")
+	}
 	dist := os.Getenv("STAGE_INSTALL_SMOKE_DIST")
 	if dist == "" {
 		t.Skip("set STAGE_INSTALL_SMOKE_DIST to a mise run dist output (mise run install:smoke)")

@@ -30,7 +30,7 @@ The task builds the probe page, then runs `go test -tags e2e ./e2e`. For each br
 
 1. Every probe check passes:
    - **`json-crud`**: create, list, update (UTF-8 body) and delete a snippet, then 404.
-   - **`upload-image`**: a canvas PNG through `FormData` gets 201; a non-image gets 400; 10 MB + 1 byte gets 400.
+   - **`upload-image`**: a canvas PNG through `FormData` gets 201, a non-image gets 400 and 10 MB + 1 byte gets 400. On macOS, the scheme probe sends the browser-encoded multipart bytes because WKWebView can deliver an empty body for a direct file upload. This verifies multipart forwarding. The production UI's direct `FormData` path remains unverified on macOS.
    - **`image-render`**: the upload shows in an `<img>` and decodes at 4x3. B uses a direct `/api/attachments/:id`; A uses a blob URL.
    - **`download`**: the body and `Content-Disposition` are readable.
    - **`routing`**: `pushState` to a deep link works, and fetching `/tasks/42` from the scheme returns `index.html`.

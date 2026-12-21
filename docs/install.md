@@ -279,4 +279,4 @@ service outcome and `service` is omitted.
 
 - `mise run check` runs installer and script tests with temporary homes, fixture releases and a fake GitHub. They cover all three install modes, service startup and restart, product conflicts, legacy worker detection, version pins, CLI ownership, safe extraction, integrity checks, lock contention, recovery and rollback, and data retention on uninstall.
 - `mise run install:smoke` (Linux with a systemd user manager) exercises the isolated `stage-svctest` identity in a scratch home, including a headless server restart and rollback. With a real `mise run dist` build and a temporary home without a service manager it also installs, reinstalls and removes Stage and Stage Worker.
-- Not verified: macOS (the `.app` swap, Launch Services, `ps` matching, launchd), linux-arm64 natively, a real GitHub download (no release published yet).
+- Both installer smoke tests skip macOS. A temporary home and a stub for `systemctl` cannot isolate launchd or Launch Services. Use `mise run dist` to smoke-test the native packages without installing them.

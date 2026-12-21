@@ -43,8 +43,8 @@ signs the two slices of the universal CLI. Verification ignores only
 | Target | Desktop | Headless server | Worker | Built on |
 | --- | --- | --- | --- | --- |
 | linux-amd64 | tar.gz (+ `install.sh`), deb, rpm, PKGBUILD | tar.gz | tar.gz | any machine |
-| linux-arm64 | same | tar.gz | tar.gz | any machine (cross-compiled) |
-| darwin-arm64, darwin-amd64 | (universal) | tar.gz | tar.gz | any machine (cross-compiled) |
+| linux-arm64 | same | tar.gz | tar.gz | any machine |
+| darwin-arm64, darwin-amd64 | (universal) | tar.gz | tar.gz | any machine |
 | darwin-universal | tar.gz of the `.app` | | | anywhere (unsigned off a Mac, ad hoc on a Mac) |
 
 Linux desktop: glibc, GTK 3 and WebKitGTK 4.1 (the packages depend on them). macOS 12.0 or later. The headless CLI/server needs nothing (static, no GTK or WebKit). Windows is out of scope ([ADR 0001](adr/0001-desktop-shell.md)).
@@ -157,10 +157,17 @@ With a Developer ID later (an organization's): sign the app and its `bin/stage` 
 
 ## Publishing (manual)
 
-The maintainer creates releases. Two equivalent ways:
+The maintainer normally releases locally on Linux or macOS. Both build
+all targets and smoke-test the host's native packages. No second machine
+or CI run is required ([ADR 0036](adr/0036-native-tooling.md)).
 
-1. **GitHub Actions**. Run the `release` workflow (`.github/workflows/release.yml`) on `main`. Its optional `commit` is a SHA (7 to 40 lowercase hex digits) on `main`. An empty input releases the head of `main`. The workflow rejects unknown SHAs, commits outside `main` and commits older than the latest release tag. It checks out the revision before installing tools so the build uses that commit's `mise.toml` and scripts. The run title names the commit and the summary shows the version, short SHA and commit subject. After computing the [version](#versions) and refusing an existing tag or release, it runs `mise run release` on ubuntu-24.04. This builds every desktop, server and worker target and smoke-tests the linux-amd64 artifacts. It **publishes** `v<version>` (latest) targeting the commit with every asset and generated notes. Publishing creates the tag. Runs are serialized and a failed run reserves no version. The workflow needs no additional secrets and has no other triggers.
-2. **Locally**, from a clean `main`: `mise run release` (prints `version <v>`), then `gh release create v<v> --latest --target "$(git rev-parse HEAD)" --generate-notes .scratch/release/v<v>/*`.
+From a clean, up-to-date `main` with release tags, run `mise run release`.
+Review the verification output and the printed version `<v>`. When ready
+to publish, run `gh release create v<v> --latest --target "$(git rev-parse HEAD)" --generate-notes .scratch/release/v<v>/*`.
+
+### Optional manual workflow
+
+In GitHub Actions, run the `release` workflow (`.github/workflows/release.yml`) on `main`. Its optional `commit` is a SHA (7 to 40 lowercase hex digits) on `main`. An empty input releases the head of `main`. The workflow rejects unknown SHAs, commits outside `main` and commits older than the latest release tag. It checks out the revision before installing tools so the build uses that commit's `mise.toml` and scripts. The run title names the commit and the summary shows the version, short SHA and commit subject. After computing the [version](#versions) and refusing an existing tag or release, it runs `mise run release` on ubuntu-24.04. This builds every desktop, server and worker target and smoke-tests the linux-amd64 artifacts. It **publishes** `v<version>` (latest) targeting the commit with every asset and generated notes. Publishing creates the tag. Runs are serialized and a failed run reserves no version. The workflow needs no additional secrets and has no other triggers.
 
 Never rebuild a published version: publish a new patch instead.
 
@@ -168,4 +175,4 @@ Never rebuild a published version: publish a new patch instead.
 
 - The [installers](install.md) read `stage-release.json` and `checksums.txt`, select the platform archive and check the unpacked CLI against `cli.path` and `cli.sha256`. `scripts/install-worker.sh` selects the worker archive through `scripts/install.sh`. `scripts/install-dev.sh` uses `STAGE_DIST_OUT`.
 - In-app updates, if wanted later, call the same authority (`stage update`); MyGo's own updater stays off (it would swap the bundle without restarting the service). Signing needs a key and a signature check in `stage install`. Workers already update through it when their main server asks ([ADR 0015](adr/0015-worker-updates.md)).
-- The macOS desktop is cross-built and never run natively by a release; installs on a Mac validate it (`codesign --verify`, then the selfcheck).
+- On macOS, release verification runs the universal desktop selfcheck on the host CPU. Linux builds verify the archive without running the app. Mac installs also validate it (`codesign --verify`, then the selfcheck).

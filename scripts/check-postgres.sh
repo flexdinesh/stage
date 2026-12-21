@@ -40,14 +40,7 @@ fi
 
 : "${STAGE_PG_IMAGE:?STAGE_PG_IMAGE is unset (defined in mise.toml [env]; run via mise)}"
 
-if ! command -v docker >/dev/null 2>&1; then
-  echo "check:postgres: docker not found. Postgres checks need Docker (Postgres is Docker-only); install Docker and rerun." >&2
-  exit 1
-fi
-if ! docker info >/dev/null 2>&1; then
-  echo "check:postgres: Docker daemon not reachable (docker info failed). Start Docker and rerun." >&2
-  exit 1
-fi
+platform=$(scripts/platform.sh docker)
 
 name="stage-pgtest-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 10 || true)"
 cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; }
@@ -58,10 +51,14 @@ trap 'exit 143' TERM
 # Docker runs the container outside the bounded slice (scripts/bounded.sh):
 # cap it to the same budget.
 cpus=()
-[ -z "${STAGE_CHECK_JOBS:-}" ] || cpus=(--cpus "$STAGE_CHECK_JOBS")
+if [ -n "${STAGE_CHECK_JOBS:-}" ]; then
+  # A Docker VM can have fewer CPUs than the host budget.
+  available=$(docker info --format '{{.NCPU}}')
+  cpus=(--cpus "$((STAGE_CHECK_JOBS < available ? STAGE_CHECK_JOBS : available))")
+fi
 
-echo "check:postgres: starting $name ($STAGE_PG_IMAGE)"
-docker run -d --rm --name "$name" --label stage-pgtest=1 ${cpus[@]+"${cpus[@]}"} \
+echo "check:postgres: starting $name ($STAGE_PG_IMAGE, $platform)"
+docker run --platform "$platform" -d --rm --name "$name" --label stage-pgtest=1 ${cpus[@]+"${cpus[@]}"} \
   -p 127.0.0.1::5432 \
   --tmpfs /var/lib/postgresql \
   -e POSTGRES_PASSWORD=stage \

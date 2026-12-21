@@ -17,6 +17,7 @@ svu = "3.4.4" # next release version (scripts/release.sh next, docs/release.md)
 STAGE_PG_IMAGE = "postgres:19.0-alpine3.24"
 
 [tasks.dev]
+depends = ["check:platform"]
 description = "Branch db + Go server (:7390, real T3) + browser host on Vite (proxies /api)"
 raw = true
 run = '''
@@ -40,6 +41,7 @@ wait
 '''
 
 [tasks.build]
+depends = ["check:platform"]
 description = "Browser host bundle (apps/web/dist) embedded into a single Go binary at bin/stage"
 run = [
   "pnpm install --frozen-lockfile --filter '@stage/web...' && pnpm --filter @stage/web build",
@@ -57,6 +59,7 @@ run = [
 ]
 
 [tasks.test]
+depends = ["check:platform"]
 description = "Go tests + packages/app, apps/web and desktop UI tests, typecheck, lint (website: check:website)"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = [
@@ -66,9 +69,21 @@ run = [
 
 [tasks.check]
 description = "Everything CI-like: go vet + go test, Postgres pin, Postgres suites when db code changed, workspace install + test/typecheck/lint, website checks, desktop app Go tests, release tool"
-depends = ["check:go", "check:storage", "check:postgres:changed", "check:web", "website:check", "check:desktop", "check:release"]
+depends = ["check:platform", "check:go", "check:storage", "check:postgres:changed", "check:web", "website:check", "check:desktop", "check:release"]
+
+[tasks."check:platform"]
+description = "Check native host, Go and Node architectures"
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = "scripts/platform.sh tools"
+
+[tasks."check:docker"]
+description = "Build and smoke-test the server and example worker images on the native Docker platform"
+depends = ["check:platform"]
+shell = "scripts/bounded.sh sh -c -o errexit"
+run = "scripts/check-docker.sh"
 
 [tasks."check:go"]
+wait_for = ["check:platform"]
 description = "go vet (plain, then smoke and postgres tags) + go test, incl. the migration and storage contract suites"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && go vet ./... && go vet -tags smoke,postgres ./... && go test ./..."
@@ -85,6 +100,7 @@ shell = "scripts/bounded.sh sh -c -o errexit"
 run = "scripts/check-postgres.sh"
 
 [tasks."check:postgres:changed"]
+wait_for = ["check:platform"]
 description = "check:postgres when db, auth, engine config or copy code changed vs the merge-base with origin/main (run by check)"
 shell = "scripts/bounded.sh sh -c -o errexit"
 hide = true
@@ -123,6 +139,7 @@ shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd server && STAGE_SERVICE_SMOKE=1 go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmoke$' ./internal/service"
 
 [tasks."check:web"]
+wait_for = ["check:platform"]
 description = "Workspace install (frozen lockfile, product packages) + app, web host and desktop UI test/typecheck/lint"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "pnpm install --frozen-lockfile --filter '!@stage/website' && pnpm -r --filter '!@stage/website' test && pnpm -r --filter '!@stage/website' typecheck && pnpm -r --filter '!@stage/website' lint"
@@ -159,11 +176,13 @@ shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd desktop/fixture && go vet ./... && go vet -tags e2e ./... && go test ./..."
 
 [tasks."check:desktop"]
+wait_for = ["check:platform"]
 description = "Desktop app (desktop/app): go vet (with and without e2e tag) + go test, incl. the headless integration test against a real stage serve; no webview needed"
 shell = "scripts/bounded.sh sh -c -o errexit"
 run = "cd desktop/app && mkdir -p dist && touch dist/.gitkeep && go vet ./... && go vet -tags e2e ./... && go test ./..."
 
 [tasks."desktop:dev"]
+depends = ["check:platform"]
 description = "Desktop app in development: foreground stage-dev server on a scratch socket (branch data dir) + go tool mygo dev with the UI's Vite server (:5174); no OS service touched"
 raw = true
 run = '''
@@ -214,9 +233,10 @@ description = "Verify an asset directory (DIR=...): manifest, checksums, names, 
 run = 'scripts/release.sh verify "${DIR:?set DIR to an asset directory}"'
 
 [tasks."check:release"]
+wait_for = ["check:platform"]
 description = "Release tool (tools/release) go vet + go test (incl. scripts/release.sh next against temp repos with svu, scripts/install.sh against fixture releases, scripts/install-dev.sh and uninstall-dev.sh against a fixture origin), shellcheck of scripts/*.sh (incl. check-storage.sh, check-postgres.sh, bounded.sh)"
 shell = "scripts/bounded.sh sh -c -o errexit"
-run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-worker.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
+run = "cd tools/release && go vet ./... && go test ./... && cd ../.. && shellcheck scripts/release.sh scripts/check-storage.sh scripts/check-postgres.sh scripts/check-docker.sh scripts/platform.sh scripts/bounded.sh && shellcheck -s sh scripts/install.sh scripts/install-worker.sh scripts/install-dev.sh scripts/uninstall-dev.sh"
 
 [tasks."install:smoke"]
 description = "Installer smoke check: real binaries + systemd --user with the isolated stage-svctest identity (install, stage update, rollback, uninstall), then a real dist build installed into a temp home with no service manager"

@@ -270,41 +270,31 @@ func TestDesktop(t *testing.T) {
 
 	// 3. A deep link handed over by a second instance navigates the
 	// running one, which shows its window; the second exits.
-	res, err := client.Post("http://stage.invalid/api/sync", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
+	// A backlog task needs no harness connection or discovered workspace.
+	create := func(path, body string) int64 {
+		t.Helper()
+		res, err := client.Post("http://stage.invalid"+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var result struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&result); err != nil || res.StatusCode != http.StatusCreated || result.ID == 0 {
+			t.Fatalf("POST %s: %s, id %d, decode %v", path, res.Status, result.ID, err)
+		}
+		return result.ID
 	}
-	_ = res.Body.Close()
-	var catalog struct {
-		Destinations []struct {
-			ConnectionID int64  `json:"connectionId"`
-			WorkspaceID  string `json:"workspaceId"`
-		} `json:"destinations"`
-	}
-	getJSON(t, client, "/api/projects?view=destinations", &catalog)
-	if len(catalog.Destinations) == 0 {
-		t.Fatal("no workspace")
-	}
-	destination := catalog.Destinations[0]
-	body := fmt.Sprintf(`{"connectionId":%d,"workspaceId":%q,"title":"E2E deep link","prompt":"x"}`, destination.ConnectionID, destination.WorkspaceID)
-	req, _ := http.NewRequest("POST", "http://stage.invalid/api/tasks", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	res, err = client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tk struct {
-		ID int64 `json:"id"`
-	}
-	_ = json.NewDecoder(res.Body).Decode(&tk)
-	_ = res.Body.Close()
-	second := start(t, appEnv, app, fmt.Sprintf("%s://tasks/%d", identity, tk.ID))
+	project := create("/api/projects", `{"title":"E2E"}`)
+	task := create("/api/tasks", fmt.Sprintf(`{"projectId":%d,"title":"E2E deep link"}`, project))
+	second := start(t, appEnv, app, fmt.Sprintf("%s://tasks/%d", identity, task))
 	if err := second.waitExit(15 * time.Second); err != nil {
 		t.Fatalf("second instance: %v", err)
 	}
 	waitUntil(t, "deep link shown", 15*time.Second, func() bool {
 		var path string
-		return eval("location.pathname", &path) == nil && path == fmt.Sprintf("/tasks/%d", tk.ID)
+		return eval("location.pathname", &path) == nil && path == fmt.Sprintf("/tasks/%d", task)
 	})
 
 	// 4. Closing the window hides it; the app stays; a second launch shows
