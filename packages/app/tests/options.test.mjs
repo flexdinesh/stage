@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  anyDeclaration,
   choiceField,
+  fitToModel,
   groupOptions,
   incompatibleSettings,
   optionAccepts,
@@ -244,4 +246,58 @@ test("unavailable value: listed with its reason, never accepted, and a saved pic
   const caps = { options: [o], models: [{ id: "m", available: true, options: null, permissions: null }] };
   assert.deepEqual(incompatibleSettings(config([{ id: "continueIn", value: "desktop" }]), caps), ["continueIn"]);
   assert.deepEqual(incompatibleSettings(config([]), caps), []);
+});
+
+// T3 declares options per model: Claude models take effort and fastMode, GPT models reasoningEffort, and each
+// provider its own permissions. The harness-wide worktree applies to both.
+const t3 = {
+  options: [worktree, baseRef],
+  permissions: [{ id: "full-access", label: "full-access", available: true }],
+  modes: [{ id: "plan", label: "Plan", available: true }],
+  models: [
+    { id: "opus", label: "Opus", available: true, options: [{ ...effort, values: ["low", "high", "max"] }, { id: "fastMode", kind: "boolean", values: [false, true] }],
+      permissions: [{ id: "full-access", label: "full-access", available: true }, { id: "approval-required", label: "approval-required", available: true }] },
+    { id: "sonnet", label: "Sonnet", available: true, options: [effort], permissions: [{ id: "full-access", label: "full-access", available: true }] },
+    { id: "gpt", label: "gpt-6.3-astra", available: true, options: [{ id: "reasoningEffort", kind: "choice", label: "Reasoning effort", values: ["low", "high"] }],
+      permissions: [{ id: "full-access", label: "full-access", available: true }] },
+  ],
+};
+
+test("picking another model drops the options and permission it does not offer, so nothing blocks the save", () => {
+  const claude = {
+    model: "opus",
+    options: [{ id: "worktree", value: true }, { id: "baseRef", value: "origin/main" }, { id: "effort", value: "high" }, { id: "fastMode", value: false }],
+    permission: "approval-required",
+    mode: "plan",
+  };
+  const gpt = fitToModel({ ...claude, model: "gpt" }, t3);
+  assert.deepEqual(gpt, { model: "gpt", options: [{ id: "worktree", value: true }, { id: "baseRef", value: "origin/main" }], permission: "", mode: "plan" });
+  assert.deepEqual(incompatibleSettings(gpt, t3), []);
+});
+
+const pickSonnet = (options) => fitToModel({ model: "sonnet", options, permission: "full-access", mode: "" }, t3);
+
+test("a model that takes the same option and value keeps it; a value it does not take is cleared", () => {
+  assert.deepEqual(pickSonnet([{ id: "effort", value: "high" }, { id: "fastMode", value: true }]).options, [{ id: "effort", value: "high" }]);
+  assert.deepEqual(pickSonnet([{ id: "effort", value: "max" }]).options, []);
+  assert.equal(pickSonnet([]).permission, "full-access");
+});
+
+test("a model pick drops options whose dependency it no longer keeps", () => {
+  const caps = { models: [{ id: "a", label: "A", available: true, options: [worktree, baseRef] }, { id: "b", label: "B", available: true, options: [baseRef] }] };
+  const fit = fitToModel({ model: "b", options: [{ id: "worktree", value: true }, { id: "baseRef", value: "main" }], permission: "", mode: "" }, caps);
+  assert.deepEqual(fit.options, [], "baseRef needs worktree, which model b does not declare");
+});
+
+test("the harness default model keeps only harness-wide options; unknown capabilities keep everything", () => {
+  const saved = { model: "opus", options: [{ id: "worktree", value: true }, { id: "effort", value: "high" }], permission: "", mode: "" };
+  assert.deepEqual(fitToModel({ ...saved, model: "" }, t3).options, [{ id: "worktree", value: true }]);
+  assert.deepEqual(fitToModel({ ...saved, model: "gpt" }, undefined), { ...saved, model: "gpt" });
+});
+
+test("a leftover option is named by any model's declaration", () => {
+  assert.equal(anyDeclaration(t3, "worktree")?.label, "New worktree");
+  assert.equal(anyDeclaration(t3, "effort")?.label, "Effort");
+  assert.equal(anyDeclaration(t3, "nope"), undefined);
+  assert.equal(anyDeclaration(undefined, "effort"), undefined);
 });

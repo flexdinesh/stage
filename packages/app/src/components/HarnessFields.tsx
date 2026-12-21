@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import type { Capabilities, ExecutionConfig, HarnessChoice, HarnessOption } from "../api/types.ts";
 import {
   STAGE_DEFAULT_CHOICE,
+  anyDeclaration,
   choiceField,
+  fitToModel,
   groupOptions,
   hasOverrides,
   optionAccepts,
@@ -89,7 +91,7 @@ export function HarnessFields({
                   onChange({ ...config, model: stageDefault.model, options: stageDefault.options ?? [] });
                   return;
                 }
-                onChange({ ...config, [field]: next });
+                onChange(field === "model" ? fitToModel({ ...config, model: next }, caps) : { ...config, [field]: next });
               }}
               listLabel={label}
               options={choice.options}
@@ -120,19 +122,37 @@ export function HarnessFields({
   const fields = loading || (caps === undefined && failure !== null) ? [] : [
     choices("Model", "model", caps?.models ?? []),
     ...session.map(optionField),
-    ...stray.map((o) => (
-      <div key={`stray:${o.id}`} className="text-small">
-        {o.id} = {optionValueLabel(undefined, o.value)}{" "}
-        <Button small disabled={disabled} onClick={() => setOption(o.id, undefined)}>
-          Clear option
-        </Button>
-      </div>
-    )),
     modelOnly ? null : choices("Permission", "permission", model?.permissions ?? caps?.permissions ?? []),
     modelOnly ? null : choices(caps?.modeLabel || "Interaction mode", "mode", caps?.modes ?? []),
     // On its own row, so a worktree stays beside its base ref.
     placement.length === 0 ? null : (
       <div key="placement" className="col-span-full grid min-w-0 grid-cols-subgrid gap-3">{placement.map(optionField)}</div>
+    ),
+    // Saved options the model does not offer (its harness changed what it declares): named once, removed together.
+    stray.length === 0 ? null : (
+      <Alert
+        key="stray"
+        className="col-span-full"
+        actions={
+          <Button small disabled={disabled} onClick={() => onChange({ ...config, options: config.options.filter((o) => !stray.includes(o)) })}>
+            Remove
+          </Button>
+        }
+      >
+        <span className="break-words">
+          Not offered by {model?.label || config.model || "the harness default model"}:{" "}
+          {stray.map((o, i) => {
+            const declared = anyDeclaration(caps, o.id);
+            return (
+              <span key={o.id}>
+                {i > 0 ? ", " : null}
+                {declared === undefined ? o.id : optionLabel(declared)} <span className="font-medium">{optionValueLabel(declared, o.value)}</span>
+              </span>
+            );
+          })}
+          .
+        </span>
+      </Alert>
     ),
   ].filter((f) => f !== null);
   const grid = "grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2";

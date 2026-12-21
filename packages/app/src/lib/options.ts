@@ -160,6 +160,38 @@ export function hasOverrides(config: ExecutionConfig): boolean {
 }
 
 /**
+ * A config after a model pick: keeps each option the model's declarations take (its value, its dependency) and a
+ * permission the model offers, clears the rest. Options are per model on some harnesses (T3), so a Claude model's
+ * effort never rides along to a GPT model. Unknown capabilities keep everything; mode is harness-wide and stays.
+ */
+export function fitToModel(config: ExecutionConfig, caps: Capabilities | undefined): ExecutionConfig {
+  if (caps === undefined) return config;
+  const model = caps.models?.find((m) => m.id === config.model && m.available);
+  const allowed = optionsFor(caps, model);
+  const declared = (s: ModelOption) => allowed.find((o) => o.id === s.id);
+  let options = config.options.filter((s) => {
+    const o = declared(s);
+    return o !== undefined && optionAccepts(o, s.value);
+  });
+  for (;;) {
+    const kept = options.filter((s) => {
+      const o = declared(s);
+      return o !== undefined && optionApplies(o, options, allowed);
+    });
+    if (kept.length === options.length) break;
+    options = kept;
+  }
+  const permissions = model?.permissions ?? caps.permissions;
+  const offered = config.permission === "" || permissions?.some((p) => p.id === config.permission && p.available) === true;
+  return { ...config, options, permission: offered ? config.permission : "" };
+}
+
+/** The option's declaration anywhere in the capabilities (harness-wide, else any model's), for naming a leftover. */
+export function anyDeclaration(caps: Capabilities | undefined, id: string): HarnessOption | undefined {
+  return caps?.options?.find((o) => o.id === id) ?? caps?.models?.flatMap((m) => m.options ?? []).find((o) => o.id === id);
+}
+
+/**
  * The saved choices the harness no longer offers: the model, mode or permission ids, and each option that is
  * undeclared, does not take its value, or whose dependency does not hold.
  */

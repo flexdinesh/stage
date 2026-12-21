@@ -334,3 +334,38 @@ func TestMalformedCatalogOptionsAreLeftOut(t *testing.T) {
 		t.Fatal("launch blocked by a dropped catalog option:", err)
 	}
 }
+
+func TestOptionLabelWordsT3Ids(t *testing.T) {
+	for id, want := range map[string]string{
+		"serviceTier":        "Service tier",
+		"cyberAccessProgram": "Cyber access program",
+		"fastMode":           "Fast mode",
+		"ultracode":          "Ultracode",
+		"service_tier":       "Service tier",
+		"useHTTPProxy":       "Use HTTP proxy",
+	} {
+		if got := optionLabel(id); got != want {
+			t.Errorf("optionLabel(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestCatalogOptionsCarryReadableLabels(t *testing.T) {
+	fake := NewFake()
+	m := &fake.Catalog.Providers[0].Models[0]
+	m.Options = append(m.Options, ModelOptionSpec{ID: "serviceTier", Values: []OptionValue{StringValue("flex")}})
+	caps, err := NewAdapter(fake).Features(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{}
+	for _, o := range caps.Models[0].Options {
+		labels[o.ID] = o.Label
+	}
+	if labels["serviceTier"] != "Service tier" {
+		t.Fatalf("serviceTier label = %q", labels["serviceTier"])
+	}
+	if l, ok := labels["effort"]; ok && l != "Effort" {
+		t.Fatalf("effort label = %q, want its explicit Effort", l)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/flexdinesh/stage/server/internal/execution"
 )
@@ -68,6 +69,44 @@ func decodeModelKey(key string) (string, string, error) {
 
 var effortLabels = map[string]string{
 	"none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high", "max": "Maximum",
+}
+
+// optionLabel words a T3 option id: "serviceTier" and "service_tier" read "Service tier"; an acronym stays ("HTTP").
+func optionLabel(id string) string {
+	var words []string
+	var word []rune
+	runes := []rune(id)
+	flush := func() {
+		if len(word) > 0 {
+			words = append(words, string(word))
+			word = nil
+		}
+	}
+	for i, r := range runes {
+		switch {
+		case r == '_' || r == '-' || r == ' ':
+			flush()
+			continue
+		case unicode.IsUpper(r) && i > 0 && (unicode.IsLower(runes[i-1]) || unicode.IsDigit(runes[i-1]) ||
+			unicode.IsUpper(runes[i-1]) && i+1 < len(runes) && unicode.IsLower(runes[i+1])):
+			flush()
+		}
+		word = append(word, r)
+	}
+	flush()
+	for i, w := range words {
+		if len(w) > 1 && strings.ToUpper(w) == w {
+			continue
+		}
+		w = strings.ToLower(w)
+		if i == 0 {
+			r := []rune(w)
+			r[0] = unicode.ToUpper(r[0])
+			w = string(r)
+		}
+		words[i] = w
+	}
+	return strings.Join(words, " ")
 }
 
 func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) {
@@ -144,6 +183,8 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 					continue
 				}
 				taken[o.ID] = true
+				// T3 sends ids only; a readable label keeps "serviceTier" from reading as SERVICETIER.
+				opt.Label = optionLabel(o.ID)
 				if o.ID == "effort" || o.ID == "reasoningEffort" {
 					opt.Label = "Effort"
 					if o.ID == "reasoningEffort" {
