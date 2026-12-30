@@ -13,13 +13,22 @@ source: Cloudflare Workers Builds builds and deploys it on every push to
 - Deploying is merging to `main`. Never run `wrangler deploy` by hand unless
   the owner asks (for example, a rollback the dashboard cannot do).
 - Run `mise run website:check` before shipping docs changes. The static
-  check verifies the sidebar order, public links and heading targets.
-  Keep redirects for moved pages in `apps/website/public/_redirects`
-  with and without a trailing slash. Point both at the final directory URL,
-  including its trailing slash before any fragment.
-- `apps/website/public/_headers` caches the hashed fonts, CSS and JS for a
-  year. Never add files whose name stays the same when their content changes
-  (`/assets/md/*`, pages).
+  checks verify the sidebar order (`scripts/check-build.mjs`) and what the build
+  wrote (`scripts/check-output.mjs`): head tags, links and heading targets,
+  Markdown twins, redirects and cache rules.
+- Page URLs have no trailing slash (`html_handling` in `wrangler.jsonc`), the
+  form links, canonicals and the sitemap use. Keep redirects for moved pages in
+  `apps/website/public/_redirects` with and without a trailing slash, and point
+  both at the final URL without one.
+- Vocs links to each page's Markdown at `/docs/x.md` but writes it to
+  `/assets/md/docs/x.md`. The two `200` rules at the end of `_redirects` map one
+  to the other.
+- `apps/website/public/_headers` caches files with a content hash in their name
+  for a year and sets the security headers. Never add files whose name stays the
+  same when their content changes (`/assets/md/*`, pages).
+- `waku` is pinned to 1.0.0-rc.5: Vocs 2.14.1 does not build with rc.6 to rc.8.
+- Fonts are preloaded in `src/pages/_slots.tsx` and have a local fallback of the
+  same size in `src/pages/_root.css`, so text does not move when they load.
 - Local preview, served the way Cloudflare serves it:
   `mise run website:preview` (`wrangler dev`, :8787).
 - Branches other than `main` never build or deploy (preview builds are off).

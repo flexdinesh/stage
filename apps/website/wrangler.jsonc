@@ -7,6 +7,8 @@
   "compatibility_date": "2026-11-15",
   "assets": {
     "directory": "./dist/public",
+    // /docs/x, the form links, canonicals and the sitemap use.
+    "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page"
   }
 }

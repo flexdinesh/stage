@@ -42,7 +42,7 @@ for (const [route, html] of pages) {
 // Old bookmarks should lead straight to the new content, without redirect chains.
 const redirects = await readFile(new URL('_redirects', out), 'utf8')
 const moved = new Set()
-for (const line of redirects.trim().split('\n')) {
+for (const line of redirects.split('\n').filter((line) => line.endsWith(' 301'))) {
   const [source, target, status] = line.split(/\s+/)
   if (status !== '301' || pages.has(source) || moved.has(source)) failures.push(`Invalid redirect: ${line}`)
   moved.add(source)

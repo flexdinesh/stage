@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "check:frontmatter": "node scripts/check-frontmatter.mjs",
-    "check:build": "node scripts/check-build.mjs",
+    "check:build": "node scripts/check-output.mjs && node scripts/check-build.mjs",
     "check": "pnpm check:frontmatter && pnpm typecheck && pnpm lint && pnpm build && pnpm check:build"
   },
   "dependencies": {
@@ -19,7 +19,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "vocs": "2.14.1",
-    "waku": "1.0.0-rc.2"
+    "waku": "1.0.0-rc.5"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

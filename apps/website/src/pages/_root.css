@@ -1,7 +1,6 @@
 @layer vocs_theme, theme, base, vocs_base, vocs_components, components, vocs_utilities, utilities;
 
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/jetbrains-mono";
+@import "../fonts.css";
 
 /* ---- stage Ink Workbench tokens (shared by docs and landing) ---- */
 
@@ -22,8 +21,8 @@
   --st-ok: #15803d;
   --st-bad: #b3261e;
   --st-idle: #6b7280;
-  --st-font: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
-  --st-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --st-font: "Geist Variable", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  --st-mono: "JetBrains Mono Variable", "JetBrains Mono Fallback", ui-monospace, monospace;
   /* The app's radii: marks, controls, panels. State markers and the brand mark stay square. */
   --st-radius-mark: 4px;
   --st-radius-control: 6px;
@@ -155,7 +154,7 @@ a {
   text-underline-offset: 3px;
 }
 
-/* Vocs (2.12.0) adds the small-screen "On this page" bar once its script runs.
+/* Vocs (2.14.1) adds the small-screen "On this page" bar once its script runs.
    Hold the bar's height until then, so it appears without moving the page. */
 @media (scripting: enabled) and (width < 1376px) {
   [data-layout="full"] > [data-v-main]:not(:has(> [data-v-outline-mobile]))::before {
@@ -171,7 +170,7 @@ a {
   }
 }
 
-/* Code blocks. Vocs (2.12.0) scrolls the <pre>, and its copy/wrap buttons are
+/* Code blocks. Vocs (2.14.1) scrolls the <pre>, and its copy/wrap buttons are
    absolute children of it, so they scroll away with long lines. Scroll the
    inner <code> instead so the buttons stay pinned to the block's edge. */
 [data-v-code-container] > pre[data-v] {
