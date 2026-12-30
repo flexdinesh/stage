@@ -54,7 +54,12 @@ const marked = new Marked({
   },
 });
 
-/** Reply markdown to an HTML string. Not sanitized: pass it through DOMPurify before rendering. */
-export function markdownToHtml(md: string): string {
-  return marked.parse(md, { async: false });
+/** Markdown to an HTML string; `breaks` keeps single line breaks. Not sanitized: pass it through DOMPurify before rendering. */
+export function markdownToHtml(md: string, { breaks = false }: { breaks?: boolean } = {}): string {
+  return marked.parse(md, { async: false, breaks });
+}
+
+/** One line of markdown without a block around it. Not sanitized. */
+export function inlineMarkdownToHtml(md: string): string {
+  return marked.parseInline(md, { async: false });
 }

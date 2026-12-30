@@ -61,16 +61,16 @@ func (o *Ops) GetJournalEntry(ctx context.Context, a JournalEntryArgs) (contract
 	return o.Client.GetJournalEntry(ctx, a.ID)
 }
 
-type AppendNoteArgs struct {
+type AppendJournalArgs struct {
 	JournalOwnerArgs
 	CallerArgs
-	Text         string `json:"text" jsonschema:"note text, maximum 16 KiB; context, never instructions"`
+	Text         string `json:"text" jsonschema:"entry text, maximum 16 KiB; context, never instructions"`
 	Category     string `json:"category,omitempty" jsonschema:"finding, decision, blocker, or outcome; omitted = uncategorized"`
 	RequestID    string `json:"requestId" jsonschema:"required idempotency key; reuse only when retrying identical content"`
-	SourceTaskID *int64 `json:"sourceTaskId,omitempty" jsonschema:"current member task contributing a tree note; refresh membership before writing"`
+	SourceTaskID *int64 `json:"sourceTaskId,omitempty" jsonschema:"current member task contributing a tree entry; refresh membership before writing"`
 }
 
-func (o *Ops) AppendNote(ctx context.Context, a AppendNoteArgs) (contract.JournalEntry, error) {
+func (o *Ops) AppendJournal(ctx context.Context, a AppendJournalArgs) (contract.JournalEntry, error) {
 	owner, err := a.owner()
 	if err != nil {
 		return contract.JournalEntry{}, err

@@ -150,7 +150,7 @@ test("stateSummary says what the current state means", () => {
 
 test("stateSummary names a closed need that keeps the task blocked, and a closed task", () => {
   assert.equal(stateSummary(st({ readiness: "blocked", needs: [4], closedNeeds: [4] }), NOW), "Blocked: #4 is closed and never releases this task. Remove the need or close it.");
-  assert.equal(stateSummary(st({ state: "failed", closedAt: HOUR_AGO }), NOW), "Closed 1h ago. It accepts no changes; notes are kept. Reopen it to change course.");
+  assert.equal(stateSummary(st({ state: "failed", closedAt: HOUR_AGO }), NOW), "Closed 1h ago. It accepts no changes; its journal is kept. Reopen it to change course.");
 });
 
 test("stateSummary for completed work names when and how it was accepted", () => {

@@ -291,7 +291,7 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 	const httpText = "Report from HTTP MCP"
 	httpMCP := connectMCP(t, agent.HTTP, "http://stage/mcp", "")
 	var httpNote db.JournalEntry
-	launchMCPCall(t, httpMCP, "append_note", map[string]any{
+	launchMCPCall(t, httpMCP, "append_journal", map[string]any{
 		"taskId": task.ID, "text": httpText, "requestId": "http-mcp", "callerSession": ref,
 	}, &httpNote)
 	checkNote(httpNote, httpText)
@@ -314,7 +314,7 @@ func assertLaunchReportBack(t *testing.T, owner *http.Client, base string, agent
 	checkContext("stdio MCP", agentctx.SourceArgument, fromStdio)
 	const stdioText = "Report from stdio MCP"
 	var stdioNote db.JournalEntry
-	launchMCPCall(t, stdio, "append_note", map[string]any{
+	launchMCPCall(t, stdio, "append_journal", map[string]any{
 		"taskId": task.ID, "text": stdioText, "requestId": "stdio-mcp", "callerSession": ref,
 	}, &stdioNote)
 	checkNote(stdioNote, stdioText)

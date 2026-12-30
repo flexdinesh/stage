@@ -73,5 +73,5 @@ export function bootStrip(pathname: string): BootStrip {
 /** The navigation entry a path belongs to; null for a page without one. */
 export function bootNav(pathname: string): string | null {
   if (pathname === "/" || pathname === "") return "/";
-  return ["/goals", "/tasks", "/trees", "/schedules", "/stats"].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? null;
+  return ["/notes", "/tasks", "/trees", "/schedules", "/stats"].find((to) => pathname === to || pathname.startsWith(`${to}/`)) ?? null;
 }

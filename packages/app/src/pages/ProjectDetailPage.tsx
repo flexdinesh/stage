@@ -2,24 +2,25 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { ProjectGroupWorkspaces } from "../components/ProjectGroupWorkspaces.tsx";
 import { ProjectTitleField, useFocusOnClose } from "../components/ProjectTitleField.tsx";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { ProjectPlace } from "../components/GroupWorkspaceDisplay.tsx";
 import { useWorkspaceConnections } from "../components/WorkspaceDisplay.tsx";
-import { isNotFound, useGoals, useInvalidateProjects, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
+import { isNotFound, useInvalidateProjects, useNotes, useProjectGroup, useSchedules, useTasks } from "../api/queries.ts";
 import { TASK_STATES, type ProjectGroup, type TaskListQuery } from "../api/types.ts";
 import { IconPencil, IconPlus, IconArchive, IconImage } from "../components/icons.tsx";
 import { ProjectIcon } from "../components/ProjectIcon.tsx";
 import { ProjectIconDrawer } from "../components/ProjectIconDrawer.tsx";
-import { GoalFormDrawer, GoalRows } from "../components/Goals.tsx";
 import { useNewTask } from "../components/NewTask.tsx";
+import { NoteRows } from "../components/Notes.tsx";
 import { ScheduleRows } from "../components/ScheduleList.tsx";
 import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
 import { taskStateLabel } from "../components/StateBadge.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
-import { Button, ConfirmDialog, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, useMenu, PhoneMenuItem, PhonePageMenu } from "../components/ui.tsx";
+import { Button, ConfirmDialog, ConfirmInline, IconButton, Menu, MenuItem, PageHeader, Panel, PickerButton, QueryState, Segmented, Combobox, buttonClass, useMenu, PhoneMenuItem, PhonePageMenu } from "../components/ui.tsx";
 import { useApi } from "../platform/context.tsx";
 import { WORK_VIEWS } from "../lib/completed.ts";
 import { pick } from "../lib/format.ts";
+import { newNotePath } from "../lib/notes.ts";
 import { useIdParam, useSearchParam } from "../lib/params.ts";
 import { NotFoundPage, RecordNotFound } from "./NotFoundPage.tsx";
 
@@ -134,9 +135,8 @@ function ProjectDetail({ id }: { id: number }) {
   const taskCount = tasks.data?.tasks.length;
   const schedules = useSchedules({ project: projectId });
   const scheduleList = schedules.data?.schedules ?? [];
-  const goals = useGoals({ project: projectId });
-  const goalList = goals.data?.goals ?? [];
-  const [newGoal, setNewGoal] = useState(false);
+  const notes = useNotes({ project: projectId });
+  const noteList = notes.data?.notes ?? [];
 
   if (isNotFound(project.error)) {
     return <RecordNotFound title="Project not found" meta={`project ${id}`} text="This project was deleted or does not exist." back={{ to: "/projects", label: "Back to projects" }} />;
@@ -165,19 +165,19 @@ function ProjectDetail({ id }: { id: number }) {
           />
           <div className="flex flex-col gap-5">
             <ProjectGroupWorkspaces group={project.data} connections={connections} />
-            {project.data.archivedAt !== null && goalList.length === 0 ? null : (
+            {project.data.archivedAt !== null && noteList.length === 0 ? null : (
               <Panel
                 flush
-                title="Goals"
-                {...(goals.data === undefined ? {} : { meta: <span className="tabular">{goalList.length}</span> })}
+                title="Notes"
+                {...(notes.data === undefined ? {} : { meta: <span className="tabular">{noteList.length}</span> })}
                 actions={
-                  project.data.archivedAt === null ? <Button small variant="ghost" onClick={() => setNewGoal(true)}>
-                    <IconPlus size={12} /> New goal
-                  </Button> : undefined
+                  project.data.archivedAt === null ? <Link to={newNotePath({ projectId })} className={buttonClass("ghost", true)}>
+                    <IconPlus size={12} /> New note
+                  </Link> : undefined
                 }
               >
-                <QueryState isPending={goals.isPending} error={goals.error} hasData={goals.data !== undefined}>
-                  <GoalRows goals={goalList} emptyText="No open goals in this project." />
+                <QueryState isPending={notes.isPending} error={notes.error} hasData={notes.data !== undefined}>
+                  <NoteRows notes={noteList} emptyText="No open notes in this project." />
                 </QueryState>
               </Panel>
             )}
@@ -236,7 +236,6 @@ function ProjectDetail({ id }: { id: number }) {
               </QueryState>
             </Panel>
           </div>
-          {newGoal ? <GoalFormDrawer projectId={projectId} onClose={() => setNewGoal(false)} /> : null}
         </>
       )}
     </QueryState>

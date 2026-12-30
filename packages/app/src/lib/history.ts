@@ -93,7 +93,7 @@ export const canGoForward = (h: NavHistory): boolean => h.idx < h.maxIdx;
 /** The page an entry belongs to: a record with its sub-tabs, or a section with its tabs. */
 function pageOf(path: string): string {
   const p = pathname(path);
-  return /^\/(?:(?:tasks|trees|goals|projects|schedules|admin\/teams)\/[^/]+|settings|team|admin)(?=\/|$)/.exec(p)?.[0] ?? p;
+  return /^\/(?:(?:tasks|trees|notes|projects|schedules|admin\/teams)\/[^/]+|settings|team|admin)(?=\/|$)/.exec(p)?.[0] ?? p;
 }
 
 /**
@@ -107,7 +107,7 @@ export function pageBehind(h: NavHistory): { delta: number | null; path: string;
     if (j === null) break;
     if (pageOf(j.path) !== pageOf(here)) return { delta: j.delta, path: j.path, label: j.label };
   }
-  const [, parent] = /^(\/(?:tasks|trees|goals|projects|schedules|admin\/teams))\/[^/]+/.exec(pathname(here)) ?? [];
+  const [, parent] = /^(\/(?:tasks|trees|notes|projects|schedules|admin\/teams))\/[^/]+/.exec(pathname(here)) ?? [];
   const path = parent ?? "/";
   return { delta: null, path, label: routeLabel(path) };
 }
@@ -144,7 +144,7 @@ const PAGES: Record<string, string> = {
   "/": "Dashboard",
   "/tasks": "Tasks",
   "/trees": "Trees",
-  "/goals": "Goals",
+  "/notes": "Notes",
   "/projects": "Projects",
   "/schedules": "Schedules",
   "/stats": "Stats",
@@ -155,8 +155,8 @@ const PAGES: Record<string, string> = {
   "/admin/teams": "Teams",
 };
 
-const DETAIL = /^\/(tasks|trees|goals|projects|schedules)\/(\d+)\/?$/;
-const KIND: Record<string, string> = { tasks: "task", trees: "tree", goals: "goal", projects: "project", schedules: "schedule" };
+const DETAIL = /^\/(tasks|trees|notes|projects|schedules)\/(\d+)\/?$/;
+const KIND: Record<string, string> = { tasks: "task", trees: "tree", notes: "note", projects: "project", schedules: "schedule" };
 
 function pathname(path: string): string {
   const end = path.search(/[?#]/);

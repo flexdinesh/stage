@@ -35,7 +35,7 @@ import {
 
 const Markdown = lazy(() => import("./ReplyMarkdown.tsx"));
 const KIND_OPTIONS: { value: JournalKind; label: string }[] = [
-  { value: "notes", label: "Notes" },
+  { value: "notes", label: "Entries" },
   { value: "events", label: "Events" },
   { value: "all", label: "All" },
 ];
@@ -74,7 +74,7 @@ function NoteComposer({ owner, projectId, tasks }: { owner: JournalOwner; projec
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 border-b border-line p-3">
       {owner.treeId === undefined ? null : (
-        <Field label="Save note to">
+        <Field label="Save to">
           {(id) => (
             <Combobox
               id={id}
@@ -84,7 +84,7 @@ function NoteComposer({ owner, projectId, tasks }: { owner: JournalOwner; projec
                 setSelectedTask(next);
                 previous.current = null;
               }}
-              listLabel="Note owners"
+              listLabel="Journals"
               options={[
                 { value: "", label: "This tree" },
                 ...tasks.map((task) => ({ value: String(task.id), label: `Task #${task.id}: ${task.title}` })),
@@ -94,8 +94,8 @@ function NoteComposer({ owner, projectId, tasks }: { owner: JournalOwner; projec
           )}
         </Field>
       )}
-      {missingMember ? <Alert tone="bad">This task left the tree. Choose where to save your note.</Alert> : null}
-      <Field label="Add note" hint={target.taskId === undefined ? "Saved to this tree. Notes stay here when tasks move." : "Saved to this task. Notes follow it between trees."}>
+      {missingMember ? <Alert tone="bad">This task left the tree. Choose where to save your entry.</Alert> : null}
+      <Field label="Add entry" hint={target.taskId === undefined ? "Saved to this tree. Entries stay here when tasks move." : "Saved to this task. Entries follow it between trees."}>
         {(id) => (
           <SnippetTextarea
             id={id}
@@ -123,16 +123,16 @@ function NoteComposer({ owner, projectId, tasks }: { owner: JournalOwner; projec
             )}
           </Field>
         </div>
-        <Button type="submit" variant="primary" disabled={!valid} busy={append.isPending}>Append note</Button>
+        <Button type="submit" variant="primary" disabled={!valid} busy={append.isPending}>Add entry</Button>
       </div>
       <MetaLine>
         Append-only
         {`${bytes.toLocaleString()} / ${MAX_NOTE_BYTES.toLocaleString()} bytes`}
       </MetaLine>
-      {bytes > MAX_NOTE_BYTES ? <Alert tone="bad">Note exceeds 16 KiB. Shorten it before appending.</Alert> : null}
+      {bytes > MAX_NOTE_BYTES ? <Alert tone="bad">Entry exceeds 16 KiB. Shorten it before adding it.</Alert> : null}
       <ErrorText error={append.error} />
       <div role="status" className="text-small text-muted empty:hidden">
-        {saved === null ? null : <>Note appended. <TextLink to={journalEntryPath(saved)} variant="rest">View entry #{saved.id}</TextLink></>}
+        {saved === null ? null : <>Entry added. <TextLink to={journalEntryPath(saved)} variant="rest">View entry #{saved.id}</TextLink></>}
       </div>
     </form>
   );
@@ -160,7 +160,7 @@ export function JournalRow({ entry, anchored = false }: { entry: JournalEntry; a
         <ActorLabel work={entry} />
         {entry.taskId === null ? <span>tree {entry.kind}</span> : <TextLink to={`/tasks/${entry.taskId}`} variant="rest">task #{entry.taskId}</TextLink>}
         {entry.attempt === null ? null : <span>attempt {entry.attempt}</span>}
-        {url === null ? null : <CopyButton text={url} label="Copy link" accessibleLabel={`Copy link to note #${entry.id}`} variant="ghost" title={url} className="ml-auto" />}
+        {url === null ? null : <CopyButton text={url} label="Copy link" accessibleLabel={`Copy link to entry #${entry.id}`} variant="ghost" title={url} className="ml-auto" />}
       </div>
       <div className="min-w-0 break-words">
         <Suspense fallback={<p className="text-small whitespace-pre-wrap">{body}</p>}>
@@ -201,7 +201,7 @@ function JournalSkeleton() {
   );
 }
 
-/** Shared paginated notes/events, also used by the tree Activity tab. */
+/** Shared paginated entries and events, also used by the tree Activity tab. */
 export function JournalFeed({ owner, query, linkedId = null, active = true }: { owner: JournalOwner; query: Omit<JournalQuery, "cursor">; linkedId?: number | null; active?: boolean }) {
   // A hidden feed (a tab not shown) keeps its pages but stops polling.
   const journal = useJournal(owner, query, { active });
@@ -223,13 +223,13 @@ export function JournalFeed({ owner, query, linkedId = null, active = true }: { 
       {journal.isError ? (
         <div className="flex flex-col items-start gap-2 border-b border-line p-3">
           <ErrorText error={journal.error} />
-          {stale ? <Muted>Tree membership changed. Reload entries to see the current members&apos; notes.</Muted> : null}
+          {stale ? <Muted>Tree membership changed. Reload entries to see the current members&apos; entries.</Muted> : null}
           <Button small onClick={() => void (stale ? restart() : journal.refetch())}>{stale ? "Reload entries" : "Retry journal"}</Button>
         </div>
       ) : null}
       {!journal.isPending && !journal.isError && entries.length === 0 ? (
         <EmptyState inset>
-          {query.kind === "events" ? "No events match these filters." : "No entries match. Append a note or change the filters."}
+          {query.kind === "events" ? "No events match these filters." : "No entries match. Add one or change the filters."}
         </EmptyState>
       ) : null}
       <div>{entries.filter((entry) => entry.id !== linkedId).map((entry) => <JournalRow key={entry.id} entry={entry} />)}</div>
@@ -261,7 +261,7 @@ export function JournalPanel({ owner, projectId = null, tasks = [], active = tru
     });
   };
   return (
-    <Panel title="Notes" flush>
+    <Panel title="Journal" flush>
       <NoteComposer key={journalOwnerKey(owner)} owner={owner} projectId={projectId} tasks={tasks} />
       <form onSubmit={apply} className="flex flex-col gap-3 border-b border-line p-3">
         <div className="self-start"><Segmented label="Journal entries" options={KIND_OPTIONS} value={kind} onChange={setKind} /></div>

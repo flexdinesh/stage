@@ -195,7 +195,7 @@ function ScheduleBody({ schedule: s }: { schedule: ScheduleDetail }) {
               </div>
             </Panel>
             {s.notes === "" ? null : (
-              <Panel title="Notes">
+              <Panel title="Journal entry">
                 <p className="text-small whitespace-pre-wrap">{s.notes}</p>
               </Panel>
             )}

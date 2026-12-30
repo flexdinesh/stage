@@ -32,6 +32,7 @@ var goMigrations = map[int64]goRunner{
 	backfill.TeamScopes.Version:    runTeamScopes,
 	backfill.TeamsCutover.Version:  runTeamsCutover,
 	backfill.MachineColors.Version: runMachineColors,
+	backfill.GoalNotes.Version:     runGoalNotes,
 }
 
 // newProvider is the goose provider over the embedded and Go migrations.

@@ -17,7 +17,7 @@ that disagrees with this file updates it in the same PR.
 | [Single owner](#single-owner) | as described on both engines (#403, in `serve` #405) | |
 | [Encodings](#encodings) and [errors](#errors) | as described on both engines (#403) | |
 | [Search](#search) | as described on both engines (#404): SQLite FTS5 trigram (0029), Postgres `pg_trgm` GIN (0029) | |
-| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 102; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 102, with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop`, 0089 `machine_colors`, 0091 `machine_form_factor`, 0092 `machine_color_presets`, 0093 `machine_icon`, 0094 `goals`, 0095 `launch_blocks`, 0096 `work_details`, 0097 `jobs`, 0098 `auto_machine`, 0099 `project_icons` and 0100 `machine_jobs`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)) and 0090 `assign_machine_colors`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
+| [Migrations](#migrations) | per-engine dirs and Go backfills as described (#401): SQLite `server/internal/db/sqlite/migrations` head 105; Postgres `server/internal/db/postgres/migrations` from the baseline `0028_baseline.sql` (#403), head 105, with the Go backfills (0030 `claude_settings`, #372; 0031 `codex_settings`, #384; 0032 `no_default_harness`, #420; 0033 `launch_options` and 0034 `drop_workspaces`, #420; 0035 `drop_settled`; 0036 `harness_setup`; 0037 `connection_facts`; later paired migrations under [Migrations](#migrations), up to 0082 `enrollment_keys`, 0083 `access_audit_team`, 0084 `team_scopes`, 0086 `attempt_team`, 0087 `run_stop`, 0089 `machine_colors`, 0091 `machine_form_factor`, 0092 `machine_color_presets`, 0093 `machine_icon`, 0094 `goals`, 0095 `launch_blocks`, 0096 `work_details`, 0097 `jobs`, 0098 `auto_machine`, 0099 `project_icons`, 0100 `machine_jobs` and 0103 `notes`); Go backfills 0081 `default_team` ([Teams](#teams)), 0085 `team_scopes` ([Team scopes](#team-scopes)), 0088 `teams_cutover` ([Teams cutover](#teams-cutover)), 0090 `assign_machine_colors` and 0104 `goals_to_notes`; #417's 0027 is SQL: SQLite-only history below the baseline; [journal events](#journal-events) written by Go (#399) | |
 | [Backups](#backups) | as described on both engines (#403) | |
 | [Checks](#checks) | as described (#185, #398, #400, #401); `check:postgres` runs the Postgres schema parity, step-wise, adapter and `storetest` suites on Postgres (#403) and `serve` on Postgres (#405) | |
 | [Teams](#teams) | storage, backfill and one-time reconciliation (migration 0088, [Teams cutover](#teams-cutover), #911) as described (#888, [ADR 0033](adr/0033-teams-v1.md)); team account operations and team audit (#891); [team catalog](#team-catalog) partitioning, visibility and team settings (#895) | resources: #890 |
@@ -159,12 +159,12 @@ workspaces, identity and imports), `Connections` (harness connections),
 machine tokens), `ObservationProducers` (producer cursors and dispositions),
 `Notifications`, `Sessions` (session identities), `Attachments`,
 `Users`, `Preferences`, `Push` (VAPID keys, subscriptions), `Snippets`,
-`Goals` (and their items), `Stats` (reads only, see [Stats](#stats)),
+`Notes`, `Stats` (reads only, see [Stats](#stats)),
 `Jobs` (the [Queue](#queue)) and `MachineLoad` ([Machine load](#machine-load)).
 Repository methods are named queries: they hold no rules, return engine
 errors unchanged and `store.ErrNotFound` for a missing row; `internal/db`
 classifies errors through the `ErrorClassifier`. `Machines`, `Connections`,
-`Trees`, `Tasks`, `Schedules` and `Goals` also have `Lock`: the rules call it first
+`Trees`, `Tasks`, `Schedules` and `Notes` also have `Lock`: the rules call it first
 in a read-check-write use case ([Transactions and
 locking](#transactions-and-locking)); a no-op on SQLite.
 
@@ -590,7 +590,7 @@ readings, not minutes.
 | Tree completion | `FinishedTree`, in the unit of work of a completion that notifies | of concurrent last completions, exactly one finishes the tree (`tree_completed`) | tree row lock before the members are read. The acceptance already holds it: it marks the tree's recorded work | `ConcurrentTreeCompletion` |
 | Schedule fire | `FireSchedule` | one spawn per fire time | schedule row lock; next fire advanced in the same transaction | `ConcurrentScheduleFire` |
 | Job claims | `ClaimJobs` | a due job goes to one worker; a stale worker's outcome counts for nothing | `FOR UPDATE SKIP LOCKED` in the claim; outcomes match `(id, attempt)` on a running job | `ConcurrentJobClaims`, `JobsLease` |
-| Goal edits | `UpdateGoal`, `DeleteGoal`, `AddGoalItems`, `UpdateGoalItem`, `DeleteGoalItem` | a done goal takes no change; the first tick keeps its time and actor | goal row lock before the read | `ConcurrentGoalFinish` |
+| Note edits | `UpdateNote`, `TickNote`, `DeleteNote` | a write that names an older revision is refused (409 `note_changed`); edits, appends and ticks apply to the text as it is | note row lock before the read | `ConcurrentNoteAppend` |
 | Machine color assignment | `RedeemJoin` (new pairing or enrollment) | concurrent registrations use the least-used effective preset in their team | `Machines().ColorsForUpdate` locks the team row before reading colors | `ConcurrentMachineColors` |
 | Connection switch | `SwitchInstance`, `RetireConnection`, `ForgetConnection`, `RetireAndForget` | at most one active connection per machine and kind; identity unique per machine | the machine row lock; partial unique indexes | `ConcurrentConnectionSwitch` |
 | Journal append | `AppendNote` | `requestId` idempotent per owner; same key with other content is 409 | the owner's row lock (task or tree), then read, compare, insert; unique `(owner, request_id)` as a backstop | `JournalConcurrentRetryAndPagination`, `ConcurrentNoteRequestIDConflict` |
@@ -1198,6 +1198,7 @@ and paging. (Thread search was removed with API v3.)
   row instead of a side table, with the same foreign keys to memberships and
   `project_scopes`. Checks keep `done_at` and `done_by` (`user`, `agent`) set
   together. Items go with their goal; items keep insertion order (`id`).
+  Dropped in 0105.
 - **0095 `launch_blocks`** adds `task_launch_blocks`, one row per task Stage
   could not start on its own
   ([execution](execution.md#blocked-automatic-starts)): `code`, `reason`,
@@ -1229,6 +1230,14 @@ and paging. (Thread search was removed with API v3.)
   `pause_requested_at`, `paused_at`, `pause_with_tree` (0) and
   `task_trees.paused_at`, `paused_by` ([Pause](#pause)). Existing work is not
   paused.
+- **0103 `notes`**, **0104 `goals_to_notes`** (Go) and **0105 `drop_goals`**
+  replace goals with notes ([ADR 0043](adr/0043-notes.md)). `notes` keeps team,
+  visibility and private owner on the row, as goals did; `task_id` clears when
+  its task is deleted. `revision` counts changes to the title, text, project and
+  task. Checklist items are lines of `body`, read in Go, never stored. 0104
+  copies each goal to a note with its id: the goal's note, then its items as
+  `- [ ]` lines. A done goal is archived at the time it was done. New ids start
+  after the last goal ever added, so an old link never opens another note.
 - **No business rules in triggers.** Journal events are written by Go in the
   same `Write` as their cause ([Journal events](#journal-events)). A trigger may only maintain
   engine-internal structures (for example FTS tables), on one engine.
@@ -1548,7 +1557,7 @@ is rebuilt (SQLite cannot add composite foreign keys to one).
 | Root | `machine_registrations` | each `machines.id` as one registration of one team: `owner_user_id` (a member), `identity_key` (the team-scoped worker identity, unique per team when not `''`; `machines_fingerprint_idx` stays the legacy global index), `origin` (`legacy`, `registered`), `legacy_access_at` (when the legacy grant was issued) |
 | Root | `tree_scopes` | `visibility` (`team`, `private`) and `owner_user_id`, set exactly when private, a member of the team |
 | Root | `schedule_scopes`, `task_scopes` | the same, plus copies of the legacy links (`project_id`; a task's `tree_id`, `schedule_id`) and automation: `authorizer_user_id`, `automation_state` (`unknown`, `authorized`, `confirmation_required`, `access_lost`), `instruction_revision`, `approved_revision` |
-| Root | `goals` | `team_id`, `visibility`, `owner_user_id` on the row itself (0094); items inherit it |
+| Root | `notes` | `team_id`, `visibility`, `owner_user_id` on the row itself (0103) |
 | Root | `pairing_code_scopes` | an unredeemed code's team and issuer (an account: #894 checks membership at redemption) |
 | Root | `enrollment_key_scopes` | an [enrollment key](adr/0034-unattended-workers.md)'s team and issuer, the same way |
 | Root | `staged_attachment_scopes` | a staged file's team and uploader |
@@ -1822,7 +1831,7 @@ nothing is filtered by access. No schema change: the #890 side tables carry it.
   (`currentScope`) and evaluates connection use in the acting transaction.
   A row is visible when its connection is in the team, not forgotten, on a
   live registration and usable. A project is visible in its team when it
-  is manual, referenced by work, goals, snippets or schedules, or holds a visible
+  is manual, referenced by work, notes, snippets or schedules, or holds a visible
   row or usable binding; an auto group (`catalog_group`) of unshared
   inventory stays hidden. Visible projects are trimmed to usable bindings
   and repos. Lists, direct lookups (`visibleProject`), group members,

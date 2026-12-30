@@ -31,7 +31,7 @@ const (
 	WorkTree          = store.WorkTree
 	WorkTask          = store.WorkTask
 	WorkSchedule      = store.WorkSchedule
-	WorkGoal          = store.WorkGoal
+	WorkNote          = store.WorkNote
 )
 
 // WorkViewer is a request's verified work scope: the team the request was

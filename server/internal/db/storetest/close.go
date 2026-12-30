@@ -149,7 +149,7 @@ func caseCloseTreeAndReopen(t *testing.T, open Factory) {
 	d := mustTask(t, s, ctx, p.ID, "d", nil)
 	_, err = s.AddToTree(ctx, tree, d.ID, nil)
 	wantConflict(t, err, `Tree 1 was closed by a person on `)
-	wantConflict(t, err, `: "approach abandoned". It accepts no changes; notes are kept.`)
+	wantConflict(t, err, `: "approach abandoned". It accepts no changes; its journal is kept.`)
 	_, err = s.SetNeeds(ctx, c.ID, []int64{a.ID})
 	wantConflict(t, err, "accepts no changes")
 	wantConflict(t, s.RemoveFromTree(ctx, tree, c.ID), "accepts no changes")

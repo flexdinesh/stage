@@ -122,7 +122,7 @@ func caseDiscardRunHoldsTask(t *testing.T, open Factory) {
 
 // caseDiscardRunUnfollowsSession: the discarded attempt's session moves
 // nothing: its observations are ignored, and a report from it (after the
-// discard, or while a newer attempt runs) is kept as a note only.
+// discard, or while a newer attempt runs) is kept in the journal only.
 func caseDiscardRunUnfollowsSession(t *testing.T, open Factory) {
 	s, ctx := setup(t, open)
 	p := mustProject(t, s, ctx, "proj-discard-follow")

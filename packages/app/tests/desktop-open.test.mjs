@@ -70,7 +70,7 @@ test("links go to the app by themselves once it opened, or on a first try while 
 });
 
 test("only record pages go to the app", () => {
-  for (const path of ["/tasks/12", "/t/5/trees/3?entry=2", "/goals/1", "/schedules/1", "/projects/1"]) assert.equal(isRecordPath(path), true, path);
+  for (const path of ["/tasks/12", "/t/5/trees/3?entry=2", "/notes/1", "/schedules/1", "/projects/1"]) assert.equal(isRecordPath(path), true, path);
   for (const path of ["/", "/tasks", "/settings", "/tasks/12/session", "/connections/1/sessions/x", "/t/5"]) assert.equal(isRecordPath(path), false, path);
 });
 

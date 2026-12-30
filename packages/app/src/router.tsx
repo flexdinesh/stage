@@ -1,14 +1,13 @@
 import { useEffect, type ComponentType, type ReactElement } from "react";
-import { Navigate, createBrowserRouter, type RouteObject } from "react-router";
+import { Navigate, createBrowserRouter, useLocation, useParams, type RouteObject } from "react-router";
 import { SETTINGS_PATH } from "./lib/settings.ts";
 import { ScheduleSkeleton, SettingsSkeleton, SnippetsSkeleton, TabbedSkeleton, TreeSkeleton } from "./components/PageSkeletons.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { AccessGate, GateError } from "./components/access/AccessGate.tsx";
 import { RouteError } from "./components/ErrorBoundary.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
-import { GoalDetailPage } from "./pages/GoalDetailPage.tsx";
-import { GoalsPage } from "./pages/GoalsPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
+import { NotesPage } from "./pages/NotesPage.tsx";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage.tsx";
 import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { SchedulesPage } from "./pages/SchedulesPage.tsx";
@@ -65,6 +64,12 @@ function lazyRoute(boot: boolean) {
   };
 }
 
+function GoalRedirect() {
+  const { id = "" } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: `/notes/${id}`, search }} replace />;
+}
+
 /** The app's pages; `boot` draws them for the startup skeleton. */
 export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObject[] {
   const page = lazyRoute(boot);
@@ -86,8 +91,12 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "tasks", element: <TasksPage /> },
             { path: "trees", element: <TreesPage /> },
             { path: "trees/:id", ...page(PAGES.tree, <TreeSkeleton />) },
-            { path: "goals", element: <GoalsPage /> },
-            { path: "goals/:id", element: <GoalDetailPage /> },
+            { path: "notes", element: <NotesPage /> },
+            { path: "notes/new", element: <NotesPage /> },
+            { path: "notes/:id", element: <NotesPage /> },
+            // Goals became notes and kept their ids.
+            { path: "goals", element: <Navigate to="/notes" replace /> },
+            { path: "goals/:id", element: <GoalRedirect /> },
             { path: "stats", element: <StatsPage /> },
             { path: "projects", element: <ProjectsPage /> },
             { path: "projects/:id", element: <ProjectDetailPage /> },

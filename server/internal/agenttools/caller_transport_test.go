@@ -203,17 +203,17 @@ func TestScopedCallerTransports(t *testing.T) {
 			}
 			note := map[string]any{"taskId": task.ID, "requestId": "note", "text": "outcome"}
 			for _, bad := range []mcp.Meta{{"ai.opencode/sessionID": false}, {"ai.opencode/sessionID": ""}} {
-				if msg := callMeta(t, cs, "append_note", note, bad, nil); msg == "" {
+				if msg := callMeta(t, cs, "append_journal", note, bad, nil); msg == "" {
 					t.Fatal("accepted malformed metadata")
 				}
 			}
 			note["callerSession"] = db.SessionRef{ConnectionID: 1, ExternalSessionID: id}
-			if msg := callMeta(t, cs, "append_note", note, meta, nil); !strings.Contains(msg, "conflict") {
+			if msg := callMeta(t, cs, "append_journal", note, meta, nil); !strings.Contains(msg, "conflict") {
 				t.Fatal("caller mismatch", msg)
 			}
 			delete(note, "callerSession")
 			var entry db.JournalEntry
-			if msg := callMeta(t, cs, "append_note", note, meta, &entry); msg != "" || entry.SourceSession == nil || *entry.SourceSession != ref {
+			if msg := callMeta(t, cs, "append_journal", note, meta, &entry); msg != "" || entry.SourceSession == nil || *entry.SourceSession != ref {
 				t.Fatal(entry, msg)
 			}
 			mustCall(t, cs, "get_task", map[string]any{"id": task.ID}, &task)
@@ -222,7 +222,7 @@ func TestScopedCallerTransports(t *testing.T) {
 			}
 			note["requestId"] = "anon"
 			entry = db.JournalEntry{}
-			mustCall(t, cs, "append_note", note, &entry)
+			mustCall(t, cs, "append_journal", note, &entry)
 			if entry.SourceSession != nil {
 				t.Fatal("shared connection leaked caller", entry)
 			}
@@ -284,7 +284,7 @@ func TestStdioHarnessEnvCaller(t *testing.T) {
 	var entry db.JournalEntry
 	var task client.Task
 	mustCall(t, cs, "create_task", map[string]any{"title": "child", "prompt": "work"}, &task)
-	mustCall(t, cs, "append_note", map[string]any{"taskId": task.ID, "requestId": "env", "text": "x"}, &entry)
+	mustCall(t, cs, "append_journal", map[string]any{"taskId": task.ID, "requestId": "env", "text": "x"}, &entry)
 	if task.OriginSession == nil || task.OriginSession.ExternalSessionID != id || entry.SourceSession == nil || entry.SourceSession.ExternalSessionID != id {
 		t.Fatal("harness env caller not recorded", task.OriginSession, entry.SourceSession)
 	}

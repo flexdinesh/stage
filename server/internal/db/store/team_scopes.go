@@ -26,8 +26,8 @@ const (
 	WorkTree     WorkKind = "tree"
 	WorkTask     WorkKind = "task"
 	WorkSchedule WorkKind = "schedule"
-	// WorkGoal keeps its scope on its own row (ADR 0037).
-	WorkGoal WorkKind = "goal"
+	// WorkNote keeps its scope on its own row (ADR 0043).
+	WorkNote WorkKind = "note"
 )
 
 // Registration origins: legacy (mapped from a pre-Teams machine or written
@@ -87,7 +87,7 @@ type Automation struct {
 	ApprovedRevision    *int64
 }
 
-// WorkScope is a tree's, task's, schedule's or goal's stored scope.
+// WorkScope is a tree's, task's, schedule's or note's stored scope.
 type WorkScope struct {
 	Kind        WorkKind
 	ID          int64

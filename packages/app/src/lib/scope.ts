@@ -3,7 +3,13 @@ import { isPaused } from "./tasks.ts";
 
 /** The lists where changing or clearing the project filter keeps the current view. */
 export function isScopedPath(pathname: string): boolean {
-  return pathname === "/" || /^\/(tasks|trees|goals|schedules|stats)\/?$/i.test(pathname);
+  return pathname === "/" || /^\/(tasks|trees|notes|schedules|stats)\/?$/i.test(pathname);
+}
+
+/** Where picking a project leads: null on a list it filters in place, the notes list from a note, else the Dashboard. */
+export function scopedHome(pathname: string): string | null {
+  if (isScopedPath(pathname)) return null;
+  return pathname.startsWith("/notes/") ? "/notes" : "/";
 }
 
 /**

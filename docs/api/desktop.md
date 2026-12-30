@@ -4,7 +4,7 @@ Part of the [stage REST API](../api.md): base path, conventions, enums and the s
 
 ## Stage links
 
-Task, `TreeDetail`, `Schedule` and `Goal` bodies carry `stageLink` where a record is created, read or changed on its own (`POST`, `GET` and `PATCH` of one record, never a list row): the link that opens it in Stage. MCP returns it too and the CLI prints it, so an agent can put it in its reply.
+Task, `TreeDetail`, `Schedule` and `Note` bodies carry `stageLink` where a record is created, read or changed on its own (`POST`, `GET` and `PATCH` of one record, never a list row): the link that opens it in Stage. MCP returns it too and the CLI prints it, so an agent can put it in its reply.
 
 - With `STAGE_PUBLIC_URL` (a shared server: its canonical URL): the page, `https://stage.example.com/tasks/12`. T3, OpenCode and other harnesses make it clickable.
 - Without one: a deep link that names the server, `stage://tasks/12?server=<installationId>`. Harnesses show it as text; pasted in Stage search (`Ctrl K`) or opened from a terminal it opens the task. The scheme is the caller's desktop app's when Stage has seen one, else the server's identity.

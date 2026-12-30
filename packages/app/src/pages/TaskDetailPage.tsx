@@ -2,14 +2,15 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState, type ComponentProps } from "react";
 import { Link, Outlet, useMatch, useNavigate, useOutletContext } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { isNotFound, useConnectionCapabilities, useHarnesses, useInvalidateWork, useTask } from "../api/queries.ts";
-import type { TaskDetail, TaskEvent } from "../api/types.ts";
+import { isNotFound, useConnectionCapabilities, useHarnesses, useInvalidateWork, useNotes, useTask } from "../api/queries.ts";
+import type { NoteSummary, TaskDetail, TaskEvent } from "../api/types.ts";
 import { CopyLink, CopyLinkItem } from "../components/StageLinks.tsx";
 import { ProjectLabel } from "../components/ProjectLabel.tsx";
 import { HandoffRecord } from "../components/Handoff.tsx";
-import { IconArchive, IconArrowRight, IconCopy, IconPencil, IconTaskKind, IconTrash, IconTree } from "../components/icons.tsx";
+import { IconArchive, IconArrowRight, IconCopy, IconNotes, IconPencil, IconPlus, IconTaskKind, IconTrash, IconTree } from "../components/icons.tsx";
 import { ProjectIcon } from "../components/ProjectIcon.tsx";
 import { JournalPanel } from "../components/Journal.tsx";
+import { TaskNotesPanel } from "../components/Notes.tsx";
 import { AcceptedResult } from "../components/Completion.tsx";
 import { useReleaseTask } from "../components/AgentRun.tsx";
 import { TaskPauseButtons, TaskPauseNotice, usePauseTask } from "../components/Pause.tsx";
@@ -35,6 +36,7 @@ import {
 } from "../components/ui.tsx";
 import { dateTime } from "../lib/format.ts";
 import { pendingHandoffNote } from "../lib/handoff.ts";
+import { newNotePath } from "../lib/notes.ts";
 import { useIdParam } from "../lib/params.ts";
 import { useMarkNotificationGroupsRead } from "../components/Notifications.tsx";
 import { REVIEW_LABELS, canPause, canStart, isPaused, isActive, isFullyEditable } from "../lib/tasks.ts";
@@ -331,6 +333,9 @@ export function TaskRoute() {
   const result = resultPanel(task);
   // Same cache as the layout's read: a failed refresh offers Retry rather than a stale empty result.
   const read = useTask(task.id);
+  const noteList = useNotes({ task: task.id }).data?.notes;
+  const notes = noteList ?? [];
+  const newNote = newNotePath({ projectId: task.projectId, taskId: task.id });
 
   return (
     <section aria-label="Task">
@@ -346,6 +351,7 @@ export function TaskRoute() {
             <>
               <PhoneMenuItem icon={IconPencil} close={close} reason={closedHint} onSelect={() => setForm("edit")}>Edit</PhoneMenuItem>
               <PhoneMenuItem icon={IconCopy} close={close} onSelect={() => setForm("duplicate")}>Duplicate</PhoneMenuItem>
+              <PhoneMenuItem icon={IconNotes} close={close} onSelect={() => void navigate(newNote)}>Add note</PhoneMenuItem>
               <CopyLinkItem subject={{ kind: "task", id: task.id }} />
               {archived || task.treeId === null ? (
                 <PhoneMenuItem icon={IconArchive} close={close} reason={!archived && isActive(task) ? stopFirst : null} onSelect={() => archive.mutate(!archived)}>
@@ -391,6 +397,8 @@ export function TaskRoute() {
             <Button disabled={task.closedAt !== null} title={closedHint ?? undefined} onClick={() => setForm("edit")}>
               Edit
             </Button>
+            {/* The Notes panel, once there is one, has its own. */}
+            {noteList?.length === 0 ? <Link to={newNote} className={buttonClass("secondary")}>Add note</Link> : null}
             {/* Archive (standalone tasks; a member closes with its tree), then Delete far right, only before it ever started. */}
             {archived ? (
               <Button className="ml-auto" busy={archive.isPending} onClick={() => archive.mutate(false)}>
@@ -445,7 +453,7 @@ export function TaskRoute() {
         ) : null}
 
         <TaskWhoRuns task={task} />
-        <StatePanel task={task} className="lg:hidden" />
+        <StatePanel task={task} notes={notes} className="lg:hidden" />
         <ErrorText error={actionError} />
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
@@ -461,11 +469,12 @@ export function TaskRoute() {
             {result === null ? null : <ResultPanel result={task.result} error={read.error} onRetry={() => void read.refetch()} />}
             {showsWork(task) ? <WorkPanel task={task} className="lg:hidden" /> : null}
             {task.acceptances.map((acceptance) => <AcceptedResult key={acceptance.id} acceptance={acceptance} current={acceptance.id === task.acceptanceId} harness={task.harness} />)}
+            <TaskNotesPanel notes={notes} action={<Link to={newNote} className={buttonClass("ghost", true)}><IconPlus size={12} /> Add note</Link>} />
             <JournalPanel owner={{ taskId: task.id }} projectId={task.projectId} />
             <TimelinePanel events={task.events} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5">
-            <StatePanel task={task} className="max-lg:hidden" />
+            <StatePanel task={task} notes={notes} className="max-lg:hidden" />
             {showsWork(task) ? <WorkPanel task={task} className="max-lg:hidden" /> : null}
             {task.tree === null ? <NoTreePanel task={task} /> : <TreePanel task={task} tree={task.tree} />}
             <ConfigPanel task={task} onChooseHarness={() => setForm("edit")} />
@@ -482,10 +491,14 @@ export function TaskRoute() {
 }
 
 /** The task's State picker: first in the side column on lg+, under the action row on phones (one shows per breakpoint). */
-function StatePanel({ task, className }: { task: TaskDetail; className: string }) {
+function StatePanel({ task, notes, className }: { task: TaskDetail; notes: readonly NoteSummary[]; className: string }) {
+  const left = notes.reduce((sum, n) => sum + n.unticked, 0);
   return (
     <Panel title="State" className={className}>
       <StateControl task={task} reply={task.finalReply?.text} />
+      {left === 0 || task.completedAt !== null || task.closedAt !== null ? null : (
+        <p className="mt-2 text-small text-muted">{left} left for you in Notes. You can still complete the task.</p>
+      )}
     </Panel>
   );
 }

@@ -124,6 +124,8 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Schedules run by Stage or agent (additive, no version bump; [ADR 0024](../adr/0024-schedule-run-by.md)): Schedule `runBy` (`stage|agent`) on create, update and reads; ScheduleRun `outcome` adds `ready`. Run by agent, a schedule needs no connection, saves unpaused, and each fire or Run now spawns a backlog task run by agent, launches nothing and notifies `ready`; the overlap rule counts a spawned task waiting for an agent. MCP `create_schedule` and `update_schedule` take `runBy`; CLI `schedule add|edit --run-by`. Migration 0068.
 
+- Notes replace goals ([ADR 0043](../adr/0043-notes.md); no version bump): the `/api/notes` routes ([Notes](notes.md#notes)), ref kind `note` with `noteId`, `notes` in a project merge's moves, seven MCP tools and CLI `stage note`. The `/api/goals` routes, goal tools and `stage goal` are removed; a goal is the note with its id and `/goals/:id` links open it. MCP `append_journal` and CLI `stage task|tree journal` replace `append_note` and `notes`, which still work. Migrations 0103 to 0105.
+
 - Pause and resume (additive, no version bump; [ADR 0042](../adr/0042-pause-and-resume.md)): `POST /api/tasks/:id/pause` and `resume`, `POST /api/trees/:id/pause` and `resume`; Task `pause`, `treePaused` and `status` `paused`; Tree `pausedAt`, `pausedBy` and `counts.paused`; conflict codes `not_running`, `not_paused` and `tree_paused`. `POST /api/tasks/:id/stop` now pauses: the task reads `paused`, not `failed`, once its session stopped. MCP `pause_task`, `resume_task`, `pause_tree`, `resume_tree` (88 tools) and the same CLI commands. Migration 0102.
 
 - Load history (additive, no version bump; [ADR 0038](../adr/0038-machine-load.md)): `GET /api/machines/{id}/load/history` groups up to 7 days of stored load, with the runs beside it. Migration 0101.
@@ -137,9 +139,9 @@ The server and workers roll forward together at API v9. Layer 07 raises the inde
 
 - Work details (additive, no version bump; [ADR 0039](../adr/0039-work-details.md)): `PATCH /api/tasks/:id/work`, `work` on task detail and tree members, `prState` on reports, MCP `set_work_details` (also in the runner profile, 13 tools) and CLI `stage task details`. Task search (`q`) also matches a recorded branch or pull request. Migration 0096.
 
-- Stage links (additive, no version bump; ["Stage links"](desktop.md#stage-links)): `stageLink` on a task, tree, schedule or goal created, read or changed on its own; deep links name their server (`?server=<installationId>`) and `GET /api/refs/resolve` refuses another server's with 400; the `/api/desktop` routes and the `Stage-Desktop` request header.
+- Stage links (additive, no version bump; ["Stage links"](desktop.md#stage-links)): `stageLink` on a task, tree, schedule or note created, read or changed on its own; deep links name their server (`?server=<installationId>`) and `GET /api/refs/resolve` refuses another server's with 400; the `/api/desktop` routes and the `Stage-Desktop` request header.
 
-- Goals (additive, no version bump; [ADR 0037](../adr/0037-goals.md)): the `/api/goals` routes ("Goals"), ref kind `goal` with `goalId`, `goals` in a project merge's moves, eight MCP tools and CLI `stage goal`. Migration 0094.
+- Goals (additive, no version bump; [ADR 0037](../adr/0037-goals.md)): the `/api/goals` routes ("Goals"), ref kind `goal` with `goalId`, `goals` in a project merge's moves, eight MCP tools and CLI `stage goal`. Migration 0094. Replaced by notes (below).
 
 - One-shot starts removed ([ADR 0020](../adr/0020-remove-one-shot-start.md)): Task drops `startAt` and `startTz`; task create and update reject `startLocal` and `startTz` (table below); MCP `create_task` and `update_task` drop them, and the CLI drops `task add|edit --start-at` and `--tz`. Schedules launch the tasks they spawn directly. Migration 0063.
 

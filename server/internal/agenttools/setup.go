@@ -65,7 +65,7 @@ func instructionSnippet(cli string) string {
 		"`" + cli + " task add --title TITLE --prompt PROMPT`: save a task to the backlog for a future session",
 		"`" + cli + " next --claim`: when asked to work Stage tasks, take the next ready one and print its brief",
 		"`" + cli + " context`: while working a Stage task, your session, project, owning task and tree",
-		"`" + cli + " task notes ID add --text TEXT`: record a finding or decision on the Stage task you are working",
+		"`" + cli + " task journal ID add --text TEXT`: record a finding or decision on the Stage task you are working",
 		"`" + cli + " task done ID --summary TEXT`: report that task finished",
 	} {
 		b.WriteString("- " + l + "\n")

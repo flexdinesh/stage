@@ -66,9 +66,9 @@ export function FinishTreeDrawer({ tree, outcome, onClose }: { tree: TreeDetail;
           {copy.reads}{" "}
           {closing.length === 0
             ? "Every member is already completed or closed."
-            : `Unfinished members are closed with the tree: ${ids}. Their notes and execution state stay.`}
+            : `Unfinished members are closed with the tree: ${ids}. Their journals and execution state stay.`}
         </p>
-        <p className="text-small">A finished tree accepts no changes to it or its members; notes are kept. Reopen tree reopens the members closed with it.</p>
+        <p className="text-small">A finished tree accepts no changes to it or its members; journals are kept. Reopen tree reopens the members closed with it.</p>
         {blocker === null ? null : <Alert>{blocker}. Stop it or answer it first.</Alert>}
         <ReasonField value={reason} onChange={setReason} disabled={finish.isPending} placeholder={copy.placeholder} />
         <ErrorText error={finish.error} />

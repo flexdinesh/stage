@@ -12,10 +12,10 @@ import {
 } from "../src/lib/scope.ts";
 
 test("project filtering stays on list pages and excludes individual items and settings", () => {
-  for (const path of ["/", "/tasks", "/trees", "/goals", "/schedules", "/tasks/"]) {
+  for (const path of ["/", "/tasks", "/trees", "/notes", "/schedules", "/tasks/"]) {
     assert.equal(isScopedPath(path), true, path);
   }
-  for (const path of ["/tasks/1", "/trees/2", "/goals/5", "/schedules/3", "/projects/4", "/settings"]) {
+  for (const path of ["/tasks/1", "/trees/2", "/notes/5", "/schedules/3", "/projects/4", "/settings"]) {
     assert.equal(isScopedPath(path), false, path);
   }
 });

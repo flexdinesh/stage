@@ -11,12 +11,12 @@ import (
 	"github.com/flexdinesh/stage/server/internal/contract"
 )
 
-// runNotes accepts notes OWNER_ID [list|add|get], with flags anywhere.
-func runNotes(ctx context.Context, env Env, kind string, args []string) error {
-	c := newCmd(env, kind+" notes")
+// runJournal accepts journal OWNER_ID [list|add|get], with flags anywhere.
+func runJournal(ctx context.Context, env Env, kind string, args []string) error {
+	c := newCmd(env, kind+" journal")
 	caller := c.sessionFlags("caller")
 	var read agenttools.ReadJournalArgs
-	var appendArgs agenttools.AppendNoteArgs
+	var appendArgs agenttools.AppendJournalArgs
 	var filterTask, sourceTask int64
 	c.fs.StringVar(&read.Kind, "kind", "", "notes|events|all (default notes)")
 	c.fs.StringVar(&read.Category, "category", "", "category")
@@ -26,14 +26,14 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 	if kind == "tree" {
 		c.fs.Int64Var(&filterTask, "task", 0, "filter to a current member task")
 	}
-	c.fs.StringVar(&appendArgs.Text, "text", "", "note text (- = stdin)")
+	c.fs.StringVar(&appendArgs.Text, "text", "", "entry text (- = stdin)")
 	c.fs.StringVar(&appendArgs.RequestID, "request-id", "", "idempotency key (default: generated once)")
-	c.fs.Int64Var(&sourceTask, "source-task", 0, "current member task contributing this tree note")
+	c.fs.Int64Var(&sourceTask, "source-task", 0, "current member task contributing this tree entry")
 	if err := c.parse(args); err != nil {
 		return err
 	}
 	if len(c.pos) == 0 {
-		return Usagef("%s notes: want an owner id", kind)
+		return Usagef("%s journal: want an owner id", kind)
 	}
 	id, err := parseID(c.pos[0])
 	if err != nil {
@@ -52,7 +52,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 	switch action {
 	case "list", "ls":
 		if len(c.pos) > 2 || c.set("text") || c.set("request-id") || c.set("source-task") {
-			return Usagef("%s notes list: unexpected arguments or append flags", kind)
+			return Usagef("%s journal list: unexpected arguments or append flags", kind)
 		}
 		if read.Limit < 1 {
 			return Usagef("--limit must be between 1 and 100")
@@ -73,7 +73,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		})
 	case "add", "append":
 		if len(c.pos) != 2 || !c.set("text") || c.set("kind") || c.set("q") || c.set("cursor") || c.set("limit") || c.set("task") {
-			return Usagef("%s notes ID add: want --text, optional --category, --request-id, --source-task", kind)
+			return Usagef("%s journal ID add: want --text, optional --category, --request-id, --source-task", kind)
 		}
 		if appendArgs.Text == "-" {
 			body, err := io.ReadAll(io.LimitReader(c.env.Stdin, 16*1024+1))
@@ -92,14 +92,14 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		appendArgs.JournalOwnerArgs = owner
 		appendArgs.Category = read.Category
 		appendArgs.SourceTaskID = int64Flag(c, "source-task", sourceTask)
-		entry, err := c.ops().AppendNote(ctx, appendArgs)
+		entry, err := c.ops().AppendJournal(ctx, appendArgs)
 		if err != nil {
 			return err
 		}
 		return c.out(entry, func(w io.Writer) { printJournalEntry(w, entry) })
 	case "get", "show":
 		if len(c.pos) != 3 || c.set("kind") || c.set("category") || c.set("q") || c.set("cursor") || c.set("limit") || c.set("task") || c.set("text") || c.set("request-id") || c.set("source-task") {
-			return Usagef("%s notes ID get: want one entry id", kind)
+			return Usagef("%s journal ID get: want one entry id", kind)
 		}
 		entryID, err := parseID(c.pos[2])
 		if err != nil {
@@ -111,7 +111,7 @@ func runNotes(ctx context.Context, env Env, kind string, args []string) error {
 		}
 		return c.out(entry, func(w io.Writer) { printJournalEntry(w, entry) })
 	default:
-		return missingf("unknown notes operation %q", action)
+		return missingf("unknown journal operation %q", action)
 	}
 }
 
@@ -148,6 +148,6 @@ func printJournalEntry(w io.Writer, entry contract.JournalEntry) {
 	}
 	fmt.Fprintln(w, strings.TrimRight(entry.Text, "\n"))
 	if entry.Truncated {
-		fmt.Fprintln(w, "[preview; use notes ID get ENTRY_ID for full text]")
+		fmt.Fprintln(w, "[preview; use journal ID get ENTRY_ID for full text]")
 	}
 }

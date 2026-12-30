@@ -27,7 +27,7 @@ export function ReasonField({ value, onChange, disabled, placeholder }: { value:
 
 /**
  * Confirm drawer for Close (ADR 0031): a decision not to do the task, or to throw away what was done. Its execution
- * state, notes and tree position stay; dependents stay blocked (a closed need never releases them). Reopen undoes it.
+ * state, journal and tree position stay; dependents stay blocked (a closed need never releases them). Reopen undoes it.
  */
 export function CloseTaskDrawer({ task, onClose }: { task: Task; onClose: () => void }) {
   const api = useApi();
@@ -70,7 +70,7 @@ export function CloseTaskDrawer({ task, onClose }: { task: Task; onClose: () => 
         </p>
         <StateChange task={task} to="closed" />
         <p className="text-body">
-          Closing records that this work will not be done. Its notes{task.treeId === null ? "" : " and tree position"} stay, and the harness keeps its sessions. Reopen it to change course.
+          Closing records that this work will not be done. Its journal{task.treeId === null ? " stays" : " and tree position stay"}, and the harness keeps its sessions. Reopen it to change course.
         </p>
         {dependents === "" ? null : (
           <p className="text-small">

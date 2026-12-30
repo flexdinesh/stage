@@ -95,12 +95,12 @@ export function DiscardRunDrawer({ task, onClose }: { task: Task; onClose: () =>
             <span className="font-medium">Prompt and settings unlock.</span> Start runs attempt {task.launchAttempt + 1} in a new session.
           </li>
           <li>
-            <span className="font-medium">Notes stay{task.treeId === null ? "" : ", and so do its tree position and needs"}.</span>
+            <span className="font-medium">Its journal stays{task.treeId === null ? "" : ", and so do its tree position and needs"}.</span>
             {dependents === "" ? null : ` ${dependents} still ${task.dependents.length === 1 ? "waits" : "wait"} for #${task.id}.`}
           </li>
           {followed ? (
             <li>
-              <span className="font-medium">A late report</span> from {attempt.toLowerCase()} is kept as a note; it cannot move #{task.id}.
+              <span className="font-medium">A late report</span> from {attempt.toLowerCase()} is kept in the journal; it cannot move #{task.id}.
             </li>
           ) : null}
         </ul>

@@ -44,7 +44,7 @@ test("a page marks the navigation entry it belongs to", () => {
 test("a phone start names the tab page it opens; every other page shares one strip", () => {
   assert.equal(bootStrip("/"), "strip:/");
   assert.equal(bootStrip("/trees/"), "strip:/trees");
-  assert.equal(bootStrip("/goals"), "strip:/goals");
+  assert.equal(bootStrip("/notes"), "strip:/notes");
   for (const path of ["/tasks/12", "/settings", "/projects"]) assert.equal(bootStrip(path), "strip:other");
 });
 

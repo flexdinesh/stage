@@ -55,7 +55,7 @@ type TreeTab = "tasks" | "notes" | "activity";
 
 const VIEW_OPTIONS: { value: TreeTab; label: string }[] = [
   { value: "tasks", label: "Tasks" },
-  { value: "notes", label: "Notes" },
+  { value: "notes", label: "Journal" },
   { value: "activity", label: "Activity" },
 ];
 
@@ -182,7 +182,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
   const invalidate = useInvalidateWork();
   const newTask = useNewTask();
   const [params, setParams] = useSearchParams();
-  // A journal entry link (`?entry=45`) opens the notes it anchors.
+  // A journal entry link (`?entry=45`) opens the journal it anchors.
   const view = treeTab(params.get("view") ?? (params.has("entry") ? "notes" : null));
   const setView = (next: TreeTab) => {
     const updated = new URLSearchParams(params);
@@ -389,7 +389,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
           <time dateTime={tree.finishedAt} title={dateTime(tree.finishedAt)}>
             {shortDate(tree.finishedAt)}
           </time>
-          {tree.finishReason === null || tree.finishReason.trim() === "" ? "" : `: "${tree.finishReason.trim()}"`}. It accepts no changes; notes are kept.
+          {tree.finishReason === null || tree.finishReason.trim() === "" ? "" : `: "${tree.finishReason.trim()}"`}. It accepts no changes; its journal is kept.
         </Hint>
       )}
 
@@ -459,7 +459,7 @@ function TreeBody({ tree }: { tree: TreeDetail }) {
         {/* --tree-pane-top: the side panel's sticky top on lg+, the compact counts strip (34px) plus the 14px column gap. */}
         <div className={cx("grid grid-cols-1 items-start gap-3.5 [--tree-pane-top:calc(var(--edge-band)+3rem)]", selected !== null && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
           {tree.tasks.length === 0 ? renderTreePanel(
-            <EmptyState inset>No tasks remain in this tree. Its notes and history are retained.</EmptyState>,
+            <EmptyState inset>No tasks remain in this tree. Its journal and history are retained.</EmptyState>,
           ) : layout === "graph" ? (
             <TreeGraph tree={tree} zoom={graphZoom} selected={picked} onSelect={selectTask} onZoom={setGraphZoom} renderPanel={renderTreePanel} />
           ) : renderTreePanel(<TreeView tree={tree} selected={picked} onSelect={selectTask} onReview={setPicked} />)}

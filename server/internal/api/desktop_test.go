@@ -36,10 +36,10 @@ func TestStageLink(t *testing.T) {
 	e.resolve(strings.Replace(created.StageLink, "inst-1", "inst-2", 1), 400)
 
 	e = newEnv(t, func(d *api.Deps) { d.Config.PublicURL = "https://stage.example/" })
-	var goal linked
-	e.must("POST", "/api/goals", map[string]any{"title": "Ship"}, 201, &goal)
-	if want := fmt.Sprintf("https://stage.example/goals/%d", goal.ID); goal.StageLink != want {
-		t.Fatalf("stageLink %q, want %q", goal.StageLink, want)
+	var note linked
+	e.must("POST", "/api/notes", map[string]any{"title": "Ship"}, 201, &note)
+	if want := fmt.Sprintf("https://stage.example/notes/%d", note.ID); note.StageLink != want {
+		t.Fatalf("stageLink %q, want %q", note.StageLink, want)
 	}
 }
 

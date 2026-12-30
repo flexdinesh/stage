@@ -2160,50 +2160,87 @@ export interface CreateSnippetRequest {
 
 export type UpdateSnippetRequest = Partial<CreateSnippetRequest>;
 
-// ---- Goals ----
+// ---- Notes ----
 
-/** Who ticked a goal or item. */
-export type DoneBy = "user" | "agent";
+export const NOTE_STATUSES = ["open", "archived", "all"] as const;
+export type NoteStatus = (typeof NOTE_STATUSES)[number];
 
-export const GOAL_STATUSES = ["open", "done", "all"] as const;
-export type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-/** One line of a goal's checklist. */
-export interface GoalItem {
-  id: number;
-  title: string;
-  doneAt: string | null;
-  doneBy: DoneBy | null;
+/** A checklist line ("- [ ] text") of a note, numbered from 1; `line` is its 1-based line in the text. */
+export interface NoteItem {
+  n: number;
+  line: number;
+  text: string;
+  done: boolean;
 }
 
-/** What a person wants done, ticked by hand (ADR 0037): no harness, session or run state. */
-export interface Goal extends WorkAttribution {
+/** A note without its text, as lists carry it (ADR 0043). */
+export interface NoteSummary extends WorkAttribution {
   /** Opens it in Stage; absent in lists (docs/api.md "Stage links"). */
   stageLink?: string;
   id: number;
   title: string;
-  note: string;
   /** Null: no project. */
   projectId: number | null;
   projectTitle: string | null;
-  doneAt: string | null;
-  doneBy: DoneBy | null;
-  /** In the order they were added. */
-  items: GoalItem[];
+  /** Null: no task, or one this viewer may not see. */
+  taskId: number | null;
+  taskTitle: string | null;
+  pinned: boolean;
+  archivedAt: string | null;
+  items: NoteItem[];
+  unticked: number;
+  /** Counts changes to the title, text, project and task; a write naming an older one is refused (409 `note_changed`). */
+  revision: number;
   createdAt: string;
   updatedAt: string;
+  updatedBy: "user" | "agent";
   createdBy: number;
   visibility?: Visibility;
   ownerId?: number;
 }
 
-export interface GoalList {
-  goals: Goal[];
+/** A markdown note that people and agents keep. */
+export interface Note extends NoteSummary {
+  body: string;
 }
 
-export interface GoalListQuery {
-  status?: GoalStatus;
+export interface NoteList {
+  notes: NoteSummary[];
+}
+
+export interface NoteListQuery {
+  status?: NoteStatus;
   project?: number;
+  task?: number;
+  /** Text in the title or body. */
+  q?: string;
+  unticked?: boolean;
+}
+
+export interface CreateNoteRequest {
+  title: string;
+  body?: string;
+  projectId?: number | null;
+  taskId?: number | null;
+  pinned?: boolean;
+  visibility?: Visibility;
+}
+
+export interface UpdateNoteRequest {
+  title?: string;
+  /** Replaces the whole text; needs `revision`. */
+  body?: string;
+  projectId?: number | null;
+  taskId?: number | null;
+  pinned?: boolean;
+  archived?: boolean;
+  revision?: number;
+}
+
+export interface TickNoteRequest {
+  items: number[];
+  done: boolean;
+  revision?: number;
 }
 
 /** What a task or session ran with; work without a session has only its project. */
@@ -2273,21 +2310,6 @@ export interface StatsPullRequestQuery extends StatsQuery {
   /** "none": no state recorded. */
   state?: PullRequestState | "none";
   limit?: number;
-}
-
-export interface CreateGoalRequest {
-  title: string;
-  note?: string;
-  projectId?: number | null;
-  items?: string[];
-  visibility?: Visibility;
-}
-
-export interface UpdateGoalRequest {
-  title?: string;
-  note?: string;
-  projectId?: number | null;
-  done?: boolean;
 }
 
 // ---- Preferences ----

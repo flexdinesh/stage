@@ -4,11 +4,11 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useApi, usePlatform } from "../platform/context.tsx";
 import { useSessionDestination } from "../lib/hostState.ts";
-import { useGoals, useHarnesses, useInvalidateWork, useProjectGroups, useSchedules, useTasks, useTrees } from "../api/queries.ts";
+import { useHarnesses, useInvalidateWork, useNotes, useProjectGroups, useSchedules, useTasks, useTrees } from "../api/queries.ts";
 import type { TreeSummary } from "../api/types.ts";
 import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
-import { NEW_GOAL_PATH, goalProgress } from "../lib/goals.ts";
+import { NEW_NOTE_PATH, noteProgress } from "../lib/notes.ts";
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { useLinkHome } from "../lib/linkServer.ts";
 import { paletteHint, paletteHits } from "../lib/palette.ts";
@@ -50,7 +50,7 @@ interface Item {
   key: string;
   group: string;
   label: string;
-  /** A task, tree, schedule or goal's #id before the label; `matched` when the query named it. */
+  /** A task, tree, schedule or note's #id before the label; `matched` when the query named it. */
   idTag?: { id: number; matched: boolean };
   /** A task or tree result leads with its kind mark (The Kind Mark Rule), before its badge. */
   kind?: "task" | "tree";
@@ -71,7 +71,7 @@ interface Item {
 
 const PAGES: [string, string][] = [
   ["Dashboard", "/"],
-  ["Goals", "/goals"],
+  ["Notes", "/notes"],
   ["Tasks", "/tasks"],
   ["Schedules", "/schedules"],
   ["Stats", "/stats"],
@@ -114,7 +114,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
   const projects = useProjectGroups();
   const trees = useTrees({ status: "all" }, { live: false });
   const schedules = useSchedules();
-  const goals = useGoals({ status: "all" });
+  const notes = useNotes({ status: "all" });
   const { active: connectionActive, harness: connectionHarness } = useHarnesses();
   const order = useHarnessOrder();
   const items = useMemo<Item[]>(() => {
@@ -184,16 +184,16 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           run: go(`/schedules/${sc.id}`),
           link: { kind: "schedule", id: sc.id },
         });
-      for (const { item: g, byId } of paletteHits(goals.data?.goals ?? [], q, 4))
+      for (const { item: n, byId } of paletteHits(notes.data?.notes ?? [], q, 4))
         out.push({
-          key: `goal-${g.id}`,
-          group: "Goals",
-          label: g.title,
-          idTag: { id: g.id, matched: byId },
-          hint: paletteHint([g.projectTitle, goalProgress(g)].filter((s) => s !== null).join(" · "), g, teams),
-          badge: <ClosedBadge label={g.doneAt === null ? null : "done"} />,
-          run: go(`/goals/${g.id}`),
-          link: { kind: "goal", id: g.id },
+          key: `note-${n.id}`,
+          group: "Notes",
+          label: n.title,
+          idTag: { id: n.id, matched: byId },
+          hint: paletteHint([n.projectTitle, noteProgress(n)].filter((s) => s !== null).join(" · "), n, teams),
+          badge: <ClosedBadge label={n.archivedAt === null ? null : "archived"} />,
+          run: go(`/notes/${n.id}`),
+          link: { kind: "note", id: n.id },
         });
       for (const p of (projects.data?.groups ?? []).filter((proj) => proj.archivedAt === null && has(proj.title, q)).slice(0, 4))
         out.push({
@@ -213,7 +213,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
           onNewTask();
         },
       },
-      { key: "new-goal", group: "Actions", label: "New goal", run: go(NEW_GOAL_PATH) },
+      { key: "new-note", group: "Actions", label: "New note", run: go(NEW_NOTE_PATH) },
       { key: "sync", group: "Actions", label: "Sync now", hint: "projects and task sessions", run: () => {
           sync.mutate();
           onClose();
@@ -226,7 +226,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
     ];
     out.push(...(q === "" ? actions : actions.filter((a) => has(a.label, q))));
     return out;
-  }, [q, tasks.data, trees.data, schedules.data, goals.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, teams, account, connectionActive, connectionHarness, order, pasted, pastedHome, teamId, links]);
+  }, [q, tasks.data, trees.data, schedules.data, notes.data, projects.data, navigate, onClose, onNewTask, setTheme, sync, destination, teams, account, connectionActive, connectionHarness, order, pasted, pastedHome, teamId, links]);
 
   const found = items.findIndex((item) => item.key === activeKey);
   const active = found < 0 ? 0 : found;
@@ -281,7 +281,7 @@ export function CommandPalette({ onClose, onNewTask }: { onClose: () => void; on
             }}
             autoFocus
             data-autofocus
-            placeholder="Search tasks, trees, schedules, goals, projects, #id"
+            placeholder="Search tasks, trees, schedules, notes, projects, #id"
             aria-label="Search"
             role="combobox"
             aria-expanded="true"

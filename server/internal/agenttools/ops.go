@@ -1366,23 +1366,23 @@ func (o *Ops) PreviewSchedule(ctx context.Context, a PreviewArgs) (PreviewOut, e
 // RefArgs accepts one pasted reference or a connection-scoped session.
 type RefArgs struct {
 	Session *contract.SessionRef `json:"session,omitempty" jsonschema:"explicit scoped session instead of ref"`
-	Ref     string               `json:"ref,omitempty" jsonschema:"what the user pasted: a stage task, tree, schedule, goal, project, journal entry or session link (any host; markdown link ok), a harness session link, #<task id> or a session id with connectionId in session"`
+	Ref     string               `json:"ref,omitempty" jsonschema:"what the user pasted: a stage task, tree, schedule, note, project, journal entry or session link (any host; markdown link ok), a harness session link, #<task id> or a session id with connectionId in session"`
 }
 
-// RefOut is read_ref: the task, tree, schedule, goal, project, journal entry and/or
+// RefOut is read_ref: the task, tree, schedule, note, project, journal entry and/or
 // session a reference names. A task reference includes its session (once
 // launched); a session reference includes the task that owns it (if any); a
-// tree, schedule, goal, project or journal reference carries only what it names.
+// tree, schedule, note, project or journal reference carries only what it names.
 type RefOut struct {
 	SessionRef   *contract.SessionRef   `json:"sessionRef,omitempty"`
 	Links        execution.Links        `json:"links"`
 	SessionTitle string                 `json:"sessionTitle,omitempty"`
-	Kind         string                 `json:"kind"` // task | tree | schedule | goal | project | journal | session
+	Kind         string                 `json:"kind"` // task | tree | schedule | note | project | journal | session
 	Task         *client.TaskDetail     `json:"task"`
 	Attempt      *int                   `json:"attempt,omitempty"`
 	Tree         *client.TreeDetail     `json:"tree,omitempty"`
 	Schedule     *client.ScheduleDetail `json:"schedule,omitempty"`
-	Goal         *contract.Goal         `json:"goal,omitempty"`
+	Note         *contract.Note         `json:"note,omitempty"`
 	Project      *contract.Project      `json:"project,omitempty"`
 	Entry        *contract.JournalEntry `json:"entry,omitempty"`
 	Session      *client.SessionContext `json:"session"`
@@ -1418,12 +1418,12 @@ func (o *Ops) ReadRef(ctx context.Context, a RefArgs) (RefOut, error) {
 		}
 		out.Schedule = &sc
 		return out, nil
-	case r.GoalID != nil:
-		g, err := o.Client.Goal(ctx, *r.GoalID)
+	case r.NoteID != nil:
+		n, err := o.Client.Note(ctx, *r.NoteID)
 		if err != nil {
 			return out, err
 		}
-		out.Goal = &g
+		out.Note = &n
 		return out, nil
 	case r.ProjectID != nil:
 		p, err := o.Client.Project(ctx, *r.ProjectID)

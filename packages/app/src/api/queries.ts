@@ -5,11 +5,12 @@ import { ApiError, type ArchivedFilter, type HarnessApi } from "./client.ts";
 import { useHarnessApi, useScopedKey } from "./harnessScope.tsx";
 import { harnessLookup, type Harnesses } from "../lib/harnesses.ts";
 import { loadSlots, loadWindow, type LoadView } from "../lib/loadHistory.ts";
+import { tickNote, tickSummary } from "../lib/notes.ts";
 import { PAGE_SIZE } from "../lib/pages.ts";
 import { POLL, pollFirstPage } from "../lib/polling.ts";
 import { moveQueued, queuePoll, taskQueueKey, type QueueSession } from "../lib/sessionQueue.ts";
 import type { InboxFilter } from "../lib/notification-inbox.ts";
-import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, GoalListQuery, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
+import type { AppIconSettings, ExecutionConfig, GrantResourceKind, RevocationDisposition, GrantSubject, Harness, QueuedMessage, RequestResponse, SendMessageRequest, SessionPush, SessionRequest, HarnessConnection, HarnessDescriptor, HarnessStatus, EnrollmentKey, EnrollmentKeyInput, Machine, MachineColor, MachineIconName, MachineUpdatePolicy, RemovedMachine, OperationId, JournalOwner, JournalQuery, Note, NoteList, NoteListQuery, ScheduleListQuery, SchedulePreviewRequest, StatsPullRequestQuery, StatsQuery, TaskListQuery, TreeListQuery } from "./types.ts";
 
 export const keys = {
   /** A harness's generic status (`[...harnessStatus, kind]`); a harness with its own status reader keeps its own key (src/harnesses/). */
@@ -32,8 +33,8 @@ export const keys = {
   tasks: ["tasks"],
   task: ["task"],
   snippets: ["snippets"],
-  /** `[...goals, query]` and `[...goals, id]`: a write refreshes both. */
-  goals: ["goals"],
+  /** `[...notes, "list", query]` and `[...notes, id]`: a write refreshes both. */
+  notes: ["notes"],
   /** `[...stats, query]` and `[...stats, "pull-requests", query]`. */
   stats: ["stats"],
   preferences: ["preferences"],
@@ -796,24 +797,57 @@ export const useStatsPullRequests = (q: StatsPullRequestQuery) => {
   return useQuery({ queryKey: [...keys.stats, "pull-requests", q], queryFn: () => api.statsPullRequests(q), placeholderData: keepPreviousData, refetchInterval: POLL.pushed });
 };
 
-/** Goals, open newest first, then done latest first. Polled: agents change them too. */
-export const useGoals = (q: GoalListQuery = {}) => {
+/** Notes without their text: pinned first, then last changed. Polled: agents change them too. */
+export const useNotes = (q: NoteListQuery = {}) => {
   const api = useApi();
-  return useQuery({ queryKey: [...keys.goals, q], queryFn: () => api.goals(q), placeholderData: keepPreviousData, refetchInterval: POLL.slow });
+  return useQuery({ queryKey: [...keys.notes, "list", q], queryFn: () => api.notes(q), placeholderData: keepPreviousData, refetchInterval: POLL.slow });
 };
 
-export const useGoal = (id: number) => {
+export const useNote = (id: number | null) => {
   const api = useApi();
-  return useQuery({ queryKey: [...keys.goals, id], queryFn: () => api.goal(id), retry: retryUnlessNotFound, refetchInterval: POLL.slow });
+  return useQuery({ queryKey: [...keys.notes, id ?? 0], queryFn: () => api.note(id ?? 0), enabled: id !== null, retry: retryUnlessNotFound, refetchInterval: POLL.slow });
 };
 
-/** One goal write (`mutate((api) => api.updateGoal(...))`): pending until the lists that show it have refreshed. */
-export function useGoalWrite() {
+/** One note write (`mutate((api) => api.updateNote(...))`): pending until the lists that show it have refreshed. */
+export function useNoteWrite() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (write: (client: typeof api) => Promise<unknown>) => write(api),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.notes }),
+  });
+}
+
+/**
+ * Ticks note `id`'s items at once, then saves them one after another. An item is named by its number at the revision on
+ * screen, so a tick is refused (409 `note_changed`) when the text changed since, unless only by this hook's own ticks.
+ */
+export function useTickNote(id: number) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const own = useRef(new Map<number, number>());
+  const show = (n: number, done: boolean) => {
+    qc.setQueryData<Note>([...keys.notes, id], (note) => (note === undefined ? note : tickNote(note, n, done)));
+    qc.setQueriesData<NoteList>({ queryKey: [...keys.notes, "list"] }, (list) =>
+      list === undefined ? list : { ...list, notes: list.notes.map((note) => (note.id === id ? tickSummary(note, n, done) : note)) });
+  };
+  const mutationKey = ["tick-note", id];
+  return useMutation({
+    mutationKey,
+    scope: { id: `tick-note-${id}` },
+    mutationFn: async ({ n, done, revision }: { n: number; done: boolean; revision: number }) => {
+      let at = revision;
+      for (let next = own.current.get(at); next !== undefined; next = own.current.get(at)) at = next;
+      const note = await api.tickNote(id, { items: [n], done, revision: at });
+      if (note.revision !== at) own.current.set(at, note.revision);
+      return note;
+    },
+    onMutate: async ({ n, done }) => {
+      show(n, done);
+      await qc.cancelQueries({ queryKey: keys.notes });
+    },
+    onError: (_error, { n, done }) => show(n, !done),
+    onSettled: () => (qc.isMutating({ mutationKey }) > 1 ? undefined : qc.invalidateQueries({ queryKey: keys.notes })),
   });
 }
 
@@ -911,7 +945,7 @@ export function useInvalidateProjects(): () => Promise<void> {
       qc.invalidateQueries({ queryKey: keys.workspaces }),
       qc.invalidateQueries({ queryKey: keys.projectActions }),
       qc.invalidateQueries({ queryKey: keys.snippets }),
-      qc.invalidateQueries({ queryKey: keys.goals }),
+      qc.invalidateQueries({ queryKey: keys.notes }),
       qc.invalidateQueries({ queryKey: ["capabilities"] }),
       invalidateWork(qc),
     ]);

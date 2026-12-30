@@ -213,12 +213,12 @@ func TestToolList(t *testing.T) {
 		"wait_task", "list_schedules", "get_schedule", "create_schedule", "update_schedule", "delete_schedule",
 		"run_schedule", "preview_schedule", "read_ref",
 		"list_trees", "get_tree", "create_tree", "update_tree", "delete_tree", "add_to_tree", "remove_from_tree", "set_needs", "start_tree", "pause_tree", "resume_tree", "set_tree_target",
-		"read_journal", "get_journal_entry", "append_note",
+		"read_journal", "get_journal_entry", "append_journal",
 		"list_actions", "run_action",
 		"dissolve_tree", "get_project", "list_project_groups", "get_project_group", "list_connections",
 		"list_machines", "get_machine", "list_harnesses", "get_harness_status", "get_preferences",
 		"create_project", "update_project", "get_project_events", "preview_membership", "set_membership",
-		"list_goals", "get_goal", "create_goal", "update_goal", "delete_goal", "add_goal_items", "update_goal_item", "delete_goal_item",
+		"list_notes", "get_note", "create_note", "edit_note", "tick_note_items", "archive_note", "delete_note",
 		"list_snippets", "get_snippet", "create_snippet", "update_snippet", "delete_snippet", "delete_attachment",
 		"reopen_task", "list_requests", "get_session_activity", "queued_messages",
 		"list_workspace_sources", "add_workspace",
@@ -1078,7 +1078,7 @@ func TestReadRefTool(t *testing.T) {
 		t.Fatalf("external ref %q", msg)
 	}
 
-	if msg := call(t, cs, "read_ref", map[string]any{"ref": "https://github.com/o/r/pull/3"}, nil); !strings.Contains(msg, "not a stage task, tree, schedule, goal, project, journal entry or session reference") {
+	if msg := call(t, cs, "read_ref", map[string]any{"ref": "https://github.com/o/r/pull/3"}, nil); !strings.Contains(msg, "not a stage task, tree, schedule, note, project, journal entry or session reference") {
 		t.Fatalf("bad ref error %q", msg)
 	}
 	if msg := call(t, cs, "read_ref", map[string]any{"ref": "#99999"}, nil); !strings.Contains(msg, "task 99999 not found") {
@@ -1127,7 +1127,7 @@ func TestReadRefTool(t *testing.T) {
 
 	// Journal entry link: the full entry, checked against its owner.
 	var note db.JournalEntry
-	mustCall(t, cs, "append_note", map[string]any{"taskId": tk.ID, "text": "Token refresh races logout.", "category": "finding", "requestId": "ref-note"}, &note)
+	mustCall(t, cs, "append_journal", map[string]any{"taskId": tk.ID, "text": "Token refresh races logout.", "category": "finding", "requestId": "ref-note"}, &note)
 	r = agenttools.RefOut{}
 	mustCall(t, cs, "read_ref", map[string]any{"ref": fmt.Sprintf("http://phone.lan:7380/tasks/%d?entry=%d#journal-%d", tk.ID, note.ID, note.ID)}, &r)
 	if r.Kind != "journal" || r.Entry == nil || r.Entry.ID != note.ID || r.Entry.Text != "Token refresh races logout." || r.Task != nil {

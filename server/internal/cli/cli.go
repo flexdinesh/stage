@@ -329,7 +329,7 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
                                       team); --target may be a private agent socket (unix:///path)
   stage auth agent revoke [--team ID] revoke your agent credential (for that team)
   stage context                       your session, cwd and resolved project
-  stage show REF                      the task, tree, schedule, goal, project, journal entry or
+  stage show REF                      the task, tree, schedule, note, project, journal entry or
                                       session a stage link, harness session link or #TASK_ID names
   stage projects ls
   stage projects add --title T
@@ -429,22 +429,27 @@ const agentUsage = `  stage status [--wait DUR]          the server this CLI rea
   stage schedule edit ID [config] [--cron CRON] [--tz ZONE] [--run-by stage|agent]
   stage schedule rm|run|pause|resume ID
   stage schedule preview --cron CRON --tz ZONE
-  stage goal ls [--status open|done|all] [--project P]
-  stage goal show ID                  a goal's note and checklist, with item ids
-  stage goal add --title T [--note TEXT] [--project ID] [--item TITLE]... [--visibility team|private]
-                                      a goal is what a person wants done, ticked by hand; nothing runs it
-  stage goal edit ID [--title T] [--note TEXT] [--project ID | --no-project]
-  stage goal done|reopen|rm ID        a done goal accepts no changes until reopened
-  stage goal item add GOAL_ID TITLE...
-  stage goal item done|reopen|rm GOAL_ID ITEM_ID
-  stage goal item edit GOAL_ID ITEM_ID --title T
+  stage note ls [--status open|archived|all] [--project P] [--task ID] [--q TEXT] [--unticked]
+  stage note show ID [--raw]          a note's text and numbered checklist; --raw: the markdown only
+  stage note add --title T [--body TEXT|-] [--body-file F|-] [--project ID] [--task ID] [--pin]
+                 [--visibility team|private]
+                                      a note is markdown for the user ("- [ ] step" lines are ticked
+                                      in Stage); nothing runs it and it never holds a task back
+  stage note append ID TEXT|- | --body-file F
+  stage note edit ID [--title T] [--replace OLD --with NEW]... [--project ID | --no-project]
+                 [--task ID | --no-task]
+                                      each OLD must be in the note exactly once
+  stage note edit ID --body TEXT|- | --body-file F --revision N
+                                      replace the whole text you read at revision N (note show)
+  stage note tick|untick ID ITEM...   by item number from note show
+  stage note pin|unpin|archive|restore|rm ID
   stage tools [NAME] [--profile runner]
                                       the agent tools (MCP tools); NAME: its description and input schema
   stage call TOOL [JSON|-]            run one agent tool with JSON arguments (- reads stdin); prints
                                       its result as JSON, exactly as over MCP (exit 1 tool error); a tool
                                       this CLI lacks runs on the server's MCP endpoint
   stage mcp [--profile runner]        the agent tools over stdio MCP; runner lists only the tools for
-                                      working tasks (find, claim, notes, ask, wait, report)
+                                      working tasks (find, claim, journal, notes, ask, wait, report)
 ` + setupUsage + `  stage guide                         agent workflow guide
 
 Config: --connection ID --workspace-id ID from projects ls (optional --project P)
@@ -454,17 +459,17 @@ Config: --connection ID --workspace-id ID from projects ls (optional --project P
         --execution-config JSON (models ls shows the choices,
         including launch options such as a worktree, its base ref or branch)
         --prompt-file PATH --image PATH...
-Notes: task add accepts --initial-note TEXT; schedules accept --notes TEXT.
+Journal: task add accepts --initial-note TEXT; schedules accept --notes TEXT.
 Trees: joining a tree without --needs makes a parallel root; --needs ID runs it after
        that task (joining its tree); tasks that need the same task run in parallel.
 Run by: a tree is run by Stage (default: roots wait for a start, other members launch once
         their needs are completed) or by an agent (Stage launches none on its own; members
         whose needs are completed read ready to claim). Members follow their tree
         (tree edit --run-by); task --run-by applies to a standalone task.
-  stage task|tree notes ID [list] [--kind notes|events|all] [--category C] [--q TEXT]
-                          [--task ID (tree only)] [--cursor CURSOR] [--limit N]
-  stage task|tree notes ID add --text TEXT [--category C] [--request-id KEY] [--source-task ID]
-  stage task|tree notes ID get ENTRY_ID
+  stage task|tree journal ID [list] [--kind notes|events|all] [--category C] [--q TEXT]
+                            [--task ID (tree only)] [--cursor CURSOR] [--limit N]
+  stage task|tree journal ID add --text TEXT [--category C] [--request-id KEY] [--source-task ID]
+  stage task|tree journal ID get ENTRY_ID
 Global: --url URL (env STAGE_URL; unix:///abs/path.sock for a socket; default: the private default
         socket when a server owns it, else http://127.0.0.1:7380) --json
 Shared: --human uses the saved CLI session for the selected address.
@@ -475,7 +480,7 @@ Teams:  --team ID (env STAGE_TEAM_ID) selects a team per invocation; nothing is 
         team (a different --team is refused) or, on an agent socket, the machine's team.
         stage auth teams [--json] lists yours; stage auth teams accept reads an invitation link
         from stdin.
-Caller: context, creation, notes, claims and reports accept --caller-connection ID --caller-session ID,
+Caller: context, creation, journal, claims and reports accept --caller-connection ID --caller-session ID,
         else read STAGE_CALLER_SESSION=<connectionId>:<externalSessionId>, else the harness's session
         variable (stage mcp too) on its connection on this machine. Harness MCP metadata and the
         Stage-Caller-Session header on HTTP MCP name the caller per call.
@@ -532,13 +537,20 @@ func (c *cmd) sessionFlags(prefix string) func() (*contract.SessionRef, error) {
 	}
 }
 
-// parse parses flags interspersed with positional args.
+// parse parses flags interspersed with positional args. A markdown list line
+// ("- [ ] step") is text: no flag starts with a space.
 func (c *cmd) parse(args []string) error {
 	for {
 		if err := c.fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				fmt.Fprint(c.env.Stdout, c.env.Usage())
 				return err
+			}
+			rest := c.fs.Args()
+			if at := len(args) - len(rest) - 1; at >= 0 && strings.HasPrefix(args[at], "- ") {
+				c.pos = append(c.pos, args[at])
+				args = rest
+				continue
 			}
 			if strings.HasPrefix(err.Error(), "flag provided but not defined") {
 				return missingf("%s: %v", c.fs.Name(), err)
@@ -628,8 +640,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		return runSchedule(ctx, env, sub)
 	case "tree", "trees":
 		return runTree(ctx, env, sub)
-	case "goal", "goals":
-		return runGoal(ctx, env, sub)
+	case "note", "notes":
+		return runNote(ctx, env, sub)
 	case "next":
 		return runNext(ctx, env, sub)
 	case "mcp":

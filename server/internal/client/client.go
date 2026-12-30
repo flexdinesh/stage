@@ -1077,7 +1077,7 @@ type Ref struct {
 	Attempt      *int                 `json:"attempt,omitempty"`
 	TreeID       *int64               `json:"treeId,omitempty"`
 	ScheduleID   *int64               `json:"scheduleId,omitempty"`
-	GoalID       *int64               `json:"goalId,omitempty"`
+	NoteID       *int64               `json:"noteId,omitempty"`
 	ProjectID    *int64               `json:"projectId,omitempty"`
 	EntryID      *int64               `json:"entryId,omitempty"`
 }

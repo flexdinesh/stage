@@ -248,8 +248,8 @@ func runTask(ctx context.Context, env Env, args []string) error {
 	o := func() *agenttools.Ops { return c.ops() }
 	printTask := func(t any) error { return c.out(t, func(w io.Writer) { printAnyTask(w, t) }) }
 	switch v {
-	case "notes":
-		return runNotes(ctx, env, "task", rest)
+	case "journal", "notes": // notes: its name before Notes (ADR 0043)
+		return runJournal(ctx, env, "task", rest)
 	case "ls", "list":
 		var a agenttools.ListTasksArgs
 		origin := c.sessionFlags("origin")

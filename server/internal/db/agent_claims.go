@@ -376,15 +376,15 @@ type ReportResult struct {
 	// left it done because its review policy is required (ADR 0026).
 	ReviewRequired bool
 	// Superseded: the caller's session belongs to an earlier or discarded
-	// attempt; the report was kept as a note and changed nothing (ADR 0029).
+	// attempt; the report was kept in the journal and changed nothing (ADR 0029).
 	Superseded bool
 	// Replaced: a done report on completed work replaced its accepted
 	// result as a new revision (ADR 0030).
 	Replaced bool
 }
 
-// SupersededMessage tells a reporting agent its report only left a note.
-const SupersededMessage = "Stage no longer follows this session for the task: its run was discarded or a newer attempt replaced it. The report was kept as a note and changed nothing."
+// SupersededMessage tells a reporting agent its report only left a journal entry.
+const SupersededMessage = "Stage no longer follows this session for the task: its run was discarded or a newer attempt replaced it. The report was kept in the task's journal and changed nothing."
 
 // ReviewRequiredMessage tells a reporting agent its done report did not
 // complete the task.

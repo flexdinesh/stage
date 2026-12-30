@@ -676,6 +676,63 @@
     vertical-align: -1px;
   }
 
+  /* Checklists in a note: the box takes the marker's place, details sit under its text. */
+  .prose-note :is(ul, ol):has(> li > input[type="checkbox"], > li > p > input[type="checkbox"]) {
+    padding-left: 0;
+    list-style: none;
+  }
+  .prose-note li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+    position: relative;
+    padding: 3px 0 3px 26px;
+    color: var(--fg);
+  }
+  .prose-note li:has(> input:checked, > p > input:checked) {
+    color: var(--muted);
+  }
+  .prose-note li + li {
+    margin-top: 0;
+  }
+  .prose-note li input[type="checkbox"] {
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-mark);
+    background: var(--surface);
+    appearance: none;
+    cursor: pointer;
+  }
+  .prose-note li input[type="checkbox"]:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .prose-note li input[type="checkbox"]:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .prose-note li input[type="checkbox"]:checked::before {
+    position: absolute;
+    inset: 1px;
+    background: var(--on-accent);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat;
+    content: "";
+  }
+  /* A finger-sized target around the box. */
+  @media (max-width: 767px) {
+    .prose-note li input[type="checkbox"]::after {
+      position: absolute;
+      inset: -14px;
+      content: "";
+    }
+  }
+  .prose-line code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
+
   /* Collapsed long prompt: fade the last lines into the row instead of a hard cut. */
   .prompt-clamp {
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent);

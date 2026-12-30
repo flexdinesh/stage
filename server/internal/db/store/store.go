@@ -38,7 +38,7 @@ type UnitOfWork interface {
 // every repository call runs in its unit of work.
 type Tx interface {
 	Snippets() Snippets
-	Goals() Goals
+	Notes() Notes
 	Push() Push
 	Preferences() Preferences
 	Users() Users

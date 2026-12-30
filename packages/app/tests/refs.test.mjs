@@ -39,7 +39,7 @@ test("stage links match by path on any host", () => {
     "https://github.com/users/x/projects/3",
     "https://proxy.lan/stage/schedules/7",
     "http://x/schedules/x",
-    "https://example.com/users/sam/goals/3",
+    "https://example.com/users/sam/notes/3",
     "http://x/connections/0/sessions/t",
     "http://x/",
     "/tasks/1",
@@ -65,7 +65,8 @@ test("desktop deep links read as stage links", () => {
   assert.deepEqual(parseStageRef("Stage://Tasks/3?view=transcript"), { kind: "task", id: 3 });
   assert.deepEqual(parseStageRef("stage://trees/4"), { kind: "tree", id: 4 });
   assert.deepEqual(parseStageRef("stage-dev://schedules/7"), { kind: "schedule", id: 7 });
-  assert.deepEqual(parseStageRef("stage://goals/8"), { kind: "goal", id: 8 });
+  assert.deepEqual(parseStageRef("stage://notes/8"), { kind: "note", id: 8 });
+  assert.deepEqual(parseStageRef("stage://goals/8"), { kind: "note", id: 8 });
   assert.deepEqual(parseStageRef("stage://localhost/projects/3"), { kind: "project", id: 3 });
   assert.deepEqual(parseStageRef("stage://tasks/12?entry=45"), { kind: "journal", owner: "task", ownerId: 12, entryId: 45 });
   assert.deepEqual(parseStageRef("stage://connections/2/sessions/codex%3Aab"), { kind: "session", id: "codex:ab", connectionId: 2 });

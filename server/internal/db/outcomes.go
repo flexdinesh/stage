@@ -75,7 +75,7 @@ func detailLabel(by By) string {
 }
 
 // finishedMessage: "<subject> was <outcome> by <who> on <date>[: "<reason>"].
-// It accepts no changes; notes are kept."
+// It accepts no changes; its journal is kept."
 func finishedMessage(subject, outcome string, at *time.Time, by *By, reason *string, hint string) string {
 	msg := fmt.Sprintf("%s was %s by %s", subject, outcome, byLabel(by))
 	if at != nil {
@@ -84,7 +84,7 @@ func finishedMessage(subject, outcome string, at *time.Time, by *By, reason *str
 	if reason != nil && strings.TrimSpace(*reason) != "" {
 		msg += fmt.Sprintf(": %q", *reason)
 	}
-	msg += ". It accepts no changes; notes are kept."
+	msg += ". It accepts no changes; its journal is kept."
 	if hint != "" {
 		msg += " " + hint
 	}

@@ -23,7 +23,7 @@ func TestJournalInstructionsNameEveryInterface(t *testing.T) {
 		"/api/trees/{id}/journal", "sourceSession {connectionId, externalSessionId}",
 		"unique requestId", "identical retries",
 		"Awaiting answers or approval?", "without reporting", "including follow-ups",
-		"Tell subagents to return results to you", "log progress in notes", "prepare the final deliverable first",
+		"Tell subagents to return results to you", "log progress in the journal", "prepare the final deliverable first",
 		"A plan suffices only when requested alone",
 		"report_task", "Reopen first", "reopen_task",
 		"Stage keeps following", "Stage stops following",

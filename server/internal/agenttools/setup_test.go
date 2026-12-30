@@ -19,7 +19,7 @@ func TestAgentSetupNamesTheCLI(t *testing.T) {
 	if !strings.HasPrefix(s.Snippet, "## Stage (tasks for future sessions)\n\n") || strings.Contains(s.Snippet, "on this machine the CLI is") {
 		t.Fatalf("stage snippet:\n%s", s.Snippet)
 	}
-	for _, w := range []string{"only when I ask you to create or manage Stage tasks, or to work one", "Create tasks on your own only when I have told you to", "Do not check Stage for other requests", "`stage` skill", "`stage context`", "`stage task add --title TITLE --prompt PROMPT`", "`stage next --claim`", "`stage task done ID --summary TEXT`", "`stage task notes ID add --text TEXT`"} {
+	for _, w := range []string{"only when I ask you to create or manage Stage tasks, or to work one", "Create tasks on your own only when I have told you to", "Do not check Stage for other requests", "`stage` skill", "`stage context`", "`stage task add --title TITLE --prompt PROMPT`", "`stage next --claim`", "`stage task done ID --summary TEXT`", "`stage task journal ID add --text TEXT`"} {
 		if !strings.Contains(s.Snippet, w) {
 			t.Errorf("snippet missing %q", w)
 		}

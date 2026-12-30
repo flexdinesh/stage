@@ -15,7 +15,7 @@ const (
 	// ProfileFull lists every tool (the default).
 	ProfileFull Profile = "full"
 	// ProfileRunner lists what a working agent needs: find, claim, read,
-	// note, ask, wait and report.
+	// journal, leave steps for the user, ask, wait and report.
 	ProfileRunner Profile = "runner"
 )
 
@@ -27,7 +27,8 @@ const ProfileHeader = "Stage-MCP-Profile"
 // user is report_task with state needs_input; wait_task waits for the answer.
 var RunnerTools = []string{
 	"get_context", "list_ready", "claim_next", "get_task", "get_tree", "claim_task",
-	"append_note", "read_journal", "get_journal_entry", "set_work_details", "report_task", "release_task",
+	"append_journal", "read_journal", "get_journal_entry",
+	"list_notes", "get_note", "create_note", "edit_note", "set_work_details", "report_task", "release_task",
 	"wait_task",
 }
 
