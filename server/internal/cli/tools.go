@@ -82,7 +82,7 @@ func runTools(ctx context.Context, env Env, args []string) error {
 			fmt.Fprintf(w, "\n%s tools NAME: description and input schema; %s call NAME [JSON|-]: run it\n", env.CLIName(), env.CLIName())
 		})
 	}
-	t, err := findTool(tools, c.pos[0])
+	t, err := findTool(tools, agenttools.CurrentTool(c.pos[0]))
 	if err != nil {
 		return err
 	}
@@ -129,9 +129,10 @@ func runCall(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := findTool(tools, c.pos[0]); err != nil {
+	name := agenttools.CurrentTool(c.pos[0])
+	if _, err := findTool(tools, name); err != nil {
 		// A tool this CLI lacks may be a newer server's: run it there.
-		ss, gap, ok := serverTool(ctx, ops, tools, c.pos[0])
+		ss, gap, ok := serverTool(ctx, ops, tools, name)
 		if !ok {
 			return err
 		}
@@ -139,7 +140,7 @@ func runCall(ctx context.Context, env Env, args []string) error {
 		warnNewerServer(env.stderr(), env.CLIName(), ops.Client.BaseURL, gap, client.Health{})
 		cs = ss
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.pos[0], Arguments: arguments})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
 	if err != nil {
 		return err
 	}

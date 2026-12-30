@@ -261,7 +261,7 @@ and no grants, so user 1 sees the whole catalog.
 - **Grouping.** The same repo on several machines of one team is one
   group; identical remotes or external IDs in two teams stay separate.
 - **What a member sees.** Every team project record that is manual or used
-  by work, goals, schedules or snippets, plus groups that hold a workspace the
+  by work, notes, schedules or snippets, plus groups that hold a workspace the
   caller may use ([sharing](#machine-and-connection-sharing)). Members,
   bindings, repos, `state`, `relatedProjectIds`, `recentMachineIds`,
   `lastActivityAt` and the summary `destinations` list only rows on

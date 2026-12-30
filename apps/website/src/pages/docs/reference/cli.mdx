@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Find Stage commands for projects, tasks, trees, schedules, goals, agents, servers and workers.
+description: Find Stage commands for projects, tasks, trees, schedules, notes, agents, servers and workers.
 showAskAi: false
 ---
 
@@ -88,7 +88,7 @@ Attach evidence with `--branch`, `--worktree`, `--pr`, `--pr-state`, `--commit` 
 
 ### Journals
 
-Use `stage task notes ID` or `stage tree notes ID` with `list`, `get ENTRY_ID` or `add --text TEXT`. Add `--source-task ID` to attribute a tree note. Filter by `--kind`, `--category` or `--q`.
+Use `stage task journal ID` or `stage tree journal ID` with `list`, `get ENTRY_ID` or `add --text TEXT`. Add `--source-task ID` to attribute a tree entry. Filter by `--kind`, `--category` or `--q`.
 
 ## Schedules
 
@@ -101,17 +101,22 @@ Use `stage task notes ID` or `stage tree notes ID` with `list`, `get ENTRY_ID` o
 | `stage schedule pause ID` / `resume ID` | Stop or resume recurring runs. |
 | `stage schedule run ID` / `rm ID` | Create a task now or remove the schedule. Existing tasks stay. |
 
-## Goals
+## Notes
+
+A note is markdown for you: ideas for later, or the steps only you can do. A line `- [ ] step` is a box to tick.
 
 | Command | Purpose |
 |---|---|
-| `stage goal ls` / `show ID` | List open goals or inspect one and its items. Filter with `--status` or `--project`. |
-| `stage goal add --title T` | Save a goal. Add `--item TEXT` for each checklist item, `--project` or `--note`. |
-| `stage goal edit ID` | Change `--title`, `--note`, `--project` or `--no-project`. |
-| `stage goal done ID` / `reopen ID` | Tick a goal or open it again. |
-| `stage goal rm ID` | Delete a goal and its items. |
-| `stage goal item add ID TEXT...` | Append checklist items. |
-| `stage goal item done ID ITEM_ID` | Tick an item. Also `reopen`, `edit --title` and `rm`. |
+| `stage note ls` | List open notes. Filter with `--status`, `--project`, `--task`, `--q` or `--unticked`. |
+| `stage note show ID` | Read a note with its boxes numbered. `--raw` prints only the markdown. |
+| `stage note add --title T` | Save a note. Add its text with `--body` or `--body-file`, and `--project`, `--task` or `--pin`. |
+| `stage note append ID TEXT` | Add markdown at the end. |
+| `stage note edit ID` | Change `--title`, `--project`, `--task` or a passage with `--replace OLD --with NEW`. |
+| `stage note tick ID ITEM...` / `untick` | Tick boxes by number. |
+| `stage note pin ID` / `archive ID` | Keep a note on top or put it away. Reverse with `unpin` and `restore`. |
+| `stage note rm ID` | Delete a note. |
+
+Pass `-` as the text to read it from stdin.
 
 ## Agent setup and tools
 

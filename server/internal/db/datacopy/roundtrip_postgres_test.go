@@ -170,10 +170,9 @@ newline and 日本語', 1, '{"externalId":"next","root":"/next"}', 1, '2026-11-0
 	`INSERT INTO team_snippets (team_id, name, body, project_id, origin, legacy_snippet_id, created_at, updated_at) VALUES
 	  (1, 's1', 'b', 1, 'legacy', 1, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000001Z'),
 	  (3, 's1', 'Rød body ✓', NULL, 'team', NULL, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000000Z')`,
-	`INSERT INTO goals (id, team_id, visibility, owner_user_id, project_id, title, note, done_at, done_by, attribution, created_at, updated_at) VALUES
-	  (1, 1, 'team', NULL, 1, 'Ship ✓', 'why', '2026-11-08T00:00:00.000001Z', 'user', NULL, '2026-11-06T00:00:00.000000Z', '2026-11-08T00:00:00.000001Z'),
-	  (2, 1, 'private', 2, NULL, 'Mine', '', NULL, NULL, NULL, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000001Z')`,
-	`INSERT INTO goal_items (goal_id, title, done_at, done_by) VALUES (1, 'a', '2026-11-07T00:00:00.000001Z', 'agent'), (1, 'b', NULL, NULL)`,
+	`INSERT INTO notes (id, team_id, visibility, owner_user_id, project_id, task_id, title, body, pinned, archived_at, revision, updated_by, attribution, created_at, updated_at) VALUES
+	  (1, 1, 'team', NULL, 1, NULL, 'Ship ✓', 'why' || char(10) || '- [ ] a', 1, '2026-11-08T00:00:00.000001Z', 3, 'agent', NULL, '2026-11-06T00:00:00.000000Z', '2026-11-08T00:00:00.000001Z'),
+	  (2, 1, 'private', 2, NULL, 1, 'Mine', '', 0, NULL, 1, 'user', NULL, '2026-11-06T00:00:00.000000Z', '2026-11-06T00:00:00.000001Z')`,
 	`INSERT INTO team_default_connections (team_id, connection_id, origin) VALUES (1, 2, 'legacy')`,
 	`UPDATE team_notification_preferences SET notify_events = '["done", "failed"]' WHERE team_id = 1 AND user_id = 1`,
 	`INSERT INTO team_notification_preferences (team_id, user_id, notify_events, origin) VALUES (1, 2, '[]', 'team')`,
@@ -439,7 +438,7 @@ func TestRoundTrip(t *testing.T) {
 		"tree":         func(s *db.Store) (any, error) { return s.GetTree(ctx, 1) },
 		"attachment":   func(s *db.Store) (any, error) { return s.GetAttachment(ctx, 1) },
 		"snippets":     func(s *db.Store) (any, error) { return s.ListSnippets(ctx) },
-		"goals":        func(s *db.Store) (any, error) { return s.ListGoals(ctx, db.GoalFilter{Status: db.GoalsAll}) },
+		"notes":        func(s *db.Store) (any, error) { return s.ListNotes(ctx, db.NoteFilter{Status: db.NotesAll}) },
 		"work details": func(s *db.Store) (any, error) { return s.WorkDetails(ctx, []db.Task{{ID: 1}}) },
 		"preferences":  func(s *db.Store) (any, error) { return s.GetPreferences(ctx) },
 		"app icon":     func(s *db.Store) (any, error) { return s.GetAppIcon(ctx) },

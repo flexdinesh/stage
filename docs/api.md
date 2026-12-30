@@ -23,7 +23,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [agent-run.md](api/agent-run.md) | Ready work, briefs, claim, release, report, agent questions, review policy, discarding a run |
 | [agent-interface.md](api/agent-interface.md) | CLI and MCP tools, caller identity, profiles |
 | [schedules.md](api/schedules.md) | Schedule routes, preview, fire rules |
-| [goals.md](api/goals.md) | `/api/goals` |
+| [notes.md](api/notes.md) | `/api/notes` |
 | [stats.md](api/stats.md) | `/api/stats`: work done in a date range, by project, model, machine and harness, and its pull requests |
 | [snippets.md](api/snippets.md) | `/api/snippets`, uploads and attachments |
 | [notifications.md](api/notifications.md) | Inbox, stream, event rules, Web Push, presence, preferences |
@@ -122,7 +122,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | API v3 retirement | [changes-v8.md](api/changes-v8.md#api-v3-retirement) |  |
 | References | [journals.md](api/journals.md#references) |  |
 | Stage links | [desktop.md](api/desktop.md#stage-links) | [Open in the desktop app](api/desktop.md#open-in-the-desktop-app) |
-| Goals | [goals.md](api/goals.md#goals) |  |
+| Notes | [notes.md](api/notes.md#notes) |  |
 | Snippets | [snippets.md](api/snippets.md#snippets) | [Task and schedule workspace selection](api/projects.md#task-and-schedule-workspace-selection) |
 | Preferences | [notifications.md](api/notifications.md#preferences) |  |
 | Notifications (Web Push) | [notifications.md](api/notifications.md#notifications-web-push) | Push payload, Presence |

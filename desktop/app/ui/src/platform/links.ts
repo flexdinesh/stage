@@ -1,7 +1,7 @@
 import type { HostState, Links } from "@stage/app/platform";
 import type { DesktopNative } from "./native.ts";
 
-const RECORD = /^(?:\/t\/\d+)?\/(?:tasks|trees|schedules|goals|projects|connections)\/\d/;
+const RECORD = /^(?:\/t\/\d+)?\/(?:tasks|trees|schedules|notes|projects|connections)\/\d/;
 
 /**
  * Copied Stage links: the server's public URL (STAGE_PUBLIC_URL) when it has one, so the link opens anywhere;

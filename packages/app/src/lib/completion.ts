@@ -102,7 +102,7 @@ const isEndedState = (s: Task["state"]) => s === "failed" || s === "interrupted"
 /** One line under the State picker: what the current state means. `harness` is the task's descriptor (closure copy). */
 export function stateSummary(t: StateTask, now: number = Date.now(), harness?: Pick<HarnessDescriptor, "closures">): string {
   // Who closed it and why is the provenance line under this one.
-  if (t.closedAt !== null) return `Closed ${relativeTime(t.closedAt, now)}. It accepts no changes; notes are kept. Reopen it to change course.`;
+  if (t.closedAt !== null) return `Closed ${relativeTime(t.closedAt, now)}. It accepts no changes; its journal is kept. Reopen it to change course.`;
   if (t.acceptanceId !== null) {
     const via = autoCompletedMeta(t.completionProvenance, harness);
     const accepted = t.completedAt === null ? "Accepted" : `Accepted ${relativeTime(t.completedAt, now)}`;

@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { bootNav } from "../lib/boot.ts";
-import { NEW_GOAL_PATH } from "../lib/goals.ts";
-import { IconBack, IconClose, IconDashboard, IconFolder, IconGoal, IconMenu, IconPlus, IconSchedules, IconSearch, IconStats, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
+import { NEW_NOTE_PATH } from "../lib/notes.ts";
+import { IconBack, IconClose, IconDashboard, IconFolder, IconMenu, IconNotes, IconPlus, IconSchedules, IconSearch, IconStats, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
 import { usePageBehind } from "./NavHistory.tsx";
 import { useNewTask } from "./NewTask.tsx";
@@ -24,8 +24,8 @@ const TABS = [
   { to: "/schedules", label: "Schedules", icon: <IconSchedules />, tabIcon: <IconSchedules size={TAB_ICON} /> },
 ] as const;
 
-/** Tab pages by strip title: the tabs, and Goals, which opens from More. */
-const TAB_PAGES = [...TABS, { to: "/goals", label: "Goals", icon: <IconGoal /> }, { to: "/stats", label: "Stats", icon: <IconStats /> }] as const;
+/** Tab pages by strip title: the tabs, and Notes, which opens from More. */
+const TAB_PAGES = [...TABS, { to: "/notes", label: "Notes", icon: <IconNotes /> }, { to: "/stats", label: "Stats", icon: <IconStats /> }] as const;
 
 const STRIP_TITLE = "flex min-w-0 items-center gap-2 text-ui font-semibold";
 
@@ -62,7 +62,7 @@ export function PhoneStrip({ onSearch, onOpenInbox }: { onSearch: () => void; on
   const scope = useScope();
   const navigate = useNavigate();
   const tab = TAB_PAGES.find((t) => t.to === bootNav(pathname)) ?? TABS[0];
-  const create = tab.to === "/goals" ? { label: "New goal", run: () => void navigate(NEW_GOAL_PATH, { replace: true }) }
+  const create = tab.to === "/notes" ? { label: "New note", run: () => void navigate(NEW_NOTE_PATH) }
     : tab.to === "/schedules" ? { label: "New schedule", run: () => newTask(scope.projectId ?? undefined, "repeat") }
     : { label: "New task", run: () => newTask() };
   return (
@@ -149,9 +149,9 @@ const TAB_MARKER = "absolute top-1.5 left-[calc(50%+9px)] size-2";
 /** Bottom tabs: the four lists, then More. `raised` keeps them over the scrim of a sheet that stands on them. */
 export function PhoneTabs({ needsInput, more, onMore, raised }: { needsInput: number; more: boolean; onMore: () => void; raised: boolean }) {
   const alert = useStatusAlert();
-  // Goals and Stats are tab pages opened from More, so More stands for them.
+  // Notes and Stats are tab pages opened from More, so More stands for them.
   const nav = bootNav(useLocation().pathname);
-  const fromMore = nav === "/goals" || nav === "/stats";
+  const fromMore = nav === "/notes" || nav === "/stats";
   return (
     <nav
       {...bootVariant(useBoot(), "strip:tabs")}

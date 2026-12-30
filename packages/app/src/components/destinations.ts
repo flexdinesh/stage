@@ -1,7 +1,7 @@
 // Navigation destinations shared by the shell (components/SettingsMenu.tsx).
 
 import { adminLinks, type AdminLink, type AdminScope } from "../lib/adminAccess.ts";
-import { IconAdmin, IconGoal, IconInstance, IconSettings, IconSnippets, IconStats } from "./icons.tsx";
+import { IconAdmin, IconInstance, IconNotes, IconSettings, IconSnippets, IconStats } from "./icons.tsx";
 import type { IconComponent } from "./ui.tsx";
 
 export interface Destination {
@@ -18,7 +18,7 @@ const SETTINGS_DESTINATIONS: readonly Destination[] = [
 
 /** The phone More sheet leads with these: the bottom tabs have no room for them. */
 export const MORE_DESTINATIONS: readonly Destination[] = [
-  { to: "/goals", label: "Goals", icon: IconGoal },
+  { to: "/notes", label: "Notes", icon: IconNotes },
   { to: "/stats", label: "Stats", icon: IconStats },
 ];
 

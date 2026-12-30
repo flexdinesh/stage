@@ -1,4 +1,4 @@
-// Package refs parses references to stage tasks, trees, schedules, goals, projects,
+// Package refs parses references to stage tasks, trees, schedules, notes, projects,
 // journal entries and sessions: the links the web UI copies (and their
 // markdown form), the desktop's deep links (stage://tasks/12, one scheme per
 // installation identity), "#12" and bare ids. A journal entry is its owner's
@@ -31,13 +31,13 @@ const (
 	KindTree     Kind = "tree"
 	KindSession  Kind = "session"
 	KindSchedule Kind = "schedule"
-	KindGoal     Kind = "goal"
+	KindNote     Kind = "note"
 	KindProject  Kind = "project"
 	KindJournal  Kind = "journal"
 )
 
 // Ref is a parsed reference: TaskID for a task, TreeID for a tree,
-// ScheduleID for a schedule, GoalID for a goal, ProjectID for a project, EntryID and its owner's
+// ScheduleID for a schedule, NoteID for a note, ProjectID for a project, EntryID and its owner's
 // TaskID or TreeID for a journal entry, SessionID (the external session id;
 // ConnectionID 0 when the reference names none) for a session.
 type Ref struct {
@@ -51,19 +51,19 @@ type Ref struct {
 	TaskID       int64
 	TreeID       int64
 	ScheduleID   int64
-	GoalID       int64
+	NoteID       int64
 	ProjectID    int64
 	EntryID      int64
 	SessionID    string
 }
 
-// ErrInvalid: the input names no task, tree, schedule, goal, project, journal entry
+// ErrInvalid: the input names no task, tree, schedule, note, project, journal entry
 // or session.
-var ErrInvalid = errors.New("not a stage task, tree, schedule, goal, project, journal entry or session reference: want a stage link (/tasks/<id>, /trees/<id>, /schedules/<id>, /goals/<id>, /projects/<id>, /tasks/<id>?entry=<id>, /sessions/<id>, stage://tasks/<id>), a harness session link, #<task id> or a session id")
+var ErrInvalid = errors.New("not a stage task, tree, schedule, note, project, journal entry or session reference: want a stage link (/tasks/<id>, /trees/<id>, /schedules/<id>, /notes/<id>, /projects/<id>, /tasks/<id>?entry=<id>, /sessions/<id>, stage://tasks/<id>), a harness session link, #<task id> or a session id")
 
 // ErrQualifier: a stage link's team qualifier is malformed. It is final:
 // callers never fall back to another reading of the input.
-var ErrQualifier = errors.New("malformed team in a stage link: want /t/<team id>/ before the task, tree, schedule, goal, project or session")
+var ErrQualifier = errors.New("malformed team in a stage link: want /t/<team id>/ before the task, tree, schedule, note, project or session")
 
 // mdLink matches a whole markdown link, as "Copy link" produces.
 var mdLink = regexp.MustCompile(`^\[.*\]\((\S+)\)$`)
@@ -130,12 +130,14 @@ func scheduleRef(digits string) (Ref, error) {
 	return Ref{Kind: KindSchedule, ScheduleID: id}, nil
 }
 
-func goalRef(digits string) (Ref, error) {
+// noteRef reads a note's id; notes were goals (ADR 0043), so an old
+// /goals/<id> link is the note with that id.
+func noteRef(digits string) (Ref, error) {
 	id, err := positiveID(digits)
 	if err != nil {
 		return Ref{}, err
 	}
-	return Ref{Kind: KindGoal, GoalID: id}, nil
+	return Ref{Kind: KindNote, NoteID: id}, nil
 }
 
 func projectRef(digits string) (Ref, error) {
@@ -204,9 +206,9 @@ func qualifier(segs []string, k int) (team int64, ok bool, err error) {
 }
 
 // stagePath matches a stage page path ending in tasks/<id>, trees/<id>,
-// schedules/<id>, goals/<id>, projects/<id> or sessions/<id>, optionally qualified by
+// schedules/<id>, notes/<id>, projects/<id> or sessions/<id>, optionally qualified by
 // t/<team id>/ before the kind; any other prefix (a proxy sub-path), query
-// (except a task or tree's entry) and fragment are ignored. Schedule, goal and
+// (except a task or tree's entry) and fragment are ignored. Schedule, note and
 // project paths must be the whole path (after a qualifier), so common
 // foreign links (github.com/orgs/x/projects/3) are not read as stage links.
 func stagePath(u *url.URL) (Ref, error) {
@@ -233,15 +235,15 @@ func stagePath(u *url.URL) (Ref, error) {
 	switch kind {
 	case "tasks", "trees":
 		r, err = ownerRef(kind, id, u)
-	case "schedules", "goals", "projects":
+	case "schedules", "notes", "goals", "projects":
 		if !whole {
 			return Ref{}, ErrInvalid
 		}
 		switch kind {
 		case "schedules":
 			r, err = scheduleRef(id)
-		case "goals":
-			r, err = goalRef(id)
+		case "notes", "goals":
+			r, err = noteRef(id)
 		default:
 			r, err = projectRef(id)
 		}
@@ -258,7 +260,7 @@ func stagePath(u *url.URL) (Ref, error) {
 }
 
 // parseDeepLink reads stage://tasks/<id>, stage://trees/<id>,
-// stage://schedules/<id>, stage://goals/<id>, stage://projects/<id> and stage://sessions/<id>
+// stage://schedules/<id>, stage://notes/<id>, stage://projects/<id> and stage://sessions/<id>
 // (the host is the kind), or the same paths under stage://localhost/.
 func parseDeepLink(s string) (Ref, error) {
 	u, err := url.Parse(s)
@@ -307,8 +309,8 @@ func deepRef(segs []string, u *url.URL) (Ref, error) {
 		return ownerRef(segs[0], segs[1], u)
 	case "schedules":
 		return scheduleRef(segs[1])
-	case "goals":
-		return goalRef(segs[1])
+	case "notes", "goals":
+		return noteRef(segs[1])
 	case "projects":
 		return projectRef(segs[1])
 	case "sessions":

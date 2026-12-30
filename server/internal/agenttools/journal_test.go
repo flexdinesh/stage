@@ -61,11 +61,11 @@ func TestJournalMCPInputs(t *testing.T) {
 		{"read_journal", map[string]any{"taskId": 1, "filterTaskId": 2}},
 		{"read_journal", map[string]any{"treeId": 2, "kind": "wrong"}},
 		{"read_journal", map[string]any{"treeId": 2, "limit": 101}},
-		{"append_note", map[string]any{"treeId": 2, "text": "note"}},
-		{"append_note", map[string]any{"treeId": 2, "text": "note", "requestId": ""}},
-		{"append_note", map[string]any{"taskId": 1, "treeId": 2, "text": "note", "requestId": "key"}},
-		{"append_note", map[string]any{"treeId": 2, "text": strings.Repeat("x", 16*1024+1), "requestId": "key"}},
-		{"append_note", map[string]any{"treeId": 2, "text": " ", "requestId": "key"}},
+		{"append_journal", map[string]any{"treeId": 2, "text": "note"}},
+		{"append_journal", map[string]any{"treeId": 2, "text": "note", "requestId": ""}},
+		{"append_journal", map[string]any{"taskId": 1, "treeId": 2, "text": "note", "requestId": "key"}},
+		{"append_journal", map[string]any{"treeId": 2, "text": strings.Repeat("x", 16*1024+1), "requestId": "key"}},
+		{"append_journal", map[string]any{"treeId": 2, "text": " ", "requestId": "key"}},
 	} {
 		if msg := call(t, cs, tc.tool, tc.args, nil); msg == "" {
 			t.Fatalf("%s accepted invalid input", tc.tool)
@@ -76,7 +76,7 @@ func TestJournalMCPInputs(t *testing.T) {
 	}
 	mustCall(t, cs, "read_journal", map[string]any{"treeId": 2, "filterTaskId": 3, "kind": "all"}, nil)
 	var entry db.JournalEntry
-	mustCall(t, cs, "append_note", map[string]any{
+	mustCall(t, cs, "append_journal", map[string]any{
 		"treeId": 2, "text": "decision", "requestId": "key", "sourceTaskId": 3, "callerSession": map[string]any{"connectionId": 1, "externalSessionId": "override"},
 	}, &entry)
 	if entry.ID != 9 || entry.SourceSession == nil || entry.SourceSession.ExternalSessionID != "override" {
@@ -132,8 +132,8 @@ func TestJournalLifecycleMCP(t *testing.T) {
 	}
 	args := map[string]any{"taskId": task.ID, "text": strings.Repeat("界", 700), "requestId": "retry", "category": "finding"}
 	var first, retry db.JournalEntry
-	mustCall(t, cs, "append_note", args, &first)
-	mustCall(t, cs, "append_note", args, &retry)
+	mustCall(t, cs, "append_journal", args, &first)
+	mustCall(t, cs, "append_journal", args, &retry)
 	if first.ID != retry.ID {
 		t.Fatalf("retry duplicated: %d != %d", first.ID, retry.ID)
 	}
@@ -146,7 +146,7 @@ func TestJournalLifecycleMCP(t *testing.T) {
 		t.Fatalf("full entry %+v", retry)
 	}
 	args["text"] = "changed"
-	if msg := call(t, cs, "append_note", args, nil); !strings.Contains(msg, "409") {
+	if msg := call(t, cs, "append_journal", args, nil); !strings.Contains(msg, "409") {
 		t.Fatalf("changed retry: %q", msg)
 	}
 }
@@ -168,7 +168,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 		t.Fatalf("first tree context %+v", contextOut)
 	}
 	var entry db.JournalEntry
-	mustCall(t, cs, "append_note", map[string]any{
+	mustCall(t, cs, "append_journal", map[string]any{
 		"treeId": first.ID, "sourceTaskId": mine.Task.ID, "requestId": "tree-first", "text": "conclusion",
 	}, &entry)
 	if entry.TreeID == nil || *entry.TreeID != first.ID || entry.TaskID != nil ||
@@ -184,7 +184,7 @@ func TestContextTracksCurrentTreeAndNoteSource(t *testing.T) {
 	if contextOut.TreeID == nil || *contextOut.TreeID != second.ID || contextOut.TreeTitle == nil || *contextOut.TreeTitle != "Second" {
 		t.Fatalf("moved tree context %+v", contextOut)
 	}
-	if msg := call(t, cs, "append_note", map[string]any{
+	if msg := call(t, cs, "append_journal", map[string]any{
 		"treeId": first.ID, "sourceTaskId": mine.Task.ID, "requestId": "stale-membership", "text": "stale",
 	}, nil); !strings.Contains(msg, "409") {
 		t.Fatalf("stale tree source: %q", msg)

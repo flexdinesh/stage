@@ -8,9 +8,9 @@ import { canReadAttempt, sessionRefPath } from "../lib/liveAccess.ts";
 import { keys } from "../api/queries.ts";
 import type { TaskStatus, TreeStatus } from "../api/types.ts";
 import {
-  goalUrl,
   inLinkTeam,
   journalEntryUrl,
+  noteUrl,
   parseStageRef,
   projectUrl,
   scheduleUrl,
@@ -28,21 +28,21 @@ import { IconChainLink, IconCheck } from "./icons.tsx";
 import { statusChipView, taskStateLabel, taskStateTone } from "./StateBadge.tsx";
 import { ExternalLink, IconButton, Marker, Meta, PhoneMenuItem, copyStatusText, cx, linkClass, useCopy, type ChipTone } from "./ui.tsx";
 
-/** What a copied link points at: a task, tree, schedule, goal, project or journal entry. */
+/** What a copied link points at: a task, tree, schedule, note, project or journal entry. */
 export type LinkSubject =
-  | { kind: "task" | "tree" | "schedule" | "goal" | "project"; id: number }
+  | { kind: "task" | "tree" | "schedule" | "note" | "project"; id: number }
   | { kind: "journal"; owner: "task" | "tree"; ownerId: number; entryId: number };
 
 export function subjectLinks(s: LinkSubject, link: StageLink): { url: string; name: string } {
   switch (s.kind) {
     case "journal":
-      return { url: journalEntryUrl(link, s.owner, s.ownerId, s.entryId), name: `note #${s.entryId}` };
+      return { url: journalEntryUrl(link, s.owner, s.ownerId, s.entryId), name: `journal entry #${s.entryId}` };
     case "tree":
       return { url: treeUrl(link, s.id), name: `tree #${s.id}` };
     case "schedule":
       return { url: scheduleUrl(link, s.id), name: `schedule #${s.id}` };
-    case "goal":
-      return { url: goalUrl(link, s.id), name: `goal #${s.id}` };
+    case "note":
+      return { url: noteUrl(link, s.id), name: `note #${s.id}` };
     case "project":
       return { url: projectUrl(link, s.id), name: `project #${s.id}` };
     case "task":
@@ -138,7 +138,7 @@ function useResolved(ref: StageRef, here = true): { data: Resolved | null; faile
   const taskId = inTeam && ref.kind === "task" ? ref.id : 0;
   const treeId = inTeam && ref.kind === "tree" ? ref.id : 0;
   const scheduleId = inTeam && ref.kind === "schedule" ? ref.id : 0;
-  const goalId = inTeam && ref.kind === "goal" ? ref.id : 0;
+  const noteId = inTeam && ref.kind === "note" ? ref.id : 0;
   const projectId = inTeam && ref.kind === "project" ? ref.id : 0;
   // Same keys as the page hooks, so a chip and its page share one cache entry.
   const task = useQuery({
@@ -156,7 +156,7 @@ function useResolved(ref: StageRef, here = true): { data: Resolved | null; faile
     refetchInterval: 30_000,
     retry: false,
   });
-  const goal = useQuery({ queryKey: [...keys.goals, goalId], queryFn: () => api.goal(goalId), enabled: goalId !== 0, refetchInterval: 30_000, retry: false });
+  const note = useQuery({ queryKey: [...keys.notes, noteId], queryFn: () => api.note(noteId), enabled: noteId !== 0, refetchInterval: 30_000, retry: false });
   const project = useQuery({
     queryKey: [...keys.projects, "group", projectId],
     queryFn: ({ signal }) => api.projectGroup(projectId, signal),
@@ -194,12 +194,12 @@ function useResolved(ref: StageRef, here = true): { data: Resolved | null; faile
         failed: schedule.isError,
       };
     }
-    case "goal": {
-      const d = goal.data;
-      const done = d?.doneAt != null;
+    case "note": {
+      const d = note.data;
+      const archived = d?.archivedAt != null;
       return {
-        data: d === undefined ? null : { name: `Goal #${d.id}`, tag: `#${d.id}`, title: d.title, state: done ? "goal done" : "goal", tone: done ? "ok" : "plain", href: `/goals/${d.id}` },
-        failed: goal.isError,
+        data: d === undefined ? null : { name: `Note #${d.id}`, tag: `#${d.id}`, title: d.title, state: archived ? "note archived" : "note", tone: archived ? "idle" : "plain", href: `/notes/${d.id}` },
+        failed: note.isError,
       };
     }
     case "project": {
@@ -213,7 +213,7 @@ function useResolved(ref: StageRef, here = true): { data: Resolved | null; faile
     case "journal":
       // Not fetched: the entry's owner page shows and anchors it.
       return {
-        data: { name: `Note #${ref.entryId}`, tag: `note #${ref.entryId}`, title: `on ${ref.owner} #${ref.ownerId}`, state: "note", tone: "plain", href: `/${ref.owner}s/${ref.ownerId}?entry=${ref.entryId}#journal-${ref.entryId}` },
+        data: { name: `Journal entry #${ref.entryId}`, tag: `entry #${ref.entryId}`, title: `on ${ref.owner} #${ref.ownerId}`, state: "journal entry", tone: "plain", href: `/${ref.owner}s/${ref.ownerId}?entry=${ref.entryId}#journal-${ref.entryId}` },
         failed: false,
       };
     case "session": {
@@ -240,7 +240,7 @@ function useResolved(ref: StageRef, here = true): { data: Resolved | null; faile
   }
 }
 
-/** A stage link as a live chip: mono #id (or "session", "note #45"), title, square state marker; opens in stage. */
+/** A stage link as a live chip: mono #id (or "session", "entry #45"), title, square state marker; opens in stage. */
 export function RefChip({ stageRef, text, href }: { stageRef: StageRef; text: string; href: string }) {
   const { data } = useResolved(stageRef, useLinkHome({ ref: stageRef, href }).here);
   if (data === null) {

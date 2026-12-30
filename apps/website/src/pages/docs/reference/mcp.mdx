@@ -26,7 +26,7 @@ For shared Stage, use `--credential-file` with stdio registration or store a bea
 
 The default **full** profile has every tool.
 
-Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_journal`, `read_journal`, `get_journal_entry`, `list_notes`, `get_note`, `create_note`, `edit_note`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
 
 ### Caller identity
 
@@ -53,7 +53,7 @@ Stdio can detect a session from the harness environment. Clients can pass `calle
 | Report progress or return a claim | `report_task`, `release_task` |
 | Record the pull request, branch and links | `set_work_details` |
 | Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
-| Read and write journal entries | `read_journal`, `get_journal_entry`, `append_note` |
+| Read and write journal entries | `read_journal`, `get_journal_entry`, `append_journal` |
 
 Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
 
@@ -87,18 +87,18 @@ Set `runBy` to `stage` or `agent` on the tree. Each member follows that choice. 
 | Save, edit or pause | `create_schedule`, `update_schedule` |
 | Run once or remove | `run_schedule`, `delete_schedule` |
 
-## Goals
+## Notes
 
-A goal is something you want done and tick by hand. Agents never pick one up as work.
+A note is markdown for you, with an optional project and task. Agents write one for the steps only you can do, and never pick one up as work.
 
 | Action | Tools |
 |---|---|
-| Find or inspect | `list_goals`, `get_goal` |
-| Create, edit, tick or reopen | `create_goal`, `update_goal` |
-| Change its checklist | `add_goal_items`, `update_goal_item`, `delete_goal_item` |
-| Remove | `delete_goal` |
+| Find or read | `list_notes`, `get_note` |
+| Write or change | `create_note`, `edit_note` |
+| Tick boxes by number | `tick_note_items` |
+| Put away, restore or remove | `archive_note`, `delete_note` |
 
-An agent cannot undo what a person ticked.
+Open boxes on a task’s note show on the task and the Dashboard. They never stop the task from completing.
 
 ## Projects and connections
 

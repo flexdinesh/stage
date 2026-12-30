@@ -158,8 +158,9 @@ func TestDeepLink(t *testing.T) {
 		"stage-dev://schedules/7":                                "/schedules/7",
 		"stage-dev://schedules/7?entry=4":                        "/schedules/7",
 		"stage-dev://schedules/x":                                "",
-		"stage-dev://goals/3":                                    "/goals/3",
-		"stage-dev://goals/0":                                    "",
+		"stage-dev://notes/3":                                    "/notes/3",
+		"stage-dev://notes/0":                                    "",
+		"stage-dev://goals/3":                                    "/notes/3",
 		"stage-dev://tasks/12?entry=45#journal":                  "/tasks/12?entry=45",
 		"stage-dev://trees/4?view=notes&entry=5":                 "/trees/4?entry=5",
 		"stage-dev://tasks/12?entry=0":                           "/tasks/12",
@@ -191,8 +192,8 @@ func TestDeepLink(t *testing.T) {
 		// A link names its server and may carry a browser's one-time code.
 		"stage-dev://tasks/12?server=inst-1&url=https%3A%2F%2Fstage.example":    "/tasks/12",
 		"stage-dev://tasks/12?entry=4&open=ABCDEFGHIJKLMNOPQRSTUVWXYZ&server=i": "/tasks/12?entry=4&open=ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-		"stage-dev://goals/3?open=ABCDEFGHIJKLMNOPQRSTUVWXYZ":                   "/goals/3?open=ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-		"stage-dev://goals/3?open=a%26b":                                        "/goals/3",
+		"stage-dev://notes/3?open=ABCDEFGHIJKLMNOPQRSTUVWXYZ":                   "/notes/3?open=ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+		"stage-dev://notes/3?open=a%26b":                                        "/notes/3",
 		// Another Stage app's link opens here only when it names its server.
 		"stage://tasks/12?server=inst-1": "/tasks/12",
 		"stage://tasks/12?server=":       "",

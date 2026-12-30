@@ -7,7 +7,7 @@ import { isScopedPath } from "../lib/scope.ts";
 import { useAccountOnly, useActiveTeam } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconBack, IconCog, IconDashboard, IconGoal, IconPlus, IconSearch, IconSchedules, IconStats, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconCog, IconDashboard, IconNotes, IconPlus, IconSearch, IconSchedules, IconStats, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider } from "./NavHistory.tsx";
@@ -208,7 +208,7 @@ function Shell() {
         </div>
         <nav aria-label="Main" className="flex shrink-0 flex-col px-2 pt-3">
           <SideLink to="/" icon={<IconDashboard />} label="Dashboard" count={<LoadCount load={dashboardLoad} />} />
-          <SideLink to="/goals" icon={<IconGoal />} label="Goals" />
+          <SideLink to="/notes" icon={<IconNotes />} label="Notes" />
           <SideLink to="/tasks" icon={<IconTaskKind />} label="Tasks" />
           <SideLink to="/trees" icon={<IconTree />} label="Trees" />
           <SideLink to="/schedules" icon={<IconSchedules />} label="Schedules" />

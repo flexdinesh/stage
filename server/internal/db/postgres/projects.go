@@ -35,7 +35,7 @@ const projectCols = `id,title,archived_at,created_at,updated_at,icon_key,icon_in
  FROM project_aliases a WHERE a.project_id=projects.id),'[]'::jsonb),
  COALESCE((SELECT team_id FROM project_scopes WHERE project_id=projects.id),0),catalog_group,
  (EXISTS (SELECT 1 FROM tasks WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM schedules WHERE project_id=projects.id)
- OR EXISTS (SELECT 1 FROM snippets WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM goals WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM team_snippets WHERE project_id=projects.id))`
+ OR EXISTS (SELECT 1 FROM snippets WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM notes WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM team_snippets WHERE project_id=projects.id))`
 
 func scanProject(row rowScanner) (store.Project, error) {
 	var p store.Project
@@ -82,7 +82,7 @@ func (r projects) List(ctx context.Context, archive store.ProjectArchive, includ
  OR EXISTS (SELECT 1 FROM project_bindings WHERE project_id=projects.id AND active)
  OR EXISTS (SELECT 1 FROM tasks WHERE project_id=projects.id)
  OR EXISTS (SELECT 1 FROM schedules WHERE project_id=projects.id)
- OR EXISTS (SELECT 1 FROM snippets WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM goals WHERE project_id=projects.id))`
+ OR EXISTS (SELECT 1 FROM snippets WHERE project_id=projects.id) OR EXISTS (SELECT 1 FROM notes WHERE project_id=projects.id))`
 	}
 	switch archive {
 	case store.ProjectsArchived:

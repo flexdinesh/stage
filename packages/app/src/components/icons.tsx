@@ -18,7 +18,6 @@ import {
   EllipsisIcon,
   FileCodeIcon,
   FileTextIcon,
-  FlagIcon,
   FolderIcon,
   FunnelIcon,
   GitMergeIcon,
@@ -37,6 +36,7 @@ import {
   NetworkIcon,
   PauseIcon,
   PencilIcon,
+  PinIcon,
   PlayIcon,
   PlugIcon,
   PlusIcon,
@@ -96,8 +96,8 @@ export const IconCommand = sharp(TerminalIcon);
 export const IconTool = sharp(WrenchIcon);
 /** Schedules view: a calendar with a clock. */
 export const IconSchedules = sharp(CalendarClockIcon);
-/** Goals view. */
-export const IconGoal = sharp(FlagIcon);
+/** Notes view. */
+export const IconNotes = sharp(FileTextIcon);
 export const IconStats = sharp(ChartNoAxesColumnIcon);
 export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
@@ -266,6 +266,7 @@ export const IconPlug = sharp(PlugIcon);
 export const IconClock = sharp(ClockIcon, 12);
 /** Pause and resume a schedule. */
 export const IconPause = sharp(PauseIcon);
+export const IconPin = sharp(PinIcon);
 export const IconPlay = sharp(PlayIcon);
 /** Recurring schedule. */
 export const IconRepeat = sharp(RepeatIcon, 12);

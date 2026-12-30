@@ -101,7 +101,7 @@ export function reporterText(r: Reporter): { text: string; href: string | null }
 }
 
 /**
- * An open claim with no note or report since `staleAt` (STAGE_CLAIM_STALE_AFTER, default 2h). Read live against `now`
+ * An open claim with no journal entry or report since `staleAt` (STAGE_CLAIM_STALE_AFTER, default 2h). Read live against `now`
  * so a row turns stale without a refetch. Stage never releases it: a person or agent decides.
  */
 export function isStaleClaim(run: Pick<AgentRun, "active" | "staleAt"> | null, now: number = Date.now()): boolean {
@@ -111,7 +111,7 @@ export function isStaleClaim(run: Pick<AgentRun, "active" | "staleAt"> | null, n
 /** Release's tooltip: what it does, and for a stale claim why it may be time. */
 export function releaseTitle(t: Pick<Task, "agentRun">, now: number = Date.now()): string {
   return isStaleClaim(t.agentRun, now)
-    ? "No note or report for a while: Stage never releases a claim on its own. Release ends the claim and returns it to backlog"
+    ? "No journal entry or report for a while: Stage never releases a claim on its own. Release ends the claim and returns it to backlog"
     : "Hand it back: ends the claim and returns it to backlog";
 }
 

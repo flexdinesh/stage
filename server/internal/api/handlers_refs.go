@@ -17,7 +17,7 @@ import (
 // refJSON is GET /api/refs/resolve: what a pasted reference names. A task's
 // session is null before launch; a session's taskId is the task that owns it
 // (null for sessions started outside stage). A tree carries only treeId, a
-// schedule scheduleId, a goal goalId, a project its canonical projectId (an alias resolves
+// schedule scheduleId, a note noteId, a project its canonical projectId (an alias resolves
 // to the project it was merged into), and a journal entry entryId with its
 // owner's taskId or treeId.
 type refJSON struct {
@@ -30,7 +30,7 @@ type refJSON struct {
 	Attempt      *int            `json:"attempt,omitempty"`
 	TreeID       *int64          `json:"treeId,omitempty"`
 	ScheduleID   *int64          `json:"scheduleId,omitempty"`
-	GoalID       *int64          `json:"goalId,omitempty"`
+	NoteID       *int64          `json:"noteId,omitempty"`
 	ProjectID    *int64          `json:"projectId,omitempty"`
 	EntryID      *int64          `json:"entryId,omitempty"`
 	// Readable: on Teams v1, whether the caller may read a resolved
@@ -135,12 +135,12 @@ func (s *server) resolveRef(w http.ResponseWriter, r *http.Request) error {
 			return notFoundAs(err, fmt.Sprintf("schedule %d not found", ref.ScheduleID))
 		}
 		out.ScheduleID = &sc.ID
-	case refs.KindGoal:
-		g, err := s.Store.GetGoal(ctx, ref.GoalID)
+	case refs.KindNote:
+		n, err := s.Store.GetNote(ctx, ref.NoteID)
 		if err != nil {
-			return notFoundAs(err, fmt.Sprintf("goal %d not found", ref.GoalID))
+			return notFoundAs(err, fmt.Sprintf("note %d not found", ref.NoteID))
 		}
-		out.GoalID = &g.ID
+		out.NoteID = &n.ID
 	case refs.KindProject:
 		id, err := s.projectID(ctx, ref.ProjectID)
 		if err != nil {

@@ -31,7 +31,7 @@ func caseProjectMerge(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	task, schedule, snippet := createProjectContents(t, s, ctx, from.ID, from.Bindings[0].ID)
-	goal := mustGoal(t, s, ctx, db.NewGoal{Title: "Goal", ProjectID: &from.ID})
+	note := mustNote(t, s, ctx, db.NewNote{Title: "Note", ProjectID: &from.ID})
 
 	var inactive int64
 	if err := engine.Write(ctx, func(tx store.Tx) error {
@@ -58,7 +58,7 @@ func caseProjectMerge(t *testing.T, open Factory) {
 	}
 
 	preview, err := s.MergeProjects(ctx, into.ID, from.ID, false)
-	wantMoves := db.MergeMoves{Tasks: 1, Schedules: 1, Snippets: 1, Goals: 1, Workspaces: 1}
+	wantMoves := db.MergeMoves{Tasks: 1, Schedules: 1, Snippets: 1, Notes: 1, Workspaces: 1}
 	if err != nil || !preview.Preview || preview.Project.ID != into.ID || preview.From.ID != from.ID ||
 		preview.Moves != wantMoves || preview.Blocked != nil || preview.PreviewToken == "" {
 		t.Fatalf("preview %+v, %v", preview, err)
@@ -109,13 +109,13 @@ func caseProjectMerge(t *testing.T, open Factory) {
 		t.Fatal(err)
 	}
 	assertProjectContents(t, s, ctx, task, schedule, snippet, final.ID, from.Bindings[0].ID)
-	if g, err := s.GetGoal(ctx, goal.ID); err != nil || g.ProjectID == nil || *g.ProjectID != final.ID {
-		t.Fatalf("goal project %+v, %v", g, err)
+	if n, err := s.GetNote(ctx, note.ID); err != nil || n.ProjectID == nil || *n.ProjectID != final.ID {
+		t.Fatalf("note project %+v, %v", n, err)
 	}
 	assertMergeDismissals(t, engine, ctx, [][2]int64{{final.ID, separate.ID}})
 	events, err := s.ProjectEvents(ctx, from.ID)
 	if err != nil || len(events) != 3 || events[0].ProjectID != final.ID || events[0].Type != "project_merged" ||
-		events[1].Text != fmt.Sprintf("Merged #%d source: 1 tasks, 1 schedules, 1 snippets, 1 goals, 1 workspaces.", from.ID) ||
+		events[1].Text != fmt.Sprintf("Merged #%d source: 1 tasks, 1 schedules, 1 snippets, 1 notes, 1 workspaces.", from.ID) ||
 		events[2].Type != "workspace_moved" || events[2].Text != "Previously moved." {
 		t.Fatalf("events %+v, %v", events, err)
 	}

@@ -4,7 +4,7 @@ import { useHarnesses, useMachines, useProjectGroups, useProjects, useTasks, use
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
 import { duplicateHintText, sidebarProjectFacts, type DuplicateHint, type MachineNames } from "../lib/projectGroups.ts";
-import { EMPTY_LOAD, LIVE_STATES, isScopedPath, projectLoads, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
+import { EMPTY_LOAD, LIVE_STATES, projectLoads, scopedHome, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
 import { ProjectMachineLine } from "./DuplicateHint.tsx";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
@@ -268,7 +268,8 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
 
   const pick = (id: number | null) => {
     scope.setProjectId(id);
-    if (!isScopedPath(location.pathname)) void navigate("/");
+    const home = scopedHome(location.pathname);
+    if (home !== null) void navigate(home);
     onPick?.();
   };
   const order = useHarnessOrder();

@@ -48,6 +48,6 @@ func (r connections) Lock(ctx context.Context, id int64) error {
 	return lockRows(ctx, r.runner, "harness_connections", []int64{id})
 }
 
-func (r goals) Lock(ctx context.Context, id int64) error {
-	return lockRows(ctx, r.runner, "goals", []int64{id})
+func (r notes) Lock(ctx context.Context, id int64) error {
+	return lockRows(ctx, r.runner, "notes", []int64{id})
 }

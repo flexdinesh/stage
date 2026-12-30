@@ -14,7 +14,7 @@ type resolved struct {
 	TaskID     *int64      `json:"taskId"`
 	TreeID     *int64      `json:"treeId"`
 	ScheduleID *int64      `json:"scheduleId"`
-	GoalID     *int64      `json:"goalId"`
+	NoteID     *int64      `json:"noteId"`
 	ProjectID  *int64      `json:"projectId"`
 	EntryID    *int64      `json:"entryId"`
 	Session    *sessionRef `json:"session"`

@@ -409,8 +409,8 @@ func TestRouteTeamClassification(t *testing.T) {
 			"GET /api/connections/{connectionId}/workspaces", "POST /api/connections/{connectionId}/workspaces",
 			"GET /api/connections/{connectionId}/directories",
 			"GET /api/snippets", "POST /api/snippets", "GET /api/snippets/{id}", "PATCH /api/snippets/{id}", "DELETE /api/snippets/{id}",
-			// Goals (ADR 0037).
-			"GET /api/goals", "POST /api/goals", "GET /api/goals/{id}", "PATCH /api/goals/{id}", "DELETE /api/goals/{id}", "POST /api/goals/{id}/items", "PATCH /api/goals/{id}/items/{itemId}", "DELETE /api/goals/{id}/items/{itemId}",
+			// Notes (ADR 0043).
+			"GET /api/notes", "POST /api/notes", "GET /api/notes/{id}", "PATCH /api/notes/{id}", "DELETE /api/notes/{id}", "POST /api/notes/{id}/tick",
 			"GET /api/stats", "GET /api/stats/pull-requests",
 			"GET /api/preferences", "PUT /api/preferences/default-connection",
 			// Worker registrations and harness setup (#894).

@@ -12,7 +12,7 @@ const THEME_OPTIONS = THEMES.map((theme) => ({ value: theme, label: theme }));
 /**
  * The settings menu's content, shared by the sidebar popover and the phone More sheet: the settings links (Settings,
  * Snippets, then Team and Instance Admin, or Admin, for those who administer), the live Status section and the Theme
- * control. `touch` sizes it for the phone and leads with Goals, which the sidebar already has.
+ * control. `touch` sizes it for the phone and leads with Notes, which the sidebar already has.
  */
 function SettingsMenuBody({ status: { row, details }, touch = false, onPick }: { status: ReturnType<typeof useStatus>; touch?: boolean; onPick: () => void }) {
   const { theme, setTheme } = useTheme();

@@ -24,7 +24,7 @@ type MergeMoves struct {
 	Tasks      int `json:"tasks"`
 	Schedules  int `json:"schedules"`
 	Snippets   int `json:"snippets"`
-	Goals      int `json:"goals"`
+	Notes      int `json:"notes"`
 	Workspaces int `json:"workspaces"`
 }
 
@@ -124,8 +124,8 @@ func (s *Store) MergeProjects(ctx context.Context, into, from int64, confirm boo
 			return MergeResult{}, err
 		}
 		m := result.Moves
-		text := fmt.Sprintf("Merged #%d %s: %d tasks, %d schedules, %d snippets, %d goals, %d workspaces.",
-			src, result.From.Title, m.Tasks, m.Schedules, m.Snippets, m.Goals, m.Workspaces)
+		text := fmt.Sprintf("Merged #%d %s: %d tasks, %d schedules, %d snippets, %d notes, %d workspaces.",
+			src, result.From.Title, m.Tasks, m.Schedules, m.Snippets, m.Notes, m.Workspaces)
 		if err := pr.AddProjectEvent(ctx, dst, "project_merged", text, by, WorkAttribution(ctx)); err != nil {
 			return MergeResult{}, err
 		}
@@ -188,8 +188,8 @@ func previewMerge(ctx context.Context, pr store.Projects, into, from int64) (Mer
 			result.Moves.Schedules++
 		case "snippet":
 			result.Moves.Snippets++
-		case "goal":
-			result.Moves.Goals++
+		case "note":
+			result.Moves.Notes++
 		}
 	}
 	for _, w := range rows.Workspaces {

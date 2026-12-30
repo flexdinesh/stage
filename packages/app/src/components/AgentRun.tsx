@@ -112,7 +112,7 @@ export function AgentRunLine({ task, className }: { task: Pick<Task, "agentRun">
   const stale = isStaleClaim(run, now);
   const claimed = `Claimed by ${actorLabel(run.actor)} ${dateTime(run.claimedAt)}. Stage launches and watches no session for it.`;
   const who = `${agentRunWho(run)} · ${agentRunReported(run, now)}.`;
-  const title = stale ? `${who} ${claimed} No note or report since ${dateTime(run.reportedAt)}; Stage never releases it on its own.` : `${who} ${claimed}`;
+  const title = stale ? `${who} ${claimed} No journal entry or report since ${dateTime(run.reportedAt)}; Stage never releases it on its own.` : `${who} ${claimed}`;
   const parts = agentRunParts(run);
   return (
     <span className={cx("flex min-w-0 flex-col gap-0.5 font-mono text-meta text-muted", className)}>

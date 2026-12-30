@@ -258,15 +258,13 @@ var convertedRoutes = map[string]bool{
 	"GET /api/snippets/{id}":                          true,
 	"PATCH /api/snippets/{id}":                        true,
 	"DELETE /api/snippets/{id}":                       true,
-	// Goals (ADR 0037).
-	"GET /api/goals":                          true,
-	"POST /api/goals":                         true,
-	"GET /api/goals/{id}":                     true,
-	"PATCH /api/goals/{id}":                   true,
-	"DELETE /api/goals/{id}":                  true,
-	"POST /api/goals/{id}/items":              true,
-	"PATCH /api/goals/{id}/items/{itemId}":    true,
-	"DELETE /api/goals/{id}/items/{itemId}":   true,
+	// Notes (ADR 0043).
+	"GET /api/notes":                          true,
+	"POST /api/notes":                         true,
+	"GET /api/notes/{id}":                     true,
+	"PATCH /api/notes/{id}":                   true,
+	"DELETE /api/notes/{id}":                  true,
+	"POST /api/notes/{id}/tick":               true,
 	"GET /api/stats":                          true,
 	"GET /api/stats/pull-requests":            true,
 	"GET /api/preferences":                    true,
@@ -329,14 +327,14 @@ var convertedRoutes = map[string]bool{
 }
 
 // workRouteKind is the work a route's {id} names (tasks, trees, schedules,
-// goals), "" for other routes.
+// notes), "" for other routes.
 func workRouteKind(pattern string) db.WorkKind {
 	_, path, _ := strings.Cut(pattern, " ")
 	for prefix, kind := range map[string]db.WorkKind{
 		"/api/tasks/{id}":     db.WorkTask,
 		"/api/trees/{id}":     db.WorkTree,
 		"/api/schedules/{id}": db.WorkSchedule,
-		"/api/goals/{id}":     db.WorkGoal,
+		"/api/notes/{id}":     db.WorkNote,
 	} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return kind
@@ -638,14 +636,12 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	agent("PATCH /api/snippets/{id}", s.updateSnippet)
 	agent("DELETE /api/snippets/{id}", s.deleteSnippet)
 
-	agent("GET /api/goals", s.listGoals)
-	agent("POST /api/goals", s.createGoal)
-	agent("GET /api/goals/{id}", s.getGoal)
-	agent("PATCH /api/goals/{id}", s.updateGoal)
-	agent("DELETE /api/goals/{id}", s.deleteGoal)
-	agent("POST /api/goals/{id}/items", s.addGoalItems)
-	agent("PATCH /api/goals/{id}/items/{itemId}", s.updateGoalItem)
-	agent("DELETE /api/goals/{id}/items/{itemId}", s.deleteGoalItem)
+	agent("GET /api/notes", s.listNotes)
+	agent("POST /api/notes", s.createNote)
+	agent("GET /api/notes/{id}", s.getNote)
+	agent("PATCH /api/notes/{id}", s.updateNote)
+	agent("DELETE /api/notes/{id}", s.deleteNote)
+	agent("POST /api/notes/{id}/tick", s.tickNote)
 
 	agent("GET /api/stats", s.getStats)
 	agent("GET /api/stats/pull-requests", s.listStatsPullRequests)

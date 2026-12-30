@@ -592,8 +592,8 @@ func printRef(w io.Writer, r agenttools.RefOut) {
 		printTree(w, *r.Tree)
 	case r.Schedule != nil:
 		printScheduleDetail(w, *r.Schedule)
-	case r.Goal != nil:
-		printGoal(w, *r.Goal)
+	case r.Note != nil:
+		printNote(w, *r.Note)
 	case r.Project != nil:
 		fmt.Fprintf(w, "project %d  %s\n", r.Project.ID, r.Project.Title)
 	case r.Entry != nil:

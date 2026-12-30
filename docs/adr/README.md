@@ -42,9 +42,10 @@ A bare `#NNN` in the docs, code comments and these records is a maintainer's Sta
 - [0034](0034-unattended-workers.md): Unattended workers
 - [0035](0035-worker-installation.md): Separate Stage and Stage Worker installations
 - [0036](0036-native-tooling.md): Native development and local release builds
-- [0037](0037-goals.md): Goals
+- [0037](0037-goals.md): Goals (superseded by 0043)
 - [0038](0038-machine-load.md): Machine load
 - [0039](0039-work-details.md): Work details
 - [0040](0040-auto-machine.md): Auto machine and capacity
 - [0041](0041-events-commands-and-many-servers.md): Events, machine commands and many servers
 - [0042](0042-pause-and-resume.md): Pause and resume
+- [0043](0043-notes.md): Notes

@@ -58,7 +58,7 @@ func caseCloseTaskAndReopen(t *testing.T, open Factory) {
 	// A closed task refuses runs and edits, naming who closed it and why.
 	_, err = s.TransitionTask(ctx, db.Transition{TaskID: a.ID, To: db.StateLaunching, BeginAttempt: true})
 	wantConflict(t, err, `Task #1 was closed by a person on `)
-	wantConflict(t, err, `: "duplicate of #9". It accepts no changes; notes are kept.`)
+	wantConflict(t, err, `: "duplicate of #9". It accepts no changes; its journal is kept.`)
 	_, err = s.UpdateTask(ctx, a.ID, db.TaskPatch{Title: db.Optional[string]{Set: true, V: "renamed"}})
 	wantConflict(t, err, "accepts no changes")
 	// Either outcome moves a task from the open list to the finished one.

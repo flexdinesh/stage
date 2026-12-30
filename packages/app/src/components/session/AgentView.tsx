@@ -129,7 +129,7 @@ function AgentMessageComposer({ task }: { task: Pick<TaskDetail, "id" | "state">
         <div className="flex flex-wrap items-center gap-2.5">
           <div id={hintId} className="min-w-40 flex-1 text-small text-muted" aria-live="polite">
             {long ? <InlineError inline>Message exceeds 16 KiB.</InlineError> : null}
-            {block === null ? <p>Saved to the task's notes for the agent.</p> : <p>{block}</p>}
+            {block === null ? <p>Saved to the task's journal for the agent.</p> : <p>{block}</p>}
             {block === null ? <p className="font-mono text-meta max-md:hidden"><Kbd>Ctrl / ⌘ Enter</Kbd> · Send</p> : null}
           </div>
           <Button type="submit" variant="primary" busy={append.isPending} disabled={!ready} className="max-sm:w-full">
@@ -142,13 +142,13 @@ function AgentMessageComposer({ task }: { task: Pick<TaskDetail, "id" | "state">
   );
 }
 
-/** The claim's timeline: the agent's notes, its questions (with their answers or status) and people's messages, oldest first. */
+/** The claim's timeline: the agent's journal entries, its questions (with their answers or status) and people's messages, oldest first. */
 export function ConversationPanel({ task }: { task: Pick<TaskDetail, "agentInbox"> }) {
   const items = conversation(task.agentInbox);
   return (
     <Panel title="Timeline" meta={items.length === 0 ? undefined : <span className="tabular">{items.length}</span>} flush>
       {items.length === 0 ? (
-        <EmptyState inset>No notes yet. The agent's progress notes, its questions and your messages land here.</EmptyState>
+        <EmptyState inset>Nothing yet. The agent's progress, its questions and your messages land here.</EmptyState>
       ) : (
         <RowList label="Timeline">
           {items.map((item) => (

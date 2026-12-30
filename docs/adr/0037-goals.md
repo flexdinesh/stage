@@ -1,6 +1,7 @@
 # ADR 0037. Goals
 
-Accepted on 2026-12-27.
+Accepted on 2026-12-27. Superseded by [ADR 0043](0043-notes.md): goals became
+notes.
 
 ## Context
 

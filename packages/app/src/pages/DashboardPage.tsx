@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useProjects, useSchedules, useHarnesses, useTasks, useTrees } from "../api/queries.ts";
+import { useNotes, useProjects, useSchedules, useHarnesses, useTasks, useTrees } from "../api/queries.ts";
 import type { Task } from "../api/types.ts";
 import { IconCheck } from "../components/icons.tsx";
 import { OverloadNotices } from "../components/MachineLoad.tsx";
 import { MachineText } from "../components/MachineText.tsx";
+import { StepsForYou } from "../components/Notes.tsx";
 import { useScope } from "../components/Scope.tsx";
 import { GROUP_META, GroupPanel, GroupPanelSkeleton, StatCount, useGroupFold } from "../components/TaskGroups.tsx";
 import { TaskRows } from "../components/TaskList.tsx";
@@ -114,6 +115,10 @@ function Dashboard() {
   const recent = useTasks({ completedFrom: recentFrom, ...scope.query });
   const trees = useTrees(scope.query);
   const dueSchedules = useSchedules({ dueWithin: "24h", ...scope.query });
+  // Manual steps agents left on tasks; other notes stay on the Notes page.
+  const notes = useNotes({ unticked: true, ...scope.query });
+  const stepNotes = (notes.data?.notes ?? []).filter((n) => n.taskId !== null);
+  const steps = stepNotes.reduce((sum, n) => sum + n.unticked, 0);
   const fold = useGroupFold(FOLD_KEY);
   const { lingering } = useCompletionLinger();
   const lingered = (recent.data?.tasks ?? []).filter((t) => lingering.has(t.id));
@@ -128,7 +133,7 @@ function Dashboard() {
   // The harness notice sits above the work, so both land together.
   const harnesses = useHarnesses();
   const noticed = harnesses.loaded || harnesses.error !== null;
-  const pending = tasks.isPending || trees.isPending || !noticed;
+  const pending = tasks.isPending || trees.isPending || notes.isPending || !noticed;
   const loaded = tasks.data !== undefined && trees.data !== undefined && noticed;
   const groups = dashboardGroups(all, trees.data?.trees ?? [], lingering, now);
   const owed = needsYouCount(groups);
@@ -139,7 +144,7 @@ function Dashboard() {
       : projectCount === undefined
         ? null
         : `${projectCount} project${projectCount === 1 ? "" : "s"}`;
-  const metaText = [loaded ? (owed === 0 ? "nothing needs you" : `${owed} need${owed === 1 ? "s" : ""} you`) : null, where]
+  const metaText = [loaded ? (owed > 0 ? `${owed} need${owed === 1 ? "s" : ""} you` : steps > 0 ? null : "nothing needs you") : null, loaded && steps > 0 ? `${plural(steps, "step")} for you` : null, where]
     .filter((s) => s !== null)
     .join(" · ");
   // Loading holds the meta line's height so the header does not grow when the counts land.
@@ -148,6 +153,40 @@ function Dashboard() {
     { key: "scheduled", label: "Scheduled · 24h", tone: "idle", count: ready ? (dueSchedules.data?.schedules.length ?? 0) : null },
     { key: "backlog", label: "Backlog", tone: "idle", count: ready ? of("backlog").length : null },
   ];
+
+  const panel = ({ key, trees: groupTrees, tasks: list }: (typeof groups)[number]) => {
+    // A collapsed Needs input reopens on a new question, a tree member's included.
+    const treeIds = new Set(groupTrees.map((t) => t.id));
+    const folding = [...list, ...all.filter((t) => t.state === "needs_input" && t.treeId !== null && treeIds.has(t.treeId))];
+    const collapsed = fold.folded(key, folding);
+    return (
+      <GroupPanel
+        key={key}
+        info={GROUP_META[key]}
+        count={groupTrees.length + list.length}
+        meta={groupTrees.length === 0 || list.length === 0 ? undefined : `${plural(groupTrees.length, "tree")} · ${plural(list.length, "task")}`}
+        collapsed={collapsed}
+        onToggle={() => fold.toggle(key, folding)}
+        {...(key === "needs" && groupTrees.length === 0 ? { actions: <NeedsOpenLink tasks={list} /> } : {})}
+        {...(key === "done" ? { actions: <CompleteAllActions state={completeAll} /> } : {})}
+      >
+        {key === "done" ? <CompleteAllFailures state={completeAll} /> : null}
+        {groupTrees.length === 0 ? null : (
+          <RowList>
+            {groupTrees.map((t) => (
+              <TreeItem key={t.id} tree={t} />
+            ))}
+          </RowList>
+        )}
+        {list.length === 0 ? null : (
+          <div className={groupTrees.length === 0 ? undefined : "border-t border-line"}>
+            {/* Stale lists tree members on their own: each names its tree. */}
+            <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showTree={key === "stale"} />
+          </div>
+        )}
+      </GroupPanel>
+    );
+  };
 
   return (
     <>
@@ -180,7 +219,7 @@ function Dashboard() {
           </>
         }
       >
-        {groups.every((g) => QUIET_GROUPS.includes(g.key)) ? (
+        {steps === 0 && groups.every((g) => QUIET_GROUPS.includes(g.key)) ? (
           <div className="page-panel mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-line bg-surface px-4 py-5">
             <span className="text-ok">
               <IconCheck />
@@ -195,39 +234,10 @@ function Dashboard() {
           </div>
         ) : null}
         <div className="panel-stack">
-          {groups.map(({ key, trees: groupTrees, tasks: list }) => {
-            // A collapsed Needs input reopens on a new question, a tree member's included.
-            const treeIds = new Set(groupTrees.map((t) => t.id));
-            const folding = [...list, ...all.filter((t) => t.state === "needs_input" && t.treeId !== null && treeIds.has(t.treeId))];
-            const collapsed = fold.folded(key, folding);
-            return (
-              <GroupPanel
-                key={key}
-                info={GROUP_META[key]}
-                count={groupTrees.length + list.length}
-                meta={groupTrees.length === 0 || list.length === 0 ? undefined : `${plural(groupTrees.length, "tree")} · ${plural(list.length, "task")}`}
-                collapsed={collapsed}
-                onToggle={() => fold.toggle(key, folding)}
-                {...(key === "needs" && groupTrees.length === 0 ? { actions: <NeedsOpenLink tasks={list} /> } : {})}
-                {...(key === "done" ? { actions: <CompleteAllActions state={completeAll} /> } : {})}
-              >
-                {key === "done" ? <CompleteAllFailures state={completeAll} /> : null}
-                {groupTrees.length === 0 ? null : (
-                  <RowList>
-                    {groupTrees.map((t) => (
-                      <TreeItem key={t.id} tree={t} />
-                    ))}
-                  </RowList>
-                )}
-                {list.length === 0 ? null : (
-                  <div className={groupTrees.length === 0 ? undefined : "border-t border-line"}>
-                    {/* Stale lists tree members on their own: each names its tree. */}
-                    <TaskRows tasks={list} emptyText={GROUP_META[key].empty} showTree={key === "stale"} />
-                  </div>
-                )}
-              </GroupPanel>
-            );
-          })}
+          {/* Steps for you sits under Needs input, or leads when nothing does. */}
+          {groups.filter((g) => g.key === "needs").map(panel)}
+          <StepsForYou notes={stepNotes} />
+          {groups.filter((g) => g.key !== "needs").map(panel)}
         </div>
         <InFlight cells={inFlight(true)} />
       </QueryState>

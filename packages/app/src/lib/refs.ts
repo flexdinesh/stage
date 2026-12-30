@@ -1,5 +1,5 @@
 /**
- * Stage links: copyable task, tree, schedule, goal, project and journal-entry references and recognition of those and
+ * Stage links: copyable task, tree, schedule, note, project and journal-entry references and recognition of those and
  * historical session links. Agents resolve the same links with `read_ref` (server/internal/refs); the host is ignored
  * there and here, because one stage is reached at several addresses (loopback, tailnet, phone). The desktop's deep
  * links (`stage://tasks/12`, one scheme per installation identity) read the same.
@@ -18,7 +18,7 @@ export type StageRef = Qualified &
     | { kind: "task"; id: number }
     | { kind: "tree"; id: number }
     | { kind: "schedule"; id: number }
-    | { kind: "goal"; id: number }
+    | { kind: "note"; id: number }
     | { kind: "project"; id: number }
     | { kind: "journal"; owner: "task" | "tree"; ownerId: number; entryId: number }
     | { kind: "session"; id: string; connectionId?: number }
@@ -42,7 +42,7 @@ export const treeUrl = (link: StageLink, id: number) => link(`/trees/${id}`);
 
 export const scheduleUrl = (link: StageLink, id: number) => link(`/schedules/${id}`);
 
-export const goalUrl = (link: StageLink, id: number) => link(`/goals/${id}`);
+export const noteUrl = (link: StageLink, id: number) => link(`/notes/${id}`);
 
 export const projectUrl = (link: StageLink, id: number) => link(`/projects/${id}`);
 
@@ -56,7 +56,7 @@ const DEEP_LINK = /^stage(-[a-z0-9-]+)?:$/;
 const ID = /^[1-9]\d{0,15}$/;
 
 /** A numbered kind's path segment (`tasks`), or null. */
-function numbered(seg: string): "task" | "tree" | "schedule" | "goal" | "project" | null {
+function numbered(seg: string): "task" | "tree" | "schedule" | "note" | "project" | null {
   switch (seg) {
     case "tasks":
       return "task";
@@ -64,8 +64,10 @@ function numbered(seg: string): "task" | "tree" | "schedule" | "goal" | "project
       return "tree";
     case "schedules":
       return "schedule";
+    // Notes were goals (ADR 0043): an old link is the note with its number.
+    case "notes":
     case "goals":
-      return "goal";
+      return "note";
     case "projects":
       return "project";
   }
@@ -74,7 +76,7 @@ function numbered(seg: string): "task" | "tree" | "schedule" | "goal" | "project
 
 /**
  * An http(s) URL whose path ends in tasks/<n>, trees/<n> or sessions/<id>, or is exactly schedules/<n>,
- * goals/<n> or projects/<n>, on any host, or a desktop deep link (`stage://tasks/<n>`, where the host is the kind, or `stage://localhost/tasks/<n>`); else
+ * notes/<n> or projects/<n>, on any host, or a desktop deep link (`stage://tasks/<n>`, where the host is the kind, or `stage://localhost/tasks/<n>`); else
  * null. A task or tree link with `?entry=<n>` names that journal entry. `t/<team id>/` before the kind names the
  * link's team (a malformed one: null).
  */
@@ -111,8 +113,8 @@ export function parseStageRef(href: string): StageRef | null {
   const q: Qualified = { ...(team === undefined ? {} : { team }), ...(server === null || server === "" ? {} : { server }) };
   const kind = numbered(seg);
   if (kind !== null) {
-    // Schedule, goal and project links are the whole path, so other sites' `/orgs/x/projects/3` stay plain.
-    if (!ID.test(raw) || ((kind === "schedule" || kind === "goal" || kind === "project") && !whole)) return null;
+    // Schedule, note and project links are the whole path, so other sites' `/orgs/x/projects/3` stay plain.
+    if (!ID.test(raw) || ((kind === "schedule" || kind === "note" || kind === "project") && !whole)) return null;
     const id = Number(raw);
     const entry = u.searchParams.get("entry");
     if ((kind === "task" || kind === "tree") && entry !== null && ID.test(entry))
@@ -158,7 +160,7 @@ export function refPath(ref: StageRef): string | null {
 export function refName(ref: StageRef): string {
   switch (ref.kind) {
     case "journal":
-      return `note #${ref.entryId}`;
+      return `journal entry #${ref.entryId}`;
     case "session":
       return "session";
     default:

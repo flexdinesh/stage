@@ -216,8 +216,8 @@ func (r teamScopes) WorkScope(ctx context.Context, kind store.WorkKind, id int64
 	case store.WorkTree:
 		err = r.QueryRow(ctx, `SELECT team_id, visibility, owner_user_id FROM tree_scopes WHERE tree_id = $1`, id).
 			Scan(&w.TeamID, &w.Visibility, &w.OwnerUserID)
-	case store.WorkGoal:
-		err = r.QueryRow(ctx, `SELECT team_id, visibility, owner_user_id FROM goals WHERE id = $1`, id).
+	case store.WorkNote:
+		err = r.QueryRow(ctx, `SELECT team_id, visibility, owner_user_id FROM notes WHERE id = $1`, id).
 			Scan(&w.TeamID, &w.Visibility, &w.OwnerUserID)
 	case store.WorkSchedule:
 		var a store.Automation

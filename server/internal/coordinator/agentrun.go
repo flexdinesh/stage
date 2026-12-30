@@ -186,15 +186,15 @@ func (s *Service) agentRunBlock(t db.Task, cli, api string, claimed bool) string
 	if t.AgentRun != nil && t.AgentRun.Exclusive {
 		held = " Your claim is exclusive: another session's claim is refused until you report or release it."
 	}
-	fresh := "Notes keep the claim fresh."
+	fresh := "Journal entries keep the claim fresh."
 	if s.ClaimStaleAfter > 0 {
-		fresh = fmt.Sprintf("Notes keep the claim fresh; with none for %s it reads stale, and anyone may release it.", humanDuration(s.ClaimStaleAfter))
+		fresh = fmt.Sprintf("Journal entries keep the claim fresh; with none for %s it reads stale, and anyone may release it.", humanDuration(s.ClaimStaleAfter))
 	}
 	return fmt.Sprintf(`<stage-agent-run task="%[1]d">
 %[6]s Stage launches and watches no session for it: it relies on your reports. Work in this session, in others or through subagents as you see fit.%[3]s
-- Progress: append_note with taskId %[1]d (%[2]s task notes %[1]d add --text TEXT). %[4]s
+- Progress: append_journal with taskId %[1]d (%[2]s task journal %[1]d add --text TEXT). %[4]s
 - Ask the user: report_task {taskId: %[1]d, state: "needs_input", question, options?, requestId} (%[2]s task ask %[1]d --question TEXT [--option O]... --wait). The task needs input until the user answers in Stage; the claim stays open. Wait with wait_task {id: %[1]d, question: <question.id>}, then read the answer in get_task's agentInbox. One question at a time.
-- Messages: the user may leave you notes; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
+- Messages: the user may leave you messages; get_task's agentInbox.messages lists them (wait_task messageAfter returns on a new one).
 - Who you are: claims and reports take reporter {label?, harness?, url?} (--as LABEL --harness NAME --session-url URL), shown on the task, for a harness Stage has no connection for. Other sessions or subagents working it list themselves with attach_session {taskId: %[1]d, reporter?} (%[2]s task attach %[1]d [--as L] [--harness H] [--session-url U]).
 - %[8]s
 - Completed: report_task {taskId: %[1]d, state: "completed", summary, requestId} (%[2]s task complete %[1]d --summary TEXT). %[5]s

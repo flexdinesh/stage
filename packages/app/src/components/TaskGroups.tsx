@@ -42,7 +42,7 @@ export const GROUP_META: Record<GroupKey, GroupMeta> = {
     stat: "Stale",
     short: "stale",
     tone: "need",
-    empty: "No stale claims. An agent's claim with no note or report for a while lands here; Stage never releases it on its own.",
+    empty: "No stale claims. An agent's claim with no journal entry or report for a while lands here; Stage never releases it on its own.",
   },
   ready: {
     title: "Ready to start",

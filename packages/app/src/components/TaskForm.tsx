@@ -57,6 +57,7 @@ import { TaskDraftActions } from "./TaskDraftActions.tsx";
 import { ProjectCombobox } from "./ProjectSelect.tsx";
 import { HarnessFields, harnessDefaults, incompatibleSettings } from "./HarnessFields.tsx";
 import { offeredDefaults, prefillConfig } from "../lib/capabilities.ts";
+import { useDebounced } from "../lib/debounced.ts";
 import { SnippetTextarea } from "./SnippetPicker.tsx";
 import { NodeChip } from "./trees/TreeNode.tsx";
 import { TaskDestinationFields, useTaskDestination } from "./TaskDestination.tsx";
@@ -209,16 +210,6 @@ function initialState(
 }
 
 
-/** Value updated after `ms` without a change, for previews while typing a cron. */
-function useDebounced<T extends string | null>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-}
-
 interface TaskFormProps {
   /** Only the standalone New task and New schedule drawers can resume after dismissal. */
   recovery?: {
@@ -240,6 +231,8 @@ interface TaskFormProps {
   defaultMode?: StartMode;
   /** New task: join this tree, needing these members. */
   defaultTree?: TreePrefill;
+  /** New task: its starting title and prompt (a note's). */
+  defaultText?: { title: string; prompt: string };
   onClose: () => void;
   onSaved?: (saved: Saved) => void;
 }
@@ -289,6 +282,7 @@ function TaskFormDrawer({
   defaultProjectId,
   defaultMode,
   defaultTree,
+  defaultText,
   onClose,
   onSaved,
   defaultConnection,
@@ -297,7 +291,7 @@ function TaskFormDrawer({
   const { storage } = usePlatform();
   const [copySource] = useState(duplicate);
   const [s, setS] = useState(() => copySource === undefined
-    ? initialState(task, schedule, defaultProjectId, defaultMode, defaultTree)
+    ? { ...initialState(task, schedule, defaultProjectId, defaultMode, defaultTree), ...defaultText }
     : { ...initialState(undefined, undefined, copySource.projectId, "backlog", undefined), ...fromTemplate(copySource) });
   // The task and form state as the form opened: a save sends only what differs from them.
   const [opened] = useState(() => (task === undefined ? null : { task, state: s }));
@@ -595,7 +589,7 @@ function TaskFormDrawer({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="flex flex-col gap-3.5">
         {task === undefined || full ? null : (
           <Alert tone="plain">
-            <NodeChip task={task} tag /> Only the title and review can change. Add notes in the task journal.
+            <NodeChip task={task} tag /> Only the title and review can change. Record more in the task journal.
           </Alert>
         )}
         {!isNew || defaultTree === undefined ? null : (
@@ -779,7 +773,7 @@ function TaskFormDrawer({
         ) : null}
         {task === undefined && copySource === undefined ? (
           <Field
-            label={mode === "repeat" ? "Notes template" : "Initial note"}
+            label={mode === "repeat" ? "Journal entry template" : "First journal entry"}
             hint={mode === "repeat" ? "Starts each spawned task's journal." : "Optional. Appended once to the new task's journal."}
           >
             {(id) => (

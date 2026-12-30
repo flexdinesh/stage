@@ -214,9 +214,9 @@ func TestWorkerGatewayMCPKeepsCallerAndMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "append_note", Arguments: map[string]any{"taskId": tk.ID, "text": "over mcp", "requestId": "mcp-1"}})
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "append_journal", Arguments: map[string]any{"taskId": tk.ID, "text": "over mcp", "requestId": "mcp-1"}})
 	if err != nil || res.IsError {
-		t.Fatalf("append_note: %v %+v", err, res)
+		t.Fatalf("append_journal: %v %+v", err, res)
 	}
 	var page struct {
 		Entries []sourced `json:"entries"`

@@ -21,7 +21,7 @@ func (r projects) MergeRows(ctx context.Context, into, from int64) (store.Projec
 	rows, err := r.Query(ctx, `SELECT 'task' AS kind,id,updated_at,binding_id,state,launch_attempt FROM tasks WHERE project_id=$1
  UNION ALL SELECT 'schedule',id,updated_at,binding_id,'',0 FROM schedules WHERE project_id=$1
  UNION ALL SELECT 'snippet',id,updated_at,NULL,'',0 FROM snippets WHERE project_id=$1
- UNION ALL SELECT 'goal',id,updated_at,NULL,'',0 FROM goals WHERE project_id=$1
+ UNION ALL SELECT 'note',id,updated_at,NULL,'',0 FROM notes WHERE project_id=$1
  ORDER BY kind,id`, from)
 	if err != nil {
 		return result, err
@@ -79,7 +79,7 @@ func (r projects) ApplyMerge(ctx context.Context, into, from, by int64) error {
 		`UPDATE tasks SET project_id=$2 WHERE project_id=$1`,
 		`UPDATE schedules SET project_id=$2 WHERE project_id=$1`,
 		`UPDATE snippets SET project_id=$2 WHERE project_id=$1`,
-		`UPDATE goals SET project_id=$2 WHERE project_id=$1`,
+		`UPDATE notes SET project_id=$2 WHERE project_id=$1`,
 		`UPDATE project_events SET project_id=$2 WHERE project_id=$1`,
 		`UPDATE project_aliases SET project_id=$2 WHERE project_id=$1`,
 		`INSERT INTO project_merge_dismissals(project_id,other_id)

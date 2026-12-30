@@ -150,6 +150,61 @@ var stepwiseMigrations = map[int64][]migrationStep{
 		wantTeamRows(t, pool, `SELECT count(*) FROM tasks WHERE pause_when IS NULL AND paused_at IS NULL AND NOT pause_with_tree`, "1")
 		wantTeamRows(t, pool, `SELECT count(*) FROM task_trees WHERE paused_at IS NULL AND paused_by IS NULL`, "1")
 	}}},
+	103: {{name: "notes start empty; owner and project constraints; a note outlives its task", seed: seedV0032(`INSERT INTO projects(id,title) VALUES(4,'P')`, `INSERT INTO tasks(id,project_id,title,prompt) VALUES(6,4,'T','p')`), check: checkV0103Notes}},
+	104: {{name: "goals become notes with their ids; done ones archived, items checklist lines", seed: seedV0032(v0104Goals...), check: checkV0104GoalNotes}},
+	105: {{name: "goals are gone", seed: seedV0032(), check: func(t *testing.T, pool *sql.DB) {
+		wantTeamRows(t, pool, `SELECT count(*) FROM information_schema.tables WHERE table_name IN ('goals', 'goal_items')`, "0")
+	}}},
+}
+
+// v0104Goals has a done goal with items, a private one, and a deleted goal 7.
+var v0104Goals = []string{
+	`INSERT INTO projects(id,title) VALUES(4,'P')`,
+	`INSERT INTO project_scopes(project_id,team_id) VALUES(4,1)`,
+	`INSERT INTO goals(id,team_id,visibility,owner_user_id,project_id,title,note,done_at,done_by,created_at,updated_at) VALUES
+	 (3,1,'team',NULL,4,'Ship','why','2026-12-02T00:00:00.000000Z','agent','2026-12-01T00:00:00.000000Z','2026-12-02T00:00:00.000000Z'),
+	 (5,1,'private',1,NULL,'Mine','',NULL,NULL,'2026-12-01T00:00:00.000000Z','2026-12-01T00:00:00.000000Z')`,
+	`INSERT INTO goal_items(goal_id,title,done_at,done_by) VALUES (3,'a','2026-12-02T00:00:00.000000Z','user'),(3,'b',NULL,NULL)`,
+	`SELECT setval(pg_get_serial_sequence('goals','id'), 7)`,
+}
+
+// checkV0103Notes: the table starts empty; a note's owner matches its
+// visibility, its project is in its team, and it outlives its task.
+func checkV0103Notes(t *testing.T, pool *sql.DB) {
+	must := func(q string) {
+		t.Helper()
+		if _, err := pool.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	wantTeamRows(t, pool, `SELECT count(*) FROM notes`, "0")
+	must(`INSERT INTO notes(id, team_id, visibility, task_id, title) VALUES (1, 1, 'team', 6, 'n')`)
+	for name, q := range map[string]string{
+		"private without an owner": `INSERT INTO notes(team_id, visibility, title) VALUES (1, 'private', 'n')`,
+		"team with an owner":       `INSERT INTO notes(team_id, visibility, owner_user_id, title) VALUES (1, 'team', 1, 'n')`,
+		"unscoped project":         `INSERT INTO notes(team_id, visibility, project_id, title) VALUES (1, 'team', 999, 'n')`,
+		"empty title":              `INSERT INTO notes(team_id, visibility, title) VALUES (1, 'team', '')`,
+		"unknown writer":           `UPDATE notes SET updated_by = 'nobody'`,
+	} {
+		if _, err := pool.Exec(q); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	must(`DELETE FROM tasks WHERE id = 6`)
+	wantTeamRows(t, pool, `SELECT count(*) FROM notes WHERE task_id IS NULL`, "1")
+}
+
+// checkV0104GoalNotes: a goal is the note with its id, its items checklist
+// lines and a done one archived; new notes take ids after the last goal's.
+func checkV0104GoalNotes(t *testing.T, pool *sql.DB) {
+	wantTeamRows(t, pool, `SELECT count(*) FROM notes`, "2")
+	wantTeamRows(t, pool, `SELECT count(*) FROM notes WHERE id = 3 AND visibility = 'team' AND project_id = 4 AND title = 'Ship' AND revision = 1
+	 AND body = 'why' || chr(10) || chr(10) || '- [x] a' || chr(10) || '- [ ] b' AND archived_at = '2026-12-02T00:00:00.000000Z' AND updated_by = 'agent' AND created_at = '2026-12-01T00:00:00.000000Z'`, "1")
+	wantTeamRows(t, pool, `SELECT count(*) FROM notes WHERE id = 5 AND visibility = 'private' AND owner_user_id = 1 AND body = '' AND archived_at IS NULL AND updated_by = 'user'`, "1")
+	if _, err := pool.Exec(`INSERT INTO notes(team_id, visibility, title) VALUES (1, 'team', 'next')`); err != nil {
+		t.Fatal(err)
+	}
+	wantTeamRows(t, pool, `SELECT id FROM notes WHERE title = 'next'`, "8")
 }
 
 // checkV0098AutoMachine: work that exists stays where it was planned and

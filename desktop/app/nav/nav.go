@@ -295,7 +295,8 @@ func recordPath(segs []string, u *url.URL) (string, bool) {
 }
 
 // DeepLink maps an <identity>:// link to an app path: tasks/<n>, trees/<n>,
-// schedules/<n>, goals/<n> and projects/<n> → the same path,
+// schedules/<n>, notes/<n> and projects/<n> → the same path, goals/<n>
+// (a note's old name) → /notes/<n>,
 // connections/<c>/sessions/<id> → that path (id escaped), and the bare
 // scheme → /. A task or tree link keeps a valid `entry=<n>` (a journal
 // entry), and any link the one-time `open=<code>` of the browser that handed
@@ -341,8 +342,10 @@ func deepPath(segs []string, u *url.URL) (string, bool) {
 			path += "?entry=" + entry
 		}
 		return path, true
-	case len(segs) == 2 && (segs[0] == "schedules" || segs[0] == "goals" || segs[0] == "projects") && taskNum.MatchString(segs[1]):
+	case len(segs) == 2 && (segs[0] == "schedules" || segs[0] == "notes" || segs[0] == "projects") && taskNum.MatchString(segs[1]):
 		return "/" + segs[0] + "/" + segs[1], true
+	case len(segs) == 2 && segs[0] == "goals" && taskNum.MatchString(segs[1]):
+		return "/notes/" + segs[1], true
 	case len(segs) == 4 && segs[0] == "connections" && taskNum.MatchString(segs[1]) && segs[2] == "sessions" &&
 		segs[3] != "" && segs[3] != "." && segs[3] != "..":
 		return "/connections/" + segs[1] + "/sessions/" + url.PathEscape(segs[3]), true

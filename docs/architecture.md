@@ -190,7 +190,7 @@ place and makes them instance admin and default team admin. Shared startup
 gates requests and pauses work-producing runners until claim.
 
 `GET /api/me` reports the acting user. Projects, tasks, trees, journal entries,
-schedules, goals and machines expose their durable `created_by_user_id` as `createdBy`.
+schedules, notes and machines expose their durable `created_by_user_id` as `createdBy`.
 Authenticated writes with a known person set `db.WithUser`. Operations with no
 known person still use the legacy creator default. The request principal
 controls authorization independently of `db.ActingUser`. Scheduled tasks and
