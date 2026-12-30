@@ -1,6 +1,16 @@
 import { defineConfig } from 'vocs/config'
+import { hero, points, ways } from './src/components/landing/copy'
 
 const baseUrl = 'https://stage.hoplabs.dev'
+
+// The landing page is React, so its Markdown twin for agents is built from the same copy.
+const landingMarkdown = [
+  `# ${hero.title}`,
+  hero.body,
+  `\`\`\`sh\n${hero.install}\n\`\`\``,
+  hero.installNote,
+  ...[...ways, ...points].map(({ title, body, link }) => `## ${title}\n\n${body} [${link.text}](${link.href})`),
+].join('\n\n')
 
 export default defineConfig({
   title: 'stage',
@@ -16,7 +26,23 @@ export default defineConfig({
   checkDeadlinks: true,
   // No <base href={baseUrl}>: assets must load from the serving origin
   // (Cloudflare preview URLs, local `wrangler dev`).
-  head: { base: false },
+  head: {
+    base: false,
+    link: [{ rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
+    meta: {
+      themeColor: [
+        { content: '#ffffff', media: '(prefers-color-scheme: light)' },
+        { content: '#1a1d23', media: '(prefers-color-scheme: dark)' },
+      ],
+    },
+  },
+  // The build clones without history, so git has no real dates.
+  sitemap: { lastmod: false },
+  markdown: {
+    output: {
+      components: [{ module: './src/components/landing/Landing.tsx', export: 'Landing', render: () => landingMarkdown }],
+    },
+  },
   mcp: { enabled: false },
   codeHighlight: {
     themes: { light: 'github-light', dark: 'github-dark-dimmed' },
