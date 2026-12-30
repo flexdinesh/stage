@@ -1,0 +1,33 @@
+.machine-icon {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.machine-icon path {
+  fill: var(--mi-fill);
+  stroke: var(--mi-edge);
+}
+.machine-icon[data-look="mac"] {
+  --mi-edge: #067cac;
+  --mi-fill: #c2e7fe;
+}
+.machine-icon[data-look="arch"] {
+  --mi-edge: #9c7ade;
+  --mi-fill: #e5dbff;
+}
+.machine-icon[data-look="mini"] {
+  --mi-edge: #c66915;
+  --mi-fill: #ffd9c0;
+}
+:root[data-vocs-theme="dark"] .machine-icon[data-look="mac"] {
+  --mi-edge: #4596c1;
+  --mi-fill: #1e5673;
+}
+:root[data-vocs-theme="dark"] .machine-icon[data-look="arch"] {
+  --mi-edge: #af93e9;
+  --mi-fill: #554674;
+}
+:root[data-vocs-theme="dark"] .machine-icon[data-look="mini"] {
+  --mi-edge: #bd8157;
+  --mi-fill: #6f4425;
+}

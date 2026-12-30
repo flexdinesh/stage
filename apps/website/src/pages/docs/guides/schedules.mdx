@@ -1,0 +1,35 @@
+---
+title: Schedules
+description: Create a new task every hour, day or week, or on any cron.
+showAskAi: false
+---
+
+# Schedules
+
+A schedule creates a new task each time it fires. Every run is a fresh session with its own result.
+
+## Create one
+
+1. Choose **New task**. Pick the connection and workspace, and write the prompt.
+2. Under **Start**, choose **Repeat**.
+3. Pick hourly, daily, weekdays, weekly or a five-field cron, and the time zone.
+4. Check the next run times and choose **Save schedule**.
+
+```text
+Summarize yesterday's commits in this repository.
+Group related changes and include the commit IDs. Don't edit files.
+```
+
+To try it, open it under **Schedules** and choose **Run now**. This creates a real task.
+
+A schedule always runs on the machine you pick. It can't use Auto.
+
+## Skipped runs
+
+Stage skips a run while the last one is still waiting to start, running or waiting for input. A task that is **to review** doesn't hold up the next run.
+
+If the server was off, a run can start up to two minutes late. Older ones are marked missed.
+
+## Pause or change it
+
+**Pause** stops future runs, and **Resume** picks up at the next time. Changing or deleting a schedule leaves the tasks it made alone.

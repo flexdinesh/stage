@@ -1,0 +1,41 @@
+---
+title: Task trees
+description: Link tasks that need each other, start the tree and check each handoff.
+showAskAi: false
+---
+
+# Task trees
+
+Use a tree when one task needs the result of another. [What a tree is](/docs/concepts/trees)
+
+## Build one with your agent
+
+Agents are good at splitting work up. Paste this into an [agent with Stage access](/docs/guides/agents).
+
+```text
+Plan this change as a Stage tree: add rate limiting to the public API.
+
+Split it into tasks that one session can finish. Make tasks depend on each other only
+when one needs the other's result, so the rest can run side by side.
+Have each task push its branch and report it.
+
+Don't start anything. Give me the tree link.
+```
+
+## Build one yourself
+
+Open a task, choose **Add to tree**, pick **New tree**, name it and choose **Create tree**. In the tree, select a task and use **New task after** to add one that needs it, or **Add task** for one that doesn't.
+
+## Start it
+
+1. Open the tree and check the order.
+2. Under **Runs on**, choose the harness and machine for the whole tree, or edit single tasks.
+3. Choose **Start ready**.
+
+Stage starts what's ready, then starts each later task as soon as everything it needs is completed. If it can't start one, the task says why and Stage tries again.
+
+To have a session of yours run the tree, choose **My agent** and **Copy for agent**.
+
+## Check a handoff
+
+Open a task that has started. Its handoff shows what it received. If something is missing, tell the session. Or move the task back to **backlog**, fix the prompt and start it again.

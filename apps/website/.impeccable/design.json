@@ -1,0 +1,492 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T19:34:09+11:00",
+  "title": "Design System: stage",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Ink",
+        "tonalRamp": ["oklch(15.0% 0.006 272.2)", "oklch(26.4% 0.009 272.2)", "oklch(37.9% 0.011 272.2)", "oklch(49.3% 0.014 272.2)", "oklch(60.7% 0.014 272.2)", "oklch(72.1% 0.011 272.2)", "oklch(83.6% 0.009 272.2)", "oklch(95.0% 0.006 272.2)"],
+        "cssVar": "--st-accent",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "On-Accent",
+        "tonalRamp": ["oklch(15.0% 0.000 89.9)", "oklch(26.4% 0.000 89.9)", "oklch(37.9% 0.000 89.9)", "oklch(49.3% 0.000 89.9)", "oklch(60.7% 0.000 89.9)", "oklch(72.1% 0.000 89.9)", "oklch(83.6% 0.000 89.9)", "oklch(95.0% 0.000 89.9)"],
+        "cssVar": "--st-on-accent",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "fg": {
+        "role": "neutral",
+        "displayName": "Ink Text",
+        "tonalRamp": ["oklch(15.0% 0.006 272.2)", "oklch(26.4% 0.009 272.2)", "oklch(37.9% 0.011 272.2)", "oklch(49.3% 0.014 272.2)", "oklch(60.7% 0.014 272.2)", "oklch(72.1% 0.011 272.2)", "oklch(83.6% 0.009 272.2)", "oklch(95.0% 0.006 272.2)"],
+        "cssVar": "--st-fg",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Slate",
+        "tonalRamp": ["oklch(15.0% 0.011 268.2)", "oklch(26.4% 0.015 268.2)", "oklch(37.9% 0.019 268.2)", "oklch(49.3% 0.023 268.2)", "oklch(60.7% 0.023 268.2)", "oklch(72.1% 0.019 268.2)", "oklch(83.6% 0.015 268.2)", "oklch(95.0% 0.011 268.2)"],
+        "cssVar": "--st-muted",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "tonalRamp": ["oklch(15.0% 0.000 89.9)", "oklch(26.4% 0.000 89.9)", "oklch(37.9% 0.000 89.9)", "oklch(49.3% 0.000 89.9)", "oklch(60.7% 0.000 89.9)", "oklch(72.1% 0.000 89.9)", "oklch(83.6% 0.000 89.9)", "oklch(95.0% 0.000 89.9)"],
+        "cssVar": "--st-bg",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Paper Surface",
+        "tonalRamp": ["oklch(15.0% 0.000 89.9)", "oklch(26.4% 0.000 89.9)", "oklch(37.9% 0.000 89.9)", "oklch(49.3% 0.000 89.9)", "oklch(60.7% 0.000 89.9)", "oklch(72.1% 0.000 89.9)", "oklch(83.6% 0.000 89.9)", "oklch(95.0% 0.000 89.9)"],
+        "cssVar": "--st-surface",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Bench Gray",
+        "tonalRamp": ["oklch(15.0% 0.001 264.5)", "oklch(26.4% 0.002 264.5)", "oklch(37.9% 0.002 264.5)", "oklch(49.3% 0.003 264.5)", "oklch(60.7% 0.003 264.5)", "oklch(72.1% 0.002 264.5)", "oklch(83.6% 0.002 264.5)", "oklch(95.0% 0.001 264.5)"],
+        "cssVar": "--st-panel",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "tonalRamp": ["oklch(15.0% 0.006 272.2)", "oklch(26.4% 0.009 272.2)", "oklch(37.9% 0.011 272.2)", "oklch(49.3% 0.014 272.2)", "oklch(60.7% 0.014 272.2)", "oklch(72.1% 0.011 272.2)", "oklch(83.6% 0.009 272.2)", "oklch(95.0% 0.006 272.2)"],
+        "canonical": "rgba(11, 13, 20, 0.11)",
+        "cssVar": "--st-line",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "tonalRamp": ["oklch(15.0% 0.006 272.2)", "oklch(26.4% 0.009 272.2)", "oklch(37.9% 0.011 272.2)", "oklch(49.3% 0.014 272.2)", "oklch(60.7% 0.014 272.2)", "oklch(72.1% 0.011 272.2)", "oklch(83.6% 0.009 272.2)", "oklch(95.0% 0.006 272.2)"],
+        "canonical": "rgba(11, 13, 20, 0.2)",
+        "cssVar": "--st-line-strong",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "need": {
+        "role": "tertiary",
+        "displayName": "Waiting Yellow",
+        "tonalRamp": ["oklch(15.0% 0.065 88.1)", "oklch(26.4% 0.090 88.1)", "oklch(37.9% 0.116 88.1)", "oklch(49.3% 0.142 88.1)", "oklch(60.7% 0.142 88.1)", "oklch(72.1% 0.116 88.1)", "oklch(83.6% 0.090 88.1)", "oklch(95.0% 0.065 88.1)"],
+        "cssVar": "--st-need",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "need-fg": {
+        "role": "tertiary",
+        "displayName": "Waiting Yellow Text",
+        "tonalRamp": ["oklch(15.0% 0.042 86.4)", "oklch(26.4% 0.059 86.4)", "oklch(37.9% 0.076 86.4)", "oklch(49.3% 0.092 86.4)", "oklch(60.7% 0.092 86.4)", "oklch(72.1% 0.076 86.4)", "oklch(83.6% 0.059 86.4)", "oklch(95.0% 0.042 86.4)"],
+        "cssVar": "--st-need-fg",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "run": {
+        "role": "tertiary",
+        "displayName": "Running Sky",
+        "tonalRamp": ["oklch(15.0% 0.050 242.7)", "oklch(26.4% 0.070 242.7)", "oklch(37.9% 0.090 242.7)", "oklch(49.3% 0.109 242.7)", "oklch(60.7% 0.109 242.7)", "oklch(72.1% 0.090 242.7)", "oklch(83.6% 0.070 242.7)", "oklch(95.0% 0.050 242.7)"],
+        "cssVar": "--st-run",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "done": {
+        "role": "tertiary",
+        "displayName": "Settle Teal",
+        "tonalRamp": ["oklch(15.0% 0.036 186.4)", "oklch(26.4% 0.050 186.4)", "oklch(37.9% 0.065 186.4)", "oklch(49.3% 0.079 186.4)", "oklch(60.7% 0.079 186.4)", "oklch(72.1% 0.065 186.4)", "oklch(83.6% 0.050 186.4)", "oklch(95.0% 0.036 186.4)"],
+        "cssVar": "--st-done",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Settled Green",
+        "tonalRamp": ["oklch(15.0% 0.057 150.1)", "oklch(26.4% 0.080 150.1)", "oklch(37.9% 0.103 150.1)", "oklch(49.3% 0.126 150.1)", "oklch(60.7% 0.126 150.1)", "oklch(72.1% 0.103 150.1)", "oklch(83.6% 0.080 150.1)", "oklch(95.0% 0.057 150.1)"],
+        "cssVar": "--st-ok",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "bad": {
+        "role": "tertiary",
+        "displayName": "Fault Red",
+        "tonalRamp": ["oklch(15.0% 0.075 28.7)", "oklch(26.4% 0.104 28.7)", "oklch(37.9% 0.134 28.7)", "oklch(49.3% 0.163 28.7)", "oklch(60.7% 0.163 28.7)", "oklch(72.1% 0.134 28.7)", "oklch(83.6% 0.104 28.7)", "oklch(95.0% 0.075 28.7)"],
+        "cssVar": "--st-bad",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "idle": {
+        "role": "tertiary",
+        "displayName": "Idle Gray",
+        "tonalRamp": ["oklch(15.0% 0.010 264.4)", "oklch(26.4% 0.014 264.4)", "oklch(37.9% 0.018 264.4)", "oklch(49.3% 0.021 264.4)", "oklch(60.7% 0.021 264.4)", "oklch(72.1% 0.018 264.4)", "oklch(83.6% 0.014 264.4)", "oklch(95.0% 0.010 264.4)"],
+        "cssVar": "--st-idle",
+        "theme": "light",
+        "source": "src/pages/_root.css"
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Ink (dark)",
+        "tonalRamp": ["oklch(15.0% 0.003 268.5)", "oklch(26.4% 0.004 268.5)", "oklch(37.9% 0.005 268.5)", "oklch(49.3% 0.006 268.5)", "oklch(60.7% 0.006 268.5)", "oklch(72.1% 0.005 268.5)", "oklch(83.6% 0.004 268.5)", "oklch(95.0% 0.003 268.5)"],
+        "cssVar": "--st-accent",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "on-accent-dark": {
+        "role": "neutral",
+        "displayName": "On-Accent (dark)",
+        "tonalRamp": ["oklch(15.0% 0.006 272.2)", "oklch(26.4% 0.009 272.2)", "oklch(37.9% 0.011 272.2)", "oklch(49.3% 0.014 272.2)", "oklch(60.7% 0.014 272.2)", "oklch(72.1% 0.011 272.2)", "oklch(83.6% 0.009 272.2)", "oklch(95.0% 0.006 272.2)"],
+        "cssVar": "--st-on-accent",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "fg-dark": {
+        "role": "neutral",
+        "displayName": "Ink Text (dark)",
+        "tonalRamp": ["oklch(15.0% 0.003 271.3)", "oklch(26.4% 0.005 271.3)", "oklch(37.9% 0.006 271.3)", "oklch(49.3% 0.008 271.3)", "oklch(60.7% 0.008 271.3)", "oklch(72.1% 0.006 271.3)", "oklch(83.6% 0.005 271.3)", "oklch(95.0% 0.003 271.3)"],
+        "cssVar": "--st-fg",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Slate (dark)",
+        "tonalRamp": ["oklch(15.0% 0.011 267.8)", "oklch(26.4% 0.015 267.8)", "oklch(37.9% 0.020 267.8)", "oklch(49.3% 0.024 267.8)", "oklch(60.7% 0.024 267.8)", "oklch(72.1% 0.020 267.8)", "oklch(83.6% 0.015 267.8)", "oklch(95.0% 0.011 267.8)"],
+        "cssVar": "--st-muted",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "bg-dark": {
+        "role": "neutral",
+        "displayName": "Paper (dark)",
+        "tonalRamp": ["oklch(15.0% 0.005 268.0)", "oklch(26.4% 0.006 268.0)", "oklch(37.9% 0.008 268.0)", "oklch(49.3% 0.010 268.0)", "oklch(60.7% 0.010 268.0)", "oklch(72.1% 0.008 268.0)", "oklch(83.6% 0.006 268.0)", "oklch(95.0% 0.005 268.0)"],
+        "cssVar": "--st-bg",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Paper Surface (dark)",
+        "tonalRamp": ["oklch(15.0% 0.005 264.2)", "oklch(26.4% 0.008 264.2)", "oklch(37.9% 0.010 264.2)", "oklch(49.3% 0.012 264.2)", "oklch(60.7% 0.012 264.2)", "oklch(72.1% 0.010 264.2)", "oklch(83.6% 0.008 264.2)", "oklch(95.0% 0.005 264.2)"],
+        "cssVar": "--st-surface",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "panel-dark": {
+        "role": "neutral",
+        "displayName": "Bench Gray (dark)",
+        "tonalRamp": ["oklch(15.0% 0.007 264.1)", "oklch(26.4% 0.010 264.1)", "oklch(37.9% 0.013 264.1)", "oklch(49.3% 0.016 264.1)", "oklch(60.7% 0.016 264.1)", "oklch(72.1% 0.013 264.1)", "oklch(83.6% 0.010 264.1)", "oklch(95.0% 0.007 264.1)"],
+        "cssVar": "--st-panel",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Hairline (dark)",
+        "tonalRamp": ["oklch(15.0% 0.006 264.5)", "oklch(26.4% 0.008 264.5)", "oklch(37.9% 0.011 264.5)", "oklch(49.3% 0.013 264.5)", "oklch(60.7% 0.013 264.5)", "oklch(72.1% 0.011 264.5)", "oklch(83.6% 0.008 264.5)", "oklch(95.0% 0.006 264.5)"],
+        "canonical": "rgba(220, 226, 235, 0.11)",
+        "cssVar": "--st-line",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "line-strong-dark": {
+        "role": "neutral",
+        "displayName": "Strong Hairline (dark)",
+        "tonalRamp": ["oklch(15.0% 0.006 264.5)", "oklch(26.4% 0.008 264.5)", "oklch(37.9% 0.011 264.5)", "oklch(49.3% 0.013 264.5)", "oklch(60.7% 0.013 264.5)", "oklch(72.1% 0.011 264.5)", "oklch(83.6% 0.008 264.5)", "oklch(95.0% 0.006 264.5)"],
+        "canonical": "rgba(220, 226, 235, 0.22)",
+        "cssVar": "--st-line-strong",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "need-dark": {
+        "role": "tertiary",
+        "displayName": "Waiting Yellow (dark)",
+        "tonalRamp": ["oklch(15.0% 0.062 94.9)", "oklch(26.4% 0.086 94.9)", "oklch(37.9% 0.110 94.9)", "oklch(49.3% 0.135 94.9)", "oklch(60.7% 0.135 94.9)", "oklch(72.1% 0.110 94.9)", "oklch(83.6% 0.086 94.9)", "oklch(95.0% 0.062 94.9)"],
+        "cssVar": "--st-need",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "need-fg-dark": {
+        "role": "tertiary",
+        "displayName": "Waiting Yellow Text (dark)",
+        "tonalRamp": ["oklch(15.0% 0.054 94.6)", "oklch(26.4% 0.075 94.6)", "oklch(37.9% 0.097 94.6)", "oklch(49.3% 0.118 94.6)", "oklch(60.7% 0.118 94.6)", "oklch(72.1% 0.097 94.6)", "oklch(83.6% 0.075 94.6)", "oklch(95.0% 0.054 94.6)"],
+        "cssVar": "--st-need-fg",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "run-dark": {
+        "role": "tertiary",
+        "displayName": "Running Sky (dark)",
+        "tonalRamp": ["oklch(15.0% 0.047 229.0)", "oklch(26.4% 0.066 229.0)", "oklch(37.9% 0.085 229.0)", "oklch(49.3% 0.104 229.0)", "oklch(60.7% 0.104 229.0)", "oklch(72.1% 0.085 229.0)", "oklch(83.6% 0.066 229.0)", "oklch(95.0% 0.047 229.0)"],
+        "cssVar": "--st-run",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "done-dark": {
+        "role": "tertiary",
+        "displayName": "Settle Teal (dark)",
+        "tonalRamp": ["oklch(15.0% 0.048 186.6)", "oklch(26.4% 0.067 186.6)", "oklch(37.9% 0.086 186.6)", "oklch(49.3% 0.105 186.6)", "oklch(60.7% 0.105 186.6)", "oklch(72.1% 0.086 186.6)", "oklch(83.6% 0.067 186.6)", "oklch(95.0% 0.048 186.6)"],
+        "cssVar": "--st-done",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "ok-dark": {
+        "role": "tertiary",
+        "displayName": "Settled Green (dark)",
+        "tonalRamp": ["oklch(15.0% 0.062 153.5)", "oklch(26.4% 0.087 153.5)", "oklch(37.9% 0.112 153.5)", "oklch(49.3% 0.137 153.5)", "oklch(60.7% 0.137 153.5)", "oklch(72.1% 0.112 153.5)", "oklch(83.6% 0.087 153.5)", "oklch(95.0% 0.062 153.5)"],
+        "cssVar": "--st-ok",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "bad-dark": {
+        "role": "tertiary",
+        "displayName": "Fault Red (dark)",
+        "tonalRamp": ["oklch(15.0% 0.060 26.1)", "oklch(26.4% 0.084 26.1)", "oklch(37.9% 0.108 26.1)", "oklch(49.3% 0.131 26.1)", "oklch(60.7% 0.131 26.1)", "oklch(72.1% 0.108 26.1)", "oklch(83.6% 0.084 26.1)", "oklch(95.0% 0.060 26.1)"],
+        "cssVar": "--st-bad",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      },
+      "idle-dark": {
+        "role": "tertiary",
+        "displayName": "Idle Gray (dark)",
+        "tonalRamp": ["oklch(15.0% 0.011 267.8)", "oklch(26.4% 0.015 267.8)", "oklch(37.9% 0.020 267.8)", "oklch(49.3% 0.024 267.8)", "oklch(60.7% 0.024 267.8)", "oklch(72.1% 0.020 267.8)", "oklch(83.6% 0.015 267.8)", "oklch(95.0% 0.011 267.8)"],
+        "cssVar": "--st-idle",
+        "theme": "dark",
+        "source": "src/pages/_root.css"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing H1 only; max 19ch, balanced, fluid clamp(42px, 6.6vw, 68px) from 1000px down."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Ruled row titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Titles of the two selectable cards."
+      },
+      "item-title": {
+        "displayName": "Item Title",
+        "purpose": "The four small items under the ruled rows."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "stage in the top nav, after the 16px mark."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "The one Slate paragraph under the H1; max 56ch, 17px on a phone."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Ruled row sentences, Slate, max 60ch."
+      },
+      "body-sm": {
+        "displayName": "Body Small",
+        "purpose": "Selectable card text; the small items use 14.5px."
+      },
+      "node-title": {
+        "displayName": "Node Title",
+        "purpose": "Task titles in the lanes; 13px in the turned lanes on a phone, 14px in docs diagrams."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Copy button and guide links."
+      },
+      "command": {
+        "displayName": "Command",
+        "purpose": "The install command; 12px on a phone."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Machine roles, harness names, states, counts and step labels."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "color-transition",
+        "value": "150ms ease-out",
+        "purpose": "Hover and selection color changes."
+      },
+      {
+        "name": "scene-load",
+        "value": "400ms ease-out at 1100ms (machines appear); 300ms ease-out at 900ms (single computer leaves); 800ms cubic-bezier(0.16, 1, 0.3, 1) at 900ms and 1050ms (lane rules draw)",
+        "purpose": "The one authored load move; only without a reduced motion preference."
+      },
+      {
+        "name": "scene-switch",
+        "value": "300ms ease-out opacity; 600ms cubic-bezier(0.16, 1, 0.3, 1) transform, second rule 120ms later",
+        "purpose": "Changing the selected card; instant under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "small",
+        "value": "480px",
+        "note": "max-width: small items in one column"
+      },
+      {
+        "name": "phone",
+        "value": "767px",
+        "note": "max-width: narrow turned-lane cards; rows and diagrams stack; 16px gutters"
+      },
+      {
+        "name": "hero",
+        "value": "1000px",
+        "note": "max-width: hero stacks, H1 is fluid, small items in two columns"
+      },
+      {
+        "name": "lanes",
+        "value": "1064px",
+        "note": "min-width: lanes replace the turned lanes; zoom 0.86"
+      },
+      {
+        "name": "lanes-mid",
+        "value": "1140px",
+        "note": "min-width: lanes at zoom 0.92"
+      },
+      {
+        "name": "lanes-full",
+        "value": "1230px",
+        "note": "min-width: lanes at full size"
+      }
+    ],
+    "themes": {
+      "mechanism": "data-vocs-theme (light or dark) and color-scheme on <html>; dark tokens live under :root[data-vocs-theme=\"dark\"] in src/pages/_root.css. The footer toggle and vocs' sidebar toggle share the vocs-theme storage key."
+    }
+  },
+  "components": [
+    {
+      "name": "Install Command",
+      "kind": "input",
+      "refersTo": "install-command",
+      "description": "The install command with its ink Copy button.",
+      "html": "<div class=\"ds-install\"><code>curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh</code><button type=\"button\">Copy</button></div>",
+      "css": ".ds-install { display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 16px; border: 1px solid var(--st-line-strong); border-radius: var(--st-radius-panel); background: var(--st-surface); color: var(--st-fg); } .ds-install code { flex: 1; min-width: 0; overflow-x: auto; font: 13.5px var(--st-mono); white-space: nowrap; } .ds-install button { min-width: 76px; height: 38px; border: 0; border-radius: var(--st-radius-control); background: var(--st-accent); color: var(--st-on-accent); font: 500 14px var(--st-font); cursor: pointer; transition: background-color 150ms ease-out; } .ds-install button:hover { background: color-mix(in srgb, var(--st-accent) 86%, var(--st-bg)); } .ds-install button:focus-visible { outline: 2px solid var(--st-accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Task Node",
+      "kind": "card",
+      "refersTo": "task-node",
+      "description": "A task in the lane scene: running is tinted, waiting is dashed.",
+      "html": "<div class=\"ds-node ds-node--run\"><b>Build the sign-in page</b><div>OpenCode<span class=\"ds-state ds-state--run\">running</span></div></div><div class=\"ds-node ds-node--waits\"><b>Update the docs</b><div>OpenCode<span class=\"ds-state\">waits</span></div></div>",
+      "css": ".ds-node { display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; width: 212px; height: 74px; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--st-line-strong); border-radius: var(--st-radius-panel); background: var(--st-surface); color: var(--st-fg); font-family: var(--st-font); } .ds-node b { font-size: 14.5px; font-weight: 500; letter-spacing: -0.005em; } .ds-node > div { display: flex; align-items: center; justify-content: space-between; font: 12px var(--st-mono); color: var(--st-muted); } .ds-node--run { border-color: color-mix(in srgb, var(--st-run) 60%, transparent); background: color-mix(in srgb, var(--st-run) 6%, var(--st-surface)); } .ds-node--waits { border-style: dashed; } .ds-state { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--st-mono); color: var(--st-idle); } .ds-state::before { content: ''; width: 7px; height: 7px; background: currentColor; } .ds-state--run { color: var(--st-run); } .ds-state--ok { color: var(--st-ok); } .ds-state--done { color: var(--st-done); } .ds-state--bad { color: var(--st-bad); } .ds-state--need { color: var(--st-need-fg); } .ds-state--need::before { background: var(--st-need); }"
+    },
+    {
+      "name": "State Marker",
+      "kind": "chip",
+      "refersTo": "meta",
+      "description": "A 7px square and the state word.",
+      "html": "<span class=\"ds-state ds-state--run\">running</span> <span class=\"ds-state ds-state--need\">needs input</span> <span class=\"ds-state ds-state--done\">to review</span> <span class=\"ds-state ds-state--ok\">completed</span> <span class=\"ds-state ds-state--bad\">failed</span> <span class=\"ds-state\">waits</span>",
+      "css": ".ds-state { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--st-mono); color: var(--st-idle); } .ds-state::before { content: ''; width: 7px; height: 7px; background: currentColor; } .ds-state--run { color: var(--st-run); } .ds-state--ok { color: var(--st-ok); } .ds-state--done { color: var(--st-done); } .ds-state--bad { color: var(--st-bad); } .ds-state--need { color: var(--st-need-fg); } .ds-state--need::before { background: var(--st-need); }"
+    },
+    {
+      "name": "Handoff Label",
+      "kind": "chip",
+      "refersTo": "handoff-label",
+      "description": "The one ink label in the scene.",
+      "html": "<span class=\"ds-handoff\">handoff: PR #218, passkeys-api</span>",
+      "css": ".ds-handoff { display: inline-block; padding: 5px 9px; border-radius: var(--st-radius-control); background: var(--st-fg); color: var(--st-on-accent); font: 11.5px/1.45 var(--st-mono); white-space: nowrap; }"
+    },
+    {
+      "name": "Selectable Card",
+      "kind": "card",
+      "refersTo": "way-card",
+      "description": "Radio card that sets the scene to one computer or several machines.",
+      "html": "<div class=\"ds-ways\"><div class=\"ds-way\"><input type=\"radio\" name=\"ds-run\" id=\"ds-one\"><h2><label for=\"ds-one\">On your computer</label> <span>start here</span></h2><p>Install the desktop app.</p></div><div class=\"ds-way\"><input type=\"radio\" name=\"ds-run\" id=\"ds-many\" checked><h2><label for=\"ds-many\">Across machines</label> <span>optional</span></h2><p>The same tree, on more machines.</p></div></div>",
+      "css": ".ds-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; font-family: var(--st-font); color: var(--st-fg); } .ds-way { position: relative; padding: 18px 20px 20px; border: 1px solid var(--st-line); border-radius: var(--st-radius-panel); transition: background-color 150ms ease-out, border-color 150ms ease-out; } .ds-way:hover { border-color: var(--st-line-strong); } .ds-way:has(input:checked) { border-color: var(--st-fg); background: var(--st-panel); } .ds-way:has(input:focus-visible) { outline: 2px solid var(--st-accent); outline-offset: 2px; } .ds-way input { position: absolute; opacity: 0; } .ds-way h2 { margin: 0; font-size: 19px; font-weight: 650; line-height: 1.4; letter-spacing: -0.02em; } .ds-way h2 span { font: 400 12.5px var(--st-mono); letter-spacing: 0; color: var(--st-muted); } .ds-way label { cursor: pointer; } .ds-way label::after { content: ''; position: absolute; inset: 0; } .ds-way p { margin: 5px 0 0; font-size: 15px; line-height: 1.5; color: var(--st-muted); } @media (max-width: 767px) { .ds-ways { grid-template-columns: minmax(0, 1fr); } }"
+    },
+    {
+      "name": "Ruled Row",
+      "kind": "custom",
+      "refersTo": "ruled-row",
+      "description": "Title, sentence and guide link between hairlines.",
+      "html": "<div class=\"ds-row\"><h2>Save it now, start it later</h2><p>An idea becomes a task in the backlog.</p><a href=\"#\">Backlog</a></div>",
+      "css": ".ds-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 160px; gap: 32px; align-items: baseline; padding: 26px 0; border-block: 1px solid var(--st-line); color: var(--st-fg); font-family: var(--st-font); } .ds-row h2 { margin: 0; font-size: 25px; font-weight: 650; line-height: 1.15; letter-spacing: -0.025em; } .ds-row p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--st-muted); } .ds-row a { justify-self: start; font-size: 14px; font-weight: 500; color: inherit; text-decoration-color: var(--st-line-strong); text-underline-offset: 3px; transition: text-decoration-color 150ms ease-out; } .ds-row a:hover { text-decoration-color: currentColor; } .ds-row a:focus-visible { outline: 2px solid var(--st-accent); outline-offset: 2px; } @media (max-width: 767px) { .ds-row { grid-template-columns: minmax(0, 1fr); gap: 8px; } }"
+    },
+    {
+      "name": "Docs Diagram",
+      "kind": "custom",
+      "refersTo": "diagram",
+      "description": "A captioned figure with a machine box, an ink part and a plain part.",
+      "html": "<figure class=\"ds-dg\"><div class=\"ds-dg__body\"><div class=\"ds-dg__machine\"><b>MacBook</b><div class=\"ds-dg__part ds-dg__part--ink\">stage server</div><div class=\"ds-dg__part\">Harness</div></div></div><figcaption>One computer runs everything.</figcaption></figure>",
+      "css": ".ds-dg { margin: 0; font: 14px/1.45 var(--st-font); color: var(--st-fg); } .ds-dg__body { padding: 20px; border: 1px solid var(--st-line-strong); border-radius: var(--st-radius-panel); background: var(--st-surface); } .ds-dg__machine { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--st-line); border-radius: var(--st-radius-panel); background: var(--st-panel); } .ds-dg__machine b { font-weight: 600; } .ds-dg__part { padding: 10px 12px; border: 1px solid var(--st-line-strong); border-radius: var(--st-radius-control); background: var(--st-surface); } .ds-dg__part--ink { border-color: var(--st-accent); background: var(--st-accent); color: var(--st-on-accent); } .ds-dg figcaption { margin-top: 10px; color: var(--st-muted); }"
+    },
+    {
+      "name": "Theme Toggle",
+      "kind": "custom",
+      "refersTo": "theme-toggle-option",
+      "description": "Three-way theme choice in the footer; the site uses 16px icons.",
+      "html": "<div class=\"ds-theme\" role=\"radiogroup\" aria-label=\"Theme\"><button type=\"button\" role=\"radio\" aria-checked=\"true\" aria-label=\"System theme\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3\"/></svg></button><button type=\"button\" role=\"radio\" aria-checked=\"false\" aria-label=\"Dark theme\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><path d=\"M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z\"/></svg></button></div>",
+      "css": ".ds-theme { display: inline-flex; overflow: hidden; border: 1px solid var(--st-line-strong); border-radius: var(--st-radius-control); } .ds-theme button { display: grid; place-items: center; width: 32px; height: 28px; border: 0; background: transparent; color: var(--st-muted); cursor: pointer; transition: background-color 150ms ease-out, color 150ms ease-out; } .ds-theme button + button { border-left: 1px solid var(--st-line); } .ds-theme button:hover { color: var(--st-fg); background: var(--st-panel); } .ds-theme button[aria-checked='true'] { color: var(--st-on-accent); background: var(--st-accent); } .ds-theme button:focus-visible { outline: 2px solid var(--st-accent); outline-offset: -2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Ink Workbench",
+    "overview": "**Creative North Star: \"The Ink Workbench\"**\n\nThe site is drawn in the stage app's world: ink on white or deep slate, 1px hairlines, softly rounded panels, and no brand hue. Color belongs to task states, harness marks and machine icons, so it always tells you something.\n\nThe landing has one picture, a tree of tasks over machine lanes, and two cards that control it. Ruled rows of plain text follow. The docs keep vocs' reading layout in the same tokens, with diagrams that speak the scene's language.",
+    "keyCharacteristics": [
+      "Ink accent that inverts with the theme.",
+      "Hairlines and flat tints separate things; nothing casts a shadow.",
+      "Three radii: 4px marks, 6px controls, 10px panels.",
+      "Geist for words, JetBrains Mono for commands and metadata.",
+      "One picture and one load move on the landing."
+    ],
+    "rules": [
+      {
+        "name": "The Color Means Something Rule",
+        "body": "Hue appears only on a state, a callout, a harness mark or a machine icon. Everything else is ink, slate or a neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Is Metadata Rule",
+        "body": "JetBrains Mono carries commands, code, machine roles, harness names inside cards, states and counts. Titles and sentences are Geist.",
+        "section": "typography"
+      },
+      {
+        "name": "The Turn Not Scroll Rule",
+        "body": "Below 1064px the lanes turn a quarter: machines run across, order runs down, and every task, arrow, state and handoff stays. It never becomes a list, a sideways-scrolling strip or a tiny copy of the lanes.",
+        "section": "layout"
+      },
+      {
+        "name": "The Square Marker Rule",
+        "body": "State markers are 7px squares and the stepped brand mark has square corners. So is the 9px connection marker in the docs grid on a phone. Nothing else is square.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Dashed Means Waiting Rule",
+        "body": "A dashed border or arrow is something that has not happened: a waiting task, an unmet need, an empty connection. Met needs are solid ink.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do use the `--st-*` tokens, and check light and dark.",
+      "Do pair every state color with its word.",
+      "Do list harnesses alphabetically and at equal weight.",
+      "Do put one computer before several machines.",
+      "Do reuse the scene's cards, arrows and markers when a docs page needs a diagram.",
+      "Do keep every page readable without script or motion."
+    ],
+    "donts": [
+      "Don't add a brand hue, gradient or shadow.",
+      "Don't round state markers or the brand mark, or use a radius outside 4, 6 and 10px.",
+      "Don't put a label above a heading or number the sections.",
+      "Don't add a second picture or a demo per feature to the landing.",
+      "Don't add another entrance animation.",
+      "Don't set warning text in yellow."
+    ]
+  }
+}

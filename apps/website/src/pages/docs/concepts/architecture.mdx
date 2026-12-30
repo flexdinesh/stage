@@ -1,0 +1,36 @@
+---
+title: How Stage fits together
+description: The server, app, harnesses, workers and agents, and how they connect.
+showAskAi: false
+---
+
+import { ManyMachines, OneComputer } from '../../../components/diagrams'
+
+# How Stage fits together
+
+One server keeps the work. Your harnesses do it.
+
+## On your computer
+
+<OneComputer />
+
+| Part | What it is |
+|---|---|
+| **Server** | Keeps projects, tasks, trees, schedules and results, and decides what starts next. There is always exactly one. |
+| **App** | Where you plan and follow work. The desktop app, or a browser or phone if you give the server a web address. |
+| **Harness** | Claude Code, Codex, OpenCode or T3 Code. It runs the session and keeps the conversation, the models and any worktree. |
+| **Agent** | The model working in a session. It can read tasks and report results to Stage over the CLI or MCP. |
+
+## Across machines
+
+<ManyMachines />
+
+A **worker** is a small service on an extra machine. The server sends it work, and it starts the session in the harness there. It has no database or web page of its own.
+
+The worker opens the connection, so the extra machine needs no open port. The server needs an address the worker can reach.
+
+[Set up multiple machines](/docs/guides/machines)
+
+## If a part goes away
+
+Stage keeps the last known state and every saved result. You can keep planning while a harness or a machine is offline.

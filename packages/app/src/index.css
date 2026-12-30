@@ -1,0 +1,723 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
+/* Classes live in the shared app only (hosts render no markup of their own). */
+@import "tailwindcss" source(".");
+
+/* ---- Ink Workbench tokens ---- */
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --panel: #f6f7f9;
+  /* Behind the phone page sheet and bottom tabs. */
+  --ground: #e9ebf0;
+  /* Row Wash: the hover and press fill of a whole-row link; a step past Bench Gray, so a selected row (panel + hairline frame) stays distinct. */
+  --row-hover: #f3f4f7;
+  --line: rgba(11, 13, 20, 0.11);
+  --line-strong: rgba(11, 13, 20, 0.2);
+  --fg: #0b0d14;
+  --muted: #5b6170;
+  --accent: #0b0d14;
+  --on-accent: #ffffff;
+  --scrim: rgba(11, 13, 20, 0.28);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%235b6170' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+
+  --need: #d9a900;
+  --need-fg: #7a5c00;
+  --run: #0369a1;
+  --review: #8626b7;
+  --done: #0f766e;
+  --ok: #15803d;
+  --bad: #b3261e;
+  --idle: #6b7280;
+  /* How much of a machine is used (LoadHistory): each step also differs in lightness, for color-blind readers. */
+  --load-low: #15803d;
+  --load-medium: #dcae00;
+  --load-high: #d95f0e;
+  --load-full: #a51d1d;
+  /* Text on a solid state fill (corner badge). */
+  --on-need: #0b0d14;
+  --on-bad: #ffffff;
+
+  /* Type roles: laptop values; phone overrides below. */
+  --fs-label: 11px;
+  /* Panel header titles and stat strip labels: the caps label, louder on phone. */
+  --fs-label-head: 11px;
+  --fs-meta-sm: 11.5px;
+  --fs-meta: 12px;
+  --fs-detail: 12.5px;
+  --fs-small: 13px;
+  --fs-ui: 14px;
+  --fs-body: 14.5px;
+  --fs-title: 16px;
+  --fs-headline: 26px;
+  --fs-tab: 11px;
+  /* Form controls: 16px on phone so iOS Safari does not zoom on focus. */
+  --fs-input: 14px;
+  --fs-input-mono: 13px;
+  --fs-input-sm: 12.5px;
+
+  /* Size roles: laptop values; phone overrides below (thumb-sized targets). Utilities: h-control, h-control-sm,
+     size-control, py-row. */
+  --control-h: 32px;
+  --control-h-sm: 24px;
+  --row-py: 8px;
+
+  /* Corner radius by role: marks (chips, badges, keycaps, inline code), controls, panels (and floating surfaces). */
+  --r-mark: 4px;
+  --r-control: 6px;
+  --r-panel: 10px;
+  /* Phone sheets: the page sheet and everything that opens from the bottom edge. */
+  --r-sheet: 16px;
+
+  /* Top chrome offset; edge-anchored bars pad by this, never the raw safe-area inset. */
+  --inset-top: env(safe-area-inset-top);
+  /* Laptop layout's full-width top band; 0 outside the installed iOS/iPadOS app. */
+  --edge-band: 0px;
+  /* Phone chrome (below 1024px): the strip above the page sheet; the bottom tabs with the gap above them; and where the
+     sheet ends (a stacked page's action bar sets its own height, PhoneActionBar). */
+  --phone-strip: calc(3.25rem + var(--inset-top));
+  --phone-tabs: calc(4rem + env(safe-area-inset-bottom));
+  --phone-foot: var(--phone-tabs);
+}
+
+/* iOS 26+ home-screen apps blur ~40pt under the status bar over the page, even a fixed
+   opaque bar; keep controls below it. min() makes the band 0 when there is no top inset. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    :root {
+      --inset-top: calc(env(safe-area-inset-top) + min(2.5rem, env(safe-area-inset-top) * 1000));
+      /* iPadOS 26 frosts the status bar over scrolling content unless a fixed opaque box at least 90% of the
+         viewport wide (and over 10px tall) meets the top edge; then it paints that box's color. The laptop
+         layout's sidebar is too narrow, so a band stands in, also clearing any top inset. */
+      --edge-band: calc(env(safe-area-inset-top) + 0.75rem);
+    }
+  }
+}
+
+/* A stacked page has no tabs. Without an action bar its sheet runs off the bottom edge. */
+:root:has(main[data-sheet="stack"]) {
+  --phone-foot: -1.25rem;
+}
+
+/* Tab bar labels follow the bar (shown below 1024px), not the phone type scale. */
+@media (max-width: 1023px) {
+  :root {
+    --fs-tab: 12px;
+  }
+}
+
+/* Phone: one notch under the iOS text styles (body 16, ui 15, meta 13); 40px controls keep a 44px hit area
+   (`hit-y`, `hit-xy`). Inputs stay 16px so iOS Safari does not zoom on focus. */
+@media (max-width: 767px) {
+  :root {
+    --fs-label: 11.5px;
+    --fs-label-head: 12px;
+    --fs-meta-sm: 12px;
+    --fs-meta: 13px;
+    --fs-detail: 13.5px;
+    --fs-small: 14.5px;
+    --fs-ui: 15px;
+    --fs-body: 16px;
+    --fs-title: 18px;
+    --fs-headline: 22px;
+    --fs-input: 16px;
+    --fs-input-mono: 16px;
+    --fs-input-sm: 16px;
+    --control-h: 40px;
+    --control-h-sm: 32px;
+    --row-py: 10px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #1a1d23;
+    --surface: #1f2229;
+    --panel: #252830;
+    --ground: #0f1115;
+    --row-hover: #282b34;
+    --line: rgba(220, 226, 235, 0.11);
+    --line-strong: rgba(220, 226, 235, 0.22);
+    --fg: #e6e8ee;
+    --muted: #9aa1b0;
+    --accent: #eef0f5;
+    --on-accent: #0b0d14;
+    --scrim: rgba(0, 0, 0, 0.55);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%239aa1b0' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    --need: #e3c341;
+    --need-fg: #efd36a;
+    --run: #5ec4f0;
+    --review: #e3a4ff;
+    --done: #4fd1c5;
+    --ok: #5fd38a;
+    --bad: #ec8378;
+    --idle: #9aa1b0;
+    --load-low: #3aa665;
+    --load-medium: #e3c341;
+    --load-high: #e8832f;
+    --load-full: #c9353b;
+    --on-need: #0b0d14;
+    --on-bad: #0b0d14;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1a1d23;
+  --surface: #1f2229;
+  --panel: #252830;
+  --ground: #0f1115;
+  --row-hover: #282b34;
+  --line: rgba(220, 226, 235, 0.11);
+  --line-strong: rgba(220, 226, 235, 0.22);
+  --fg: #e6e8ee;
+  --muted: #9aa1b0;
+  --accent: #eef0f5;
+  --on-accent: #0b0d14;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%239aa1b0' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  --need: #e3c341;
+  --need-fg: #efd36a;
+  --run: #5ec4f0;
+  --review: #e3a4ff;
+  --done: #4fd1c5;
+  --ok: #5fd38a;
+  --bad: #ec8378;
+  --idle: #9aa1b0;
+  --load-low: #3aa665;
+  --load-medium: #e3c341;
+  --load-high: #e8832f;
+  --load-full: #c9353b;
+  --on-need: #0b0d14;
+  --on-bad: #0b0d14;
+}
+
+/* A machine's identity: its duotone icon only, never its name. `color` is the edge, `--machine-fill` the inside. The root
+   color-scheme follows the system or the user's override. */
+.machine-berry { color: light-dark(#ea568e, #d9678f); --machine-fill: light-dark(#ffd4e0, #713d4e); }
+.machine-coral { color: light-dark(#ef5a4d, #ff8476); --machine-fill: light-dark(#ffd6d0, #733f38); }
+.machine-copper { color: light-dark(#c66915, #bd8157); --machine-fill: light-dark(#ffd9c0, #6f4425); }
+.machine-amber { color: light-dark(#8d6905, #fbc127); --machine-fill: light-dark(#f4dfb4, #634c17); }
+.machine-lime { color: light-dark(#5c6400, #aab806); --machine-fill: light-dark(#dfe7b9, #4f5420); }
+.machine-fern { color: light-dark(#4f9c54, #7fe985); --machine-fill: light-dark(#c9edc9, #345b35); }
+.machine-mint { color: light-dark(#00876c, #86dabf); --machine-fill: light-dark(#b9efdd, #165d4a); }
+.machine-lagoon { color: light-dark(#0a9aa0, #04bdc4); --machine-fill: light-dark(#b3eef1, #005c60); }
+.machine-sky { color: light-dark(#067cac, #4596c1); --machine-fill: light-dark(#c2e7fe, #1e5673); }
+.machine-denim { color: light-dark(#5186fe, #5a8af5); --machine-fill: light-dark(#d3e2fe, #3b4f79); }
+.machine-violet { color: light-dark(#9c7ade, #af93e9); --machine-fill: light-dark(#e5dbff, #554674); }
+.machine-orchid { color: light-dark(#ba4ab9, #efa1ed); --machine-fill: light-dark(#f8d4f6, #664065); }
+/* Auto (Stage picks the machine): light grey, no machine's preset. */
+.machine-auto { color: light-dark(#868e9b, #c3c9d3); --machine-fill: light-dark(#eef0f4, #4a515d); }
+/* Without a preset: the surrounding text color, thinned. */
+.machine-fill { fill: var(--machine-fill, color-mix(in srgb, currentColor 18%, transparent)); }
+
+/* Centers a machine icon on the letters beside it, not on their line box, whose middle is too high for lowercase names.
+   The strut gives the box the surrounding font's baseline; the icon (12px, so 6px is its middle) stands on it, then drops
+   to the middle of the letters (a third of the way from x-height to caps) in whole pixels, so its edges stay sharp.
+   Without `cap` or `round()` it centers on the line. */
+.machine-icon { display: inline-flex; flex-shrink: 0; align-items: center; }
+.machine-icon::before { content: "\200b"; width: 0; }
+@supports (translate: 0 round(1cap, 1px)) {
+  .machine-icon { align-items: baseline; }
+  .machine-icon > svg { translate: 0 round(calc(6px - (1cap + 2ex) / 6), 1px); }
+}
+
+/* Art drawn twice, once per theme (harness marks): the active theme shows one. Same theme resolution as the tokens. */
+.theme-light-only { display: var(--light-mark, block); }
+.theme-dark-only { display: var(--dark-mark, none); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --light-mark: none;
+    --dark-mark: block;
+  }
+}
+:root[data-theme="dark"] {
+  --light-mark: none;
+  --dark-mark: block;
+}
+
+/* A selected project has an Ink ground. Only invert the picker button, never its menu or rename field. */
+.selected-project {
+  --fg: var(--on-accent);
+  --muted: var(--on-accent);
+  --bg: var(--accent);
+}
+.selected-project .machine-icon { color: inherit; }
+.selected-project .theme-light-only { display: var(--dark-mark, none); }
+.selected-project .theme-dark-only { display: var(--light-mark, block); }
+
+/* A stacked harness mark tucked 2px under the one before (HarnessMarks): its covered 3px masked off, a 1px gap that
+   reads on any ground. */
+.mark-tucked {
+  -webkit-mask-image: linear-gradient(to right, transparent 3px, #000 3px);
+  mask-image: linear-gradient(to right, transparent 3px, #000 3px);
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --text-label: var(--fs-label);
+  --text-label-head: var(--fs-label-head);
+  --text-meta-sm: var(--fs-meta-sm);
+  --text-meta: var(--fs-meta);
+  --text-detail: var(--fs-detail);
+  --text-small: var(--fs-small);
+  --text-ui: var(--fs-ui);
+  --text-body: var(--fs-body);
+  --text-title: var(--fs-title);
+  --text-headline: var(--fs-headline);
+  --text-tab: var(--fs-tab);
+  --text-input: var(--fs-input);
+  --text-input-mono: var(--fs-input-mono);
+  --text-input-sm: var(--fs-input-sm);
+
+  --spacing-control: var(--control-h);
+  --spacing-control-sm: var(--control-h-sm);
+  --spacing-row: var(--row-py);
+
+  --radius-mark: var(--r-mark);
+  --radius-control: var(--r-control);
+  --radius-panel: var(--r-panel);
+  --radius-sheet: var(--r-sheet);
+  /* The end cells of a joined control or strip, inside its 1px border. */
+  --radius-control-inner: calc(var(--r-control) - 1px);
+  --radius-panel-inner: calc(var(--r-panel) - 1px);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-panel: var(--panel);
+  --color-ground: var(--ground);
+  --color-row-hover: var(--row-hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-scrim: var(--scrim);
+  --color-need: var(--need);
+  --color-need-fg: var(--need-fg);
+  --color-run: var(--run);
+  --color-review: var(--review);
+  --color-done: var(--done);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-on-bad: var(--on-bad);
+  --color-idle: var(--idle);
+  --color-load-low: var(--load-low);
+  --color-load-medium: var(--load-medium);
+  --color-load-high: var(--load-high);
+  --color-load-full: var(--load-full);
+}
+
+/* Phone hit area: a control drawn under 44px grows an invisible ::after to 44px. `hit-y` grows top and bottom
+   only (joined Segmented options, wide buttons); `hit-xy` also grows the sides (square icon buttons, which sit at
+   least 8px apart). The box sits on the padding box, inside the 1px border (or the Segmented group's), hence -1px.
+   A control placed absolute, fixed or sticky keeps its own position. */
+@utility hit-y {
+  @media (max-width: 767px) {
+    &:not(.absolute, .fixed, .sticky) {
+      position: relative;
+    }
+    &::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((var(--control-h) - 44px) / 2 - 1px)) 0;
+    }
+  }
+}
+
+@utility hit-xy {
+  @media (max-width: 767px) {
+    &:not(.absolute, .fixed, .sticky) {
+      position: relative;
+    }
+    /* Doubled class: wins over `hit-y` on a square Button (the bell). */
+    &.hit-xy::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((var(--control-h) - 44px) / 2 - 1px));
+    }
+  }
+}
+
+/* A page's own panel (not one inside a panel or a drawer): on the page sheet (below 1024px, the phone shell) it runs to
+   the sheet's sides, its rows on the page's text line. `panel-stack` holds panels 14px apart, on the sheet joined by one
+   hairline. */
+@utility panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  @media (max-width: 1023px) {
+    gap: 0;
+  }
+}
+
+@layer utilities {
+  @media (max-width: 1023px) {
+    main[data-sheet] .page-panel:not(.page-panel .page-panel) {
+      margin-inline: -0.75rem;
+      border-inline-width: 0;
+      border-radius: 0;
+    }
+    main[data-sheet] .panel-stack > .page-panel + .page-panel {
+      border-top-width: 0;
+    }
+  }
+}
+
+/* ---- Base + browser surfaces ---- */
+
+@layer base {
+  html {
+    background: var(--bg);
+    /* The app owns vertical pull-to-reload; horizontal history gestures stay native. */
+    overscroll-behavior-y: none;
+    /* What scrolls into view clears the phone chrome. */
+    @media (max-width: 1023px) {
+      scroll-padding-block: var(--phone-strip) max(var(--phone-foot), 0px);
+    }
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: 1.45;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--fg);
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* Full-width rows inside clipped boxes: ring inside the edge. */
+  summary:focus-visible {
+    outline-offset: -2px;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  button:not(:disabled),
+  select:not(:disabled),
+  [role="button"],
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted);
+  }
+}
+
+/* ---- Tones: set --c (border/marker) and --cf (text) ---- */
+
+@layer components {
+  .tone-need {
+    --c: var(--need);
+    --cf: var(--need-fg);
+  }
+  .tone-run {
+    --c: var(--run);
+    --cf: var(--run);
+  }
+  .tone-review {
+    --c: var(--review);
+    --cf: var(--review);
+  }
+  .tone-done {
+    --c: var(--done);
+    --cf: var(--done);
+  }
+  .tone-ok {
+    --c: var(--ok);
+    --cf: var(--ok);
+  }
+  .tone-bad {
+    --c: var(--bad);
+    --cf: var(--bad);
+  }
+  .tone-idle {
+    --c: var(--idle);
+    --cf: var(--idle);
+  }
+  .tone-plain {
+    --c: var(--muted);
+    --cf: var(--fg);
+  }
+
+  /* Tinted chip with a square marker. The transparent border keeps its height and carries a dashed variant. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--r-mark);
+    background: color-mix(in srgb, var(--c) 13%, transparent);
+    /* Pulled toward Ink so every tone stays above 4.5:1 on its own tint. */
+    color: color-mix(in srgb, var(--cf) 85%, var(--fg));
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  /* Count on a square icon button's top-right corner: solid fill, knocked out from the page by a 2px ring so the
+     button never widens. Plain is ink; need and bad fill their state color. */
+  .corner-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: var(--r-mark);
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 0 0 2px var(--bg);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    @media (max-width: 767px) {
+      min-width: 17px;
+      height: 17px;
+      font-size: 11px;
+      line-height: 17px;
+    }
+  }
+  /* On an unboxed button: over the centered icon's top right, inside the button's right edge. */
+  .corner-badge-icon {
+    top: calc(50% - 18px);
+    right: 0;
+  }
+  .corner-badge.tone-need {
+    background: var(--need);
+    color: var(--on-need);
+  }
+  .corner-badge.tone-bad {
+    background: var(--bad);
+    color: var(--on-bad);
+  }
+  .chip-dot::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: var(--c);
+    flex-shrink: 0;
+  }
+
+  /* Work running now (Marker `live`): a square cut in four, one cell dropping out at a time, clockwise. The cells are in
+     reading order, so the last two lag the turn. syncLive keeps newly visible markers in phase. */
+  .marker-live {
+    display: grid;
+    grid-template: 3px 3px / 3px 3px;
+    gap: 1px;
+    /* No baseline of its own (it would be the first row's), so in a line of text it sits like the solid square. */
+    contain: layout;
+  }
+  .marker-live > span {
+    background: var(--c);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .marker-live > span {
+      animation: live-quarters 1.2s step-end infinite;
+    }
+    .marker-live > :nth-child(2) {
+      animation-delay: -0.9s;
+    }
+    .marker-live > :nth-child(3) {
+      animation-delay: -0.3s;
+    }
+    .marker-live > :nth-child(4) {
+      animation-delay: -0.6s;
+    }
+  }
+
+  /* Uppercase mono label used for panel headers and field labels. */
+  .label-caps {
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* In-app notification toast: 150ms opacity fade in (no movement). */
+  @media (prefers-reduced-motion: no-preference) {
+    .toast-in {
+      animation: toast-in 150ms ease-out;
+    }
+  }
+
+  /* Last word: an agent's markdown reply. Prose in Geist, code in mono on the bench gray; headings stay below panel
+     and page titles; square list markers; hairline rules only. */
+  .prose-reply {
+    max-width: 75ch;
+    font-size: var(--fs-body);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .prose-reply > :first-child {
+    margin-top: 0;
+  }
+  .prose-reply > :last-child {
+    margin-bottom: 0;
+  }
+  .prose-reply :where(p, ul, ol, pre, blockquote, table, hr) {
+    margin: 0 0 0.7em;
+  }
+  .prose-reply :where(h1, h2, h3, h4, h5, h6) {
+    margin: 1.1em 0 0.4em;
+    font-size: var(--fs-body);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .prose-reply :where(h1, h2) {
+    font-size: var(--fs-title);
+    letter-spacing: -0.01em;
+  }
+  .prose-reply :where(ul, ol) {
+    padding-left: 1.4em;
+  }
+  .prose-reply ul {
+    list-style-type: square;
+  }
+  .prose-reply ol {
+    list-style-type: decimal;
+  }
+  .prose-reply li + li,
+  .prose-reply li > :where(ul, ol) {
+    margin-top: 0.2em;
+  }
+  .prose-reply li::marker {
+    color: var(--muted);
+  }
+  .prose-reply a {
+    text-decoration: underline;
+  }
+  .prose-reply a:hover {
+    opacity: 0.8;
+  }
+  .prose-reply strong {
+    font-weight: 600;
+  }
+  .prose-reply :not(pre) > code {
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-mark);
+    background: var(--panel);
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+  }
+  .prose-reply pre {
+    overflow-x: auto;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--panel);
+    font-family: var(--font-mono);
+    font-size: var(--fs-detail);
+    line-height: 1.55;
+    overflow-wrap: normal;
+  }
+  .prose-reply blockquote {
+    padding-left: 12px;
+    border-left: 1px solid var(--line-strong);
+    color: var(--muted);
+  }
+  .prose-reply table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+  }
+  .prose-reply :where(th, td) {
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose-reply th {
+    background: var(--panel);
+    font-weight: 600;
+  }
+  .prose-reply hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .prose-reply input[type="checkbox"] {
+    accent-color: var(--accent);
+    margin-right: 0.4em;
+    vertical-align: -1px;
+  }
+
+  /* Collapsed long prompt: fade the last lines into the row instead of a hard cut. */
+  .prompt-clamp {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent);
+  }
+
+  /* Authored chevron on selects (per-theme --chevron). */
+  .select-chevron {
+    background-image: var(--chevron);
+    background-size: 14px;
+    background-position: right 8px center;
+    background-repeat: no-repeat;
+  }
+}
+
+@keyframes live-quarters {
+  0% {
+    opacity: 0.15;
+  }
+  25% {
+    opacity: 0.55;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Skeleton: holds its space but stays hidden for 200ms, so fast loads show nothing. An instant step, not
+   motion, so it applies under reduced motion too (the bars' pulse does not). */
+.skeleton-reveal {
+  opacity: 0;
+  animation: skeleton-reveal 0s linear 200ms forwards;
+}
+
+@keyframes skeleton-reveal {
+  to {
+    opacity: 1;
+  }
+}

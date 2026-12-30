@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Below 1024px the top strip is Ground. The first match wins. -->
+    <meta name="theme-color" content="#e9ebf0" media="(prefers-color-scheme: light) and (max-width: 1023px)" />
+    <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark) and (max-width: 1023px)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1d23" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-title" content="Stage" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>Stage</title>
+    <script>
+      try {
+        var t = localStorage.getItem("stage-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- The startup skeleton (packages/app/boot), in builds. -->
+    <!--stage-boot-->
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,60 @@
+---
+title: Self-hosting
+description: Run the Stage server without the desktop app, share it with a team and back it up.
+showAskAi: false
+---
+
+# Self-hosting
+
+The desktop app already runs its own server, so most people can skip this page. Use it to put the server on a machine without a desktop, or to share one with a team.
+
+## Headless
+
+For a Mac or Linux machine you leave on.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh -s -- --headless
+stage service status
+```
+
+The service starts by itself and can use the harnesses on that machine. On Linux, `stage service linger on` keeps it running after you log out.
+
+<span id="reach-it-from-another-device" />To open it in a browser, [secure it and give it a web address](/docs/guides/machines#2-secure-it).
+
+## Container
+
+An official image is coming later. For now, build a [release](https://github.com/flexdinesh/stage/releases) from the repository. Set the version you want, so that workers can install the same one.
+
+```sh
+VERSION=X.Y.Z
+git clone --branch v$VERSION https://github.com/flexdinesh/stage && cd stage
+docker build --build-arg STAGE_VERSION=$VERSION -t stage .
+docker run -d --name stage --restart unless-stopped --stop-timeout 120 \
+  -p 127.0.0.1:7380:7380 -v stage-data:/data \
+  -e STAGE_PUBLIC_URL=https://stage.example.com stage
+```
+
+This publishes Stage on the host's loopback address only. [Secure it](/docs/guides/machines#2-secure-it) before you put an address in front of it.
+
+A server in a container can't run Claude Code or Codex. Run those on a [worker](/docs/guides/machines#4-add-a-worker). It can connect to OpenCode and T3 Code at an address it can reach.
+
+There are starting points for [Kubernetes](https://github.com/flexdinesh/stage/tree/main/examples/kubernetes) and [Postgres](https://github.com/flexdinesh/stage/tree/main/examples/postgres).
+
+## Enable shared access
+
+Shared access gives people their own accounts. Work is visible to the team or private, and each machine belongs to whoever added it.
+
+1. Back up your data. Shared access stays on once you turn it on.
+2. Put HTTPS in front of the server and set `STAGE_PUBLIC_URL`. Let only the proxy reach Stage directly.
+3. Add `STAGE_MULTI_USER=1` to `service.env` and run `stage service restart`.
+4. Within 30 minutes, open the link in `owner/bootstrap.txt`, in the [data directory](/docs/reference/configuration#data), to create the first admin.
+
+For recovery and containers, see [shared setup](https://github.com/flexdinesh/stage/blob/main/docs/runtime.md#shared-setup-and-owner-recovery).
+
+## Back it up
+
+Stop the server and copy its [data directory](/docs/reference/configuration#data). Before each migration, Stage also saves a copy of its SQLite database and keeps the latest three. On Postgres, backups are yours to arrange.
+
+## Multiple machines
+
+Add workers, or open Stage from another device, with [Multiple machines](/docs/guides/machines). <span id="auth-proxy" />It has the [proxy rules](/docs/guides/machines#auth-proxy) too. <span id="notifications" />For push, see [Notifications and phone](/docs/guides/phone).

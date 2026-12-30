@@ -1,0 +1,8 @@
+.git
+.scratch
+.env
+bin
+**/node_modules
+apps/web/dist
+server/internal/webui/dist
+apps/website

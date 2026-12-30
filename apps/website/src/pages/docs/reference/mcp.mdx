@@ -1,0 +1,118 @@
+---
+title: MCP
+description: Connect an MCP client to Stage and find tools for planning, running and reporting work.
+showAskAi: false
+---
+
+# MCP
+
+MCP lets an agent use Stage without shell commands. Use `stage tools` to list the installed tools and `stage tools NAME` to see the exact input schema. The [CLI](/docs/reference/cli) can also run a tool with `stage call TOOL JSON`.
+
+## Connect a client
+
+| Client | Registration |
+|---|---|
+| Claude Code | `stage setup mcp --claude` |
+| Codex | `stage setup mcp --codex` |
+| OpenCode | `opencode mcp add stage -- stage mcp` |
+| Other stdio clients | Run `stage` with the argument `mcp` on the agent’s machine. |
+| HTTP clients | Use the server’s `/mcp` endpoint with Streamable HTTP. |
+
+**Stdio** uses [CLI address settings](/docs/reference/configuration#cli-and-agents) and can read local `imagePaths`. **HTTP** accepts inline `images`. For personal Stage behind a proxy forwarding to loopback, use stdio with `STAGE_URL` set to the proxy URL.
+
+For shared Stage, use `--credential-file` with stdio registration or store a bearer token in your HTTP client’s secret settings for the exact endpoint. [Agent credentials](/docs/reference/cli#shared-access) apply to one team.
+
+### Profiles
+
+The default **full** profile has every tool.
+
+Use `stage mcp --profile runner` or `/mcp?profile=runner` for agents that only work existing tasks. This profile lists `get_context`, `list_ready`, `claim_next`, `get_task`, `get_tree`, `claim_task`, `append_note`, `read_journal`, `get_journal_entry`, `report_task`, `set_work_details`, `release_task` and `wait_task`.
+
+### Caller identity
+
+Stdio can detect a session from the harness environment. Clients can pass `callerSession` with `connectionId` and `externalSessionId` or use the HTTP header `Stage-Caller-Session: connectionId:externalSessionId`. Pass the caller explicitly on shared machine sockets. Caller identity attributes work. Credentials control access.
+
+## Tasks
+
+| Action | Tools |
+|---|---|
+| Find and inspect | `list_tasks`, `get_task`, `wait_task` |
+| Save or revise | `create_task`, `update_task`, `duplicate_task` |
+| Launch, pause or resume | `start_task`, `pause_task`, `resume_task`, `stop_task`, `discard_run` |
+| Close or reopen | `close_task`, `reopen_task` |
+| Hide or delete | `archive_task`, `delete_task` |
+
+`create_task` saves to backlog by default. Provide `project` to plan or select `connectionId` and `workspaceId` from `list_projects` to launch. Use `start` for an immediate launch or `claim` to take the work yourself.
+
+### Agent work
+
+| Action | Tools |
+|---|---|
+| Find or take ready work | `list_ready`, `claim_next` |
+| Take a specific task or join it | `claim_task`, `attach_session` |
+| Report progress or return a claim | `report_task`, `release_task` |
+| Record the pull request, branch and links | `set_work_details` |
+| Inspect a session | `list_requests`, `get_session_activity`, `queued_messages` |
+| Read and write journal entries | `read_journal`, `get_journal_entry`, `append_note` |
+
+Use `brief: true` on `get_task` or `get_tree` for pickup instructions. For `report_task`, supply `taskId`, a unique `requestId` and a `state`.
+
+| State | Include |
+|---|---|
+| `completed` | `summary` and optional evidence. Required review holds the result for approval. |
+| `closed` | `summary` explaining why the work will stop. |
+| `failed` | `reason` describing the failure. |
+| `needs_input` | `question` and optional `options`. Use `wait_task` for the answer. |
+
+## Trees
+
+| Action | Tools |
+|---|---|
+| Find or read | `list_trees`, `get_tree` |
+| Link tasks or change settings | `create_tree`, `update_tree` |
+| Edit membership and dependencies | `add_to_tree`, `remove_from_tree`, `set_needs` |
+| Choose destinations and launch | `set_tree_target`, `start_tree` |
+| Pause or resume | `pause_tree`, `resume_tree` |
+| Finish or reopen | `complete_tree`, `close_tree`, `reopen_tree` |
+| Keep tasks or delete them with the tree | `dissolve_tree`, `delete_tree` |
+
+Set `runBy` to `stage` or `agent` on the tree. Each member follows that choice. A task’s `needs` lists the IDs that must complete before it can run.
+
+## Schedules
+
+| Action | Tools |
+|---|---|
+| Find or inspect | `list_schedules`, `get_schedule` |
+| Check `cron` and `tz` | `preview_schedule` |
+| Save, edit or pause | `create_schedule`, `update_schedule` |
+| Run once or remove | `run_schedule`, `delete_schedule` |
+
+## Goals
+
+A goal is something you want done and tick by hand. Agents never pick one up as work.
+
+| Action | Tools |
+|---|---|
+| Find or inspect | `list_goals`, `get_goal` |
+| Create, edit, tick or reopen | `create_goal`, `update_goal` |
+| Change its checklist | `add_goal_items`, `update_goal_item`, `delete_goal_item` |
+| Remove | `delete_goal` |
+
+An agent cannot undo what a person ticked.
+
+## Projects and connections
+
+| Action | Tools |
+|---|---|
+| Resolve the caller, preferences or a link | `get_context`, `get_preferences`, `read_ref` |
+| Find projects and their history | `list_projects`, `get_project`, `get_project_events` |
+| Create or edit | `create_project`, `update_project` |
+| Inspect project groups | `list_project_groups`, `get_project_group` |
+| Check or change workspace grouping | `preview_membership`, `set_membership` |
+| Add a workspace | `list_workspace_sources`, `add_workspace` |
+| See what each machine can take now | `get_capacity` |
+| Inspect machines and destinations | `list_machines`, `get_machine`, `list_connections` |
+| Inspect harnesses and models | `list_harnesses`, `get_harness_status`, `list_models` |
+| Discover and run harness actions | `list_actions`, `run_action` |
+| Read saved snippets | `list_snippets`, `get_snippet` |
+| Manage snippets and attachments | `create_snippet`, `update_snippet`, `delete_snippet`, `delete_attachment` |

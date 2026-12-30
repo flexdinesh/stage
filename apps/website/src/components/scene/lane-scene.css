@@ -1,0 +1,243 @@
+/* One tree drawn over machine lanes. Geometry comes from LaneScene.tsx. Checking `#run-one` (Landing.tsx) shows the
+   same tree on one computer: the lanes fade and no task moves. */
+
+.ls {
+  overflow: hidden;
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius-panel);
+  background: var(--st-surface);
+  color: var(--st-fg);
+  font-family: var(--st-font);
+  line-height: 1.5;
+}
+
+.ls-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-panel);
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+}
+.ls-bar b {
+  font-family: var(--st-font);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--st-fg);
+}
+.ls-projects {
+  margin-left: auto;
+}
+
+/* ---- lanes ---- */
+
+.ls-lanes {
+  position: relative;
+  display: none;
+}
+.ls-machine {
+  position: absolute;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 22px 0 0 16px;
+  border-right: 1px solid var(--st-line);
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+  transition: opacity 300ms ease-out;
+}
+.ls-machine b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+  font-family: var(--st-font);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--st-fg);
+}
+.ls-machine--only {
+  opacity: 0;
+}
+.ls-rule {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--st-line);
+  transform-origin: left;
+  transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ls-rule + .ls-rule {
+  transition-delay: 120ms;
+}
+
+.ls-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ls-arrows path {
+  fill: none;
+  stroke: var(--st-muted);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  opacity: 0.65;
+}
+.ls-arrows path.ls-head {
+  stroke-dasharray: none;
+}
+.ls-arrows g[data-met] path {
+  stroke: var(--st-fg);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
+.ls-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius-panel);
+  background: var(--st-surface);
+}
+.ls-node b {
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+.ls-node > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+  white-space: nowrap;
+}
+.ls-node[data-state="running"] {
+  border-color: color-mix(in srgb, var(--st-run) 60%, transparent);
+  background: color-mix(in srgb, var(--st-run) 6%, var(--st-surface));
+}
+.ls-node[data-state="waits"] {
+  border-style: dashed;
+}
+
+.ls-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-idle);
+}
+.ls-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+.ls-status[data-state="completed"] {
+  color: var(--st-ok);
+}
+.ls-status[data-state="running"] {
+  color: var(--st-run);
+}
+
+.ls-handoff {
+  position: absolute;
+  z-index: 1;
+  padding: 5px 9px;
+  border-radius: var(--st-radius-control);
+  background: var(--st-fg);
+  font-family: var(--st-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--st-on-accent);
+  white-space: nowrap;
+}
+
+/* ---- one computer ---- */
+
+.lp-run:has(#run-one:checked) .ls-machine {
+  opacity: 0;
+}
+.lp-run:has(#run-one:checked) .ls-machine--only {
+  opacity: 1;
+}
+.lp-run:has(#run-one:checked) .ls-rule {
+  transform: scaleX(0);
+}
+
+/* The page's one authored move: the tree opens on one computer, then spreads. */
+@media (prefers-reduced-motion: no-preference) {
+  .lp-run .ls-machine {
+    animation: ls-appear 400ms ease-out 1100ms backwards;
+  }
+  .lp-run .ls-machine--only {
+    animation: ls-leave 300ms ease-out 900ms backwards;
+  }
+  .lp-run .ls-rule {
+    animation: ls-draw 800ms cubic-bezier(0.16, 1, 0.3, 1) 900ms backwards;
+  }
+  .lp-run .ls-rule + .ls-rule {
+    animation-delay: 1050ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ls-machine,
+  .ls-rule {
+    transition: none;
+  }
+}
+@keyframes ls-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ls-leave {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes ls-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The lanes are 1180px wide. Below that they shrink a little, then give way to the turned lanes (turned-lanes.css). */
+@media (min-width: 1064px) {
+  .ls-lanes {
+    display: block;
+  }
+}
+
+@media (min-width: 1064px) and (max-width: 1229px) {
+  .ls-lanes {
+    zoom: 0.86;
+  }
+}
+@media (min-width: 1140px) and (max-width: 1229px) {
+  .ls-lanes {
+    zoom: 0.92;
+  }
+}
+
+@media (max-width: 767px) {
+  .ls-projects {
+    display: none;
+  }
+}

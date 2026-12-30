@@ -1,0 +1,34 @@
+# Weekly dependency updates: minor and patch versions in one PR per ecosystem,
+# major versions in their own. Releases wait 14 days (security updates don't).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: [/server, /desktop/app, /desktop/fixture, /tools/release]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 3
+    commit-message: { prefix: chore }
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  # The workspace lockfile; desktop/fixture/web has its own and is not covered.
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 3
+    commit-message: { prefix: chore }
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 3
+    commit-message: { prefix: chore }
+    groups:
+      actions:
+        update-types: [minor, patch]

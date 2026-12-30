@@ -1,0 +1,57 @@
+---
+title: Quick start
+description: Install the desktop app, connect a harness and run your first task.
+showAskAi: false
+---
+
+# Quick start
+
+You need macOS 12 or later, or Linux, and at least one of Claude Code, Codex, OpenCode or T3 Code.
+
+## 1. Install the desktop app
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flexdinesh/stage/main/scripts/install.sh | sh
+```
+
+Open **Stage** from your app launcher. It starts its server in the background.
+
+On Linux the app needs glibc, GTK 3 and WebKitGTK 4.1. If one is missing, the installer prints the command that installs it.
+
+:::warning
+Personal Stage has no sign-in. By default only your computer can reach it. Before you open it to other devices, [secure it](/docs/guides/machines#2-secure-it): anyone who can reach its address can read your work and run agents on your machines.
+:::
+
+## 2. Connect a harness
+
+On the dashboard, choose **Connect a harness**. Pick one you already use and follow the prompt. If Stage can't find it or it isn't logged in, see [Connect harnesses](/docs/guides/harnesses).
+
+Folders the harness already knows appear under **Projects**. If yours is missing, use **Add workspace** there, or open the folder once in the harness and trust it.
+
+## 3. Run a task
+
+1. Choose **New task**, the **+** button or `N`. Pick the connection and workspace.
+2. Give it a title and paste this prompt.
+
+```text
+Find the command that runs this project's tests and check that the README has it right.
+Name both files. Don't change anything.
+```
+
+3. Under **Start**, keep **Now** and choose **Save & start**.
+
+Open the task to follow it. If the agent asks something, answer in its session tab, named after the harness, or open the harness. If the task ends **to review**, read the reply, then open **State** and mark it **completed**.
+
+## Next
+
+- <span id="set-up-your-agent" />[Let your agent create and run tasks](/docs/guides/agents).
+- [Link tasks into a tree](/docs/guides/trees).
+- <span id="server" /><span id="worker" />No desktop, or more than one computer? See [Self-hosting](/docs/guides/self-hosting) and [Multiple machines](/docs/guides/machines).
+
+## Update or uninstall
+
+Run `stage update` to get the latest version. It restarts Stage in the background.
+
+Run `stage uninstall` to remove the app, the CLI and the background server. Your data stays.
+
+If the shell can't find `stage`, add `~/.local/bin` to your `PATH`.

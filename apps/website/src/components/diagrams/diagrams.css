@@ -1,0 +1,383 @@
+/* Concepts diagrams: ink lines, hairline boxes, color only on states and marks. They stack on a phone. */
+
+.dg {
+  margin: 28px 0;
+  font-family: var(--st-font);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--st-fg);
+}
+.dg-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius-panel);
+  background: var(--st-surface);
+}
+.dg figcaption {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--st-muted);
+}
+.dg-path,
+.dg-asides {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg li {
+  margin: 0;
+}
+
+.dg-machine,
+.dg-project {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-radius-panel);
+  background: var(--st-panel);
+}
+.dg-machine__head,
+.dg-project__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dg-machine__head b,
+.dg-project__head b {
+  font-weight: 600;
+}
+.dg-machine__head span,
+.dg-project__head span {
+  margin-left: auto;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-muted);
+}
+
+.dg-part,
+.dg-chip,
+.dg-task,
+.dg-workspace {
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius-control);
+  background: var(--st-surface);
+}
+.dg-part {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+}
+.dg-part b {
+  font-weight: 600;
+}
+.dg-part span {
+  font-size: 13px;
+  color: var(--st-muted);
+}
+.dg-part[data-tone="ink"] {
+  border-color: var(--st-accent);
+  background: var(--st-accent);
+  color: var(--st-on-accent);
+}
+.dg-part[data-tone="ink"] span {
+  color: color-mix(in srgb, var(--st-on-accent) 78%, var(--st-accent));
+}
+.dg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.dg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dg-stack {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dg-flow,
+.dg-split,
+.dg-tree {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+}
+.dg-flow {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.3fr) auto auto;
+}
+.dg-flow--even {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.dg-split {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.dg-tree {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.dg-arrow {
+  display: inline-grid;
+  justify-items: center;
+  gap: 5px;
+}
+.dg-arrow span {
+  font-family: var(--st-mono);
+  font-size: 11.5px;
+  color: var(--st-muted);
+  white-space: nowrap;
+}
+.dg-arrow svg {
+  display: block;
+}
+.dg-arrow[data-direction="left"] svg {
+  transform: rotate(180deg);
+}
+
+.dg-arrow[data-waits] {
+  color: var(--st-muted);
+}
+
+.dg-task,
+.dg-workspace {
+  display: grid;
+  gap: 8px;
+  padding: 9px 11px;
+}
+.dg-task b {
+  font-size: 14px;
+  font-weight: 500;
+}
+.dg-task > div,
+.dg-workspace > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  font-family: var(--st-mono);
+  font-size: 11.5px;
+  color: var(--st-muted);
+}
+.dg-workspace code {
+  padding: 0;
+  background: none;
+  font-family: var(--st-mono);
+  font-size: 13px;
+}
+.dg-workspace .harness-mark {
+  margin-left: 6px;
+}
+.dg-tree .dg-state {
+  flex-basis: 100%;
+}
+.dg-task[data-state="running"] {
+  border-color: color-mix(in srgb, var(--st-run) 60%, transparent);
+  background: color-mix(in srgb, var(--st-run) 6%, var(--st-surface));
+}
+.dg-task[data-state="waits"] {
+  border-style: dashed;
+}
+
+.dg-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--st-mono);
+  font-size: 12px;
+  color: var(--st-idle);
+  white-space: nowrap;
+}
+.dg-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+.dg-state[data-state="running"] {
+  color: var(--st-run);
+}
+.dg-state[data-state="to review"] {
+  color: var(--st-done);
+}
+.dg-state[data-state="completed"] {
+  color: var(--st-ok);
+}
+.dg-state[data-state="failed"] {
+  color: var(--st-bad);
+}
+.dg-state[data-state="needs input"] {
+  color: var(--st-need-fg);
+}
+.dg-state[data-state="needs input"]::before {
+  background: var(--st-need);
+}
+
+/* ---- task states ---- */
+
+.dg-path {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  gap: 12px 28px;
+}
+.dg-path li {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: start;
+  gap: 4px 12px;
+}
+.dg-path li:first-child {
+  grid-template-columns: auto;
+}
+.dg-path li > span:last-child {
+  grid-column: -2 / -1;
+  font-size: 13px;
+  color: var(--st-muted);
+}
+.dg-path .dg-state {
+  font-size: 14px;
+  font-weight: 600;
+}
+.dg-asides {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--st-line);
+}
+.dg-asides li {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13.5px;
+}
+.dg-asides li > span:last-child {
+  color: var(--st-muted);
+}
+
+/* ---- machines by harness ---- */
+
+[data-v-content] .dg-grid,
+.dg-grid {
+  display: table;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 6px;
+  table-layout: fixed;
+}
+.dg-grid :is(td, th) {
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--st-fg);
+}
+.dg-grid tr {
+  border: 0;
+  background: none;
+}
+.dg-grid th span:last-child {
+  display: inline-block;
+  margin-left: 7px;
+}
+.dg-grid thead th > .harness-mark {
+  vertical-align: middle;
+}
+.dg-grid tbody th {
+  text-align: left;
+  white-space: nowrap;
+}
+.dg-grid tbody th .machine-icon {
+  display: inline-block;
+  vertical-align: -1px;
+}
+.dg-grid tbody td {
+  border: 1px dashed var(--st-line-strong);
+  border-radius: var(--st-radius-control);
+}
+.dg-grid tbody td[data-on] {
+  border: 1.5px solid var(--st-accent);
+  background: var(--st-panel);
+}
+.dg-grid tbody td[data-on]::after {
+  content: "connection";
+  font-family: var(--st-mono);
+  font-size: 12px;
+}
+
+/* ---- phone ---- */
+
+@media (max-width: 767px) {
+  .dg-body {
+    padding: 14px;
+  }
+  .dg-flow,
+  .dg-flow--even,
+  .dg-split,
+  .dg-tree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dg-arrow {
+    grid-auto-flow: column;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+  }
+  .dg-arrow svg {
+    transform: rotate(90deg);
+  }
+  .dg-arrow[data-direction="left"] svg {
+    transform: rotate(-90deg);
+  }
+  .dg-path {
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+  }
+  .dg-path li,
+  .dg-path li:first-child {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+  .dg-path li > span:last-child {
+    grid-column: auto;
+  }
+  .dg-path .dg-arrow {
+    display: none;
+  }
+  .dg-grid thead td {
+    width: 84px;
+  }
+  .dg-grid tbody th .machine-icon {
+    display: none;
+  }
+  .dg-grid tbody th span:last-child {
+    margin-left: 0;
+  }
+  .dg-grid tbody td[data-on]::after {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    background: var(--st-accent);
+  }
+  .dg-grid thead th span:last-child {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 11px;
+  }
+}

@@ -1,0 +1,53 @@
+---
+title: Work with your agent
+description: Let agents plan, create, run and report Stage tasks over the CLI or MCP.
+showAskAi: false
+---
+
+# Work with your agent
+
+Your agent can plan work into Stage, start it, and take tasks itself.
+
+## Set it up
+
+Do this once on each machine where your agents run. Pick one.
+
+**CLI and skill.** For agents that can run shell commands. The skill teaches the whole workflow. `stage setup` prints a short note for your agent's global instructions.
+
+```sh
+npx skills add flexdinesh/stage -g
+stage setup
+```
+
+**MCP.** For named tools in any MCP client. [Other clients](/docs/reference/mcp#connect-a-client)
+
+```sh
+stage setup mcp --claude
+stage setup mcp --codex
+```
+
+Open a new session and ask it to list your Stage projects. If it can't, run `stage setup --check`.
+
+## Ask it to plan
+
+```text
+Break this work into Stage tasks and link the ones that depend on each other.
+Pick a harness and model for each. Don't start anything. Give me the link.
+```
+
+Say so if you want it to start the work too. With several machines, it can also see how busy each one is.
+
+## Hand it a task
+
+On a task or tree, choose **My agent**, then **Copy for agent**. Paste that into a session. If the agent doesn't have the skill, copy **Full brief** instead.
+
+The agent claims the task, so no other agent takes it, and reports when it's done. It can ask you a question through Stage and wait for the answer.
+
+To let it take whatever is next:
+
+```sh
+stage next --project Website --claim
+stage task complete 42 --summary "Fixed three links in README.md" --pr https://github.com/you/website/pull/7
+```
+
+Over MCP, these are `claim_next` and `report_task`. See every command in the [CLI](/docs/reference/cli) and [MCP](/docs/reference/mcp) references.

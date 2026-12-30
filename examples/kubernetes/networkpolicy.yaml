@@ -1,0 +1,35 @@
+# Only your proxy's pods may reach Stage on 7380. Stage has no authentication
+# of its own here, so without this any pod in the cluster can use it through
+# the Service. Set the proxy label below before applying.
+#
+# It needs a CNI that enforces NetworkPolicy (such as Calico or Cilium); on
+# others it is accepted and does nothing. Kubelet probes come from the pod's
+# own node, which NetworkPolicy lets through. If your CNI blocks them, also
+# allow the node addresses with an ipBlock.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stage
+  labels:
+    app.kubernetes.io/name: stage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: stage
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # Placeholder: a label on your proxy's or ingress controller's pods.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: YOUR-PROXY
+          # As is, the proxy runs in Stage's namespace. For one in another
+          # namespace, add this to the same list item (no leading dash: both
+          # must match) with its namespace:
+          # namespaceSelector:
+          #   matchLabels:
+          #     kubernetes.io/metadata.name: YOUR-PROXY-NAMESPACE
+      ports:
+        - protocol: TCP
+          port: 7380

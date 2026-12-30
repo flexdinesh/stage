@@ -1,0 +1,35 @@
+---
+title: Trees
+description: A tree links tasks that need each other and passes each result on.
+showAskAi: false
+---
+
+import { TreeHandoff } from '../../../components/diagrams'
+
+# Trees
+
+A **tree** links tasks by what they need. A task starts only after everything it needs is **completed**.
+
+<TreeHandoff />
+
+Tasks that don't need each other run side by side. They can use different harnesses, machines and projects.
+
+## The handoff
+
+When a task starts, Stage adds the results it needs to its prompt: the summary, pull requests, the branch name, the commit and links. The agent can also read the journals of earlier tasks.
+
+A handoff carries information, not files. Tasks on different machines, or in different checkouts, don't share uncommitted work. Have the first task push its branch, and tell the next one to use it.
+
+## Who runs it
+
+One choice covers the whole tree. **Stage** starts each task once it's ready. **My agent** takes ready tasks and reports each one.
+
+## Pause and resume
+
+**Pause** on a tree starts nothing new. Running tasks finish, or you can pause them too. **Resume** continues where the tree stopped.
+
+## When it stops
+
+A failed task, or one waiting for review, holds back only the tasks that need it. Closing a task without a result keeps its dependents blocked until you reopen it or change what they need.
+
+[Build a tree](/docs/guides/trees)

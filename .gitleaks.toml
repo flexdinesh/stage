@@ -1,0 +1,20 @@
+# Secret scan rules (mise run check:secrets, docs/development.md#secret-scan):
+# the gitleaks defaults, minus known false positives. Each entry needs a file
+# and a pattern; never allow a whole directory or a pattern everywhere.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up private reply that the test looks for in output"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^packages/app/tests/task-session\.test\.mjs$''']
+regexes = ['''^SENTINEL-PRIVATE-REPLY-908$''']
+
+[[allowlists]]
+description = "Turn attribution id in a recorded transcript"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^server/internal/claudecode/testdata/transcripts/t3-code\.jsonl$''']
+regexes = ['''^4e25d5be-d6c3-412f-8f7c-0f1ec16f651c$''']

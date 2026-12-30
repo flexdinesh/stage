@@ -1,0 +1,8 @@
+.stage-mark {
+  display: block;
+  flex: none;
+}
+
+.stage-mark__top {
+  opacity: .44;
+}

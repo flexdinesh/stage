@@ -1,0 +1,104 @@
+---
+title: Configuration
+description: Look up Stage settings, service files, listener addresses and data directories.
+showAskAi: false
+---
+
+# Configuration
+
+Set up [harness connections](/docs/guides/harnesses) in **Settings > Connections**. Use these settings for the Stage server, workers and agents.
+
+## Service files
+
+| System | Configuration directory |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/stage` or `~/.config/stage` |
+| macOS | `~/Library/Application Support/stage` |
+
+The first service start creates its file. Use one `KEY=VALUE` per line, with optional quotes and `#` comments. Keep permissions at `0600`. Unknown keys stop startup.
+
+- **Server** reads `service.env`. Apply edits with `stage service restart`.
+- **Worker** reads `worker.env`. Apply edits with `stage worker service restart`.
+- **Foreground processes** read shell variables and command flags. Restart the process after changes.
+
+## Server
+
+| Setting | Default and purpose |
+|---|---|
+| `STAGE_LISTEN` | `unix` for the service, `127.0.0.1:7380` in the foreground. [Listener formats](#listeners). |
+| `STAGE_PUBLIC_URL` | Unset. The origin users and workers reach. Required for pairing workers and shared access. |
+| `STAGE_ALLOWED_ORIGINS` | Unset. Comma-separated list of extra trusted browser origins including scheme and port. |
+| `STAGE_MULTI_USER` | Personal on first start. `1` or `true` enables [shared access](/docs/guides/self-hosting#enable-shared-access). Leave unset to keep the saved mode. `0` or `false` refuses shared data. |
+| `STAGE_CLAIM_STALE_AFTER` | `2h`. Positive duration without a note or report before a claim looks stale. The claim stays held. |
+
+### Foreground and containers
+
+These settings do not belong in `service.env` or `worker.env`.
+
+| Setting | Purpose |
+|---|---|
+| `STAGE_DATA_DIR` | Override the [data directory](#data). Managed services use the default. |
+| `STAGE_DATABASE_URL` | Select Postgres with a `postgres://` or `postgresql://` URL in the Docker image. Omit for SQLite. |
+| `STAGE_LOCAL_HARNESSES` | `1` permits local harness processes on a foreground server or worker. Managed services already allow them. |
+| `STAGE_MACHINE_PROFILE` | The Docker image sets `container`, which prevents local harness processes. |
+| `STAGE_ENV` | `dev` requires a separate data directory. |
+
+## Worker
+
+| Setting | Purpose |
+|---|---|
+| `STAGE_WORKER_LISTEN` | Agent gateway addresses. Keep `unix`, the default. Shared workers require the private socket. |
+| `STAGE_WORKER_CONFIG` | Absolute config path. Defaults to `worker/worker.json` under the data directory. |
+
+For unattended `stage worker join`, set these in the shell.
+
+| Setting | Purpose |
+|---|---|
+| `STAGE_JOIN_URL` | Main server URL. |
+| `STAGE_JOIN_KEY_FILE` | Private enrollment key file. |
+| `STAGE_WORKER_ID` | Stable machine identity across rebuilds. |
+
+Both service files support `T3_BIN` for the T3 CLI path. `T3_FAKE` and `T3_FAKE_SEED` are for development with simulated T3 data. Remove old T3 and OpenCode address and credential variables. Manage them in **Connections**.
+
+## CLI and agents
+
+| Setting | Purpose |
+|---|---|
+| `STAGE_URL` | Server address for the CLI and stdio MCP. `--url` takes priority. |
+| `STAGE_AGENT_URL` | Agent command address. Takes priority over `STAGE_URL`. |
+| `STAGE_AGENT_CREDENTIAL_FILE` | Private file for an agent acting as a user on a shared server. |
+| `STAGE_TEAM_ID` | Team for this command. `--team` takes priority. An agent credential stays bound to its team. |
+| `STAGE_CALLER_SESSION` | CLI caller in `connectionId:externalSessionId` form. Override with `--caller-connection` and `--caller-session`. |
+
+Without an explicit address, agent commands try the private agent socket first. The CLI then looks for a live local socket and falls back to `http://127.0.0.1:7380`. Check with `stage status`. Service commands always manage this installation.
+
+## Listeners
+
+Separate addresses with commas. Repeated `--listen` flags replace the environment value.
+
+| Address | Meaning |
+|---|---|
+| `unix` | Private socket required by managed services. |
+| `unix:/absolute/path.sock` | Custom socket accessible to its group. |
+| `host:port` | TCP listener. An empty host listens on all interfaces. |
+
+The default Linux socket lives in `$XDG_RUNTIME_DIR/stage/stage.sock` or `run/stage.sock` under the data directory. macOS uses `run/stage.sock` under the data directory. A custom data directory changes the socket name.
+
+A personal listener gives anyone who reaches it control of Stage. [Configure browser access](/docs/guides/machines#2-secure-it) before exposing a server.
+
+## Data
+
+| System | Default data directory |
+|---|---|
+| Linux | `$XDG_DATA_HOME/stage` or `~/.local/share/stage` |
+| macOS | `~/Library/Application Support/stage` |
+
+Use local storage and one server per directory. SQLite stores work in `stage.db`. Stage keeps the three latest pre-migration backups in `backups/`. Keep your own backups too.
+
+Workers keep their token in `worker/worker.json` and harness secrets in `worker/credentials.json`. Keep both private. Uninstall preserves data and credentials.
+
+### Postgres
+
+Only the Docker image supports Postgres. It still needs a data directory. Use one server per database and arrange your own backups before updates. See the [Postgres example](https://github.com/flexdinesh/stage/tree/main/examples/postgres).
+
+After restoring either database, keep the server stopped, set `STAGE_DATA_DIR` explicitly and run `stage db invalidate-access` before restarting. For Postgres, set `STAGE_DATABASE_URL` in the Docker image too.

@@ -1,0 +1,28 @@
+---
+title: Notifications and phone
+description: Install Stage on your phone and get a push when a task needs you.
+showAskAi: false
+---
+
+# Notifications and phone
+
+Get a push when a task needs input, fails, is ready for your agent, or is completed by an agent. A task that ends **to review** doesn't send one.
+
+## Before you start
+
+Your phone needs a secure HTTPS address for the server. Follow steps [2](/docs/guides/machines#2-secure-it) and [3](/docs/guides/machines#3-give-it-a-web-address) of Multiple machines. You don't need a worker.
+
+To try it on the computer that runs Stage, set only `STAGE_LISTEN`, run `stage service restart` and open `http://127.0.0.1:7380` in a browser there.
+
+## Install the app
+
+1. Open the address on your phone.
+2. Install it from the browser menu. On iOS 16.4 or later, use **Share > Add to Home Screen**.
+3. Open the installed app and go to **Settings > Notifications**.
+4. Choose **Enable notifications**, then **Send test**.
+
+You can turn each kind of notification on or off in the same place.
+
+## Answer from your phone
+
+Open the task's session tab. Which questions and approvals you can answer there depends on the harness. For the rest, Stage gives you the link or the command that continues the session.

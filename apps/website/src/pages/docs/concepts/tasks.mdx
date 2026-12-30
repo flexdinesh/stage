@@ -1,0 +1,37 @@
+---
+title: Tasks
+description: A task is a saved prompt with a place to run, a state and a result.
+showAskAi: false
+---
+
+import { TaskStates } from '../../../components/diagrams'
+
+# Tasks
+
+A **task** is a prompt for an agent, plus where it runs: a harness, a model and a [workspace](/docs/concepts/projects). It waits in the backlog until it starts.
+
+<TaskStates />
+
+## Who runs it
+
+- **Stage** starts a new session in the harness you picked and follows it.
+- **My agent** means a session you already have open. It claims the task, does the work and reports back.
+
+## Pause and resume
+
+**Pause** holds a running task. **After this turn** lets the agent finish what it's doing. **Now** interrupts it. **Resume** continues the same session. It works the same in every harness.
+
+## Who completes it
+
+By default an agent completes its own task by reporting a result. Turn on **Review required** if you want to approve it first. A run that ends without a report waits **to review**.
+
+Stage can also complete a finished run when you archive, settle or remove its session in the harness. You can turn that off for each connection.
+
+## What it keeps
+
+- The **result**: a summary, pull requests, the branch, the commit and links.
+- The **journal**: notes and events from every attempt. Decisions and blockers go here.
+
+Both stay in Stage when the harness is offline or the session is gone.
+
+A [schedule](/docs/guides/schedules) makes a new task each time it fires, so every run has its own result.

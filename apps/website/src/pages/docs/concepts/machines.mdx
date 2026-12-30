@@ -1,0 +1,23 @@
+---
+title: Machines and connections
+description: A connection is one harness on one machine. It decides where a task can run.
+showAskAi: false
+---
+
+import { ConnectionGrid } from '../../../components/diagrams'
+
+# Machines and connections
+
+A **machine** is a computer that runs work: the one with the server, or a worker. A **connection** is one harness on one machine.
+
+<ConnectionGrid />
+
+Codex on your laptop and Codex on a build machine are two connections, each with its own login and models. A machine has at most one active connection per harness.
+
+## Why it matters
+
+A task runs on one connection, in one [workspace](/docs/concepts/projects). Tasks in the same tree can each use a different one.
+
+Set a task's machine to **Auto** and Stage picks the machine when the task starts. Auto picks only the machine. The harness and model stay as you set them. [How Auto chooses](/docs/guides/machines#let-stage-pick-the-machine)
+
+[Connect a harness](/docs/guides/harnesses)

@@ -1,0 +1,361 @@
+/* Landing page: one scene, two ways to run it, then ruled rows of text. Tokens: src/pages/_root.css */
+
+.lp {
+  --lp-max: 1192px;
+  --lp-gutter: 24px;
+  color: var(--st-fg);
+  font-family: var(--st-font);
+  background: var(--st-bg);
+  /* Escape vocs' content padding: the page keeps its own gutters. */
+  margin-inline: calc(-1 * var(--vocs-spacing-content-px, 0px));
+}
+.lp > section {
+  width: min(var(--lp-max), 100% - 2 * var(--lp-gutter));
+  margin-inline: auto;
+}
+.lp :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.lp a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--st-line-strong);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms ease-out;
+}
+.lp a:hover {
+  text-decoration-color: currentColor;
+}
+.lp-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- hero ---- */
+
+.lp-hero {
+  padding: 24px 0 30px;
+}
+.lp h1 {
+  max-width: 19ch;
+  font-size: 68px;
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+}
+.lp-hero__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  justify-items: start;
+  margin-top: 22px;
+}
+.lp-lede {
+  max-width: 56ch;
+  font-size: 18.5px;
+  line-height: 1.5;
+  color: var(--st-muted);
+  text-wrap: pretty;
+}
+.lp .harness-list {
+  margin-top: 20px;
+}
+.lp .harness-list a {
+  text-decoration: none;
+  font-size: 14.5px;
+}
+
+.lp-install {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 7px 7px 16px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius-panel);
+  background: var(--st-surface);
+}
+.lp-install code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow-x: auto;
+  background: none;
+  scrollbar-width: none;
+  font-family: var(--st-mono);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.lp-install button {
+  min-width: 76px;
+  height: 38px;
+  border: 0;
+  border-radius: var(--st-radius-control);
+  background: var(--st-accent);
+  color: var(--st-on-accent);
+  font: 500 14px var(--st-font);
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+.lp-install button:hover {
+  background: color-mix(in srgb, var(--st-accent) 86%, var(--st-bg));
+}
+.lp-hero__install {
+  max-width: 100%;
+}
+.lp-hero__install p {
+  margin-top: 9px;
+  font-size: 13.5px;
+  color: var(--st-muted);
+}
+
+/* ---- two ways to run it: each card selects the scene's state ---- */
+
+.lp-run {
+  padding-bottom: 88px;
+}
+.lp-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.lp-way {
+  position: relative;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-radius-panel);
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.lp-way:hover {
+  border-color: var(--st-line-strong);
+}
+.lp-way:has(input:checked) {
+  border-color: var(--st-fg);
+  background: var(--st-panel);
+}
+.lp-way:has(input:focus-visible) {
+  outline: 2px solid var(--st-accent);
+  outline-offset: 2px;
+}
+.lp-way input {
+  position: absolute;
+  opacity: 0;
+}
+.lp-way h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.lp-way h2 span {
+  font-family: var(--st-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--st-muted);
+}
+/* The whole card is the label; its link stays on top. */
+.lp-way label {
+  cursor: pointer;
+}
+.lp-way label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.lp-way p {
+  max-width: 62ch;
+  margin-top: 5px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--st-muted);
+}
+.lp-way a {
+  position: relative;
+  display: inline-block;
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* On a phone or tablet the two titles become a switch above the scene, with the picked way's text under it. */
+@media (max-width: 1063px) {
+  .lp-run {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lp-run::before {
+    content: "";
+    grid-area: 1 / 1 / 2 / 3;
+    border: 1px solid var(--st-line-strong);
+    border-radius: var(--st-radius-panel);
+    background: var(--st-surface);
+  }
+  .lp-ways,
+  .lp-way {
+    display: contents;
+  }
+  .lp-run .ls {
+    grid-area: 2 / 1 / 3 / 3;
+    margin-top: 10px;
+  }
+  .lp-way h2,
+  .lp-way input {
+    grid-area: 1 / 1;
+  }
+  .lp-way + .lp-way :is(h2, input) {
+    grid-column: 2;
+  }
+  .lp-way h2 {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    min-height: 52px;
+    margin: 4px;
+    border-radius: var(--st-radius-control);
+    font-size: 15px;
+    line-height: 1.35;
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out;
+  }
+  .lp-way h2 span {
+    font-size: 12px;
+  }
+  .lp-way:has(input:checked) h2,
+  .lp-way:has(input:checked) h2 span {
+    color: var(--st-on-accent);
+  }
+  .lp-way:has(input:checked) h2 {
+    background: var(--st-accent);
+  }
+  .lp-way:has(input:focus-visible) h2 {
+    outline: 2px solid var(--st-accent);
+    outline-offset: 6px;
+  }
+  .lp-way p {
+    grid-area: 3 / 1 / 4 / 3;
+    margin-top: 14px;
+  }
+  .lp-way a {
+    grid-area: 4 / 1 / 5 / 3;
+    justify-self: start;
+  }
+  .lp-way:not(:has(input:checked)) :is(p, a) {
+    display: none;
+  }
+}
+@media (min-width: 600px) and (max-width: 1063px) {
+  .lp-way h2 {
+    flex-direction: row;
+    gap: 10px;
+    min-height: 44px;
+  }
+}
+
+/* ---- ruled rows ---- */
+
+.lp-points {
+  border-top: 1px solid var(--st-line);
+}
+.lp-points > div {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 160px;
+  gap: 32px;
+  align-items: baseline;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--st-line);
+}
+.lp-points h2 {
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+.lp-points p {
+  max-width: 60ch;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--st-muted);
+  text-wrap: pretty;
+}
+.lp-points a {
+  justify-self: start;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.lp-extras {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  padding: 40px 0 64px;
+}
+.lp-extras h3 {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.lp-extras p {
+  margin-top: 4px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--st-muted);
+}
+
+@media (max-width: 1000px) {
+  .lp h1 {
+    font-size: clamp(42px, 6.6vw, 68px);
+  }
+  .lp-extras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .lp {
+    --lp-gutter: 16px;
+  }
+  .lp-hero {
+    padding: 8px 0 24px;
+  }
+  .lp-lede {
+    font-size: 17px;
+  }
+  .lp-install {
+    padding-left: 12px;
+  }
+  .lp-install code {
+    font-size: 12px;
+  }
+  .lp-run {
+    padding-bottom: 56px;
+  }
+  .lp-points > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-points > div {
+    gap: 8px;
+  }
+}
+@media (max-width: 480px) {
+  .lp-extras {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

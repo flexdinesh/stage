@@ -1,0 +1,60 @@
+/* Harness brand marks keep their brand colors (DESIGN.md); the theme shows one drawing. */
+
+.harness-mark {
+  display: inline-grid;
+  flex: none;
+  vertical-align: -0.15em;
+}
+
+.harness-mark > img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+}
+
+.harness-mark__dark,
+:root[data-vocs-theme="dark"] .harness-mark__light {
+  display: none;
+}
+
+:root[data-vocs-theme="dark"] .harness-mark__dark {
+  display: block;
+}
+
+/* A row of every harness: the landing's "works with" proof. */
+.harness-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harness-list li {
+  margin: 0;
+}
+
+.harness-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--st-fg);
+  font-family: var(--st-font);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 150ms;
+}
+
+.harness-list a:hover {
+  color: var(--st-muted);
+}
+
+.harness-list a:focus-visible {
+  outline: 1px solid var(--st-accent);
+  outline-offset: 3px;
+}

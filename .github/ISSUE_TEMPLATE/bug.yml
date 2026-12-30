@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in stage doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is public. For a security problem, [report it privately](https://github.com/flexdinesh/stage/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Stage version
+      description: From `stage version`.
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.2 on Apple silicon, or Ubuntu 24.04 on amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: Install type
+      description: If a worker is involved, say so in the steps.
+      options:
+        - Desktop app
+        - Headless server
+        - Docker
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - OpenCode
+        - T3 Code
+        - Not related to a harness
+    validations:
+      required: true
+  - type: input
+    id: harness-version
+    attributes:
+      label: Harness version
+      description: Leave empty if no harness is involved.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From `stage service logs`, or `docker logs` for a container. Remove tokens, other secrets and private paths before you paste.
+      render: text

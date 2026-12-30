@@ -1,0 +1,41 @@
+---
+title: Connect harnesses
+description: Connect Claude Code, Codex, OpenCode or T3 Code on any of your machines.
+showAskAi: false
+---
+
+# Connect harnesses
+
+Open **Settings > Connections**, open a machine and choose **Add connection**. Log in to the harness on that machine first.
+
+## Claude Code
+
+Install Claude Code and run `claude auth login`. Choose **Connect**. Stage uses Claude's login and doesn't store it. If Stage can't find it, set **Claude command** to its full path.
+
+Claude must trust a folder before Stage can work there. If it doesn't yet, run `claude` in it once. To continue a session yourself, use **Copy resume command**.
+
+## Codex
+
+Install the Codex CLI and run `codex login`. Choose **Connect**. Stage uses Codex's login and doesn't store it. If Stage can't find it, set **Codex CLI** to its full path.
+
+Stage lists the projects you trust in Codex. To continue a thread yourself, use **Copy resume command**.
+
+## OpenCode
+
+You need a running OpenCode V2 service. If it's on the same machine, choose **Connect local service**. If not, run `opencode pair` there, paste the link and choose **Pair with link**. A link works once and expires after five minutes.
+
+If your browser reaches OpenCode at another address, open **Advanced** once it's connected and set **Address for other devices**.
+
+## T3 Code
+
+If T3 Code is on the same machine, choose **Pair automatically**. If its CLI is missing, open **Install the t3 CLI** first. If T3 Code runs elsewhere, choose **Another machine**, enter its **T3 URL**, run `t3 pair` there and paste the code.
+
+A machine connects to one T3 at a time, and pairing another replaces it. If your browser reaches T3 at another address, set **Browser URL** under **Advanced**.
+
+## Set defaults for new tasks
+
+Open **Manage** on a connection. **New tasks** sets the model and options that new work starts with. Each task can still use its own.
+
+## If a connection goes offline
+
+Check it in **Settings > Connections**. Your tasks and results stay. Choose **Fix**, or **Reconnect** if it was disconnected. To stop using it, open **Manage** and disconnect it. You can connect it again later.

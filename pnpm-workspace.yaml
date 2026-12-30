@@ -1,0 +1,24 @@
+# One lockfile for the shared app (packages/app), the browser host (apps/web),
+# the desktop host's frontend (desktop/app/ui) and the marketing/docs site
+# (apps/website, never needed by product builds: they install with --filter).
+# desktop/fixture/web is an isolated probe with its own lockfile; it stays out.
+packages:
+  - apps/web
+  - apps/website
+  - packages/app
+  - desktop/app/ui
+
+# Install scripts (pnpm builds only what is allowed here).
+allowBuilds:
+  esbuild: true
+  es5-ext: false
+  vue-demi: false
+  workerd: true
+
+# Patched versions of the website's transitive dependencies. Remove an entry
+# when its parent (named beside it) asks for a patched version itself.
+overrides:
+  cross-spawn@<7.1.1: ^7.1.1 # vocs > @modelcontextprotocol/sdk
+  hono@<4.13.26: ^4.13.26 # waku, vocs
+  terser@<5.51.3: ^5.51.3 # waku > react-server-dom-webpack > webpack
+  toml@<5.0.1: ^5.0.1 # vocs > remark-mdx-frontmatter

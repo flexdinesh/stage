@@ -1,0 +1,62 @@
+import { useSchedules } from "../api/queries.ts";
+import { IconPlus } from "../components/icons.tsx";
+import { useNewTask } from "../components/NewTask.tsx";
+import { useScope } from "../components/Scope.tsx";
+import { ScheduleRows, ScheduleRowsSkeleton } from "../components/ScheduleList.tsx";
+import { Button, PageHeader, Panel, QueryState, SkeletonLine } from "../components/ui.tsx";
+import { relativeTime } from "../lib/format.ts";
+
+export function SchedulesPage() {
+  const scope = useScope();
+  const projectId = scope.projectId ?? undefined;
+  const schedules = useSchedules(scope.query);
+  const newTask = useNewTask();
+  const list = schedules.data?.schedules ?? [];
+  const active = list.filter((s) => !s.paused);
+  // Ordered by nextRunAt; the first unpaused one fires next.
+  const next = active[0]?.nextRunAt ?? null;
+
+  const meta =
+    schedules.data === undefined
+      ? <SkeletonLine />
+      : [
+          `${list.length} schedule${list.length === 1 ? "" : "s"}`,
+          list.length === active.length ? null : `${list.length - active.length} paused`,
+          next === null ? null : `next run ${relativeTime(next)}`,
+        ]
+          .filter((s) => s !== null)
+          .join(" · ");
+  return (
+    <>
+      <PageHeader
+        title="Schedules"
+        projectTitle={scope.project?.title}
+        tabRoot
+        meta={meta}
+        actions={
+          <Button variant="primary" onClick={() => newTask(projectId, "repeat")}>
+            <IconPlus /> New schedule
+          </Button>
+        }
+      />
+      <Panel flush title="Schedules" {...(schedules.data === undefined ? {} : { meta: <span className="tabular">{list.length}</span> })}>
+        <QueryState
+          isPending={schedules.isPending}
+          error={schedules.error}
+          hasData={schedules.data !== undefined}
+          stale={schedules.isPlaceholderData}
+          skeleton={<ScheduleRowsSkeleton />}
+        >
+          <ScheduleRows
+            schedules={list}
+            emptyText={
+              scope.project === null
+                ? "No schedules yet. A schedule starts a fresh task from the same prompt on a cron, e.g. every weekday at 09:00. Create one with New schedule."
+                : "No schedules in this project."
+            }
+          />
+        </QueryState>
+      </Panel>
+    </>
+  );
+}
