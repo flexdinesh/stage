@@ -192,6 +192,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 			execution.OpSessionRename:   available,
 			execution.OpWorkspaceAdd:    available,
 			execution.OpDirectoryBrowse: available,
+			execution.OpSessionList:     {Reason: "Codex does not report sessions started outside Stage."},
 		},
 		Actions:          []execution.Action{archiveAction},
 		WorkspaceSources: []execution.WorkspaceSource{trustSource},

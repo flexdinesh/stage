@@ -290,6 +290,7 @@ var convertedRoutes = map[string]bool{
 	"GET /api/machines/{id}/load":                               true,
 	"GET /api/machines/{id}/load/history":                       true,
 	"GET /api/machines/{id}/runs":                               true,
+	"GET /api/machines/{id}/sessions":                           true,
 	"POST /api/machines/{id}/runs/{handle}/stop":                true,
 	"GET /api/harnesses":                                        true,
 	"GET /api/harnesses/{kind}/status":                          true,
@@ -503,6 +504,7 @@ func newRouter(deps Deps) (*server, http.Handler) {
 	h("POST /api/machines/{id}/update", s.guardMachine(needOwner, s.updateMachine))
 	agent("GET /api/machines/{id}/load", s.guardMachine(needUse, s.machineLoad))
 	agent("GET /api/machines/{id}/load/history", s.guardMachine(needUse, s.machineLoadHistory))
+	h("GET /api/machines/{id}/sessions", s.guardMachine(needOwner, s.outsideSessions))
 	// The registration owner's run list and stop (#900).
 	agent("GET /api/machines/{id}/runs", s.listMachineRuns)
 	agent("POST /api/machines/{id}/runs/{handle}/stop", s.stopMachineRun)

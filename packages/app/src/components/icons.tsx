@@ -46,6 +46,7 @@ import {
   SearchIcon,
   ScanIcon,
   ServerCogIcon,
+  ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
@@ -99,6 +100,7 @@ export const IconSchedules = sharp(CalendarClockIcon);
 /** Notes view. */
 export const IconNotes = sharp(FileTextIcon);
 export const IconStats = sharp(ChartNoAxesColumnIcon);
+export const IconMachines = sharp(ServerIcon);
 export const IconSnippets = sharp(FileCodeIcon);
 export const IconSettings = sharp(SlidersHorizontalIcon);
 /** The phone More tab. */

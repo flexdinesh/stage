@@ -1,17 +1,15 @@
 // Settings sub-navigation: one tab per area, each its own route. General is the index (/settings).
 
-export type SettingsTab = "general" | "connections" | "notifications" | "account";
+export type SettingsTab = "general" | "notifications" | "account";
 
 export const SETTINGS_PATH: Record<SettingsTab, string> = {
   general: "/settings",
-  connections: "/settings/connections",
   notifications: "/settings/notifications",
   account: "/settings/account",
 };
 
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; to: string }[] = [
   { tab: "general", label: "General", to: SETTINGS_PATH.general },
-  { tab: "connections", label: "Connections", to: SETTINGS_PATH.connections },
   { tab: "notifications", label: "Notifications", to: SETTINGS_PATH.notifications },
   { tab: "account", label: "Account", to: SETTINGS_PATH.account },
 ];
@@ -37,5 +35,5 @@ export function versionLine(h: { version: string; commit: string; apiVersion: nu
 /** Info's Running as line: the main machine, and how the desktop app's own server runs when known. */
 export const runningAs = (runs: string | null): string => (runs === null ? "main" : `main · ${runs}`);
 
-/** The tab's label for the page's name in history and the tab title ("Connections"). */
+/** The tab's label for the page's name in history and the tab title ("Notifications"). */
 export const settingsTabLabel = (tab: SettingsTab): string => SETTINGS_TABS.find((t) => t.tab === tab)?.label ?? "General";

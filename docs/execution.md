@@ -213,7 +213,7 @@ Use `execution.As[T](role)` to reach a trait and check the corresponding
 operation or descriptor policy before dispatch. `execution/optional.go`
 registers `LinkResolver`, `SessionNamer`,
 `WorkspaceFeatures`, `Correlator`, `EventSource`, `Interactive`, `Actor`,
-`WorkspaceAdder` and `DirectoryBrowser`. A local adapter implements
+`WorkspaceAdder`, `DirectoryBrowser` and `SessionLister`. A local adapter implements
 the Go interface. A partial adapter, such as a worker proxy, must also
 declare that trait in the connection's current ready snapshot. Unknown traits
 are ignored. Channel negotiation also scopes each request and harness kind.
@@ -983,7 +983,7 @@ declared capabilities.
 
 Use a typed operation when Stage branches on availability.
 `execution.Op` covers `launch`, `stop`, `reply`, `attention`, `images`,
-`respond`, `send`, `steer`, `queue`, `queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd` and `directoryBrowse`.
+`respond`, `send`, `steer`, `queue`, `queueManage`, `queueEdit`, `queueReorder`, `activity`, `sessionRename`, `workspaceAdd`, `directoryBrowse` and `sessionList`.
 Every adapter declares each operation and a reason when unavailable.
 For example, `images` gates image fields and image delivery in the API
 and MCP. The remote proxy passes the declarations through and drops
@@ -1089,6 +1089,28 @@ The route is `GET /api/connections/{id}/directories` and only people may
 use it ([API](api/projects.md#browse-folders)). In the UI, a `path` input offers
 Browse… when its connection declares the operation
 ([harnesses](harnesses.md)).
+
+### Active sessions
+
+`execution.SessionLister` is the optional role behind the `sessionList`
+operation: the harness's active top-level sessions, whoever started them
+([ADR 0044](adr/0044-machines-pages.md)). `ActiveSessions` returns at most
+200 (`MaxActiveSessions`, then `Truncated`), latest update first, each with
+its ID, title, folder, times, links and whether it waits for its user, never
+its messages. It reads only. Stage drops the sessions a task owns, shows the
+rest on the machine's page and stores nothing. On workers the operation needs
+the `sessionLister` trait and the `adapter.sessionList` request kind; an
+older worker without the kind declares the operation unavailable.
+
+| Harness | `sessionList` |
+| --- | --- |
+| Claude Code | Unavailable |
+| Codex | Unavailable |
+| OpenCode | The active and waiting sessions, each read for its title and folder |
+| T3 | Threads that are not settled and have a run in progress; the folder is the project's, and a thread that waits for an answer reads as working |
+
+The route is `GET /api/machines/{id}/sessions` and only people may use it
+([API](api/machines.md#sessions-started-outside-stage)).
 
 ### Interaction
 

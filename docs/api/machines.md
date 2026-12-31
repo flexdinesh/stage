@@ -91,6 +91,30 @@ Whether a machine has room for work ([ADR 0038](../adr/0038-machine-load.md)): s
 
 `from` (ISO, cut to the minute; default 24 hours ago) and `step` (minutes, default 30) set where steps fall, so a client lines them up with its own clock. At most 500 steps, and `from` in the past, else 400. Load is kept 7 days and outlives restarts. 403 and 404 as above.
 
+## Sessions started outside Stage
+### `GET /api/machines/{id}/sessions`
+200, the machine's active harness sessions that no task owns, latest update first per connection ([ADR 0044](../adr/0044-machines-pages.md)):
+
+```jsonc
+{
+  "sessions": [
+    { "connectionId": 2, "id": "ses_…",
+      "title": "Explore cache invalidation",   // "" when the harness has none
+      "needsInput": false,                     // it waits for its user, where the harness's list says so
+      "directory": "/home/user/app",           // its folder, or its project's; "" when unknown
+      "links": { "web": "https://…" },         // as a task's
+      "createdAt": "…", "updatedAt": "…" }
+  ],
+  "sources": [                                 // one per active connection of the machine
+    { "connectionId": 2, "available": true, "truncated": true },   // truncated: more are active than listed (200 at most)
+    { "connectionId": 3, "available": false, "reason": "Codex does not report sessions started outside Stage." }
+  ],
+  "checkedAt": "…"
+}
+```
+
+Read from the harnesses on each request (`sessionList`, [capabilities](capabilities.md)) and never stored. A connection that fails or cannot list is a source with a `reason`; the others still answer. People only: 403 for agents. On a shared server only the machine's owner, else 403 `resource_forbidden`. 404 unknown or removed.
+
 ## Capacity
 What each machine can take now ([ADR 0040](../adr/0040-auto-machine.md)), for planning work across machines. A machine is **busy** at its run limit or at load level `busy` or `overloaded`. Busy holds back only Stage's own starts of Auto tasks ([execution](../execution.md#auto-machine)); any other start goes ahead.
 
@@ -183,7 +207,7 @@ Revoke a code that was not redeemed: it can no longer add a machine. 204. 404 un
 
 ## Enrollment keys
 
-A reusable key that joins unattended workers: an init script or a container's start command runs `stage worker join <url> --key-file F` on every boot ([ADR 0034](../adr/0034-unattended-workers.md)). Settings > Connections > Enrollment keys and `stage machine key add|ls|rm` manage them. Like every route outside `/api/worker/*`, these sit behind the deployment's authenticating proxy, and a machine token never reaches them through the agent gateway.
+A reusable key that joins unattended workers: an init script or a container's start command runs `stage worker join <url> --key-file F` on every boot ([ADR 0034](../adr/0034-unattended-workers.md)). Machines > Enrollment keys and `stage machine key add|ls|rm` manage them. Like every route outside `/api/worker/*`, these sit behind the deployment's authenticating proxy, and a machine token never reaches them through the agent gateway.
 
 ```jsonc
 // EnrollmentKey

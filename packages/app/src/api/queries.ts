@@ -263,7 +263,7 @@ export function useGrantImpact() {
 export const RUNS_POLL_STOPPING = 3_000;
 export const RUNS_POLL = 15_000;
 /** About as often as each view's newest step moves. */
-const LOAD_POLL: Record<LoadView, number> = { "1h": POLL.slow, "24h": 60_000, strip: 5 * 60_000 };
+const LOAD_POLL: Record<LoadView, number> = { "1h": POLL.slow, "24h": 60_000, "7d": 5 * 60_000, strip: 5 * 60_000 };
 
 /** A machine's load over time, grouped as `view` shows it. */
 export function useLoadHistory(machineId: number, view: LoadView, enabled = true) {
@@ -276,6 +276,18 @@ export function useLoadHistory(machineId: number, view: LoadView, enabled = true
     },
     enabled,
     refetchInterval: LOAD_POLL[view],
+  });
+}
+
+/** The machine's active sessions that Stage did not start; asked only while they show (`enabled`). */
+export function useOutsideSessions(machineId: number, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["outside-sessions", machineId],
+    queryFn: () => api.outsideSessions(machineId),
+    enabled,
+    retry: false,
+    refetchInterval: POLL.slow,
   });
 }
 

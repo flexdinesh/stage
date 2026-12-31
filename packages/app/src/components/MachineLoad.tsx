@@ -1,24 +1,15 @@
-// A machine's load in its Settings › Connections drawer (DESIGN.md "Machine load"): the verdict, why, the numbers and the
-// last day. Logic: lib/machineLoad.ts, lib/loadHistory.ts. API: docs/api/machines.md "Machine load".
+// A machine's load on its page (DESIGN.md "Machine load"): its history, the run limit for Auto, and the Dashboard's alert. Logic: lib/machineLoad.ts, lib/loadHistory.ts. API: docs/api/machines.md "Machine load".
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
-import { keys, useLoadHistory, useMachines, useTasks } from "../api/queries.ts";
-import type { Machine, TaskState } from "../api/types.ts";
+import { keys, useLoadHistory, useMachines } from "../api/queries.ts";
+import type { Machine } from "../api/types.ts";
 import type { LoadRange } from "../lib/loadHistory.ts";
-import { gb, loadView, machineStatsPath, memoryUsedPercent, overloadText, type LoadFigure } from "../lib/machineLoad.ts";
-import { useNow } from "../lib/now.ts";
+import { coresText, memoryText, noReadings, overloadText } from "../lib/machineLoad.ts";
+import { machinePath } from "../lib/machinePages.ts";
 import { useApi } from "../platform/context.tsx";
 import { LoadCharts } from "./LoadHistory.tsx";
 import { MachineText } from "./MachineText.tsx";
-import { Alert, Combobox, ErrorText, Marker, Panel, Segmented, Skeleton, TextLink, cx, toneClass } from "./ui.tsx";
-
-/** The machine whose settings `?machine=` opens (a Dashboard alert's See stats). */
-export function useTargetMachine(): number | null {
-  const [params] = useSearchParams();
-  const id = Number(params.get("machine") ?? Number.NaN);
-  return Number.isInteger(id) ? id : null;
-}
+import { Alert, Combobox, ErrorText, Muted, Panel, Segmented, Skeleton, TextLink } from "./ui.tsx";
 
 const RUN_LIMITS = [1, 2, 3, 4, 5, 6, 8, 10];
 
@@ -47,101 +38,34 @@ export function RunLimitPanel({ machine: m }: { machine: Machine }) {
   );
 }
 
-const RANGES: readonly { value: LoadRange; label: string }[] = [{ value: "1h", label: "1h" }, { value: "24h", label: "24h" }];
+const RANGES: readonly { value: LoadRange; label: string }[] = [{ value: "1h", label: "1h" }, { value: "24h", label: "24h" }, { value: "7d", label: "7d" }];
 
-/** A machine's load, in its settings drawer: the verdict and why, the numbers, then the last day or hour. */
-export function MachineLoadPanel({ machine }: { machine: Machine }) {
-  // The minute the reason's "for 6m" shows.
-  const now = useNow(60_000, machine.load !== undefined && machine.load.level !== "ok");
-  const [range, setRange] = useState<LoadRange>("24h");
-  const view = loadView(machine, now);
-  if (view === null) return null;
-  const read = view.figures.length > 0;
+/** A machine's load over time. A machine that is away opens on the week, where its last readings are. */
+export function MachineLoadPanel({ machine: m }: { machine: Machine }) {
+  const [range, setRange] = useState<LoadRange>(m.status === "online" ? "24h" : "7d");
+  // Older servers and workers keep none.
+  const kept = m.load !== undefined && m.load.unknownReason !== "unsupported";
+  const history = useLoadHistory(m.id, range, kept);
+  if (!kept) {
+    const reason = noReadings(m);
+    return reason === null ? null : <Panel title="Load"><Muted>{reason}</Muted></Panel>;
+  }
+  const { cpu, memory, activeRuns } = m.load ?? {};
   return (
-    <Panel title="Load" flush actions={read ? <Segmented small label="Time range" options={RANGES} value={range} onChange={setRange} /> : undefined}>
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-3 py-2">
-        <span className="flex min-w-0 flex-1 basis-56 items-center gap-2 text-detail">
-          <Marker tone={view.tone} />
-          <span className="min-w-0 wrap-anywhere text-muted">
-            {view.word === null ? null : <span className="font-medium text-fg">{view.word}</span>}
-            {view.word === null || view.text === null ? null : " · "}
-            {view.text}
-          </span>
-        </span>
-        <LoadFigures figures={view.figures} />
-      </div>
-      {read ? <History machine={machine} range={range} /> : null}
-    </Panel>
-  );
-}
-
-/** "cpu 62%  mem 27%  disk 143 GB free  6 runs", the one behind the level in its tone; nothing without a reading. */
-export function LoadFigures({ figures, className }: { figures: readonly LoadFigure[]; className?: string }) {
-  if (figures.length === 0) return null;
-  return (
-    <span className={cx("flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-meta text-muted tabular", className)}>
-      {figures.map((f) => <Figure key={f.key} figure={f} />)}
-    </span>
-  );
-}
-
-function Figure({ figure: f }: { figure: LoadFigure }) {
-  return (
-    <span className="whitespace-nowrap">
-      {f.before}
-      <span className={f.tone === null ? "text-fg" : cx(toneClass(f.tone), "text-(--cf)")}>{f.value}</span>
-      {f.after}
-    </span>
-  );
-}
-
-function History({ machine: m, range }: { machine: Machine; range: LoadRange }) {
-  const history = useLoadHistory(m.id, range);
-  const { cpu, memory, disk, activeRuns } = m.load ?? {};
-  return (
-    <div className="flex flex-col gap-3 border-t border-line px-3 py-3">
+    <Panel title="Load" actions={<Segmented small label="Time range" options={RANGES} value={range} onChange={setRange} />}>
       {history.isError && history.data === undefined ? <ErrorText error={history.error} />
         : history.data === undefined ? <Skeleton label="Loading load history"><div className="h-80" /></Skeleton>
         : (
           <LoadCharts key={range} slots={history.data} range={range}
-            cpuNow={cpu === undefined ? null : `${Math.round(cpu.usedPercent)}% of ${cores(cpu.cores)}`}
-            memoryNow={memory === undefined ? null : `${gb(memory.totalBytes - memory.availableBytes)} of ${gb(memory.totalBytes)}${memory.limited === true ? " limit" : ""}`}
+            cpuNow={cpu === undefined ? null : `${Math.round(cpu.usedPercent)}% of ${coresText(cpu.cores)}`}
+            memoryNow={memory === undefined ? null : memoryText(memory)}
             runsNow={activeRuns === undefined ? null : `${activeRuns} now`} />
         )}
-      <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-small">
-        {disk === undefined ? null : (
-          <>
-            <dt className="label-caps">disk</dt>
-            <dd>{gb(disk.freeBytes)} free <span className="font-mono text-meta text-muted tabular">of {gb(disk.totalBytes)}, {Math.round(memoryUsedPercent({ totalBytes: disk.totalBytes, availableBytes: disk.freeBytes }))}% used</span></dd>
-          </>
-        )}
-        <RunsHere machine={m} />
-      </dl>
-    </div>
+    </Panel>
   );
 }
 
-const cores = (n: number) => `${Number(n.toFixed(1))} core${n === 1 ? "" : "s"}`;
-
-const ACTIVE_STATES: readonly TaskState[] = ["launching", "running", "needs_input"];
-
-/** The runs using this machine now, as far as the viewer may see them. */
-function RunsHere({ machine: m }: { machine: Machine }) {
-  const tasks = useTasks({ state: [...ACTIVE_STATES], completed: false });
-  const connections = new Set(m.connections.map((c) => c.id));
-  const here = (tasks.data?.tasks ?? []).filter((t) => t.connectionId !== null && connections.has(t.connectionId));
-  if (here.length === 0) return null;
-  return (
-    <>
-      <dt className="label-caps">runs</dt>
-      <dd className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-        {here.map((t) => <TextLink key={t.id} to={`/tasks/${t.id}`} variant="rest" className="min-w-0 truncate">#{t.id} {t.title}</TextLink>)}
-      </dd>
-    </>
-  );
-}
-
-/** Dashboard: one alert per overloaded machine, linking to its stats. */
+/** Dashboard: one alert per overloaded machine, linking to its page. */
 export function OverloadNotices() {
   const { machines } = useMachines();
   const over = machines.flatMap((m) => {
@@ -153,7 +77,7 @@ export function OverloadNotices() {
     <div className="mb-3.5 flex flex-col gap-2 max-lg:mt-3.5">
       {over.map(({ machine, text }) => (
         <Alert key={machine.id} tone="bad">
-          <MachineText text={text} machine={machine.label} />. <TextLink variant="rest" to={machineStatsPath(machine.id)}>See stats</TextLink>
+          <MachineText text={text} machine={machine.label} />. <TextLink variant="rest" to={machinePath(machine.id)}>See stats</TextLink>
         </Alert>
       ))}
     </div>

@@ -93,7 +93,7 @@ export const canGoForward = (h: NavHistory): boolean => h.idx < h.maxIdx;
 /** The page an entry belongs to: a record with its sub-tabs, or a section with its tabs. */
 function pageOf(path: string): string {
   const p = pathname(path);
-  return /^\/(?:(?:tasks|trees|notes|projects|schedules|admin\/teams)\/[^/]+|settings|team|admin)(?=\/|$)/.exec(p)?.[0] ?? p;
+  return /^\/(?:(?:tasks|trees|notes|projects|schedules|machines|admin\/teams)\/[^/]+|settings|team|admin)(?=\/|$)/.exec(p)?.[0] ?? p;
 }
 
 /**
@@ -107,7 +107,7 @@ export function pageBehind(h: NavHistory): { delta: number | null; path: string;
     if (j === null) break;
     if (pageOf(j.path) !== pageOf(here)) return { delta: j.delta, path: j.path, label: j.label };
   }
-  const [, parent] = /^(\/(?:tasks|trees|notes|projects|schedules|admin\/teams))\/[^/]+/.exec(pathname(here)) ?? [];
+  const [, parent] = /^(\/(?:tasks|trees|notes|projects|schedules|machines|admin\/teams))\/[^/]+/.exec(pathname(here)) ?? [];
   const path = parent ?? "/";
   return { delta: null, path, label: routeLabel(path) };
 }
@@ -148,15 +148,15 @@ const PAGES: Record<string, string> = {
   "/projects": "Projects",
   "/schedules": "Schedules",
   "/stats": "Stats",
+  "/machines": "Machines",
   "/snippets": "Snippets",
   "/settings": "Settings",
-  "/settings/connections": "Connections",
   "/settings/notifications": "Notifications",
   "/admin/teams": "Teams",
 };
 
-const DETAIL = /^\/(tasks|trees|notes|projects|schedules)\/(\d+)\/?$/;
-const KIND: Record<string, string> = { tasks: "task", trees: "tree", notes: "note", projects: "project", schedules: "schedule" };
+const DETAIL = /^\/(tasks|trees|notes|projects|schedules|machines)\/(\d+)\/?$/;
+const KIND: Record<string, string> = { tasks: "task", trees: "tree", notes: "note", projects: "project", schedules: "schedule", machines: "machine" };
 
 function pathname(path: string): string {
   const end = path.search(/[?#]/);

@@ -187,8 +187,8 @@ func (m *Machine) Connectors() map[string]harness.Connector {
 
 func (m *Machine) Ops() machine.Ops { return ops{m} }
 
-// implements uses the current ready snapshot. Actions, session rename, activity, queue management and changes, workspace add and folder browsing also need their worker
-// handler.
+// implements uses the current ready snapshot. Actions, session rename, activity, queue management and changes, workspace add, folder browsing and session lists
+// also need their worker handler.
 func (m *Machine) implements(connection int64, trait string) bool {
 	snapshot, _ := m.hub.Advertisement(m.id)
 	if snapshot == nil {
@@ -200,7 +200,8 @@ func (m *Machine) implements(connection int64, trait string) bool {
 		trait == execution.TraitOf[execution.QueueManager]() && !slices.Contains(snapshot.ChannelKinds, KindQueue) ||
 		(trait == execution.TraitOf[execution.QueueEditor]() || trait == execution.TraitOf[execution.QueueReorderer]()) && !slices.Contains(snapshot.ChannelKinds, KindQueueChange) ||
 		trait == execution.TraitOf[execution.WorkspaceAdder]() && !slices.Contains(snapshot.ChannelKinds, KindWorkspaceAdd) ||
-		trait == execution.TraitOf[execution.DirectoryBrowser]() && !slices.Contains(snapshot.ChannelKinds, KindDirectoryBrowse) {
+		trait == execution.TraitOf[execution.DirectoryBrowser]() && !slices.Contains(snapshot.ChannelKinds, KindDirectoryBrowse) ||
+		trait == execution.TraitOf[execution.SessionLister]() && !slices.Contains(snapshot.ChannelKinds, KindSessionList) {
 		return false
 	}
 	for _, c := range snapshot.Connections {

@@ -1,0 +1,52 @@
+// How one machine stands, for its row on Machines and its page (DESIGN.md "Machines"): its chip, what needs a look, and
+// whether anything does.
+import type { Machine } from "../api/types.ts";
+import { age, dateTime } from "./format.ts";
+import { loadChip } from "./machineLoad.ts";
+import { autoUpdateStuck, machinePresence, shortRef, updateFailed } from "./machines.ts";
+
+export interface MachineChip {
+  tone: "ok" | "idle" | "need" | "bad";
+  text: string;
+  title?: string;
+}
+
+/** The machine's one chip: its presence, or its load level while it has no room. */
+export function machineChip(m: Pick<Machine, "kind" | "status" | "lastSeenAt" | "os" | "load">, now: number): MachineChip {
+  const load = loadChip(m);
+  if (load !== null) return { tone: load.chipTone, text: load.chip };
+  const { kind, tone, chip } = machinePresence(m, now);
+  return { tone, text: chip, ...(m.lastSeenAt === null || kind === "online" ? {} : { title: `Last seen ${dateTime(m.lastSeenAt)}` }) };
+}
+
+/** A connection that needs repair, by its harness's name and its state. */
+export interface BrokenConnection {
+  name: string;
+  state: string;
+}
+
+/**
+ * What needs a look on a machine that answers, in a line; null when nothing does. Its chip already says it is
+ * overloaded, offline or needs an update, so none of these repeats here, nor does what follows from them.
+ */
+export function machineProblem(m: Pick<Machine, "status" | "update" | "build">, broken: readonly BrokenConnection[]): string | null {
+  if (m.status !== "online") return null;
+  const parts = [
+    ...broken.map((c) => `${c.name} ${c.state}`),
+    ...(autoUpdateStuck(m) ? ["can't update itself"] : updateFailed(m) ? ["last update failed"] : []),
+  ];
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** The tone of a machine that needs the user; null for one that does not. Busy does not count: it is working. */
+export function machineAttention(m: Parameters<typeof machineProblem>[0] & Parameters<typeof machineChip>[0], broken: readonly BrokenConnection[], now: number): "need" | "bad" | null {
+  const { tone, text } = machineChip(m, now);
+  if (tone === "bad") return "bad";
+  return machineProblem(m, broken) !== null || (tone === "need" && text !== "busy") ? "need" : null;
+}
+
+/** "updating to 1a2b3c4d5e6f · 3m" while an update runs on the machine; else null. */
+export function machineUpdating(m: Pick<Machine, "update">, now: number): string | null {
+  const last = m.update?.last;
+  return last?.state === "running" ? `updating to ${shortRef(last.target)} · ${age(last.startedAt, now)}` : null;
+}

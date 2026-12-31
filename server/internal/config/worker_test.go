@@ -31,7 +31,7 @@ func TestWorkerEnvHarnessSettings(t *testing.T) {
 	}
 	for _, k := range testEnv.Removed {
 		_, err := ParseWorkerEnv(strings.NewReader(k+"=x\n"), testEnv)
-		if err == nil || !strings.Contains(err.Error(), "no longer read") || !strings.Contains(err.Error(), "Settings > Connections") {
+		if err == nil || !strings.Contains(err.Error(), "no longer read") || !strings.Contains(err.Error(), "in Machines") {
 			t.Errorf("%s: %v", k, err)
 		}
 		if strings.Contains(WorkerEnvTemplate(testEnv), k) {

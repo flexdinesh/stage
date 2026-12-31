@@ -12,13 +12,15 @@ test("Close returns to the page it came from", () => {
 
 test("Close skips the page's own tabs and filters", () => {
   assert.equal(pageBehind(visit("/tasks?state=done", "/tasks/12", "/tasks/12/session", "/tasks/12/session/1")).delta, -3);
-  assert.equal(pageBehind(visit("/", "/settings", "/settings/connections")).delta, -2);
+  assert.equal(pageBehind(visit("/", "/settings", "/settings/notifications")).delta, -2);
+  assert.equal(pageBehind(visit("/machines", "/machines/2", "/machines/2/harnesses?connection=7")).delta, -2);
   assert.equal(pageBehind(visit("/tasks/1", "/tasks/12")).path, "/tasks/1");
 });
 
 test("a page opened by a link closes to the list it belongs to", () => {
   assert.deepEqual(pageBehind(visit("/tasks/12", "/tasks/12/session")), { delta: null, path: "/tasks", label: "Tasks" });
   assert.deepEqual(pageBehind(visit("/settings")), { delta: null, path: "/", label: "Dashboard" });
+  assert.deepEqual(pageBehind(visit("/machines/2/settings")), { delta: null, path: "/machines", label: "Machines" });
   // After a reload the entries before this one exist but are unknown.
   assert.equal(pageBehind(startHistory(3, "/schedules/2")).path, "/schedules");
 });

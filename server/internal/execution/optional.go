@@ -145,6 +145,7 @@ var optionalTraits = []optionalTrait{
 	registerTrait[Actor]("actor"),
 	registerTrait[WorkspaceAdder]("workspaceAdder"),
 	registerTrait[DirectoryBrowser]("directoryBrowser"),
+	registerTrait[SessionLister]("sessionLister"),
 }
 
 func (t optionalTrait) offered(a Adapter) bool {

@@ -30,7 +30,7 @@ func TestParseServiceEnv(t *testing.T) {
 	}
 	for _, key := range testEnv.Removed {
 		_, err := ParseServiceEnv(strings.NewReader(key+"=secret\n"), testEnv)
-		if err == nil || !strings.Contains(err.Error(), key+" is no longer read") || !strings.Contains(err.Error(), "Settings > Connections") || strings.Contains(err.Error(), "secret") {
+		if err == nil || !strings.Contains(err.Error(), key+" is no longer read") || !strings.Contains(err.Error(), "in Machines") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: %v", key, err)
 		}
 	}

@@ -32,7 +32,7 @@ var Module = harness.Module{
 		Keys:    []string{envFake, envFakeSeed, envBin},
 		Removed: []string{"T3_URL", "T3_PUBLIC_URL", "T3_ADMIN_TOKEN"},
 		WorkerTemplate: `# The t3 CLI auto-pair runs (default: looked up on PATH). Harness
-# connections are set up in Settings > Connections, never here.
+# connections are set up in Machines, never here.
 # T3_BIN=
 `,
 	},

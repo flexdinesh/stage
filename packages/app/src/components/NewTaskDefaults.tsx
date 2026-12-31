@@ -1,4 +1,4 @@
-// Settings > Connections > Manage: a connection's "New tasks" panel. Set as default makes this connection the one new
+// Machines > Harnesses > Manage: a connection's "New tasks" panel. Set as default makes this connection the one new
 // tasks start on (one across all machines); its Stage defaults are the model and options new tasks here start with,
 // overriding the harness default (mode and permission still start at the harness default). The server applies the
 // same defaults when a task or schedule is created without an explicit config, so forms, agents and API clients

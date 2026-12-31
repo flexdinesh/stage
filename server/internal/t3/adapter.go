@@ -33,13 +33,13 @@ func (a *Adapter) Health(ctx context.Context) execution.Health {
 	st := a.Client.Status(ctx)
 	if !st.HasToken {
 		// Not paired: never contacted in the background.
-		return execution.Health{Availability: execution.Availability{Reason: "T3 is not connected. Connect it in Settings."}, Identity: st.EnvironmentID}
+		return execution.Health{Availability: execution.Availability{Reason: "T3 is not connected. Connect it in Machines."}, Identity: st.EnvironmentID}
 	}
 	p := a.Client.Probe(ctx)
 	reason := ""
 	ok := st.Connected && p.Reachable
 	if !ok {
-		reason = "T3 is unavailable. Check its connection in Settings."
+		reason = "T3 is unavailable. Check its connection in Machines."
 	}
 	return execution.Health{Availability: execution.Availability{Available: ok, Reason: reason}, Identity: st.EnvironmentID, CheckedAt: p.CheckedAt}
 }
@@ -145,6 +145,7 @@ func (a *Adapter) Features(ctx context.Context) (execution.Capabilities, error) 
 	declareQueueAction(execution.OpQueueReorder, "reorder queued messages", "reorder")
 	declare(execution.OpActivity, "see recent activity", "t3_thread_read")
 	out.Operations[execution.OpDirectoryBrowse] = execution.Availability{Reason: "T3 does not expose folder browsing to Stage; type the path."}
+	out.Operations[execution.OpSessionList] = yes
 	out.WorkspaceSources = workspaceSources()
 	for _, mode := range []string{"approval-required", "auto-accept-edits", "auto", "full-access"} {
 		out.Permissions = append(out.Permissions, execution.Choice{ID: mode, Label: mode, Availability: yes})
@@ -409,27 +410,77 @@ func (a *Adapter) RenameSession(ctx context.Context, ref execution.SessionRef, t
 
 func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error) {
 	out := []execution.SessionRef{}
+	err := a.activeThreads(ctx, func(t Thread) bool {
+		out = append(out, execution.SessionRef{ConnectionID: a.ConnectionID, ExternalSessionID: t.ThreadID})
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// activeThreads calls each for every top-level thread T3 has work on, until
+// it returns false.
+func (a *Adapter) activeThreads(ctx context.Context, each func(Thread) bool) error {
 	var cursor *int
 	settled := false
 	for range 10000 {
 		p, err := a.Client.ListThreads(ctx, ListThreadsInput{AllProjects: true, Statuses: []ThreadStatus{StatusPreparing, StatusQueued, StatusStarting, StatusRunning, StatusWaiting}, Settled: &settled, Limit: 100, Cursor: cursor})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, t := range p.Threads {
-			if t.RelationshipToParent != "subagent" {
-				out = append(out, execution.SessionRef{ConnectionID: a.ConnectionID, ExternalSessionID: t.ThreadID})
+			if t.RelationshipToParent != "subagent" && !each(t) {
+				return nil
 			}
 		}
 		if p.NextCursor == nil {
-			return out, nil
+			return nil
 		}
 		if cursor != nil && *p.NextCursor <= *cursor {
-			return nil, errors.New("T3 attention cursor did not advance")
+			return errors.New("T3 attention cursor did not advance")
 		}
 		cursor = p.NextCursor
 	}
-	return nil, errors.New("T3 attention limit exceeded")
+	return errors.New("T3 attention limit exceeded")
+}
+
+// ActiveSessions lists the active threads, whoever started them. T3's list
+// has no worktree, so Directory is the project's.
+func (a *Adapter) ActiveSessions(ctx context.Context) (execution.ActiveSessions, error) {
+	var (
+		threads []Thread
+		out     execution.ActiveSessions
+	)
+	err := a.activeThreads(ctx, func(t Thread) bool {
+		if len(threads) == execution.MaxActiveSessions {
+			out.Truncated = true
+			return false
+		}
+		threads = append(threads, t)
+		return true
+	})
+	if err != nil || len(threads) == 0 {
+		return out, err
+	}
+	// A failed project list only leaves the folders out.
+	roots := map[string]string{}
+	if projects, err := a.Client.ListProjects(ctx); err == nil {
+		for _, p := range projects {
+			roots[p.ID] = p.WorkspaceRoot
+		}
+	}
+	env := a.Client.Status(ctx).EnvironmentID
+	for _, t := range threads {
+		o := t.Observation()
+		out.Sessions = append(out.Sessions, execution.ActiveSession{
+			ID: t.ThreadID, Title: t.Title, NeedsInput: o.State == "needs_input", Directory: roots[t.ProjectID],
+			Links:     execution.Links{Web: a.webThreadURL(env, t.ThreadID), Native: AppThreadURL(env, t.ThreadID)},
+			CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
+		})
+	}
+	return out, nil
 }
 func (a *Adapter) sessionLinks(ctx context.Context, ref execution.SessionRef) execution.Links {
 	if ref.ConnectionID != a.ConnectionID {

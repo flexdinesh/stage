@@ -1,7 +1,8 @@
 import { useEffect, type ComponentType, type ReactElement } from "react";
 import { Navigate, createBrowserRouter, useLocation, useParams, type RouteObject } from "react-router";
+import { machinePath, oldConnectionsPath } from "./lib/machinePages.ts";
 import { SETTINGS_PATH } from "./lib/settings.ts";
-import { ScheduleSkeleton, SettingsSkeleton, SnippetsSkeleton, TabbedSkeleton, TreeSkeleton } from "./components/PageSkeletons.tsx";
+import { MachineSkeleton, MachinesSkeleton, ScheduleSkeleton, SettingsSkeleton, SnippetsSkeleton, TabbedSkeleton, TreeSkeleton } from "./components/PageSkeletons.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { AccessGate, GateError } from "./components/access/AccessGate.tsx";
 import { RouteError } from "./components/ErrorBoundary.tsx";
@@ -28,9 +29,10 @@ const PAGES = {
   tree: lazyPage(async () => (await import("./pages/TreeDetailPage.tsx")).TreeDetailPage),
   schedule: lazyPage(async () => (await import("./pages/ScheduleDetailPage.tsx")).ScheduleDetailPage),
   sessionRef: lazyPage(async () => (await import("./pages/SessionRefPage.tsx")).SessionRefPage),
+  machines: lazyPage(async () => (await import("./pages/MachinesPage.tsx")).MachinesPage),
+  machine: lazyPage(async () => (await import("./pages/MachinePage.tsx")).MachinePage),
   snippets: lazyPage(async () => (await import("./pages/SnippetsPage.tsx")).SnippetsPage),
   settings: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsGeneralPage),
-  connections: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsConnectionsPage),
   notifications: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsNotificationsPage),
   account: lazyPage(async () => (await import("./pages/SettingsPage.tsx")).SettingsAccountPage),
   teamPeople: lazyPage(async () => (await import("./pages/TeamAdminPage.tsx")).TeamPeoplePage),
@@ -68,6 +70,16 @@ function GoalRedirect() {
   const { id = "" } = useParams();
   const { search } = useLocation();
   return <Navigate to={{ pathname: `/notes/${id}`, search }} replace />;
+}
+
+function ConnectionsRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={oldConnectionsPath(search)} replace />;
+}
+
+function MachineRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate to={machinePath(Number(id))} replace />;
 }
 
 /** The app's pages; `boot` draws them for the startup skeleton. */
@@ -114,9 +126,13 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "sessions/:sessionId", ...page(PAGES.sessionRef, session) },
             // The phone More page became a sheet on the tabs.
             { path: "more", element: <Navigate to={SETTINGS_PATH.general} replace /> },
+            { path: "machines", ...page(PAGES.machines, <MachinesSkeleton />) },
+            { path: "machines/:id/:tab?", ...page(PAGES.machine, <MachineSkeleton />) },
             { path: "snippets", ...page(PAGES.snippets, <SnippetsSkeleton />) },
             { path: "settings", ...page(PAGES.settings, <SettingsSkeleton tab="general" />) },
-            { path: "settings/connections", ...page(PAGES.connections, <SettingsSkeleton tab="connections" />) },
+            // Machines and their harnesses were a tab of Settings.
+            { path: "settings/connections", element: <ConnectionsRedirect /> },
+            { path: "settings/machines/:id", element: <MachineRedirect /> },
             { path: "settings/notifications", ...page(PAGES.notifications, <SettingsSkeleton tab="notifications" />) },
             { path: "settings/account", ...page(PAGES.account, <SettingsSkeleton tab="account" />) },
             { path: "team", element: <Navigate to="/team/people" replace /> },
@@ -127,8 +143,6 @@ export function workRoutes({ boot = false }: { boot?: boolean } = {}): RouteObje
             { path: "admin/teams/:teamId", ...page(PAGES.adminTeam, admin) },
             { path: "admin/people", ...page(PAGES.adminPeople, admin) },
             { path: "admin/invitations", ...page(PAGES.adminInvitations, admin) },
-            // Machine pages became rows of Connections.
-            { path: "settings/machines/:id", element: <Navigate to={SETTINGS_PATH.connections} replace /> },
             // Primitives gallery: unlinked.
             { path: "dev/ui", ...page(PAGES.devUi, <TabbedSkeleton title="UI" />) },
             { path: "*", element: <NotFoundPage /> },

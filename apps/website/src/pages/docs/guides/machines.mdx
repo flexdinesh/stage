@@ -46,7 +46,7 @@ Open the address on another device. You should see your projects. With Tailscale
 
 ## 4. Add a worker
 
-1. In **Settings > Connections**, choose **Add machine**, then **Create pairing link**. Keep that open until the machine joins.
+1. Under **More > Machines**, choose **Add machine**, then **Create pairing link**. Keep that open until the machine joins.
 2. On the extra machine, run the two commands Stage shows. The first installs the worker, and the second joins it with a link that works once, for ten minutes. If the shell can't find `stage`, add `~/.local/bin` to your `PATH`.
 3. Start the worker. On Linux, also run `stage worker service linger on` to keep it running after you log out.
 
@@ -55,19 +55,21 @@ stage worker service start
 stage worker status
 ```
 
-4. Back in Stage, open the new machine and choose **Add connection** to [connect a harness](/docs/guides/harnesses) there.
+4. Back in Stage, open the new machine and choose **Add harness** on its **Harnesses** tab to [connect a harness](/docs/guides/harnesses) there.
 
 An account on a computer can have Stage or a worker, not both. To set up many machines without a person at each one, use an enrollment key and the [worker example](https://github.com/flexdinesh/stage/tree/main/examples/worker).
 
 ## 5. Choose where tasks run
 
-Pick the machine when you pick a task's connection. **Settings > Connections** shows how loaded each machine is.
+Pick the machine when you pick a task's connection. **Machines** shows how busy each one is.
+
+Open a machine for its load over the last hour, day or week, what runs there now, and its projects. **Active now** lists Stage's runs. Switch it to **All** to add sessions you started yourself in OpenCode or T3 Code. Claude Code and Codex don't report theirs.
 
 ### Let Stage pick the machine
 
 Set the machine to **Auto** and Stage chooses when the task starts. It looks at online machines that have the task's harness and model and exactly one workspace of its project, skips busy ones, and takes the one with the fewest runs. If all are busy, a task that Stage starts by itself waits. If you press **Start**, Stage asks first.
 
-Auto never changes the harness or model, and schedules can't use it. To hold Auto back on one machine, set a run limit in **Machine settings**. Tasks you place there yourself still start.
+Auto never changes the harness or model, and schedules can't use it. To hold Auto back on one machine, set a run limit on its **Settings** tab. Tasks you place there yourself still start.
 
 ### Move code between machines
 
@@ -75,7 +77,7 @@ Machines don't share a checkout. Work passes between them as [pushed branches](/
 
 ## Keep workers up to date
 
-When a worker is behind the server, its row in **Settings > Connections** offers the update. You can also run `stage worker update --to X.Y.Z` on that machine, with your server's version.
+When a worker is behind the server, its page under **Machines** offers the update. You can also run `stage worker update --to X.Y.Z` on that machine, with your server's version.
 
 ## Auth proxy
 

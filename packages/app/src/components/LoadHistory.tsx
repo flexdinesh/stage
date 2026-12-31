@@ -1,7 +1,8 @@
 // A machine's load over time (DESIGN.md "Machine load"): bars for cpu, memory and Stage's runs on one time axis, read
 // together, and the one-line strip of a machine row. Logic: lib/loadHistory.ts.
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { HEAT_FROM, LOAD_HEATS, clock, cpuTotals, daySummary, loadHeat, loadTicks, spanText, type LoadHeat, type LoadRange, type LoadSeries, type LoadSlot } from "../lib/loadHistory.ts";
+import { HEAT_FROM, LOAD_HEATS, clock, cpuTotals, daySummary, loadHeat, loadTicks, spanText, weekSummary, weekday, type LoadHeat, type LoadRange, type LoadSeries, type LoadSlot } from "../lib/loadHistory.ts";
+import type { LoadResource } from "../api/types.ts";
 import { cx } from "./ui.tsx";
 
 const HEAT_FILL: Record<LoadHeat, string> = { low: "fill-load-low", medium: "fill-load-medium", high: "fill-load-high", full: "fill-load-full" };
@@ -14,6 +15,8 @@ const RUNS_SCALE = 4;
 
 const percent = (n: number) => `${Math.round(n)}%`;
 const reading = (n: number | null) => (n === null ? "no readings" : percent(n));
+
+const RANGE_NAME: Record<LoadRange, string> = { "1h": "hour", "24h": "24 hours", "7d": "7 days" };
 
 /** `cpuNow` and the others: each chart's caption while no bar is read. */
 export function LoadCharts({ slots, range, cpuNow, memoryNow, runsNow }: { slots: readonly LoadSlot[]; range: LoadRange; cpuNow: ReactNode; memoryNow: ReactNode; runsNow: ReactNode }) {
@@ -36,7 +39,7 @@ export function LoadCharts({ slots, range, cpuNow, memoryNow, runsNow }: { slots
   return (
     <div>
       <div aria-live="polite" className="min-h-10 text-small">{read === null ? <Summary slots={slots} range={range} /> : <Reading slot={read} range={range} />}</div>
-      <div role="group" tabIndex={0} aria-label={`Load over the last ${range === "1h" ? "hour" : "24 hours"}. Arrow keys read each bar.`}
+      <div role="group" tabIndex={0} aria-label={`Load over the last ${RANGE_NAME[range]}. Arrow keys read each bar.`}
         className="mt-1.5 flex cursor-crosshair touch-pan-y flex-col gap-2.5 focus-visible:outline-offset-4"
         onPointerMove={point} onPointerDown={point} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }} onKeyDown={key} onBlur={() => setAt(null)}>
         <Row label="cpu" value={read === null ? cpuNow : reading(read.cpu)}>
@@ -59,7 +62,7 @@ function Summary({ slots, range }: { slots: readonly LoadSlot[]; range: LoadRang
   const cpu = cpuTotals(slots);
   return (
     <>
-      <p>{cpu === null ? "No readings yet" : range === "1h" ? "The last hour, by the minute" : daySummary(slots)}</p>
+      <p>{cpu === null ? "No readings yet" : range === "1h" ? "The last hour, by the minute" : range === "7d" ? weekSummary(slots) : daySummary(slots)}</p>
       {cpu === null ? null : <Figures>cpu average <Ink>{percent(cpu.average)}</Ink>, peak <Ink>{percent(cpu.peak)}</Ink></Figures>}
     </>
   );
@@ -68,7 +71,7 @@ function Summary({ slots, range }: { slots: readonly LoadSlot[]; range: LoadRang
 function Reading({ slot: s, range }: { slot: LoadSlot; range: LoadRange }) {
   return (
     <>
-      <p className="tabular">{range === "1h" ? clock(s.at) : spanText(s.at, s.end)}</p>
+      <p className="tabular">{range === "1h" ? clock(s.at) : `${range === "7d" ? `${weekday(s.at)}, ` : ""}${spanText(s.at, s.end)}`}</p>
       <Figures>
         {s.cpu === null ? "no readings" : <>cpu <Ink>{percent(s.cpu)}</Ink>{s.cpuPeak === null ? null : `, peak ${percent(s.cpuPeak)}`}</>}
         {s.memory === null ? null : <>, mem <Ink>{percent(s.memory)}</Ink></>}
@@ -125,7 +128,7 @@ function Axis({ range, slots }: { range: LoadRange; slots: readonly LoadSlot[] }
     <div aria-hidden className="relative mt-1 h-4 font-mono text-meta-sm text-muted tabular">
       {loadTicks(range, slots).map((t) => (
         // Centered on its bar, kept inside at the ends.
-        <span key={t.text} className="absolute whitespace-nowrap" style={{ left: `${t.x * 100}%`, transform: `translateX(-${Math.min(1, Math.max(0, (t.x - 0.06) / 0.88)) * 100}%)` }}>{t.text}</span>
+        <span key={t.x} className="absolute whitespace-nowrap" style={{ left: `${t.x * 100}%`, transform: `translateX(-${Math.min(1, Math.max(0, (t.x - 0.06) / 0.88)) * 100}%)` }}>{t.text}</span>
       ))}
     </div>
   );
@@ -144,7 +147,16 @@ function Legend() {
   );
 }
 
-/** A machine row's day: one cell per hour, colored by cpu. Its settings say it in words. Nothing before the first reading. */
+/** How full something is now, as a bar: cpu and memory in their heat, the disk plain. Decorative: its figure is beside it. */
+export function LoadMeter({ resource, percent: used }: { resource: LoadResource; percent: number }) {
+  return (
+    <span aria-hidden className="block h-1 bg-line">
+      <span className={cx("block h-full", resource === "disk" ? "bg-muted" : HEAT_BG[loadHeat(resource, used)])} style={{ width: `${Math.min(100, Math.max(0, used))}%` }} />
+    </span>
+  );
+}
+
+/** A machine row's day: one cell per hour, colored by cpu. Its page says it in words. Nothing before the first reading. */
 export function LoadStrip({ slots, className }: { slots: readonly LoadSlot[]; className?: string }) {
   if (slots.every((s) => s.cpu === null)) return null;
   return (

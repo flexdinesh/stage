@@ -114,7 +114,21 @@ func (a *Adapter) subagentOwners(ctx context.Context, owner string) (map[string]
 }
 
 func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error) {
-	active, e := a.active(ctx)
+	active, e := a.attentionSessions(ctx)
+	if e != nil {
+		return nil, e
+	}
+	refs := make([]execution.SessionRef, 0, len(active))
+	for id := range active {
+		refs = append(refs, execution.SessionRef{ConnectionID: a.connection, ExternalSessionID: id})
+	}
+	return refs, nil
+}
+
+// attentionSessions are the sessions that run (false) or wait for their
+// user (true), subagents included.
+func (a *Adapter) attentionSessions(ctx context.Context) (map[string]bool, error) {
+	running, e := a.active(ctx)
 	if e != nil {
 		return nil, e
 	}
@@ -122,8 +136,12 @@ func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error)
 	if e != nil {
 		return nil, e
 	}
+	active := make(map[string]bool, len(running)+len(owners))
+	for id := range running {
+		active[id] = false
+	}
 	for id := range owners {
-		active[id] = struct{ Type string }{}
+		active[id] = false
 	}
 	// Forms can remain pending on an idle session. Query only loaded
 	// locations, avoiding a session-history scan or booting every project.
@@ -145,16 +163,12 @@ func (a *Adapter) Attention(ctx context.Context) ([]execution.SessionRef, error)
 			}
 			for _, item := range pending.Data {
 				if sessionID.MatchString(item.SessionID) {
-					active[item.SessionID] = struct{ Type string }{}
+					active[item.SessionID] = true
 				}
 			}
 		}
 	}
-	refs := make([]execution.SessionRef, 0, len(active))
-	for id := range active {
-		refs = append(refs, execution.SessionRef{ConnectionID: a.connection, ExternalSessionID: id})
-	}
-	return refs, nil
+	return active, nil
 }
 
 type message struct {

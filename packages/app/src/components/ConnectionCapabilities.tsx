@@ -1,4 +1,4 @@
-// Settings > Connections > Manage: what the connection can do, as its harness declares it (its capabilities'
+// Machines > Harnesses > Manage: what the connection can do, as its harness declares it (its capabilities'
 // operations, GET /api/connections/{id}/capabilities). One ruled line per operation in Stage's words
 // (lib/capabilities.ts OPERATION_LABELS), with the harness's reason when it is unavailable. Never by harness.
 import { useScopeMachineId } from "../api/harnessScope.tsx";

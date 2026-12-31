@@ -3,11 +3,11 @@ import { Link, Outlet, useLocation, useSearchParams } from "react-router";
 import { useAppIcon, useBadge } from "../api/queries.ts";
 import { usePlatform } from "../platform/context.tsx";
 import { INBOX_PARAM } from "../lib/inbox.ts";
-import { isScopedPath } from "../lib/scope.ts";
+import { isScopedPath, isTabPage } from "../lib/scope.ts";
 import { useAccountOnly, useActiveTeam } from "./access/SessionContext.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HostBanner } from "./Host.tsx";
-import { IconBack, IconCog, IconDashboard, IconNotes, IconPlus, IconSearch, IconSchedules, IconStats, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconCog, IconDashboard, IconPlus, IconSearch, IconSchedules, IconStep, IconTaskKind, IconTree } from "./icons.tsx";
 import { LaunchGateProvider } from "./LaunchGate.tsx";
 import { RunDraftProvider } from "./RunDrafts.tsx";
 import { BackForward, NavHistoryProvider } from "./NavHistory.tsx";
@@ -19,7 +19,7 @@ import { PullToReload } from "./PullToReload.tsx";
 import { ScopeProvider, useScope } from "./Scope.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import { useBootRecord } from "./boot/useBootRecord.ts";
-import { LoadCount, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
+import { LoadCount, MoreNav, ProjectNav, SideLink, useDashboardLoad } from "./Sidebar.tsx";
 import { SidebarResize, useSidebarWidth } from "./SidebarResize.tsx";
 import { MoreSheet, SettingsMenu } from "./SettingsMenu.tsx";
 import { SidebarTeamTrigger, useTeamSwitcher } from "./TeamSwitcher.tsx";
@@ -155,7 +155,7 @@ function Shell() {
   const openSheet = tabSheet?.at === location.key ? tabSheet.kind : null;
   const closeSheet = useCallback(() => setTabSheet(null), []);
   const dashboardLoad = useDashboardLoad();
-  const tabPage = isScopedPath(location.pathname);
+  const tabPage = isTabPage(location.pathname);
   const scope = useScope();
   useBootRecord("app", teamSwitcher !== null, scope.projectId !== null);
   const { hostHistoryControls } = usePlatform();
@@ -208,11 +208,10 @@ function Shell() {
         </div>
         <nav aria-label="Main" className="flex shrink-0 flex-col px-2 pt-3">
           <SideLink to="/" icon={<IconDashboard />} label="Dashboard" count={<LoadCount load={dashboardLoad} />} />
-          <SideLink to="/notes" icon={<IconNotes />} label="Notes" />
           <SideLink to="/tasks" icon={<IconTaskKind />} label="Tasks" />
           <SideLink to="/trees" icon={<IconTree />} label="Trees" />
           <SideLink to="/schedules" icon={<IconSchedules />} label="Schedules" />
-          <SideLink to="/stats" icon={<IconStats />} label="Stats" />
+          <MoreNav />
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
           <ProjectNav />
@@ -242,7 +241,7 @@ function Shell() {
 
       {/* Relative positioning keeps fixed task actions anchored to the viewport during a pull. */}
       <main ref={contentRef} data-sheet={tabPage ? "tab" : "stack"} className="relative top-[var(--pull-offset,0px)] mx-auto w-full max-w-[1240px] px-4 pt-4 pb-[calc(max(var(--phone-foot),env(safe-area-inset-bottom))+2rem)] transition-[top] duration-180 ease-out data-pulling:transition-none motion-reduce:transition-none lg:px-6 lg:pt-6 lg:pb-10">
-        {tabPage ? <PhoneProjectRow onOpen={() => setTabSheet({ kind: "projects", at: location.key })} /> : null}
+        {isScopedPath(location.pathname) ? <PhoneProjectRow onOpen={() => setTabSheet({ kind: "projects", at: location.key })} /> : null}
         <HostBanner />
         <PhonePagesContext value={true}><Outlet /></PhonePagesContext>
       </main>

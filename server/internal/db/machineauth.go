@@ -273,7 +273,7 @@ func (s *Store) RedeemPairing(ctx context.Context, code, label, version string) 
 
 // machineActive refuses a join for a machine that is still joined.
 func machineActive(label string) error {
-	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("This host is already joined as %s. Remove %s in Settings > Connections, or run `stage worker leave` there, then join again.", label, label)}
+	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("This host is already joined as %s. Remove %s in Machines, or run `stage worker leave` there, then join again.", label, label)}
 }
 
 // removedTarget checks that machine can be re-paired: a removed remote
@@ -293,7 +293,7 @@ func removedTarget(ctx context.Context, tx store.Tx, machine int64) error {
 	if err != nil {
 		return err
 	}
-	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("%s is still joined. Remove it in Settings > Connections first, then re-pair it.", m.Label)}
+	return &ConflictError{Code: "machine_active", Msg: fmt.Sprintf("%s is still joined. Remove it in Machines first, then re-pair it.", m.Label)}
 }
 
 // validFingerprint: a host fingerprint is "" or 64 lowercase hex characters

@@ -14,7 +14,7 @@ import { TreeRowsSkeleton } from "../components/trees/TreeRow.tsx";
 import { useStatus } from "../components/StatusRow.tsx";
 import { CompleteAllActions, CompleteAllFailures, CompletionLinger, useCompleteAll, useCompletionLinger } from "../components/QuickComplete.tsx";
 import { QUIET_GROUPS, awaitingReview, dashboardGroups, dashboardProblems, groupTasks, harnessNotice, needsYouCount, type GroupKey } from "../lib/dashboard.ts";
-import { SETTINGS_PATH } from "../lib/settings.ts";
+import { MACHINES_PATH, connectionSettingsPath } from "../lib/machinePages.ts";
 import { groupWorkspaceSummary } from "../lib/projectGroups.ts";
 import { recentlyCompletedStart } from "../lib/completed.ts";
 import { LIVE_STATES } from "../lib/scope.ts";
@@ -80,7 +80,7 @@ function HarnessNotices() {
   if (notice === "connect") {
     return (
       <Alert tone="need" className="mb-3.5 max-lg:mt-3.5">
-        <TextLink variant="rest" to={SETTINGS_PATH.connections}>Connect a harness</TextLink> to start tasks.
+        <TextLink variant="rest" to={MACHINES_PATH}>Connect a harness</TextLink> to start tasks.
       </Alert>
     );
   }
@@ -90,7 +90,7 @@ function HarnessNotices() {
     <div className="mb-3.5 flex flex-col gap-2 max-lg:mt-3.5">
       {problems.map((p) => (
         <Alert key={p.key} tone={p.tone}>
-          <MachineText text={p.label} machine={p.machine} />. <TextLink variant="rest" to={SETTINGS_PATH.connections}>Fix in Settings</TextLink>
+          <MachineText text={p.label} machine={p.machine} />. <TextLink variant="rest" to={connectionSettingsPath(Number(p.key))}>Fix in Machines</TextLink>
         </Alert>
       ))}
     </div>

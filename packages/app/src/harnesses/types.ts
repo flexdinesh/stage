@@ -36,7 +36,7 @@ export interface StatusReader<S> {
   presentation: (s: S) => HarnessStatus | undefined;
 }
 
-/** A Settings > Connections row for a live connection (components/ConnectionRow.tsx draws it). */
+/** A Machines > Harnesses row for a live connection (components/ConnectionRow.tsx draws it). */
 export interface ConnectionRowProps {
   descriptor: HarnessDescriptor;
   machine: Machine;
@@ -58,7 +58,7 @@ export interface HarnessSlots {
   session?: SessionSlots;
   /** The Manage drawer's setup panel(s) on the harness scope's machine; each places its NewTaskDefaults. */
   Setup: ComponentType<{ descriptor: HarnessDescriptor; remoteOnly: boolean }>;
-  /** Its Settings > Connections row (name, where, state, Manage). */
+  /** Its Machines > Harnesses row (name, where, state, Manage). */
   Row: ComponentType<ConnectionRowProps>;
   /** Each connection's live status view on its own machine, in input order (one query per connection; call with a stable count). */
   useStatuses: <C extends MachineConnection>(connections: readonly C[], poll: PollOverride, name: (kind: Harness) => string) => ConnectionStatus<C>[];

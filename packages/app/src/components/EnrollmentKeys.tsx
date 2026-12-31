@@ -1,4 +1,4 @@
-// Settings > Connections: enrollment keys, reusable keys that join unattended workers from an init script or a
+// Machines: enrollment keys, reusable keys that join unattended workers from an init script or a
 // container's start command (ADR 0034). The panel lists keys with their use and expiry and revokes one; New key opens a
 // drawer that creates a key and shows it once with the boot command. Logic: lib/enrollmentKeys.ts. API: docs/api.md
 // "Enrollment keys".

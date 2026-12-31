@@ -8,6 +8,7 @@ import { useHarnesses, useInvalidateWork, useNotes, useProjectGroups, useSchedul
 import type { TreeSummary } from "../api/types.ts";
 import { groupHarnesses } from "../lib/harnessSets.ts";
 import { HarnessMark, HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
+import { MACHINES_PATH } from "../lib/machinePages.ts";
 import { NEW_NOTE_PATH, noteProgress } from "../lib/notes.ts";
 import { THEMES, useTheme } from "../lib/theme.ts";
 import { useLinkHome } from "../lib/linkServer.ts";
@@ -71,14 +72,15 @@ interface Item {
 
 const PAGES: [string, string][] = [
   ["Dashboard", "/"],
-  ["Notes", "/notes"],
   ["Tasks", "/tasks"],
+  ["Trees", "/trees"],
   ["Schedules", "/schedules"],
+  ["Machines", MACHINES_PATH],
+  ["Snippets", "/snippets"],
+  ["Notes", "/notes"],
   ["Stats", "/stats"],
   ["Projects", "/projects"],
-  ["Snippets", "/snippets"],
   ["Settings", "/settings"],
-  ["Connections", "/settings/connections"],
   ["Notifications", "/settings/notifications"],
 ];
 

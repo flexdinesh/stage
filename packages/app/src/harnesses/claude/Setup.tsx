@@ -1,4 +1,4 @@
-// Claude Code connection card (Settings > Connections, Manage drawer) and its Settings row. Stage runs tasks as
+// Claude Code connection card (Machines > Harnesses, Manage drawer) and its Settings row. Stage runs tasks as
 // Claude background sessions with Claude's own login: the card checks the claude command and its login (Connect),
 // shows which Claude it uses, takes the Claude command, and disconnects. Status is the generic
 // GET /harnesses/claude/status (shared cache with the settings menu status). Logic: claude.ts.

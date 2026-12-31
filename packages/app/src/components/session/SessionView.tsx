@@ -16,7 +16,7 @@ import { sessionDetails } from "../../lib/sessionDetails.ts";
 import { liveActivity, planStepLive, sessionLive } from "../../lib/sessionActivity.ts";
 import { composerDelivery, sessionMessage } from "../../lib/sessionComposer.ts";
 import { taskQueueKey } from "../../lib/sessionQueue.ts";
-import { SETTINGS_PATH } from "../../lib/settings.ts";
+import { connectionSettingsPath } from "../../lib/machinePages.ts";
 import { parseAttempt, REQUESTS_ANCHOR, requestsPath } from "../../lib/taskSession.ts";
 import { canStart, isPaused } from "../../lib/tasks.ts";
 import { usePlatform } from "../../platform/context.tsx";
@@ -210,7 +210,7 @@ function HarnessSessionView({ task, attempt }: { task: TaskDetail; attempt?: num
           {summary?.activeAt ? <RelTime at={summary.activeAt} prefix="Last active" /> : null}
         </MetaLine>
       ) : null}
-      extra={configure ? <TextLink to={SETTINGS_PATH.connections} className="inline-flex items-center gap-1 text-small">Configure browser address <IconArrowRight size={12} /></TextLink> : null}
+      extra={configure && connectionId !== null ? <TextLink to={connectionSettingsPath(connectionId)} className="inline-flex items-center gap-1 text-small">Configure browser address <IconArrowRight size={12} /></TextLink> : null}
       details={details}
       actions={hasActions ? (
         <PhoneActionBar>

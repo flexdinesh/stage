@@ -1,5 +1,5 @@
 // Teams v1 machine and connection sharing (#906, docs/api.md "Machine and connection sharing"): one Share drawer per
-// resource, opened by its owner from Settings › Connections. Pick the entire team or a member, read what that permits,
+// resource, opened by its owner from Machines › Harnesses. Pick the entire team or a member, read what that permits,
 // Share; below, everyone with access, this resource's grants removable, a connection's inherited machine grants linked
 // to the machine's drawer. Nothing changes until the server confirms; a revocation that cuts active runs off asks to
 // let them finish or stop them first (#908). Logic: lib/sharing.ts, lib/runs.ts.

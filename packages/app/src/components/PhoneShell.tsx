@@ -3,14 +3,16 @@
 import type { ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { bootNav } from "../lib/boot.ts";
+import { isTabPage } from "../lib/scope.ts";
 import { NEW_NOTE_PATH } from "../lib/notes.ts";
-import { IconBack, IconClose, IconDashboard, IconFolder, IconMenu, IconNotes, IconPlus, IconSchedules, IconSearch, IconStats, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
+import { IconBack, IconClose, IconDashboard, IconFolder, IconMenu, IconPlus, IconSchedules, IconSearch, IconSwitch, IconTaskKind, IconTree } from "./icons.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
 import { usePageBehind } from "./NavHistory.tsx";
 import { useNewTask } from "./NewTask.tsx";
 import { NotificationsBell } from "./Notifications.tsx";
 import { useScope } from "./Scope.tsx";
-import { useStatusAlert } from "./StatusRow.tsx";
+import { MORE_DESTINATIONS } from "./destinations.ts";
+import { useMachineAttention } from "./MachineAttention.ts";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import { IconButton, SkeletonBar, SkeletonReveal, cx, toneClass } from "./ui.tsx";
 
@@ -24,8 +26,8 @@ const TABS = [
   { to: "/schedules", label: "Schedules", icon: <IconSchedules />, tabIcon: <IconSchedules size={TAB_ICON} /> },
 ] as const;
 
-/** Tab pages by strip title: the tabs, and Notes, which opens from More. */
-const TAB_PAGES = [...TABS, { to: "/notes", label: "Notes", icon: <IconNotes /> }, { to: "/stats", label: "Stats", icon: <IconStats /> }] as const;
+/** Tab pages by strip title: the tabs, and those that open from More. */
+const TAB_PAGES = [...TABS, ...MORE_DESTINATIONS.filter((d) => isTabPage(d.to)).map(({ to, label, icon: Icon }) => ({ to, label, icon: <Icon /> }))];
 
 const STRIP_TITLE = "flex min-w-0 items-center gap-2 text-ui font-semibold";
 
@@ -148,10 +150,10 @@ const TAB_MARKER = "absolute top-1.5 left-[calc(50%+9px)] size-2";
 
 /** Bottom tabs: the four lists, then More. `raised` keeps them over the scrim of a sheet that stands on them. */
 export function PhoneTabs({ needsInput, more, onMore, raised }: { needsInput: number; more: boolean; onMore: () => void; raised: boolean }) {
-  const alert = useStatusAlert();
-  // Notes and Stats are tab pages opened from More, so More stands for them.
+  const alert = useMachineAttention().tone;
+  // More stands for the tab pages opened from it.
   const nav = bootNav(useLocation().pathname);
-  const fromMore = nav === "/notes" || nav === "/stats";
+  const fromMore = MORE_DESTINATIONS.some((d) => d.to === nav);
   return (
     <nav
       {...bootVariant(useBoot(), "strip:tabs")}
@@ -174,7 +176,7 @@ export function PhoneTabs({ needsInput, more, onMore, raised }: { needsInput: nu
         {alert === null ? null : (
           <>
             <span aria-hidden className={cx(TAB_MARKER, "bg-(--c)", toneClass(alert))} />
-            <span className="sr-only">, a connection needs attention</span>
+            <span className="sr-only">, a machine needs attention</span>
           </>
         )}
       </button>

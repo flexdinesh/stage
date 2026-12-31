@@ -1,21 +1,26 @@
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useHarnesses, useMachines, useProjectGroups, useProjects, useTasks, useTrees } from "../api/queries.ts";
+import { usePlatform } from "../platform/context.tsx";
+import { MORE_KEY, MORE_OPEN, bootNav } from "../lib/boot.ts";
 import { dashboardGroups, dashboardLoad } from "../lib/dashboard.ts";
 import { capCount } from "../lib/format.ts";
+import { MACHINES_PATH } from "../lib/machinePages.ts";
 import { duplicateHintText, sidebarProjectFacts, type DuplicateHint, type MachineNames } from "../lib/projectGroups.ts";
 import { EMPTY_LOAD, LIVE_STATES, projectLoads, scopedHome, sidebarProjects, totalLoad, type ProjectLoad } from "../lib/scope.ts";
 import type { Harness } from "../api/types.ts";
 import { ProjectMachineLine } from "./DuplicateHint.tsx";
+import { MORE_DESTINATIONS } from "./destinations.ts";
 import { HarnessMarks, useHarnessOrder } from "./HarnessMark.tsx";
 import { IconArrowRight, IconFilter, IconMore, IconUndo } from "./icons.tsx";
+import { attentionText, useMachineAttention } from "./MachineAttention.ts";
 import { ProjectTitleField, useFocusOnClose } from "./ProjectTitleField.tsx";
 import { useCatalogProject, useScope } from "./Scope.tsx";
 import { ProjectIcon } from "./ProjectIcon.tsx";
 import { ProjectIconDrawer } from "./ProjectIconDrawer.tsx";
 import { bootVariant, useBoot } from "./boot/BootContext.ts";
 import {
-  DisclosureButton, EmptyState, IconButton, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, cx, iconButtonClass, useMenu,
+  DisclosureButton, DisclosureChevron, EmptyState, IconButton, Marker, Menu, MenuItem, Meta, Skeleton, SkeletonBar, SubHeading, cx, iconButtonClass, useMenu,
 } from "./ui.tsx";
 
 /** Open work per project, from the same query the unscoped Dashboard reads; `ready` once that query has data. */
@@ -365,6 +370,45 @@ export function ProjectNav({ onPick, touch = false }: { onPick?: () => void; tou
         </>
       )}
     </nav>
+  );
+}
+
+/**
+ * What comes after the main views (destinations.ts MORE_DESTINATIONS), folded on this device until opened. Folded, the
+ * current one keeps its row, so the page always shows in the sidebar, and More itself says a machine needs attention.
+ */
+export function MoreNav() {
+  const { storage } = usePlatform();
+  const boot = useBoot();
+  const [open, setOpen] = useState(() => storage.get(MORE_KEY) === MORE_OPEN);
+  const attention = useMachineAttention();
+  const current = bootNav(useLocation().pathname);
+  const toggle = () => {
+    storage.set(MORE_KEY, open ? null : MORE_OPEN);
+    setOpen(!open);
+  };
+  const mark = attention.tone === null ? null : (
+    <>
+      <Marker tone={attention.tone} />
+      <span className="sr-only">{attentionText(attention.machines.length)}</span>
+    </>
+  );
+  // The startup markup holds every row; the start script keeps this device's.
+  const shown = MORE_DESTINATIONS.filter((d) => open || boot?.prerender === true || d.to === current);
+  return (
+    <>
+      <button type="button" aria-expanded={open} onClick={toggle} className={cx(navRowClass(false), "group/fold")}>
+        <span className="flex shrink-0"><IconMore /></span>
+        <span className="min-w-0 flex-1 truncate">More</span>
+        {open || current === MACHINES_PATH ? null : mark}
+        <DisclosureChevron open={open} className="group-hover/fold:text-fg" />
+      </button>
+      {shown.map(({ to, label, icon: Icon }) => (
+        <div key={to} className="contents" {...bootVariant(boot, `more:${to}`)}>
+          <SideLink to={to} icon={<Icon />} label={label} {...(to === MACHINES_PATH && mark !== null ? { count: mark } : {})} />
+        </div>
+      ))}
+    </>
   );
 }
 

@@ -42,7 +42,7 @@ type Config struct {
 }
 
 // ErrNotJoined: no worker.json at the config path.
-var ErrNotJoined = errors.New("this machine has not joined a Stage server: run `stage worker join <link>` (from Settings > Connections or `stage machine pair` on the server)")
+var ErrNotJoined = errors.New("this machine has not joined a Stage server: run `stage worker join <link>` (from Machines or `stage machine pair` on the server)")
 
 // DefaultConfigPath is worker/worker.json in the data dir getenv selects
 // (STAGE_DATA_DIR, else the identity default).

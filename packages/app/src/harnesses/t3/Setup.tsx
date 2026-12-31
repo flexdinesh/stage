@@ -1,4 +1,4 @@
-// T3 setup (Settings > Connections, in the Manage drawer): pairing, settings and
+// T3 setup (Machines > Harnesses, in the Manage drawer): pairing, settings and
 // disconnect, and the status card once paired. Logic lives in onboarding.ts.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent, type ReactNode } from "react";

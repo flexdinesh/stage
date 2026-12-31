@@ -230,7 +230,7 @@ export type MachineSetupState = "ready" | Exclude<Machine["status"], "online">;
 export const machineSetupState = (m: Pick<Machine, "kind" | "status">): MachineSetupState =>
   m.kind === "local" || m.status === "online" ? "ready" : m.status;
 
-/** Why a machine's harness setup cannot be driven (Settings Connections); null when it can. */
+/** Why a machine's harness setup cannot be driven (Machines); null when it can. */
 export function machineSetupAlert(m: Pick<Machine, "kind" | "status" | "label" | "statusReason">): string | null {
   switch (machineSetupState(m)) {
     case "ready":
@@ -250,7 +250,7 @@ export interface WorkerCommand {
   command: string;
 }
 
-/** How to bring an offline worker back, run on that machine (Settings Connections). */
+/** How to bring an offline worker back, run on that machine (Machines). */
 export interface OfflineGuide {
   kind: "away" | "stale" | "never";
   lead: string;

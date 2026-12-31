@@ -1,22 +1,13 @@
-import { PreviousConnections, useTargetConnection } from "../components/ConnectionRows.tsx";
-import { useConnectionAvailability } from "../components/LaunchGate.tsx";
-import { connectionSettingsPath } from "../lib/connectionAvailability.ts";
-// Settings: three tabs, each its own route (lib/settings.ts). General: user, theme, Info.
-// Connections: machines and their harness connections (components/Machines.tsx), each with its new-task defaults.
-// Notifications: events and this device's delivery.
+// Settings: its tabs, each its own route (lib/settings.ts). General: user, theme, Info. Machines and harnesses have
+// their own pages (pages/MachinesPage.tsx). Notifications: events and this device's delivery.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useId } from "react";
 import { useApi, usePlatform } from "../platform/context.tsx";
-import { invalidateWork, keys, useHarnesses, useMachines, useMe, usePreferences, useUpdateMachines } from "../api/queries.ts";
+import { keys, useMe, usePreferences } from "../api/queries.ts";
 import { type NotificationEvent, type Preferences } from "../api/types.ts";
-import { harnessStatusKeys } from "../harnesses/index.ts";
 import { AgentsPanel } from "../components/AgentsPanel.tsx";
 import { AppIconCard } from "../components/AppIcon.tsx";
 import { InfoPanel } from "../components/InfoPanel.tsx";
-import { EnrollmentKeysPanel } from "../components/EnrollmentKeys.tsx";
-import { AddMachineDrawer, MachinePanels, useMachineFold } from "../components/Machines.tsx";
-import { useStatusAlert } from "../components/StatusRow.tsx";
 import { ServersCard } from "../components/Servers.tsx";
 import {
   Alert,
@@ -36,22 +27,16 @@ import {
   Row,
   RowList,
   Segmented,
-  SkeletonLine,
   SubHeading,
   TabNav,
-  TextLink,
   type ChipTone,
-  PhoneActionBar,
 } from "../components/ui.tsx";
 import { HTTPS_DOCS_URL, teamPushIntro, type PushState } from "../lib/push.ts";
 import { NOTIFICATION_EVENT_GROUPS, NOTIFICATION_EVENTS, notificationEventTone } from "../lib/notification-events.ts";
 import type { NotificationDelivery } from "../platform/index.ts";
-import { connectedRows, connectionRows } from "../lib/connectionRows.ts";
-import { rowUpdateAction } from "../lib/machines.ts";
-import { ownsMachine } from "../lib/sharing.ts";
 import { settingsTabs, settingsTabLabel, type SettingsTab } from "../lib/settings.ts";
 import { THEMES, useTheme } from "../lib/theme.ts";
-import { dateTime, shortDate } from "../lib/format.ts";
+import { shortDate } from "../lib/format.ts";
 import { AccountSettings } from "../components/access/AccountSettings.tsx";
 import { useAccountOnly, useActiveTeam, useSharedAccount } from "../components/access/SessionContext.ts";
 import { NotFoundPage } from "./NotFoundPage.tsx";
@@ -320,13 +305,11 @@ function ThemeCard() {
  * details and actions go below it.
  */
 function SettingsHeader({ tab }: { tab: SettingsTab }) {
-  const alert = useStatusAlert();
   const shared = useSharedAccount();
   const items = settingsTabs(shared !== null).map((t) => ({
     to: t.to,
     label: t.label,
     end: t.tab === "general",
-    ...(t.tab === "connections" && alert !== null ? { marker: <Marker tone={alert} /> } : {}),
   }));
   return (
     <>
@@ -336,7 +319,7 @@ function SettingsHeader({ tab }: { tab: SettingsTab }) {
   );
 }
 
-/** /settings: the user, appearance (theme, app identity), Info and Agents. New-task defaults live with each connection (Connections). */
+/** /settings: the user, appearance (theme, app identity), Info and Agents. New-task defaults live with each connection (Machines). */
 export function SettingsGeneralPage() {
   const shared = useSharedAccount();
   return (
@@ -375,108 +358,6 @@ export function SettingsAccountPage() {
   );
 }
 
-/** /settings/connections: every machine with its harness connections; Sync now and Add machine. */
-export function SettingsConnectionsPage() {
-  const api = useApi();
-  const qc = useQueryClient();
-  const harnesses = useHarnesses();
-  const { machines, data, isPending } = useMachines();
-  const fold = useMachineFold();
-  const [adding, setAdding] = useState(false);
-  const sync = useMutation({
-    mutationFn: api.sync,
-    onSuccess: async () => {
-      // Every harness's status: a sync may change what it reports (a harness's first full sync).
-      const statuses = harnessStatusKeys(harnesses.descriptors.map((d) => d.kind)).map((queryKey) => qc.invalidateQueries({ queryKey }));
-      await Promise.all([invalidateWork(qc), qc.invalidateQueries({ queryKey: keys.projects }), ...statuses]);
-    },
-  });
-  const { broken: attention } = useConnectionAvailability();
-  const updateAll = useUpdateMachines();
-  // Retries stay one by one: that update already failed there.
-  const updatable = machines.filter((m) => ownsMachine(m) && rowUpdateAction(m) === "update");
-  const rows = machines.flatMap((m) => connectionRows(m, harnesses.connection));
-  const connections = connectedRows(rows).length;
-  const firstAttention = attention[0];
-  // A link (a picker's Fix in Settings, the summary's attention count) outlines its row until the page is used.
-  const targetId = useTargetConnection();
-  const [, setParams] = useSearchParams();
-  useEffect(() => {
-    if (targetId === null) return;
-    const clear = () => setParams((params) => {
-      params.delete("connection");
-      return params;
-    }, { replace: true });
-    window.addEventListener("pointerdown", clear, { once: true });
-    window.addEventListener("keydown", clear, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", clear);
-      window.removeEventListener("keydown", clear);
-    };
-  }, [targetId, setParams]);
-  // A failed read shows its error in place of the panels below.
-  const summary = data === undefined ? (isPending ? <SkeletonLine className="w-64" /> : null) : (
-    <>
-      {count(machines.length, "machine")} · {count(connections, "connection")}
-      {firstAttention === undefined ? null : (
-        <>
-          {" · "}
-          <TextLink to={connectionSettingsPath(firstAttention)} variant="rest" className="text-need-fg">
-            {attention.length} {attention.length === 1 ? "needs" : "need"} attention
-          </TextLink>
-        </>
-      )}
-      <span className="whitespace-nowrap max-md:hidden"> · synced every 5 min</span>
-    </>
-  );
-  return (
-    <>
-      <SettingsHeader tab="connections" />
-      <div className="flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="min-w-0 font-mono text-detail text-muted">{summary}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            {updatable.length > 1 || updateAll.isPending ? (
-              <Button small className="hit-y" busy={updateAll.isPending} onClick={() => updateAll.mutate(updatable.map((m) => m.id))}
-                title={`Update ${updatable.map((m) => m.label).join(", ")}. Running sessions keep going.`}>
-                Update {updatable.length} workers
-              </Button>
-            ) : null}
-            {fold.foldable ? (
-              <Button small variant="ghost" className="max-md:-mr-2 max-md:h-11" onClick={fold.toggleAll}>{fold.allOpen ? "Collapse all" : "Expand all"}</Button>
-            ) : null}
-            <PhoneActionBar>
-              <Button busy={sync.isPending} onClick={() => sync.mutate()} title="Refresh workspace inventory and tracked sessions (also every 5 minutes)">
-                Sync now
-              </Button>
-              <Button variant="primary" onClick={() => setAdding(true)}>
-                Add machine
-              </Button>
-            </PhoneActionBar>
-          </div>
-        </div>
-        {sync.data === undefined ? null : (
-          <Alert tone="plain">
-            Synced <span className="tabular font-mono">{sync.data.projects}</span> projects,{" "}
-            <span className="tabular font-mono">{sync.data.sessions}</span> sessions at <span className="font-mono">{dateTime(sync.data.finishedAt)}</span>.
-            {sync.data.unavailableConnections?.map((id) => <p key={id}>{harnesses.name(id)} could not finish syncing. Check its connection below.</p>)}
-          </Alert>
-        )}
-        <ErrorText error={sync.error} />
-        {updateAll.data === undefined || updateAll.data.length === 0 ? null : (
-          <Alert tone="bad">
-            {updateAll.data.map((f) => <p key={f.id}>{machines.find((m) => m.id === f.id)?.label ?? `Machine ${f.id}`} did not update: {f.error}</p>)}
-          </Alert>
-        )}
-        <MachinePanels fold={fold} />
-        <PreviousConnections machines={machines} />
-        <EnrollmentKeysPanel />
-      </div>
-      {adding ? <AddMachineDrawer onClose={() => setAdding(false)} /> : null}
-    </>
-  );
-}
-
 /** /settings/notifications: the global event filter and this device's delivery. */
 export function SettingsNotificationsPage() {
   return (
@@ -488,5 +369,3 @@ export function SettingsNotificationsPage() {
     </>
   );
 }
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

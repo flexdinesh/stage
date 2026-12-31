@@ -1,48 +1,21 @@
-// A machine's own settings (Settings › Connections): the row under its connections that opens them, and the drawer: load,
-// the run limit for Auto, updates (a worker against the main machine), name, icon and color, what it runs, Share and Remove. Everything here is
-// the machine's; a connection's settings are its own Manage drawer (ConnectionRows.tsx).
-// Logic: lib/machines.ts, lib/machineFold.ts. API: docs/api.md "Machines".
+// The Settings tab of a machine's page (DESIGN.md "Machines"): updates (a worker against the main machine), the run limit
+// for Auto, name, icon and color, what it runs, Share and Remove. Everything here is the machine's; a connection's
+// settings are its own Manage drawer (ConnectionRows.tsx). Logic: lib/machines.ts. API: docs/api.md "Machines".
 import { useId, useState, type FormEvent } from "react";
 import { useHarnesses, useRemoveMachine, useRenameMachine, useSetMachineColor, useSetMachineIcon, useSetMachineUpdatePolicy, useUpdateMachine } from "../api/queries.ts";
 import type { Machine, MachineIconName, MachineUpdatePolicy } from "../api/types.ts";
 import { confirmParts } from "../lib/confirm.ts";
 import { machineRole } from "../lib/connectionRows.ts";
 import { dateTime } from "../lib/format.ts";
-import { machineSettingsLine } from "../lib/machineFold.ts";
-import { loadView } from "../lib/machineLoad.ts";
-import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, autoUpdateStuck, machineIcon, osLabel, removePrompt, targetHint, updateFailed, updateView, type MachineLook } from "../lib/machines.ts";
-import { useNow } from "../lib/now.ts";
+import { MACHINE_COLORS, MACHINE_ICONS, MACHINE_ICON_LABEL, UPDATE_POLICIES, machineIcon, osLabel, removePrompt, targetHint, updateFailed, updateView, type MachineLook } from "../lib/machines.ts";
 import { ownsMachine } from "../lib/sharing.ts";
-import { IconSettings, IconStep } from "./icons.tsx";
-import { LoadFigures, MachineLoadPanel, RunLimitPanel } from "./MachineLoad.tsx";
-import { MachineIcon, MachineName } from "./MachineLabel.tsx";
+import { RunLimitPanel } from "./MachineLoad.tsx";
+import { MachineIcon } from "./MachineLabel.tsx";
 import { MachineText } from "./MachineText.tsx";
-import { Button, CommandBox, ConfirmDialog, Detail, Details, DisclosureButton, Drawer, ErrorText, Input, Marker, Panel, RowButton, Segmented, cx } from "./ui.tsx";
+import { Button, CommandBox, ConfirmDialog, Detail, Details, DisclosureButton, ErrorText, Input, Marker, Panel, Segmented, cx } from "./ui.tsx";
 
-/** The last row of an open machine, on its Bench Gray: opens the machine's settings, and says how they stand. */
-export function MachineSettingsRow({ machine: m, onOpen }: { machine: Machine; onOpen: () => void }) {
-  const now = useNow(60_000, false);
-  const line = machineSettingsLine(m, now);
-  return (
-    <div className="border-t border-line bg-panel">
-      <RowButton onClick={onOpen} data-focus-return={`machine-settings:${m.id}`} aria-label={`Settings for ${m.label}`}
-        className="pl-[calc(0.75rem+var(--machine-inset,0px))]! hover:bg-row-hover!">
-        <span className="text-muted"><IconSettings size={14} /></span>
-        <span className="flex min-w-0 flex-1 items-center gap-x-4 gap-y-0.5 max-md:flex-col max-md:items-start">
-          <span className="shrink-0 text-body font-medium text-fg">Machine settings</span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-3.5 font-mono text-meta text-muted md:ml-auto">
-            <LoadFigures figures={(loadView(m, now)?.figures ?? []).filter((f) => f.key !== "runs")} className="max-md:hidden" />
-            {line}
-          </span>
-        </span>
-        <span className="shrink-0 text-muted"><IconStep /></span>
-      </RowButton>
-    </div>
-  );
-}
-
-/** The machine's settings, named for it. `onShare` (Teams v1, the owner) offers sharing it. */
-export function MachineSettingsDrawer({ machine: m, machines, container, runLimit, onShare, onClose }: {
+/** The machine's own settings. `onShare` (Teams v1, the owner) offers sharing it. */
+export function MachineSettings({ machine: m, machines, container, runLimit, onShare }: {
   machine: Machine;
   machines: readonly Machine[];
   /** Stage runs in a container there. */
@@ -50,22 +23,16 @@ export function MachineSettingsDrawer({ machine: m, machines, container, runLimi
   /** It can run tasks, so its limit for Auto applies. */
   runLimit: boolean;
   onShare: (() => void) | undefined;
-  onClose: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const owner = ownsMachine(m);
   const remote = m.kind === "remote";
-  const updates = remote && owner && m.update !== null ? <MachineUpdates machine={m} /> : null;
-  // What the row's Fix or Retry is about leads.
-  const updatesFirst = autoUpdateStuck(m) || updateFailed(m);
   return (
-    <Drawer title={`${m.label} settings`} heading={<span className="inline-flex max-w-full gap-1"><MachineName name={m.label} look={m} className="min-w-0" /> settings</span>} onClose={onClose}>
-      <div className="flex min-w-0 flex-col gap-3.5">
-        {updatesFirst ? updates : null}
-        <MachineLoadPanel machine={m} />
+    <>
+      <div className="flex min-w-0 flex-col gap-3.5 lg:max-w-[720px]">
+        {remote && owner && m.update !== null ? <MachineUpdates machine={m} /> : null}
         {!owner || machines.length < 2 || m.runLimit === undefined || !runLimit ? null : <RunLimitPanel machine={m} />}
-        {updatesFirst ? null : updates}
         {owner ? (
           <Panel title="Name and icon">
             <div className="flex flex-col gap-3">
@@ -91,12 +58,12 @@ export function MachineSettingsDrawer({ machine: m, machines, container, runLimi
         {onShare === undefined && !(remote && owner) ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {onShare === undefined ? null : <Button className="max-md:h-11" onClick={onShare} aria-label={`Share ${m.label}`}>Share machine</Button>}
-            {remote && owner ? <Button variant="danger" className="ml-auto max-md:h-11" onClick={() => setRemoving(true)} aria-label={`Remove ${m.label}`}>Remove machine</Button> : null}
+            {remote && owner ? <Button variant="danger" className="max-md:h-11" onClick={() => setRemoving(true)} aria-label={`Remove ${m.label}`}>Remove machine</Button> : null}
           </div>
         )}
       </div>
       {removing ? <RemoveMachineDialog machine={m} onClose={() => setRemoving(false)} /> : null}
-    </Drawer>
+    </>
   );
 }
 

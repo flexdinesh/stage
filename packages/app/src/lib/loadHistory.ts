@@ -11,6 +11,7 @@ const HOUR = 60 * MINUTE;
 export const LOAD_VIEWS = {
   "1h": { step: 1, count: 60 },
   "24h": { step: 30, count: 48 },
+  "7d": { step: 120, count: 84 },
   strip: { step: 60, count: 24 },
 } as const;
 export type LoadView = keyof typeof LOAD_VIEWS;
@@ -111,9 +112,26 @@ export function cpuTotals(slots: readonly LoadSlot[]): { average: number; peak: 
   return cpu.length === 0 ? null : { average: average(cpu), peak: Math.max(...slots.map((s) => s.cpuPeak ?? 0)) };
 }
 
-/** Axis labels, each at its place from 0 to 1: every six hours of a day, or the ends and middle of an hour. */
+/** A week in a line: what it shows, or where its readings stop short of now ("Last readings Sun, 14:00"). */
+export function weekSummary(slots: readonly LoadSlot[]): string {
+  const last = slots.findLastIndex((s) => s.cpu !== null);
+  const slot = slots[last];
+  if (slot === undefined) return "No readings yet";
+  return last >= slots.length - 2 ? "The last 7 days, in steps of two hours" : `Last readings ${weekday(slot.at)}, ${clock(slot.end)}`;
+}
+
+export const weekday = (ms: number): string => WEEKDAYS[new Date(ms).getDay()] ?? "";
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Axis labels, each at its place from 0 to 1: the days of a week, every six hours of a day, or the ends and middle of an hour. */
 export function loadTicks(range: LoadRange, slots: readonly LoadSlot[]): { x: number; text: string }[] {
   if (range === "1h") return [{ x: 0, text: "1h ago" }, { x: 0.5, text: "30m ago" }, { x: 1, text: "now" }];
+  if (range === "7d") {
+    return slots.flatMap((s, i) => {
+      const before = slots[i - 1];
+      return before !== undefined && new Date(before.at).getDay() !== new Date(s.at).getDay() ? [{ x: i / slots.length, text: weekday(s.at) }] : [];
+    });
+  }
   return slots.flatMap((s, i) => {
     const d = new Date(s.at);
     return d.getHours() % 6 === 0 && d.getMinutes() === 0 ? [{ x: i / slots.length, text: clock(s.at) }] : [];

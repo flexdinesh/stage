@@ -140,7 +140,7 @@ func (s *Service) claimLaunch(ctx context.Context, id int64, how launchMode) (_ 
 	if e = how.inventory.refresh(ctx, t.Connection()); e != nil {
 		var failed *db.HarnessError
 		if errors.As(e, &failed) {
-			return t, none, &db.ConflictError{Code: "connection_unavailable", Msg: "Cannot verify the workspace. Check its connection in Settings."}
+			return t, none, &db.ConflictError{Code: "connection_unavailable", Msg: "Cannot verify the workspace. Check its connection in Machines."}
 		}
 		return t, none, e
 	}

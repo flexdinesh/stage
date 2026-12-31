@@ -1,12 +1,12 @@
-// Settings > Connections: a machine's harness connections as one-line rows (name, where, state,
-// Manage), its closing Add connection row (a menu, with its reason when disabled), and the Manage drawer holding
+// The Harnesses tab of a machine's page: its harness connections as one-line rows (name, where, state,
+// Manage), its closing Add harness row (a menu, with its reason when disabled), and the Manage drawer holding
 // the harness's setup panel, where Disconnect and Remove connection also live. Rows never expand. On phone the whole
 // row opens Manage.
 // A disconnected connection stays a row until it is removed or connected again.
 // A machine whose setup cannot run lists its connections on record, read-only.
 // Logic: lib/connectionRows.ts.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { keys, useForgetConnection, useHarnesses, usePreferences, useScopedHarnessDescriptors } from "../api/queries.ts";
 import type { HarnessConnection, HarnessDescriptor, HarnessStatus, Machine, ReplacedConnection } from "../api/types.ts";
@@ -33,7 +33,7 @@ import { Button, Drawer, ErrorText, Hint, IconButton, Menu, MenuItem, Meta, Pane
 
 export { MachineScope } from "./ConnectionRow.tsx";
 
-/** A machine's rows and Add connection options; call inside its MachineScope. */
+/** A machine's rows and Add harness options; call inside its MachineScope. */
 export function useMachineConnections(machine: Machine, machines: readonly Machine[]) {
   const harnesses = useHarnesses();
   const live = machineLive(machine);
@@ -54,7 +54,7 @@ export function useMachineConnections(machine: Machine, machines: readonly Machi
  */
 export type ManageTarget = { descriptor: HarnessDescriptor; disconnected?: ConnectionRowModel; actionId?: string; connectionId?: number; elsewhere?: readonly string[] };
 
-/** The machine's last row: Add connection, a menu of its connectable harnesses (connected ones listed disabled); disabled, its reason beside it. */
+/** The machine's last row: Add harness, a menu of its connectable harnesses (connected ones listed disabled); disabled, its reason beside it. */
 function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onPick: (t: ManageTarget) => void }) {
   const menu = useMenu();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -65,12 +65,12 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
     <div className="relative flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 before:absolute before:inset-x-3 before:top-0 before:h-px before:bg-line md:min-h-control">
       {/* Not every browser shows a disabled button's title, so it sits on a wrapper. */}
       <span title={quiet && reason !== null ? reason : undefined} className="inline-flex">
-        <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={quiet && reason !== null ? `Add connection on ${machine.label}: ${reason}` : `Add connection on ${machine.label}`} {...menu.triggerProps}>
-          <IconPlus size={14} /> Add connection
+        <Button ref={trigger} small variant="ghost" className="-ml-2 max-md:h-11" disabled={reason !== null} aria-label={quiet && reason !== null ? `Add harness on ${machine.label}: ${reason}` : `Add harness on ${machine.label}`} {...menu.triggerProps}>
+          <IconPlus size={14} /> Add harness
         </Button>
       </span>
       {reason === null || quiet ? null : <Hint className="wrap-anywhere"><MachineText text={reason} machine={machine.label} /></Hint>}
-      <Menu menu={menu} label={`Add connection on ${machine.label}`} className="bottom-auto max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
+      <Menu menu={menu} label={`Add harness on ${machine.label}`} className="bottom-auto max-h-[44dvh] w-64 overflow-y-auto [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]!">
         {(connections.options ?? []).map((o) => (
           <MenuItem
             key={o.kind}
@@ -97,7 +97,7 @@ function AddConnectionRow({ machine, connections, onPick }: { machine: Machine; 
 export type ShareConnection = { id: number; name: string };
 
 /**
- * The machine's connection rows, then Add connection; a live machine without any offers a Connect button per harness
+ * The machine's connection rows, then Add harness; a live machine without any offers a Connect button per harness
  * it can add. `onShare` (Teams v1, the owner) puts Share on each row.
  */
 export function ConnectionRowList({ machine, connections, onManage, onShare }: {
@@ -148,7 +148,7 @@ export function GrantedConnectionRows({ machine }: { machine: Machine }) {
 /**
  * A live machine without connections: what runs there, then a Connect button per harness it can add. A harness whose
  * one-click local setup can't run there shows disabled, its reason listed under the buttons (a container's is the
- * hint itself); Add connection still pairs it by URL.
+ * hint itself); Add harness still pairs it by URL.
  */
 function EmptyMachine({ machine, connections, onManage }: { machine: Machine; connections: ReturnType<typeof useMachineConnections>; onManage: (t: ManageTarget) => void }) {
   const hintId = useId();
@@ -195,6 +195,25 @@ export function useTargetConnection(): number | null {
   const raw = params.get("connection");
   const id = raw === null ? Number.NaN : Number(raw);
   return Number.isInteger(id) ? id : null;
+}
+
+/** A linked row stays outlined until the page is used. */
+export function useClearTarget() {
+  const targetId = useTargetConnection();
+  const [, setParams] = useSearchParams();
+  useEffect(() => {
+    if (targetId === null) return;
+    const clear = () => setParams((params) => {
+      params.delete("connection");
+      return params;
+    }, { replace: true });
+    window.addEventListener("pointerdown", clear, { once: true });
+    window.addEventListener("keydown", clear, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", clear);
+      window.removeEventListener("keydown", clear);
+    };
+  }, [targetId, setParams]);
 }
 
 function ConnectionRowItems({ machine, connections, onManage, onShare }: {
@@ -485,33 +504,33 @@ function RemoveConnection({ connection, machine, onRemoved, children }: {
   return <ConfirmConnectionAction action={action} accessibleLabel={label}>{children}</ConfirmConnectionAction>;
 }
 
+/** Replaced connections whose history stays. Removing one is the owner's (Teams v1): a grantee's are not theirs to tidy. */
+export function usePreviousConnections(): HarnessConnection[] {
+  return useHarnesses().list.filter((connection) => !connection.active && connection.forgottenAt === null && ownsConnection(connection));
+}
+
 export function PreviousConnections({ machines }: { machines: readonly Machine[] }) {
   const harnesses = useHarnesses();
-  // Removing one is the owner's (Teams v1): a grantee's replaced connections are not theirs to tidy.
-  const previous = harnesses.list.filter((connection) => !connection.active && connection.forgottenAt === null && ownsConnection(connection));
+  const previous = usePreviousConnections();
   const targetId = useTargetConnection();
-  if (previous.length === 0) return null;
   return (
-    <details className="overflow-clip rounded-panel border border-line bg-surface" open={previous.some((c) => c.id === targetId) || undefined}>
-      <summary className="cursor-pointer bg-panel px-3 py-2 text-ui font-medium">Previous connections ({previous.length})</summary>
-      <RowList label="Previous connections" className="border-t border-line">
-        {previous.map((connection) => {
-          const host = machines.find((m) => m.id === connection.machineId);
-          const machine = host?.label || `Machine #${connection.machineId}`;
-          return (
-            <Row key={connection.id} id={`connection-${connection.id}`} className={cx(connection.id === targetId && targetedRowClass)}
-              ref={connection.id === targetId ? (row) => row?.scrollIntoView({ block: "center" }) : undefined}>
-              <RemoveConnection connection={connection} machine={machine}>
-                <div className="min-w-0 flex-[1_1_14rem]">
-                  <p className="text-ui font-medium wrap-anywhere"><HarnessLabel kind={connection.harness} /> · {distinctLabel(connection.label, harnesses.kindName(connection.harness), machine) ?? `#${connection.id}`}</p>
-                  <Hint className="wrap-anywhere"><MachineName name={machine} look={host} /> · {usageText(connection)}</Hint>
-                </div>
-              </RemoveConnection>
-            </Row>
-          );
-        })}
-      </RowList>
-    </details>
+    <RowList label="Previous connections" className="overflow-clip rounded-panel border border-line bg-surface">
+      {previous.map((connection) => {
+        const host = machines.find((m) => m.id === connection.machineId);
+        const machine = host?.label || `Machine #${connection.machineId}`;
+        return (
+          <Row key={connection.id} id={`connection-${connection.id}`} className={cx(connection.id === targetId && targetedRowClass)}
+            ref={connection.id === targetId ? (row) => row?.scrollIntoView({ block: "center" }) : undefined}>
+            <RemoveConnection connection={connection} machine={machine}>
+              <div className="min-w-0 flex-[1_1_14rem]">
+                <p className="text-ui font-medium wrap-anywhere"><HarnessLabel kind={connection.harness} /> · {distinctLabel(connection.label, harnesses.kindName(connection.harness), machine) ?? `#${connection.id}`}</p>
+                <Hint className="wrap-anywhere"><MachineName name={machine} look={host} /> · {usageText(connection)}</Hint>
+              </div>
+            </RemoveConnection>
+          </Row>
+        );
+      })}
+    </RowList>
   );
 }
 

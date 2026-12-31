@@ -1,43 +1,20 @@
-// Teams v1 owner run control (#900, #908; DESIGN.md "Active runs"): the active runs on the owner's machine, under its
-// connections in Settings › Connections. The owner stops any of them by its opaque handle without reading its
+// Teams v1 owner run control (#900, #908; DESIGN.md "Active runs"): the active runs on the owner's machine, in Active
+// now on its page (components/MachineSessions.tsx). The owner stops any of them by its opaque handle without reading its
 // session or fetching its task; work the owner can't see reads "Private run". Stops are persisted: a pending one waits
 // for the machine (it may be offline) and Stage retries it. Logic: lib/runs.ts.
 import { useState } from "react";
-import { useHarnesses, useMachineRuns, useStopMachineRun } from "../api/queries.ts";
+import { useHarnesses, useStopMachineRun } from "../api/queries.ts";
 import type { MachineRun } from "../api/types.ts";
 import { confirmParts } from "../lib/confirm.ts";
 import { canRequestStop, refusedStop, runMeta, runName, runStarter, stopFailureText, stopLabel, stopNotice, stopPrompt, stopWord } from "../lib/runs.ts";
-import { Button, ConfirmDialog, ErrorText, Meta, RelTime, Row, RowList, SubHeading, TextLink, cx } from "./ui.tsx";
+import { Button, ConfirmDialog, ErrorText, Meta, RelTime, Row, RowList, TextLink, cx } from "./ui.tsx";
 
-/** The owner's active runs on machine `machineId`; nothing while there are none (or before Teams: `enabled` false). */
-export function MachineRuns({ machineId, enabled }: { machineId: number; enabled: boolean }) {
-  const runs = useMachineRuns(machineId, enabled);
-  const list = runs.data?.runs ?? [];
-  if (!enabled) return null;
-  if (runs.isError && runs.data === undefined) {
-    return (
-      <div className="flex flex-col gap-2 border-t border-line px-3 py-row">
-        <SubHeading title="Active runs" />
-        <ErrorText error={runs.error} />
-        <div><Button small className="max-md:h-11" busy={runs.isFetching} onClick={() => void runs.refetch()}>Retry</Button></div>
-      </div>
-    );
-  }
-  return <ActiveRunsView machineId={machineId} runs={list} />;
-}
-
-/** The ruled Active runs rows (none: nothing); each row stops its run on `machineId`. */
-export function ActiveRunsView({ machineId, runs: list }: { machineId: number; runs: readonly MachineRun[] }) {
-  if (list.length === 0) return null;
+/** The runs as ruled rows; each row stops its run on `machineId`. */
+export function ActiveRunsView({ machineId, runs }: { machineId: number; runs: readonly MachineRun[] }) {
   return (
-    <section aria-label="Active runs" className="border-t border-line">
-      <div className="px-3 pt-row">
-        <SubHeading title="Active runs" meta={<span className="tabular">{list.length}</span>} />
-      </div>
-      <RowList label="Active runs on this machine">
-        {list.map((run) => <RunRow key={run.handle} machineId={machineId} run={run} />)}
-      </RowList>
-    </section>
+    <RowList label="Active runs on this machine">
+      {runs.map((run) => <RunRow key={run.handle} machineId={machineId} run={run} />)}
+    </RowList>
   );
 }
 

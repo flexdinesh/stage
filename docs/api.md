@@ -10,7 +10,7 @@ This file holds what every route shares. Each resource has its own file in `docs
 | [access.md](api/access.md) | Users, attribution, `/api/me`, login and account routes, credentials, team selection per request |
 | [teams.md](api/teams.md) | Teams, members, team catalog, sharing a machine or connection, team-bound worker registrations |
 | [shared-work.md](api/shared-work.md) | Who sees, starts, automates and controls work on a Teams server: visibility, evidence, published results, starts, automation, live sessions, machine runs |
-| [machines.md](api/machines.md) | `/api/machines`: records, load, capacity (`/api/capacity`), updates, pairing, enrollment keys |
+| [machines.md](api/machines.md) | `/api/machines`: records, load, sessions started outside Stage, capacity (`/api/capacity`), updates, pairing, enrollment keys |
 | [worker.md](api/worker.md) | `/api/worker/*`: join, channel, observation, agent gateway |
 | [connections.md](api/connections.md) | Harness and connection records, generic harness routes, session identity, state mapping, session context lookup |
 | [connection-setup.md](api/connection-setup.md) | Setup, status details and disconnect for T3, OpenCode, Claude Code and Codex; `POST /api/sync` |
@@ -102,7 +102,7 @@ Code comments, migrations and these docs name sections as `docs/api.md "Tree rul
 | Health | [health.md](api/health.md#health) |  |
 | Users | [access.md](api/access.md#users) | Work attribution |
 | Shared access transport | [access.md](api/access.md#shared-access-transport) | Team selection, [Visibility](api/shared-work.md#visibility), [Evidence and references](api/shared-work.md#evidence-and-references), [Published results](api/shared-work.md#published-results), [Team catalog](api/teams.md#team-catalog), [Starts](api/shared-work.md#starts), [Automation](api/shared-work.md#automation), [Live sessions](api/shared-work.md#live-sessions), [Machine runs](api/shared-work.md#machine-runs), [Teams](api/teams.md#teams), [Machine and connection sharing](api/teams.md#machine-and-connection-sharing), [Worker registrations](api/teams.md#worker-registrations) |
-| Machines | [machines.md](api/machines.md#machines) | Enrollment keys, [Worker routes (`/api/worker/*`)](api/worker.md#worker-routes-apiworker), [Worker observation](api/worker.md#worker-observation) |
+| Machines | [machines.md](api/machines.md#machines) | Machine load, Sessions started outside Stage, Enrollment keys, [Worker routes (`/api/worker/*`)](api/worker.md#worker-routes-apiworker), [Worker observation](api/worker.md#worker-observation) |
 | Harness connections (API v6) | [connections.md](api/connections.md#harness-connections-api-v6) | Per machine (`/api/machines/{id}/harnesses...`) |
 | T3 connection, sync | [connection-setup.md](api/connection-setup.md#t3-connection-sync) | T3 details, Action `pair`, Action `auto-pair`, Disconnect (`DELETE /api/harnesses/t3/connection`), Settings (`PUT /api/harnesses/t3/settings`) |
 | Logical project groups | [projects.md](api/projects.md#logical-project-groups) |  |
